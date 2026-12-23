@@ -1,0 +1,3983 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "tree-lab-european-beech-sapling",
+    "description": "Authored Tree Lab botanical asset: European Beech (Fagus sylvatica), Sapling, Summer.",
+    "engineVersion": "0.1.0"
+  },
+  "comments": [
+    "Trunk, limbs and twigs: tapered capsules along the authored skeleton segments, generated from the .vktree node chain.",
+    "Trunk buttress/flute ribs and knots: supplementary bark capsules for non-uniform trunk sections.",
+    "Roots: tapered capsules of the species root architecture, grouped as underground roots and exposed surface roots.",
+    "Foliage masses: ellipsoid leaf-cluster proxy volumes from the precomputed foliage snapshot.",
+    "Flowers and fruits: botanical feature ellipsoid proxies generated deterministically from the species phenology profile.",
+    "Cavities/hollows: conservative cut ellipsoids for old/ancient trunk and branch damage.",
+    "Impostor solids: conservative trunk capsule, crown ellipsoid and root occlusion proxies for the far billboard/shadow atlas."
+  ],
+  "modelType": "tree-lab-european-beech-sapling",
+  "dimensions": {
+    "botanicalFeatures": 0,
+    "branchCapsules": 20,
+    "brokenStubs": 0,
+    "cavities": 2,
+    "deadwoodSegments": 0,
+    "estimatedGpuBytes": 10080,
+    "estimatedMemoryBytes": 4080,
+    "flowers": 0,
+    "foliageClusters": 0,
+    "fruits": 0,
+    "lodCoarseBranches": 61,
+    "lodCoarseFoliage": 1,
+    "lodMediumBranches": 24,
+    "lodMediumFoliage": 1,
+    "rootNodes": 74,
+    "rootSegments": 73,
+    "sdfPrimitives": 105,
+    "trunkDetailSegments": 10,
+    "worldHeight": 10.199999809265137
+  },
+  "bounds": {
+    "rootOffset": [
+      -21.620637893676758,
+      -2.30442476272583,
+      -18.84564781188965
+    ],
+    "rootLength": 40.18832778930664,
+    "simplifier": 0.05000000074505806,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1
+  },
+  "materials": {
+    "bark": {
+      "base": 30,
+      "procedural": true,
+      "hsv": [
+        0.07999999821186066,
+        0.41999998688697815,
+        0.47999998927116394
+      ]
+    },
+    "bark_deep": {
+      "base": 30,
+      "procedural": true,
+      "hsv": [
+        0.05999999865889549,
+        0.47999998927116394,
+        0.3400000035762787
+      ]
+    },
+    "deadwood": {
+      "base": 30,
+      "procedural": true,
+      "hsv": [
+        0.05000000074505806,
+        0.3499999940395355,
+        0.2800000011920929
+      ]
+    },
+    "roots": {
+      "base": 32,
+      "procedural": true,
+      "hsv": [
+        0.07000000029802322,
+        0.44999998807907104,
+        0.4000000059604645
+      ]
+    },
+    "exposedRoots": {
+      "base": 33,
+      "procedural": true,
+      "hsv": [
+        0.07000000029802322,
+        0.44999998807907104,
+        0.46000000834465027
+      ]
+    },
+    "leaves": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.2800000011920929,
+        0.550000011920929,
+        0.47999998927116394
+      ]
+    },
+    "leaves_autumn": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.09000000357627869,
+        0.6800000071525574,
+        0.550000011920929
+      ]
+    },
+    "flowers": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.11999999731779099,
+        0.3499999940395355,
+        0.8500000238418579
+      ]
+    },
+    "fruits": {
+      "base": 4,
+      "procedural": true,
+      "hsv": [
+        0.05000000074505806,
+        0.6200000047683716,
+        0.5
+      ]
+    }
+  },
+  "operations": [
+    {
+      "op": "add",
+      "group": "trunk",
+      "comment": "Trunk capsule",
+      "treePart": "trunk",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0.056043531745672226,
+          1.46114182472229,
+          -0.08190686255693436
+        ],
+        "r1": 0.3137483432524899,
+        "r2": 0.3021202482738623
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunk",
+      "comment": "Trunk capsule",
+      "treePart": "trunk",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.056043531745672226,
+          1.46114182472229,
+          -0.08190686255693436
+        ],
+        "b": [
+          0.19977593421936035,
+          2.918574571609497,
+          -0.08587411046028137
+        ],
+        "r1": 0.3021202482738623,
+        "r2": 0.30110198672961097
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunk",
+      "comment": "Trunk capsule",
+      "treePart": "trunk",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.19977593421936035,
+          2.918574571609497,
+          -0.08587411046028137
+        ],
+        "b": [
+          0.3163853585720062,
+          4.377912521362305,
+          -0.04688873514533043
+        ],
+        "r1": 0.30110198672961097,
+        "r2": 0.30110196473074424
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.3163853585720062,
+          4.377912521362305,
+          -0.04688873514533043
+        ],
+        "b": [
+          0.48637741804122925,
+          5.829888820648193,
+          0.04058558866381645
+        ],
+        "r1": 0.30110196473074424,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.48637741804122925,
+          5.829888820648193,
+          0.04058558866381645
+        ],
+        "b": [
+          0.6107549071311951,
+          7.283041477203369,
+          0.17349010705947876
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6107549071311951,
+          7.283041477203369,
+          0.17349010705947876
+        ],
+        "b": [
+          0.6577571630477905,
+          8.741790771484375,
+          0.29442334175109863
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6577571630477905,
+          8.741790771484375,
+          0.29442334175109863
+        ],
+        "b": [
+          0.6415020227432251,
+          10.199999809265137,
+          0.4291354715824127
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.3163853585720062,
+          4.377912521362305,
+          -0.04688873514533043
+        ],
+        "b": [
+          -0.02632177621126175,
+          5.075100898742676,
+          0.11075699329376221
+        ],
+        "r1": 0.30110196473074424,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.48637741804122925,
+          5.829888820648193,
+          0.04058558866381645
+        ],
+        "b": [
+          0.0371437668800354,
+          6.571399211883545,
+          0.0936322808265686
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6107549071311951,
+          7.283041477203369,
+          0.17349010705947876
+        ],
+        "b": [
+          0.6133739352226257,
+          7.9153056144714355,
+          -0.3338449001312256
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6577571630477905,
+          8.741790771484375,
+          0.29442334175109863
+        ],
+        "b": [
+          0.10808936506509781,
+          9.39327621459961,
+          0.38043785095214844
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6107549071311951,
+          7.283041477203369,
+          0.17349010705947876
+        ],
+        "b": [
+          0.7434816360473633,
+          8.034059524536133,
+          0.5215914249420166
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6577571630477905,
+          8.741790771484375,
+          0.29442334175109863
+        ],
+        "b": [
+          1.0439186096191406,
+          9.416886329650879,
+          0.6318100094795227
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.0371437668800354,
+          6.571399211883545,
+          0.0936322808265686
+        ],
+        "b": [
+          -0.691735029220581,
+          6.8594512939453125,
+          0.3420860171318054
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6133739352226257,
+          7.9153056144714355,
+          -0.3338449001312256
+        ],
+        "b": [
+          0.12684568762779236,
+          8.311793327331543,
+          -0.832459568977356
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.10808936506509781,
+          9.39327621459961,
+          0.38043785095214844
+        ],
+        "b": [
+          -0.6869586706161499,
+          9.564969062805176,
+          0.4797191619873047
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -0.691735029220581,
+          6.8594512939453125,
+          0.3420860171318054
+        ],
+        "b": [
+          -1.2036174535751343,
+          7.273901462554932,
+          0.7585792541503906
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.12684568762779236,
+          8.311793327331543,
+          -0.832459568977356
+        ],
+        "b": [
+          -0.5085668563842773,
+          8.526107788085938,
+          -1.2202706336975098
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -0.6869586706161499,
+          9.564969062805176,
+          0.4797191619873047
+        ],
+        "b": [
+          -1.454401969909668,
+          9.484891891479492,
+          0.47511613368988037
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "branches",
+      "comment": "Branch capsule",
+      "treePart": "branch",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -1.454401969909668,
+          9.484891891479492,
+          0.47511613368988037
+        ],
+        "b": [
+          -2.079118013381958,
+          9.26134204864502,
+          0.07192045450210571
+        ],
+        "r1": 0.28345324190479104,
+        "r2": 0.28345324190479104
+      },
+      "material": "bark",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.12422983348369598,
+          0.23621103167533875,
+          -0.023660097271203995
+        ],
+        "b": [
+          0.6260783076286316,
+          1.0097999572753906,
+          -0.11923924833536148
+        ],
+        "r1": 0.18668326301074956,
+        "r2": 0.17007195174253464
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.02555140294134617,
+          0.23621103167533875,
+          0.12385466694831848
+        ],
+        "b": [
+          0.1509702205657959,
+          1.0097999572753906,
+          0.7317941188812256
+        ],
+        "r1": 0.18668326301074956,
+        "r2": 0.17007195174253464
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -0.10900023579597473,
+          0.23621103167533875,
+          0.06412332504987717
+        ],
+        "b": [
+          -0.5309739708900452,
+          1.0097999572753906,
+          0.3123645782470703
+        ],
+        "r1": 0.18668326301074956,
+        "r2": 0.17007195174253464
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -0.11427506059408188,
+          0.23621103167533875,
+          -0.0541670024394989
+        ],
+        "b": [
+          -0.49491551518440247,
+          1.0097999572753906,
+          -0.23459266126155853
+        ],
+        "r1": 0.18668326301074956,
+        "r2": 0.17007195174253464
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.04582658037543297,
+          0.23621103167533875,
+          -0.11786762624979019
+        ],
+        "b": [
+          0.1966497004032135,
+          1.0097999572753906,
+          -0.5057901740074158
+        ],
+        "r1": 0.18668326301074956,
+        "r2": 0.17007195174253464
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.1608429253101349,
+          1.322468638420105,
+          -0.09599500149488449
+        ],
+        "b": [
+          0.2538149654865265,
+          1.599815011024475,
+          -0.10849318653345108
+        ],
+        "r1": 0.19841726053380704,
+        "r2": 0.14172662095239552
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.2300085723400116,
+          4.239706993103027,
+          0.013486696407198906
+        ],
+        "b": [
+          0.15338002145290375,
+          4.516118049621582,
+          0.0670483335852623
+        ],
+        "r1": 0.19841726053380704,
+        "r2": 0.14172662095239552
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "trunkButtress",
+      "comment": "Buttress/flute capsule",
+      "treePart": "buttress",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6005755066871643,
+          7.152935981750488,
+          0.07480510324239731
+        ],
+        "b": [
+          0.5915448665618896,
+          7.413146495819092,
+          -0.012742612510919571
+        ],
+        "r1": 0.19841726053380704,
+        "r2": 0.14172662095239552
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "knots",
+      "comment": "Knot/burl capsule",
+      "treePart": "knot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.5195052027702332,
+          4.377912521362305,
+          -0.1759314388036728
+        ],
+        "b": [
+          0.5438886880874634,
+          4.377912521362305,
+          0.031545329838991165
+        ],
+        "r1": 0.14172662095239552,
+        "r2": 0.14172662095239552
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "knots",
+      "comment": "Knot/burl capsule",
+      "treePart": "knot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.6839050054550171,
+          5.829888820648193,
+          0.1515040397644043
+        ],
+        "b": [
+          0.5227304100990295,
+          5.829888820648193,
+          0.2641890048980713
+        ],
+        "r1": 0.14172662095239552,
+        "r2": 0.14172662095239552
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          4.260899543762207,
+          0.5240713953971863,
+          0.4218997657299042
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.11318621521154348
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          4.260899543762207,
+          0.5240713953971863,
+          0.4218997657299042
+        ],
+        "b": [
+          8.249017715454102,
+          0.7910560369491577,
+          2.2781412601470947
+        ],
+        "r1": 0.11318621521154348,
+        "r2": 0.08834045864082052
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          8.249017715454102,
+          0.7910560369491577,
+          2.2781412601470947
+        ],
+        "b": [
+          12.802703857421875,
+          0.821007490158081,
+          -1.613830327987671
+        ],
+        "r1": 0.08834045864082052,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          8.249017715454102,
+          0.7910560369491577,
+          2.2781412601470947
+        ],
+        "b": [
+          12.680233001708984,
+          0.6164565682411194,
+          -2.00854754447937
+        ],
+        "r1": 0.08834045864082052,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          12.680233001708984,
+          0.6164565682411194,
+          -2.00854754447937
+        ],
+        "b": [
+          16.606904983520508,
+          0.646407961845398,
+          -6.532345771789551
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          12.680233001708984,
+          0.6164565682411194,
+          -2.00854754447937
+        ],
+        "b": [
+          16.966825485229492,
+          0.15378810465335846,
+          2.253497362136841
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          1.3508529663085938,
+          0.6636192202568054,
+          4.104569435119629
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.1310900258966443
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          1.3508529663085938,
+          0.6636192202568054,
+          4.104569435119629
+        ],
+        "b": [
+          4.165008544921875,
+          0.6940701603889465,
+          7.574970245361328
+        ],
+        "r1": 0.1310900258966443,
+        "r2": 0.10231416628519963
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          4.165008544921875,
+          0.6940701603889465,
+          7.574970245361328
+        ],
+        "b": [
+          7.77080774307251,
+          0.47690844535827637,
+          10.37817668914795
+        ],
+        "r1": 0.10231416628519963,
+        "r2": 0.07353830117403826
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          7.77080774307251,
+          0.47690844535827637,
+          10.37817668914795
+        ],
+        "b": [
+          7.367247104644775,
+          0.25077372789382935,
+          15.635818481445312
+        ],
+        "r1": 0.07353830117403826,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0.8332207202911377,
+          0.5364766120910645,
+          4.431016445159912
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.1010999938332997
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.8332207202911377,
+          0.5364766120910645,
+          4.431016445159912
+        ],
+        "b": [
+          3.9113078117370605,
+          0.7968698143959045,
+          8.12751293182373
+        ],
+        "r1": 0.1010999938332997,
+        "r2": 0.07890730608972252
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          3.9113078117370605,
+          0.7968698143959045,
+          8.12751293182373
+        ],
+        "b": [
+          3.463585376739502,
+          0.6040512919425964,
+          13.075888633728027
+        ],
+        "r1": 0.07890730608972252,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          3.463585376739502,
+          0.6040512919425964,
+          13.075888633728027
+        ],
+        "b": [
+          1.2597370147705078,
+          0.14797432720661163,
+          17.99015235900879
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -3.4519436359405518,
+          0.6647029519081116,
+          1.0806639194488525
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.13606928239022054
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.4519436359405518,
+          0.6647029519081116,
+          1.0806639194488525
+        ],
+        "b": [
+          -6.7508544921875,
+          0.6899972558021545,
+          4.915927886962891
+        ],
+        "r1": 0.13606928239022054,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.4519436359405518,
+          0.6647029519081116,
+          1.0806639194488525
+        ],
+        "b": [
+          -6.773569107055664,
+          0.7057058215141296,
+          2.5294432640075684
+        ],
+        "r1": 0.13606928239022054,
+        "r2": 0.10620040908538186
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -6.773569107055664,
+          0.7057058215141296,
+          2.5294432640075684
+        ],
+        "b": [
+          -10.51935863494873,
+          0.4758248031139374,
+          2.6194238662719727
+        ],
+        "r1": 0.10620040908538186,
+        "r2": 0.07633154128025987
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -10.51935863494873,
+          0.4758248031139374,
+          2.6194238662719727
+        ],
+        "b": [
+          -12.280251502990723,
+          0.23913799226284027,
+          7.624776840209961
+        ],
+        "r1": 0.07633154128025987,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -3.6396114826202393,
+          0.499822735786438,
+          1.8568817377090454
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.12956038969586103
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.6396114826202393,
+          0.499822735786438,
+          1.8568817377090454
+        ],
+        "b": [
+          -9.327078819274902,
+          0.5283806324005127,
+          2.3810994625091553
+        ],
+        "r1": 0.12956038969586103,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.6396114826202393,
+          0.499822735786438,
+          1.8568817377090454
+        ],
+        "b": [
+          -8.000652313232422,
+          0.6456619501113892,
+          1.602873682975769
+        ],
+        "r1": 0.12956038969586103,
+        "r2": 0.10112030978672326
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -8.000652313232422,
+          0.6456619501113892,
+          1.602873682975769
+        ],
+        "b": [
+          -9.916038513183594,
+          0.6742197871208191,
+          6.98370885848999
+        ],
+        "r1": 0.10112030978672326,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -8.000652313232422,
+          0.6456619501113892,
+          1.602873682975769
+        ],
+        "b": [
+          -12.081897735595703,
+          0.640704870223999,
+          1.9620423316955566
+        ],
+        "r1": 0.10112030978672326,
+        "r2": 0.07268021887815213
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -12.081897735595703,
+          0.640704870223999,
+          1.9620423316955566
+        ],
+        "b": [
+          -14.461928367614746,
+          0.29918232560157776,
+          7.56346321105957
+        ],
+        "r1": 0.07268021887815213,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -14.461928367614746,
+          0.29918232560157776,
+          7.56346321105957
+        ],
+        "b": [
+          -20.019773483276367,
+          0.3277401924133301,
+          6.247244358062744
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -2.1117544174194336,
+          0.6631743311882019,
+          -2.3534793853759766
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.10621621527112612
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -2.1117544174194336,
+          0.6631743311882019,
+          -2.3534793853759766
+        ],
+        "b": [
+          -4.523494720458984,
+          0.6914591193199158,
+          -4.398648262023926
+        ],
+        "r1": 0.10621621527112612,
+        "r2": 0.08290045788248745
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -4.523494720458984,
+          0.6914591193199158,
+          -4.398648262023926
+        ],
+        "b": [
+          -7.243405818939209,
+          0.47735336422920227,
+          -6.094130992889404
+        ],
+        "r1": 0.08290045788248745,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -7.243405818939209,
+          0.47735336422920227,
+          -6.094130992889404
+        ],
+        "b": [
+          -8.306232452392578,
+          0.2533847987651825,
+          -9.502068519592285
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -8.306232452392578,
+          0.2533847987651825,
+          -9.502068519592285
+        ],
+        "b": [
+          -12.437493324279785,
+          0.2754679024219513,
+          -7.940264701843262
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0.0006863316521048546,
+          0.49370521306991577,
+          -4.323974609375
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.1055778081586718
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.0006863316521048546,
+          0.49370521306991577,
+          -4.323974609375
+        ],
+        "b": [
+          -1.1041704416275024,
+          0.7640051245689392,
+          -8.569599151611328
+        ],
+        "r1": 0.1055778081586718,
+        "r2": 0.08240218905080887
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -1.1041704416275024,
+          0.7640051245689392,
+          -8.569599151611328
+        ],
+        "b": [
+          1.4737966060638428,
+          0.6468226313591003,
+          -12.878312110900879
+        ],
+        "r1": 0.08240218905080887,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          1.4737966060638428,
+          0.6468226313591003,
+          -12.878312110900879
+        ],
+        "b": [
+          1.128426194190979,
+          0.18083907663822174,
+          -17.244783401489258
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          2.5361111164093018,
+          0.6592020392417908,
+          -2.0375328063964844
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.11856772098324608
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          2.5361111164093018,
+          0.6592020392417908,
+          -2.0375328063964844
+        ],
+        "b": [
+          4.874688625335693,
+          0.7405284643173218,
+          -4.311941146850586
+        ],
+        "r1": 0.11856772098324608,
+        "r2": 0.09254066376723191
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          4.874688625335693,
+          0.7405284643173218,
+          -4.311941146850586
+        ],
+        "b": [
+          3.4313831329345703,
+          0.7632986307144165,
+          -8.63121223449707
+        ],
+        "r1": 0.09254066376723191,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          4.874688625335693,
+          0.7405284643173218,
+          -4.311941146850586
+        ],
+        "b": [
+          7.025160312652588,
+          0.48132577538490295,
+          -6.776928424835205
+        ],
+        "r1": 0.09254066376723191,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          7.025160312652588,
+          0.48132577538490295,
+          -6.776928424835205
+        ],
+        "b": [
+          9.866911888122559,
+          0.20431534945964813,
+          -8.48208999633789
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "exposedRoots",
+      "comment": "Exposed surface root capsule",
+      "treePart": "exposedRoot",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          9.866911888122559,
+          0.20431534945964813,
+          -8.48208999633789
+        ],
+        "b": [
+          10.583965301513672,
+          0.22708553075790405,
+          -12.979318618774414
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "exposedRoots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          3.0673227310180664,
+          -0.21902891993522644,
+          1.3651849031448364
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          3.0673227310180664,
+          -0.21902891993522644,
+          1.3651849031448364
+        ],
+        "b": [
+          5.795182228088379,
+          -0.4380578398704529,
+          3.3711111545562744
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          5.795182228088379,
+          -0.4380578398704529,
+          3.3711111545562744
+        ],
+        "b": [
+          8.745176315307617,
+          -0.6570867300033569,
+          4.968567848205566
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -0.12181684374809265,
+          -0.21902891993522644,
+          3.3912861347198486
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.0742311719807951
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -0.12181684374809265,
+          -0.21902891993522644,
+          3.3912861347198486
+        ],
+        "b": [
+          1.7295092344284058,
+          -0.4380578398704529,
+          6.551358222961426
+        ],
+        "r1": 0.0742311719807951,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          1.7295092344284058,
+          -0.4380578398704529,
+          6.551358222961426
+        ],
+        "b": [
+          1.1724164485931396,
+          -0.6570867300033569,
+          10.094914436340332
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -1.6003775596618652,
+          -0.21902891993522644,
+          2.6776859760284424
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -1.6003775596618652,
+          -0.21902891993522644,
+          2.6776859760284424
+        ],
+        "b": [
+          -3.1357321739196777,
+          -0.4380578398704529,
+          5.3776373863220215
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.1357321739196777,
+          -0.4380578398704529,
+          5.3776373863220215
+        ],
+        "b": [
+          -5.812110424041748,
+          -0.6570867300033569,
+          7.311346054077148
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -3.4866936206817627,
+          -0.21902891993522644,
+          0.6110216379165649
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.4866936206817627,
+          -0.21902891993522644,
+          0.6110216379165649
+        ],
+        "b": [
+          -7.050536155700684,
+          -0.4380578398704529,
+          0.47238394618034363
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -7.050536155700684,
+          -0.4380578398704529,
+          0.47238394618034363
+        ],
+        "b": [
+          -8.383156776428223,
+          -0.5312800407409668,
+          2.245055913925171
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -8.383156776428223,
+          -0.5312800407409668,
+          2.245055913925171
+        ],
+        "b": [
+          -9.715776443481445,
+          -0.6555762887001038,
+          4.017727851867676
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -7.050536155700684,
+          -0.4380578398704529,
+          0.47238394618034363
+        ],
+        "b": [
+          -10.599754333496094,
+          -0.6570867300033569,
+          0.07990138232707977
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -10.599754333496094,
+          -0.6570867300033569,
+          0.07990138232707977
+        ],
+        "b": [
+          -12.788675308227539,
+          -0.7035614252090454,
+          3.074653387069702
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -3.315721273422241,
+          -0.21902891993522644,
+          -1.4519447088241577
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -3.315721273422241,
+          -0.21902891993522644,
+          -1.4519447088241577
+        ],
+        "b": [
+          -6.146018028259277,
+          -0.4380578398704529,
+          -3.797611951828003
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -6.146018028259277,
+          -0.4380578398704529,
+          -3.797611951828003
+        ],
+        "b": [
+          -10.389961242675781,
+          -0.6570867300033569,
+          -3.0868542194366455
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          -1.7871354818344116,
+          -0.21902891993522644,
+          -2.4024863243103027
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.0758335144361153
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -1.7871354818344116,
+          -0.21902891993522644,
+          -2.4024863243103027
+        ],
+        "b": [
+          -1.367659330368042,
+          -0.4380578398704529,
+          -5.817850112915039
+        ],
+        "r1": 0.0758335144361153,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -1.367659330368042,
+          -0.4380578398704529,
+          -5.817850112915039
+        ],
+        "b": [
+          -2.88100266456604,
+          -0.5312800407409668,
+          -6.785577774047852
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -2.88100266456604,
+          -0.5312800407409668,
+          -6.785577774047852
+        ],
+        "b": [
+          -4.394346237182617,
+          -0.6555762887001038,
+          -7.753305435180664
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -4.394346237182617,
+          -0.6555762887001038,
+          -7.753305435180664
+        ],
+        "b": [
+          -5.142497539520264,
+          -0.6650285720825195,
+          -7.850566864013672
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          -1.367659330368042,
+          -0.4380578398704529,
+          -5.817850112915039
+        ],
+        "b": [
+          -2.7411344051361084,
+          -0.6570867300033569,
+          -8.53723430633545
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0.5073456168174744,
+          -0.21902891993522644,
+          -3.338387966156006
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.5073456168174744,
+          -0.21902891993522644,
+          -3.338387966156006
+        ],
+        "b": [
+          0.5930503606796265,
+          -0.4380578398704529,
+          -6.7134552001953125
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.5930503606796265,
+          -0.4380578398704529,
+          -6.7134552001953125
+        ],
+        "b": [
+          -1.2341738939285278,
+          -0.4823872745037079,
+          -9.743337631225586
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0.5930503606796265,
+          -0.4380578398704529,
+          -6.7134552001953125
+        ],
+        "b": [
+          2.9465041160583496,
+          -0.6570867300033569,
+          -9.673032760620117
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          3.1840627193450928,
+          -0.21902891993522644,
+          -1.0972440242767334
+        ],
+        "r1": 0.17007195174253464,
+        "r2": 0.07610118014731482
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          3.1840627193450928,
+          -0.21902891993522644,
+          -1.0972440242767334
+        ],
+        "b": [
+          6.718840599060059,
+          -0.4380578398704529,
+          -0.14326705038547516
+        ],
+        "r1": 0.07610118014731482,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          6.718840599060059,
+          -0.4380578398704529,
+          -0.14326705038547516
+        ],
+        "b": [
+          10.024868965148926,
+          -0.6570867300033569,
+          1.0717285871505737
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "add",
+      "group": "roots",
+      "comment": "Root capsule",
+      "treePart": "root",
+      "shape": {
+        "type": "taperedCapsule",
+        "a": [
+          10.024868965148926,
+          -0.6570867300033569,
+          1.0717285871505737
+        ],
+        "b": [
+          13.548837661743164,
+          -0.7012879252433777,
+          1.2397764921188354
+        ],
+        "r1": 0.07086331047619776,
+        "r2": 0.07086331047619776
+      },
+      "material": "roots",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "cut",
+      "group": "hollows",
+      "comment": "Hollow trunk cut",
+      "shape": {
+        "type": "ellipsoid",
+        "center": [
+          0.15769092738628387,
+          2.918574571609497,
+          -0.0347183458507061
+        ],
+        "radii": [
+          0.09035681188106537,
+          0.1581244170665741,
+          0.09035681188106537
+        ]
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    },
+    {
+      "op": "cut",
+      "group": "cavities",
+      "comment": "Trunk/branch cavity cut",
+      "shape": {
+        "type": "ellipsoid",
+        "center": [
+          0.6101919412612915,
+          8.741790771484375,
+          0.14595738053321838
+        ],
+        "radii": [
+          0.09920863062143326,
+          0.12401079386472702,
+          0.0843273401260376
+        ]
+      },
+      "material": "bark_deep",
+      "tile": 0.5099999904632568
+    }
+  ],
+  "impostor": {
+    "seed": 2428849006,
+    "height": 10.199999809265137,
+    "fallbackTint": [
+      0.3199999928474426,
+      0.41999998688697815,
+      0.2199999988079071
+    ],
+    "handoffDistance": 120,
+    "solids": [
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          8.102686882019043,
+          0
+        ],
+        "radii": [
+          4.23030948638916,
+          3.7737042903900146,
+          4.018794059753418
+        ],
+        "color": [
+          0.2800000011920929,
+          0.41999998688697815,
+          0.18000000715255737
+        ]
+      },
+      {
+        "type": "capsule",
+        "a": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0,
+          5.610000133514404,
+          0
+        ],
+        "r1": 0.30110204219818115,
+        "r2": 0.16560612618923187,
+        "color": [
+          0.30000001192092896,
+          0.23999999463558197,
+          0.18000000715255737
+        ]
+      },
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          -1.2429620933532715,
+          0
+        ],
+        "radii": [
+          8.306071281433105,
+          2.2195751667022705,
+          8.306071281433105
+        ],
+        "color": [
+          0.23999999463558197,
+          0.1899999976158142,
+          0.12999999523162842
+        ]
+      }
+    ]
+  },
+  "tree": {
+    "speciesId": 20,
+    "speciesName": "European Beech",
+    "latinName": "Fagus sylvatica",
+    "ageStage": 0,
+    "ageStageName": "Sapling",
+    "season": 1,
+    "seasonName": "Summer",
+    "seed": 4046,
+    "variationIntensity": 1,
+    "bark": {
+      "type": 0,
+      "typeName": "Smooth",
+      "roughness": 0.10328464955091476,
+      "fissureDepth": 0.048764917999506,
+      "fissureFrequency": 6.0010085105896,
+      "corkThickness": 0,
+      "peeling": 0.032594792544841766,
+      "plateScale": 0.699999988079071,
+      "primaryColor": [
+        0.47999998927116394,
+        0.4699999988079071,
+        0.4399999976158142
+      ],
+      "secondaryColor": [
+        0.2800000011920929,
+        0.27000001072883606,
+        0.25
+      ],
+      "materialBase": 30
+    },
+    "roots": {
+      "enabled": true,
+      "architecture": 3,
+      "architectureName": "Surface / exposed",
+      "mode": 2,
+      "modeName": "Underground + exposed",
+      "depth": 0.12528769671916962,
+      "spread": 0.5409811735153198,
+      "density": 0.6533311605453491,
+      "exposedFraction": 0.022864555940032005
+    },
+    "features": {
+      "flowersEnabled": true,
+      "fruitsEnabled": true,
+      "flowerType": 10,
+      "flowerTypeName": "Catkin",
+      "fruitType": 12,
+      "fruitTypeName": "Beech nut",
+      "flowerSeason": 0,
+      "fruitSeason": 2
+    },
+    "foliage": {
+      "shape": 6,
+      "shapeName": "Serrated margin",
+      "marginSerration": 0.550000011920929,
+      "tipPointedness": 0.3499999940395355,
+      "leafCurvature": 0.25231918692588806,
+      "midribDepth": 0.5,
+      "veinDensity": 0.6200000047683716,
+      "compoundLeaflets": 1,
+      "evergreen": false,
+      "innerDensity": 0.800000011920929,
+      "outerDensity": 1.149999976158142,
+      "sunDensity": 1.2200000286102295,
+      "shadowDensity": 0.699999988079071,
+      "orientationTilt": 0,
+      "clusterOverlap": 0,
+      "leafAttachAngleDeg": 35,
+      "primaryColor": [
+        0.12999999523162842,
+        0.3799999952316284,
+        0.07999999821186066
+      ],
+      "secondaryColor": [
+        0.4399999976158142,
+        0.6399999856948853,
+        0.18000000715255737
+      ],
+      "youngColor": [
+        0.17599999904632568,
+        0.4860000014305115,
+        0.10599999874830246
+      ],
+      "oldColor": [
+        0.4399999976158142,
+        0.6399999856948853,
+        0.18000000715255737
+      ],
+      "sunColor": [
+        0.48399999737739563,
+        0.7039999961853027,
+        0.1980000138282776
+      ],
+      "shadowColor": [
+        0.08060000091791153,
+        0.23559999465942383,
+        0.04959999769926071
+      ],
+      "springColor": [
+        0.19249999523162842,
+        0.5149999856948853,
+        0.10999999195337296
+      ],
+      "autumnColor": [
+        0.6600000262260437,
+        0.36000001430511475,
+        0.09000000357627869
+      ],
+      "winterColor": [
+        0.11050000041723251,
+        0.3230000138282776,
+        0.06800000369548798
+      ]
+    },
+    "counts": {
+      "nodes": 21,
+      "branches": 20,
+      "deadwood": 0,
+      "brokenStubs": 0,
+      "trunkDetails": 10,
+      "roots": 73,
+      "rootNodes": 74,
+      "foliage": 0,
+      "flowers": 0,
+      "fruits": 0,
+      "features": 0,
+      "cavities": 2,
+      "sdfPrimitives": 105
+    },
+    "lods": {
+      "full": {
+        "threshold": 0,
+        "smoothTransition": 0.15,
+        "usesModelOperations": true,
+        "branchSegments": [
+          [
+            0,
+            0,
+            0,
+            0.056043531745672226,
+            1.46114182472229,
+            -0.08190686255693436,
+            0.3137483432524899,
+            0.3021202482738623
+          ],
+          [
+            0.056043531745672226,
+            1.46114182472229,
+            -0.08190686255693436,
+            0.19977593421936035,
+            2.918574571609497,
+            -0.08587411046028137,
+            0.3021202482738623,
+            0.30110198672961097
+          ],
+          [
+            0.19977593421936035,
+            2.918574571609497,
+            -0.08587411046028137,
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            0.30110198672961097,
+            0.30110196473074424
+          ],
+          [
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.30110196473074424,
+            0.28345324190479104
+          ],
+          [
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.6577571630477905,
+            8.741790771484375,
+            0.29442334175109863,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6577571630477905,
+            8.741790771484375,
+            0.29442334175109863,
+            0.6415020227432251,
+            10.199999809265137,
+            0.4291354715824127,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            -0.02632177621126175,
+            5.075100898742676,
+            0.11075699329376221,
+            0.30110196473074424,
+            0.28345324190479104
+          ],
+          [
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.0371437668800354,
+            6.571399211883545,
+            0.0936322808265686,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.6133739352226257,
+            7.9153056144714355,
+            -0.3338449001312256,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6577571630477905,
+            8.741790771484375,
+            0.29442334175109863,
+            0.10808936506509781,
+            9.39327621459961,
+            0.38043785095214844,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.7434816360473633,
+            8.034059524536133,
+            0.5215914249420166,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6577571630477905,
+            8.741790771484375,
+            0.29442334175109863,
+            1.0439186096191406,
+            9.416886329650879,
+            0.6318100094795227,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.0371437668800354,
+            6.571399211883545,
+            0.0936322808265686,
+            -0.691735029220581,
+            6.8594512939453125,
+            0.3420860171318054,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6133739352226257,
+            7.9153056144714355,
+            -0.3338449001312256,
+            0.12684568762779236,
+            8.311793327331543,
+            -0.832459568977356,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.10808936506509781,
+            9.39327621459961,
+            0.38043785095214844,
+            -0.6869586706161499,
+            9.564969062805176,
+            0.4797191619873047,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            -0.691735029220581,
+            6.8594512939453125,
+            0.3420860171318054,
+            -1.2036174535751343,
+            7.273901462554932,
+            0.7585792541503906,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.12684568762779236,
+            8.311793327331543,
+            -0.832459568977356,
+            -0.5085668563842773,
+            8.526107788085938,
+            -1.2202706336975098,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            -0.6869586706161499,
+            9.564969062805176,
+            0.4797191619873047,
+            -1.454401969909668,
+            9.484891891479492,
+            0.47511613368988037,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            -1.454401969909668,
+            9.484891891479492,
+            0.47511613368988037,
+            -2.079118013381958,
+            9.26134204864502,
+            0.07192045450210571,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.12422983348369598,
+            0.23621103167533875,
+            -0.023660097271203995,
+            0.6260783076286316,
+            1.0097999572753906,
+            -0.11923924833536148,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            0.02555140294134617,
+            0.23621103167533875,
+            0.12385466694831848,
+            0.1509702205657959,
+            1.0097999572753906,
+            0.7317941188812256,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            -0.10900023579597473,
+            0.23621103167533875,
+            0.06412332504987717,
+            -0.5309739708900452,
+            1.0097999572753906,
+            0.3123645782470703,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            -0.11427506059408188,
+            0.23621103167533875,
+            -0.0541670024394989,
+            -0.49491551518440247,
+            1.0097999572753906,
+            -0.23459266126155853,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            0.04582658037543297,
+            0.23621103167533875,
+            -0.11786762624979019,
+            0.1966497004032135,
+            1.0097999572753906,
+            -0.5057901740074158,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            0.1608429253101349,
+            1.322468638420105,
+            -0.09599500149488449,
+            0.2538149654865265,
+            1.599815011024475,
+            -0.10849318653345108,
+            0.19841726053380704,
+            0.14172662095239552
+          ],
+          [
+            0.2300085723400116,
+            4.239706993103027,
+            0.013486696407198906,
+            0.15338002145290375,
+            4.516118049621582,
+            0.0670483335852623,
+            0.19841726053380704,
+            0.14172662095239552
+          ],
+          [
+            0.6005755066871643,
+            7.152935981750488,
+            0.07480510324239731,
+            0.5915448665618896,
+            7.413146495819092,
+            -0.012742612510919571,
+            0.19841726053380704,
+            0.14172662095239552
+          ],
+          [
+            0.5195052027702332,
+            4.377912521362305,
+            -0.1759314388036728,
+            0.5438886880874634,
+            4.377912521362305,
+            0.031545329838991165,
+            0.14172662095239552,
+            0.14172662095239552
+          ],
+          [
+            0.6839050054550171,
+            5.829888820648193,
+            0.1515040397644043,
+            0.5227304100990295,
+            5.829888820648193,
+            0.2641890048980713,
+            0.14172662095239552,
+            0.14172662095239552
+          ]
+        ],
+        "foliage": [],
+        "features": [],
+        "bounds": {
+          "min": [
+            -20.09063720703125,
+            -0.77442467212677,
+            -17.31564712524414
+          ],
+          "max": [
+            17.037689208984375,
+            10.483452796936035,
+            18.061016082763672
+          ]
+        }
+      },
+      "medium": {
+        "threshold": 22.439999580383304,
+        "smoothTransition": 0.15,
+        "usesModelOperations": false,
+        "branchSegments": [
+          [
+            0,
+            0,
+            0,
+            0.056043531745672226,
+            1.46114182472229,
+            -0.08190686255693436,
+            0.3137483432524899,
+            0.3021202482738623
+          ],
+          [
+            0.056043531745672226,
+            1.46114182472229,
+            -0.08190686255693436,
+            0.19977593421936035,
+            2.918574571609497,
+            -0.08587411046028137,
+            0.3021202482738623,
+            0.30110198672961097
+          ],
+          [
+            0.19977593421936035,
+            2.918574571609497,
+            -0.08587411046028137,
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            0.30110198672961097,
+            0.30110196473074424
+          ],
+          [
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.30110196473074424,
+            0.28345324190479104
+          ],
+          [
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.6577571630477905,
+            8.741790771484375,
+            0.29442334175109863,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            -0.02632177621126175,
+            5.075100898742676,
+            0.11075699329376221,
+            0.30110196473074424,
+            0.28345324190479104
+          ],
+          [
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.0371437668800354,
+            6.571399211883545,
+            0.0936322808265686,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.6133739352226257,
+            7.9153056144714355,
+            -0.3338449001312256,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6107549071311951,
+            7.283041477203369,
+            0.17349010705947876,
+            0.7434816360473633,
+            8.034059524536133,
+            0.5215914249420166,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.0371437668800354,
+            6.571399211883545,
+            0.0936322808265686,
+            -0.691735029220581,
+            6.8594512939453125,
+            0.3420860171318054,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.6133739352226257,
+            7.9153056144714355,
+            -0.3338449001312256,
+            0.12684568762779236,
+            8.311793327331543,
+            -0.832459568977356,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            -0.691735029220581,
+            6.8594512939453125,
+            0.3420860171318054,
+            -1.2036174535751343,
+            7.273901462554932,
+            0.7585792541503906,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.12684568762779236,
+            8.311793327331543,
+            -0.832459568977356,
+            -0.5085668563842773,
+            8.526107788085938,
+            -1.2202706336975098,
+            0.28345324190479104,
+            0.28345324190479104
+          ],
+          [
+            0.12422983348369598,
+            0.23621103167533875,
+            -0.023660097271203995,
+            0.6260783076286316,
+            1.0097999572753906,
+            -0.11923924833536148,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            0.02555140294134617,
+            0.23621103167533875,
+            0.12385466694831848,
+            0.1509702205657959,
+            1.0097999572753906,
+            0.7317941188812256,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            -0.10900023579597473,
+            0.23621103167533875,
+            0.06412332504987717,
+            -0.5309739708900452,
+            1.0097999572753906,
+            0.3123645782470703,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            -0.11427506059408188,
+            0.23621103167533875,
+            -0.0541670024394989,
+            -0.49491551518440247,
+            1.0097999572753906,
+            -0.23459266126155853,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            0.04582658037543297,
+            0.23621103167533875,
+            -0.11786762624979019,
+            0.1966497004032135,
+            1.0097999572753906,
+            -0.5057901740074158,
+            0.18668326301074956,
+            0.17007195174253464
+          ],
+          [
+            0.1608429253101349,
+            1.322468638420105,
+            -0.09599500149488449,
+            0.2538149654865265,
+            1.599815011024475,
+            -0.10849318653345108,
+            0.19841726053380704,
+            0.14172662095239552
+          ],
+          [
+            0.2300085723400116,
+            4.239706993103027,
+            0.013486696407198906,
+            0.15338002145290375,
+            4.516118049621582,
+            0.0670483335852623,
+            0.19841726053380704,
+            0.14172662095239552
+          ],
+          [
+            0.6005755066871643,
+            7.152935981750488,
+            0.07480510324239731,
+            0.5915448665618896,
+            7.413146495819092,
+            -0.012742612510919571,
+            0.19841726053380704,
+            0.14172662095239552
+          ],
+          [
+            0.5195052027702332,
+            4.377912521362305,
+            -0.1759314388036728,
+            0.5438886880874634,
+            4.377912521362305,
+            0.031545329838991165,
+            0.14172662095239552,
+            0.14172662095239552
+          ],
+          [
+            0.6839050054550171,
+            5.829888820648193,
+            0.1515040397644043,
+            0.5227304100990295,
+            5.829888820648193,
+            0.2641890048980713,
+            0.14172662095239552,
+            0.14172662095239552
+          ]
+        ],
+        "foliage": [],
+        "features": [],
+        "bounds": {
+          "min": [
+            -20.09063720703125,
+            -0.77442467212677,
+            -17.31564712524414
+          ],
+          "max": [
+            17.037689208984375,
+            10.483452796936035,
+            18.061016082763672
+          ]
+        }
+      },
+      "coarse": {
+        "threshold": 48.959999084472656,
+        "smoothTransition": 0.15,
+        "usesModelOperations": false,
+        "branchSegments": [
+          [
+            0,
+            0,
+            0,
+            0.056043531745672226,
+            1.46114182472229,
+            -0.08190686255693436,
+            0.3137483432524899,
+            0.3021202482738623
+          ],
+          [
+            0.056043531745672226,
+            1.46114182472229,
+            -0.08190686255693436,
+            0.19977593421936035,
+            2.918574571609497,
+            -0.08587411046028137,
+            0.3021202482738623,
+            0.30110198672961097
+          ],
+          [
+            0.19977593421936035,
+            2.918574571609497,
+            -0.08587411046028137,
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            0.30110198672961097,
+            0.30110196473074424
+          ],
+          [
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            0.48637741804122925,
+            5.829888820648193,
+            0.04058558866381645,
+            0.30110196473074424,
+            0.28345324190479104
+          ],
+          [
+            0.3163853585720062,
+            4.377912521362305,
+            -0.04688873514533043,
+            -0.02632177621126175,
+            5.075100898742676,
+            0.11075699329376221,
+            0.30110196473074424,
+            0.28345324190479104
+          ],
+          [
+            0,
+            0,
+            0,
+            4.260899543762207,
+            0.5240713953971863,
+            0.4218997657299042,
+            0.17007195174253464,
+            0.11318621521154348
+          ],
+          [
+            4.260899543762207,
+            0.5240713953971863,
+            0.4218997657299042,
+            8.249017715454102,
+            0.7910560369491577,
+            2.2781412601470947,
+            0.11318621521154348,
+            0.08834045864082052
+          ],
+          [
+            8.249017715454102,
+            0.7910560369491577,
+            2.2781412601470947,
+            12.680233001708984,
+            0.6164565682411194,
+            -2.00854754447937,
+            0.08834045864082052,
+            0.07086331047619776
+          ],
+          [
+            12.680233001708984,
+            0.6164565682411194,
+            -2.00854754447937,
+            16.966825485229492,
+            0.15378810465335846,
+            2.253497362136841,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            1.3508529663085938,
+            0.6636192202568054,
+            4.104569435119629,
+            0.17007195174253464,
+            0.1310900258966443
+          ],
+          [
+            1.3508529663085938,
+            0.6636192202568054,
+            4.104569435119629,
+            4.165008544921875,
+            0.6940701603889465,
+            7.574970245361328,
+            0.1310900258966443,
+            0.10231416628519963
+          ],
+          [
+            4.165008544921875,
+            0.6940701603889465,
+            7.574970245361328,
+            7.77080774307251,
+            0.47690844535827637,
+            10.37817668914795,
+            0.10231416628519963,
+            0.07353830117403826
+          ],
+          [
+            7.77080774307251,
+            0.47690844535827637,
+            10.37817668914795,
+            7.367247104644775,
+            0.25077372789382935,
+            15.635818481445312,
+            0.07353830117403826,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            0.8332207202911377,
+            0.5364766120910645,
+            4.431016445159912,
+            0.17007195174253464,
+            0.1010999938332997
+          ],
+          [
+            0.8332207202911377,
+            0.5364766120910645,
+            4.431016445159912,
+            3.9113078117370605,
+            0.7968698143959045,
+            8.12751293182373,
+            0.1010999938332997,
+            0.07890730608972252
+          ],
+          [
+            3.9113078117370605,
+            0.7968698143959045,
+            8.12751293182373,
+            3.463585376739502,
+            0.6040512919425964,
+            13.075888633728027,
+            0.07890730608972252,
+            0.07086331047619776
+          ],
+          [
+            3.463585376739502,
+            0.6040512919425964,
+            13.075888633728027,
+            1.2597370147705078,
+            0.14797432720661163,
+            17.99015235900879,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -3.4519436359405518,
+            0.6647029519081116,
+            1.0806639194488525,
+            0.17007195174253464,
+            0.13606928239022054
+          ],
+          [
+            -3.4519436359405518,
+            0.6647029519081116,
+            1.0806639194488525,
+            -6.773569107055664,
+            0.7057058215141296,
+            2.5294432640075684,
+            0.13606928239022054,
+            0.10620040908538186
+          ],
+          [
+            -6.773569107055664,
+            0.7057058215141296,
+            2.5294432640075684,
+            -10.51935863494873,
+            0.4758248031139374,
+            2.6194238662719727,
+            0.10620040908538186,
+            0.07633154128025987
+          ],
+          [
+            -10.51935863494873,
+            0.4758248031139374,
+            2.6194238662719727,
+            -12.280251502990723,
+            0.23913799226284027,
+            7.624776840209961,
+            0.07633154128025987,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -3.6396114826202393,
+            0.499822735786438,
+            1.8568817377090454,
+            0.17007195174253464,
+            0.12956038969586103
+          ],
+          [
+            -3.6396114826202393,
+            0.499822735786438,
+            1.8568817377090454,
+            -8.000652313232422,
+            0.6456619501113892,
+            1.602873682975769,
+            0.12956038969586103,
+            0.10112030978672326
+          ],
+          [
+            -8.000652313232422,
+            0.6456619501113892,
+            1.602873682975769,
+            -12.081897735595703,
+            0.640704870223999,
+            1.9620423316955566,
+            0.10112030978672326,
+            0.07268021887815213
+          ],
+          [
+            -12.081897735595703,
+            0.640704870223999,
+            1.9620423316955566,
+            -14.461928367614746,
+            0.29918232560157776,
+            7.56346321105957,
+            0.07268021887815213,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -2.1117544174194336,
+            0.6631743311882019,
+            -2.3534793853759766,
+            0.17007195174253464,
+            0.10621621527112612
+          ],
+          [
+            -2.1117544174194336,
+            0.6631743311882019,
+            -2.3534793853759766,
+            -4.523494720458984,
+            0.6914591193199158,
+            -4.398648262023926,
+            0.10621621527112612,
+            0.08290045788248745
+          ],
+          [
+            -4.523494720458984,
+            0.6914591193199158,
+            -4.398648262023926,
+            -7.243405818939209,
+            0.47735336422920227,
+            -6.094130992889404,
+            0.08290045788248745,
+            0.07086331047619776
+          ],
+          [
+            -7.243405818939209,
+            0.47735336422920227,
+            -6.094130992889404,
+            -8.306232452392578,
+            0.2533847987651825,
+            -9.502068519592285,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            0.0006863316521048546,
+            0.49370521306991577,
+            -4.323974609375,
+            0.17007195174253464,
+            0.1055778081586718
+          ],
+          [
+            0.0006863316521048546,
+            0.49370521306991577,
+            -4.323974609375,
+            -1.1041704416275024,
+            0.7640051245689392,
+            -8.569599151611328,
+            0.1055778081586718,
+            0.08240218905080887
+          ],
+          [
+            -1.1041704416275024,
+            0.7640051245689392,
+            -8.569599151611328,
+            1.4737966060638428,
+            0.6468226313591003,
+            -12.878312110900879,
+            0.08240218905080887,
+            0.07086331047619776
+          ],
+          [
+            1.4737966060638428,
+            0.6468226313591003,
+            -12.878312110900879,
+            1.128426194190979,
+            0.18083907663822174,
+            -17.244783401489258,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            2.5361111164093018,
+            0.6592020392417908,
+            -2.0375328063964844,
+            0.17007195174253464,
+            0.11856772098324608
+          ],
+          [
+            2.5361111164093018,
+            0.6592020392417908,
+            -2.0375328063964844,
+            4.874688625335693,
+            0.7405284643173218,
+            -4.311941146850586,
+            0.11856772098324608,
+            0.09254066376723191
+          ],
+          [
+            4.874688625335693,
+            0.7405284643173218,
+            -4.311941146850586,
+            7.025160312652588,
+            0.48132577538490295,
+            -6.776928424835205,
+            0.09254066376723191,
+            0.07086331047619776
+          ],
+          [
+            7.025160312652588,
+            0.48132577538490295,
+            -6.776928424835205,
+            9.866911888122559,
+            0.20431534945964813,
+            -8.48208999633789,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            3.0673227310180664,
+            -0.21902891993522644,
+            1.3651849031448364,
+            0.17007195174253464,
+            0.07086331047619776
+          ],
+          [
+            3.0673227310180664,
+            -0.21902891993522644,
+            1.3651849031448364,
+            5.795182228088379,
+            -0.4380578398704529,
+            3.3711111545562744,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            5.795182228088379,
+            -0.4380578398704529,
+            3.3711111545562744,
+            8.745176315307617,
+            -0.6570867300033569,
+            4.968567848205566,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -0.12181684374809265,
+            -0.21902891993522644,
+            3.3912861347198486,
+            0.17007195174253464,
+            0.0742311719807951
+          ],
+          [
+            -0.12181684374809265,
+            -0.21902891993522644,
+            3.3912861347198486,
+            1.7295092344284058,
+            -0.4380578398704529,
+            6.551358222961426,
+            0.0742311719807951,
+            0.07086331047619776
+          ],
+          [
+            1.7295092344284058,
+            -0.4380578398704529,
+            6.551358222961426,
+            1.1724164485931396,
+            -0.6570867300033569,
+            10.094914436340332,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -1.6003775596618652,
+            -0.21902891993522644,
+            2.6776859760284424,
+            0.17007195174253464,
+            0.07086331047619776
+          ],
+          [
+            -1.6003775596618652,
+            -0.21902891993522644,
+            2.6776859760284424,
+            -3.1357321739196777,
+            -0.4380578398704529,
+            5.3776373863220215,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            -3.1357321739196777,
+            -0.4380578398704529,
+            5.3776373863220215,
+            -5.812110424041748,
+            -0.6570867300033569,
+            7.311346054077148,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -3.4866936206817627,
+            -0.21902891993522644,
+            0.6110216379165649,
+            0.17007195174253464,
+            0.07086331047619776
+          ],
+          [
+            -3.4866936206817627,
+            -0.21902891993522644,
+            0.6110216379165649,
+            -7.050536155700684,
+            -0.4380578398704529,
+            0.47238394618034363,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            -7.050536155700684,
+            -0.4380578398704529,
+            0.47238394618034363,
+            -10.599754333496094,
+            -0.6570867300033569,
+            0.07990138232707977,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -3.315721273422241,
+            -0.21902891993522644,
+            -1.4519447088241577,
+            0.17007195174253464,
+            0.07086331047619776
+          ],
+          [
+            -3.315721273422241,
+            -0.21902891993522644,
+            -1.4519447088241577,
+            -6.146018028259277,
+            -0.4380578398704529,
+            -3.797611951828003,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            -6.146018028259277,
+            -0.4380578398704529,
+            -3.797611951828003,
+            -10.389961242675781,
+            -0.6570867300033569,
+            -3.0868542194366455,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            -1.7871354818344116,
+            -0.21902891993522644,
+            -2.4024863243103027,
+            0.17007195174253464,
+            0.0758335144361153
+          ],
+          [
+            -1.7871354818344116,
+            -0.21902891993522644,
+            -2.4024863243103027,
+            -1.367659330368042,
+            -0.4380578398704529,
+            -5.817850112915039,
+            0.0758335144361153,
+            0.07086331047619776
+          ],
+          [
+            -1.367659330368042,
+            -0.4380578398704529,
+            -5.817850112915039,
+            -2.7411344051361084,
+            -0.6570867300033569,
+            -8.53723430633545,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            0.5073456168174744,
+            -0.21902891993522644,
+            -3.338387966156006,
+            0.17007195174253464,
+            0.07086331047619776
+          ],
+          [
+            0.5073456168174744,
+            -0.21902891993522644,
+            -3.338387966156006,
+            0.5930503606796265,
+            -0.4380578398704529,
+            -6.7134552001953125,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0.5930503606796265,
+            -0.4380578398704529,
+            -6.7134552001953125,
+            2.9465041160583496,
+            -0.6570867300033569,
+            -9.673032760620117,
+            0.07086331047619776,
+            0.07086331047619776
+          ],
+          [
+            0,
+            0,
+            0,
+            3.1840627193450928,
+            -0.21902891993522644,
+            -1.0972440242767334,
+            0.17007195174253464,
+            0.07610118014731482
+          ],
+          [
+            3.1840627193450928,
+            -0.21902891993522644,
+            -1.0972440242767334,
+            6.718840599060059,
+            -0.4380578398704529,
+            -0.14326705038547516,
+            0.07610118014731482,
+            0.07086331047619776
+          ],
+          [
+            6.718840599060059,
+            -0.4380578398704529,
+            -0.14326705038547516,
+            10.024868965148926,
+            -0.6570867300033569,
+            1.0717285871505737,
+            0.07086331047619776,
+            0.07086331047619776
+          ]
+        ],
+        "foliage": [],
+        "features": [],
+        "bounds": {
+          "min": [
+            -20.09063720703125,
+            -0.77442467212677,
+            -17.31564712524414
+          ],
+          "max": [
+            17.037689208984375,
+            10.483452796936035,
+            18.061016082763672
+          ]
+        }
+      },
+      "impostor": {
+        "threshold": 120,
+        "smoothTransition": 0.15,
+        "usesImpostorSolids": true,
+        "branchSegments": [],
+        "foliage": [],
+        "features": [],
+        "bounds": {
+          "min": [
+            -20.09063720703125,
+            -0.77442467212677,
+            -17.31564712524414
+          ],
+          "max": [
+            17.037689208984375,
+            10.483452796936035,
+            18.061016082763672
+          ]
+        }
+      }
+    },
+    "memory": {
+      "cpuBytes": 4080,
+      "gpuBytes": 10080
+    }
+  }
+}

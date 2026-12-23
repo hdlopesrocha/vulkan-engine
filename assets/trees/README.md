@@ -49,7 +49,7 @@ scripts/generate_tree_assets.sh --species-library assets/trees/library \
   --stages all --write-models
 
 # Full validation catalogue assets + manifest (exact catalog paths)
-scripts/generate_tree_assets.sh --validation-library . \
+scripts/generate_tree_assets.sh --validation-library . --stages all --write-models \
   --validation-manifest assets/trees/validation_catalogue.json
 
 # Legacy combined path in the document test target

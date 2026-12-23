@@ -879,15 +879,17 @@ the Vulkan app:
   variation/validator, validation catalogue, v1-to-v2 document migration,
   VK model export/LOD/stats/hash, legacy compatibility).
   \item \fpath{scripts/test_tree_documents.sh} / \fpath{tests/tree_document_test.cpp}:
-  2071 checks, 0 failures (canonical nine assets + 150-entry validation library
-  discovery, validation, canonical round-trip and model library checks):
-  canonical nine asset compatibility plus validation library discovery,
-  validation, canonical round-trip and model library checks (asset generation
-  hooks available; model staging command above).
-  \item Standalone compile checks with \code{g++ -std=c++23} for changed tree
-  headers/translation units and \code{TreeWidget.cpp} (with \code{-DUSE_IMGUI}) completed
-  without warnings; the asset generator script explicitly ignores the
-  pre-existing unused-function warning in unrelated terrain math source.
+  2071 checks, 0 failures (canonical nine assets plus 150-entry validation
+  library discovery, validation, canonical round-trip and VK model library
+  checks).
+  \item Standalone CPU test builds for the tree scripts are warning-free:
+  the scripts exclude the unrelated terrain-only
+  \code{SatelliteDistance.cpp}/\code{RasterHeightFunction.cpp} sources, which
+  are not needed by the tree/document tests. Direct
+  \code{g++ -std=c++23 -DUSE_IMGUI -fsyntax-only} on \code{TreeWidget.cpp}
+  also completed without warnings. Asset generation measured 150
+  validation-library trees in about 0.7 s generation + 0.24 s model export
+  (full log in \fpath{logs/trees/tree_assets_library.log}).
 \end{itemize}
 
 \subsection{Validation and limitations}
