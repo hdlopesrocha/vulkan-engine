@@ -4,6 +4,8 @@
 #include <cmath>
 #include <utility>
 
+#include "src/geometry/character/CharacterAnatomyBuilder.hpp"
+
 namespace {
 
 CharacterPrimitive makeEllipsoid(const glm::vec3& center,
@@ -112,6 +114,15 @@ void CharacterGeometryLibrary::createDefaultHumanTemplates() {
         makeEllipsoid({0.0f, -0.030f, -0.035f}, {0.052f, 0.050f, 0.055f},
                       CharacterMaterialStyle::Shoes),
     });
+}
+
+GeometryTemplateKey CharacterGeometryLibrary::createAnatomyTemplate(
+    const CharacterSkeleton& skeleton, const CharacterAnatomyProfile& profile,
+    const std::string& name, uint32_t schemaVersion) {
+    std::vector<CharacterPrimitive> primitives =
+        CharacterAnatomyBuilder::buildAll(skeleton, profile);
+    return createTemplate("human.anatomy", name, schemaVersion,
+                          std::move(primitives));
 }
 
 GeometryTemplateKey CharacterGeometryLibrary::createTemplate(
@@ -291,6 +302,18 @@ float CharacterGeometryLibrary::evaluateWorld(
     const float local = geometry->evaluateLocal(localPoint);
     if (localDistance) *localDistance = local;
     return local * minScale(scale);
+}
+
+float CharacterGeometryLibrary::evaluateLayerWorld(
+    const GeometryTemplateKey& key, const glm::vec3& worldPoint,
+    const glm::vec3& position, const glm::quat& rotation,
+    const glm::vec3& scale, AnatomicalLayer layer) const {
+    const CharacterGeometryTemplate* geometry = find(key);
+    if (!geometry) return 1.0e30f;
+    const glm::quat q = glm::normalize(rotation);
+    const glm::vec3 localPoint =
+        safeInverseScale(scale) * (glm::conjugate(q) * (worldPoint - position));
+    return geometry->evaluateLayerLocal(localPoint, layer) * minScale(scale);
 }
 
 bool CharacterGeometryLibrary::normalWorld(

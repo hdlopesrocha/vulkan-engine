@@ -10,6 +10,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "src/core/character/CharacterAnatomyProfile.hpp"
+#include "src/core/character/CharacterSkeleton.hpp"
 #include "src/core/character/GeometryTemplateKey.hpp"
 #include "src/geometry/character/CharacterGeometryTemplate.hpp"
 
@@ -25,6 +27,13 @@ public:
 
     void clear();
     void createDefaultHumanTemplates();
+
+    // Builds and registers a content-hashed rest-pose template containing the
+    // full multilayer anatomy built by CharacterAnatomyBuilder.
+    GeometryTemplateKey createAnatomyTemplate(
+        const CharacterSkeleton& skeleton,
+        const CharacterAnatomyProfile& profile,
+        const std::string& name = "anatomy", uint32_t schemaVersion = 1);
 
     GeometryTemplateKey createTemplate(
         const std::string& nameSpace, const std::string& name,
@@ -55,6 +64,12 @@ public:
                         const glm::quat& rotation,
                         const glm::vec3& scale,
                         float* localDistance = nullptr) const;
+    float evaluateLayerWorld(const GeometryTemplateKey& key,
+                             const glm::vec3& worldPoint,
+                             const glm::vec3& position,
+                             const glm::quat& rotation,
+                             const glm::vec3& scale,
+                             AnatomicalLayer layer) const;
     bool normalWorld(const GeometryTemplateKey& key,
                      const glm::vec3& worldPoint,
                      const glm::vec3& position,
