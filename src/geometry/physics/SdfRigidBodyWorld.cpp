@@ -152,6 +152,29 @@ bool SdfRigidBodyWorld::removeBody(uint32_t id) {
     return true;
 }
 
+bool SdfRigidBodyWorld::makeDynamic(uint32_t id, float density,
+                                    const SdfGeometryLibrary::MassProperties& massProps,
+                                    const glm::vec3& linearVelocity,
+                                    const glm::vec3& angularVelocity,
+                                    uint32_t group, uint32_t mask) {
+    SdfRigidBody* b = findBody(id);
+    if (!b || b->geometryId == 0u) return false;
+    b->isStatic = false;
+    b->isKinematic = false;
+    b->sleeping = false;
+    b->sleepTimer = 0.0f;
+    b->collisionGroup = group;
+    b->collisionMask = mask;
+    b->linearVelocity = linearVelocity;
+    b->angularVelocity = angularVelocity;
+    b->accumulatedForce = glm::vec3(0.0f);
+    b->accumulatedTorque = glm::vec3(0.0f);
+    b->setMassProperties(massProps, density);
+    b->updateWorldBounds(library_);
+    broadPhase_.update(b->id, b->worldBoundsMin, b->worldBoundsMax, false);
+    return true;
+}
+
 SdfRigidBody* SdfRigidBodyWorld::findBody(uint32_t id) {
     for (SdfRigidBody& b : bodies_) if (b.id == id) return &b;
     return nullptr;
@@ -256,6 +279,11 @@ void SdfRigidBodyWorld::step(float dt, const SdfWallDestructionSettings::Physics
             }
             if (hitBodyId != 0u) {
                 ++stats_.continuousHits;
+                // A zero-time hit is a resting/overlapping contact that the
+                // discrete solver resolves. Applying the impact-only
+                // tangential damping here would bleed a rolling body's speed
+                // every frame (the normal contact is already continuous).
+                const bool restingContact = earliestT <= 1.0e-5f;
                 b.position += b.linearVelocity * earliestT;
                 const float vn = glm::dot(b.linearVelocity, earliestNormal);
                 if (vn < 0.0f) {
@@ -267,7 +295,9 @@ void SdfRigidBodyWorld::step(float dt, const SdfWallDestructionSettings::Physics
                     const glm::vec3 vnVec = earliestNormal * vn;
                     const glm::vec3 vt = b.linearVelocity - vnVec;
                     const float mu = std::clamp(settings.dynamicFriction, 0.0f, 1.0f);
-                    b.linearVelocity = vt * (1.0f - mu * 0.25f) -
+                    const float tangentKeep = restingContact ? 1.0f
+                                                             : (1.0f - mu * 0.25f);
+                    b.linearVelocity = vt * tangentKeep -
                                        earliestNormal * (vn * e);
                 }
                 // Leave the body at the conservative-advancement hit

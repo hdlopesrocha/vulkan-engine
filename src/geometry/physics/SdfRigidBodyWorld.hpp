@@ -65,6 +65,14 @@ public:
         float friction = 0.55f, float restitution = 0.15f,
         uint32_t group = 8u, uint32_t mask = 0xFFFFFFFFu);
     bool removeBody(uint32_t id);
+    // Converts a body (for example a supported masonry brick) into an
+    // independent dynamic rigid body in place, preserving its id and transform.
+    bool makeDynamic(uint32_t id, float density,
+                     const SdfGeometryLibrary::MassProperties& massProps,
+                     const glm::vec3& linearVelocity = glm::vec3(0.0f),
+                     const glm::vec3& angularVelocity = glm::vec3(0.0f),
+                     uint32_t group = 8u, uint32_t mask = 0xFFFFFFFFu);
+    void setBroadPhaseCellSize(float cellSize) { broadPhase_.configure(cellSize); }
 
     SdfRigidBody* findBody(uint32_t id);
     const SdfRigidBody* findBody(uint32_t id) const;

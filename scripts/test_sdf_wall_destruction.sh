@@ -11,6 +11,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/sdf_wall_destruction_test.cpp \
     src/geometry/physics/*.cpp \
     src/core/settings/SdfWallDestructionSettings.cpp \
+    src/core/settings/SdfMasonryWallDestructionSettings.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/GeoJsonValue.cpp \
     -o "$OUT_DIR/sdf_wall_destruction_test"

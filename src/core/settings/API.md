@@ -11,6 +11,7 @@ Public header contracts for this module. Include the owning header directly.
 | `FoliageSettings.hpp` | `foliage::FoliageSettings` (`enabled`, builder density/size/jitter/cardsPerCluster/leafTypeOverride/seed/cardLod, wind/flutter/sway/cull/alphaCutoff/tint) and `foliage::hashSettings()`. |
 | `MatrixSphereSettings.hpp` | `MatrixSphereSettings` (sphere/rain/`glyphShadow*`/`lensFlare*`/camera logical fields; `clamp()`, `validate()`, `contentHash()`, `writeJson()`, `readJson()`). |
 | `SdfWallDestructionSettings.hpp` | `SdfWallDestructionSettings` (nested `Wall`, `Sphere`, `Fracture`, `Physics`, `Visual`; `clamp()`, `validate()`, `contentHash()`, `writeJson()`, `readJson()`, `substepSeconds()`, `fixedStepsForDuration()`). |
+| `SdfMasonryWallDestructionSettings.hpp` | `SdfMasonryWallDestructionSettings` (nested `Wall` running-bond brick/mortar modules, `Sphere` rolling projectile, `Structure` mortar strength/direct-impact/damage/crack-front/support delay/load transfer, `Physics` fixed 30 Hz x 4 substeps and `Visual` dust/debris; `clamp()`, `validate()`, `contentHash()`, `writeJson()`, `readJson()`, `substepSeconds()`, `fixedStepsForDuration()`). |
 | `document/SettingsDocument.hpp` | `SettingsDocument` — complete `.vksettings` document; see `document/API.md`. |
 | `document/SettingsSerializer.hpp` | `serializeSettings()`, `applySettingsJson()`, `validateSettings()`, `applyBuiltinGraphicsPreset()`. |
 | `document/SettingsDocumentKind.hpp` | `SettingsDocumentKind { Weather, Scene, Animation, Model }` and key/extension/directory helpers. |

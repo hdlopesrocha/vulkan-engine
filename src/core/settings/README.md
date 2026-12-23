@@ -15,7 +15,8 @@ Shared configuration aggregates, pure POD settings types and the complete
 | `document/` | Complete `.vksettings` v1 document model/library/serializer and Minimal/Maximum graphics profiles. See [document/README.md](document/README.md). |
 | `FoliageSettings.hpp`, `FoliageCardLod.hpp`, `FoliageLeafType.hpp` | Shared foliage builder/renderer settings, optional card rank cap and leaf atlas types. |
 | `MatrixSphereSettings.hpp/.cpp` | Per-sequence/per-scene logical Matrix Digital Rain Sphere configuration: sphere radius/transparency/emission/rim/internal illumination/colours, rain depth/density/stream count/chars/speed/length/change interval/glyph size/brightness/trail/seed, ten `glyphShadow*` controls, eleven `lensFlare*` controls and camera distance/orbit/push-in/FOV; clamp/validate/contentHash and deterministic JSON codec (logical params/seeds only, never GPU payloads). |
-| `SdfWallDestructionSettings.hpp/.cpp` | Per-sequence serializable SDF brick-wall destruction controls (wall/brick/mortar, sphere, fracture, physics, visual), clamp/validate/hash, JSON codec and fixed-step helpers. Default disabled; 120 Hz fixed step. |
+| `SdfWallDestructionSettings.hpp/.cpp` | Per-sequence serializable SDF brick-wall destruction controls (wall/brick/mortar, sphere, fracture, physics, visual), clamp/validate/hash, JSON codec and fixed-step helpers. Default disabled; 120 Hz fixed step (Voronoi Animation A). |
+| `SdfMasonryWallDestructionSettings.hpp/.cpp` | Per-sequence serializable individual-brick masonry destruction controls (running-bond wall/brick/mortar, projectile sphere, simplified mortar/support structure, physics, visual), clamp/validate/hash, JSON codec and fixed-step helpers. Default disabled; 30 Hz output with 4 substeps = 120 Hz physics (Animation B, no Voronoi path). |
 
 `Settings` is nested inside `SettingsDocument` (`settings` block) rather than
 being persisted through standalone path literals. `assets/settings/` ships
