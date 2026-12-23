@@ -26,19 +26,21 @@
 //   * by the procedural generator compute shader, which bakes a representative
 //     z=0.5 slice into the legacy five texture arrays as preview/fallback.
 //
-// `q` is the world-space tile coordinate: q = worldPos * worldUVScale, so one
-// unit of q is one texture-array tile and all families wrap exactly at integer
-// tile boundaries. Component percentages live in p.componentA and select the
-// local component weights; p.componentB.y is the physical relief depth.
+// `q` is the continuous 3D material coordinate (world or local rigid frame;
+// see Proc3Displacement.glsl): one unit of q is one texture-array tile and all
+// families wrap exactly at integer tile boundaries. Component percentages live
+// in p.componentA and select the local component weights; p.componentB.y is
+// the physical relief depth.
 //
 // Pure GLSL 460: no descriptor bindings, no UBO, no image samplers. The caller
 // supplies the ProceduralTextureParamsGpu record (by value).
 //
-// Layout: common/ holds shared types/math/lattice/component/composition
-// helpers; materials/ holds one family dispatcher and one recipe file per
-// material subtype (included in the branch scope of proc3FamilyFields below so
-// no call/context overhead is emitted in SPIR-V); this file owns the shared
-// setup, dispatch and teardown.
+// Layout: common/ holds shared types/math/lattice/component/composition/
+// displacement/appearance helpers; materials/ holds 14 category folders with
+// Category.glsl dispatch + Recipe.glsl builders and one profile file per
+// material (included in branch scope below so no per-material call/context
+// overhead is emitted in SPIR-V); this file owns the shared setup, dispatch
+// and teardown.
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "../../types/ProceduralTextureParamsGpu.glsl"
@@ -48,6 +50,19 @@
 #include "common/Proc3Lattice.glsl"
 #include "common/Proc3Components.glsl"
 #include "common/Proc3Block.glsl"
+#include "materials/ground/Category.glsl"
+#include "materials/grass/Category.glsl"
+#include "materials/rock/Category.glsl"
+#include "materials/sand/Category.glsl"
+#include "materials/mud/Category.glsl"
+#include "materials/gravel/Category.glsl"
+#include "materials/masonry/Category.glsl"
+#include "materials/tile/Category.glsl"
+#include "materials/wood/Category.glsl"
+#include "materials/bark/Category.glsl"
+#include "materials/metal/Category.glsl"
+#include "materials/coating/Category.glsl"
+#include "materials/organic/Category.glsl"
 
 // Family dispatcher: shared setup/teardown around one material recipe file.
 Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) {
@@ -83,35 +98,51 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
     f.waterMask = 0.0;
     f.wetMask = 0.0;
     f.jointMask = -1.0;
+    f.materialStyle = vec4(0.0);
 #endif
     float erg = erosion * 0.06;
 
+    // Category dispatch selects the material-specific profile file by base
+    // index (or expanded subtype) inside each category index header.
     if (fam == 0) {
-#include "materials/Proc3MaterialGround.glsl"
+        proc3EvaluateGroundCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                    erosion, erg, f);
     } else if (fam == 1) {
-#include "materials/Proc3MaterialGrass.glsl"
+        proc3EvaluateGrassCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                   erosion, erg, f);
     } else if (fam == 2) {
-#include "materials/Proc3MaterialRock.glsl"
+        proc3EvaluateRockCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                  erosion, erg, f);
     } else if (fam == 3) {
-#include "materials/Proc3MaterialSand.glsl"
+        proc3EvaluateSandCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                  erosion, erg, f);
     } else if (fam == 4) {
-#include "materials/Proc3MaterialMud.glsl"
+        proc3EvaluateMudCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                 erosion, erg, f);
     } else if (fam == 5) {
-#include "materials/Proc3MaterialGravel.glsl"
+        proc3EvaluateGravelCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                    erosion, erg, f);
     } else if (fam == 6) {
-#include "materials/Proc3MaterialMasonry.glsl"
+        proc3EvaluateMasonryCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                     erosion, erg, f);
     } else if (fam == 7) {
-#include "materials/Proc3MaterialTile.glsl"
+        proc3EvaluateTileCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                  erosion, erg, f);
     } else if (fam == 8) {
-#include "materials/Proc3MaterialWood.glsl"
+        proc3EvaluateWoodCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                  erosion, erg, f);
     } else if (fam == 9) {
-#include "materials/Proc3MaterialBark.glsl"
+        proc3EvaluateBarkCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                  erosion, erg, f);
     } else if (fam == 10) {
-#include "materials/Proc3MaterialMetal.glsl"
+        proc3EvaluateMetalCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                   erosion, erg, f);
     } else if (fam == 11) {
-#include "materials/Proc3MaterialCoating.glsl"
+        proc3EvaluateCoatingCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                     erosion, erg, f);
     } else {
-#include "materials/Proc3MaterialOrganic.glsl"
+        proc3EvaluateOrganicCategory(p, q, wq, seed, rows, aspect, jw, bevel,
+                                     erosion, erg, f);
     }
 
     // Accent and water components depend on the structural gap layout, so

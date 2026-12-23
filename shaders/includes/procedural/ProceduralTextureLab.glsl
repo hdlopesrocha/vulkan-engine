@@ -256,18 +256,16 @@ float procLabGeometryLipschitzWorld(vec2 uvScale, float contributionScale) {
     for (int i = 0; i < count; ++i) {
         const float relief = procLabEntryReliefMeters(i);
         if (relief <= 1.0e-6) continue;
+        const ProceduralTextureParamsGpu ep = proceduralLab.entries[i].params;
         const float ws = procLabEntryWorldScale(
             uvScale, contributionScale * globalScale *
                          proceduralLab.entries[i].coverage.y);
-        const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const float Lq = max(
-            proceduralLab.entries[i].params.lipParams.x, 1.0e-4);
-        const float legacyL = 1.65 * abs(relief) * Lq /
-                              max(tileWorld, 1.0e-6);
+        const float worldScale = proc3CoordinateWorldScaleField(
+            ep.lipParams.z, ws);
+        const float Lbase = proc3ShiftLipschitzWorld(ep, relief, worldScale);
         const bool hasGraph =
             proceduralLab.entryGraphs[i].header.x > 0u;
-        maxL = max(maxL, hasGraph ? max(legacyL * 2.0, 1.0e-4)
-                                  : legacyL);
+        maxL = max(maxL, hasGraph ? max(Lbase * 2.0, 1.0e-4) : Lbase);
         maxRelief = max(maxRelief, relief);
     }
     const float freq = max(2.0, floor(max(proceduralLab.noiseA.y, 1.0) + 0.5));
@@ -296,18 +294,16 @@ float procLabGeometryCellBoundaryDistance(vec3 worldPos, vec3 worldDir,
         // are the graph Instance cell faces, not the legacy profile lattice);
         // do not clamp the march to the unrelated legacy material cells.
         if (proceduralLab.entryGraphs[i].header.x > 0u) continue;
+        const ProceduralTextureParamsGpu ep = proceduralLab.entries[i].params;
         const float ws = procLabEntryWorldScale(
             uvScale, contributionScale * globalScale *
                          proceduralLab.entries[i].coverage.y);
-        const vec4 cellParams = proceduralLab.entries[i].params.cellParams;
-        const vec3 cellOffset =
-            proceduralLab.entries[i].params.cellOffset.xyz;
+        const vec4 cellParams = ep.cellParams;
+        const vec3 q = proc3CoordinateTransform(ep, base, ws);
+        const vec3 dq = proc3CoordinateDirection(ep, dir, ws);
         best = min(best, proc3CellBoundaryDistanceFields(
                              cellParams.xyz, int(cellParams.w + 0.5),
-                             cellOffset,
-                             proceduralLab.entries[i].params.shapeB.y,
-                             proceduralLab.entries[i].params.header.w,
-                             base * ws, dir * ws));
+                             vec3(0.0), ep.shapeB.y, ep.header.w, q, dq));
     }
     return best;
 #endif
@@ -331,6 +327,7 @@ Proc3Sample procEvaluateLabSampleLod(int brush, vec3 worldPos, vec2 uvScale,
     res.accentWeight = 0.0;
     res.water = 0.0;
     res.wet = 0.0;
+    res.emissive = vec3(0.0);
 
     // Explicit unassigned/background share: a neutral surface record.
     res.albedo += proceduralLab.background.rgb * lw.background;
@@ -346,15 +343,16 @@ Proc3Sample procEvaluateLabSampleLod(int brush, vec3 worldPos, vec2 uvScale,
     for (int i = 0; i < count; ++i) {
         float w = lw.w[i];
         if (w <= 1.0e-6) continue;
+        const ProceduralTextureParamsGpu ep = proceduralLab.entries[i].params;
         float ws = procLabEntryWorldScale(
             uvScale, contributionScale * globalScale *
                          proceduralLab.entries[i].coverage.y);
-        vec3 q = lw.coord * ws;
+        vec3 q = proc3CoordinateTransform(ep, lw.coord, ws);
         const float mappingScale = proceduralLab.mapping.x > 0.5
             ? max(abs(proceduralLab.mapping.y), 1.0e-6) : 1.0;
-        const float qPixel = max(pixelWorld, 0.0) * mappingScale * ws;
-        const uint paramsSeed =
-            proceduralLab.entries[i].params.header.w;
+        const float qPixel = max(pixelWorld, 0.0) * mappingScale *
+                             proc3CoordinateWorldScaleField(ep.lipParams.z, ws);
+        const uint paramsSeed = ep.header.w;
         Proc3Sample ps = procEntrySampleLod(true, true, i, paramsSeed, q,
                                             qPixel);
         res.albedo += ps.albedo * w;
@@ -363,6 +361,7 @@ Proc3Sample procEvaluateLabSampleLod(int brush, vec3 worldPos, vec2 uvScale,
         res.ao += ps.ao * w;
         res.water += ps.water * w;
         res.wet += ps.wet * w;
+        res.emissive += ps.emissive * w;
         res.relief += ps.relief * w;
         res.height += ps.height * w;
         res.primaryWeight += ps.primaryWeight * w;

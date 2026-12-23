@@ -195,6 +195,11 @@ Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
         albedo = mix(albedo, motifColor, motif * 0.90);
     }
     albedo *= 1.0 + clamp(p.shapeD.z, 0.0, 1.0) * edgeNear * 0.12;
+    // Material-file appearance details: contrast/saturation, roughness, AO
+    // and gloss/emissive modulation.
+    albedo = clamp(mix(vec3(dot(albedo, vec3(0.2126, 0.7152, 0.0722))),
+                       albedo, clamp(1.0 + f.materialStyle.w, 0.0, 1.8)) *
+                   (1.0 + f.materialStyle.w * 0.15), 0.0, 1.0);
 
     float micro = clamp(p.surfaceB.y, 0.0, 1.0) *
                   clamp(0.35 + 0.65 * qShade, 0.0, 1.5) *
@@ -218,12 +223,14 @@ Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
              p.surfaceA.z * 0.22;
     rough = mix(rough, min(rough, 0.22),
                 clamp(p.surfaceA.w * 0.55, 0.0, 0.8));
+    rough += f.materialStyle.x * 0.25;
     rough = clamp(rough, 0.02, 1.0);
 
     float aoStrength = clamp(p.surfaceB.x, 0.0, 1.0);
     float cavity = w.z * (0.55 + 0.35 * clamp(p.shapeA.w, 0.0, 1.5)) +
                    pore * clamp(p.shapeC.y, 0.0, 1.0) * 0.25;
-    float ao = clamp(1.0 - aoStrength * cavity, 0.15, 1.0);
+    float ao = clamp(1.0 - aoStrength * cavity *
+                     clamp(1.0 + f.materialStyle.y, 0.2, 2.0), 0.15, 1.0);
 
     // Water: puddle surfaces become dark, smooth, reflective and unoccluded;
     // wet films darken and gloss the underlying material.
@@ -257,7 +264,9 @@ Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
     s.accentWeight = w.w;
     s.water = clamp(water, 0.0, 1.0);
     s.wet = wet;
-    return s;
+    s.emissive = p.colorD.rgb *
+                 max(f.materialStyle.z, 0.0) * 0.65;
+    return proc3ApplyProfileAppearance(p, s, q, qPixel);
 }
 
 Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p,

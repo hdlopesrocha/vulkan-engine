@@ -1,0 +1,13 @@
+#ifndef PROC3_MAT_WOOD_WOOD_015_GLSL
+#define PROC3_MAT_WOOD_WOOD_015_GLSL
+
+// Procedural material profile: Wood_015
+// Category: wood
+// This file owns the material's structural recipe parameters, appearance
+// response and displacement/detail tuning consumed by Recipe.glsl.
+recipeA = vec4(1.0000f, 0.5000f, 0.0400f, 0.0000f);
+recipeB = vec4(0.0342f, 0.1000f, 0.8000f, 1.0000f);
+recipeC = vec4(0.1155f, 0.7500f, 0.0400f, 0.5500f);
+recipeD = vec4(0.0200f, 1.0000f, 0.0400f, 0.4437f);
+
+#endif // PROC3_MAT_WOOD_WOOD_015_GLSL

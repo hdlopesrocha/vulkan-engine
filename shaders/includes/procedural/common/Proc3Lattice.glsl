@@ -48,7 +48,10 @@ bool proc3CellLattice(const ProceduralTextureParamsGpu p, out vec3 counts,
     counts = max(floor(p.cellParams.xyz + 0.5), vec3(1.0));
     bond = flags & 3;
     useWarp = (flags & 4) != 0;
-    offset = p.cellOffset.xyz;
+    // bit4 records the old constant gravel lattice offset; cellOffset.xyz is
+    // now the material-local coordinate origin (see Proc3Math coordinate
+    // helpers), so the constant lattice offset is reconstructed here.
+    offset = ((flags & 16) != 0) ? vec3(0.37, 0.61, 0.19) : vec3(0.0);
     return (flags & 8) != 0;
 }
 
@@ -80,7 +83,9 @@ float proc3CellBoundaryDistanceFields(vec3 cnt, int flags, vec3 offset,
     vec3 base = q;
     if (useWarp && amount > 1.0e-4)
         base = proc3Warp(q, amount, float(headerSeed % 100000u) + 13.0);
-    vec3 c = (base + offset) * cnt;
+    const vec3 latticeOffset = ((flags & 16) != 0)
+        ? vec3(0.37, 0.61, 0.19) : vec3(0.0);
+    vec3 c = (base + latticeOffset) * cnt;
     if (bond == 1) {
         const float row = mod(floor(c.y), cnt.y);
         const float st = mod(row, 2.0) * 0.5;
@@ -122,7 +127,7 @@ float proc3CellBoundaryDistanceFields(vec3 cnt, int flags, vec3 offset,
 float proc3CellBoundaryDistance(const ProceduralTextureParamsGpu p,
                                 const vec3 q, const vec3 dq) {
     return proc3CellBoundaryDistanceFields(
-        p.cellParams.xyz, int(p.cellParams.w + 0.5f), p.cellOffset.xyz,
+        p.cellParams.xyz, int(p.cellParams.w + 0.5f), vec3(0.0),
         p.shapeB.y, p.header.w, q, dq);
 }
 

@@ -1,0 +1,44 @@
+#ifndef PROC3_CATEGORY_METAL_GLSL
+#define PROC3_CATEGORY_METAL_GLSL
+
+// metal category material index: selects the per-profile GLSL file by
+// base material index (header.x) or, for expanded subtype recipes, by subtype
+// (header.z), then runs the category recipe builder.
+#include "Recipe.glsl"
+
+void proc3EvaluateMetalCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq, float seed, float rows, float aspect, float jw, float bevel, float erosion, float erg, inout Proc3Fields f) {
+    vec4 recipeA = vec4(0.0);
+    vec4 recipeB = vec4(0.0);
+    vec4 recipeC = vec4(0.0);
+    vec4 recipeD = vec4(0.0);
+    if (int(p.header.z + 0.5) == 11) {
+    #include "Painted_Metal.glsl"
+    } else if (int(p.header.z + 0.5) == 12) {
+    #include "Corroded_Metal.glsl"
+    } else if (int(p.header.z + 0.5) == 13) {
+    #include "Worn_Metal.glsl"
+    } else if (p.header.x == 5u) {
+    #include "Metal_Pattern_008.glsl"
+    } else if (p.header.x == 19u) {
+    #include "Sci-fi_Armor_001.glsl"
+    } else if (p.header.x == 20u) {
+    #include "Greeble_Techno_002.glsl"
+    } else if (p.header.x == 56u) {
+    #include "Plastic_Mesh_001.glsl"
+    } else if (p.header.x == 94u) {
+    #include "Sci-fi_Floor_002.glsl"
+    } else if (p.header.x == 95u) {
+    #include "Sci-fi_Floor_001.glsl"
+    } else if (p.header.x == 96u) {
+    #include "Metal_Plate_Sci-fi_002.glsl"
+    } else if (p.header.x == 97u) {
+    #include "Metal_Plate_011.glsl"
+    } else if (p.header.x == 98u) {
+    #include "Sci-Fi_Wall_014.glsl"
+    } else if (p.header.x == 99u) {
+    #include "Metal_Panels_009.glsl"
+        }
+    proc3BuildMetal(p, q, wq, seed, rows, aspect, jw, bevel, erosion, erg, recipeA, recipeB, recipeC, recipeD, f);
+}
+
+#endif // PROC3_CATEGORY_METAL_GLSL

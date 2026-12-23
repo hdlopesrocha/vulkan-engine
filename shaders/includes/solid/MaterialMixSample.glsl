@@ -292,6 +292,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         float procWater = 0.0;
         float procWet = 0.0;
         float procMetallic = 0.0;
+        vec3 procEmissive = vec3(0.0);
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         const bool p3 = proc3BrushEnabled(m);
         if (p3) {
@@ -303,6 +304,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             procMetallic = clamp(ps.metallic, 0.0, 1.0);
             procWater = clamp(ps.water, 0.0, 1.0);
             procWet = clamp(ps.wet, 0.0, 1.0);
+            procEmissive = ps.emissive;
             procHeightAccum += clamp(ps.height, 0.0, 1.0) * cw;
         } else
 #else
@@ -366,7 +368,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                              clamp(procWater * 0.92 + procWet * 0.28,
                                    0.0, 1.0));
         }
-        vec3 sampleEmissive = vec3(0.0);
+        vec3 sampleEmissive = p3 ? procEmissive : vec3(0.0);
         float sampleHeight = 0.0;
 
         SurfaceEffectContext seCtx;

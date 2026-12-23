@@ -98,4 +98,7 @@ vec3 proc3Warp(vec3 q, float amount, float seed) {
     return q + n * (amount * 0.5);
 }
 
+#include "Proc3Displacement.glsl"
+#include "Proc3Appearance.glsl"
+
 #endif // PROC3_MATH_GLSL

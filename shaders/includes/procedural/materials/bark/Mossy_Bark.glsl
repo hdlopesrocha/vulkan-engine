@@ -1,0 +1,13 @@
+#ifndef PROC3_MAT_BARK_MOSSY_BARK_GLSL
+#define PROC3_MAT_BARK_MOSSY_BARK_GLSL
+
+// Procedural material profile: Mossy Bark
+// Category: bark
+// This file owns the material's structural recipe parameters, appearance
+// response and displacement/detail tuning consumed by bark/Recipe.glsl.
+recipeA = vec4(0.0000f, 0.2000f, 0.1400f, 0.5800f);
+recipeB = vec4(0.0500f, 0.6000f, 0.9000f, 1.0000f);
+recipeC = vec4(0.2200f, 0.9000f, 0.0600f, 0.5800f);
+recipeD = vec4(1.0000f, 0.0200f, 0.0500f, 0.0600f);
+
+#endif // PROC3_MAT_BARK_MOSSY_BARK_GLSL

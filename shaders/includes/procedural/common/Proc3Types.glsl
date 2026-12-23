@@ -44,6 +44,10 @@ struct Proc3Fields {
     float motif;       // geometric colour pattern mask [0,1] (shading only)
     float waterMask;   // standing water/puddle coverage [0,1] (shading only)
     float wetMask;     // thin wet film coverage [0,1] (shading only)
+    // Per-material appearance/displacement response authored by the material
+    // profile file: x = roughness bias, y = AO/cavity bias, z = emissive bias,
+    // w = albedo contrast/saturation bias.
+    vec4 materialStyle;
 };
 #endif
 
@@ -60,6 +64,7 @@ struct Proc3Sample {
     float accentWeight;
     float water;           // resolved water film/puddle response [0,1]
     float wet;             // thin wetness sheen [0,1]
+    vec3 emissive;         // linear emitted radiance (lava/crystal accents)
 };
 
 #endif // PROC3_TYPES_GLSL

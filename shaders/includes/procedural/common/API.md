@@ -24,14 +24,24 @@
 ### `Proc3Types.glsl`
 - `PROC3_TECH_UNION=0`, `PROC3_TECH_INTERSECTION=1`, `PROC3_TECH_SURFACE_SHIFT=2`.
 - `struct Proc3Cell { vec3 local; vec3 cell; float hash; float hash2; float edge; }`.
-- `struct Proc3Fields` (geometry-only reduced subset under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`: `sdSolid`, `sdAccent`, `macro`, `accentBias`; full adds `sdWater`, `accentMask`, `gapEstimate`, `bump`, `cellHash`, `secondaryMix`, `jointMask`, `strata`, `motif`, `waterMask`, `wetMask`).
-- `struct Proc3Sample { height, relief, albedo, roughness, metallic, ao, primaryWeight, secondaryWeight, jointWeight, accentWeight, water, wet }`.
+- `struct Proc3Fields` (geometry-only reduced subset under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`: `sdSolid`, `sdAccent`, `macro`, `accentBias`; full adds `sdWater`, `accentMask`, `gapEstimate`, `bump`, `cellHash`, `secondaryMix`, `jointMask`, `strata`, `motif`, `waterMask`, `wetMask`, `materialStyle` = `(roughnessBias, aoBias, emissiveBias, contrastBias)`).
+- `struct Proc3Sample { height, relief, albedo, roughness, metallic, ao, primaryWeight, secondaryWeight, jointWeight, accentWeight, water, wet, vec3 emissive }`.
 
 ### `Proc3Math.glsl`
-- `proc3NormalizedPct`, `proc3Technique`, `proc3SurfaceShift`, `proc3Wave`, `proc3Wave1`, `proc3Fbm`, `proc3FbmLod`, `proc3DetailLod01`, `proc3Warp`.
+- `proc3NormalizedPct`, `proc3Technique`, `proc3SurfaceShift`, `proc3Wave`, `proc3Wave1`, `proc3Fbm`, `proc3FbmLod`, `proc3DetailLod01`, `proc3Warp`; includes `Proc3Displacement.glsl` and `Proc3Appearance.glsl`.
+
+### `Proc3Displacement.glsl` / `Proc3SubtypeDetail.glsl`
+- `struct Proc3CoordinateControls { float frequency; bool local; vec3 origin; float yaw; }`, `proc3DecodeCoordinate(ProceduralTextureParamsGpu)`, `proc3CoordinateFrequency`, `proc3CoordinateWorldScale`, `proc3RotateY`.
+- `proc3CoordinateTransformFields(float signedZ, vec3 origin, float yaw, vec3 worldPos, float baseWorldScale)`, `proc3CoordinateDirectionFields(float signedZ, float yaw, vec3 worldDir, float baseWorldScale)`, `proc3CoordinateWorldScaleField(float signedZ, float baseWorldScale)`, `proc3CoordinateTransform(ProceduralTextureParamsGpu, vec3 worldPos, float baseWorldScale)`, `proc3CoordinateDirection(ProceduralTextureParamsGpu, vec3 worldDir, float baseWorldScale)`. Positive `lipParams.z` = world, negative = local rigid frame (origin `cellOffset.xyz`, yaw `cellOffset.w` radians).
+- `struct Proc3DisplacementControlsGpu { float positiveGain; float negativeGain; float strength; float detailScale; float noiseIntensity; float influence; int scales; }`, `proc3DecodeDisplacement(ProceduralTextureParamsGpu)` (24-bit word in `lipParams.w`: 4-bit positive gain, 4-bit negative gain, 4-bit strength, 4-bit log2 detail scale, 4-bit noise intensity, 2-bit scales-1, 2-bit influence; zero word = legacy defaults), `proc3DisplacementInfluence`, `proc3AsymmetricGain`.
+- `proc3DetailFreq`, `proc3DetailWeight`, `proc3DetailHeight`, `proc3DetailHeightLipschitzQ`, `proc3DetailDisplacementMeters`, `proc3ShiftFromSignedRelief`, `proc3ShiftLipschitzWorld`, `proc3ShiftMaxAbs`, `proc3DetailMaxAbs`, `proc3DetailLipschitzWorld`.
+- `proc3SubtypeFeatureParams(ProceduralTextureParamsGpu, out vec3 freqA, out vec3 freqB, out vec3 freqC, out vec3 weights)`, `proc3SubtypeDetailHeight`, `proc3SubtypeDetailLipschitzQ` — bounded integer-periodic anisotropic 3D detail per family/subtype (16 ground, 7 grass, 10 organic, etc.).
+
+### `Proc3Appearance.glsl`
+- `Proc3Sample proc3ApplyProfileAppearance(ProceduralTextureParamsGpu p, Proc3Sample s, vec3 q, float qPixel)` — full-shading-only (empty under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`) refinement shared by legacy and Graph samples: profile-role albedo palette/spatial variation, spatially varying roughness, metallic/glaze response, cavity AO, porous puddle/thin wet film response and lava/crystal emissive accents; fades periodic detail via `procNoiseOctaveBudget`.
 
 ### `Proc3Lattice.glsl`
-- `proc3Cell`, `proc3Count`, `proc3CellLattice`, `proc3CellBoundaryDistanceFields`, `proc3CellBoundaryDistance`, `proc3CellFor`.
+- `proc3Cell`, `proc3Count`, `proc3CellLattice` (bit 4 of `cellParams.w` reconstructs the constant gravel offset `(0.37, 0.61, 0.19)`), `proc3CellBoundaryDistanceFields`, `proc3CellBoundaryDistance`, `proc3CellFor`.
 
 ### `Proc3Components.glsl`
 - `struct Proc3Accent { float mask; float sd; }`, `Proc3Accent proc3BuildAccent(...)`.
@@ -41,4 +51,4 @@
 - `float proc3ImperfectBlock(vec3 local, vec3 halfExtent, float bevelR, float hash1, float hash2, float jointWidth, float erosion, out vec3 outLocal)`.
 
 ### `Proc3Composition.glsl`
-- `proc3ReliefOfFields`, `proc3ReliefField`, `proc3ComponentWeights`, `proc3LipschitzBound`, `proc3FamilySd`, `procMaterial3DSolidWorld`, `procMaterial3DSolidLipschitzWorld`, `procMaterial3DShiftWorld`, `procMaterial3DShiftLipschitzWorld`, `procMaterial3DShiftField`, `procMaterial3DField`, `procMaterial3DHeight`, `proc3EvaluateFieldsLod`, `procEvaluateMaterial3DLod`, `procEvaluateMaterial3D`.
+- `proc3ReliefOfFields`, `proc3ReliefField`, `proc3ComponentWeights`, `proc3LipschitzBound`, `proc3FamilySd`, `procMaterial3DSolidWorld`, `procMaterial3DSolidLipschitzWorld`, `procMaterial3DShiftWorld`, `procMaterial3DShiftLipschitzWorld`, `procMaterial3DShiftField`, `procMaterial3DField`, `procMaterial3DHeight`, `proc3ApplyProfileAppearance` composition in `proc3EvaluateFieldsLod` (applies `f.materialStyle` roughness/AO/contrast/emissive modulation and returns `Proc3Sample.emissive`), `procEvaluateMaterial3DLod`, `procEvaluateMaterial3D`.
