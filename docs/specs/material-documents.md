@@ -48,7 +48,21 @@ catalogue identity (`name`, `baseIndex`, `family`/`familyId`) plus **every**
   `aoStrength`, `microDetail`, `roughnessVariation`, `glaze`;
 - large-scale/composition: `macroScale`, `fiberScale`, `cellJitter`,
   `hueJitter`, `primaryFraction`, `secondaryFraction`, `jointFraction`,
-  `accentFraction`, `organicBlend`, `sdfRelief`.
+  `accentFraction`, `organicBlend`, `sdfRelief`;
+- optional continuous 3D coordinates (absent in older files → defaults):
+  `coordinateSpace` (0 world, 1 local), `coordinateFrequency` (0.05..32),
+  `coordinateOrigin` (vec3), `coordinateYawDeg`;
+- optional true-SDF displacement controls (absent in older files → authored
+  defaults): `displacementPositive`/`displacementNegative` (0..2),
+  `displacementStrength` (0..1.5), `displacementDetailScale` (0.25..3.36),
+  `displacementNoiseIntensity`/`displacementInfluence` (0..1),
+  `displacementScales` (1..4).
+
+The document always writes the new fields on save; `settingsFromJson()` clamps
+loaded values to the shader-supported ranges and treats missing keys as
+optional for backward compatibility with existing `.vkprocedural` assets. The
+fixed 288-byte GPU record is unchanged: the coordinate/displacement controls
+pack into reserved `lipParams.z/w` and `cellOffset.xyz/w`.
 
 `resetProceduralTextureSettings(baseIndex, settings)` reads the matching
 `.vkprocedural` entry (the compiled family recipes remain an emergency fallback

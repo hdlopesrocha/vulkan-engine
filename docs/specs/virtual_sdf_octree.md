@@ -49,9 +49,12 @@ mechanisms:
   CSG flag, conservative Lipschitz bound and guaranteed clearance; sphere steps
   use `RM_STEP_ETA = 0.98` times `clearance / lip`.
 - Conservative procedural Lipschitz metadata packed on the CPU
-  (`procMaterial3DSolidWorld` normalized to 1-Lipschitz, SurfaceShift bound
-  `procMaterial3DShiftLipschitzWorld`, Lab weighted bound
-  `procLabGeometryLipschitzWorld`).
+  (`procMaterial3DSolidWorld` normalized to 1-Lipschitz, true-displacement
+  `proc3ShiftLipschitzWorld`/`proc3DetailLipschitzWorld` with independent
+  positive/negative gains, strength, multi-scale/subtype detail and coordinate
+  frequency, legacy SurfaceShift bound `procMaterial3DShiftLipschitzWorld`, Lab
+  weighted bound `procLabGeometryLipschitzWorld`). Effective displacement
+  maxima also include the new controls via `proc3BrushDisplacementMaxAbs()`.
 - Material-cell discontinuity clamping (`proc3CellBoundaryDistanceFields`/`proc3CellBoundaryDistance`
   with per-axis forward-face distance; graph-backed Lab entries skip the legacy
   profile cell lattice) and cylindrical branch cuts.
@@ -443,6 +446,14 @@ validation/sync errors were reported for the validated smoke run.
   path. Snow is excluded because its current Lipschitz term uses a point-local
   normal-derivative bound; a regional snow bound would make virtual pruning
   safe there too.
+- The expanded 48 subtype materials and true-displacement controls enlarge
+  conservative procedural bounds (`proc3ShiftLipschitzWorld`/detail terms,
+  coordinate frequency up to 32) and can add up to four detail layers; any
+  frequency/detail setting that increases the Lipschitz bound makes virtual
+  `materialSafe` fail more often and fall back to the exact march, never
+  under-bound it. No new cache/binding layout was needed for the coordinate
+  (signed `lipParams.z` + `cellOffset`) or displacement (24-bit `lipParams.w`)
+  controls.
 - Virtual cells are aligned to real octree nodes and octant paths. A cell that
   straddles a procedural material-cell lattice face is subdivided/fallback
   rather than clipped analytically to the lattice cell; adding a material-cell

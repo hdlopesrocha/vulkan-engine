@@ -311,6 +311,19 @@ a single fallback contribution rather than a zero-weight result.
   projected UVs are the corner's shared UVs multiplied by the contribution's
   `scale` (= the group's `textureScale`). The triplanar UVs themselves stay
   shared: groups differ in scale, not in projection.
+- **Procedural geometry and appearance coupling.** Procedural contributions
+  evaluated by `proc3EvaluateBrushSampleAndHeightLod()` use the profile's
+  continuous 3D coordinate transform (world or local rigid frame) and shared
+  final-field normals; their `Proc3Sample.emissive` (lava/crystal profile
+  emission) is accumulated weight-proportionally into `CornerMix.emissive`
+  alongside Surface Effects emission. Geometry for procedural/Lab fields is
+  already weighted per material contribution (`procProceduralBrushGeometry`
+  sums `w * h_i` for active Lab entries; `displacementInfluence` sharpens this
+  weight as `w^(1+influence)`, always `<= w` so conservative bounds remain
+  valid), and effective displacement bounds include asymmetric gains, strength,
+  multi-scale/subtype detail and coordinate frequency. Material
+  Groups/Terrain Mixers/Texture Mixers continue to weight every contribution
+  while the shared field/normal contract keeps seams continuous.
 - **Normals** are only sampled for contributions carrying
   `weight >= max(dominantWeight * 0.35, 0.02)` and renormalized afterwards, which
   keeps the mixed path at roughly two normal fetches while albedo still blends
@@ -580,8 +593,9 @@ mode from a new shared record at set 0 binding 18; the result is folded into the
 same four-contribution `MaterialMixResult`, so albedo/normal/roughness/AO,
 triplanar mapping, vegetation density and debug views need no second path.
 Because weights are constants, neighbouring nodes and LOD levels see identical
-values — transitions come from the existing barycentric corner blend, not from
-geometry changes.
+values — transitions come from the existing barycentric corner blend and the
+per-contribution weighted procedural geometry relief, not from re-stamping
+nodes or changing octree topology.
 
 Consecutive strokes are predictable: when the node already carries a texture
 mix, `src/geometry/brushes/brush/TextureMixerBrush` blends the existing weights with the

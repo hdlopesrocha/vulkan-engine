@@ -158,13 +158,21 @@ same graph evaluator in `ProceduralMaterialScene.glsl` and
 - empty/disabled/invalid graphs fall back to the legacy profile evaluator or
   the catalogue definition graph, so the studio never renders an undefined
   material;
-- graph geometry uses the same normalized scalar relief path as the existing
-  surface-shift trace (`clamp(-sd * 1.65, -1, 1) * relief`) with a conservative
-  graph Lipschitz multiplier; hit normals use the centered four-vertex
-  tetrahedral displacement gradient, and the ray-march root rejection boxes are
-  clamped to the root node cube;
-- graph samples are converted to `Proc3Sample`, so existing metallic, water,
-  wetness, AO and lab blending/preview debug modes continue to work.
+- graph geometry uses the continuous-3D coordinate transform
+  (`proc3CoordinateTransform`, signed frequency `lipParams.z`, local frame
+  `cellOffset`) and the shared scalar true-SDF shift
+  `proc3ShiftFromSignedRelief()` (asymmetric positive/negative gains multiplied
+  by relief × strength plus up to four band-limited detail layers / subtype
+  detail) with a conservative graph Lipschitz multiplier (`2×` the profile
+  effective bound); hit normals use adaptive central differences of the
+  canonical final field (`rmFinalFieldCentralNormal` / shared
+  `rmIndirectGeoNormal`), and the ray-march root rejection boxes are clamped to
+  the root node cube;
+- graph samples are converted to `Proc3Sample` (including `emissive`) and pass
+  through `proc3ApplyProfileAppearance()`, so the authored profile roles,
+  roughness, metallic, water/wetness, AO, emission and lab blending/preview
+  debug modes remain effective live on the Graph path; Graph geometry-only
+  builds compile out shading appearance.
 
 The ray-march root rejection boxes (`rmRootTestBox` for camera/continuation
 rays and the displacement-expanded shadow root box) are clamped to the root
@@ -273,16 +281,23 @@ material colors.
   `procGraphEvaluateGeometrySdf` uses one `procGraphTileNoise` call site,
   caches `procGraphLocalPoint` for consecutive primitives, skips the stale
   `vals[]` pre-fill, and folds Perlin-family graph noise into one octave loop.
-  The Lab normal stencil samples the four centered tetrahedron vertices
-  directly (the center sample cancels mathematically), and the Lab/non-Lab
-  displacement branches read packed profile fields directly rather than
-  copying the 288-byte `ProceduralTextureParamsGpu` by value.
+  Octree/Lab hit normals use adaptive six-tap central differences of the
+  canonical final field (`rmFinalFieldCentralNormal`/`rmIndirectGeoNormal`,
+  cell/face-clamped epsilon including snow/effects/CSG/detail/displacement),
+  replacing the former four-vertex tetrahedral displacement gradient and
+  separate base+displacement normal split; the Lab/non-Lab displacement
+  branches read packed profile fields directly rather than copying the
+  288-byte `ProceduralTextureParamsGpu` by value and apply continuous
+  world/local coordinates plus asymmetric/multi-scale displacement.
 - SPIR-V size guards for the graph interpreter:
   flat trace <= 600,000 B, procedural trace <= 740,000 B (current sizes after
-  the 2026-12-21 Graph/Surface Effects update: flat trace 554,388 B,
-  procedural trace 616,156 B, flat/procedural solid shade 1,279,796 /
-  1,387,672 B, flat/procedural water shade 1,098,120 / 1,246,040 B,
-  flat/procedural telemetry 640,776 / 702,576 B). Flat trace remains below
+  the December 2026 true-displacement/material-category update, measured with
+  `glslc --target-env=vulkan1.3 -Ishaders/includes` and the Makefile macros:
+  flat trace 561,816 B, procedural trace 687,496 B, flat/procedural solid
+  shade 1,369,780 / 1,560,356 B, flat/procedural water shade 1,245,916 /
+  1,476,580 B, flat/procedural telemetry 647,684 / 773,396 B, procedural
+  virtual trace 713,260 B; the uncompressed trace guards remain the enforced
+  sizes). Flat trace remains below
   the procedural geometry-only trace; the generic Graph interpreter is
   compiled in flat modules too, while the legacy Proc3 evaluator is excluded;
   loaded-only frames still bind flat variants. The full procedural solid
@@ -304,7 +319,9 @@ material colors.
   it is conservative for the authored definitions but a hand-edited graph with
   extreme frequencies can require smaller relief values for clean marching.
 - The generator/thumbnail compute stages continue to evaluate the shared
-  legacy family profile adapter; live octree geometry/shading and the studio
-  graph editor use the data-driven graph evaluator.
+  legacy family profile adapter (`Proc3Appearance` applies profile roles and
+  emission there too); live octree geometry/shading and the studio graph editor
+  use the data-driven graph evaluator plus shared displacement/appearance
+  injection.
 - Source reference maps remain the audited five-map JPEG packs; the studio
   records but never reads back CPU image data for evaluation.

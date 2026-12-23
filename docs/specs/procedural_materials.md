@@ -16,7 +16,13 @@ Component percentages and an organic blend control the composite and how biome
 or ground contributions mix. The GPU generator additionally bakes a
 representative 3D slice into the existing five texture arrays as preview and
 legacy/raster fallback; it never creates texture data on the CPU and the normal
-path never reads texture data back to the CPU.
+path never reads texture data back to the CPU. The live field uses continuous
+3D coordinates (world or rigid local frame) and true-SDF displacement
+`F(p)=d(p)-h(p)` with independent positive/negative gains and up to four
+band-limited detail scales; accepted hit normals are adaptive central
+differences of the final displaced field. The material library has 161
+categorized per-material GLSL files (113 original + 48 expanded subtype
+materials) and a 112-entry CPU recipe catalogue.
 
 Definitive handbook chapter: [`13-procedural-materials.tex`](../handbook/chapters/materials/13-procedural-materials.tex).
 Widget: `widgets/ProceduralMaterialsWidget.*` (exact title
@@ -79,12 +85,14 @@ fit simultaneously in the 41-layer cache.
 
 | File | Role |
 |---|---|
-| `src/geometry/procedural/ProceduralTextureFamily.hpp/.cpp` | 13 families and their subtype name tables |
-| `src/geometry/procedural/ProceduralTextureDocument.hpp/.cpp`, `ProceduralTextureEntry.hpp` | Versioned `.vkprocedural` document (`assets/materials/scene.vkprocedural`) holding the 113-entry catalogue and all authored procedural variables (every `ProceduralTextureSettings` field); `builtin()` caches the asset and `resolvePath()` handles repo-root/`bin/` asset locations. |
-| `src/geometry/procedural/ProceduralTextureSettings.hpp/.cpp` | Complete profile struct (colours, structure, imperfections, surface, component percentages/organic mix/3D relief), reset/pack/equality helpers; `resetProceduralTextureSettings()` reads the `.vkprocedural` entry (fallback compiled defaults only if the asset is absent) |
+| `src/geometry/procedural/ProceduralTextureFamily.hpp/.cpp` | 13 families and expanded subtype name tables (161 named subtypes: 113 original + 48 new subtype materials) |
+| `src/geometry/procedural/ProceduralCoordinateSpace.hpp/.cpp`, `ProceduralDisplacementEncoding.hpp/.cpp` | `ProceduralCoordinateSpace::{World,Local}` + name helper; 24-bit displacement control word pack/unpack (`positiveGain`, `negativeGain`, `strength`, `detailScale`, `noiseIntensity`, `scales`, `influence`) stored in reserved `lipParams.w` |
+| `src/geometry/procedural/ProceduralMaterialRecipe.hpp`, `ProceduralMaterialRecipeCatalog.hpp/.cpp` | Curated recipe model and 112-entry catalogue (all 48 expanded subtypes + 64 existing-profile recipes) with category/shader-file mapping, `findProceduralMaterialRecipe()` and `applyProceduralMaterialRecipe()` |
+| `src/geometry/procedural/ProceduralTextureDocument.hpp/.cpp`, `ProceduralTextureEntry.hpp` | Versioned `.vkprocedural` document (`assets/materials/scene.vkprocedural`) holding the 113-entry catalogue and all authored procedural variables (every `ProceduralTextureSettings` field); new coordinate/displacement fields are optional on load for backward compatibility; `builtin()` caches the asset and `resolvePath()` handles repo-root/`bin/` asset locations. |
+| `src/geometry/procedural/ProceduralTextureSettings.hpp/.cpp` | Complete profile struct (colours, structure, imperfections, surface, component percentages/organic mix/3D relief, coordinate space/frequency/origin/yaw, displacement positive/negative gains/strength/detail scale/noise intensity/scales/influence), reset/pack/equality helpers and `applyProceduralTextureSubtypeDefaults()`; `resetProceduralTextureSettings()` reads the `.vkprocedural` entry (fallback compiled defaults only if the asset is absent) |
 | `src/geometry/procedural/ProceduralTextureCatalog.hpp/.cpp` | 113-entry catalogue in `SceneMaterialTable` order (name, family, default subtype), loaded from `.vkprocedural` with the compiled table as fallback |
 | `src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp` | 288-byte std430 mirror (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA-B`, `qualityParams`, `lipParams`, `cellParams`, `cellOffset`) |
-| `services/ProceduralSdfBounds.hpp/.cpp` | Conservative Lipschitz derivation `lipschitzBoundQ()` and geometry `proc3Cell` lattice metadata `cellLattice()` packed into the record |
+| `src/geometry/procedural/ProceduralSdfBounds.hpp/.cpp` | Conservative Lipschitz derivation `lipschitzBoundQ()` and geometry `proc3Cell` lattice metadata `cellLattice()` (including expanded subtype and lattice-offset bit) packed into the record |
 | `services/ProceduralCompositionTechnique.hpp/.cpp` | `Union` / `Intersection` / `SurfaceShift` composition technique enum and names |
 
 The `.vkprocedural` source of truth lives next to `.vktextures` and `.vkmixers`
@@ -100,7 +108,33 @@ fibre scale, cell jitter, hue jitter; and the 3D composition controls:
 (percentages normalized by the evaluator), `organicBlend` (widens/noises
 component boundaries), `sdfRelief` (physical relief depth in metres, scaled by
 `relief * bumpAmplitude`) and `sdfEnabled` (master switch for the live 3D SDF
-path).
+path). The true-displacement overhaul adds:
+
+* **Continuous 3D coordinates** — `coordinateSpace` (World default: `q = p *
+  worldScale * frequency`; Local: `q = R_y(yaw) * (p - origin) * worldScale *
+  frequency`), `coordinateFrequency` (0.05..32), `coordinateOrigin` (metres) and
+  `coordinateYawDeg` (rotation about +Y). All geometry, normals, shading, LOD,
+  cell-boundary clamps, Lab entries and Graph samples use the same transform.
+* **True-SDF displacement** — `displacementPositive`/`displacementNegative`
+  (independent outward/inward gains 0..2), `displacementStrength` (0..1.5),
+  `displacementDetailScale` (frequency multiplier 0.25..3.36),
+  `displacementNoiseIntensity` (detail amplitude 0..1), `displacementScales`
+  (1..4 detail layers) and `displacementInfluence` (geometry blend-weight
+  coupling 0..1).
+
+The fixed 288-byte `ProceduralTextureParamsGpu` layout is unchanged: reserved
+`lipParams.z` stores the signed coordinate frequency (positive=world,
+negative=local), `lipParams.w` stores the 24-bit displacement word (positive
+float32 exact integer), `cellOffset.xyz` stores the local origin and
+`cellOffset.w` the local yaw in radians. The former constant gravel lattice
+offset is reconstructed from `cellParams.w` bit 4 (`(0.37,0.61,0.19)`) so
+`cellOffset` could be reclaimed; `lipParams.x/y` remain `L_q, 1/L_q`. Word bit
+layout: bits 0..3 positive gain `n/7.5`, 4..7 negative gain `n/7.5`, 8..11
+strength `n/10`, 12..15 log2 detail scale `2^((n-8)/4)`, 16..19 noise `n/15`,
+20..21 scales-1, 22..23 influence `n/3`; zero word decodes to legacy defaults
+(gains/strength/detail 1, noise 0, 1 scale, influence 0). The unowned
+`shaders/types/ProceduralTextureParamsGpu.glsl` comment block still labels
+`lipParams.z/w` reserved; layout/offsets are byte-identical.
 
 `shaders/includes/procedural/ProceduralSdf.glsl` is the compatibility facade
 over the modular seamless 3D libraries under
@@ -121,19 +155,37 @@ hex/radial repetition, bounded 3x3x3 `procRepeatedPebble3`), conservative
 `procLip*` bound helpers and top-cap/cavity/AO helpers.
 
 `shaders/includes/procedural/ProceduralMaterial3D.glsl` is the pure GLSL 460
-dispatcher for all 13 families and every subtype. Shared types/math/lattice/
-components/block/composition helpers live in
-`shaders/includes/procedural/common/Proc3*.glsl`; each family has a thin
-dispatcher `Proc3Material<Family>.glsl` and every material subtype has its own
-GLSL file `Proc3Material<Family>_<Subtype>.glsl` under
-`shaders/includes/procedural/materials/` (108 subtype files; scope-included into
-`proc3FamilyFields()`, zero call/context overhead). Subtype files own their
-branch body/tuning parameters; shared family algorithms stay in the family
-dispatcher so no SPIR-V code is duplicated, and the 113 catalogue profiles map
-to their `(family, subtype)` file (alias profiles share a recipe file). Shared
+dispatcher for all 13 families and every profile. Shared types/math/lattice/
+components/block/composition/displacement/subtype-detail/appearance helpers
+live in `shaders/includes/procedural/common/Proc3*.glsl` (including
+`Proc3Displacement.glsl`, `Proc3SubtypeDetail.glsl`, `Proc3Appearance.glsl`).
+Under `shaders/includes/procedural/materials/`, 14 category folders (`ground`,
+`snow_ice`, `grass`, `rock`, `sand`, `mud`, `gravel`, `masonry`, `tile`, `wood`,
+`bark`, `metal`, `coating`, `organic`) each hold a `Category.glsl` dispatch
+header and a shared `Recipe.glsl` parameter builder, plus **161 material
+files** (113 original catalogue profiles + 48 expanded subtype materials; 189
+GLSL files total). Each material file owns only its four `vec4 recipeA..D`
+structural/appearance/displacement parameter blocks; `Category.glsl` selects
+the file by expanded subtype (`header.z`) or base profile (`header.x`) into
+scope and calls `proc3Evaluate<Category>Category()` → `Recipe.glsl` builder
+(zero call/context overhead; `snow_ice` delegates to the ground builder).
+Every material file is include-guarded, unique-parameterized and referenced
+exactly once; `tests/procedural_displacement_test.cpp` verifies this. Shared
 primitives/noise/lattice/block/accent/water code lives in `common/`. The
-evaluator takes the `ProceduralTextureParamsGpu` record by value and a
-world-space tile coordinate `q = worldPos * worldUVScale`. It decodes the
+evaluator takes the `ProceduralTextureParamsGpu` record and a continuous 3D
+coordinate `q` (profile-transformed `worldPos * worldScale * |frequency|`, or
+local rigid-frame transform). Expanded subtype tables (13 families):
+Ground 16 (adds Compacted/Loose/Sandy/Stony Soil, Organic Debris, Roots, Ice,
+Frozen Ice), Grass 7 (Wet Grass, Root-bound Turf), Rock 16 (Marble, Weathered/
+Eroded/Cracked Rock, Embedded Pebbles, Mossy Limestone), Sand 9 (Desert, Stony,
+Fine Sediment, Wet Rippled), Mud 9 (Compacted/Loose, Deep Cracked, Organic),
+Gravel 8 (Stony Sediment, Wet Gravel, Loose Stones), Masonry 16 (Rough/Cracked
+Concrete, Mortar, Worn/Weathered Brick), Tile 15 (Glazed/Worn Ceramic), Wood 13
+(Smooth/Mossy/Lichen Wood, Weathered Roots), Bark 10 (Mossy/Lichen/Root Bark),
+Metal 14 (Painted/Corroded/Worn Metal), Coating 13 (Rough/Cracked Concrete,
+Mortar, Worn Paint), Organic 10. The CPU recipe catalogue
+(`ProceduralMaterialRecipeCatalog`) exposes all 48 new subtype recipes plus 59
+curated existing-profile recipes with category/shader-file metadata. It decodes the
 per-material composition technique (`proc3Technique`/`proc3SurfaceShift` from
 `componentB.z`), builds explicit per-component SDFs and geometric role masks
 using the extended library and evaluates water film/puddles (`Proc3Water`).
@@ -191,7 +243,25 @@ analytic periodic `proc3Wave1` (one 2-octave fBm instead of two).
 be provably 1-Lipschitz (`min(sdSolid,sdAccent) * tileWorld / L_q` with `L_q`
 derived analytically by `src/geometry/procedural/ProceduralSdfBounds` and packed into
 `lipParams.x`); `procMaterial3DShiftWorld()` returns `clamp(-sd*1.65,-1,1) *
-reliefM` with its bound `1.65*|reliefM|*L_q/tileWorld`.
+reliefM` with its bound `1.65*|reliefM|*L_q/tileWorld`. The true-displacement
+helpers in `common/Proc3Displacement.glsl` generalise this shift to
+`h(p) = s * r_asym * reliefM + s * noiseIntensity * reliefM * 0.24 *
+detail(q)`, where `r = clamp(-sd*1.65,-1,1)`, `r_asym = r>0 ? r*positiveGain :
+r*negativeGain`, and `detail` blends up to four integer-periodic multi-scale
+detail waves with `proc3SubtypeDetailHeight()` (family/subtype anisotropic wave
+vectors). `proc3ShiftFromSignedRelief()`/`proc3DetailDisplacementMeters()`
+implement the world-metre shift, while `proc3ShiftLipschitzWorld()` (structural
+term using max gain + detail Lipschitz term, scaled by `worldScale = ws *
+coordFrequency`), `proc3DetailLipschitzWorld()`, `proc3ShiftMaxAbs()` and
+`proc3DetailMaxAbs()` provide the conservative stepping/bounds metadata. For
+Union/Intersection CSG profiles the detail term is subtracted from the final
+CSG field `F = F_csg - h_detail`, bounded by the detail Lipschitz term in
+`rmFieldExLip()`. `proc3ApplyProfileAppearance()` is shared by the legacy
+3D evaluator and Graph samples, applying profile-role colours, spatially
+varying roughness, metallic/glaze, cavity AO, porous wet film/puddles and
+lava/crystal emission (`Proc3Sample.emissive`, forwarded through
+`MaterialMixSample` into `CornerMix.emissive`); `Proc3Fields.materialStyle`
+carries per-file roughness/AO/emissive/contrast biases into the legacy path.
 `procMaterial3DField()` returns the signed normalized relief in `[-1,1]`;
 `procEvaluateMaterial3D()` additionally resolves the component weights with
 `proc3ComponentWeights()`, mixes the four colour roles plus motif/strata tints,
@@ -265,23 +335,33 @@ F(p)    = max(add, min(P(p), -shell))         // subtract gap/void components
 clipped to a shell of thickness `R` around the base surface; the second `max`
 carves the material's gap/joint void volume to the same depth, creating real
 walls, floors, overhangs and silhouette changes. In `rmBaseFieldEx()` the field
-is flagged as a CSG field; `rmHitAllowed()`/`rmResolveHitShading()` use the
-four-tap combined-field gradient (`rmCsgNormal`) as the true surface normal and
-skip the displacement inverse mapping; shadows, water secondary rays, SDF AO
-and `rmCanSkipDisplacedChild()` all sample the exact same CSG field. The solid
+is flagged as a CSG field and (for the non-Lab Graph/definition path)
+subtracts bounded multi-scale `proc3DetailDisplacementMeters()` detail;
+`rmHitAllowed()`/`rmResolveHitShading()` use the final-field adaptive
+central-difference normal (`rmCsgNormal` → `rmFinalFieldCentralNormal` over
+base + scalar/CSG displacement + geometric effects + snow, epsilon clamped
+inside the owning cell) as the true surface normal and skip the displacement
+inverse mapping; shadows, water secondary rays, SDF AO, GI/continuation and
+`rmCanSkipDisplacedChild()` all sample the exact same final field and effective
+displacement bound (`proc3BrushDisplacementMaxAbs()`). The solid
 shading path's `evaluateCornerMix()` evaluates `procEvaluateMaterial3D()` at
 the true CSG hit point for each procedural contribution and skips the baked
 array fetch, so bricks/mortar/moss/pebbles/leaves have both real geometry and
 matching component appearance. For **SurfaceShift** profiles (`componentB.z ==
 2`: plaster, stucco, linoleum, sand ripples, raw grain, smooth bark, brushed
-metal, maze/wavy) `rmBaseFieldEx()` instead returns `base -
-procMaterial3DShiftWorld(...)` as a bounded scalar offset; `rmProceduralCsgActive()`
-is false so the hit normal uses the tetrahedral displacement gradient. The
+metal, maze/wavy), Graph-backed profiles and Lab entries,
+`procProceduralBrushGeometry()` instead evaluates `proc3ShiftFromSignedRelief()`
+(continuous coordinate transform, independent positive/negative gains,
+multi-scale and subtype detail) as a bounded scalar offset;
+`rmProceduralCsgActive()` is false so the hit normal uses
+`rmDisplacedNormal()` (the same final-field central difference). The
 raster TES displacement helper remains a bounded scalar fallback for
 non-ray-marched geometry (terrain rendering uses the octree raymarcher).
 Surface mapping remains active for loaded textures and dynamic snow, while the
-procedural 3D volume uses a world-anchored isotropic coordinate that is
-inherently coherent across octree cells and charts.
+procedural 3D volume uses continuous 3D coordinates (world or rigid local
+frame) that stay coherent across octree cells and charts. Local-space
+transforms use an orthogonal yaw rotation so the Lipschitz scale is uniform;
+cell-boundary clamps transform both `p` and ray direction by the same transform.
 
 **Conservative Lipschitz bounds and stepping.** Every procedural geometry
 operation propagates a proven conservative Lipschitz bound:
@@ -292,7 +372,15 @@ Perlin/Worley/fBm bounds, cell scaling `max(counts)·Jw`, smoothstep weak slope
 transition) and packs it with precomputed geometry cell-lattice metadata into
 the 288-byte record. `procMaterial3DSolidWorld()` scales by `tileWorld/L_q` so
 the world field is 1-Lipschitz; `procMaterial3DShiftWorld()` has bound
-`1.65·|reliefM|·L_q/tileWorld`. `rmFieldExLip()` combines the trilinear node
+`1.65·|reliefM|·L_q/tileWorld`. With coordinate frequency and controls the
+effective bounds are `proc3ShiftLipschitzWorld()` = `(1.65·|R|·s·maxGain·L_q +
+|R|·s·noise·0.24·L_detail_q)·ws·|frequency|` and detail bound
+`proc3DetailLipschitzWorld()`; Graph-backed paths keep the historical 2×
+allowance on top. `rmDisplacementWavelength()` divides the base world tile by
+the profile coordinate frequency. The expanded subtype detail can increase
+`L_q`; all 161 material files' defaults and shape/texture combinations are
+covered by the CPU bound checks and, on GPU, by `ProceduralSdfValidation.comp`
+(which evaluates every profile's legacy/expanded evaluator). `rmFieldExLip()` combines the trilinear node
 bound `rmNodeLipBound()`, the material/offset bounds and the snow bound
 `snowHeightLipschitzWorld()` into `(lip, clearance)`; every primary, shadow,
 water-lobe and secondary march uses `RM_STEP_ETA=0.98 · clearance / max(lip,ε)`
@@ -485,6 +573,21 @@ expressed through gloss/roughness response.
   jump buttons for the group's variants.
 * Buttons: **Use as Procedural Brush**, **Use as Loaded Brush**, **Reset to
   Catalogue Defaults**.
+* **Material Library / Recipes** section: category-grouped combo over the
+  112-entry `ProceduralMaterialRecipeCatalog` (name, `[category]`, `(new
+  subtype)` badge, description, shader file), optional subtype-retarget
+  checkbox and **Apply Recipe** button that writes settings and marks the base
+  profile edited.
+* **Continuous 3D Coordinates** section: world/local space combo, coordinate
+  frequency, local origin and local yaw.
+* **True SDF Displacement** section: SDF enable, positive/negative gain,
+  overall strength, amplitude/SDF relief, detail scale, noise intensity,
+  detail scales 1..4, blend influence, and readouts of raw amplitude, effective
+  maximum `|h|` and conservative `L' <= Ld + Lh`.
+* **Displacement & Surface Diagnostics** quick buttons for original/displaced/
+  final-normal/magnitude/conservative-bounds/step-residual/iterations/weights/
+  Lipschitz/hit-LOD debug modes (the Raymarch widget still exposes the full
+  list).
 * Subtype combo per family and seed control.
 * All colour, structure/junction, imperfection/organic and surface-response
   sliders/colour editors listed above.
@@ -566,18 +669,40 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
 
 `scripts/test_procedural_materials.sh` runs:
 
-1. CPU test `tests/procedural_material_test.cpp` (288 B layout and
+1. CPU tests `tests/procedural_material_test.cpp` (288 B layout and
    component/quality/Lipschitz/cell offsets, technique and water defaults,
    quality-preset payload, MSB encoding/validity, families/subtypes, all 113
    catalogue entries, default-value sanity, known mappings, field packing,
-   equality/reset and the Minimal/Maximum preset displacement gates). The
-   universal SDF CPU test `tests/universal_sdf_test.cpp` (144 checks) validates
-   repetition/wrapped-hash periodicity, negative-coordinate safety, bounded
-   3x3x3 pebble equivalence to brute force, volumetric shell zero sets,
-   conservative stepping and quality presets; `tests/sdf_lipschitz_gpu_test.cpp`
-   dispatches `ProceduralSdfValidation.comp` and `SnowValidation.comp` on the
-   GPU and checks actual finite-difference gradients against the declared
-   conservative bounds for all 113 profiles and the snow layer.
+   equality/reset and the Minimal/Maximum preset displacement gates — 2534
+   checks) and `tests/procedural_displacement_test.cpp` (2056 checks: A.
+   continuous coordinates/world-local encoding, seamless integer-periodic
+   waves and orthogonal/invertible yaw; displacement word quantization/
+   round-trip/legacy zero word; B/C positive/negative zero-set movement and
+   independence; D final-field central-difference normals vs high-precision
+   reference at eight orientations; E conservative Lipschitz bound/stepping and
+   no missed front crossing + finite bounds over all profiles/subtypes; F
+   weighted blend continuity, recipe category coverage, 161 categorized
+   material files referenced exactly once with unique guards/unique parameter
+   tuples and 112 recipes mapping to existing files; G/H/I shader source
+   contracts for shadows/water lobes/GI/LOD normals/bounds/final field and
+   emission; J CPU microbenchmarks). The universal SDF CPU test
+   `tests/universal_sdf_test.cpp` (144 checks) validates repetition/wrapped-hash
+   periodicity, negative-coordinate safety, bounded 3x3x3 pebble equivalence to
+   brute force, volumetric shell zero sets, conservative stepping and quality
+   presets; `tests/sdf_lipschitz_gpu_test.cpp` dispatches
+   `ProceduralSdfValidation.comp` and `SnowValidation.comp` on the GPU and
+   checks actual finite-difference gradients against the declared conservative
+   bounds for all 113 profiles and the snow layer.
+   `scripts/test_procedural_materials.sh` compiles/runs both CPU tests before
+   the GPU suite. Measured CPU microbenchmark (g++ -O2, reference machine):
+   profile packing 0.186–0.195 µs/profile, 4-layer multi-scale detail
+   0.334–0.341 µs/eval (single layer 0.143–0.145), central-difference normal
+   proxy 2.02–2.06 µs/hit (single layer 0.61). Shader syntax verified with
+   `glslc --target-env=vulkan1.3 -Ishaders/includes` for generator compute
+   stages, both validation shaders and octree trace/telemetry/virtual/shade/
+   water-shade variants including flat/compressed/procedural macros; procedural
+   trace SPIR-V 686,812 B (< 740,000 B guard), flat trace 561,816 B (< 600,000 B
+   guard), no -O as in the Makefile.
 2. Headless Test scene loaded vs procedural brick (`base 57`) in the default Cube:
    both load once, validation clean, screenshots differ; the flat trace SPIR-V
    size guard passes; loaded-only stays `trace=flat shade=flat` and never
@@ -672,11 +797,31 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
   `atan(d.z,d.x)` branch cut (`textureMappingAngularBranchCutDistance`). The
   raster TES uses the same pole weight; the procedural SDF material paths and
   secondary SDF patterns have no such singularity.
-* The world-space 3D field uses the per-vertex UV scale as its tile frequency
-  (isotropic in metres); changing that scale changes the physical feature size
-  and relief wavelength consistently with the loaded texture path. Surface
-  mapping is preserved for loaded textures/snow and raster displacement, while
-  procedural 3D coordinates are inherently coherent across charts.
+* The world-space 3D field uses the per-vertex UV scale multiplied by the
+  profile coordinate frequency (`coordinateFrequency`; signed `lipParams.z`
+  selects world/local) as its tile frequency (isotropic in metres); changing
+  either scale changes the physical feature size, bounds and relief wavelength
+  consistently with the loaded texture path. Local space is a rigid material
+  frame (`coordinateOrigin`, `coordinateYawDeg`), still continuous across
+  octree cells. Surface mapping is preserved for loaded textures/snow and
+  raster displacement, while procedural 3D coordinates are coherent across
+  charts.
+* Expanded subtype profiles are extended family defaults + per-material
+  recipeA..D parameter blocks, not new asset textures: the five texture arrays
+  and 113 source profiles/caches are unchanged. `displacementInfluence`
+  couples Lab geometry contribution weights (`w^(1+influence)`, always <= w so
+  the conservative bound holds); ordinary single-material brushes have weight
+  1 and are unaffected. The live octree base path uses the Graph interpreter
+  (`definitionGraphs`) plus shared `Proc3Displacement`/`Proc3SubtypeDetail`/
+  `Proc3Appearance` injection; legacy per-material recipe files are used by
+  generator bakes/previews, validation and fallback. The pre-existing unowned
+  GPU type header comment in `shaders/types/ProceduralTextureParamsGpu.glsl`
+  still calls `lipParams.z/w` reserved although packing and shaders now use
+  them; layout/offsets are unchanged.
+* The octree final-field normal uses six final-field samples per accepted hit
+  (plus fallback retry/telemetry when debug displacement views are active),
+  and legacy height normal uses the same central helper; benchmark and GPU
+  validation for real frames remain with the main integration agent.
 * The 41-slot cache fits all 32 Material Group variations plus 9 direct
   textures. Painting more than 41 distinct procedural materials simultaneously
   in one scene evicts the LRU slot (evicted brushes fall back to loaded source

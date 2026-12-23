@@ -10,6 +10,27 @@ python3 scripts/analyze_textures.py --json logs/procedural_texture_analysis.json
 
 The table below covers all loaded packs in exact `src/geometry/materials/SceneMaterialTable.cpp` order (base indices 0–112); `VisibilityTest` is excluded. Family/subtype labels are parsed from `src/geometry/procedural/ProceduralTextureCatalog.cpp` and `src/geometry/procedural/ProceduralTextureFamily.cpp`.
 
+**Expanded procedural subtype library (December 2026):** the 113 loaded pack
+analysis below is unchanged, and the procedural material library now adds 48
+expanded subtype materials across all 13 families (each in its own categorized
+GLSL file under `shaders/includes/procedural/materials/<category>/`) plus a
+112-entry CPU recipe catalogue (`ProceduralMaterialRecipeCatalog`). Expanded
+subtype counts: Ground 16 (adds Compacted/Loose/Sandy/Stony Soil, Organic
+Debris, Roots, Ice, Frozen Ice), Grass 7 (Wet Grass, Root-bound Turf), Rock 16
+(Marble, Weathered/Eroded/Cracked Rock, Embedded Pebbles, Mossy Limestone), Sand
+9 (Desert, Stony, Fine Sediment, Wet Rippled), Mud 9 (Compacted/Loose, Deep
+Cracked, Organic), Gravel 8 (Stony Sediment, Wet Gravel, Loose Stones), Masonry
+16 (Rough/Cracked Concrete, Mortar, Worn/Weathered Brick), Tile 15 (Glazed/Worn
+Ceramic), Wood 13 (Smooth/Mossy/Lichen Wood, Weathered Roots), Bark 10
+(Mossy/Lichen/Root Bark), Metal 14 (Painted/Corroded/Worn Metal), Coating 13
+(Rough/Cracked Concrete, Mortar, Worn Paint), Organic 10. The 113 pack table
+remains the calibration source; source-pack subtype mismatches listed in §5
+are now additionally addressable through the recipe selector/expanded subtypes
+without reordering or replacing the 113 base profiles/caches. Continuous 3D
+coordinate controls (world/local), independent positive/negative displacement
+gains and multi-scale detail are described in
+[`procedural_materials.md`](procedural_materials.md).
+
 **Technique legend:** `Union` = union of multi-component SDFs; `Intersect` = intersection of SDFs; `Shift` = surface-shift only. Each cell includes a short per-pack rationale.
 
 **Wetness legend:** `FLAG` marks every pack that should have visible water/puddles or wet film in its procedural counterpart. `WET FILM + CREVICE WATER`, `PUDDLES + WET FILM`, `WET FILM (plate sheen)`, `WET FILM (moist ridges)` are flagged targets; `LAVA FLUID (non-water)` and `SNOW (frozen, no film)` are non-water lookalikes; `DAMP TRACE` is below visible-film threshold; `dry gloss lookalike` is a dry glaze/polish or anomalous map excluded by token/evidence checks.
@@ -261,4 +282,4 @@ Column shorthand: **Albedo** = linear RGB mean `μ` / median `med`, linear lumin
 1. **Technique split:** drive the shader by the per-pack technique class: 72 `Union` packs need discrete multi-component SDFs (and per-component masks/fractions); 11 `Intersect` packs need meaningful boolean intersections (strata/fracture cells, facet planes, puddle water level, carved mesh holes, crossed bands) instead of only `min()` unions; 30 `Shift` packs can bypass heavy CSG and use continuous height/normal/color masks, saving march cost on flat/continuous materials.
 2. **Wetness is not roughness:** only 6 packs are flagged visible wet (`Ground_Wet_Rocks_001`, `Mud_001`, `Ground_Wet_002`, `Ground_Wet_Pebbles_001`, `Ground_Wet_003`, `Alien_Flesh_002`); `Lava_005` is a non-water fissure fluid and `Snow_001` is frozen/dry. Gate wetness in `ProceduralTextureSettings.cpp` by material tokens/description + spatial evidence, never by `roughness < 0.35` alone, and add a distinct puddle water-plane/film mask rather than folding water into generic glossy roughness. `Mud_001` inherits subtype 1 `Dry Cracked Mud` (wetness 0) from the catalogue; this conflicts with its wet source and should be retargeted or overridden.
 3. **Data-driven settings:** the tables' palettes, height σ/range/G, normal tilt/hf, occlusion cavity and roughness fractions give direct calibration targets for colour roles, pattern scale/relief, normal strength, AO/cavity and roughness. Note that many source height/normal/roughness maps are inconsistent or degenerate: 23 height maps have σ<0.03 (10 constant), 12 roughness maps are uniform (σ<0.015), and several normals carry much stronger micro-tilt than the height field (e.g. `Grass_001`, `Plaster_Rough_001`, `Abstract_005`). The refactor should treat out-of-family anomalies as authoring hints, not literal ground truth.
-4. **Catalogue audit:** subtype mismatches called out in composition notes (`Wood_007`, `Stone_Tiles_003`, `Pavement_Brick_001`, `Portuguese_Floor_001`, `Pavement_006`, `Mud_001`, `Stone_Path_002`, `Stone_Path_003`, `Abstract_006`, `Stone_Tiles_004`) should be resolved before per-subtype templates are expanded; `ProceduralTextureFamily.cpp` subtype tables currently drive the generic recipes in `ProceduralMaterial3D.glsl`.
+4. **Catalogue audit:** subtype mismatches called out in composition notes (`Wood_007`, `Stone_Tiles_003`, `Pavement_Brick_001`, `Portuguese_Floor_001`, `Pavement_006`, `Mud_001`, `Stone_Path_002`, `Stone_Path_003`, `Abstract_006`, `Stone_Tiles_004`) remain recorded; expanded subtype defaults and the 112-entry recipe catalogue now provide dedicated per-material recipe files (`materials/<category>/<Name>.glsl`) for all 113 base profiles + 48 new subtypes, with `ProceduralMaterial3D.glsl` dispatching through category headers (`Category.glsl` + `Recipe.glsl`).

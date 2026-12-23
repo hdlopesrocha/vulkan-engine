@@ -80,40 +80,71 @@ the marched surface geometry is flat. The focused `VULKAN_PATTERN_TEST` and
 `VULKAN_BLEND_TEST` scenes force the master on unless `VULKAN_DISPLACEMENT=0`
 is specified.
 
-**Procedural 3D SDF materials (true CSG).** Every procedural brush (MSB set)
-whose profile has `componentB.w = 1` resolves to a real 3D SDF CSG volume, not
-a scalar height offset. `RmDisplacement` gains `procedural = true`;
-`R = proc3ReliefMeters(profile)` is the physical shell/feature depth in metres
-(`componentB.y * shapeD.w * shapeB.w`). The profile comes from the scene-wide
-113-record table at set 0 binding 45, `q = p * proc3WorldScale(uvScale, 1)` is
-a world-anchored isotropic 3D tile coordinate, and
-`P(p) = procMaterial3DSolidWorld(profile, q, 1 / proc3WorldScale)` is the
-world-metre signed distance of the material's solid components (negative
-inside bricks/pebbles/leaves/accent blobs, positive in mortar/joint voids).
-`rmBaseFieldEx()` evaluates
+**Procedural 3D SDF materials (true CSG + multi-scale displacement).** Every
+procedural brush (MSB set) whose profile has `componentB.w = 1` resolves to a
+real 3D SDF volume, not a scalar height offset. `RmDisplacement` gains
+`procedural = true`; `R = proc3ReliefMeters(profile)` is the physical
+shell/feature depth in metres (`componentB.y * shapeD.w * shapeB.w`). The
+profile comes from the scene-wide 113-record table at set 0 binding 45, and
+coordinates are continuous 3D functions:
+
+```
+World: q = p * worldScale(uvScale, 1) * |frequency|             (lipParams.z > 0)
+Local: q = R_y(cellOffset.w) * (p - cellOffset.xyz) * worldScale * |frequency|  (lipParams.z < 0)
+```
+
+where `frequency = clamp(|lipParams.z|, 0.05, 32)` (default 1) and `R_y` is an
+orthogonal rotation around +Y, so the Lipschitz scale is uniform. All geometry,
+shading, cell-boundary clamps, Lab entries and Graph samples use the same
+transform. `P(p) = procMaterial3DSolidWorld(profile, q, 1 / proc3WorldScale)`
+is the world-metre signed distance of the material's solid components
+(negative inside bricks/pebbles/leaves/accent blobs, positive in
+mortar/joint voids). The legacy family recipe (used by generator/preview and
+fallback) evaluates
 
 ```
 shell = abs(d_base(p)) - R
 add   = min(d_base(p), max(P(p), shell))
-F(p)  = max(add, min(P(p), -shell))
+F(p)  = max(add, min(P(p), -shell)) - h_detail(p)
 ```
 
 The first line unions protruding 3D component solids with the base surface
 (clipped to the shell of thickness `R`); the second subtracts the gap/void
 volume from the same shell, carving real walls/floors and exposing actual
-component silhouettes and overhangs. `rmBaseFieldEx()` reports `csgField = true`
-inside the shell; `rmHitAllowed()` and `rmResolveHitShading()` use
-`rmCsgNormal()` (four-tap gradient of the combined field) as the true hit
-normal and skip the inverse-displacement mapping. SDF AO probes, shadows,
-water secondary rays and `rmCanSkipDisplacedChild()` all sample the identical
-field. The declared waveform feature wavelength is
+component silhouettes and overhangs. For the live Graph/definition base path
+the field is the scalar surface shift `d_base - h(p)` evaluated through
+`procProceduralBrushGeometry()`, where
+
+```
+h(p) = s * r_asym * R + s * noiseIntensity * R * 0.24 * detail(q)
+r    = clamp(-sd * 1.65, -1, 1)
+r_asym = r >= 0 ? r * positiveGain : r * negativeGain
+detail(q) = 0.62 * genericMultiScale(q) + 0.55 * subtypeDetail(q)
+```
+
+`positiveGain`/`negativeGain` (0..2, independent), `strength` (0..1.5),
+`detailScale` (0.25..3.36 frequency multiplier), `noiseIntensity` (0..1),
+active scale count 1..4 and blend `influence` are packed in the reserved
+`lipParams.w` 24-bit word; `detail(q)` uses up to four integer-periodic waves
+derived from the profile scale controls plus anisotropic family/subtype waves
+(`Proc3SubtypeDetail.glsl`). `rmBaseFieldEx()` reports `csgField = true` inside
+the shell; `rmHitAllowed()` and `rmResolveHitShading()` use
+`rmCsgNormal()`/`rmDisplacedNormal()` (adaptive central differences of the
+canonical final field) as the true hit normal and skip the inverse-displacement
+mapping. SDF AO probes, shadows, water secondary rays, GI/continuation and
+`rmCanSkipDisplacedChild()` all sample the identical final field, and the
+`RmDisplacement.bounds`/`maxAbs` and `rmDisplacementBoundForMaterial()` values
+use the effective maximum `proc3BrushDisplacementMaxAbs()` (not just raw `R`).
+The declared waveform feature wavelength is
 `min(tile / (2 * patternCells), tile / 16, 2 * R)` with
-`tile = 1 / max(|uvScale|)`, using cheap analytic periodic 3D waves/primitives
-for structural geometry (one periodic 3D fBm is reserved for shading detail
-colour/roughness; the grain channel uses the analytic periodic `proc3Wave1`).
-Shading evaluates `procEvaluateMaterial3D()` at the true CSG hit point for
-albedo/roughness/AO and component percentages, building `Proc3Fields` once and
-reusing it for weights/relief/colour/roughness/AO. The raster
+`tile = 1 / max(|uvScale| * coordinateFrequency)`, using cheap analytic
+periodic 3D waves/primitives for structural geometry and detail (one periodic
+3D fBm is reserved for shading detail colour/roughness; the grain channel uses
+`proc3Wave1`). Shading evaluates `procEvaluateMaterial3D()` or the Graph sample
+at the true hit point plus shared profile appearance refinement
+(`Proc3Appearance.glsl`: roles, spatially varying roughness, metallic/glaze,
+cavity AO, porous puddle/wet film, lava/crystal emission) for
+albedo/roughness/AO/emission and component percentages. The raster
 tessellation path and its `applyDisplacement()` helper were removed with the
 unused solid shader family; the octree raymarcher is the authoritative terrain
 path. The baked texture arrays remain fallback/
@@ -440,23 +471,30 @@ The shading normal is
 N = normalize(grad(F)) = normalize(grad(d_base) - grad(h))
 ```
 
-`grad(d_base)` is the existing analytic trilinear cell gradient
-(`sdfCellNormal`). `grad(h)` is estimated with a regular-tetrahedron finite
-difference of the displacement field:
+Accepted displaced/CSG hit normals (primary `rmCsgNormal`/`rmDisplacedNormal`,
+GI/continuation `rmIndirectGeoNormal`, shadow/AO/reflection/refraction callers)
+use an adaptive **six-tap central difference of the canonical final field**
+`rmFinalFieldCentralNormal`:
 
 ```
-grad(h) ~= (3 / 4h) * sum_i h(p + h e_i) e_i
+grad(F) ~= (F(p+h x) - F(p-h x), F(p+h y) - F(p-h y), F(p+h z) - F(p-h z)) / (2h)
 ```
 
-with four unit tetra directions satisfying `sum_i e_i = 0` and a sample offset
-of about half a pixel at the hit distance (clamped to the cell scale). Because
-the tetrahedron is centered on `p`, the center term cancels and the four vertex
-samples alone give the gradient; `dispAtHit` reports their average for debug
-telemetry. Four displacement samples give a stable gradient without an
-axis-aligned stencil or a six-tap central difference. The ring's blended per-cell base normals are still used for the
-undisplaced path (raster-parity normal smoothing across cell boundaries); with
-displacement active the true displaced normal replaces them for lighting,
-visibility, shadow bias, AO and secondary rays.
+with `h = clamp(max(eps, 2e-4 * cellSize), 1e-5*max(1,|p|), 0.45 * faceDist)`
+so the stencil follows the hit pixel footprint, has a cell-relative precision
+floor, and never mixes neighbour cells. `F` is sampled through the canonical
+`rmEvaluateSurfaceGeometry()` with snow/effects/procedural/Graph/pattern-CSG/
+displacement flags, so the normal always matches the final displaced zero set
+(base + scalar/CSG displacement + geometric effects + snow). Degenerate or
+non-finite gradients retry once with a wider cell-clamped stencil and then fall
+back to the base/precomputed node normal. `dispAtHit` is still reported for
+debug displacement views (`DISPLACEMENT_MAGNITUDE`/`BOUNDS`). The old
+four-vertex tetrahedral displacement-gradient approximation (and the separate
+`grad(base) - grad(disp)` split for legacy height displacement) is removed
+from these octree paths; the ring's blended per-cell base normals are still
+used for the undisplaced path (raster-parity normal smoothing across cell
+boundaries); with displacement active the true displaced normal replaces them
+for lighting, visibility, shadow bias, AO and secondary rays.
 
 The base normal is recomputed only for the inverse mapping used to recover the
 undisplaced shading point; it is not used as the surface normal.
@@ -597,8 +635,10 @@ clamping and node payload cache. New costs are:
 * one or two displacement texture taps per field evaluation (only when the
   material disables legacy mode; legacy was already sampling height maps),
 * cell-scale height mip LOD and matching conservative clearance/lip steps,
-* four extra displacement samples at each accepted solid hit for the true
-  normal,
+* six canonical final-field samples at each accepted displaced/CSG solid hit
+  for the central-difference normal (one wider retry only on degenerate
+  gradients; debug displacement telemetry adds one sample in the two debug
+  modes),
 * four field probes at each accepted solid hit when AO + displacement are on,
 * one shadow-ray march per shaded surface hit (bounded by the inherited LOD,
   the configured maximum distance and the step budget).

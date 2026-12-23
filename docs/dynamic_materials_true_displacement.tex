@@ -10,7 +10,7 @@
 \setlength{\parskip}{0.35em}
 \setlength{\parindent}{0pt}
 \title{\textbf{Dynamic Materials and True SDF Displacement Overhaul}\\
-\large Technical Assessment, Architecture and Validation Plan (pre-implementation)}
+\large Technical Assessment, Implementation and Validation Report}
 \author{Vulkan Engine procedural materials work item}
 \date{December 2026}
 
@@ -25,8 +25,12 @@
 This report documents the audit of the existing procedural material,
 Dynamic Materials and octree displacement implementation and specifies the
 changes for a true-SDF, continuous-3D, multi-scale material displacement
-overhaul. It is written before implementation; Section~\ref{sec:results} is
-updated after implementation with measurements and honest limitations.
+overhaul. The pre-implementation audit and plan were committed before
+implementation (commit \texttt{221cc1b9}); Section~\ref{sec:results} is
+updated after implementation with the actual field/function changes, expanded
+material counts, test results, microbenchmark numbers, validation presets and
+honest limitations. Where implemented constants or weights refine the plan,
+Section~\ref{sec:results} is authoritative.
 The existing system already evaluates a four-component volumetric material
 field inside the octree raymarcher, but its displacement amplitudes, coordinate
 controls, normal reconstruction, procedural recipes and blending are unevenly
@@ -500,8 +504,447 @@ run.
 \section{Post-implementation results}
 \label{sec:results}
 
-This section is updated after implementation with the concrete field/function
-changes, new material/subtype list and counts, test outputs, microbenchmark
-numbers and remaining limitations.
+The pre-implementation version of this report was committed first as
+\texttt{221cc1b9}. Sections~\ref{sec:existing}--\ref{sec:architecture} retain
+that audit and plan; this section records the implemented state and, where the
+implementation refined a planned detail (detail weights, sample count/fallback,
+subtype names, recipe mapping), supersedes the plan.
+
+\subsection{Implemented changes and file counts}
+
+The fixed 288-byte \texttt{ProceduralTextureParamsGpu} layout (offsets
+0--287) is unchanged and all 113 base indices, caches and texture-array layers
+are preserved. Implemented CPU additions live in
+\texttt{src/geometry/procedural/}: \texttt{ProceduralCoordinateSpace.\{hpp,cpp\}}
+(world/local enum and name), \texttt{ProceduralDisplacementEncoding.\{hpp,cpp\}}
+(24-bit control word packing/unpacking in reserved \texttt{lipParams.w}),
+\texttt{ProceduralMaterialRecipe.\{hpp\}} and
+\texttt{ProceduralMaterialRecipeCatalog.\{hpp,cpp\}} (recipe model, 112-entry
+catalogue, \texttt{findProceduralMaterialRecipe()},
+\texttt{applyProceduralMaterialRecipe()}). \texttt{ProceduralTextureSettings}
+gains coordinate/displacement fields and
+\texttt{applyProceduralTextureSubtypeDefaults()};
+\texttt{ProceduralTextureDocument} reads/writes the new JSON keys optionally;
+\texttt{ProceduralTextureFamily} expands all 13 subtype tables to 156 named
+subtypes (108 original + 48 new); \texttt{ProceduralSdfBounds} covers the new
+subtypes and the reclaimed \texttt{cellOffset}. \texttt{LabGpuPack} packs the
+new displacement controls per entry. The generator/thumbnail compute stages,
+octree field/accept/compact-trace/water paths, \texttt{MaterialMixSample}
+emissive forwarding and both procedural widgets were updated as described
+below.
+
+The shader library under \texttt{shaders/includes/procedural/} adds
+\texttt{common/Proc3Displacement.glsl} (coordinates, 24-bit decode,
+asymmetric/multi-scale shift, subtype integration, conservative bounds),
+\texttt{common/Proc3SubtypeDetail.glsl} (family/subtype anisotropic periodic
+detail waves and q-space bound),
+\texttt{common/Proc3Appearance.glsl} (shared profile-role/roughness/AO/wet/
+emissive refinement, compiled out in geometry-only variants), and updates
+\texttt{Proc3Types/Math/Lattice/Composition.glsl} (\texttt{Proc3Fields.materialStyle},
+\texttt{Proc3Sample.emissive}, gravel offset moved to \texttt{cellParams.w}
+bit~4). \texttt{ProceduralMaterialScene.glsl} applies profile coordinate
+transforms, effective bounds and Graph-sample appearance; the Lab geometry
+path applies continuous coordinates, asymmetric/multi-scale shift and
+\texttt{displacementInfluence} blend coupling
+(\texttt{w\textasciicircum(1+influence)}, monotone below linear weights so
+bounds stay conservative).
+
+\textbf{Per-material categorized GLSL library.} The former flat
+\texttt{materials/Proc3Material<Family>*.glsl} files were replaced by
+\textbf{14 category folders} with \textbf{161 material files} (113 base
+profiles + 48 expanded subtypes), 14 \texttt{Category.glsl} dispatch headers
+plus 14 \texttt{Recipe.glsl} files (13 family builders; the \texttt{snow\_ice}
+recipe delegates to the ground builder) = \textbf{189 GLSL files}. Each material file owns only
+four \texttt{vec4} assignments (\texttt{recipeA}..\texttt{recipeD}) for its
+structural/appearance/displacement tuning and a unique include guard; all
+161 parameter tuples are distinct and each file is referenced exactly once by
+its category index.
+
+\begin{center}
+\small
+\begin{tabular}{lr@{\hspace{1.5em}}lr}
+\toprule
+Category & Files & Category & Files \\
+\midrule
+\texttt{ground} & 15 & \texttt{tile} & 27 \\
+\texttt{snow\_ice} & 3 & \texttt{wood} & 12 \\
+\texttt{grass} & 7 & \texttt{bark} & 12 \\
+\texttt{rock} & 13 & \texttt{metal} & 13 \\
+\texttt{sand} & 6 & \texttt{coating} & 10 \\
+\texttt{mud} & 6 & \texttt{organic} & 10 \\
+\texttt{gravel} & 6 & \texttt{masonry} & 21 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The 48 new subtype materials (family subtype totals in parentheses) are:
+Ground (16): Compacted Soil, Loose Soil, Sandy Soil, Stony Soil, Organic
+Debris, Roots, Ice, Frozen Ice; Grass (7): Wet Grass, Root-bound Turf; Rock
+(16): Marble, Weathered Rock, Eroded Rock, Cracked Rock, Embedded Pebbles,
+Mossy Limestone; Sand (9): Desert Sand, Stony Sand, Fine Sediment, Wet Rippled
+Sand; Mud (9): Compacted Mud, Loose Mud, Deep Cracked Mud, Organic Mud;
+Gravel (8): Stony Sediment, Wet Gravel, Loose Stones; Masonry (16): Rough
+Concrete, Cracked Concrete, Mortar, Worn Brick, Weathered Brick; Tile (15):
+Glazed Ceramic, Worn Ceramic; Wood (13): Smooth Wood, Mossy Wood, Lichen Wood,
+Weathered Roots; Bark (10): Mossy Bark, Lichen Bark, Root Bark; Metal (14):
+Painted Metal, Corroded Metal, Worn Metal; Coating (13): Rough Concrete,
+Cracked Concrete, Mortar, Worn Paint; Organic (10, base profiles only).
+
+\textbf{Recipe catalogue} (\texttt{ProceduralMaterialRecipeCatalog}, 112
+entries): all 48 expanded subtype materials plus 64 curated recipes over the
+113 original profiles across every category (including snow/ice and organic
+recipes). Each existing-profile entry verifies that its category and
+\texttt{shaderFile} match the base profile's owning family/category file
+(including hyphenated names such as \texttt{metal/Sci-fi\_Armor\_001.glsl});
+new-subtype entries map to dedicated files and select the expanded subtype with
+a deterministic seed. The widget exposes a category-grouped recipe combo,
+Apply Recipe (optional subtype retarget), continuous coordinate controls, true
+displacement controls with amplitude/effective-bound readout, surface
+appearance notes and debug-view quick buttons; \texttt{ProceduralSettingsEditor}
+adds matching collapsible coordinate and displacement groups.
+
+\subsection{Encoding and field math as implemented}
+
+\texttt{packProceduralTextureParameters()} writes
+\texttt{lipParams = (L\_q,\,1/L\_q,\,local ? -f : +f,\,float(word))},
+\texttt{cellParams = (counts, flags)} where \texttt{flags} bit~4 marks the
+original constant gravel lattice offset observed as
+\texttt{(0.37,0.61,0.19)} by the lattice helpers, and
+\texttt{cellOffset = (origin.xyz, yawRadians)}. Coordinate frequency is clamped
+to $[0.05,32]$; zero \texttt{lipParams.z} decodes to world frequency~1 in the
+shader. The 24-bit displacement word uses: bits 0--3 positive gain
+$n/7.5\in[0,2]$; 4--7 negative gain $n/7.5\in[0,2]$; 8--11 strength
+$n/10\in[0,1.5]$; 12--15 detail scale $2^{(n-8)/4}\in[0.25,3.36]$; 16--19
+noise intensity $n/15\in[0,1]$; 20--21 scale count minus one (1--4); 22--23
+influence $n/3\in[0,1]$. A zero word decodes to legacy defaults (gains 1,
+strength 1, detail scale 1, zero noise, one scale, zero influence). The
+unowned comment block in \texttt{shaders/types/ProceduralTextureParamsGpu.glsl}
+still labels \texttt{lipParams.z/w} reserved; layout and offsets are untouched.
+
+Coordinates are
+\[
+q(p)=\begin{cases}
+p\,(w_s f_c), & \text{world mode},\\
+R_y(\theta)\,(p-o)\,(w_s f_c), & \text{local mode},
+\end{cases}
+\]
+with $w_s$ the existing UV-density world frequency, $f_c$ the unsigned
+coordinate frequency, $o$ the local origin in metres and $\theta$ the yaw in
+radians. The rotation is orthogonal, so the Lipschitz scale is uniform;
+direction transforms use $R_y(\theta)\,\mathrm{dir}\,(w_s f_c)$. The transform
+is applied consistently to geometry, shading, Graph/Lab samples, LOD pixel
+footprint, cell-boundary clamps, displacement bounds and wavelength.
+
+The implemented signed displacement in world metres is
+\[
+h(p)=s\,r_{\text{asym}}\,\rho
+     + s\,\nu\,\rho\,(0.24)\,\omega(q),
+\]
+\[
+r=\operatorname{clamp}(-sd\cdot1.65,-1,1),\quad
+r_{\text{asym}}=\begin{cases}r\,g_+,& r\ge0\\ r\,g_-,& r<0,\end{cases}
+\]
+where $\rho=R$ is relief amplitude, $s$ strength, $\nu$ noise intensity,
+$g_+/g_-$ independent gains, and
+\[
+\omega(q)=\operatorname{clamp}\bigl(0.62\,\omega_{\text{generic}}(q)
+ +0.55\,\omega_{\text{subtype}}(q),-1,1\bigr).
+\]
+$\omega_{\text{generic}}$ blends up to $N\in\{1..4\}$ integer-periodic
+three-wave layers with weights (0.42, 0.28, $0.18(0.5+0.5\,\text{micro})$,
+$0.12(0.35+0.65\,\text{micro})(0.5+0.5\,\text{porosity})$), frequencies from
+the profile macro/detail/grain scales multiplied by the detail-scale
+multiplier and rounded/clamped to integers $[2,64]$; $\omega_{\text{subtype}}$
+adds family/subtype anisotropic wave pairs (strata, ripples, bark ridges, wood
+fibre, cracks, veins, pores, corrosion) from
+\texttt{Proc3SubtypeDetail.glsl}. Scalar-shift paths evaluate
+$F(p)=d(p)-h(p)$; Union/Intersection CSG paths retain the shell CSG
+$F_{\text{csg}}$ and subtract only the bounded detail term
+$h_{\text{detail}}=\text{noise term}$ on the non-Lab Graph/definition path.
+All wave terms are analytic periodic functions (no hash noise in marched
+geometry) so they wrap exactly at tile boundaries.
+
+Conservative bounds implemented: \texttt{proc3ShiftLipschitzWorld} combines the
+structural term $1.65\,|\rho|\,s\,\max(g_+,g_-)\,L_q$ and detail term
+$|\rho|\,s\,\nu\,0.24\,L_{\text{detail},q}$ (detail q-space bound from wave and
+subtype weights), multiplied by $\max(w_s f_c,10^{-6})$;
+\texttt{proc3DetailLipschitzWorld} returns the detail term alone. Max bounds
+use \texttt{proc3ShiftMaxAbs} $=|\rho|\,s(\max(g_+,g_-)+\nu\,0.24)$ and
+\texttt{proc3DetailMaxAbs} $=|\rho|\,s\,\nu\,0.24$ (full worst-case
+$|\omega|\le1$ clamp). These feed \texttt{RmDisplacement.bounds/maxAbs},
+\texttt{rmDisplacementBoundForMaterial()}, \texttt{rmFieldExLip()} CSG/detail
+Lipschitz, the root/child skip bounds, \texttt{rmDisplacementValue()} clamping
+and \texttt{rmDisplacementWavelength()}, which divides the tile by the
+coordinate frequency. Lab entries use the same per-entry bounds and weight
+coupling.
+
+\textbf{Appearance and emission.} \texttt{proc3ApplyProfileAppearance()} is
+called from both legacy \texttt{proc3EvaluateFieldsLod()} and Graph sample
+conversions. It derives profile-role albedo/contrast and spatially varying
+roughness, metallic/glaze, cavity AO, porous standing puddles/thin wet film
+and physically motivated emission (lava fissures, crystal glints) using
+bounded periodic waves with per-sample LOD fading. \texttt{Proc3Fields}
+carries \texttt{materialStyle} = roughness/AO/emissive/contrast biases authored
+by category builders; \texttt{Proc3Sample.emissive} is blended through
+\texttt{MaterialMixSample} into \texttt{CornerMix.emissive} so existing
+emissive output consumes it. Geometry-only variants compile appearance/emission
+out.
+
+\subsection{Final-field central-difference normals}
+
+\texttt{RaymarchField.glsl} implements
+\texttt{rmFinalFieldSample(id,p,material)} through canonical
+\texttt{rmEvaluateSurfaceGeometry(id,p,material,false, SURF\_GEO\_SNOW |
+SURF\_GEO\_EFFECTS | SURF\_GEO\_PROCEDURAL | SURF\_GEO\_GRAPH |
+SURF\_GEO\_PATTERN\_CSG | SURF\_GEO\_DISPLACEMENT)} and
+\texttt{rmFinalFieldCentralNormal(id,p,material,eps,fallback)}:
+\begin{equation}
+\grad F(p)\approx
+\Bigl(\frac{F(p+h e_x)-F(p-h e_x)}{2h},
+      \frac{F(p+h e_y)-F(p-h e_y)}{2h},
+      \frac{F(p+h e_z)-F(p-h e_z)}{2h}\Bigr),
+\end{equation}
+with
+\[
+h=\operatorname{clamp}\Bigl(\max(\varepsilon,\,2\cdot10^{-4}\,\text{cellSize}),\;
+10^{-5}\max(1,|p|),\;
+0.45\,\text{faceDistance}\Bigr)
+\]
+(and a $10^{-6}$ floor). This follows the caller's screen-footprint epsilon,
+has a cell-relative precision floor and never crosses the owning cell face.
+Non-finite samples fall back to the supplied base/precomputed node normal; a
+degenerate near-zero gradient retries once with a wider face-clamped stencil
+before fallback. \texttt{rmCsgNormal()} and \texttt{rmDisplacedNormal()}
+delegate to the same helper (primary/CSG/scalar/snow); debug displacement
+telemetry remains available for \texttt{DISPLACEMENT\_MAGNITUDE}/\texttt{BOUNDS}.
+\texttt{RaymarchCompactTrace.glsl::rmIndirectGeoNormal()} uses the same
+six-tap central stencil on \texttt{rmIndirectGeoField()} with cell-face clamp
+and fallback, so GI/continuation, water reflection/refraction layered solid
+hits, shadows and SDF AO share the final-field normal convention. The former
+four-tap tetrahedral CSG/displaced normals and separate base-minus-displaced
+gradient are removed from these octree paths.
+
+\subsection{Tests A--J results}
+
+Both CPU contract tests are compiled and run by
+\texttt{scripts/test\_procedural\_materials.sh}; this work item compiled and
+executed them directly with \texttt{g++ -std=c++23 -O2 -Wall -Wextra} (no
+warnings) because app/GPU execution is reserved for the main integration
+agent.
+
+\begin{description}[leftmargin=1.5em,style=nextline]
+\item[A. Continuous 3D coordinates] PASS: defaults world/1.0; local
+  origin/yaw encode into \texttt{cellOffset} and negative signed frequency;
+  integer-frequency 3D waves wrap seamlessly across unit tile faces;
+  orthogonal yaw rotation preserves length and is invertible; source contract
+  checks confirm geometry/shading/bounds use \texttt{proc3CoordinateTransform}.
+\item[B/C. Positive and negative displacement] PASS: CPU proxy field shows
+  independent outward/inward zero-set movement, independent gain disabling,
+  and exact base-field preservation when gains and noise are zero; shader
+  source/wave checks and all profile/subtype encoding round-trips pass.
+\item[D. Normals] PASS: CPU six-tap central-difference normals match
+  high-precision reference gradients at eight orientations within $3\cdot10^{-2}$,
+  remain unit length and outward-oriented; source checks confirm
+  \texttt{rmFinalFieldCentralNormal} uses divisor \texttt{2*h} over the
+  canonical final field and compact indirect normals use the same central
+  stencil. All octree shade/water/trace variants compile with \texttt{glslc}.
+\item[E. Lipschitz/stepping] PASS: conservative $L'=L_d+L_h$ exceeds sampled
+  numerical gradients; a conservative ray march reaches the displaced surface
+  with small residual and matches a dense scan's first root; finite positive
+  $L_q$ is asserted for all 113 base profiles and all 156 subtype defaults.
+  Expanded subtype detail bounds are covered analytically; GPU
+  \texttt{ProceduralSdfValidation.comp} over profile defaults remains to be
+  run by the main agent.
+\item[F. Blending and recipes] PASS: weighted displacement blend transitions
+  smoothly; recipe categories cover all 14 folder categories including
+  organic; 161 material files exist under correct category folders, each
+  referenced exactly once with unique guards and unique 16-float parameter
+  tuples; 112 recipes have unique IDs and existing files, and existing-profile
+  recipes match their base family/category/file; emissive source contract and
+  Lava\_005 profile check pass.
+\item[G. Grazing lighting/shadows] Source PASS: \texttt{RaymarchShadow.glsl}
+  samples \texttt{rmFieldExLip()} (canonical final field) with no separate
+  detail implementation; GPU render preset instructions are supplied below
+  (not executed here).
+\item[H. Reflections/refractions] Source PASS:
+  \texttt{RaymarchShadeBody.glsl::shadeRaymarchWaterSDF} uses the shared
+  \texttt{rmMarchSolidRoots} layered trace; water reflection/refraction
+  secondary hits go through \texttt{rmMarchIndirectRay}/\texttt{rmIndirectGeoNormal}
+  or canonical final-field normals. GPU water preset below (not executed
+  here).
+\item[I. Octree LOD/bounds] PASS: source checks confirm effective
+  displacement bounds and coordinate frequency are wired into
+  \texttt{DisplacementField.glsl}/\texttt{RaymarchField.glsl}; finite bounds
+  asserted over all profiles/subtypes. Conservative child skip uses the
+  effective bound.
+\item[J. Performance] PASS: CPU microbenchmark stable across repeated runs
+  (g++ -O2): 288-byte profile packing 0.18--0.21~$\mu$s/profile; 4-layer
+  multi-scale detail 0.334--0.341~$\mu$s/eval vs single-layer 0.138--0.145;
+  central-difference normal proxy 2.01--2.08~$\mu$s/hit vs single-layer
+  0.59--0.64 (single-layer is a proxy, not a timing of the removed tetrahedral
+  normal). GPU frame/step benchmarking is left to the main agent with the
+  existing scripts.
+\end{description}
+
+Test outputs: \texttt{tests/procedural\_material\_test.cpp} ---
+\textbf{2534 checks, 0 failures} (re-run after adding the new source files);
+\texttt{tests/procedural\_displacement\_test.cpp} --- \textbf{2056 checks,
+0 failures}. \texttt{bash -n scripts/test\_procedural\_materials.sh} passes.
+
+\subsection{Shader compile verification and SPIR-V sizes}
+
+All modified shader interfaces were syntax-checked with
+\texttt{glslc --target-env=vulkan1.3 -Ishaders/includes} (no \texttt{-O}, matching
+the Makefile's octree rules): generator \texttt{ProceduralTextureSurface},
+\texttt{Normal}, \texttt{Preview}, \texttt{Thumbnail}; validation
+\texttt{ProceduralSdfValidation.comp}, \texttt{SnowValidation.comp}; and octree
+\texttt{OctreeRaymarchTrace/Telemetry/Shade/WaterShade/VirtualTrace} in
+procedural, flat and compressed variants (all rc~0). Measured sizes:
+\begin{center}
+\begin{tabular}{lr@{\hspace{1.5em}}lr}
+\toprule
+Module variant & Bytes & Module variant & Bytes \\
+\midrule
+Trace flat & 561,816 & Trace procedural & 687,496 \\
+Shade flat & 1,369,780 & Shade procedural & 1,560,356 \\
+Water shade flat & 1,245,916 & Water shade procedural & 1,476,580 \\
+Telemetry flat & 647,684 & Telemetry procedural & 773,396 \\
+Virtual trace procedural & 713,260 & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+The enforced guards pass: flat trace $<600{,}000$~B and procedural trace
+$<740{,}000$~B. The pre-existing standalone \texttt{glslc -O} behaviour on the
+large trace shader (segfault in the local optimizer) is not used by the
+Makefile rules (generic rule has empty opt); no new warning appeared in C++
+syntax checks of changed translation units.
+
+\subsection{Validation presets and instructions for the main agent}
+
+The main agent is expected to run the real app/GPU validation in
+\textbf{Maximum} graphics mode (\texttt{VULKAN\_GRAPHICS\_QUALITY=maximum}).
+No scene asset was modified by this work item. Recommended runs:
+\begin{enumerate}[nosep]
+\item Run \texttt{scripts/test\_procedural\_materials.sh} (GPU) and
+  \texttt{tests/sdf\_lipschitz\_gpu\_test.cpp} after a debug build; both CPU
+  tests run first inside the script. Save outputs under
+  \texttt{logs/procedural-materials/}.
+\item In the Procedural Materials widget apply the recipe named below to the
+  selected base profile (or use \texttt{applyProceduralMaterialRecipe()} in a
+  test hook), inspect with debug views 51 (Original SDF), 52 (Displacement
+  Magnitude), 53 (Conservative Bounds), 54 (Final SDF Normals), 56
+  (Step/Residual), 97 (Weights), 106 (Lipschitz), 77 (Hit LOD).
+\begin{center}
+\small
+\begin{tabular}{p{3.5cm}p{4.2cm}p{6.5cm}}
+\toprule
+Target & Recipe id / base file & Settings / what to verify \\
+\midrule
+Multi-scale rock & \texttt{new\_rock\_Cracked\_Rock}
+  (\texttt{rock/Cracked\_Rock.glsl}) or base 7
+  \texttt{Rough\_rock\_021} & positive 1.4, negative 0.7, strength 1.2,
+  detail scale 2.2, noise 0.55, scales 4; closeup 2--4~m, grazing sun
+  elevation 10--15$^\circ$ side/back; verify protruding/carved rock detail,
+  shadows and normals 54/56. \\
+Deep bark grooves & \texttt{new\_bark\_Mossy\_Bark}
+  (\texttt{bark/Mossy\_Bark.glsl}) or base 11 \texttt{Bark\_001} & positive
+  0.8, negative 1.5, strength 1.5, detail 1.5, noise 0.4, scales 3; tree/log
+  side view with raking light; verify vertical ridge depth and self-shadowing.
+  \\
+Soil + stones & \texttt{new\_ground\_Stony\_Soil} +
+  \texttt{new\_gravel\_Loose\_Stones} in the Lab (or Texture Mixer
+  \texttt{soil\_stony}/\texttt{gravel\_stones}) & blend influence 0 vs 1;
+  verify continuous per-contribution displacement/weight transition across
+  mixed patches with no seam or floating stones. \\
+Sand grain / pebbles & \texttt{new\_sand\_Desert\_Sand},
+  \texttt{new\_sand\_Wet\_Rippled\_Sand}, \texttt{new\_gravel\_Wet\_Gravel} &
+  positive 0.8, negative 1.0, strength 0.7, detail 2.6, noise 0.65; closeup
+  low-angle sun; verify ripple/grain micro-silhouette and wet puddle
+  roughness/reflection variation. \\
+Snow irregularities & base 9 \texttt{Snow\_001}
+  (\texttt{snow\_ice/Snow\_001.glsl}) or \texttt{new\_snow\_ice\_Ice} &
+  positive 1.0, negative 0.4, strength 0.9, detail 1.8, noise 0.5; verify snow
+  drift and ice facets and combined dynamic-snow final normal (54/53). \\
+Mossy stone & \texttt{new\_rock\_Mossy\_Limestone} or base 74
+  \texttt{Rock\_Moss\_001} & positive 1.0, negative 1.2, noise 0.5, scales 3;
+  verify moss accent colour/AO and crevice geometry. \\
+Cracked concrete & \texttt{new\_masonry\_Cracked\_Concrete} or
+  \texttt{new\_coating\_Cracked\_Concrete} (\texttt{concrete\_cracked}) &
+  positive 0.5, negative 1.4, strength 1.1, detail 1.6, noise 0.5; verify deep
+  crack network, no missed front crossings (56), bound ratio (53/106). \\
+Wet stone varying roughness & base 47 \texttt{Ground\_Wet\_Rocks\_001}
+  (\texttt{rock/Ground\_Wet\_Rocks\_001.glsl}) or \texttt{rock\_wet} &
+  wetness 0.8--1.0, roughness variation 0.7, positive 0.7, negative 0.9; low
+  camera angle over puddles; verify smooth dark reflective pools vs rough high
+  stones, and reflections/refractions consistency. \\
+Multi-material surface & Test shape 68 (Grass/Sand Sphere) with procedural
+  + loaded/procedural mix, or Lab presets Rock+Moss/Sand+Gravel & verify
+  per-entry displacement weights and seams; additionally render
+  \texttt{Lava\_005} (base 4) / \texttt{organic\_lava\_crust} to verify
+  emissive fissure accents in shaded output. \\
+Local coordinates & any rock/masonry recipe & set Local space, frequency 2,
+  origin offset $(1,-0.5,0.5)$, yaw $35^\circ$; verify rigid rotation and
+  translation of the pattern, continuity across octree cells and matching
+  appearance/normals; compare to World mode. \\
+\bottomrule
+\end{tabular}
+\end{center}
+\item Existing hooks remain useful for regression coverage:
+  \texttt{VULKAN\_TEST\_SCENE=1}, \texttt{VULKAN\_TEST\_MATERIAL\_BASE=7},
+  \texttt{VULKAN\_TEST\_MATERIAL\_PROC=1},
+  \texttt{VULKAN\_PROCEDURAL\_TEST\_EDIT=all\_families|all\_bases},
+  \texttt{VULKAN\_DYNAMIC\_MATERIALS=1}, and Lab scenes. Use the shadow
+  benchmark (\texttt{scripts/bench\_procedural\_testshape.sh}) and capture
+  closeups/grazing-light screenshots plus validation logs under
+  \texttt{logs/procedural-materials/validation/}.
+\end{enumerate}
+
+\subsection{Remaining limitations}
+
+\begin{itemize}[nosep]
+\item \textbf{No app build, GPU render or validation-layer run was executed
+  by this work item} (per the work-item boundary); verification here consists
+  of CPU contract tests, C++ syntax checks and standalone shader compilation.
+  The main agent must still run the Maximum-preset GPU validation, performance
+  benchmarks and validation layers.
+\item \textbf{Live base path vs generator path.} Base procedural octree
+  variants define \texttt{OCTREE\_NO\_LEGACY\_PROCEDURAL=1}, so live geometry/
+  shading use the Graph interpreter plus shared displacement/subtype-detail/
+  appearance injection; the legacy per-material category recipes are exercised
+  by generator bakes/previews, validation tests and fallback builds. Both paths
+  share coordinate/displacement/appearance helpers, but the per-material
+  \texttt{recipeA..D} structural parameters affect legacy renders/previews and
+  legacy-capable builds more directly than Graph geometry.
+\item \textbf{GPU SDF validation.} \texttt{ProceduralSdfValidation.comp} over
+  the default 113 profiles validates packed Lipschitz bounds on GPU; expanded
+  subtype defaults are covered by CPU finite checks/encoding tests and by
+  analytic bounds, but extending the GPU profile generation to all expanded
+  subtypes is recommended in the main test sweep. GPU-assisted validation may
+  expose shader issues not visible to \texttt{glslc} syntax checks.
+\item \textbf{Conservative cost.} Six final-field samples per accepted
+  displaced/CSG hit (plus a 6-sample retry only on degenerate gradients and one
+  telemetry sample in two debug views) are more expensive than the old four-tap
+  tetrahedral displacement gradient. Multi-scale high-frequency detail raises
+  $L_h$ and can increase march steps; the conservative field is not an exact
+  Euclidean SDF and can over-step near steep detail.
+\item \textbf{Quantization.} Displacement gains/strength/noise/detail-scale/
+  influence are packed into 4-bit-ish fields; round-trip tolerances are
+  documented and tested (gains $\pm0.08$, strength $\pm0.06$, detail scale
+  $\pm0.18$, noise $\pm0.04$, influence $\pm0.18$). Coordinate frequency is
+  clamped $[0.05,32]$ in the profile and shader.
+\item \textbf{Unowned stale comment.} \texttt{shaders/types/ProceduralTextureParamsGpu.glsl}
+  still labels the reserved \texttt{lipParams.z/w} slots; that file is owned by
+  another task and was not modified. Layout/offsets remain 288~bytes.
+\item \textbf{Generated slices.} The five baked texture-array channels and
+  64$\times$64 thumbnails remain fallback/preview from the same 3D evaluator;
+  expanded subtype materials do not allocate new texture layers or base
+  material slots and the default \texttt{assets/materials/scene.vkprocedural}
+  asset is unchanged (new JSON keys are optional on load).
+\item \textbf{ACO fallback.} The documented RADV compact-indirect
+  geometry-aware fallback in \texttt{RaymarchCompactTrace.glsl} is retained;
+  its indirect normals use the same central stencil when the canonical branch
+  runs, but the fallback remains an approximation where the workaround
+  triggers.
+\end{itemize}
 
 \end{document}

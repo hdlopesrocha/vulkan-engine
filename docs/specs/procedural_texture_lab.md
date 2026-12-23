@@ -179,10 +179,14 @@ lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
   biome band X anchor stays fixed. Empty gaps fall back to
   the background record. The raymarch field path routes through
   `procProceduralBrushGeometry()` (shared with non-Lab procedural geometry),
-  while `procLabGeometryDisplacementMeters()` remains the debug/preview helper
-  that sums each active entry's true 3D SDF relief field (graph sd or
-  `procMaterial3DShiftWorld` legacy fallback) at its own mapping coordinate,
-  scale and entry weight. All hot Lab helpers and graph evaluators read the
+  applying each entry's continuous coordinate transform (`proc3CoordinateTransform`
+  with signed frequency/local origin/yaw), asymmetric/multi-scale shift
+  (`proc3ShiftFromSignedRelief` with up to four detail layers + subtype detail)
+  and `displacementInfluence` weight coupling (`w^(1+influence)`), while
+  `procLabGeometryDisplacementMeters()` remains the debug/preview helper that
+  sums each active entry's true 3D SDF relief field (graph sd or
+  `procMaterial3DShiftWorld` legacy fallback) at its own coordinate, scale and
+  entry weight. All hot Lab helpers and graph evaluators read the
   active entries/graphs/nodes directly from the binding-46 `proceduralLab`
   table by index+seed instead of copying 336-byte entries, 288-byte profiles or
   1,760-byte graph records by value per field sample; the non-Lab profile
@@ -193,22 +197,25 @@ lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
   fast path (no `RmDisplacement` materialization), a composed conservative
   Lipschitz bound and cell-boundary clamping only for graph-disabled legacy
   fallback entries (graph-backed entries evaluate the graph SDF rather than the
-  legacy profile cell lattice). Normals come from the four-vertex centered
-  tetrahedral finite-difference gradient of the combined field (no redundant
-  center sample); `procTilePerlin3` uses branchless scalar corner-gradient dots
+  legacy profile cell lattice). Normals come from adaptive six-tap central
+  differences of the canonical final field (`rmFinalFieldCentralNormal`, also
+  used by GI/continuation `rmIndirectGeoNormal`; cell/face-clamped epsilon and
+  snow/effects/CSG/detail/displacement all included); `procTilePerlin3` uses
+  branchless scalar corner-gradient dots
   with one seed vector, `procGraphTileNoise` folds the Perlin family into one
   octave loop/call site, and `procLabComputeWeights` accumulates raw weights in
   place.
 - **Shading:** `procEvaluateLabSample()` / `procEvaluateLabSampleLod()`
   evaluates every active entry through `procEvaluateMaterial3D()` /
-  `procEvaluateMaterial3DLod()` at its own tile coordinate (with per-sample
-  distance octave filtering in the Lod path) and blends the actual
+  `procEvaluateMaterial3DLod()` or Graph sample (with per-sample coordinate
+  transform and distance octave filtering in the Lod path; Graph samples pass
+  through shared `proc3ApplyProfileAppearance()`) and blends the actual
   physical outputs — albedo, roughness, metallic, AO, water/wet response,
-  relief/height and internal component weights — plus the explicit background
-  record. Normals stay the composed ray-marched SDF normal (with the puddle
-  flattening rule). `Proc3Sample` now carries an explicit `metallic` channel,
-  blended through `CornerMix` and consumed by final shading and the metallic
-  preview.
+  emissive, relief/height and internal component weights — plus the explicit
+  background record. Normals stay the composed ray-marched final-field SDF
+  normal (with the puddle flattening rule). `Proc3Sample` carries explicit
+  `metallic` and `emissive` channels, blended through `CornerMix` and consumed
+  by final shading and the metallic preview.
 - **Distribution:** spatial weights use the existing procedural SDF noise
   library (`procTileFbm3` for Perlin fBm, `procTileVoronoi3` for Voronoi
   cells, `proc3Wave` for periodic waves) with domain warp, contrast,
@@ -292,7 +299,11 @@ lab scene:
   editor, six per-node material slots, graph reuse from a library pack and
   live validation), Studio Lighting, and the complete collapsible
   selected-material parameter editor (`src/ui/widgets/ProceduralSettingsEditor`)
-  exposing every `ProceduralTextureSettings` field.
+  exposing every `ProceduralTextureSettings` field, including the new
+  **Continuous 3D Coordinates** and **True SDF Displacement** groups. The
+  **Material Library / Recipes** selector is available in the Procedural
+  Materials widget (`ProceduralMaterialRecipeCatalog`, 112 recipes over the 113
+  base profiles + 48 expanded subtypes).
 - **Biome plane controls:** the default test shape is `Plane` viewed front-on; the selected entry exposes a normalized start/end biome region drag input and dual slider, width/center drag inputs, a biome intensity slider and an edge-softness slider. Combined with the global Organic distribution style, domain warp and transition softness, these produce organic rock → sand → water transitions across the plane X axis.
 - **Bottom panel:** built-in/user preset controls (load, save, save overrides,
   duplicate, delete, rename, restore defaults, randomize), preview mode,
@@ -348,7 +359,10 @@ and explicit background coverage.
   entry bytes change), deterministic packing/randomization, built-in presets
   and versioned serialization/error handling, plus all 113 studio definitions,
   graph validation/hash/topology uniqueness, graph GPU packing/fallback, the
-  extended table layout, biome region packing/round-trips, preset v3 biome/graph round-trips and balanced default studio fill lighting (2660 checks).
+  extended table layout, biome region packing/round-trips, preset v3 biome/graph round-trips and balanced default studio fill lighting (2660 checks);
+  `tests/procedural_displacement_test.cpp` additionally verifies coordinate/
+  displacement encoding, final-field normals, conservative bounds, categorized
+  per-material files and recipe catalogue used by Lab entries/Loaded recipes.
 - GPU/headless: `scripts/test_procedural_texture_lab.sh` runs the CPU test,
   then the real app for all eight built-in compositions (validation-clean,
   screenshots saved under `logs/procedural_texture_lab/`), the loaded-fallback
@@ -369,12 +383,12 @@ and explicit background coverage.
   evaluator, per-material skip bound (`rmDisplacementBoundForMaterial`) and
   root-box clamp to the root node cube (`rmRootTestBox` and the shadow march)
   remove all three. The remaining per-sample cost is reduced by branchless
-  unrolled Perlin corner dots, consolidated graph-noise call sites, the
-  4-vertex tetrahedral normal stencil, table-direct profile reads (including
+  unrolled Perlin corner dots, consolidated graph-noise call sites, adaptive
+  central-difference final-field normals, table-direct profile reads (including
   the non-Lab branches), in-place weight accumulation and a register-based
   displaced-child skip with a vector finite check; the full Lab shader variant
   remains guarded by the 600,000 B flat / 740,000 B procedural trace limits
-  (raised for the Graph/Surface Effects field-core update).
+  (measured December 2026: flat trace 561,816 B, procedural trace 687,496 B).
 
 ### Environment overrides (headless/test)
 
