@@ -21,9 +21,10 @@ void initEntry(LabCompositionEntry& entry, uint32_t base, uint32_t instanceId) {
     entry.enabled = true;
     entry.amount = 1.0f;
     // Object mapping maps the 42 m word into +/-128 base units (x6.1) and the
-    // triplanar painter supplies uvScale 0.01, so mappingScale 14 gives
-    // 0.256 q units per world metre at scale 0.30: 20-70 cm natural graph
-    // features that stay legible at 720p without aliasing.
+    // scene's real-world triplanar painter supplies uvScale 1.0, so
+    // mappingScale 0.14 gives 0.256 q units per world metre at scale 0.30
+    // (the previous painterScale 0.01 used mappingScale 14): 20-70 cm natural
+    // graph features that stay legible at 720p without aliasing.
     entry.scale = biome_text_layout::kLabEntryScale;
     entry.blendIntensity = 0.74f;
     entry.blendSoftness = 0.02f;

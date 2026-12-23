@@ -28,7 +28,11 @@ inline constexpr float kGroundTileSize = 1.0f;
 // the sampled iso-surface through the 3D graph volume across the word instead
 // of cutting a single flat slice at the letters' constant front-face Z.
 inline constexpr float kLabObjectScale = kWordWidth / 256.0f;
-inline constexpr float kLabMappingScale = 14.0f;
+// Scene painterScale is the real-world 1.0 (uvScale 1.0 -> one texture cycle
+// per metre). The original tuning used painterScale 0.01 with mappingScale 14,
+// so mappingScale is scaled inversely to 0.14 to preserve the same 0.256 q
+// units per world metre at kLabEntryScale 0.30 (20-70 cm natural features).
+inline constexpr float kLabMappingScale = 0.14f;
 inline constexpr glm::vec3 kLabObjectRotationDeg{16.0f, -12.0f, 0.0f};
 inline constexpr float kLabEntryScale = 0.30f;
 // Object-space flow translation is ~6x smaller in world metres; pre-scale the
