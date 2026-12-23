@@ -1,5 +1,12 @@
 #pragma once
+#include <array>
 #include <glm/glm.hpp>
+
+#include "src/core/types/WaterEnvironmentProfile.hpp"
+#include "src/core/types/WaterFlowMode.hpp"
+#include "src/core/types/WaterSubProfile.hpp"
+#include "src/core/types/WaterWaveBand.hpp"
+#include "src/core/types/WaterWaveSpectrumModel.hpp"
 
 // Water rendering parameters (CPU-side)
 struct WaterSettings {
@@ -200,4 +207,94 @@ struct WaterSettings {
     float volumetricDensity = 0.08f;  // extinction per meter of water column
     float volumetricPhaseG = 0.4f;    // Henyey-Greenstein anisotropy [-0.95..0.95]
     glm::vec3 volumetricColor = glm::vec3(0.10f, 0.35f, 0.40f); // scatter tint
+
+    // ══════════════════════════════════════════════════════════════════════
+    // Water rendering overhaul fields (appended: old field offsets unchanged;
+    // Custom/Default/Legacy defaults preserve the legacy appearance).
+    // ══════════════════════════════════════════════════════════════════════
+
+    // ── Environment profile ───────────────────────────────────────────────
+    WaterEnvironmentProfile environmentProfile = WaterEnvironmentProfile::Custom;
+    WaterSubProfile subProfile = WaterSubProfile::Default;
+
+    // ── Multi-scale wave spectrum ─────────────────────────────────────────
+    WaterWaveSpectrumModel waveSpectrumModel = WaterWaveSpectrumModel::Legacy;
+    int waveComponentCount = 1;              // active bands 1..4
+    std::array<WaterWaveBand, 4> waveBands = {{
+        WaterWaveBand{512.0f, 1.0f, 32.0f, 0.9f, 0.0f, 0.25f, 0.0f, 1.0f},
+        WaterWaveBand{128.0f, 0.35f, 12.0f, 0.6f, 12.0f, 0.35f, 1.3f, 1.0f},
+        WaterWaveBand{32.0f, 0.12f, 5.5f, 0.45f, -18.0f, 0.5f, 2.1f, 1.0f},
+        WaterWaveBand{8.0f, 0.05f, 2.8f, 0.3f, 26.0f, 0.7f, 4.0f, 1.0f},
+    }};
+    float waveDirectionalSpread = 0.25f;     // directional half-angle (radians)
+    float waveCrossSwellRatio = 0.0f;        // cross-swell amplitude relative to main [0..1]
+    float waveCrossSwellAngleDeg = 35.0f;    // cross-swell direction offset (degrees)
+    float waveGrouping = 0.0f;               // wave-group envelope modulation [0..1]
+    float wavePhaseVariation = 0.0f;         // deterministic irregularity [0..1]
+    float waveLodDistance = 300.0f;          // full-detail distance (m)
+    float waveLodFade = 1200.0f;             // highest bands fully gone (m)
+    float waveWindDirectionInfluence = 1.0f; // 0 authored direction, 1 local wind
+    float waveWindSpreadInfluence = 1.0f;    // wind adds directional spread [0..2]
+
+    // ── Shoreline physics ─────────────────────────────────────────────────
+    float shoreShoalingStrength = 0.0f;      // 0 legacy depth fade, 1 full shoaling
+    float shoreBreakingDepth = 2.5f;         // depth where waves start breaking (m)
+    float shoreBreakingSteepness = 0.55f;    // breaking steepness threshold
+    float shoreRefractionStrength = 0.0f;    // bend toward shore direction [0..1]
+    float shoreRunupHeight = 0.35f;          // swash excursion (m)
+    float shoreBackwashStrength = 0.5f;      // backwash strength [0..1]
+    float shoreSwashPeriod = 7.0f;           // swash / secondary-wave period (s)
+    float shoreSecondaryWave = 0.25f;        // irregular secondary bore factor
+    float shoreWetSandFoam = 0.5f;           // trailing wet/foam band strength
+
+    // ── Surface detail ────────────────────────────────────────────────────
+    float surfaceRippleScale = 1.0f;         // ripple spatial frequency multiplier
+    float surfaceRippleIntensity = 1.0f;     // ripple height multiplier
+    float surfaceRoughness = 0.0f;           // reflection/refraction roughness [0..1]
+    float smallWaveDetail = 1.0f;            // finest-band detail factor [0..2]
+
+    // ── Foam / whitewater ─────────────────────────────────────────────────
+    float foamWhitecapThreshold = 0.6f;      // steepness/height threshold for whitecaps
+    float foamWhitecapStrength = 0.0f;       // open-water whitecap amount [0..1]
+    float foamBreakingStrength = 0.0f;       // breaking-crest whitewater amount [0..1]
+    float foamShoreStrength = 1.0f;          // shoreline/run-up foam multiplier
+    float foamTurbulenceStrength = 0.0f;     // flow/rapids/waterfall/obstacle foam [0..1]
+    float foamSpread = 1.0f;                 // foam mask spread multiplier
+    float foamSplashStrength = 0.0f;         // rain/waterfall splash foam [0..1]
+
+    // ── Optics ────────────────────────────────────────────────────────────
+    glm::vec3 shallowColor = glm::vec3(0.04f, 0.22f, 0.36f); // shallow water colour
+    float shallowColorDepth = 0.0f;          // depth range for shallow->deep mix (0 = off)
+    glm::vec3 scatteringColor = glm::vec3(0.10f, 0.35f, 0.40f);
+    float scatteringScale = 1.0f;            // scattering strength multiplier
+    float turbidity = 0.0f;                  // suspended particle turbidity [0..1]
+    glm::vec3 turbidityColor = glm::vec3(0.32f, 0.25f, 0.16f); // sediment scatter
+    float suspendedParticleDensity = 0.0f;   // per-metre particle extinction [0..4]
+    float underwaterVisibility = 0.0f;       // visibility limit (m; 0 = legacy unlimited)
+    float fresnelF0 = 0.02f;                 // normal-incidence reflectance
+    float reflectionRoughness = 0.0f;        // mirror roughness [0..1]
+    float refractionRoughness = 0.0f;        // refraction micro-roughness [0..1]
+    float causticDepthScale = 1.0f;          // caustic focusing depth multiplier
+    float causticSpeed = 1.0f;               // caustic pattern speed multiplier
+
+    // ── Weather response ──────────────────────────────────────────────────
+    float rainResponse = 1.0f;               // rain ripple/roughness multiplier [0..3]
+    float rainSplashStrength = 0.0f;         // rain splash whitewater amount [0..1]
+    float windRoughnessResponse = 1.0f;      // wind-driven roughness multiplier [0..2]
+    float windWhitecapResponse = 1.0f;       // wind-driven whitecap multiplier [0..2]
+
+    // ── Flow environments ─────────────────────────────────────────────────
+    WaterFlowMode flowMode = WaterFlowMode::Still;
+    float flowSpeed = 0.0f;                  // dominant current speed (m/s)
+    float flowDirectionDeg = 0.0f;           // 0=+Z, 90=+X, 180=-Z, 270=-X
+    float flowTurbulence = 0.0f;             // turbulence / chop [0..2]
+    float flowObstacleInteraction = 0.0f;    // localized rock/obstacle foam [0..2]
+    float flowSediment = 0.0f;               // flow-driven sediment [0..1]
+    bool deriveFlowFromTerrain = false;      // steer current from surface/terrain slope
+    float flowVerticalDrop = 0.0f;           // steep/vertical sheet flow speed (m/s)
+
+    // ── Quality / performance ─────────────────────────────────────────────
+    int simulationQuality = 2;               // 0..3 shader detail steps
+    int reflectionQuality = 2;               // 0 low, 1 medium, 2 high
+    int refractionQuality = 2;               // 0 low, 1 medium, 2 high
 };

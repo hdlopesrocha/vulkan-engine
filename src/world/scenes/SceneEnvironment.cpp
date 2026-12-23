@@ -23,7 +23,11 @@ namespace {
 // climate/aurora state through the nested WeatherSystem block (its own format
 // version 6). Older documents decode with prefix-compatible block reads;
 // missing climate fields default to Mediterranean climate and a 24-minute day.
-constexpr uint32_t kSceneEnvironmentSaveVersion = 9;
+// version 10 appends the water environment profile fields to WaterSettings.
+// Pre-v10 documents use the prefix-compatible block reader for every block, so
+// an old shorter WaterSettings block loads into a default-initialized
+// Custom/legacy layer; current bundles require an exact size match.
+constexpr uint32_t kSceneEnvironmentSaveVersion = 10;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 template <typename T>
