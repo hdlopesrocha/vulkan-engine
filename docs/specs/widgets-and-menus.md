@@ -47,6 +47,14 @@ The main menu is categorized:
   `Interface` (Editor Theme, Fullscreen, Show Demo)
 - **Panels** — categorized widget submenus built by `WidgetManager`
 
+## Brick destruction presets
+
+Animation Studio exposes two independent destruction presets: **Add Wall
+Destruction** (original 4 s Voronoi film with `SDF Wall Destruction` settings)
+and **Add Real Brick Wall** (12 s individual-brick masonry film with its own
+`Real Brick Wall Destruction` settings section). Both clear the default
+branding overlay layers and create editable camera position/target/FOV tracks.
+
 ## Tree Lab authored assets
 
 `TreeWidget` (Tree Generator) includes an **Authored tree assets** section:

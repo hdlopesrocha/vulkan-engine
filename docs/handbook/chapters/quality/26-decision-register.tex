@@ -645,6 +645,30 @@ layer, avoiding the very slow live-procedural dynamic-SDF hybrid compile.
 \textbf{Evidence:} \fpath{docs/sdf_wall_destruction.tex},
 \fpath{scripts/test_wall_destruction.sh}, \fpath{logs/sdf-wall-destruction/}.
 
+\paragraph{Cinematic brick destruction lighting and individual-brick masonry collapse (23 December 2026).}
+\textbf{Decision:} keep the original Voronoi destruction mechanics untouched
+while upgrading presentation in data (a five-light warm-key/cool-fill/cool-rim/
+floor-bounce/impact-fill rig, Clear/Summer/Afternoon dark-sky environment,
+subtle ground-dust slab, opt-in per-document ACES filmic exposure in the post
+composite) and in the shared dynamic shader (analytic edge/corner/contact AO,
+roughness/Fresnel specular, fracture-edge wear highlights, illuminated dust
+forward scattering). Add an independent Animation B,
+\code{SdfMasonryWallSimulation}, with 310 individually simulated running-bond
+clay bricks sharing two box SDF geometries and 855 simplified mortar/support
+bonds, static-to-dynamic in-place brick conversion, deterministic 120\,Hz
+progressive collapse, rolling projectile sphere, rigid-body tumbling/sleeping,
+compact dust/chip debris and full checkpoint/state-hash seeking. Render it
+through the existing dynamic-SDF path with one carved \code{kMortarLattice}
+record plus compact brick/debris records; expose it as an editable
+\code{realBrickDestruction} per-sequence block with its own preset, property
+tracks, web-editor toggle and 12\,s / 30\,FPS / 360-frame autotest. Reject
+Voronoi reuse for Animation B and avoid a per-brick mortar body explosion.
+\textbf{Evidence:} \fpath{docs/brick_destruction_lighting_and_masonry.tex},
+\fpath{scripts/test_masonry_wall_destruction.sh},
+\fpath{scripts/test_real_brick_wall_destruction.sh},
+\fpath{scripts/test_wall_destruction.sh}, \fpath{logs/masonry-destruction/},
+\fpath{logs/sdf-wall-destruction/}.
+
 \paragraph{ADR-28 --- Surface Effects sidecar and combined-field composition (\statusCurrent).}
 \textbf{Context:} material appearance effects and geometric SDF modifications
 needed a reusable per-material stack without changing the 320-byte

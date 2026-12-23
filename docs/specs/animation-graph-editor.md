@@ -129,7 +129,7 @@ servers show the server error and never a video.
 ## Tests
 
 - `scripts/test_animation_graph_editor.sh` runs
-  `tests/animation_editor_api_test.cpp` (511 checks) and Node's built-in test
+  `tests/animation_editor_api_test.cpp` (531 checks) and Node's built-in test
   runner on `tests/web_animation_graph_test.mjs` (13 tests); `--build` also
   runs the Vite production build.
 - Headless browser verification against the CPU server passed 109/109 checks

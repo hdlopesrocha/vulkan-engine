@@ -605,8 +605,31 @@ Animation Studio widget adds an **Add Wall Destruction** preset and an editable
 SDF Wall Destruction section. \code{VULKAN_ANIMATION_AUTOTEST=wall_destruction}
 renders 120 frames at 30\,FPS (4\,s) in Maximum graphics quality into
 \code{brick_wall_destruction.mp4}; temporal sub-samples never advance physics.
-The full design, measurements and limitations are in
-\fpath{docs/sdf_wall_destruction.tex}.
+Its scene now clears branding overlays and authors the improved warm-key /
+cool-fill / cool-rim / floor-bounce / impact-fill rig, low-density volumetric
+ground dust, dark sky and opt-in ACES exposure 0.68; the shared dynamic
+shader adds cavity/edge/contact AO, roughness/Fresnel specular, fracture-edge
+wear highlights and illuminated dust forward scattering.
+
+\paragraph{Per-sequence individual-brick masonry destruction.}
+\code{AnimationSequence} also owns a serializable \code{realBrickDestruction}
+block (\code{SdfMasonryWallDestructionSettings}: running-bond wall modules,
+rolling projectile, structural mortar/support parameters, physics and visual
+toggles) with validation, content hash and JSON codec. The registry exposes
+\code{masonry.*} tracks which the controller merges before calling
+\code{MyApp::syncRealBrickDestruction(settings, localTime)}. The independent
+Vulkan-free \code{SdfMasonryWallSimulation} builds 310 individual bricks
+(284 full + 26 half-bats, 27 courses, 855 horizontal/vertical bonds) sharing
+two analytic box SDF geometries; bricks start static, detach in place through
+\code{SdfRigidBodyWorld::makeDynamic()}, break incident bonds, transfer
+neighbour load and undergo deterministic progressive collapse without any
+Voronoi or arbitrary fragment subdivision. The 12\,s / 30\,FPS sequence has
+camera position/target/FOV keys at 0/2/5/8/12\,s; the Animation Studio widget
+provides **Add Real Brick Wall** plus a dedicated editor section, and the web
+graph-editor adapter includes the default block and enable toggle.
+\code{VULKAN_ANIMATION_AUTOTEST=real_brick_wall} renders 360 frames / 12\,s in
+Maximum quality. The full design, measured results, tests and limitations are
+in \fpath{docs/brick_destruction_lighting_and_masonry.tex}.
 \paragraph{Matrix Digital Rain Sphere cinematic.}
 \code{MatrixSphereSettings} (per sequence and mirrored in
 \code{sceneConfiguration.matrixSphere}) stores only logical sphere, rain,

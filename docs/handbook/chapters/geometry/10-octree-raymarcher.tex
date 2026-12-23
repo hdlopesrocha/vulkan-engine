@@ -731,7 +731,19 @@ rounded boxes (\code{shape.x} bevel radius, \code{shape.yzw} half extents)
 shaded as fired clay brick / damp lime mortar with per-brick deterministic
 tone variation and grain. They are opaque non-debris geometry (chip/dust are
 the only types skipped by non-debris queries and shadow casting) and cast
-shadows, feed GI and reflect in the water mirror lobe.
+shadows, feed GI and reflect in the water mirror lobe. The masonry film adds
+\code{RM\_DYN\_MORTAR\_LATTICE = 10}: one rounded-box backing record for the
+whole wall whose \code{meta.y}/\code{meta.z} range addresses per-detached-brick
+carve spheres stored in the shared plane buffer (\code{max(d, -(length(local -
+carve.xyz) - carve.w))}), so the running-bond mortar joints disappear exactly
+where individual bricks detach without uploading a mortar mesh or Voronoi data.
+
+Dynamic shading (\fpath{RaymarchDynamicShade.glsl} plus
+\fpath{RaymarchDynamicSdf.glsl} detail helpers) adds analytic edge/corner/pore
+cavity AO, floor-contact darkening, warm floor bounce, roughness/Fresnel-driven
+specular, exposed-fracture/edge wear highlights, grazing rim response and a
+Henyey--Greenstein forward-scattering lobe for illuminated dust puffs; brick
+and mortar albedo also feeds diffuse GI and water reflection lobes.
 \code{OctreeRaymarchRenderer::setDynamicSdfBodiesOverride()} lets a
 time-authored scene supply the body list directly (temporarily taking
 precedence over the wall simulation); the \code{brick-text-cinematic} scene
@@ -762,8 +774,16 @@ the flat octree shader variant: the procedural floor still samples its
 generated procedural texture cache layer through the BrushMap MSB remap, while
 the huge live-procedural shading variant is avoided because combining it with
 the dynamic-SDF module caused multi-minute cold compilation and watchdog-risk
-frames. See \fpath{docs/sdf_wall_destruction.tex} for the physics, fracture
-and 120-frame film report.
+frames. The independent \code{real-brick-wall-destruction} scene uses the same
+floor/host setup and dynamic-SDF path, but its bodies come from
+\code{SdfMasonryWallSimulation}: 310 individual running-bond bricks (284 full
++ 26 half-bats), one carved mortar-lattice record, the projectile sphere and
+up to 200 compact dust/chip records (482 <= 512 body budget at peak). Neither
+scene runs the other simulation; both scenes author the warm key/cool fill/
+cool rim/floor-bounce/impact-fill light rig, low-density procedural ground dust
+slab and opt-in ACES filmic composite. See \fpath{docs/sdf_wall_destruction.tex}
+and \fpath{docs/brick_destruction_lighting_and_masonry.tex} for the physics,
+fracture/masonry and film reports.
 
 \section{Debug views and telemetry}
 

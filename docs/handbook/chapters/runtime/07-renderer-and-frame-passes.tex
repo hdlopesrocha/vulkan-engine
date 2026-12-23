@@ -23,7 +23,7 @@ Octree / terrain & \code{octree/OctreeRaymarchRenderer} & Node/root table revisi
 Solid & \code{solid/SolidRenderer} & Per-frame solid colour and D32 depth targets; embeds the shared \code{IndirectRenderer}; exposes target views. & solid \\
 Water & \code{water/WaterRenderer}, \code{DropletRenderer} & Per-layer water parameters and water UBO; 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
 Sky & \code{sky/SkyRenderer} & Procedural sky, clouds, atmosphere, stars, Moon, selectable aurora, 2048x1024 equirect probe, IFS aurora compute chain. & sky probe/aurora on sky queue; on-screen sky in solid scope \\
-Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere. & main command buffer \\
+Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere, opt-in ACES filmic tone map. & main command buffer \\
 Scene views & \code{sceneview/SceneViewRenderer} & Per-pane private octree renderer, shared immutable table, per-view UBO/descriptors, private targets and sky composite. & graphics queue; waits sky \\
 Vegetation & \code{vegetation/VegetationRenderer}, \code{ImpostorCapture} & Legacy/selectable bladed grass instances, impostor capture, wind field owner, offscreen colour/depth targets (default SDF grass/leaves render in the SDF pass). & vegetation queue \\
 Foliage & \code{foliage/FoliageRenderer} & Shared leaf-card templates and instanced card draw inside the solid scope. & solid command buffer \\
@@ -597,7 +597,9 @@ generic SDF colour/depth, debug SDF/bbox colour/depth, video colour/depth and
 the sky probe. Water inputs are dummy views because water is already shaded
 into the solid target by the octree pass; the legacy water blur path is
 disabled. The pass does not add tonemapping or bloom: it resolves and blends
-the layers directly into the sRGB swapchain image.
+the layers directly into the sRGB swapchain image, except for an opt-in ACES-style
+filmic exposure/tonemap applied at the end only when the active scene document
+authors \code{initialEnvironment.cinematicToneMapping}.
 
 The fragment shader's composite order is:
 
@@ -637,6 +639,10 @@ in-scatter applied to finite-depth pixels; skippable per preset. With unified
 ray-transport bit 1 the analytic pass is replaced by the bounded adaptive
 segment integrator (budget 2--16, optional contribution cutoff), otherwise the
 analytic path and optional cloud transmittance quadrature run. \\
+9 & Cinematic tone map (opt-in) & Disabled by default. Scenes authoring
+\code{initialEnvironment.cinematicToneMapping} push enabled/exposure in
+\code{volumetricParams.z/w}; exposure-clamped linear colour goes through the
+Narkowicz ACES filmic fit before the sRGB swapchain write. \\
 \bottomrule
 \end{tabularx}
 \caption{Ordered composite stages in the post-process fragment shader.}
@@ -676,13 +682,17 @@ inside the same swapchain rendering scope:
         frame contract.
 \end{itemize}
 
-\begin{decisionbox}[Final composite is alpha resolve, not a post chain]
-There is no tonemap, bloom, exposure or temporal post pass in the composite:
-the layer targets are already in their final display encoding and the pass
-blends them directly into the sRGB swapchain image. The only full-screen
+\begin{decisionbox}[Final composite is a gated resolve, not a post chain]
+By default there is no tonemap, bloom, exposure or temporal post pass in the
+composite: the layer targets keep their established display encoding and the
+pass blends them directly into the sRGB swapchain image. The only full-screen
 procedural effects in this pass are depth-guided overlays (atmospheric SDF,
 emitter halo, ground dust, atmosphere), all of which run before the final
-swapchain write.
+swapchain write. \code{PostProcessRenderer::setCinematicToneMapping()} adds an
+opt-in, per-active-document ACES-style filmic exposure/tonemap (exposure clamped
+to 0.1--4.0, pushed in \code{volumetricParams.z/w}); it is disabled unless the
+document authors \code{initialEnvironment.cinematicToneMapping} and adds no
+bloom or temporal filtering. Both brick-destruction scenes enable it.
 \end{decisionbox}
 
 \section{Tiled scene windows and edge cases}

@@ -610,7 +610,14 @@ post-process step 7.7, immediately before the atmosphere step, so fog and
 aerial perspective apply to it as well. The six appended
 \code{SkyUniform} dust fields and a host-integrated drift vector are packed
 alongside the atmosphere and atmospheric-SDF fields; disabling dust costs one
-uniform compare.
+uniform compare. \code{SceneInitialEnvironmentApplicator::applyDust()} parses a
+scene/recipe \code{initialEnvironment.dust} block (density, coverage, height,
+noise, warp, wind response, steps, max distance, brightness, colour) and
+\code{applyVolumetricSunlight()} parses optional volumetric-sunlight settings;
+both destruction scenes use the dust block as a subtle low-value ground haze
+(density 0.012, height 0.75 m, brightness 0.2, 10 steps, 9 m reach) so it does
+not wash out the bricks while impact dust puffs remain illuminated dynamic SDF
+particles.
 
 \begin{decisionbox}[: One atmosphere composite and one cloud transmittance]
 Fog, Rayleigh/Mie scattering, aerial perspective and cloud shadowing are
@@ -684,7 +691,8 @@ Music & Stage Key, azimuth 300 degrees, elevation 25 degrees, $(1,0.72,0.95)$, 0
 Lighting Test & Key Sun, azimuth 215 degrees, elevation 38 degrees, plus Red Key, Green Rim, Blue Top, Warm Low and Cyan Side point lights with different positions, colours, intensities and attenuation models. \\
 Realism and SDF Materials & Neutral daylight/studio key with a low warm or cool fill point light for inspecting shoreline, snow, masonry and material detail. \\
 Surface Mapping & Even studio key at azimuth 60 degrees, elevation 42 degrees with a warm fill point light. \\
-Wall Destruction & Wall Key, azimuth 234 degrees, elevation 27 degrees, $(1,0.93,0.82)$, 1.25, plus a Wall Rim point light at $(-260,190,-220)$ (range 1400). \\
+Wall Destruction & Warm key directional $(1,0.88,0.72)$, 1.5, castShadows, direction $(-0.66,-0.56,-0.5)$; cool fill $(0.5,0.68,1.0)$, 0.22, direction $(0.62,-0.22,-0.75)$; cool rim $(0.5,0.7,1.0)$, 1.35, direction $(-0.5,-0.5,0.7)$; warm floor bounce point $(0.5,0.35,1.5)$, $(1,0.7,0.42)$, 0.55, range 6.5; impact fill point $(0,1.0,1.15)$, $(1,0.82,0.58)$, 0.35, range 5.0. \\
+Real Brick Wall Destruction & Same five-light cinematic rig (warm shadow-casting key, cool fill, cool back rim, warm floor bounce, impact fill) as Wall Destruction; both scenes author Clear/Summer/Afternoon sky/clouds, low-density dust, ACES exposure 0.68 and `painterScale` 0.85 for a real-size ~0.2 m paver floor. \\
 Surface Effects Lab & Surface Effects Key, azimuth 220 degrees, elevation 34 degrees, $(1,0.97,0.92)$, 1.10, plus warm fill at $(230,180,260)$ and cool rim at $(-240,190,-120)$ point lights (ranges 1200). \\
 Procedural Texture Lab & Studio Key (azimuth 45 degrees, elevation 42 degrees, 1.10), Studio Fill point at $(220,170,240)$ (range 1000) and Studio Rim (azimuth 215 degrees, elevation 28 degrees, 0.65); the live lab studio rig replaces these while the lab is active. \\
 \bottomrule

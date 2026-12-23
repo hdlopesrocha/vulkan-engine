@@ -16,11 +16,11 @@ scene. Application settings/directories are supplied by `.vksettings`
 (`docs/specs/settings-document.md`).
 
 The **built-in scene library lives in [`assets/scenes/`](../../assets/scenes/)**,
-one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
+one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
 `main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `desert`,
 `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`,
 `visibility-test`, `lighting-test`, `surface-mapping`, `sdf-materials`,
-`realism`, `wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
+`realism`, `wall-destruction`, `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
 `surface-effects-lab`, `procedural-texture-lab`, `football-stadium`,
 `human-character`, `volumetric-sunlight` and `matrix-sphere`). The build stages the directory to
 `bin/assets/scenes/`.
@@ -108,7 +108,7 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
   `lisbon`, `madeira`, `desert`, `test`, `music`, `pattern-test`,
   `blend-test`, `displacement-test`, `visibility-test`, `lighting-test`,
   `surface-mapping`, `sdf-materials`, `realism`, `wall-destruction`,
-  `brick-text-cinematic`, `procedural-biome-text`,
+  `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
   `surface-effects-lab`, `procedural-texture-lab` and `football-stadium`).
 - `sceneName` is the scene's authored name; `metadata.name` is the document
   name. `worldSize`/`chunkSize` are positive recipe bounds with
@@ -133,7 +133,14 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
   their object layouts.
   `SceneInitialEnvironmentApplicator` and `AnimationAppSceneHost::hostReset()`
   apply the weather preset first and then overlay the explicit blocks so
-  authored look controls survive weather-driven palette rewrites.
+  authored look controls survive weather-driven palette rewrites. The
+  applicator additionally parses `initialEnvironment.dust` (procedural ground
+  dust slab fields via `applyDust()`), optional
+  `initialEnvironment.volumetricSunlight` (`applyVolumetricSunlight()`), and
+  `initialEnvironment.cinematicToneMapping` (`{enabled, exposure}`) which the
+  active document's post composite reads to enable opt-in ACES filmic
+  exposure/tone mapping (default disabled; both wall-destruction scenes enable
+  it at exposure 0.68).
 - `sceneConfiguration.leafCanopies` is an optional array of scene-authored
   SDF leaf-cluster volumes consumed by `SdfVegetationSceneBuilder::buildLeafScene()`
   (used by the brick-text diorama's 90 tree crown entries): each object has
@@ -163,7 +170,7 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
   Music scene declares its seven capsules as objects; Lighting Test
   (`sceneConfiguration.objects`), SDF Materials, Realism, Visibility Test,
   Surface Effects Lab, Surface Mapping, Pattern Test, Blend Test, Displacement
-  Test, Wall Destruction, Brick Text Cinematic, Procedural Biome Text and
+  Test, Wall Destruction, Real Brick Wall Destruction, Brick Text Cinematic, Procedural Biome Text and
   Lighting Test declare all stamped geometry as `objects` (shape, coordinates,
   `brush`/`materialBase`/`materialSlot`/`pattern`/`optionalWater`, `label`,
   `rotationDeg`, `simplifier`, ...) interpreted generically by
@@ -429,7 +436,7 @@ objects and programs.
   for Music, Lighting Test, SDF Materials, Realism, Visibility Test, Surface
   Effects Lab (including floor), Surface Mapping (sphere, torus, `rock`,
   `csg` composite and Perlin-distorted slab), Pattern Test, Blend Test,
-  Displacement Test, Wall Destruction, Brick Text Cinematic and Procedural
+  Displacement Test, Wall Destruction, Real Brick Wall Destruction, Brick Text Cinematic and Procedural
   Biome Text. Shapes supported by the generic interpreter: `box`, `sphere`/
   `ellipsoid`, `capsule`, `taperedCapsule`, `cylinder`, `torus`, `roundedBox`,
   `rock`, `csg`, `text`. Common fields: `id`/`label`, `layer` (index or name),
@@ -484,8 +491,18 @@ weather/light edits) stays in the binary `.scene` bundle.
 
 ## Cinematic scene documents
 
-`brick-text-cinematic.vkscene`, `procedural-biome-text.vkscene` and
-`matrix-sphere.vkscene` are built-in `Cinematics` scenes. `matrix-sphere.vkscene`
+`brick-text-cinematic.vkscene`, `procedural-biome-text.vkscene`,
+`matrix-sphere.vkscene` and the two wall-destruction scenes are built-in
+cinematic scene documents. `wall-destruction.vkscene` hosts the original 4 s
+Voronoi SDF wall film (120 frames); `real-brick-wall-destruction.vkscene`
+hosts the independent 12 s individual-brick masonry film (310 bricks, 360
+frames, no Voronoi path). Both author the upgraded warm-key/cool-fill/cool-rim/
+floor-bounce/impact-fill light rig, Clear/Summer/Afternoon sky/clouds,
+low-density ground dust slab, dimmed atmosphere and `cinematicToneMapping`
+exposure 0.68; both set `sceneConfiguration.painterScale = 0.85` so the
+procedural `Pavement_Brick_001` floor renders ~0.2 m real-size paving bricks
+instead of stretched multi-metre cells. See
+`docs/brick_destruction_lighting_and_masonry.tex`. `matrix-sphere.vkscene`
 declares one pure sphere object, a scene-local green point light and the
 logical `sceneConfiguration.matrixSphere` block consumed by
 `MatrixSphereRuntime` (`sphereRadius`, shell transparency/emission/colour/rim/
@@ -498,16 +515,17 @@ glyphs, shadow maps, topology or GPU state.
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (341
-  checks, 0 failures): built-in library discovery (27 documents, including
-  `volumetric-sunlight`, `matrix-sphere` and the `.vkgeo` georeferences),
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (350
+  checks, 0 failures): built-in library discovery (28 documents, including
+  `volumetric-sunlight`, `matrix-sphere`, `wall-destruction`,
+  `real-brick-wall-destruction` and the `.vkgeo` georeferences),
   schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,
   portable/referenced export and asset availability, and the Open World
   terrain configuration codec. Weather document/profile coupling is covered by
-  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (883
+  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (886
   checks) and `tests/climate_simulation_test.cpp` /
   `scripts/test_climate_simulation.sh` (119 checks).
 - `tests/scene_program_test.cpp` / `scripts/test_scene_program.sh` (176

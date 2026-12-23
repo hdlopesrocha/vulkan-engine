@@ -805,7 +805,7 @@ Visible precipitation is rendered by a lightweight GPU procedural overlay in
 snapshot), avoiding CPU particle simulation or duplicate GPU buffers. Lightning
 events additionally modulate CPU sunlight/sky flash values in `WeatherSystem`.
 The full climate and solar/aurora contract is tested by
-`scripts/test_weather_documents.sh` (884 checks) and
+`scripts/test_weather_documents.sh` (886 checks) and
 `scripts/test_climate_simulation.sh` (119 checks).
 
 
