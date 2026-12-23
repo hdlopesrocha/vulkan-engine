@@ -20,16 +20,19 @@ glm::vec3 RiverPaintBrush::paintHSV(const OctreeNode &o) const {
 }
 
 glm::vec3 RiverPaintBrush::markerHsv() {
-    return glm::vec3(0.0f, kMarkerSaturation, kMarkerValue);
+    return glm::vec3(kMarkerHue, kMarkerSaturation, kMarkerValue);
 }
 
 bool RiverPaintBrush::isMarkerHsv(const glm::vec3 &hsv) {
-    return hsv.x > 360.0f || hsv.y > kValidHsvMax || hsv.z > kValidHsvMax;
+    return hsv.x < 0.0f || hsv.x > 360.0f || hsv.y > kValidHsvMax ||
+           hsv.z > kValidHsvMax;
 }
 
 float RiverPaintBrush::markerMask(const glm::vec3 &hsv) {
+    const float hueMask =
+        std::clamp(-hsv.x / kMarkerHueSpan, 0.0f, 1.0f);
     const float sv = std::max(hsv.y, hsv.z);
-    return std::clamp((sv - kValidHsvMax) /
-                          (kMarkerSaturation - kValidHsvMax),
-                      0.0f, 1.0f);
+    const float svMask = std::clamp(
+        (sv - kValidHsvMax) / (kMarkerSaturation - kValidHsvMax), 0.0f, 1.0f);
+    return std::max(hueMask, svMask);
 }

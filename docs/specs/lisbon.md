@@ -116,7 +116,7 @@ the Atlantic stay on the sea slab) and union-fills them into a 100 m
   vertical ribbon slab that covers the terrain surface across the corridor.
   `RiverPaintBrush` delegates the material index to `LisbonBrush`, preserving
   the woodland Forest Floor material or the `LAND_BRUSH_INDEX` classifier
-  fallback, and writes the reserved marker HSV `(0, 4, 4)` outside the valid
+  fallback, and writes the reserved marker HSV `(-720, 4, 4)` outside the valid
   authored HSV range.
 - `shaders/includes/octree/RiverSurface.glsl` detects that marker in the solid
   shading hook and composites a continuous 3D procedural water texture over the
@@ -272,7 +272,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer; `forEachLake` feeds transparent lake prisms and `forEachRiver` feeds painted terrain rivers. |
 | `scenes/InlandWaterStamp.hpp/.cpp` | `stampInlandWater`: lake-only transparent water prisms on 8 m tiles (`SimpleBrush(1)`, highest shore sample, 28 m lake boost via `VULKAN_OSM_WATER_RADIUS`). `paintInlandRivers`: material-only `PaintSignedDistanceOperation` river paint into the opaque terrain at 8 m tiles (min width 48 m, 10 m resampling, >500 m rivers) with `RiverPaintBrush` preserving the terrain material and writing the reserved HSV marker; no geometry carve. |
 | `scenes/RiverSurfaceConfig.hpp/.cpp` | CPU configuration/constants/marker helpers and downhill-flow math for painted rivers; parses/serializes `sceneConfiguration.riverPaint`. |
-| `geometry/brushes/brush/RiverPaintBrush.hpp/.cpp` | Opaque-terrain river brush: delegates the material index to `LisbonBrush`/`MadeiraBrush`/`LandBrush` and writes the `(0, 4, 4)` HSV marker. |
+| `geometry/brushes/brush/RiverPaintBrush.hpp/.cpp` | Opaque-terrain river brush: delegates the material index to `LisbonBrush`/`MadeiraBrush`/`LandBrush` and writes the `(-720, 4, 4)` HSV marker. |
 | `shaders/includes/octree/RiverSurface.glsl` | Procedural flowing-water surface helper (3D advected flow bands/ripples/foam over base terrain shading, downhill from `geomN.xz`); hook in `shaders/includes/octree/API.md`. |
 | `tests/river_surface_test.cpp`, `scripts/test_river_surface.sh` | CPU contract test for lake/river separation, paint-only geometry invariance, marker/brush preservation, flow math, config round-trip and shader source/compile checks. |
 | `assets/osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |

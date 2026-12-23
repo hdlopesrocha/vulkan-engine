@@ -6,10 +6,13 @@
 // Lisbon and Madeira rivers are painted into the opaque terrain octree with
 // RiverPaintBrush (src/geometry/brushes/brush/RiverPaintBrush.*): the terrain
 // material index is preserved and the vertex HSV carries the reserved marker
-// (0, 4, 4). The solid shading hooks call riverSurfaceShade() when the marker
-// is present so the base terrain material/texture (procedural or loaded) is
-// shaded as usual and then composited with a continuous 3D flowing-water
-// texture. No geometry is carved and no transparent water layer is involved.
+// (-720, 4, 4) (negative hue outside [0,360] and S/V outside [0,1]). The solid
+// shading hooks call riverSurfaceShade() when the marker is present so the
+// base terrain material/texture (procedural or loaded) is shaded as usual and
+// then composited with a continuous 3D flowing-water texture. Every positive
+// blend of the marker with neutral (0, 0.5, 0.5) keeps a negative hue, so
+// interpolated border vertices are detected too and never leak a colour tint.
+// No geometry is carved and no transparent water layer is involved.
 //
 // Flow is derived from the terrain geometric normal: for a heightfield H(x,z)
 // the outward normal is proportional to (-dH/dx, 1, -dH/dz), so geomN.xz
@@ -30,7 +33,9 @@
 #include "../noise/Perlin.glsl"
 
 // CPU mirror: RiverPaintBrush::markerHsv() / RiverSurfaceConfig defaults.
-const vec3 RIVER_SURFACE_HSV_MARKER = vec3(0.0, 4.0, 4.0);
+const float RIVER_SURFACE_MARKER_HUE = -720.0;
+const float RIVER_SURFACE_MARKER_HUE_SPAN = 720.0;
+const vec3 RIVER_SURFACE_HSV_MARKER = vec3(-720.0, 4.0, 4.0);
 const float RIVER_SURFACE_HSV_VALID_MAX = 1.0;
 const vec3 RIVER_SURFACE_DEFAULT_WATER_COLOR = vec3(0.045, 0.095, 0.115);
 const float RIVER_SURFACE_DEFAULT_FLOW_SPEED = 2.4;
@@ -61,20 +66,25 @@ struct RiverSurfaceResult {
 
 // True for any HSV contaminated by the river marker, including partially
 // interpolated border vertices. Valid authored tints use H in [0, 360] and
-// S/V in [0, 1], so they never trigger this test.
+// S/V in [0, 1], so they never trigger this test. The marker itself has
+// H = -720, so every positive linear blend with neutral has H < 0.
 bool riverSurfaceMarkerPresent(vec3 hsv) {
-    return hsv.x > 360.0 || hsv.y > RIVER_SURFACE_HSV_VALID_MAX ||
+    return hsv.x < 0.0 || hsv.x > 360.0 ||
+           hsv.y > RIVER_SURFACE_HSV_VALID_MAX ||
            hsv.z > RIVER_SURFACE_HSV_VALID_MAX;
 }
 
-// Smooth 0..1 river coverage from the reserved marker saturation/value.
-// Neutral (0, 0.5, 0.5) is 0; full marker (0, 4, 4) is 1; a border blend fades
-// linearly and leaves a soft wet margin.
+// Smooth 0..1 river coverage. Neutral (0, 0.5, 0.5) is 0; full marker
+// (-720, 4, 4) is 1; a border blend is linear in hue and saturation/value and
+// leaves a soft wet margin.
 float riverSurfaceHsvMask(vec3 hsv) {
+    float hueMask = clamp(-hsv.x / RIVER_SURFACE_MARKER_HUE_SPAN, 0.0, 1.0);
     float sv = max(hsv.y, hsv.z);
-    return clamp((sv - RIVER_SURFACE_HSV_VALID_MAX) /
-                     (RIVER_SURFACE_HSV_MARKER.y - RIVER_SURFACE_HSV_VALID_MAX),
-                 0.0, 1.0);
+    float svMask = clamp(
+        (sv - RIVER_SURFACE_HSV_VALID_MAX) /
+            (RIVER_SURFACE_HSV_MARKER.y - RIVER_SURFACE_HSV_VALID_MAX),
+        0.0, 1.0);
+    return max(hueMask, svMask);
 }
 
 vec3 riverSurfaceSafeNormal(vec3 n, vec3 fallback) {

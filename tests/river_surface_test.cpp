@@ -196,9 +196,9 @@ void writeTestWaterGeoJson(const std::string &path, double lat0,
 
 void testMarkerAndBrush() {
     const glm::vec3 marker = RiverPaintBrush::markerHsv();
-    check(nearf(marker.x, 0.0f) && nearf(marker.y, 4.0f) &&
+    check(nearf(marker.x, -720.0f) && nearf(marker.y, 4.0f) &&
               nearf(marker.z, 4.0f),
-          "river marker HSV is (0, 4, 4)");
+          "river marker HSV is (-720, 4, 4)");
     check(marker == RiverSurfaceConfig::markerHsv(),
           "RiverSurfaceConfig mirrors RiverPaintBrush marker");
     check(RiverPaintBrush::isMarkerHsv(marker),
@@ -211,21 +211,27 @@ void testMarkerAndBrush() {
     check(nearf(RiverPaintBrush::markerMask(neutral), 0.0f),
           "neutral HSV mask is 0");
     // Existing brush tints (NormalBrush water, ranged authored HSV) never
-    // collide with the reserved S/V > 1 marker range.
+    // collide with the reserved negative-hue / S,V > 1 marker range.
     const glm::vec3 waterBrushHsv(0.5f, 0.5f, 0.5f);
     check(!RiverPaintBrush::isMarkerHsv(waterBrushHsv),
           "NormalBrush water HSV is not a river marker");
+    const glm::vec3 authoredMin(0.0f, 0.0f, 0.0f);
+    check(!RiverPaintBrush::isMarkerHsv(authoredMin),
+          "authored HSV minimum (0, 0, 0) is not a river marker");
     const glm::vec3 authoredMax(360.0f, 1.0f, 1.0f);
     check(!RiverPaintBrush::isMarkerHsv(authoredMax),
           "authored HSV range maximum is not a river marker");
     check(nearf(RiverPaintBrush::markerMask(authoredMax), 0.0f),
           "authored HSV range maximum has zero river mask");
-    const glm::vec3 blended = glm::mix(neutral, marker, 0.5f);
+    const glm::vec3 blended = glm::mix(neutral, marker, 0.25f);
     check(RiverPaintBrush::isMarkerHsv(blended),
           "interpolated marker border is detected");
     const float blendedMask = RiverPaintBrush::markerMask(blended);
-    check(blendedMask > 0.0f && blendedMask < 1.0f,
-          "interpolated marker border yields a soft mask");
+    check(nearf(blendedMask, 0.25f, 1.0e-4f),
+          "interpolated marker border yields a linear soft mask");
+    const glm::vec3 tinyBlend = glm::mix(neutral, marker, 1.0e-4f);
+    check(RiverPaintBrush::isMarkerHsv(tinyBlend),
+          "any positive interpolated marker weight is detected");
 
     // RiverPaintBrush delegates material classification and always writes the
     // reserved HSV marker.
@@ -498,9 +504,9 @@ void testSourcesAndShaderContracts() {
     check(shader.find("riverSurfaceShadeDefault") != std::string::npos &&
               shader.find("riverSurfaceShade(") != std::string::npos,
           "RiverSurface.glsl exposes the shading overlay entry point");
-    check(shader.find("RIVER_SURFACE_HSV_MARKER = vec3(0.0, 4.0, 4.0)") !=
+    check(shader.find("RIVER_SURFACE_HSV_MARKER = vec3(-720.0, 4.0, 4.0)") !=
               std::string::npos,
-          "shader marker matches RiverPaintBrush (0, 4, 4)");
+          "shader marker matches RiverPaintBrush (-720, 4, 4)");
     check(shader.find("RIVER_SURFACE_DEFAULT_FLOW_SPEED = 2.4") !=
               std::string::npos &&
               shader.find("RIVER_SURFACE_DEFAULT_WATER_COLOR") !=

@@ -19,7 +19,7 @@ brushes (OSM masks).
 | `OsmBrush.hpp` / `.cpp` | Base class for the scene terrain brushes: a node whose cube centre falls inside a scene's OSM woodland mask is painted with the brush's forest material, every other node keeps `LAND_BRUSH_INDEX` so the per-vertex LandBrush classifier paints it. With a material list it paints the whole Material Group, picking one member per node from a hash of the cube centre. |
 | `MadeiraBrush.hpp` / `.cpp` | Madeira terrain brush: mapped laurisilva/plantation woodland paints the Forest Floor group (`Forest_Floor_004` / `Ground_Forest_002` / `Ground_Forest_003` per node); everything else falls back to LandBrush. |
 | `LisbonBrush.hpp` / `.cpp` | Lisbon terrain brush: mapped woodland paints the Forest Floor group (`Ground_Forest_003` / `Ground_Forest_002` / `Forest_Floor_004` per node); everything else falls back to LandBrush. |
-| `RiverPaintBrush.hpp` / `.cpp` | Opaque-terrain river paint brush: delegates the material index to the scene terrain brush (preserving woodland/`LAND_BRUSH_INDEX` classification) and writes the reserved HSV marker `(0, 4, 4)` consumed by `shaders/includes/octree/RiverSurface.glsl` to composite flowing procedural water over the terrain shading. |
+| `RiverPaintBrush.hpp` / `.cpp` | Opaque-terrain river paint brush: delegates the material index to the scene terrain brush (preserving woodland/`LAND_BRUSH_INDEX` classification) and writes the reserved HSV marker `(-720, 4, 4)` consumed by `shaders/includes/octree/RiverSurface.glsl` to composite flowing procedural water over the terrain shading. |
 | `SvgBrush.hpp` / `.cpp` | Returns the brush's material index and a fallback HSV tint for SVG-extruded chunks. |
 
 ## Notes

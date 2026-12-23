@@ -16,13 +16,16 @@
 // procedural water texture on top of the terrain shading.
 //
 // Marker isolation: authored HSV values use H in [0, 360] and S/V in [0, 1]
-// (neutral is (0, 0.5, 0.5)); the marker stores S = V = 4, far outside any
-// valid authored tint. Partial interpolation across an octree-cell border
-// yields S/V in (1, 4], which RiverPaintBrush::markerMask maps smoothly to
-// the river edge mask and RiverPaintBrush::isMarkerHsv detects so the shading
-// hook can consume the marker instead of applying it as a colour tint.
+// (neutral is (0, 0.5, 0.5)); the marker stores H = -720 (negative, outside
+// the valid hue range) and S = V = 4 (outside the valid S/V range). Because a
+// linear blend of neutral with the marker stays negative-hued for ANY positive
+// marker weight, RiverPaintBrush::isMarkerHsv detects every interpolated
+// octree-cell border vertex (no tint fringe leaks past the hook), and
+// RiverPaintBrush::markerMask maps the blend linearly to the river edge mask.
 class RiverPaintBrush : public BrushPainter {
 public:
+    static constexpr float kMarkerHueSpan = 720.0f;
+    static constexpr float kMarkerHue = -kMarkerHueSpan;
     static constexpr float kMarkerSaturation = 4.0f;
     static constexpr float kMarkerValue = 4.0f;
     static constexpr float kValidHsvMax = 1.0f;

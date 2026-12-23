@@ -69,7 +69,7 @@ if command -v glslc >/dev/null 2>&1; then
 #include "shaders/includes/octree/RiverSurface.glsl"
 layout(location = 0) out vec4 outColor;
 void main() {
-    vec3 hsv = vec3(0.0, 4.0, 4.0);
+    vec3 hsv = vec3(-720.0, 4.0, 4.0);
     float mask = riverSurfaceHsvMask(hsv);
     RiverSurfaceResult r = riverSurfaceShadeDefault(
         vec3(0.25, 0.22, 0.18), vec3(0.0, 1.0, 0.0),

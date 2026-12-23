@@ -56,7 +56,7 @@ reader:
   slab covering the terrain surface across the corridor, painted at the
   `riverPaint.tile` lattice (default 8 m). `RiverPaintBrush` preserves the
   underlying woodland/`LandBrush` terrain material and writes the reserved HSV
-  marker `(0, 4, 4)`; `shaders/includes/octree/RiverSurface.glsl` composites a
+  marker `(-720, 4, 4)`; `shaders/includes/octree/RiverSurface.glsl` composites a
   continuous 3D procedural water texture on top of the terrain texture and
   advects it downhill (`normalize(geomN.xz)`) with scene time (`sky.windTime`)
   and slope-scaled speed, with foam, wet banks, ripple normals, lowered
