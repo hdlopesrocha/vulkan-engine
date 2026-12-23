@@ -17,4 +17,5 @@ private:
     WaterRenderer* renderer;
     std::vector<WaterSettings>* params;
     int currentLayer = 0;
+    int selectedWaveBand = 0;
 };
