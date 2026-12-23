@@ -14,6 +14,12 @@ that mirror algorithm constants are explicitly listed as metadata in
 Diorama tree crowns can be authored as `sceneConfiguration.leafCanopies`
 entries (`center`, `radii`, optional `shape`/`density`/`color`), which
 `SdfVegetationSceneBuilder` renders as wind-reactive SDF leaf clusters.
+All built-in scenes except `main.vkscene` explicitly author
+`sceneConfiguration.painterScale = 1.0`, the real-world convention of one
+triplanar texture cycle per metre (`OpenWorldTerrainConfig::kTextureUvScale`).
+`main.vkscene` keeps its historical 0.01 (100 m cycle) implicit inside
+`HeightmapIslandTerrain`, `InfiniteTerrainListener` and `GlobalTrees`, and does
+not author a `painterScale` field.
 
 A `.vkscene` file is a deterministic JSON scene recipe (`format:
 "vulkan-scene"`, `version: 1`). It never stores octree nodes, topology,
@@ -45,8 +51,8 @@ Files:
 | `surface-mapping.vkscene` | Five mapping test objects sharing one material |
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |
-| `wall-destruction.vkscene` | Brick floor for the Voronoi SDF wall destruction film (Animation A): warm key/cool fill/cool rim/bounce/impact light rig, low-density volumetric dust environment, real-size (`painterScale` 0.85, ~0.2 m) paver floor and opt-in ACES filmic tone mapping |
-| `real-brick-wall-destruction.vkscene` | Brick floor for the independent individual-brick masonry destruction film (Animation B): same cinematic light/dust/tone-mapping setup with real-size paver floor, no Voronoi path |
+| `wall-destruction.vkscene` | Brick floor for the Voronoi SDF wall destruction film (Animation A): warm key/cool fill/cool rim/bounce/impact light rig, low-density volumetric dust environment, real-size (`painterScale` 1.0, ~0.167 m six-cell paving bricks) paver floor and opt-in ACES filmic tone mapping |
+| `real-brick-wall-destruction.vkscene` | Brick floor for the independent individual-brick masonry destruction film (Animation B): same cinematic light/dust/tone-mapping setup with real-size (`painterScale` 1.0, ~0.167 m six-cell paving bricks) paver floor, no Voronoi path |
 | `brick-text-cinematic.vkscene` | Alpine lake diorama and dynamic brick-sign "v0.5.0" cinematic; ten conifers use 90 `sceneConfiguration.leafCanopies` SDF leaf-cluster volumes (no crown spheres); the default Mediterranean `weatherProfile` stays enabled with `initialEnvironment.snow` disabled, and the autotest overlays smooth explicit environment tracks |
 | `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic; four rock outcrops use non-displacing natural rock brush indices 74/47/48/74 |
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |

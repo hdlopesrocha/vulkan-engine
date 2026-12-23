@@ -45,6 +45,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "matrix-sphere",
+    "painterScale": 1.0,
     "rootHalfExtent": 4.0,
     "tileSize": 0.5,
     "matrixSphere": {

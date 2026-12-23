@@ -101,6 +101,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "surface-effects-lab",
+    "painterScale": 1.0,
     "rootHalfExtent": 8,
     "materialBase": 254,
     "materialCount": 33,

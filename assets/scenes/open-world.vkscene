@@ -55,6 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "open-world",
+    "painterScale": 1.0,
     "terrainBrush": {
       "kind": "land"
     },

@@ -95,6 +95,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "procedural-texture-lab",
+    "painterScale": 1.0,
     "rootHalfExtent": 512,
     "viewer": {
       "shape": "Plane",

@@ -55,6 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "desert",
+    "painterScale": 1.0,
     "halfExtent": 800,
     "minY": -64,
     "maxY": 192,

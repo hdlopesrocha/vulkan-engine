@@ -78,6 +78,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "test-shape",
+    "painterScale": 1.0,
     "defaultShape": "Cube",
     "rootHalfExtent": 512,
     "testCatalogue": true,

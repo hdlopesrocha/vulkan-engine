@@ -55,6 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "blend-test",
+    "painterScale": 1.0,
     "tileSize": 8,
     "slabBrush": 7,
     "repeat": 200,

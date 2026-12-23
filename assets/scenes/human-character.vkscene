@@ -101,6 +101,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "human-character",
+    "painterScale": 1.0,
     "rootHalfExtent": 16,
     "tileSize": 0.5,
     "character": {
@@ -229,8 +230,7 @@
           "visible": true
         }
       }
-    },
-    "painterScale": 0.4
+    }
   },
   "terrainConfiguration": {},
   "initialEnvironment": {

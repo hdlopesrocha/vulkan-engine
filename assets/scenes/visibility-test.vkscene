@@ -55,6 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "visibility-test",
+    "painterScale": 1.0,
     "rootHalfExtent": 1024,
     "tileSize": 8,
     "alphaMaterial": "visibility-test-last-triple",

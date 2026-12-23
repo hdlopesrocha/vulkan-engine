@@ -78,10 +78,11 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "brick-text-cinematic",
+    "painterScale": 1.0,
     "rootHalfExtent": 256,
     "tileSize": 4,
     "waterTileSize": 16,
-    "text": "v0.5.0",
+    "text": "v0.5.1",
     "brickOrigin": [
       0,
       6.1,
@@ -92,7 +93,6 @@
     "brickDepth": 0.95,
     "mortarDepth": 0.58,
     "waterLevel": 0,
-    "painterScale": 0.02,
     "leafCanopies": [
       {
         "id": "tree-0-crown-0",

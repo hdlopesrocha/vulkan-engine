@@ -55,6 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "satellite-dem",
+    "painterScale": 1.0,
     "georeference": "assets/geo/madeira.vkgeo",
     "forest": {
       "enabled": true,

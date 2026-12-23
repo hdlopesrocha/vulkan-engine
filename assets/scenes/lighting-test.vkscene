@@ -170,6 +170,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "lighting-test",
+    "painterScale": 1.0,
     "rootHalfExtent": 1024,
     "tileSize": 8,
     "groundTileSize": 16,

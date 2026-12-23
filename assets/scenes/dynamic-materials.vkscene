@@ -55,6 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "dynamic-materials",
+    "painterScale": 1.0,
     "terrainAlgorithm": "classic-fbm",
     "terrainBrush": {
       "kind": "procedural",

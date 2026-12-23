@@ -78,6 +78,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "surface-water-weather",
+    "painterScale": 1.0,
     "rootHalfExtent": 128,
     "tileSize": 4,
     "defaultMaterialBrush": 1,

@@ -78,6 +78,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "surface-mapping",
+    "painterScale": 1.0,
     "rootHalfExtent": 512,
     "tileSize": 8,
     "slabTileSize": 16,

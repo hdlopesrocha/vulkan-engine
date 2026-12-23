@@ -78,6 +78,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "realism",
+    "painterScale": 1.0,
     "rootHalfExtent": 512,
     "tileSize": 16,
     "proceduralMaterials": false,

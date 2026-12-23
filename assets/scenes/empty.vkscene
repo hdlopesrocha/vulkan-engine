@@ -54,7 +54,8 @@
     }
   ],
   "sceneConfiguration": {
-    "sceneKind": "empty"
+    "sceneKind": "empty",
+    "painterScale": 1.0
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},

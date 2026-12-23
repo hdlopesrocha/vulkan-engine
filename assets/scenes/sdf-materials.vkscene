@@ -78,6 +78,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "sdf-materials",
+    "painterScale": 1.0,
     "rootHalfExtent": 1024,
     "tileSize": 16,
     "gridSpacing": 215,

@@ -356,6 +356,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "football-stadium",
+    "painterScale": 1.0,
     "rootHalfExtent": 190,
     "rootMinY": -160,
     "pitch": {

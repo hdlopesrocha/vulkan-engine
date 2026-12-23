@@ -101,6 +101,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "procedural-biome-text",
+    "painterScale": 1.0,
     "rootHalfExtent": 64,
     "tileSize": 0.5,
     "groundTileSize": 1.0,
@@ -110,8 +111,7 @@
     "wordHeight": 9.5,
     "wordDepth": 2,
     "biomeCount": 8,
-    "mappingScale": 14,
-    "painterScale": 0.01
+    "mappingScale": 0.14
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},

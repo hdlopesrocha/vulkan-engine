@@ -78,6 +78,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "music-capsules",
+    "painterScale": 1.0,
     "rootHalfExtent": 1024,
     "tileSize": 8,
     "patternSlotCount": 9,

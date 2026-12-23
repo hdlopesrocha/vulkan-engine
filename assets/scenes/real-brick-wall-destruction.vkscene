@@ -135,7 +135,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "wall-destruction",
-    "painterScale": 0.85,
+    "painterScale": 1.0,
     "rootHalfExtent": 24,
     "tileSize": 2,
     "simplifier": 0.005,
