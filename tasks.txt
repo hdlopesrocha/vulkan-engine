@@ -1,76 +1,74 @@
-# Descriptor set audit — findings (2026-08-01)
+# Descriptor set audit — plan and status (2026-12-23)
 
-Verified against descriptor-set creations, bind sites, and actual shader set
-usage (including shared headers in shaders/includes/).
+Fresh audit of the layered tree (compiled SPIR-V static descriptor usage vs
+Vulkan bind/layout/write sites). Original findings from the 2026-08-01 audit
+were re-checked first; the renderer refactor had already removed A/C/D.
 
-## Finding A — Water passes bind a dead + redundant material set (set=1)
+## Original findings re-check
 
-Water shader stages use ONLY sets 0 and 2:
-  water.vert = set 0, water.tese = set 0+2, water.frag = set 0+2,
-  water_backface.frag = set 0+2, water_wireframe.frag = none
+- Finding A (water dead set=1 material bind): obsolete — raster water passes
+  and `getMaterialDescriptorSet()` no longer exist. Only dead residue was the
+  shared set-0 `WaterRenderUBO` binding 10, removed below.
+- Finding B (ImpostorCapture dead wind set=2): fixed, extended to remove the
+  legacy texture set=1 and redundant capture flags.
+- Finding C (Solid depth-prepas brush-depth set): obsolete — `SolidRenderer`
+  now only owns targets and embeds `IndirectRenderer`; no raster prepass.
+- Finding D (`shadowPass()` unused `mainDescriptorSet`): obsolete — no
+  `shadowPass`/`ShadowRenderer` symbols remain; remaining SDF/debug params are
+  live.
 
-getMaterialDescriptorSet() always returns VK_NULL_HANDLE (the member has not
-been written since the SceneRenderer refactor; its setter was removed in
-commit 09e9dbf). The set=1 bind blocks are therefore unreachable AND useless
-even if reachable. Dead/redundant bind sites:
-  - src/render/scene/WaterRenderer.cpp:867-873   (water geometry pass)
-  - src/render/scene/SceneRenderer.cpp:649-655   (water pass)
-  - src/render/scene/SceneRenderer.cpp:676-684   (water wireframe pass)
-  - src/render/scene/WaterBackFaceRenderer.cpp:350-355 (back-face pass)
+## New tasks solved in parallel
 
-Layout slots are harmless and can stay:
-  - src/render/scene/WaterRenderer.cpp:411  waterSetLayouts[1] = material layout
-  - src/render/scene/SceneRenderer.cpp:1136 water wireframe setLayouts[1]
+Status legend: DONE = implemented, docs updated, verified by per-TU compile +
+shader compile / spirv-dis; commits listed.
 
-Suggested fix: delete the four dead bind blocks. Optionally later remove the
-material layout slot + renumber water shaders set 2 -> 1 (more invasive).
+1. DONE — ImpostorCapture single-set capture pipeline (remove set=1 texture
+   set and set=2 wind dependency; guard `VEG_CAPTURE` shader; dead getters).
+   Commits: f092107d, fa6c751b (also 42609a29 docs).
+2. DONE — Vegetation dead legacy billboard set=1 and refresh/listener path;
+   remove never-bound impostor depth pipeline + shader files; require 4
+   impostor bindings unconditionally; renumber wind set 2->1 for blade/depth
+   pipeline family; trim capture stage/UPDATE_AFTER_BIND flags.
+   Commits: 4ba32c8f, af7fb1ab, 42609a29.
+3. DONE — DropletRenderer duplicate manual pipeline layout removed (use
+   layout returned by createGraphicsPipeline). Commit: 7b342838.
+4. DONE — TreeImpostorRenderer atlas preview now uses a dedicated
+   ImGui_ImplVulkan descriptor set (separate from the 2-binding render set),
+   removed on asset teardown. Commit: 03aecbbd.
+5. DONE — Octree/SceneView: trace/telemetry/water/virtual-trace skip dead
+   set=1 binds; virtual debug binds only set=3; derive layout slots 0/1 are
+   empty placeholders; virtual set-3 layout trimmed to bindings 3..6; set-2
+   binding 7 impact sidecar removed (setSurfaceWaterBuffers signature updated);
+   OctreeTopology binding 13 (bRefineStats) removed; SceneView no longer
+   copies/rewrites bindings 10/19/20; RaymarchPrelude SSR declarations removed.
+   Commits: bb0ba493, 5b20971e.
+6. DONE — VolumetricSunlightRenderer dead brush set=1 removed (empty
+   placeholder layout at slot 1; bind set 0 then sets 2..3; recordPass
+   signature updated). Commit: 5e115bf0.
+7. DONE — Shared scene layout: remove dead SSR bindings 19/20 cascade and
+   WaterRenderUBO binding 10, remove stale UPDATE_AFTER_BIND layout flag/zero
+   binding flags, guard the write-only set-0 descriptor-buffer mirror while
+   descriptorBufferBindActive() is false. Commits: 89c72e7e, 02dbc204.
+8. DONE — Parent integration cleanup: delete unreferenced WaterRenderUBO
+   CPU/GLSL twins, update stale docs (shared bindings, sidecar binding 7,
+   volumetric set 1, vegetation wind set 1/2, water report) and stale comments.
+   Commit: 339a3e86.
 
-## Finding B — ImpostorCapture binds set=2 (wind params) that no shader reads
+## Remaining optional follow-ups (not required by this cleanup)
 
-capture.vert uses set 0; capture.frag uses sets 0+1. Set 2 is never referenced
-since commit e2732a4 removed the set=2 block from capture.frag.
-  - src/render/scene/ImpostorCapture.cpp:312-316 binds 3 sets incl. wind set
-  - src/render/scene/ImpostorCapture.cpp:665   wind layout at layout index 2
-  - src/render/scene/ImpostorCapture.cpp:37-42 init readiness check on
-    sharedVegRenderer wind params; sharedVegRenderer is used ONLY for this
-    vestigial set (member at ImpostorCapture.hpp:127)
+- OctreeVirtualRefine is a legacy no-op dispatch (only binding 12 /
+  bRefinedPos); `OctreeTopologyCompute::ProfileSample` refine counters remain
+  zero defaults except refineGpuMs. Removing the dispatch/binding 12 and those
+  profile fields is a separate service change.
+- SceneRenderer set-0 descriptor-buffer mirror is still present as a guarded
+  Phase-1 design; complete the descriptor-buffer layout cutover or delete it
+  when planned.
 
-Cascade removal:
-  1. capturePipelineLayout: layouts[3] -> layouts[2] (drop wind layout)
-  2. bind: sets[3] -> sets[2], count 3 -> 2
-  3. ImpostorCapture::init no longer needs the VegetationRenderer* param
-     (drop readiness check + sharedVegRenderer member)
-  4. ImpostorService::init no longer passes vegRenderer to capture.init
-     (keep ImpostorService::vegRenderer: rewire() still needs it)
-  5. VegetationRenderer::getWindParamsDescSetLayout/getWindParamsDescSet
-     become dead -> remove (added by e2732a4)
+## Verified clean (no dead descriptor sets/binds)
 
-## Finding C (minor) — Solid depth pre-pass binds brush-depth set unused by depth-only stages
-
-src/render/scene/SolidRenderer.cpp:387-393 renderDepthPrepass binds
-{perTextureDescriptorSet, brushDepthSet} but depth-only stages never read
-set 1 (main.vert = set 0, depth_only.frag = set 0). Bind only set 0
-(bindCount = 1) for this pass.
-
-## Finding D (minor) — shadowPass() unused mainDescriptorSet parameter
-
-src/render/scene/SceneRenderer.cpp:340 shadowPass signature includes
-VkDescriptorSet mainDescriptorSet but the body never uses it (binds
-shadowDescriptorSets[idx] instead). Call site: src/app/MyApp.cpp:934.
-
-## Verified live (no action)
-
-  - mainDescriptorSets / staticDescriptorSet (per-frame copies source)
-  - shadowDescriptorSets: bound in shadowPass at SceneRenderer.cpp:455-459;
-    dummy depth views at bindings 4/8/9 are intentional (shadow_evsm.frag
-    only reads the UBO)
-  - cube360ComputeDs/cube360WaterComputeDs: bound via
-    IndirectRenderer::prepareCullWithDescriptor from Solid360Renderer.cpp:418
-  - per-frame water depth sets (prepareSceneTexturesForFrame) + async per-task
-    sets (src/app/MyApp.cpp) — intentionally non-shared
-  - TextureMixer compute sets, ShadowRenderer blur sets, DebugSDF/DebugCube
-    sets, PostProcessRenderer set 0, SkyRenderer set 0
-  - RenderTargetsWidget linearizeDescriptorSet: single persistent set reused
-    with synchronous submits (correct reuse, not redundant)
-  - VegetationRenderer vegDescriptorSet + windParamsDescSet: bound in all its
-    passes and used by vegetation shaders (sets 0/1/2)
+FoliageRenderer, Vfx/Wind (WindRenderer, WindRaymarchRenderer,
+ParticlePhysicsSim), SurfaceWaterSim, SkyRenderer, SdfRenderer,
+MatrixSphereRenderer, VideoRenderer/VideoTextureService, PostProcessRenderer,
+BrushSdfRenderer, DebugCube/DebugSDF, IndirectRenderer,
+ProceduralMaterialGenerator, Shared scene UBO/materials/textures/sky/water
+params/surface effects, and the remaining SDF/image passes.
