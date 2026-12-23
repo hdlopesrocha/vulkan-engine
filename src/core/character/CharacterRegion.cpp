@@ -2,60 +2,77 @@
 
 #include <cstring>
 
+namespace {
+
+struct RegionEntry {
+    const char* id;
+    const char* displayName;
+    CharacterBoneId bone;
+    bool left;
+};
+
+// Order must match CharacterRegion exactly.
+const RegionEntry kRegions[] = {
+    {"head", "Head", CharacterBoneId::Head, false},
+    {"neck", "Neck", CharacterBoneId::Neck, false},
+    {"thorax", "Thorax", CharacterBoneId::Chest, false},
+    {"abdomen", "Abdomen", CharacterBoneId::Spine, false},
+    {"pelvis", "Pelvis", CharacterBoneId::Pelvis, false},
+    {"left-upper-arm", "Left Upper Arm", CharacterBoneId::LeftShoulder, true},
+    {"left-forearm", "Left Forearm", CharacterBoneId::LeftElbow, true},
+    {"left-hand", "Left Hand", CharacterBoneId::LeftWrist, true},
+    {"right-upper-arm", "Right Upper Arm", CharacterBoneId::RightShoulder, false},
+    {"right-forearm", "Right Forearm", CharacterBoneId::RightElbow, false},
+    {"right-hand", "Right Hand", CharacterBoneId::RightWrist, false},
+    {"left-thigh", "Left Thigh", CharacterBoneId::LeftHip, true},
+    {"left-lower-leg", "Left Lower Leg", CharacterBoneId::LeftKnee, true},
+    {"left-foot", "Left Foot", CharacterBoneId::LeftAnkle, true},
+    {"right-thigh", "Right Thigh", CharacterBoneId::RightHip, false},
+    {"right-lower-leg", "Right Lower Leg", CharacterBoneId::RightKnee, false},
+    {"right-foot", "Right Foot", CharacterBoneId::RightAnkle, false},
+    {"face", "Face", CharacterBoneId::Head, false},
+    {"left-eye", "Left Eye", CharacterBoneId::Head, true},
+    {"right-eye", "Right Eye", CharacterBoneId::Head, false},
+    {"left-ear", "Left Ear", CharacterBoneId::Head, true},
+    {"right-ear", "Right Ear", CharacterBoneId::Head, false},
+    {"mouth", "Mouth", CharacterBoneId::Head, false},
+    {"nose", "Nose", CharacterBoneId::Head, false},
+    {"left-thumb", "Left Thumb", CharacterBoneId::LeftWrist, true},
+    {"left-index-finger", "Left Index Finger", CharacterBoneId::LeftWrist, true},
+    {"left-middle-finger", "Left Middle Finger", CharacterBoneId::LeftWrist, true},
+    {"left-ring-finger", "Left Ring Finger", CharacterBoneId::LeftWrist, true},
+    {"left-little-finger", "Left Little Finger", CharacterBoneId::LeftWrist, true},
+    {"right-thumb", "Right Thumb", CharacterBoneId::RightWrist, false},
+    {"right-index-finger", "Right Index Finger", CharacterBoneId::RightWrist, false},
+    {"right-middle-finger", "Right Middle Finger", CharacterBoneId::RightWrist, false},
+    {"right-ring-finger", "Right Ring Finger", CharacterBoneId::RightWrist, false},
+    {"right-little-finger", "Right Little Finger", CharacterBoneId::RightWrist, false},
+    {"left-foot-toes", "Left Foot Toes", CharacterBoneId::LeftAnkle, true},
+    {"right-foot-toes", "Right Foot Toes", CharacterBoneId::RightAnkle, false},
+};
+
+static_assert(sizeof(kRegions) / sizeof(kRegions[0]) == kCharacterRegionCount,
+              "Region table must cover every CharacterRegion");
+
+}  // namespace
+
 const char* characterRegionId(CharacterRegion region) {
-    switch (region) {
-        case CharacterRegion::Head: return "head";
-        case CharacterRegion::Neck: return "neck";
-        case CharacterRegion::Thorax: return "thorax";
-        case CharacterRegion::Abdomen: return "abdomen";
-        case CharacterRegion::Pelvis: return "pelvis";
-        case CharacterRegion::LeftUpperArm: return "left-upper-arm";
-        case CharacterRegion::LeftForearm: return "left-forearm";
-        case CharacterRegion::LeftHand: return "left-hand";
-        case CharacterRegion::RightUpperArm: return "right-upper-arm";
-        case CharacterRegion::RightForearm: return "right-forearm";
-        case CharacterRegion::RightHand: return "right-hand";
-        case CharacterRegion::LeftThigh: return "left-thigh";
-        case CharacterRegion::LeftLowerLeg: return "left-lower-leg";
-        case CharacterRegion::LeftFoot: return "left-foot";
-        case CharacterRegion::RightThigh: return "right-thigh";
-        case CharacterRegion::RightLowerLeg: return "right-lower-leg";
-        case CharacterRegion::RightFoot: return "right-foot";
-        case CharacterRegion::Count: break;
-    }
-    return "unknown";
+    const size_t index = static_cast<size_t>(region);
+    if (index >= kCharacterRegionCount) return "unknown";
+    return kRegions[index].id;
 }
 
 const char* characterRegionDisplayName(CharacterRegion region) {
-    switch (region) {
-        case CharacterRegion::Head: return "Head";
-        case CharacterRegion::Neck: return "Neck";
-        case CharacterRegion::Thorax: return "Thorax";
-        case CharacterRegion::Abdomen: return "Abdomen";
-        case CharacterRegion::Pelvis: return "Pelvis";
-        case CharacterRegion::LeftUpperArm: return "Left Upper Arm";
-        case CharacterRegion::LeftForearm: return "Left Forearm";
-        case CharacterRegion::LeftHand: return "Left Hand";
-        case CharacterRegion::RightUpperArm: return "Right Upper Arm";
-        case CharacterRegion::RightForearm: return "Right Forearm";
-        case CharacterRegion::RightHand: return "Right Hand";
-        case CharacterRegion::LeftThigh: return "Left Thigh";
-        case CharacterRegion::LeftLowerLeg: return "Left Lower Leg";
-        case CharacterRegion::LeftFoot: return "Left Foot";
-        case CharacterRegion::RightThigh: return "Right Thigh";
-        case CharacterRegion::RightLowerLeg: return "Right Lower Leg";
-        case CharacterRegion::RightFoot: return "Right Foot";
-        case CharacterRegion::Count: break;
-    }
-    return "Unknown";
+    const size_t index = static_cast<size_t>(region);
+    if (index >= kCharacterRegionCount) return "Unknown";
+    return kRegions[index].displayName;
 }
 
 bool characterRegionFromId(const char* id, CharacterRegion& out) {
     if (!id) return false;
     for (size_t i = 0; i < kCharacterRegionCount; ++i) {
-        const auto region = static_cast<CharacterRegion>(i);
-        if (std::strcmp(id, characterRegionId(region)) == 0) {
-            out = region;
+        if (std::strcmp(id, kRegions[i].id) == 0) {
+            out = static_cast<CharacterRegion>(i);
             return true;
         }
     }
@@ -63,39 +80,39 @@ bool characterRegionFromId(const char* id, CharacterRegion& out) {
 }
 
 CharacterBoneId characterRegionBone(CharacterRegion region) {
-    switch (region) {
-        case CharacterRegion::Head: return CharacterBoneId::Head;
-        case CharacterRegion::Neck: return CharacterBoneId::Neck;
-        case CharacterRegion::Thorax: return CharacterBoneId::Chest;
-        case CharacterRegion::Abdomen: return CharacterBoneId::Spine;
-        case CharacterRegion::Pelvis: return CharacterBoneId::Pelvis;
-        case CharacterRegion::LeftUpperArm: return CharacterBoneId::LeftShoulder;
-        case CharacterRegion::LeftForearm: return CharacterBoneId::LeftElbow;
-        case CharacterRegion::LeftHand: return CharacterBoneId::LeftWrist;
-        case CharacterRegion::RightUpperArm: return CharacterBoneId::RightShoulder;
-        case CharacterRegion::RightForearm: return CharacterBoneId::RightElbow;
-        case CharacterRegion::RightHand: return CharacterBoneId::RightWrist;
-        case CharacterRegion::LeftThigh: return CharacterBoneId::LeftHip;
-        case CharacterRegion::LeftLowerLeg: return CharacterBoneId::LeftKnee;
-        case CharacterRegion::LeftFoot: return CharacterBoneId::LeftAnkle;
-        case CharacterRegion::RightThigh: return CharacterBoneId::RightHip;
-        case CharacterRegion::RightLowerLeg: return CharacterBoneId::RightKnee;
-        case CharacterRegion::RightFoot: return CharacterBoneId::RightAnkle;
-        case CharacterRegion::Count: break;
-    }
-    return CharacterBoneId::Root;
+    const size_t index = static_cast<size_t>(region);
+    if (index >= kCharacterRegionCount) return CharacterBoneId::Root;
+    return kRegions[index].bone;
 }
 
 bool characterRegionIsLeft(CharacterRegion region) {
+    const size_t index = static_cast<size_t>(region);
+    if (index >= kCharacterRegionCount) return false;
+    return kRegions[index].left;
+}
+
+bool characterRegionIsFacial(CharacterRegion region) {
     switch (region) {
-        case CharacterRegion::LeftUpperArm:
-        case CharacterRegion::LeftForearm:
-        case CharacterRegion::LeftHand:
-        case CharacterRegion::LeftThigh:
-        case CharacterRegion::LeftLowerLeg:
-        case CharacterRegion::LeftFoot:
+        case CharacterRegion::Face:
+        case CharacterRegion::LeftEye:
+        case CharacterRegion::RightEye:
+        case CharacterRegion::LeftEar:
+        case CharacterRegion::RightEar:
+        case CharacterRegion::Mouth:
+        case CharacterRegion::Nose:
             return true;
         default:
             return false;
     }
+}
+
+bool characterRegionIsHandDigit(CharacterRegion region) {
+    const uint32_t value = static_cast<uint32_t>(region);
+    return value >= static_cast<uint32_t>(CharacterRegion::LeftThumb) &&
+           value <= static_cast<uint32_t>(CharacterRegion::RightLittleFinger);
+}
+
+bool characterRegionIsFootToes(CharacterRegion region) {
+    return region == CharacterRegion::LeftFootToes ||
+           region == CharacterRegion::RightFootToes;
 }

@@ -16,6 +16,15 @@ void JointConstraint::sanitize() {
     if (!std::isfinite(damping)) damping = 0.1f;
     stiffness = std::max(stiffness, 0.0f);
     damping = std::max(damping, 0.0f);
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(rotationAxis[axis])) rotationAxis[axis] = 0.0f;
+    }
+    const float axisLength = glm::length(rotationAxis);
+    if (axisLength > 1.0e-6f) {
+        rotationAxis /= axisLength;
+    } else {
+        rotationAxis = glm::vec3(1.0f, 0.0f, 0.0f);
+    }
 }
 
 glm::quat JointConstraint::clampRotation(const glm::quat& localRotation) const {

@@ -44,6 +44,20 @@ CharacterDefinition CharacterDefinition::defaultHuman() {
     def.regionTemplates[static_cast<size_t>(CharacterRegion::RightLowerLeg)] = key("lower-leg");
     def.regionTemplates[static_cast<size_t>(CharacterRegion::LeftFoot)] = key("foot");
     def.regionTemplates[static_cast<size_t>(CharacterRegion::RightFoot)] = key("foot");
+    // Granular regions share the existing legacy templates so older shared
+    // template counts and evaluation stay compatible; detailed anatomy is
+    // built by CharacterAnatomyBuilder independently of these fallback keys.
+    for (size_t i = kCharacterLegacyRegionCount; i < kCharacterRegionCount; ++i) {
+        const auto region = static_cast<CharacterRegion>(i);
+        if (characterRegionIsHandDigit(region))
+            def.regionTemplates[i] = key("hand");
+        else if (characterRegionIsFootToes(region))
+            def.regionTemplates[i] = key("foot");
+        else
+            def.regionTemplates[i] = key("head");
+        def.regionVisible[i] = true;
+    }
+    def.anatomy = CharacterAnatomyProfile::defaultHuman();
     return def;
 }
 
@@ -56,6 +70,7 @@ bool CharacterDefinition::validate(std::string* error) const {
         if (error) *error = "character heightScale out of range [0.5, 2.5]";
         return false;
     }
+    if (!anatomy.validate(error)) return false;
     for (size_t i = 0; i < kCharacterRegionCount; ++i) {
         if (!regionTemplates[i].valid()) {
             if (error) *error = std::string("missing region template for ") +
@@ -109,6 +124,7 @@ geojson::Value CharacterDefinition::toJson() const {
                               std::move(entry));
     }
     documentJsonSetMember(out, "regions", std::move(regions));
+    documentJsonSetMember(out, "anatomy", anatomy.toJson());
     return out;
 }
 
@@ -147,6 +163,14 @@ bool CharacterDefinition::fromJson(const geojson::Value& node,
                 loaded.regionVisible[i] = visible;
             // A content hash of 0 in authored scenes means "latest matching
             // name"; the geometry library resolves it to the registered key.
+        }
+    }
+    if (const geojson::Value* anatomyNode = documentJsonMember(node, "anatomy");
+        anatomyNode && anatomyNode->isObject()) {
+        std::string anatomyError;
+        if (!loaded.anatomy.fromJson(*anatomyNode, &anatomyError)) {
+            if (error) *error = "invalid anatomy block: " + anatomyError;
+            return false;
         }
     }
     if (!loaded.validate(error)) return false;
