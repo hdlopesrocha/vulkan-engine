@@ -755,7 +755,15 @@ FFmpeg. MP4 export uses the same optional FFmpeg libav detection
 (+ \code{libswresample}) for H.264/H.265 yuv420p BT.709 video and optional AAC
 stereo 48\,kHz audio mixed from timeline clips on the animation clock, in
 either two-stage (render sequence then encode) or streaming mode. Cancellation
-flushes already-submitted frames so the manifest stays resumable.
+flushes already-submitted frames so the manifest stays resumable. Every
+completed MP4 encode also writes a JSON sidecar next to the video
+(\code{<video basename>.json}, format \code{vulkan-mp4-stats} v1): video
+path/codec/resolution/frame rate/quality, render and encode timings with mean
+frame milliseconds and render FPS, process resident memory from
+\fpath{/proc/self/statm} plus GPU heap usage/budget from
+\code{VK_EXT_memory_budget}, and octree totals with a per-layer array of
+octree node/memory estimates, impostor instance/atlas memory and foliage
+transform/card memory collected by \code{SceneStatistics::collect()}.
 
 Multiple sequences support clamped \code{CrossFade} overlaps (the effective
 overlap never exceeds either sequence duration or the outgoing tail after the

@@ -457,13 +457,19 @@ per tree.
 
 \subsection{Shared model cache and forest placement}
 
-The app-owned \code{BiomeTreeCache} generates and bakes the nine biome tree
-models once (three families times three generations) and returns an immutable
-set of \code{BiomeTreeModel} entries, each holding the \code{TreeHandler} and
-its shared \code{LayerImpostorAtlas}. The first forest that needs trees pays
-the one-time generation and impostor bake; Main, Lisbon, Madeira and Open
-World then only place instances, build per-layer leaf-card templates and stamp
-the SDF. The cache is thread-safe with cancellation and its build concurrency
+The app-owned \code{BiomeTreeCache} loads the nine authored biome tree models
+from \fpath{assets/trees/*.vktree} (three families times three generations)
+and bakes their impostor atlases once, returning an immutable set of
+\code{BiomeTreeModel} entries. Each \code{.vktree} references a
+\fpath{assets/trees/foliage/*.vkfoliage} parameter document, stores the
+authored skeleton/cluster snapshot and references a generated procedural
+\code{.vkmodel} listed by scenes in tree \code{dynamicLayers}; runtime restores
+the \code{TreeHandler} directly without re-running space colonization.
+Generator fallback covers missing assets, species overrides or explicit tree
+overrides. Main, Lisbon, Madeira and Open World then only place instances,
+build per-layer leaf-card templates and stamp the SDF. The Tree Lab
+(\code{TreeWidget}) imports/exports \code{.vktree} (+ \code{.vkfoliage}
+sidecar) and exports \code{.vkmodel} models only. The cache is thread-safe with cancellation and its build concurrency
 is bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
 Main layers; Lisbon, Madeira, Open World and Dynamic Materials create
 scene-local layers with the same ids 3..11, as described in the scenes and
@@ -709,7 +715,7 @@ chain, plus a 128 px shading atlas holding octahedral model-space normals and
 baked ambient occlusion. The foliage mask byte is zero for solid models so the
 shared impostor shader uses hard solid coverage and live sun/point lighting.
 The baker is deterministic per field/bounds/seed. The football stadium is
-fully data-driven: its \code{sceneConfiguration.program} defines the shared
+fully data-driven: its \code{stadium-seats.vkmodel} program defines the shared
 \code{stadium-seat} composite impostor with \code{handoffDistance: 15} for the
 named id-25 \code{Seats} layer (positional index 3). \code{SceneProgramScene}
 emits the finite-repetition SDF for 6,620 real SDF seats and 6,620 impostor
@@ -718,9 +724,9 @@ instances sharing one baked 12$\times$4
 19,922,944 atlas bytes) at \code{impostorDistance = 15 m} (near hand-off)
 through \code{LayerImpostor} / \code{LayerImpostorInstance} and the existing
 \code{TreeImpostorRenderer}; no parallel impostor renderer is introduced.
-CPU coverage lives in \fpath{tests/football_stadium_sdf_test.cpp} (168
-checks), \fpath{tests/scene_program_test.cpp} (176 checks) and
-\fpath{tests/football_stadium_scene_test.cpp} (50 checks).
+CPU coverage lives in \fpath{tests/football_stadium_sdf_test.cpp} (174 checks),
+\fpath{tests/scene_program_test.cpp} (176 checks) and
+\fpath{tests/football_stadium_scene_test.cpp} (86 checks).
 
 \section{Desert plants}
 

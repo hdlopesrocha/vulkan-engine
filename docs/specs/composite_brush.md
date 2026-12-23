@@ -147,8 +147,8 @@ brush edits.
 
 There is no C++ built-in brush catalog. The eight reusable complete
 `BrushEntry` composite graphs used by the football stadium live in
-`assets/scenes/football-stadium.vkscene` under
-`sceneConfiguration.program.brushes`: `stadium-seat`, `goal-frame`,
+the categorized `assets/models/stadium/*.vkmodel` programs under
+`program.brushes`: `stadium-seat`, `goal-frame`,
 `scoreboard`, `roof-support`, `advertising-board`, `handrail`, `floodlight`
 and `bench`. `SceneProgram::parse()` decodes each entry with the generic
 `BrushEntryJson` codec (`brushEntryFromJson`) and validates/compiles it through
@@ -157,8 +157,8 @@ resolves `{composite: {brush, position, rotation, scale}}` shapes and bakes
 rigid placement plus component scale into the graph primitives (the outer
 graph has no transform node). The document is pretty-printed but remains
 compact because steps use functions, loops and finite repetition rather than
-enumerated object lists. `scripts/test_football_stadium_sdf.sh` (168 checks)
-parses all eight definitions out of `sceneConfiguration.program.brushes` via
+enumerated object lists. `scripts/test_football_stadium_sdf.sh` (171 checks)
+parses all eight definitions out of the stadium `.vkmodel` programs via
 `BrushEntryJson` and covers validation, compile, CPU evaluation, binary
 serializer and JSON round-trips; `scripts/test_scene_program.sh` (176 checks)
 covers the generic expression engine and program runner.

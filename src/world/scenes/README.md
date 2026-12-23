@@ -37,7 +37,8 @@ live in `src/app/scenes/`.
 | `TestObjectCatalog.hpp`, `TestShapeMaterials.hpp/.cpp`, `TestScene.hpp` | Shared test-shape geometry catalogue, per-role material catalogue and camera helper used by the generic `test-shape` view. |
 | `MusicScene.hpp/.cpp` | Music-scene descriptor/camera fallback; capsule instances are `.vkscene` objects. |
 | `ProceduralBiomeTextLayout.hpp` | Shared layout constants for the biome-text cinematic runtime. |
-| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. `BiomeTreeCache` prefers authored `.vktree` assets (`TreeDocumentLibrary`) for the nine canonical units and restores their authored skeleton directly instead of running space colonization; generator fallback covers missing assets/species/overrides. |
+| `SceneStatistics.hpp/.cpp`, `SceneLayerStatistics.hpp` | Per-scene resource snapshot for MP4 export stats JSON: layer list, per-layer octree node count/memory estimate, impostor atlas/instance memory, foliage card/transform memory, process RSS and optional GPU heap usage/budget. |
 | `InfiniteTerrainListener.hpp/.cpp` | Camera-following terrain listener used by `HeightmapIslandTerrain`. |
 | `OpenWorldTerrainConfig.hpp/.cpp`, `OpenWorldTerrainSettings.hpp/.cpp` | Open-world scale constants and `.vkscene` terrain configuration codec. |
 | `InlandWaterStamp.hpp/.cpp` | OSM inland-water SDF stamping. |

@@ -564,8 +564,8 @@ There is no C++ built-in brush catalog. The set of eight reusable complete
 (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard},
 \code{roof-support}, \code{advertising-board}, \code{handrail},
 \code{floodlight}, \code{bench}) lives in the scene document itself
-(\fpath{assets/scenes/football-stadium.vkscene}
-\code{sceneConfiguration.program.brushes}). \code{SceneProgram::parse()}
+(the categorized
+\fpath{assets/models/stadium/*.vkmodel} programs). \code{SceneProgram::parse()}
 decodes each definition with the generic \code{BrushEntryJson} codec and
 validates/compiles it through the ordinary composite paths; each graph stays
 far below the 256-slot / 64-depth limits and round-trips through the binary

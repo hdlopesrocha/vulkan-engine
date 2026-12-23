@@ -160,10 +160,10 @@ category, a generic \code{makeBuilder} factory, an optional camera-pose factory,
 (\code{testShapePicker}, \code{musicReactive}, \code{editable},
 \code{globalForest} and \code{sceneForest}) and the authoritative
 \code{std::shared\_ptr<const SceneDocument>}. \code{SceneTypeRegistry::builtins()}
-loads the twenty-four \file{.vkscene} files in \fpath{assets/scenes/} through
+loads the twenty-seven \file{.vkscene} files in \fpath{assets/scenes/} through
 \code{SceneDocumentLibrary}, derives each record from its document and maps
 \code{sceneType} to the single generic \code{SceneDocumentScene} (which delegates
-\code{sceneConfiguration.program} to \code{SceneProgramScene}, dispatches
+\code{sceneConfiguration.program} and \code{modelPrograms: true} model lists to \code{SceneProgramScene}, dispatches
 terrain/biome components and interprets authored object lists). Adding a scene
 is a new \file{.vkscene} document (plus \file{.vkmodel} data where needed),
 not a C++ builder subclass or hardcoded manager metadata. The registry
@@ -197,12 +197,13 @@ document-managed layers, while global layer declarations (Main's shared forest
 ids 3--11) are owned by \code{GlobalTrees} through \code{installGlobalLayersForTab()}, and each builder reads
 \code{sceneConfiguration}/\code{objects} through
 \code{SceneContentBuilder::sceneDocument()}. A document with a
-\code{sceneConfiguration.program} object is executed by the generic
-\code{SceneProgramScene}
-that parses/executes the program (root/layer reset, defaults and
-detail/thickness buckets, constants, materials, \code{BrushEntryJson} brush
-graphs, user functions and steps with loops/repeat, impostor definitions and
-\code{graphicsPolicy}). The full schema is in
+\code{sceneConfiguration.program} object—or a
+\code{modelPrograms: true} \code{sceneConfiguration.models} list of
+\code{.vkmodel} documents carrying embedded programs—is executed by the
+generic \code{SceneProgramScene}, which shares one root/layer reset, executes
+programs sequentially, merges impostor bindings and stamps flat models
+(\code{BrushEntryJson} brush graphs, user functions/steps, impostor
+definitions and \code{graphicsPolicy}). The full schema is in
 \fpath{src/world/scenes/program/README.md}/\fpath{API.md}; the expression
 language and evaluator are in \fpath{src/core/expr/} (the tier-0 foundation).
 All authored object lists are interpreted by \code{SceneDocumentScene}: Music
@@ -260,7 +261,11 @@ complete document at boot, \code{VULKAN_GRAPHICS_QUALITY} overrides the mode
 for headless runs, and \code{GraphicsSettingsCommand} loads the corresponding
 profile (with identical built-in fallback values).
 
-Lisbon's five landmark models live in \fpath{assets/models/*.vkmodel}
+Lisbon's five landmark models live in \fpath{assets/models/landmarks/*.vkmodel}
+(stadium parts under \fpath{assets/models/stadium/} and generated tree models
+under \fpath{assets/models/trees/}; every \code{.vkmodel} requires group
+\code{comments} and procedural-only materials, and the model library discovers
+category folders recursively).
 (\file{cristo-rei}, \file{ponte-25-abril}, \file{castelo-sao-jorge},
 \file{aqueduto-aguas-livres}, \file{padrao-descobrimentos}). Each
 \code{ModelDocument} holds dimensions, bounds, named materials, ordered SDF
@@ -328,23 +333,29 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs; crowns are 90 scene-authored \code{sceneConfiguration.leafCanopies} SDF leaf-cluster volumes instead of stamped crown spheres; the scene keeps the default Mediterranean \code{weatherProfile} and autotest environment tracks pin the look), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
 \code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four natural rock outcrops (non-displacing simple rock brushes 74/47/48/74; legacy displacement is gated by \code{ubo.displacementEnabled}, and \code{SphereDistanceFunction::getSphere} conservatively bounds anisotropic ellipsoids so rock tips are not clipped); the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
 \code{matrix-sphere} / Matrix Digital Rain Sphere & \code{SceneDocumentScene} + \code{MatrixSphereRenderer} & Isolated-night cinematic with one pure analytic SDF sphere ($d(p)=\lVert p-c\rVert-R$), translucent dark-green emissive shell, scene-local green point light, deterministic 3D world-vertical glyph volume (instanced billboards from a logical stream SSBO; shared 90-glyph 8$\times$8 bitmap table), real alpha-tested six-face glyph shadow map on the inner shell and sphere-only emissive source mask for the \code{PostProcessRenderer} lens flare. Logical parameters/tracks live under \code{sceneConfiguration.matrixSphere}/\code{AnimationSequence::matrixSphere}; no generated glyph/shadow/GPU state is serialized. & fixed cinematic hero, global/scene forest none \\
-\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (document program; no dedicated builder) & Fully data-driven SDF/octree stadium: \code{sceneConfiguration.program} holds the 380 m root cube (min $(-190,-160,-190)$), default detail/thickness buckets, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions, 1,883 loop/expression-driven stamps (983 \code{Opaque} + 900 \code{Seats} repeat rows) and 15 authored lights with no enumerated object lists. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, \code{StadiumRoofDistanceFunction} canopy with ribs/trusses/fascia/gutter/walkways/columns, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
+\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (model programs; no dedicated builder) & Nine categorized \fpath{assets/models/stadium/*.vkmodel} model programs (\code{sceneConfiguration.models} + \code{modelPrograms: true}; main stadium, entrances, seats, goals, advertising, scoreboards, facilities, floodlights, landscaping) each with embedded program, group comments, procedural-only materials and impostor metadata; shared 380 m root cube, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions and 15 toned/focused authored lights. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, acrylic-plated semi-transparent \code{StadiumRoofDistanceFunction} canopy (panel seam/bump procedural profile, base 99 surfaceOpacity 0.66) with ribs/trusses/fascia/gutter/walkways/columns, main-entrance corridor plus two secondary interior tunnels and staircases, toned/focused stadium lights, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
 \code{human-character} / Human Character & \code{HumanCharacterStudioController} + \file{.vkscene} ground & Initial Human Character Studio slice: 17 regions sharing 11 immutable organic SDF templates, 18-bone skeleton/joint constraints, 30 analytic capsule/ellipsoid dynamic-SDF bodies with skin/cloth/shoe/hair shading; companion four-second walk project \file{human_walk_4s.vkanim}. & editable, no forest \\
 \bottomrule
 \end{longtable}
 
 The \code{football-stadium} document is the reference large authored SDF scene
-and the reference application of the scene-program engine. It has no dedicated
-C++ builder and there is no C++ built-in brush catalog: the eight brush graphs,
-math/hash-parity expressions and the shared \code{stadium-seat} impostor
-definition are supplied by \code{sceneConfiguration.program}, executed
-generically by \code{SceneProgramScene} through \code{SceneDocumentScene}. The
-program resets every layer to its 380 m root cube, clears unused layers so only
-the opaque and \code{Seats} roots reach the raymarch table, stamps 1,883 times,
+and the reference application of the model-program engine. It has no dedicated
+C++ builder and there is no C++ built-in brush catalog: the scene references
+nine categorized \code{stadium/*.vkmodel} documents (main stadium, entrances,
+seats, goals, advertising, scoreboards, facilities, floodlights and
+landscaping) through \code{sceneConfiguration.models} with
+\code{modelPrograms: true}; each model embeds a complete program, group
+comments, procedural-only materials and impostor metadata. \code{SceneProgramScene}
+shares one 380 m root reset, executes the programs sequentially, clears unused
+layers so only the opaque and \code{Seats} roots reach the raymarch table,
 emits 6,620 seat instances at \code{handoffDistance = 15} and returns the
-shared atlas through \code{SceneContentBuilder::layerImpostors()}. The file is
-still pretty-printed but compactly authored with functions, loops and finite
-repetition, not repeated object lists. \code{graphicsPolicy} is applied by
+shared atlas through \code{SceneContentBuilder::layerImpostors()}. The main
+model adds the marked pitch (including its restoring torus bounding-sphere fix),
+two-tier bowl, facade and an acrylic-plated semi-transparent roof (procedural
+panel profile with panel seam/bump relief, base 99 \code{surfaceOpacity = 0.66});
+the entrances model carves the main entrance and two secondary interior wing
+tunnels with staircases and ENTRANCE doors; stadium lights are toned down and
+focused on the pitch. \code{graphicsPolicy} is applied by
 \code{MyApp} after the headless preset (explicit env overrides such as
 \code{VULKAN\_TESSELLATION}, \code{VULKAN\_DISPLACEMENT},
 \code{VULKAN\_WIND\_RAYMARCH} and \code{VULKAN\_SCENE\_LOADED\_MATERIALS}
@@ -575,7 +586,7 @@ opens under the avenue.
 Five named Solid layers are declared in \file{lisbon.vkscene}
 (\code{dynamicLayers} ids 12--16): Cristo Rei, Ponte 25 de Abril, Castelo de
 São Jorge, Aqueduto das Águas Livres and Padrão dos Descobrimentos. Their
-geometry is authored in \fpath{assets/models/*.vkmodel}; the
+geometry is authored in \fpath{assets/models/landmarks/*.vkmodel}; the
 \code{sceneConfiguration.models} entries carry each layer/model type, UTM
 coordinate, ground elevation, yaw, seed, tint and hand-off radius (1.4 km
 Cristo Rei, 7 km bridge, 2.5 km castle, 5 km aqueduct, 2 km Padrão).
@@ -828,8 +839,11 @@ presets or defaults, and are not a model for new features.
 
 \paragraph{Scene material table.}
 The shared \code{SceneMaterialTable} is the Vulkan-free catalogue used by the
-Vulkan setup and the exporters. It defines 113 source texture triples in
-stable layer order (new packs are appended, never inserted), followed by 33
+Vulkan setup and the exporters. It loads 113 source texture triples from
+\fpath{assets/materials/scene.vktextures} and 33 terrain-mix descriptors from
+\fpath{assets/materials/scene.vkmixers} in stable layer order (new packs are
+appended, never inserted); the full procedural catalogue and every procedural
+variable live in \fpath{assets/materials/scene.vkprocedural}. It is followed by 33
 terrain-mix brush slots whose mixed layers are now evaluated by
 \code{SceneMaterialGroups} as Terrain Group Mixers rather than pre-generated
 textures, two paint-placeholder slots, the app-only extra material slots

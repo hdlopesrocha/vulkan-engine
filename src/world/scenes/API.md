@@ -98,3 +98,12 @@ See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
 - `SceneManager`/`SceneTab`/`SceneTypeRegistry` live in `src/app/scenes/`;
   `SceneMaterialTable` and `SurfaceEffectLabSetup` live in
   `src/geometry/materials/`.
+
+## `SceneStatistics` (`SceneStatistics.hpp`) / `SceneLayerStatistics` (`SceneLayerStatistics.hpp`)
+
+- `SceneLayerStatistics`: `id`, `name`, `renderer`, `enabled`, `hasOctree`, `octreeNodes`, `octreeMemoryBytes`, `impostorInstances`, `impostorMemoryBytes`, `foliageTransforms`, `foliageCards`, `foliageMemoryBytes`.
+- `SceneStatistics`: `valid`, `sceneType`, `octreeNodes`, `octreeMemoryBytes`, `impostorMemoryBytes`, `foliageMemoryBytes`, `processMemoryBytes`, `gpuMemoryUsageBytes`, `gpuMemoryBudgetBytes`, `std::vector<SceneLayerStatistics> layers`; `static SceneStatistics collect(const Scene&)`; `static uint64_t residentMemoryBytes()`; `void setGpuMemory(uint64_t usageBytes, uint64_t budgetBytes)`.
+
+## `BiomeTreeCache` authored assets
+
+`BiomeTreeCache::getOrBuildAuthoredModel(const TreeDocument&, Family, const BuildSettings&, std::atomic<bool>*, const char* logName)` restores the authored skeleton/clusters without running the generator and bakes the impostor atlas; `BiomeTreeModel::trunkMaterial` carries the authored trunk base. `BiomeForestCache::build()` loads `TreeDocumentLibrary` for canonical units.

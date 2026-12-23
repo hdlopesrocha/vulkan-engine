@@ -32,6 +32,10 @@ are owned per Open World tab (`SceneTab::openWorldTerrain()`,
 
 ## Menus
 
+The top main-menu bar right-aligns a compact status line: framerate in FPS and
+frame time in milliseconds (`<fps> FPS | <ms> ms`) appears to the left of the
+controller context readouts (`Keyboard CAM: ... | Gamepad ... | Wiimote ...`).
+
 The main menu is categorized:
 
 - **File** — `New Scene Tab` (Empty / Procedural Worlds / Test & Tools),
@@ -42,6 +46,17 @@ The main menu is categorized:
 - **View** — `Scene Windows` (open/tile/maximize/restore/minimize/close/switch),
   `Interface` (Editor Theme, Fullscreen, Show Demo)
 - **Panels** — categorized widget submenus built by `WidgetManager`
+
+## Tree Lab authored assets
+
+`TreeWidget` (Tree Generator) includes an **Authored tree assets** section:
+path input + **Import .vktree** (loads the tree and its referenced
+`.vkfoliage`, publishing the parameters to the active tree scene),
+**Export .vktree** (writes the current parameters/skeleton as `.vktree` plus a
+`foliage/<id>.vkfoliage` sidecar), and **Export .vkmodel** (model export only,
+with an export world-height control). The editor's live preview and parameter
+controls remain unchanged; exported trees are loaded by scenes through authored
+assets rather than runtime simulation.
 
 ## No tabbed windows
 

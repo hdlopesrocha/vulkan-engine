@@ -9,7 +9,7 @@ builder. Include the owning header directly.
 
 - `SceneDocumentScene()`, `explicit SceneDocumentScene(scene::LoadOptions options)`, `~SceneDocumentScene()`.
 - `void setSceneLayers(const std::vector<SceneContentBuilder::SceneLayerInfo>&) override`.
-- `void loadScene(std::vector<Octree*>&, std::vector<Octree::OctreeNodeDataHandler>&, std::vector<Octree::OctreeNodeDataHandler>&) override` — dispatches the document: program → `SceneProgramScene`; terrain/forest/landmark/plant scene kinds → component; `test-shape`/`procedural-texture-lab` → runtime view; otherwise executes authored `objects`.
+- `void loadScene(std::vector<Octree*>&, std::vector<Octree::OctreeNodeDataHandler>&, std::vector<Octree::OctreeNodeDataHandler>&) override` — dispatches the document: `sceneConfiguration.program` or `modelPrograms` model list → `SceneProgramScene`; terrain/forest/landmark/plant scene kinds → component; `test-shape`/`procedural-texture-lab` → runtime view; otherwise executes authored `objects`.
 - `std::vector<LayerImpostorBinding> layerImpostors() const override`; `std::vector<LayerFoliageBinding> layerFoliage() const override`; `SceneCameraPose cameraPose() const override`.
 - `IEventHandler* eventHandler() override`; `void rebindEventHandlers(...) override`; `Octree* eventLayerOctree() const override`; `bool hasPendingEvents() const override`; `std::vector<size_t> processPendingEvents() override`; `std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest() override`.
 - `const std::string& error() const`.
@@ -52,8 +52,15 @@ procedural|alpha|normal|pattern|lab|slot|testDefault, ...}` or
 
 ## `SceneDocumentLayer` (`SceneDocumentLayer.hpp`)
 
-- Fields: `name`, optional explicit `id` (`-1` assigns next free), `renderer` (`solid|water|video`), informational `role`, `enabled`, `global`, preserved `extraFields`.
+- Fields: `name`, optional explicit `id` (`-1` assigns next free), `renderer` (`solid|water|video`), informational `role`, `enabled`, `global`, preserved `extraFields`. Scene-forest layers may carry `"tree": "assets/trees/<type>.vktree"` and `"model": "assets/models/trees/<type>.vkmodel"` in `extraFields`.
 - `validate(error)`, `writeJson(JsonWriter&)`, `static readJson(node,out,error)`.
+
+## `GeoReferenceDocument` (`GeoReferenceDocument.hpp`)
+
+- `static constexpr int kFormatVersion = 1`; `kFormatIdentifier = "vulkan-georeference"`; `kExtension = ".vkgeo"`.
+- Fields: metadata (`name`, `description`, `engineVersion`), `site`, `targetSrs`, `utmZone`, `centerEasting`, `centerNorthing`, `extentX`, `extentZ`, `pixelSize`, `minElevation`, `maxElevation`, `minY`, `maxY`, `mapRootSize`, `waterLevel`, `heightmapDirectory`, `forestData`, `waterData`, optional ocean slab (`oceanHalfExtent`, `oceanTileSize`, `oceanDepth`, `oceanRootSize`), `sourcePath`.
+- `bool validate(error)`, `serialize()`, `deserialize(json,error)`, `saveToFile(path,error)`, `loadFromFile(path,error)`.
+- `static std::string resolvePath(configured, ownerDocumentPath = {})` — absolute, CWD, scene-relative, `assets/geo/`, `bin/` or parent asset roots.
 
 ## `SceneDocumentLibrary` (`SceneDocumentLibrary.hpp`)
 

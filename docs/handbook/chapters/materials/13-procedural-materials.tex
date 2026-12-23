@@ -72,7 +72,10 @@ preview tabs, cache/resolution/profiling controls. \\
 
 \section{Thirteen families and 113 profiles}
 
-The catalogue follows the exact source order of the scene material table, so
+The catalogue follows the exact source order of
+\fpath{assets/materials/scene.vktextures}, and every procedural variable
+(palette, pattern, micro-detail, shading response, SDF composition/technique
+and enable switch) lives in \fpath{assets/materials/scene.vkprocedural};
 base index $b$ has one procedural profile and one loaded texture triple. The
 family counts below come from the audited source-pack table in
 \fpath{docs/specs/procedural_texture_analysis.md}; they sum to 113. Each family has

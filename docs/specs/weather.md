@@ -696,7 +696,8 @@ authored colours survive palette rewrites. The cloud block accepts the usual
 coverage/density/time/wind/exposure/shadow/tint fields plus per-tier
 `lowBaseHeight`, `lowThickness`, `midBaseHeight`, `midThickness`,
 `highBaseHeight`, `highThickness` and the sky-pass `raymarchSteps`/`lightSteps`
-budgets. The built-in `football-stadium` document (executed generically by
+budgets. The built-in `football-stadium` document (nine categorized
+`stadium/*.vkmodel` model programs executed generically by
 `SceneProgramScene`; no dedicated C++ loader) uses a low 600 m spring cloud
 deck (240 m thick) with 24 raymarch / 5 light steps so soft clouds appear in
 the shallow sky band above the stadium, and disables snow explicitly. Its

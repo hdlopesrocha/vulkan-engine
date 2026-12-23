@@ -74,7 +74,7 @@ download is `scripts/fetch_madeira_dem.sh`.
 
 World units are metres; **+X is east, +Z is south, Y is elevation**. The crop
 covers Madeira (`-17.27…-16.28 E`), the Desertas and Porto Santo
-(`≈33.07 N`). The crop georeference lives in `assets/scenes/madeira.vkscene` `sceneConfiguration`.
+(`≈33.07 N`). The crop georeference, elevation ranges and Atlantic ocean-slab parameters live in `assets/geo/madeira.vkgeo`, referenced by `madeira.vkscene` `sceneConfiguration.georeference`.
 
 ## Terrain and water
 

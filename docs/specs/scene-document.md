@@ -123,12 +123,11 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
   `OpenWorldTerrainSettings::writeConfiguration()` payload in
   `terrainConfiguration`, `main.vkscene` stores terrain/water/infinite-terrain
   parameters, Lisbon/Madeira store DEM/OSM paths and forest budgets,
-  `football-stadium.vkscene` stores the complete executable scene program under
-  `sceneConfiguration.program` (root/defaults, detail/thickness buckets, 36
-  constants, 35 materials, 8 composite brush graphs, 27 functions and compact
-  steps with loops/repeat, the seat impostor definition and `graphicsPolicy`)
-  alongside the descriptive `pitch`/`stadium`/`seatLayout` metadata and a
-  spring-day `initialEnvironment` block (weather, sky, clouds including
+  `football-stadium.vkscene` sets `modelPrograms: true` and lists nine
+  categorized `stadium/*.vkmodel` documents under `sceneConfiguration.models`
+  (each with embedded program, required comments, procedural-only materials and
+  impostor metadata) alongside descriptive `pitch`/`stadium`/`seatLayout`
+  metadata and a spring-day `initialEnvironment` block (weather, sky, clouds including
   coverage, per-tier base heights/thicknesses and `raymarchSteps`/`lightSteps`,
   atmosphere, wind, sun and disabled snow), and the smaller test scenes store
   their object layouts.
@@ -288,10 +287,13 @@ fallbacks), loads every `*.vkscene` in sorted filename order, validates it and
 rejects duplicate `sceneType` ids. `SceneTypeRegistry::builtins()` turns each
 document into a `SceneType` whose `makeBuilder` creates the generic
 `SceneDocumentScene`; camera and lights are applied from the document.
-`SceneDocumentScene::loadScene()` delegates `sceneConfiguration.program` to
-`SceneProgramScene`, dispatches world scene kinds to the generic components,
-serves the `test-shape`/`procedural-texture-lab` runtime views and otherwise
-executes the authored `objects` list. `SceneTab::document()` stores the active
+`SceneDocumentScene::loadScene()` delegates `sceneConfiguration.program` (or a
+`modelPrograms: true` `sceneConfiguration.models` list) to `SceneProgramScene`,
+dispatches world scene kinds to the generic components, serves the
+`test-shape`/`procedural-texture-lab` runtime views and otherwise executes the
+authored `objects` list. Scene-forest `dynamicLayers` entries reference their
+authored `.vktree` (`"tree": "assets/trees/<type>.vktree"`) and generated
+`.vkmodel` (`"model": "assets/models/trees/<type>.vkmodel"`). `SceneTab::document()` stores the active
 document (including a loaded file's overrides), and `MyApp` creates declared
 dynamic layers generically from it.
 
@@ -357,30 +359,31 @@ Program schema:
   source bases that `MyApp::prepareLoadOptions()` warms in the procedural
   material cache before the content build.
 
-The **Football Stadium** (`football-stadium`) is the reference program scene
-and has no dedicated C++ loader or brush catalog. Its entire executable scene
-lives in `sceneConfiguration.program`: 1,883 stamps (983 on `Opaque`, 900
-`Seats` repeat rows), 27 functions, 35 materials, 8 brush graphs and 36
-constants, plus 15 authored scene lights (roof/corridor point lamps and three
-focused directional pitch lights). The eight brush definitions (`stadium-seat`, `goal-frame`,
-`scoreboard`, `roof-support`, `advertising-board`, `handrail`, `floodlight`,
-`bench`) and math/hash parity are supplied by the document, together with the
-acrylic-plate roof, concrete rings/ribs/beams/columns/supports, 16 under-roof
-lamp fixtures, 7 corridor ceiling lamps, interior aisle stairs, carved
-main-entrance corridor/portal and open doors; the file is still
-pretty-printed but compactly authored with functions, loops and repetition,
-not enumerated object lists. `SceneProgramScene` emits the finite-repetition
-SDF for 6,620 real SDF seats into the named id-25 `Seats` layer (positional
-index 3) and 6,620 impostor instances sharing one 12x4 `LayerImpostorAtlas` (3072x1024
-premultiplied albedo+mips plus 1536x512 normal/AO, 19,922,944 atlas bytes) at
-`impostorDistance = 15 m` (near hand-off; the program's `handoffDistance: 15`).
-Its `graphicsPolicy` disables droplets, wind debug/particles, generic
-vegetation/grass, true displacement and legacy tessellation (the latter fixed
-the Maximum concrete 32 m height-map displacement sky-hole artifact) while
-Maximum shadows/reflections/refractions/GI/clouds and live procedural shading
-stay on. `SceneInitialEnvironmentApplicator` applies the document's spring
-`initialEnvironment` weather-first then explicit blocks. Metrics live under
-`logs/football-stadium/`; the historical report is
+The **Football Stadium** (`football-stadium`) is the reference model-program
+scene and has no dedicated C++ loader or brush catalog. The scene document
+embeds no program: `sceneConfiguration.models` references nine categorized
+`.vkmodel` documents under `assets/models/stadium/` (each has required group
+`comments`, procedural-only materials, an embedded `SceneProgram` block and
+impostor solids). `SceneProgramScene` loads the referenced models sequentially
+into the shared octree root: the main model builds the 105 x 68 m marked pitch
+(including the centre circle), two-tier rounded bowl, facade, acrylic-plated
+cantilever roof (base 99 procedural panel profile with `surfaceOpacity = 0.66`
+and panel seam/bump relief), concrete supports/ribs/columns, under-roof lamps,
+aisle stairs and exterior paving; the entrances model carves the main entrance
+corridor plus two secondary interior wing tunnels, exit tunnels, interiors
+staircases and ENTRANCE doors; the seats model emits 6,620 real SDF seats and
+6,620 impostor instances on the id-25 `Seats` layer (one 12x4
+`LayerImpostorAtlas`, 19,922,944 bytes, 15 m near hand-off); the remaining
+models add goals/nets, advertising boards/ribbons, scoreboards/info sign,
+facilities, floodlights/broadcast gantry and deterministic landscaping. The
+main model's `graphicsPolicy` disables droplets, wind debug/particles, generic
+vegetation/grass, true displacement and legacy tessellation while Maximum
+shadows/reflections/refractions/GI/clouds and live procedural shading stay on.
+Scene lights are toned down and focused on the pitch (roof lamps <= 3.2
+intensity/78 m range, tighter attenuation, retained field-focus directional
+lights and reduced sky fill). `SceneInitialEnvironmentApplicator` applies the
+document's spring `initialEnvironment` weather-first then explicit blocks.
+Metrics live under `logs/football-stadium/`; the historical report is
 [`docs/reports/football_stadium_scene.tex`](../../docs/reports/football_stadium_scene.tex).
 
 `VULKAN_SCENE` / `--scene` / the agent `scene.load` command accept both
@@ -416,10 +419,11 @@ per-scene C++ scene classes: `SceneDocumentScene` (in
 `src/world/scenes/components/` interpret document configuration, authored
 objects and programs.
 
-- **Program documents** (`football-stadium`, and any document with
-  `sceneConfiguration.program`): complete geometry, materials, brush graphs,
-  functions, loops/repeats, impostor definitions and `graphicsPolicy` are in
-  the program, executed by `SceneProgramScene`.
+- **Program documents** (any document with `sceneConfiguration.program`, and
+  `modelPrograms: true` `sceneConfiguration.models` lists such as
+  `football-stadium`): complete geometry, materials, brush graphs, functions,
+  loops/repeats, impostor definitions and `graphicsPolicy` are in the
+  program/model documents, executed by `SceneProgramScene`.
 - **Object-list documents**: `objects` (top-level or
   `sceneConfiguration.objects`) carry every shape and brush/material reference
   for Music, Lighting Test, SDF Materials, Realism, Visibility Test, Surface
@@ -440,22 +444,26 @@ objects and programs.
     Fibonacci parameter codec), `terrainBrush`, `water`, `forest` drive
     `OpenWorldTerrain`; Dynamic Materials selects the procedural LandBrush
     (base 255) when absent.
-  - **Lisbon / Madeira** (`satellite-dem`): crop/UTM/raster directories,
-    elevation ranges, root/ocean sizes and forest budgets are all read from
-    `sceneConfiguration` by `LisbonTerrain`/`MadeiraTerrain`. Lisbon
-    `models` entries place `.vkmodel` landmark documents with layer name,
-    model type, UTM easting/northing, groundY, yawRadians, seed, fallbackTint
-    and handoffDistance; no model geometry or placement constants remain in
-    C++.
+  - **Lisbon / Madeira** (`satellite-dem`): georeference values (site,
+    targetSrs, UTM zone, crop centre/extent, pixel size, elevation/vertical
+    range, map root, ocean slab, OSM data paths) live in
+    `assets/geo/lisbon.vkgeo` and `assets/geo/madeira.vkgeo`, referenced by
+    `sceneConfiguration.georeference`; `sceneConfiguration` only keeps forest
+    budgets and Lisbon `models` placement entries (`.vkmodel` landmark
+    documents with layer name, model type, UTM easting/northing, groundY,
+    yawRadians, seed, fallbackTint and handoffDistance). No georeference fields
+    or model geometry remain in the scene documents or C++ loaders.
   - **Desert**: `halfExtent`, `minY`, `maxY`, `tileSize`, `rootSize`,
     `rootMinY`, `dune` parameters and `rocks`/`plants` recipes drive
     `DesertBiome`.
-  - **Football Stadium**: `sceneConfiguration.program` is the complete
-    executable recipe (1,883 stamps after the roof/lamps/stairs/corridor
-    extension, 35 materials, 8 brushes, 15 authored scene lights). The roof is
-    an acrylic plate canopy over concrete rings/ribs/beams/columns, with
-    under-roof lamp fixtures, focused directional pitch lights, interior
-    aisle stairs, carved main-entrance corridor/portal and open doors.
+  - **Football Stadium**: `sceneConfiguration.models` lists the nine
+    `stadium/*.vkmodel` model programs and `modelPrograms: true`. The roof is
+    an acrylic panel canopy (procedural panel profile, semi-transparent) over
+    concrete rings/ribs/beams/columns, with under-roof lamp fixtures, focused
+    pitch lights, interior aisle stairs, a carved main-entrance corridor/portal
+    and two secondary interior tunnel entrances with staircases linking back to
+    the main entrance; 15 authored scene lights are toned down and focused on
+    the field.
 - **Runtime views**: `test-shape` stamps the tab-selected `TestShape` via
   `TestObjectCatalog`; `procedural-texture-lab` stamps the viewer shape from
   `LabViewerSettings`/document `viewer` config. Their document camera block
@@ -490,9 +498,10 @@ glyphs, shadow maps, topology or GPU state.
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (326
-  checks, 0 failures): built-in library discovery (26 documents, including
-  `volumetric-sunlight` and `matrix-sphere`), schema/flag/
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (341
+  checks, 0 failures): built-in library discovery (27 documents, including
+  `volumetric-sunlight`, `matrix-sphere` and the `.vkgeo` georeferences),
+  schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,
@@ -509,15 +518,18 @@ glyphs, shadow maps, topology or GPU state.
   reset, procedural/loaded material override, determinism and `.vkscene`
   integration).
 - `tests/football_stadium_sdf_test.cpp` / `scripts/test_football_stadium_sdf.sh`
-  (168 checks, 0 failures): stadium SDF fields, the eight composite brush
-  definitions parsed from `sceneConfiguration.program.brushes` via
-  `BrushEntryJson`, and the generic SDF-impostor baker.
+  (171 checks, 0 failures): stadium SDF fields, the centre-circle torus
+  bounding-sphere fix, the eight composite brush definitions parsed from the
+  categorized stadium `.vkmodel` programs via `BrushEntryJson`, and the generic
+  SDF-impostor baker.
 - `tests/football_stadium_scene_test.cpp` /
-  `scripts/test_football_stadium_scene.sh` (50 checks, 0 failures): built-in
-  stadium document/program contract, `SceneProgramScene` octree population and
-  7,340,032-node budget, unused-layer clearing, 6,620 real/impostor seats with
-  one shared 19,922,944-byte atlas at 15 m hand-off, and deterministic
-  regeneration.
+  `scripts/test_football_stadium_scene.sh` (88 checks, 0 failures): nine
+  categorized `stadium/*.vkmodel` references with no inline scene program,
+  required model comments/procedural materials, acrylic roof material,
+  secondary tunnels/stairs, toned lights, `SceneProgramScene` octree population
+  and 7,340,032-node budget, unused-layer clearing, 6,620 real/impostor seats
+  with one shared 19,922,944-byte atlas at 15 m hand-off, far-distance stadium
+  impostor bound to the Opaque layer, and deterministic regeneration.
 - `scripts/test_scene_lights.sh` (419 checks): verifies the built-in light
   presets are loaded from `assets/scenes/*.vkscene` through
   `SceneLightPresets` and retain ownership/isolation/GPU-packing coverage.
@@ -525,10 +537,16 @@ glyphs, shadow maps, topology or GPU state.
   Settings round-trip/validation (including `sdfVegetation` and `grassMode`
   names), Minimal/Maximum profiles, unknown fields, future-version/range/type
   rejection and atomic save/load.
-- `scripts/test_model_documents.sh` (68 checks): five `.vkmodel` documents,
-  validation/round-trip/unknown fields, duplicate rejection, `.vkmodel` path
-  discovery and deterministic octree stamping.
-- `scripts/test_procedural_materials.sh` CPU (2481 checks) includes the
+- `scripts/test_model_documents.sh` (141 checks): 23 categorized `.vkmodel`
+  documents (5 landmarks + 9 stadium parts + 9 generated tree models),
+  required group comments, procedural-only material validation, embedded model
+  programs, validation/round-trip/unknown fields, duplicate rejection,
+  recursive path discovery and deterministic octree stamping.
+- `scripts/test_tree_documents.sh` (121 checks): nine authored biome
+  `.vktree` assets and referenced `.vkfoliage` documents, handler restoration
+  without running the generator, `.vkmodel` generation and filesystem
+  import/export.
+- `scripts/test_procedural_materials.sh` CPU (2486 checks) includes the
   `GraphicsSettingsCommand` Minimal/Maximum profile loading contract.
 - `bin/server --scene assets/scenes/<type>.vkscene --export-glb ...` is a
   CPU-only smoke path for builder/layer resolution; the builder logs and

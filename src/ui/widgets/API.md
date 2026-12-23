@@ -75,3 +75,7 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 ## MusicWidget::playOneShot
 
 `bool playOneShot(const std::string& path, float volume, float pitch = 1.0f)` — fire-and-forget one-shot on the existing miniaudio engine for distance-delayed thunder; safe/no-op when audio is unavailable.
+
+## Tree Widget authored tree assets
+
+`TreeWidget` includes an **Authored tree assets** section: `importTreeAsset()` loads a `.vktree` + referenced `.vkfoliage` and publishes its parameters; `exportTreeAsset()` writes `<name>.vktree` plus `foliage/<id>.vkfoliage`; `exportTreeModel()` writes a procedural `.vkmodel` only (model export), scaled by `exportWorldHeight_`.

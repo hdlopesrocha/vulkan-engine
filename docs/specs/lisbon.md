@@ -56,7 +56,7 @@ InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 
 The raster extent, vertical range, landmark coordinates and regeneration
 command are documented in [`assets/osm/heightmaps/README.md`](../../assets/osm/heightmaps/README.md);
-the crop georeference and landmark placement data live in `assets/scenes/lisbon.vkscene` (`sceneConfiguration` and `models` entries). The app links
+the crop georeference lives in `assets/geo/lisbon.vkgeo` (referenced by `lisbon.vkscene` `sceneConfiguration.georeference`) and landmark placement data lives in `assets/scenes/lisbon.vkscene` `sceneConfiguration.models` entries. The app links
 libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
 builds a VRT mosaic and warps it to the scene grid at startup. The zips are the
 only terrain source: there is no prebuilt wide GeoTIFF.
@@ -174,8 +174,10 @@ cell produces one jittered candidate, the three family passes split the cells
 with a deterministic hash so together they cover each cell exactly once, and a
 capped budget is spread over the whole region by visiting the cells in hash
 order. The nine tree models and impostor atlases come from the app-owned
-`BiomeTreeCache`: the first forest (Main, Lisbon or Madeira) builds them once,
-and later scenes only create instance lists and stamp the SDF. On the measured
+`BiomeTreeCache`: the first forest (Main, Lisbon or Madeira) loads the nine
+authored `.vktree` assets once (referenced `.vkfoliage` documents and the
+`.vkmodel` tree documents listed by the scenes), and later scenes only create
+instance lists and stamp the SDF. On the measured
 Renoir host Lisbon's forest drops from 25.4 s (full bake) to 16.2 s when the
 cache is warm. Each layer keeps its own `LayerImpostor` instances and
 `LayerFoliage` cards over the shared atlas; the near SDF stays resident and the
@@ -223,11 +225,11 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `src/world/scenes/components/LisbonTerrain.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `assets/scenes/lisbon.vkscene` | UTM crop, raster/OSM paths, landmark placements/yaw/seeds/tints/hand-offs and document directories via `.vksettings`. |
-| `assets/models/cristo-rei.vkmodel` | Cristo Rei `.vkmodel` operations, materials and canonical impostor solids. |
-| `assets/models/ponte-25-abril.vkmodel` | Ponte 25 de Abril `.vkmodel` operations/graphs and main-span impostor solids. |
-| `assets/models/castelo-sao-jorge.vkmodel` | Castelo de São Jorge `.vkmodel` walls/towers/timber/interior operations and impostor solids. |
-| `assets/models/aqueduto-aguas-livres.vkmodel` | Aqueduto das Águas Livres `.vkmodel` arcade composition and impostor solids. |
-| `assets/models/padrao-descobrimentos.vkmodel` | Padrão dos Descobrimentos `.vkmodel` figures, compass rose and impostor solids. |
+| `assets/models/landmarks/cristo-rei.vkmodel` | Cristo Rei `.vkmodel` operations, materials and canonical impostor solids. |
+| `assets/models/landmarks/ponte-25-abril.vkmodel` | Ponte 25 de Abril `.vkmodel` operations/graphs and main-span impostor solids. |
+| `assets/models/landmarks/castelo-sao-jorge.vkmodel` | Castelo de São Jorge `.vkmodel` walls/towers/timber/interior operations and impostor solids. |
+| `assets/models/landmarks/aqueduto-aguas-livres.vkmodel` | Aqueduto das Águas Livres `.vkmodel` arcade composition and impostor solids. |
+| `assets/models/landmarks/padrao-descobrimentos.vkmodel` | Padrão dos Descobrimentos `.vkmodel` figures, compass rose and impostor solids. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
 | `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
