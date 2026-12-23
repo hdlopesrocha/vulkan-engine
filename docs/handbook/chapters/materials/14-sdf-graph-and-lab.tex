@@ -663,8 +663,9 @@ call site used by non-Lab procedural CSG and SurfaceShift). Zero-weight or
 zero-relief entries are skipped. The packed \code{mapping.w} holds the
 maximum live entry relief and \code{mapping.z} holds the maximum radial
 $\text{relief}\cdot L_q$ bound. The Lab brush is always classified as
-SurfaceShift, so its hit normals use the tetrahedral displacement gradient
-rather than the CSG gradient normal.
+SurfaceShift, so its hit normals use the final-field six-tap central-difference
+gradient (\code{rmFinalFieldCentralNormal}) rather than a separate CSG gradient
+normal.
 
 The composed conservative Lipschitz bound is
 \begin{equation}
@@ -867,8 +868,8 @@ the real app for the eight built-in compositions, loaded fallback, all ten
 preview modes, a live material edit proving table re-upload without an octree
 rebuild and shape/transform rebuilds, with validation-clean logs and SPIR-V
 size checks. The flat/procedural trace guards are 600,000~B and 740,000~B
-(current measured sizes flat 554,388~B, procedural 616,156~B after the
-Graph/Surface Effects field-core update).
+(latest true-displacement standalone syntax check measured flat 561,816~B,
+procedural 687,496~B; see \fpath{docs/dynamic_materials_true_displacement.tex}).
 \code{tests/surface_runtime_test.cpp} (13 checks) covers the CPU graph
 compiler validation/DCE/remap/determinism and \code{tests/surface_effect_test.cpp}
 (607 checks) covers Surface Effects Graph masks/geometric layers and storage

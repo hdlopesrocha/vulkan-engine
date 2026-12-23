@@ -50,7 +50,7 @@ authoritative definitions for CPU and shader twins.
   \node[note,anchor=west,text width=12.6cm] at (0.0,1.65)
     {world unit metres: $t_{\text{world}}$ is the world size of one tile; $w_s$ maps world metres to tile space.};
   \node[note,anchor=west,text width=12.6cm] at (0.0,1.10)
-    {the CPU \code{ProceduralSdfBounds} service derives $L_q$ analytically from the same recipe/parameters used by the shader;\\GPU validation compares finite-difference gradients against the packed bound for all 113 profiles.};
+    {the CPU \code{ProceduralSdfBounds} service derives $L_q$ analytically from the same recipe/parameters used by the shader;\\GPU validation compares finite-difference gradients against the packed bound for all 113 base profiles; expanded subtypes use CPU finite checks and analytic bounds.};
   \node[note,anchor=west,text width=12.6cm] at (0.0,0.45)
     {material-cell lattices expose discontinuities at integer faces; the march clamps steps to the next face and compares the sign on the far side.};
 \end{tikzpicture}
@@ -153,8 +153,8 @@ mapping scale; that transform is part of the Lab GPU revision and cache key.
 \item The hit epsilon combines a cell-size term and screen-space tolerance;
   the hit band and crossing refinement move only inside the bracket and never
   cross material boundaries silently.
-\item SDF normals for CSG/displaced fields come from the combined field
-  gradient (or tetrahedral reconstruction where appropriate); water uses the
-  analytic surface normal plus wave detail. Normal orientation is corrected to
-  face the ray at shading time.
+\item SDF normals for CSG/displaced fields come from the canonical final-field
+  six-tap central-difference gradient (\code{rmFinalFieldCentralNormal}); water
+  uses the analytic surface normal plus wave detail. Normal orientation is
+  corrected to face the ray at shading time.
 \end{itemize}

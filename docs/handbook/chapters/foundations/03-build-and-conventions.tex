@@ -64,17 +64,18 @@ do not include the SVSO code.
 
 Compile-size guards are enforced by scripts: flat trace $\le 600{,}000$ B and
 procedural trace $\le 740{,}000$ B (raised for the Graph/Surface Effects field
-core). Current module sizes are: flat trace 554,388 B; procedural trace
-616,156 B; flat/procedural solid shade 1,279,796 / 1,387,672 B;
-flat/procedural water shade 1,098,120 / 1,246,040 B; flat/procedural telemetry
-640,776 / 702,576 B; virtual trace 649,716 B; virtual debug 1,628 B. The flat
-define excludes only the legacy Proc3 evaluator; the generic Graph runtime is
-compiled in flat modules as well. Cold RADV compilations are expensive (minutes
-for the large procedural shaders), so the flat pipelines are built eagerly and
-procedural variants compile asynchronously on a worker; the renderer keeps the
-fallback active until adoption. The full procedural solid module disables the
-compact geometry-aware indirect branch and the water-only module skips
-Graph-backed appearance requests to avoid a RADV ACO segfault.
+core). The latest true-displacement standalone syntax check measured: trace
+flat 561,816 B / procedural 687,496 B; solid shade flat 1,369,780 B /
+procedural 1,560,356 B; water shade flat 1,245,916 B / procedural 1,476,580 B;
+telemetry flat 647,684 B / procedural 773,396 B; virtual trace procedural
+713,260 B. The flat define excludes only the legacy Proc3 evaluator; the
+generic Graph runtime is compiled in flat modules as well. Cold RADV
+compilations are expensive (minutes for the large procedural shaders), so the
+flat pipelines are built eagerly and procedural variants compile asynchronously
+on a worker; the renderer keeps the fallback active until adoption. The full
+procedural solid module disables the compact geometry-aware indirect branch
+and the water-only module skips Graph-backed appearance requests to avoid a
+RADV ACO segfault. See \fpath{docs/dynamic_materials_true_displacement.tex}.
 
 \section{Canonical resource and memory conventions}
 

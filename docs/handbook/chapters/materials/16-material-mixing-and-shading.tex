@@ -808,7 +808,7 @@ trilinear/compressed path for unmodified materials; when
 displacement, secondary CSG, procedural CSG/SurfaceShift, Graph geometry or
 geometric Surface Effects), \code{rmIndirectGeoField()} calls the canonical
 \code{rmEvaluateSurfaceGeometry()} with all geometry flags,
-\code{rmIndirectGeoNormal()} returns a compact tetrahedral combined-field
+\code{rmIndirectGeoNormal()} returns the six-tap final-field central-difference
 gradient at accepted front crossings, and stepping uses conservative
 clearance/Lipschitz metadata. GI bounce rays and transparent continuation
 share one static \code{rmMarchIndirectRay()} call site in

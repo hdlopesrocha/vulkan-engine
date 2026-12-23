@@ -49,10 +49,10 @@ Capability & Status & Primary implementation \\
 Vulkan runtime, frame loop, sync, uploads & \statusCurrent & \fpath{src/render/gpu/core/}, \fpath{src/render/gpu/resources/}, \fpath{src/render/gpu/streaming/}, \fpath{src/render/gpu/sync/} \\
 Unified pipeline registry/cache/async compile & \statusCurrent & \fpath{src/render/gpu/pipeline/}, \fpath{src/render/scene/} \\
 Octree SDF terrain/water ray marcher & \statusCurrent & \fpath{shaders/renderer/octree/}, \fpath{shaders/includes/octree/}, \fpath{src/render/passes/octree/} \\
-True displacement and procedural CSG & \statusCurrent & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{shaders/includes/procedural/} \\
+True displacement, procedural CSG and final-field normals & \statusCurrent & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{shaders/includes/octree/RaymarchField.glsl}, \fpath{shaders/includes/procedural/} \\
 Ray visibility, opacity accumulation, unified transport & \statusCurrent & \fpath{shaders/includes/RayVisibility.glsl}, \fpath{shaders/includes/octree/RayTransport.glsl} \\
 Shared Virtual SDF Octree (SVSO) & \statusExperimental & \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}, \fpath{src/render/passes/octree/}, \fpath{src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp} \\
-Procedural 3D materials (113 profiles) & \statusCurrent & \fpath{shaders/includes/procedural/}, \fpath{services/ProceduralMaterialGenerator.*}, \fpath{services/ProceduralSdfBounds.*} \\
+Procedural 3D materials (113 base profiles, 14 categories/161 material files, 112 recipes) & \statusCurrent & \fpath{shaders/includes/procedural/}, \fpath{services/ProceduralMaterialGenerator.*}, \fpath{services/ProceduralSdfBounds.*}, \fpath{src/geometry/procedural/ProceduralMaterialRecipeCatalog.*} \\
 Procedural SDF graph studio and Texture Lab & \statusCurrent & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{app/ProceduralTextureLabGpu.*}, \fpath{src/ui/widgets/} \\
 Surface texture mapping (3 algorithms) & \statusCurrent & \fpath{src/geometry/mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl} \\
 GPU SDF Surface Effects stacks & \statusCurrent & \fpath{src/geometry/materials/SurfaceEffect*}, \fpath{shaders/includes/surfaceeffects/}, \fpath{shaders/includes/octree/SurfaceEffectField.glsl}, \fpath{src/ui/widgets/components/SurfaceEffectStackEditor.hpp} \\
@@ -60,9 +60,12 @@ Hierarchical terrain material mixing & \statusCurrent & \fpath{src/geometry/mate
 SDF primitive/composite library and text-to-SDF & \statusCurrent & \fpath{src/geometry/sdf/}, \fpath{src/geometry/text/} \\
 Octree build, LOD and offline Surface Nets export & \statusCurrent & \fpath{src/geometry/octree/}, \fpath{utils/BlenderExport.*}, \fpath{models/BlenderExport.*} \\
 Weather, seasons, sky, atmosphere, Moon, clouds & \statusCurrent & \fpath{src/world/weather/}, \fpath{src/world/lighting/}, \fpath{src/render/passes/sky/}, \fpath{shaders/includes/weather/} \\
-Water rendering and droplets & \statusCurrent & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/renderer/water/}, \fpath{services/ParticlePhysicsSim.*} \\
+Water rendering, painted rivers and droplets & \statusCurrent & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/includes/octree/RiverSurface.glsl}, \fpath{shaders/includes/weather/Water*.glsl}, \fpath{src/world/weather/WaterProfiles.*}, \fpath{src/world/scenes/RiverSurfaceConfig.*}, \fpath{services/ParticlePhysicsSim.*} \\
 Vegetation, procedural trees, foliage, impostors & \statusCurrent & \fpath{src/world/vegetation/}, \fpath{src/world/trees/}, \fpath{src/world/plants/}, \fpath{src/render/passes/foliage/}, \fpath{src/render/passes/vegetation/} \\
-Scenes, scene programs and real-world worlds & \statusCurrent & \fpath{src/world/scenes/}, \fpath{src/world/scenes/program/}, \fpath{src/core/expr/}, \fpath{scenes/LisbonTerrain.*}, \fpath{scenes/MadeiraTerrain.*}, \fpath{scenes/HeightmapIslandTerrain.*} \\
+Tree Lab botanical library and validation assets & \statusCurrent & \fpath{src/world/trees/species/}, \fpath{src/world/trees/document/}, \fpath{src/world/trees/TreeValidationCatalog.*}, \fpath{src/world/scenes/components/TreeLabValidationScene.*}, \fpath{assets/trees/library/} \\
+Human Character Studio and multilayer anatomy & \statusCurrent & \fpath{src/core/character/}, \fpath{src/geometry/character/}, \fpath{src/world/characters/}, \fpath{src/world/scenes/components/} \\
+Football stadium SDF pitch grass & \statusCurrent & \fpath{src/geometry/sdf/types/SdfPitchGrass.*}, \fpath{shaders/includes/sdf/SdfPitchGrass.glsl}, \fpath{shaders/renderer/sdf/SdfRenderer.frag} \\
+Scenes, scene programs and real-world worlds (32 built-ins) & \statusCurrent & \fpath{src/world/scenes/}, \fpath{src/world/scenes/program/}, \fpath{src/core/expr/}, \fpath{scenes/LisbonTerrain.*}, \fpath{scenes/MadeiraTerrain.*}, \fpath{scenes/HeightmapIslandTerrain.*}, \fpath{scenes/components/MadeiraCinematicScene.*} \\
 Agent server, streaming and editor widgets & \statusCurrent & \fpath{src/server/}, \fpath{app/AgentController.*}, \fpath{src/ui/widgets/} \\
 Validation, CPU mirrors and benchmark harnesses & \statusCurrent & \fpath{tests/}, \fpath{scripts/}, \fpath{logs/} \\
 \bottomrule

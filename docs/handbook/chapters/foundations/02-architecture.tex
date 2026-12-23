@@ -81,17 +81,23 @@ bounds/family/settings, procedural SDF validation/preview compute, video decode
 and texture ring, impostor capture, audio FFT, octree topology compute,
 particle physics, noise library. \\
 \fpath{src/world/scenes/} & Scene documents and generic builder: \code{Scene}/\code{LocalScene}/
-\code{RemoteScene}, the `.vkscene` scene document format and built-in library
+\code{RemoteScene}, the \file{.vkscene} scene document format and built-in library
 in \fpath{assets/scenes/}, document-backed lights/camera/layers, type registry,
 generic document builder/components for all scenes, global trees, biome/scene forest builder and caches,
 DEM/OSM integration, shared scene material table, infinite-terrain listener. \\
 \fpath{src/world/} & Vulkan-free CPU model compositions: procedural trees
-(attractor field, generator, presets), tree foliage leaf cards, desert plants,
-statues/buildings/infrastructure landmarks, OSM/forest/water masks, UTM/GeoJSON
-helpers and Blender export. \\
+(attractor field, generator, 30-species botanical registry/presets, roots and
+trunk/bark features, validation catalogue), tree foliage leaf cards and v2
+documents, desert plants, statues/buildings/infrastructure landmarks,
+OSM/forest/water masks, painted-river configuration and UTM/GeoJSON helpers and
+Blender export. \\
+\fpath{src/core/character/}, \fpath{src/geometry/character/}, \fpath{src/world/characters/} & Multilayer human anatomy data
+model (133 bones, 36 regions, 15 tissues, catalogues, fat/skin/face/hands/feet),
+grouped character SDF builder/incremental deformer, walking gait, 150-track
+walk project and anatomy validation project. \\
 \fpath{src/world/weather/}, \fpath{src/world/lighting/} & Weather/season/time-of-day model, presets,
-snow, Moon/sky/atmosphere/cloud settings; light collection and per-scene light
-presets. \\
+snow, Moon/sky/atmosphere/cloud settings, 14 water environment profiles and 23
+sub-profiles (\code{WaterProfiles}); light collection and per-scene light presets. \\
 \fpath{src/geometry/materials/}, \fpath{src/geometry/brushes/}, \fpath{src/world/vegetation/} & Hierarchical
 material mixing CPU library and material/mapping painters; vegetation rules
 that turn material mixes into grass/bush/ground/tree densities and forest

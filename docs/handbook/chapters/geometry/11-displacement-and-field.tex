@@ -21,17 +21,18 @@ march inside the stored cell.
 
 \input{figures/tikz/displacement-csg}
 
-\begin{decisionbox}[One field, all rays]
+\begin{decisionbox}[One field, all rays, one final-field normal]
 Every secondary ray that must agree with the visible surface evaluates the same
-combined field through \code{rmEvaluateSurfaceGeometry}/\code{rmFieldExLip}.
-The camera march, primary continuation, shadow marches, SDF AO probes, GI
-compact trace (canonical geometry-aware branch when a modifier is active; the
-procedural/compressed solid-shading variant falls back to the historical
-base-field approximation as an explicit RADV workaround), water secondary lobes
-and debug telemetry must not invent a second displacement truth. When a feature
-changes the field, it must change the material/snow source, the conservative
-Lipschitz bound and the normal routine together, and its effect must be visible
-in both the camera and shadow results.
+combined field through \code{rmEvaluateSurfaceGeometry}/\code{rmFieldExLip} and
+the same six-tap central-difference final-field normal
+(\code{rmFinalFieldCentralNormal}). The camera march, primary continuation,
+shadow marches, SDF AO probes, GI compact trace (canonical geometry-aware branch
+when a modifier is active; the procedural/compressed solid-shading variant
+falls back to the historical base-field approximation as an explicit RADV
+workaround), water secondary lobes and debug telemetry must not invent a second
+displacement truth. When a feature changes the field, it must change the
+material/snow source, the conservative Lipschitz bound and the normal routine
+together, and its effect must be visible in both the camera and shadow results.
 \end{decisionbox}
 
 The graphics presets control the two geometry masters.
@@ -74,7 +75,7 @@ shift geometry but not shading fBm, albedo or full material evaluation.
   \node[box,fill=green!6,text width=3.2cm] (use) at (14.2,2.6)
     {Conservative march\\$\Delta t=\eta\,c/L$\\cell + material clamp};
   \node[box,fill=green!6,text width=3.2cm] (norm) at (14.2,1.1)
-    {Hit validity\\backface/CSG/water\\tetra normal + snow};
+    {Hit validity\\backface/CSG/water\\final-field normal + snow};
   \node[box,fill=green!6,text width=3.2cm] (sec) at (14.2,-0.4)
     {Shadows / AO / GI\\water lobes\\same field, biases};
 
@@ -273,15 +274,27 @@ and its true spike surface still needs bracket refinement.
 \subsection{Procedural 3D SDF CSG and SurfaceShift}
 
 Every procedural brush whose profile has \code{componentB.w = 1} resolves to a
-real 3D SDF volume when the global displacement mast is on. The profile comes
-from the scene-wide 113-record procedural profile table at set 0 binding 45, the
-shell/feature depth is $R=\code{proc3ReliefMeters(profile)}$ in metres, and the
-evaluator works at a world-anchored tile coordinate
-$q=p\cdot\code{proc3WorldScale(uvScale,1)}$ so the geometry is independent of UV
-charts and rotation of the Lab mapping transform is part of the revision key.
-Let $P(p)$ be the world-metre signed distance of the material's solid components
-(negative inside bricks, pebbles, leaves or accent blobs; positive in mortar,
-joints and voids). The combined field is
+real 3D SDF volume when the global displacement master is on. The profile comes
+from the scene-wide 113-record base profile table at set 0 binding 45 (the
+categorized 14-folder/161-material library and 112-recipe catalogue are
+documented in \cref{chap:procedural-materials}); the shell/feature depth is
+$R=\code{proc3ReliefMeters(profile)}$ in metres. Coordinates are continuous and
+default to world space, with an optional local space (origin, yaw and frequency)
+packed in \code{lipParams.z} and \code{cellOffset}:
+\begin{equation}
+q(p)=\begin{cases}
+p\,(w_s f_c), & \text{world mode},\\
+R_y(\theta)\,(p-o)\,(w_s f_c), & \text{local mode},
+\end{cases}
+\end{equation}
+where $w_s$ is the UV-density world frequency, $f_c$ the unsigned coordinate
+frequency, $o$ the local origin in metres and $\theta$ the local yaw. The
+rotation is orthogonal so bounds scale uniformly; the same transform is used
+by geometry, shading, Lab/Graph samples, LOD footprint, cell-boundary clamps,
+displacement bounds and wavelength. Let $P(p)$ be the world-metre signed
+distance of the material's solid components (negative inside bricks, pebbles,
+leaves or accent blobs; positive in mortar, joints and voids). The combined
+field is
 \begin{align}
   \mathrm{shell} &= |d_{\mathrm{base}}| - R, \nonumber\\
   \mathrm{add} &= \min\!\left(d_{\mathrm{base}},
@@ -297,31 +310,53 @@ the second subtracts gap/void components from the same shell. The result has
 real component silhouettes, overhangs, separate masonry seams and carved
 joints; outside the shell the field has the base sign and magnitude
 $|d_{\mathrm{base}}|-R$ available as an early conservative surrogate. The
-shader sets \code{csgField=true} inside the shell, uses \code{rmCsgNormal} as
-the true hit normal, and skips inverse-displacement mapping. Shading evaluates
-the same 3D material at the CSG hit point for albedo/roughness/AO and component
-mixes, reusing the component fields; the baked texture-array maps remain the
-fallback/preview when the live 3D path or global master is disabled.
-\code{MyApp} passes the active scene brush indices to the generator, folds the
-active \code{maxSdfReliefMeters()} into \code{ubo.displacementMaxBound} and
-selects the flat/procedural shader variant from that same active state.
+shader sets \code{csgField=true} inside the shell, uses the final-field
+six-tap central-difference normal (\code{rmCsgNormal} delegating to
+\code{rmFinalFieldCentralNormal}), and skips inverse-displacement mapping.
+Shading evaluates the same 3D material at the CSG hit point for
+albedo/roughness/AO/emission and component mixes, reusing the component fields;
+the baked texture-array maps remain the fallback/preview when the live 3D path
+or global master is disabled. \code{MyApp} passes the active scene brush
+indices to the generator, folds the active \code{maxSdfReliefMeters()} into
+\code{ubo.displacementMaxBound} and selects the flat/procedural shader variant
+from that same active state.
 
 The other procedural composition technique is \code{SurfaceShift}
-(\code{componentB.z == 2}). It is a bounded scalar offset
-$F = d_{\mathrm{base}} - \mathrm{shiftWorld}(p)$ with
-$|\mathrm{shiftWorld}|\le R$, where the geometry-only variant evaluates the same
-shift field through \code{procMaterial3DShiftWorld} and the full variant uses
-it for hit normals. \code{rmProceduralCsgActive} is false for SurfaceShift, so
-the normal uses the displacement tetrahedral gradient rather than the combined
-CSG normal. The procedural CSG step uses a precomputed profile Lipschitz bound
-$L_q$ (derived on the CPU in \code{ProceduralSdfBounds} from warp Jacobian,
-wave partials, cell lattices, primitive bounds and smooth-CSG
-max-preservation, with AABB shell preservation); the shader divides the
-raw material SDF by $L_q$ and scales by the world tile, then uses the same
-conservative step rule. The shell/void step must not use a base-only distance
-outside a union shell because a component can protrude; the initial code path
-keeps the material bound inside the shell and only takes the base shortcut when
-the outside-band test proves the whole shell lies beyond the sample.
+(\code{componentB.z == 2}). It is a bounded asymmetric multi-scale scalar offset
+$F = d_{\mathrm{base}} - h(p)$ with
+\begin{equation}
+h(p)=s\,r_{\mathrm{asym}}\,\rho + s\,\nu\,\rho\,(0.24)\,\omega(q),\qquad
+r_{\mathrm{asym}}=\begin{cases}r\,g_+,&r\ge0\\r\,g_-,&r<0,\end{cases}
+\end{equation}
+where $r=\operatorname{clamp}(-sd\cdot1.65,-1,1)$, $\rho=R$, $s$ strength,
+$\nu$ noise intensity, $g_+/g_-$ independent positive/negative gains and
+$\omega(q)\in[-1,1]$ blends $0.62\,\omega_{\mathrm{generic}}+
+0.55\,\omega_{\mathrm{subtype}}$ (up to four integer-periodic three-wave layers
+plus family/subtype anisotropic detail from \code{Proc3SubtypeDetail.glsl}).
+All wave terms are analytic periodic functions so they wrap at tile faces. The
+independent gains, strength, detail scale, noise intensity, scale count (1--4)
+and influence live in the 24-bit control word packed into the reserved
+\code{lipParams.w} (zero decodes to legacy defaults); gravel's old constant
+lattice offset moved to \code{cellParams.w} bit 4. The geometry-only variant
+evaluates the same shift field through \code{procMaterial3DShiftWorld};
+\code{rmProceduralCsgActive} is false for SurfaceShift, and the normal comes
+from the same final-field central-difference helper as CSG and scalar
+displacement (the former tetrahedral shift gradient is retired). The
+conservative bound combines the structural and detail terms
+(\code{proc3ShiftLipschitzWorld}) using the precomputed profile $L_q$
+(derived on the CPU in \code{ProceduralSdfBounds} from warp Jacobian, wave
+partials, cell lattices, subtype detail, primitive bounds and smooth-CSG
+max-preservation); the shader divides the raw material SDF by $L_q$ and scales
+by the world frequency/tile, then uses the same conservative step rule. The
+shell/void step must not use a base-only distance outside a union shell because
+a component can protrude; the initial code path keeps the material bound inside
+the shell and only takes the base shortcut when the outside-band test proves
+the whole shell lies beyond the sample. On Union/Intersection paths the
+bounded detail term $h_{\mathrm{detail}}$ is subtracted on the non-Lab
+Graph/definition path; Lab entries use the same per-entry bounds and
+\code{displacementInfluence} weight coupling
+($w^{1+\mathrm{influence}}$). The full implementation, file counts and CPU
+benchmarks are in \fpath{docs/dynamic_materials_true_displacement.tex}.
 
 \subsection{Dynamic snow shell}
 
@@ -562,55 +597,58 @@ bound to bound camera-visible geometry that secondary rays may traverse.
 
 \section{Normals, AO and shadow bias}
 
-\subsection{Displaced, CSG and snow normals}
+\subsection{Final-field central-difference normals}
 
-For scalar displacement the shading normal is the gradient of the combined
-field:
+All displaced, CSG, scalar-shift and snow surface normals use one canonical
+final-field central-difference gradient:
 \begin{equation}
-  N = \operatorname{normalize}\!\left(
-    \nabla d_{\mathrm{base}} - \nabla h\right).
+  \nabla F(p)\approx
+  \Bigl(\frac{F(p+he_x)-F(p-he_x)}{2h},\,
+        \frac{F(p+he_y)-F(p-he_y)}{2h},\,
+        \frac{F(p+he_z)-F(p-he_z)}{2h}\Bigr),
+  \label{eq:final-field-central-normal}
 \end{equation}
-\code{rmDisplacedNormal} estimates $\nabla h$ with a centered
-regular-tetrahedron finite difference of the displacement field:
+implemented by \code{rmFinalFieldCentralNormal(id,p,material,eps,fallback)}
+over \code{rmFinalFieldSample(id,p,material)}. The sample evaluator goes
+through the canonical \code{rmEvaluateSurfaceGeometry()} with the full
+final-field flags (snow, effects, procedural, graph, pattern CSG and
+displacement), so primary, CSG, shadows, SDF AO, GI/continuation and water
+reflection/refraction solid hits all share the same surface truth. The stencil
+offset is
 \begin{equation}
-  \nabla h(p) \approx \frac{3}{4h_s}\sum_{i=1}^{4}
-    h(p+h_s e_i)\,e_i,
+h=\operatorname{clamp}\bigl(\max(\varepsilon,\,2\cdot10^{-4}\,\text{cellSize}),\;
+10^{-5}\max(1,|p|),\;0.45\,\text{faceDistance}\bigr)
 \end{equation}
-where the four unit tetrahedron directions satisfy $\sum e_i=0$ and
-$\sum e_i e_i^{T}=\tfrac43 I$. Because the tetrahedron is centered on $p$,
-the centre term cancels identically; the four vertex samples alone give an
-unbiased gradient without an axis-aligned stencil, and \code{dispAtHit}
-reports their average for debug telemetry. The sample offset $h_s$ is about
-half a pixel at the hit distance (caller supplies a pixel-scaled normal
-epsilon), clamped to half the distance to the owning cell's nearest face and
-at least $10^{-6}$, so the stencil never straddles a cell boundary and mixes
-two trilinear gradients. At each vertex the base normal is recomputed for
-triplanar weights instead of freezing the hit basis. The gradient is $n_{\mathrm{base}}-\nabla h$; a
-degenerate gradient falls back to the base normal. The base normal is still
-used to recover the undisplaced shading point / inverse mapping, not as the
-surface normal.
+with a $10^{-6}$ floor: it follows the caller's screen-footprint epsilon, has a
+cell-relative precision floor and never crosses the owning cell face. Non-finite
+samples fall back to the supplied base/precomputed node normal; a degenerate
+near-zero gradient retries once with a wider face-clamped stencil before
+falling back. \code{rmCsgNormal()} and \code{rmDisplacedNormal()} both delegate
+to this helper (\code{rmDisplacedNormal} also returns the hit displacement for
+telemetry). \code{RaymarchCompactTrace.glsl::rmIndirectGeoNormal()} uses the
+same six-tap central stencil on \code{rmIndirectGeoField()} with cell-face
+clamp and fallback for GI/continuation and compact secondary solid hits. The
+former four-tap tetrahedral CSG/displaced normals and the separate
+base-minus-displaced gradient are removed from these octree paths.
 
-For secondary or procedural CSG, the base normal is wrong because min/max has
-selected the secondary field. \code{rmCsgNormal} takes a regular-tetrahedron
-five-sample finite difference of \code{rmBaseFieldEx}, again clamped to half
-the nearest cell-face distance, and normalizes the gradient; if the gradient is
-degenerate or non-finite it falls back to the trilinear base normal. A
-front-crossing CSG hit is accepted even when the finite-difference normal flips
-at a sharp seam; shading orientates the normal toward the ray later. Dynamic
-snow adjusts the combined normal with \code{snowAdjustNormal}, which adds the
-tetrahedral gradient of the snow height field using a stable $0.35$ m stencil,
-and the snow shell is included in the displaced field's normal. Water roots
-never apply terrain displacement or snow: water uses the analytic trilinear
-interface normal, or the ring-blended cell normals for curved water, plus wind
-waves during shading.
+A front-crossing CSG hit is accepted even when the finite-difference normal
+flips at a sharp seam; shading orientates the normal toward the ray later.
+Dynamic snow adjusts the combined normal with \code{snowAdjustNormal}, which
+adds the gradient of the snow height field, and the snow shell is included in
+the final-field normal. Water roots never apply terrain displacement or snow:
+water uses the analytic trilinear interface normal, or the ring-blended cell
+normals for curved water, plus wind/wave shading during water shading.
 
 The hit-shading resolver \code{rmResolveHitShading} chooses the base normal or
 the accepted gradient normal depending on whether the hit is undisplaced or
 displaced/CSG. The undisplaced solid path uses the ring-blended base normal to
 smooth cell-boundary gradient jumps; displaced and CSG paths use the accepted
-field-gradient normal and skip the inverse-displacement mapping. The displaced
-normal is also used for visibility, shadow bias, SDF AO, and secondary rays;
-all of them therefore see the displaced zero set.
+final-field central normal and skip the inverse-displacement mapping. The
+gradient normal is also used for visibility, shadow bias, SDF AO, and secondary
+rays; all of them therefore see the displaced zero set. The six final-field
+samples per accepted displaced/CSG hit (plus a retry only on degenerate
+gradients) are more expensive than the old four-tap tetrahedral stencil; this
+cost is the documented conservative trade-off of the shared normal contract.
 
 \subsection{AO probes and shadow origin bias}
 
@@ -677,8 +715,8 @@ The canonical entry point is
 \code{baseError}, \code{csgField}, \code{early}, \code{fieldClass},
 \code{valid}); \code{rmBaseFieldExLip()} and \code{rmFieldExLip()} remain
 compatibility adapters over the same closure. \code{SURF_GEO_*} aggregate flags
-are passed by compact callers but \code{rmEvaluateSurfaceGeometry()} currently
-inspects only \code{SURF_GEO_SNOW}; other modifiers are selected by the
+are passed by compact callers and combined into the canonical final-field
+sample (\code{rmFinalFieldSample}); modifiers are still selected by the
 underlying field code. Historically the compact indirect/continuation trace
 \code{rmMarchIndirectRay()} sampled only the trilinear/compressed base field,
 ignoring material displacement, secondary/procedural CSG, snow and geometric
@@ -686,10 +724,10 @@ effects. It now keeps that fast path for unmodified materials and otherwise
 calls the canonical evaluator through \code{rmIndirectGeoField()} (with
 \code{rmIndirectGeometryAware()} selecting the branch for snow/displacement/
 secondary CSG/procedural CSG/Graph geometry/geometric effects) and
-\code{rmIndirectGeoNormal()} at accepted front crossings, with conservative
-clearance/Lipschitz stepping. The existing root-interval schedule, visibility
-predicates, step budgets, \code{tStart} semantics and water-root inclusion are
-preserved. GI bounce rays and transparent continuation share one static
+\code{rmIndirectGeoNormal()} (six-tap final-field central stencil) at accepted
+front crossings, with conservative clearance/Lipschitz stepping. The existing
+root-interval schedule, visibility predicates, step budgets, \code{tStart}
+semantics and water-root inclusion are preserved. GI bounce rays and transparent continuation share one static
 \code{rmMarchIndirectRay()} call site in \code{RaymarchShadeBody.glsl}; the
 procedural/compressed solid-shading variant returns false from
 \code{rmIndirectGeometryAware()} and keeps the historical base-field compact
@@ -719,13 +757,14 @@ View & What it isolates \\
 \midrule
 \endhead
 \code{OriginalSdfSurface} & Base trilinear isosurface with displacement, CSG
-and snow bypassed; useful for comparing the stored octree surface. \\
+and snow bypassed; useful for comparing the stored octree surface. Final-field
+normal telemetry remains available in the split displacement views. \\
 \code{DisplacementMagnitude} & Combined field offset relative to the base hit,
 showing displacement/CSG/snow magnitude. \\
 \code{DisplacementBounds} & Conservative \code{maxDisp} / displacement-bound
 diagnostics at the hit; checks that the bound covers the actual offset. \\
-\code{DisplacedNormals} & Combined-field normal versus base normal, exposing
-tetrahedral stencil or CSG-normal discontinuities. \\
+\code{DisplacedNormals} & Combined-field final-field normal versus base
+normal, exposing central-difference stencil or CSG-normal discontinuities. \\
 \code{DisplacementIterations} & Iteration count spent in displacement/CSG
 regions, highlighting grazing or overly conservative rays. \\
 \code{DisplacementStep} & Step length diagnostic at the accepted hit, useful

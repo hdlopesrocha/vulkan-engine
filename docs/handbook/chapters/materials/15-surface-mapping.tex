@@ -48,9 +48,10 @@ preprocessing parameters and shows diagnostics and statistics.
 The per-material algorithm applies only when the vertex's per-vertex
 \code{TextureType} is \code{Triplanar}. Explicit \code{ProjectionX/Y/Z},
 \code{Angular} and \code{Custom} vertices keep their existing mapping
-semantics regardless of the material selector. Live procedural 3D brushes
-also keep their world-anchored isotropic 3D coordinate
-$q=\text{worldPos}\cdot\text{worldUVScale}$: the volumetric field is
+semantics regardless of the material selector. Live procedural 3D brushes use
+continuous 3D coordinates (selectable world or local origin/yaw/frequency,
+packed in \code{lipParams.z}/\code{cellOffset}; default
+$q=\text{worldPos}\cdot\text{worldUVScale}$): the volumetric field is
 inherently coherent across octree cells and charts, so surface mapping is not
 applied to that 3D geometry. Loaded textures, dynamic snow, raster/TES
 displacement helpers, fallback procedural slices and the mapping debug views

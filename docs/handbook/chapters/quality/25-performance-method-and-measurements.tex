@@ -676,21 +676,23 @@ appearance requests to stay within RADV/Rembrandt ACO compile limits.
   enlarge y limits=0.08,
 ]
 \addplot[fill=accent!65,draw=accent!85!black] coordinates {
-  (554.388,TF) (616.156,TP) (1279.796,SF) (1387.672,SP)
-  (1098.120,WF) (1246.040,WP) (640.776,MF) (702.576,MP)
-  (649.716,VT) (1.628,VD)
+  (561.816,TF) (687.496,TP) (1369.780,SF) (1560.356,SP)
+  (1245.916,WF) (1476.580,WP) (647.684,MF) (773.396,MP)
+  (713.260,VT) (1.628,VD)
 };
 \end{axis}
 \end{tikzpicture}%
 }
 \caption{Current SPIR-V sizes for the octree trace, shade, water shade,
 telemetry and experimental virtual-SVSO modules in kilobytes (1000 bytes)
-after the Graph/Surface Effects update. Exact bytes are 554{,}388 flat
-trace; 616{,}156 procedural trace; 1{,}279{,}796 flat and 1{,}387{,}672 procedural
-solid shade; 1{,}098{,}120 flat and 1{,}246{,}040 procedural water shade;
-640{,}776 flat and 702{,}576 procedural telemetry; 649{,}716 virtual trace;
-and 1{,}628 virtual debug passthrough. Data from the compiled modules and the
-600/740\,kB guards.}
+after the true-displacement/material-library update (standalone
+\texttt{glslc} syntax check; see
+\fpath{docs/dynamic_materials_true_displacement.tex}). Exact bytes are
+561{,}816 flat trace; 687{,}496 procedural trace; 1{,}369{,}780 flat and
+1{,}560{,}356 procedural solid shade; 1{,}245{,}916 flat and 1{,}476{,}580
+procedural water shade; 647{,}684 flat and 773{,}396 procedural telemetry;
+713{,}260 virtual trace; and 1{,}628 virtual debug passthrough. Data from the
+compiled modules and the 600/740\,kB guards.}
 \label{fig:shader-module-sizes}
 \end{figure}
 

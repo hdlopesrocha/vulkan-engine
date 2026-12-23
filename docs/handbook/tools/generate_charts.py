@@ -217,7 +217,7 @@ digraph G {
     renderers [label="SceneRenderer\nsceneview · post · sky · octree\nsolid · water · vegetation · video\nsdf · indirect · debug · wind", fillcolor="#fff1e8", color="#c4561e"];
   }
   subgraph cluster_world { label="Scene, content & world state"; style="rounded,dashed"; color="#8a97aa";
-    scenes [label="src/world/scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
+    scenes [label="src/world/scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nDesert · Stadium · Cinematics · Validation\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
     weather [label="src/world/weather/ + src/world/lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
     models [label="src/world/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
   }
@@ -225,7 +225,7 @@ digraph G {
     octree [label="src/geometry/octree/\nOctree · Surface Nets\nLOD · simplification · serialization"];
     sdf [label="src/geometry/sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
     raymarch [label="Octree raymarch\ntrace → solid/water shade\nLipschitz march · SVSO experimental"];
-    proc [label="Procedural materials\n113 profiles · SDF graph studio\nLab composition · generator"];
+    proc [label="Procedural materials\n113 base profiles · 161 material files\n14 categories · 112 recipes\nSDF graph studio · Lab composition"];
     mapping [label="Surface mapping\nTriplanar · SDF Surface-Following\nSmoothed Geodesic Splines"];
     text [label="src/geometry/text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
   }
