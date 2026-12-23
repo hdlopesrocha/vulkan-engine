@@ -1,0 +1,323 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine --- Cinematic Brick Destruction Lighting and Individual-Brick Masonry Collapse}
+\author{Vulkan Engine}
+\date{23 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Status and scope}
+
+This report is the design and implementation record for two Animation Studio
+films:
+\begin{enumerate}
+\item \textbf{Animation A --- Voronoi Brick Wall Destruction (improved).} The
+  existing analytic SDF wall fracture film is retained with its containment
+  trigger, Voronoi cells, SDF fragment mass/inertia, fixed-step physics,
+  checkpoints and deterministic seek. Its scene, dynamic shading and
+  volumetric presentation are upgraded to a cinematic light rig.
+\item \textbf{Animation B --- Real Brick Wall Destruction.} A second,
+  independent film destroys a masonry wall made of individually simulated
+  rectangular clay bricks with mortar joints. It does not use Voronoi cells,
+  Voronoi half-spaces, arbitrary fragment subdivision or the existing
+  \code{SdfWallDestructionSimulation} fracture path.
+\end{enumerate}
+
+\textbf{Pre-implementation draft.} This version records the inspected
+architecture and the proposed implementation before code changes. It will be
+updated with exact implementation details, test counts, measured results and
+known limitations after implementation.
+
+\section{Inspected existing architecture}
+
+\subsection{Voronoi destruction}
+\begin{itemize}
+\item \fpath{src/core/settings/SdfWallDestructionSettings.hpp/.cpp} defines
+  the serialized per-sequence wall/sphere/fracture/physics/visual settings,
+  clamping, validation, content hash, JSON and fixed-step helpers.
+\item \fpath{src/geometry/physics/SdfWallDestructionSimulation.hpp/.cpp}
+  constructs the static wall, floor and projectile, checks full geometric
+  containment, builds Voronoi half-space cells, integrates fragment SDF
+  mass/COM/inertia, replaces the wall with a cut SDF, applies impact momentum,
+  spawns dust/chip particles and checkpoints fixed steps.
+\item \fpath{src/geometry/physics/SdfRigidBodyWorld.*},
+  \fpath{SdfContactSolver.*}, \fpath{SdfCollisionDetector.*},
+  \fpath{SdfGeometryLibrary.*} and \fpath{SdfLocalGeometry.*} provide the
+  generic deterministic analytic-SDF rigid-body world. Non-sphere contacts use
+  deterministic surface-sample clouds; the solver supports warm-start,
+  static/dynamic friction, restitution, sleep and split positional correction.
+\item \fpath{src/render/passes/octree/DynamicSdfRecord.hpp} defines the
+  192-byte \code{DynamicSdfBodyGpu} record and a 512-body limit. Existing
+  types include sphere, box, brick wall/fragment, chip/dust, rounded brick and
+  mortar blocks, capsule and ellipsoid. \fpath{OctreeRaymarchRenderer}
+  uploads per-frame dynamic bodies into host-visible set-2 bindings 3/4/5.
+\item \fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl} evaluates
+  analytic dynamic SDFs and \fpath{RaymarchDynamicShade.glsl} shades them with
+  scene directional/point/moon lights, SDF shadows, dynamic occlusion and a
+  secondary reflection for the metallic projectile.
+\item \fpath{src/core/animation/AnimationSequence.hpp} stores
+  \code{wallDestruction}; \fpath{AnimationProject.cpp} serializes it;
+  \fpath{AnimationPropertyRegistry.cpp} registers \code{destruction.*} tracks;
+  \fpath{AnimationStudioController} merges tracks and calls
+  \code{MyApp::syncWallDestruction}; the widget exposes the sequence preset and
+  settings. The \code{wall_destruction} headless autotest builds the tracked
+  \fpath{assets/animations/brick_wall_destruction.vkanim} project.
+\item The wall scene (\fpath{assets/scenes/wall-destruction.vkscene}) stamps a
+  procedural brick floor into the static octree and lists only two lights (key
+  and distant rim). The dynamic shader uses simplified ambient and specular
+  terms; contact darkening, crack/edge occlusion, volumetric dust and filmic
+  exposure are not yet authored.
+\end{itemize}
+
+\subsection{Lighting, shadows, dust and post}
+\begin{itemize}
+\item \fpath{src/world/lighting/} owns per-scene directional and point lights;
+  \fpath{LightingUpload} packs up to four directional and 32 point lights.
+  SDF shadows are ray marched in \fpath{RaymarchShadow.glsl} with dynamic
+  occlusion via \code{rmDynamicOccluded}.
+\item \fpath{src/render/passes/volumetric/VolumetricSunlightRenderer} provides
+  a shadow-aware HDR (\code{R16G16B16A16_SFLOAT} target) scattering pass with
+  Rayleigh/Mie/Henyey-Greenstein phase, temporal accumulation and optional
+  dynamic occlusion.
+\item \fpath{shaders/includes/weather/Dust.glsl} provides a procedural
+  volumetric ground-dust slab lit by sun/sky with forward scattering. Dust is
+  configured by \code{WeatherSystem::dustSettings} and packed in
+  \code{SkyUniform}.
+\item The final post pass (\fpath{PostProcessRenderer.frag}) composites all
+  layers and applies atmosphere, clouds, precipitation and volumetric output;
+  the swapchain path is display-referred (\code{clamp} to 8-bit output) with
+  no global filmic tone mapper. Any tone mapping therefore needs a deliberate
+  gate that preserves every unrelated scene.
+\end{itemize}
+
+\subsection{Animation Studio and scene command architecture}
+\begin{itemize}
+\item \fpath{AnimationProject} stores layered scene recipes, command logs,
+  simulation blocks, per-sequence tracks/settings and render settings.
+  \fpath{AnimationCommandRuntime} replays enabled scene-building commands from
+  the recipe; octree/GPU state is never serialized.
+\item \fpath{AnimationAppSceneHost} applies recipe/environment/light/camera
+  commands; \fpath{AnimationStudioController} drives preview and offline
+  rendering; \fpath{AnimationStudioWidget} exposes preset buttons, tracks and
+  property editors.
+\item The existing wall-destruction film is attached through the per-sequence
+  settings sync path rather than a bespoke C++ scene loader; its
+  \code{.vkscene} is loaded through the referenced recipe.
+\end{itemize}
+
+\section{Proposed implementation --- Animation A lighting}
+
+The destruction mechanics remain unchanged. The changes are restricted to
+lighting/presentation and shared dynamic shading:
+\begin{enumerate}
+\item \textbf{Cinematic light rig in the wall scene}: a warm large directional
+  key from upper front-left (\code{castShadows}), a cool soft directional fill
+  from camera-right with low intensity and no hard shadow, a strong cool back
+  rim light behind/above the wall to outline falling fragments, a low warm
+  bounce point light near the floor, and a subtle local impact fill that
+  tracks the projectile/impact point in the animation runtime.
+\item \textbf{Dynamic SDF shading upgrades} shared by both films:
+  \begin{itemize}
+  \item Cook--Torrance-like specular/Fresnel response with roughness-driven
+    lobe width, subtle grazing sheen on clay and stone, and a
+    fracture-surface highlight term driven by local brick/mortar noise.
+  \item Multi-scale ambient occlusion: analytic corner/edge cavity darkening,
+    mortar-joint darkening, and a short-range SDF contact/AO estimate using
+    nearby dynamic/static occlusion samples.
+  \item Contact shadow approximation on ground and neighbouring bricks:
+    distance-based darkening for points close to the floor/contact supports.
+  \item All lights remain dynamic per frame (no baked maps), with directional
+    and point shadows continuing through the shared SDF shadow march.
+  \item Illuminated dust puffs use a Henyey-Greenstein forward-scattering
+    lobe, sky ambient and light transmittance; dust puffs cast/receive a soft
+    scattering glow instead of reading as opaque spheres.
+  \end{itemize}
+\item \textbf{Volumetric atmosphere}: enable the existing procedural ground
+  dust slab with a warm/cool lit low-density haze, and configure the existing
+  shadow-aware volumetric sunlight pass per wall scene through an authored
+  \code{initialEnvironment} block (subtle density, forward scattering, shadow
+  shafts). Dynamic dust particles remain separate compact SDF bodies.
+\item \textbf{HDR presentation}: keep linear-light accumulation and add an
+  opt-in post-process filmic exposure/ACES-style tone-map + mild highlight
+  bloom for scenes that request it in their document environment block. The
+  gate defaults off, so all other scenes and the 8-bit reference path are
+  unchanged. Wall scenes enable it with an authored exposure and filmic
+  shoulder, preserving shadow detail and preventing bright rim/specular
+  highlights from clipping.
+\item \textbf{Impact-local light}: derive a deterministic per-frame light
+  position/color from the active destruction simulation (impact point, dust
+  density) and feed the existing point-light UBO, so the fracture face and
+  airborne dust are revealed during the initial impact and collapse.
+\end{enumerate}
+
+\section{Proposed implementation --- Animation B individual Masonry}
+
+\subsection{Brick wall construction}
+\begin{itemize}
+\item A new document \fpath{assets/scenes/real-brick-wall-destruction.vkscene}
+  keeps the same static procedural brick-floor object and a new scene type
+  registered from the document. A second Animation Studio preset
+  (\code{addRealBrickWallDestructionSequence}) creates a 12\,s / 30\,FPS
+  sequence with its own per-sequence settings and camera tracks.
+\item \textbf{Layout}: realistic running-bond stretcher bond. Standard brick
+  proportions are $215 \times 65 \times 102.5$\,mm with a 10\,mm mortar joint;
+  rows alternate by a half-brick offset and odd rows use half-bats at the
+  wall ends. Altitude/row count and column count are deterministic from the
+  authored wall dimensions (approximately 2.3\,m wide by 2.0\,m high, about
+  300 individual bricks). Each brick stores: stable id, row/column, seed,
+  centre, half-extents (full/half bat), orientation, density/mass, friction,
+  restitution, state and structural metadata.
+\item \textbf{Geometry}: one shared analytic SDF box geometry per brick size
+  class is stored once in \code{SdfGeometryLibrary}; all brick rigid bodies
+  reference it by \code{geometryId} (no per-brick SDF duplication). Rendering
+  uses the existing 192-byte \code{kBrickBlock} rounded-box record, which
+  carries per-brick seed/variation for colour, roughness, chipped corners and
+  exposed fracture surfaces. A single procedural \code{kMortarLattice} record
+  draws the recessed running-bond joints analytically (regular modular lattice,
+  no per-cell geometry upload); it is cut progressively as bricks fail so no
+  Voronoi or arbitrary fragment subdivision is involved.
+\item \textbf{Mortar}: 10\,mm recessed joint strips around and behind the
+  bricks, rendered by the lattice SDF with a rough lime-mortar albedo and
+  cavity darkening. Brick dimensions and mortar thickness remain distinct.
+\end{itemize}
+
+\subsection{Physics and structural failure}
+\begin{itemize}
+\item \textbf{World reuse}: a new
+  \fpath{src/geometry/physics/SdfMasonryWallSimulation.hpp/.cpp} uses the
+  existing deterministic \code{SdfRigidBodyWorld} with shared box geometries,
+  static bricks represented initially as static bodies, the floor as a static
+  box, and the projectile as a dynamic SDF sphere. A new
+  \code{SdfRigidBodyWorld::makeDynamic()} helper converts a brick in place
+  from supported masonry to an individual rigid body without changing its
+  identity.
+\item \textbf{Deterministic fixed step}: settings specify a 30\,FPS output
+  timeline and a 120\,Hz physics step (four fixed substeps per 30\,FPS frame,
+  exactly 1440 steps for 360 frames). Gravity is $9.81\,\mathrm{m/s^2}$;
+  sphere radius is 0.5\,m with 8\,m/s forward speed and initial roll matching
+  ground contact. All RNG is seeded and wheel-free.
+\item \textbf{Approach and impact}: the rolling sphere uses ground collision
+  only while approaching. Impact triggers from deterministic contact geometry
+  around the wall (leading sphere surface reaching the front brick plane)
+  around 2\,s. On impact all bricks intersecting the swept sphere volume and a
+  deterministic neighbourhood are detached with an impulse derived from sphere
+  momentum, radial spread and per-brick seed; remaining bricks receive a
+  distance-weighted mortar-damage field.
+\item \textbf{Structural model}: adjacent bricks share vertical, horizontal
+  and overlapping support links. Impact breaks mortar bonds locally and starts
+  a deterministic crack-front schedule; each static brick remains fixed while
+  it retains below support and intact lateral bond connectivity. When a brick
+  loses support, accumulates load from detached neighbours, or its mortar
+  integrity fails, it detaches after a seeded delay and becomes a dynamic
+  rigid body. Detachment loads neighbours, producing upward/outward
+  progressive collapse and differing failure for edge, centre or low impacts.
+  A brick never moves while still structurally supported.
+\item \textbf{Individual rigid bodies}: each detached brick uses mass from its
+  volume and clay density, full 3$\times$3 inertia, linear/angular velocity,
+  gravity, SDF sphere/box contacts, ground bounce/sliding, brick-to-brick
+  contacts and sleep. Broad-phase spatial hashing rejects distant pairs.
+  Smaller debris is spawned as separate chip/dust particles, never as
+  fragments of bricks. Bricks keep their rectangular identity throughout;
+  chipped corners are a bounded shader/SDF detail, not Voronoi cuts.
+\item \textbf{Checkpoints/determinism}: the simulation saves checkpoints of
+  world bodies/geometry/contacts, brick state, mortar damage and debris, and
+  supports exact time seeking and a state hash, matching the existing
+  Animation Studio offline renderer guarantees.
+\end{itemize}
+
+\subsection{Rendering and Animation Studio integration}
+\begin{itemize}
+\item \code{OctreeRaymarchRenderer} gains a
+  \code{setDynamicSdfMasonrySimulation()} path that uploads compact shared
+  brick records (one per brick, 192\,B), one mortar-lattice record, projectile
+  and debris records; no triangle meshes or octree state are generated.
+\item \code{DynamicSdfBodyGpu} adds the mortar-lattice type and keeps the
+  512-body budget; \code{RaymarchDynamicSdf.glsl}/\code{RaymarchDynamicShade.glsl}
+  implement its analytic running-bond mortar SDF, individual brick material
+  response, shadow casting and ambient/contact terms.
+\item \code{AnimationSequence} gains
+  \code{SdfMasonryWallDestructionSettings realBrickDestruction}, serialized in
+  \code{.vkanim}; the property registry adds \code{masonry.*} controls;
+  \code{AnimationStudioController} adds the preset, track overrides and sync;
+  \code{MyApp} owns the simulation and per-frame upload; the UI adds an
+  independent Real Brick Wall Destruction preset and editor section.
+\item The 12\,s camera sequence keeps the intact wall readable at 0--2\,s,
+  frames the sphere approach and impact at 2--3\,s, holds the progressive
+  collapse at 3--8\,s, shows secondary collisions/debris at 8--10\,s, and ends
+  on a wide settling view at 10--12\,s.
+\item Scene construction remains recipe/command based and editable: the new
+  \code{.vkscene} document provides lights, floor, environment and render
+  requirements; the \code{.vkanim} stores recipe, command log, tracks and
+  settings without serializing octree/GPU state.
+\item A new headless autotest \code{VULKAN_ANIMATION_AUTOTEST=real_brick_wall}
+  renders 360 frames in Maximum quality at 320$\times$180 for testing or the
+  requested resolution, and writes \code{real_brick_wall_destruction.mp4}
+  and its stats JSON. The existing \code{wall_destruction} autotest remains
+  the Voronoi regression.
+\end{itemize}
+
+\section{Proposed verification and performance plan}
+\begin{itemize}
+\item Extend the deterministic CPU tests with a masonry suite: running-bond
+  layout and brick counts, no Voronoi fields/code path, shared geometry reuse,
+  brick mass/inertia, mortar failure and support graph progression, detached
+  brick rigid-body motion/rotation/ground bounce/brick-to-brick contact,
+  settling/sleep, checkpoints and hash equality, and settings JSON round-trip.
+\item Extend the existing wall-destruction CPU suite for the new lighting
+  settings/document block and verify the Voronoi simulation is unchanged.
+\item Run the CPU tests and both Maximum-quality headless animation autotests
+  (\code{wall_destruction} and \code{real_brick_wall}), checking validation
+  cleanliness, 120-frame/4\,s and 360-frame/12\,s MP4 outputs, frame
+  differences and deterministic hash/re-render evidence.
+\item Keep the per-frame GPU upload compact (192\,B per brick, one shared
+  mortar record, capped dust/chips), retain the 512-body limit, reject distant
+  physics pairs via the uniform broad phase and keep the flat octree shader
+  variant selection for both wall scenes so cold pipeline compilation stays
+  bounded.
+\item Document all modified files, final physics parameters, measured proof
+  and known limitations in this report, the folder READMEs/API.md files,
+  \fpath{docs/README.md}, specs and the handbook where relevant.
+\end{itemize}
+
+\section{Known limitations / risks to evaluate}
+\begin{itemize}
+\item The current post pipeline is display-referred; filmic tone mapping must
+  be opt-in and verified against existing scenes to avoid regressions.
+\item Analytic rounded-box rendering is visually exact for rectangular bricks
+  but surface chips are shader/SDF-only detail bounded to avoid changing
+  collision shape.
+\item The mortar backing is a single analytic lattice record; local mortar
+  fragmentation is represented by progressive cutting rather than hundreds of
+  separate mortar rigid bodies, to stay within the compact dynamic SDF budget.
+\item Sphere CCD supports analytic static box targets; brick-to-brick contacts
+  use deterministic sample-cloud manifolds, so high-speed secondary collisions
+  rely on the fixed 120\,Hz substep and bounded velocities.
+\end{itemize}
+
+\end{document}
