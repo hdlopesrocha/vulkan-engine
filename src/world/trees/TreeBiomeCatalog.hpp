@@ -135,8 +135,9 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
                                             kAges[generation],
                                             7100 + static_cast<int>(generation) * 37);
             p.maxNodes = 180;
-            p.attractorCount = std::min(p.attractorCount, 360);
-            p.maxIterations = std::min(p.maxIterations, 320);
+            p.attractorCount = std::min(p.attractorCount, 1000);
+            p.maxIterations = std::min(p.maxIterations, 420);
+            p.branching.maxBranchOrder = 0;
             p.foliage.maxClusters = 120;
             p.foliage.size = 0.11f;
             p.foliage.density = 0.95f;
@@ -152,8 +153,9 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
                                             kAges[generation],
                                             7400 + static_cast<int>(generation) * 41);
             p.maxNodes = 210;
-            p.attractorCount = std::min(p.attractorCount, 340);
-            p.maxIterations = std::min(p.maxIterations, 320);
+            p.attractorCount = std::min(p.attractorCount, 1000);
+            p.maxIterations = std::min(p.maxIterations, 420);
+            p.branching.maxBranchOrder = 0;
             p.foliage.maxClusters = 100;
             p.foliage.size = 0.095f;
             p.foliage.density = 0.85f;
@@ -169,8 +171,9 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
                                             kAges[generation],
                                             7700 + static_cast<int>(generation) * 43);
             p.maxNodes = 210;
-            p.attractorCount = std::min(p.attractorCount, 280);
-            p.maxIterations = std::min(p.maxIterations, 320);
+            p.attractorCount = std::min(p.attractorCount, 1000);
+            p.maxIterations = std::min(p.maxIterations, 420);
+            p.branching.maxBranchOrder = 0;
             p.foliage.maxClusters = 110;
             p.foliage.size = 0.11f;
             p.foliage.density = 0.85f;
@@ -179,6 +182,21 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
         default:
             p = tree::treePresetParameters(tree::TreePreset::Paper12);
             break;
+    }
+    // Young forest units keep a readable juvenile crown envelope comparable
+    // to the historical biome assets while retaining the species profile age
+    // progression (bark/roots/features/trunk/foliage morphology).
+    if (generation == 0) {
+        if (family == Family::Cork) {
+            p.crownRadiusXZ = std::max(p.crownRadiusXZ, 0.52f);
+            p.crownRadiusY = std::max(p.crownRadiusY, 0.46f);
+        } else if (family == Family::Eucalyptus) {
+            p.crownRadiusXZ = std::max(p.crownRadiusXZ, 0.52f);
+            p.crownRadiusY = std::max(p.crownRadiusY, 0.82f);
+        } else if (family == Family::Pine) {
+            p.crownRadiusXZ = std::max(p.crownRadiusXZ, 0.50f);
+            p.crownRadiusY = std::max(p.crownRadiusY, 0.78f);
+        }
     }
     // Keep the canonical forest assets bounded in size like the historical
     // catalogue while preserving their botanical species/stage/generator data.

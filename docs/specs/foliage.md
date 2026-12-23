@@ -319,3 +319,43 @@ branch SDF and the impostors and disables only the card draw.
 ## Generic SDF-model impostors
 
 `src/world/layers/SdfModelImpostor` adds a reusable CPU baker for arbitrary solid `SignedDistanceFunction`/`CompositeBrushSdf` models, consumed generically by the `.vkscene` scene program (`SceneProgramScene` `impostors` definitions): `bakeSdfModelImpostorAtlas(function, boundsMin, boundsMax, linearAlbedo, seed, maxSteps, surfaceEpsilon, tileResolution)` orthographically sphere-traces each of the fixed 12 yaw x 4 pitch views, writes premultiplied linear albedo/coverage plus the complete mip chain (3072x1024 base + mips), and fills the 1536x512 (128 px cells) octahedral normal/AO shading atlas with a zero foliage mask so the existing `TreeImpostorRenderer` uses solid hard coverage and live lighting. It shares the existing `LayerImpostor`/`LayerImpostorAtlas`/`LayerImpostorInstance` contract and near/far hand-off; no second impostor renderer exists. The categorized `stadium-seats.vkmodel` program defines one shared `stadium-seat` composite impostor for the named id-25 `Seats` layer (positional index 3): its seat-row `repeat` emits the finite-repetition SDF for 6,620 real seats and 6,620 impostor instances, one shared atlas of 19,922,944 bytes, with `handoffDistance: 15` (`impostorDistance = 15 m`, near hand-off). `stadium/football-stadium.vkmodel` additionally bakes one far-distance stadium billboard (`boundsMin [-190,-160,-190]`, `boundsMax [190,45,190]`, `tileResolution 32`, `maxSteps 28`, `handoffDistance 650`) bound to the `Opaque` layer using a base box plus the outer rounded bowl. The runner is covered by `scripts/test_scene_program.sh` (176 checks), `scripts/test_football_stadium_scene.sh` (88 checks), and `scripts/test_football_stadium_sdf.sh` (171 checks) which also covers the generic baker. Authored `.vktree` assets are covered by `docs/specs/tree-document.md` and `scripts/test_tree_documents.sh` (121 checks).
+
+
+## Botanical evolution additions (TreeDocument/FoliageDocument v2)
+
+The tree-owned foliage model was extended without changing the 80-byte
+`FoliageInstance` card ABI, the six-cell leaf atlas families, the shared
+template path or the impostor bake contract:
+
+- `FoliageShape` adds `Compound`, `Serrated`, `Palmate`, `Cordate` and
+  `Paddle` after the historical Round/Elliptic/Lanceolate/Lobed/Needle values.
+- `FoliageParameters` adds morphology (`marginSerration`, `tipPointedness`,
+  `leafCurvature`, `midribDepth`, `veinDensity`, `compoundLeaflets`),
+  orientation/fill (`orientationTilt`, `clusterOverlap`,
+  `leafAttachAngleDeg`, `innerDensity`, `outerDensity`, `sunDensity`,
+  `shadowDensity`), a multi-tone palette (`youngColor`, `oldColor`, `sunColor`,
+  `shadowColor`, `springColor`, `winterColor`, existing `autumnColor`) and
+  seasonal density scales (`springDensityScale`, `autumnDensityScale`,
+  `winterDensityScale`) plus `evergreen`. All defaults are neutral so legacy
+  `TreePreset` foliage and v1 `.vkfoliage` documents behave compatibly.
+- `FoliageCluster` stores evaluated `ageTint`, `sunTint`, `season`,
+  `leafShape` and `color` (in addition to legacy `tint`/half extents).
+  `TreeGenerator::adaptClusterForArchitecture` applies shape aspect factors,
+  orientation tilt, droop, density weighting by inner/outer and sun/shadow,
+  young/old/sun/shadow palette blending and seasonal tint; the preview uses
+  explicit cluster color when present.
+- Seasonal generation (`TreeSeason` Spring/Summer/Autumn/Winter): evergreen
+  species retain a reduced winter canopy (`winterDensityScale`, at least 72%
+  for evergreen profiles); deciduous species drop their clusters in winter
+  (profiles may override winter density for marcescent/tropical taxa); spring
+  uses the spring density/color; autumn applies the autumn palette/mix and
+  `autumnDensityScale`. Seasonal selection is deterministic and affects only
+  foliage/features, never branch topology.
+- `FoliageDocument` is now `vulkan-foliage` v2 and serializes/validates the new
+  fields while loading v1 documents with historical defaults.
+- The runtime leaf-cluster builder `SdfVegetationSceneBuilder` and shared SDF
+  vegetation shaders are owned by the app/stadium-pitch teams and remain
+  unchanged here; they continue to consume the existing cluster geometry and
+  primary/secondary palette. Extended fields are available to cards,
+  previews, impostors, v2 documents and VK model metadata, with future runtime
+  consumption coordinated by the main integrator.

@@ -8,10 +8,10 @@ cd "$(dirname "$0")/.."
 mkdir -p logs/trees
 OUT="${TMPDIR:-/tmp}/tree_botanical_test"
 SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
-SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)
+SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' ! -name 'SatelliteDistance.cpp' | sort)
 OCTREE_SRCS=$(find src/geometry/octree -maxdepth 1 -name '*.cpp' | sort)
 TERRAIN_SRCS=$(find src/geometry/octree/terrain -maxdepth 1 -name '*.cpp' | sort)
-MATH_SRCS=$(find src/core/math -maxdepth 1 -name '*.cpp' | sort)
+MATH_SRCS=$(find src/core/math -maxdepth 1 -name '*.cpp' ! -name 'RasterHeightFunction.cpp' | sort)
 GEOM_SRCS=$(find src/core/math/geometry -maxdepth 1 -name '*.cpp' | sort)
 
 echo "=== building tree botanical test ==="

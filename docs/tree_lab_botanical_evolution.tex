@@ -251,7 +251,9 @@ evolution:
 
 \subsection{Compatibility-preserving species model}
 
-The 24-entry enum will preserve the existing numeric values 0--12 exactly:
+The enum preserves the existing numeric values 0--12 exactly (and the follow-up
+Madeira/tropical profiles append ids 24--29, making 30 entries / 27 botanical
+profiles; see Implementation results):
 \code{CorkOak=0}, \code{HolmOak=1}, \code{PedunculateOak=2},
 \code{MaritimePine=3}, \code{StonePine=4}, \code{Cypress=5}, \code{Willow=6},
 \code{Birch=7}, \code{Poplar=8}, \code{Olive=9}, \code{GenericBroadleaf=10},
@@ -716,10 +718,215 @@ and human-anatomy files; this task does not build the app, run GPU tests, edit
 handbook chapters. The tree changes must therefore keep all shared headers
 source-compatible and coordinate integration instructions in the final section.
 
-\section{Implementation results (to be completed after implementation)}
+\section{Implementation results}
 
-This section will record the delivered files/classes, species/stage details,
-export/LOD schema and commands, CPU test results, warnings/limitations and
-remaining GPU validation steps after implementation and verification.
+\subsection{Delivered species library and profiles}
+
+The final registry contains 30 immutable entries: 27 distinct botanical
+species plus Generic Broadleaf, Generic Conifer and Generic Shrub. All
+historical enum values 0--12 are unchanged. In addition to the pre-report
+European list, the follow-up Madeira/tropical profiles were appended without
+renumbering: Banana Plant (24, \emph{Musa acuminata}), Canary Laurel (25,
+\emph{Laurus novocanariensis}), Madeira Mahogany (26, \emph{Persea indica}),
+Madeira Til / stink laurel (27, \emph{Ocotea foetens}), Madeira Heather (28,
+\emph{Erica arborea}) and Madeira Juniper (29, \emph{Juniperus cedrus}).
+Banana uses clustered pseudostems, huge Paddle leaves, tropical canopy and
+banana fruit; the laurissilva laurels are evergreen glossy broadleaf/laurel
+profiles with laurissilva roots/berries; Madeira heather combines a gnarled
+fibrous trunk, needle foliage and blossom; Madeira juniper is an evergreen
+highland conifer with twisted fissured bark and persistent cones.
+
+Delivered profile blocks: \code{BotanicalProfile}, \code{BarkType}/\code{BarkProfile},
+\code{RootArchitecture}/\code{RootMode}/\code{RootProfile}, \code{BotanicalFeatureProfile},
+extended \code{TreeAgeProfile} (flare, bark rugosity, root exposure/spread/depth,
+dead/broken branches, hollow/cavity, crown irregularity, feature scale, branch
+twist, foliage age shift), extended \code{TrunkProfile} (flare, twist, irregular
+cross-section, buttress count, damage fractions, knots, clustered stems),
+extended \code{VariationProfile} (root/bark/damage/feature strengths) and extended
+\code{FoliageParameters}. Every botanical profile has a distinct architectural
+signature, bark/root/features, five non-scalar age stages, seasonal appearance
+and variation ranges. \code{treeSpecimenParameters(id, stage, seed, season,
+variationIntensity)} and \code{TreeParametersValidator} provide deterministic
+seeded specimens (including intensity zero) and reject/sanitize implausible
+parameter snapshots.
+
+\subsection{Delivered generator, roots, foliage and features}
+
+\code{TreeGenerator} now produces parent-indexed branch skeletons with trunk
+clusters/pseudostems, curvature/twist/asymmetry, flare and cross-section
+ribbing, buttress/knot trunk-detail capsules, dead and broken branch stubs,
+and connected root trees (\code{RootNode}) for taproot, heart, lateral, surface,
+buttress and fibrous architectures with underground-only, visible-only and
+both modes. Roots are exposed through \code{TreeHandler::rootSegments()} and packed
+with branches and trunk details into the single \code{TreeGeometry}
+\code{MultiUnionDistanceFunction} and one AABB; legacy presets stay branch-only and
+keep determinism.
+
+Foliage adds Compound, Serrated, Palmate, Cordate and Paddle shapes,
+serration/tip/curvature/midrib/vein/compound-leaflet parameters,
+orientation/attachment/overlap controls, inner/outer/sun/shadow density
+weights, multi-tone young/old/sun/shadow/spring/autumn/winter palettes and
+seasonal density rules. Spring flushes, summer full canopy, autumn colour/drop
+and winter deciduous leaf loss (evergreen retention) are deterministic and
+topology-independent; \code{FoliageCluster} stores evaluated age/sun/season/shape
+and color alongside legacy tint/axes/extents. Flowers and fruits are placed as
+deterministic \code{BotanicalFeature} records on mature specimens (saplings stay
+vegetative), with species types, colors/sizes/densities, seasons, summer
+immature fruit development, mature autumn fruit and persistent winter cones or
+fruit where appropriate. The 80-byte \code{FoliageInstance} card ABI, atlas cells,
+FoliageSystem templates and impostor bake remain unchanged.
+
+\subsection{Documents, VK Model export, LOD and statistics}
+
+\code{FoliageDocument} is version 2 (reads v1 with neutral defaults) and
+\code{TreeDocument} is version 2 (reads v1 transparently) with skeleton arrays for
+nodes (dead/broken flags), clusters (age/sun/season/shape/color), roots,
+features, cavities and trunk detail segments plus a botanical summary block.
+\code{TreeDocument::toModel()} emits a \code{ModelDocument} v1 directly usable by the
+existing loader/stamp interpreter with procedural bark/bark\_deep/deadwood/
+root/exposed-root/leaves/leaves\_autumn/flower/fruit materials; branch/deadwood/
+stub/trunk-detail/root capsule operations; foliage and feature ellipsoid
+proxies; cavity \code{cut} operations; impostor solids including root occlusion;
+conservative bounds enclosing all primitives; statistics/memory dimensions;
+and \code{extraFields.tree} botanical/season/root/feature/foliage metadata with
+\code{lods} (\code{full}, \code{medium}, \code{coarse}, \code{impostor} thresholds, reduced branch/
+foliage/feature arrays, counts and bounds). LOD generation is deterministic
+index selection preserving primary silhouette structure; no triangle meshing
+is introduced and runtime continues to use existing branch SDF/card/impostor
+LOD (the serialized reduced arrays are available for future runtime selection).
+\code{TreeExportStats} computes deterministic counts, memory/GPU estimates,
+serialized bytes, content hash and caller-supplied export/load timings.
+\code{ModelDocument::contentHash()} is stable across repeated exports.
+
+\subsection{Tree Lab UI and validation}
+
+\code{TreeWidget} keeps its existing live preview, comparison, import/export and
+legacy controls while adding logical sections: Species (30 species selector,
+botanical info, age stage, reset), Trunk and bark (base diameter/height/taper/
+curvature/irregularity, flare/twist/buttress/clustered stems, bark type and
+parameters/colors/material base, dead/broken/hollow/cavity/knot damage),
+Roots, Branches and hierarchy, Crown, Foliage (season, morphology, density/
+orientation/tone, palette, bump), Flowers and fruits (type, colors, sizes,
+densities, seasons, maturity, persistence), Variation and specimens (seed,
+random, intensity, strengths, generate/next specimen), and Export and assets
+(current \code{.vktree}, \code{.vkmodel}, all five stages, seasonal variants, seeded
+variations, botanical species library). The preview draws roots, dead/broken
+stumps, trunk details, cluster colors and new leaf silhouette aspects.
+
+\code{TreeValidationCatalog} exposes 30 species x five stages = 150 deterministic
+entries with stable tree types/layer names/paths under
+\code{assets/trees/library/<slug>/} and \code{assets/models/trees/library/<slug>/},
+world heights, seeds and seven camera presets (front, side, three-quarter,
+trunk close-up, foliage close-up, root close-up, crown silhouette). It
+validates its own completeness and serializes a manifest JSON plus an asset
+generation tool via \code{TreeValidationCatalog::writeManifest} and
+\code{tests/tree_asset_generator.cpp}. The generated validation library documents
+and manifest are staged under \code{assets/trees/library/} (150
+\code{.vktree} + 150 \code{.vkfoliage}, 18.0 MB) and matching generated models
+under \code{assets/models/trees/library/} (150 \code{.vkmodel}, 35.0 MB), with
+the manifest duplicated at \fpath{assets/trees/library/validation-catalogue.json}
+and \fpath{assets/trees/validation_catalogue.json}. The nine canonical
+\code{assets/trees/} documents and \code{assets/models/trees/} models were
+regenerated through the pipeline (0.79 MB documents and 1.43 MB models) while
+preserving all nine historical identities, layer names, families, materials and
+scene references. Madeira/tropical library slugs and filenames contain the
+\code{MadeiraCinematicScene} discovery keywords: \code{banana-plant},
+\code{canary-laurel}, \code{madeira-mahogany}, \code{madeira-til},
+\code{madeira-heather} and \code{madeira-juniper} (plus \code{white-willow},
+\code{fig}). The validation scene descriptor
+\fpath{assets/scenes/tree-lab-validation.vkscene} references this catalogue,
+30 species, five stages and seven cameras for main-integrator scene wiring and
+GPU captures; it validates and round-trips through \code{SceneDocument} in the
+tree botanical test. The scene document library count changes from 30 to 31
+until the main integrator updates the app scene registry/autotest count.
+
+\subsection{Headless generation commands}
+
+\begin{lstlisting}
+# Canonical nine .vktree/.vkfoliage documents only (no model writes)
+scripts/generate_tree_assets.sh --canonical --root .
+
+# Canonical nine documents plus .vkmodel exports
+scripts/generate_tree_assets.sh --canonical --root . --write-models
+
+# Madeira/tropical species, all five stages, documents and models
+scripts/generate_tree_assets.sh --species-library assets/trees/library \
+  --species banana-plant,canary-laurel,madeira-mahogany,madeira-til,madeira-heather,madeira-juniper \
+  --stages all --write-models
+
+# Full 30 species x 5 stage validation library + manifest + models
+scripts/generate_tree_assets.sh --validation-library . --stages all --write-models \
+  --validation-manifest assets/trees/library/validation-catalogue.json
+
+# Document-test generation hooks
+tests/tree_document_test.cpp --generate-assets|--generate-library|--generate-all [root]
+\end{lstlisting}
+
+\subsection{CPU verification results}
+
+The following standalone CPU suites were compiled and run without launching
+the Vulkan app:
+\begin{itemize}
+  \item \fpath{scripts/test_procedural_tree_framework.sh}: 741 checks,
+  0 failures (legacy presets, species/age, distributions/noise/masks, growth,
+  branching/LOD, foliage architectures/cards, geometry/hash, biome scale).
+  \item \fpath{scripts/test_tree_botanical_library.sh}:
+  \fpath{tests/tree_botanical_library_test.cpp}: 732 checks, 0 failures
+  (species/root/season/feature/variation/validator/catalogue/legacy checks).
+  \item \fpath{scripts/test_tree_botanical.sh} /
+  \fpath{tests/tree_botanical_test.cpp}: 895 checks, 0 failures (species,
+  Madeira/tropical profiles, roots/trunk/bark, foliage/seasons/features,
+  variation/validator, validation catalogue, v1-to-v2 document migration,
+  VK model export/LOD/stats/hash, legacy compatibility).
+  \item \fpath{scripts/test_tree_documents.sh} / \fpath{tests/tree_document_test.cpp}:
+  2071 checks, 0 failures (canonical nine assets + 150-entry validation library
+  discovery, validation, canonical round-trip and model library checks):
+  canonical nine asset compatibility plus validation library discovery,
+  validation, canonical round-trip and model library checks (asset generation
+  hooks available; model staging command above).
+  \item Standalone compile checks with \code{g++ -std=c++23} for changed tree
+  headers/translation units and \code{TreeWidget.cpp} (with \code{-DUSE_IMGUI}) completed
+  without warnings; the asset generator script explicitly ignores the
+  pre-existing unused-function warning in unrelated terrain math source.
+\end{itemize}
+
+\subsection{Validation and limitations}
+
+\begin{itemize}
+  \item Botanical profiles are structured approximations, not physiological
+  simulations: age progression and species architecture are deterministic
+  parameter/feature rules; non-uniform trunk cross-sections are approximated by
+  fluted/ribbed capsules, and cavities/hollows are recorded as conservative
+  \code{cut} ellipsoids in exported VK models (the in-memory \code{TreeGeometry} capsule
+  union remains the solid skeleton).
+  \item Flowers/fruits are simplified proxy volumes with species color/type/
+  material metadata (no fine cone scales, spiny husk geometry or detailed
+  acorn caps).
+  \item Extended leaf morphology/palette/season fields are stored and used in
+  generation metadata, previews, foliage documents and VK model metadata; the
+  app-owned \code{SdfVegetationSceneBuilder} and shared SDF vegetation shaders still
+  consume the legacy cluster/extents fields and leaf atlas. Exact leaf-card
+  silhouette/midrib/vein micro-geometry is not introduced and the 80-byte card
+  ABI is deliberately unchanged.
+  \item LOD variants are serialized compactly in \code{extraFields.tree.lods} (plus
+  dimensions); runtime selection in the renderer is not wired in this
+  tree-owned change, while existing branch SDF/leaf card/impostor LOD remains
+  active. Runtime reduced-LOD selection can consume the serialized arrays
+  later without regenerating trees.
+  \item GPU visual/screenshot validation (including the seven validation
+  camera views, Maximum graphics preset, and wiring
+  \fpath{assets/scenes/tree-lab-validation.vkscene} into the app scene
+  registry) remains for the main integrator because this subtask must not run
+  the app/GPU tests concurrently. CPU geometry, document/model validation,
+  bounds, deterministic hashes, asset regeneration and catalogue manifests are
+  covered by the tests; no GPU capture claims are made here. The validation
+  scene keeps \code{dynamicLayers: []} and stores its species/stage/camera
+  descriptors in \code{sceneConfiguration}; the main integrator can construct
+  layers from \code{TreeValidationCatalog::entries()} or the manifest.
+  \item Library assets store full precomputed snapshots and models (52 MB
+  total for 150 trees); the generator supports species/stage/season filters
+  and documents-only mode (\code{--write-models} optional) if a smaller
+  checkout is needed.
+\end{itemize}
 
 \end{document}

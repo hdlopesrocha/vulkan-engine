@@ -1566,8 +1566,9 @@ void TreeWidget::exportStageVariants() {
     namespace fs = std::filesystem;
     const fs::path treePath(treeAssetPath_.data());
     const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
-    const fs::path modelDir = treePath.has_parent_path()
-        ? treePath.parent_path() : fs::path(".");
+    const fs::path modelAssetPath(modelAssetPath_.data());
+    const fs::path modelDir = modelAssetPath.has_parent_path()
+        ? modelAssetPath.parent_path() : treeDir;
     const std::string baseStem = treePath.stem().empty()
         ? "custom-tree" : treePath.stem().string();
     int written = 0;
@@ -1597,7 +1598,9 @@ void TreeWidget::exportSeasonalVariants() {
     namespace fs = std::filesystem;
     const fs::path treePath(treeAssetPath_.data());
     const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
-    const fs::path modelDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const fs::path modelAssetPath(modelAssetPath_.data());
+    const fs::path modelDir = modelAssetPath.has_parent_path()
+        ? modelAssetPath.parent_path() : treeDir;
     const std::string baseStem = treePath.stem().empty()
         ? "custom-tree" : treePath.stem().string();
     int written = 0;
@@ -1626,7 +1629,9 @@ void TreeWidget::exportSeededVariations() {
     namespace fs = std::filesystem;
     const fs::path treePath(treeAssetPath_.data());
     const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
-    const fs::path modelDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const fs::path modelAssetPath(modelAssetPath_.data());
+    const fs::path modelDir = modelAssetPath.has_parent_path()
+        ? modelAssetPath.parent_path() : treeDir;
     const std::string baseStem = treePath.stem().empty()
         ? "custom-tree" : treePath.stem().string();
     const int count = std::clamp(seededVariationCount_, 1, 12);
@@ -1655,7 +1660,9 @@ void TreeWidget::exportSpeciesLibrary() {
     namespace fs = std::filesystem;
     const fs::path treePath(treeAssetPath_.data());
     const fs::path treeDir = (treePath.has_parent_path() ? treePath.parent_path() : fs::path(".")) / "species";
-    const fs::path modelDir = treeDir;
+    const fs::path modelAssetPath(modelAssetPath_.data());
+    const fs::path modelDir = modelAssetPath.has_parent_path()
+        ? modelAssetPath.parent_path() / "species" : treeDir;
     int written = 0;
     for (size_t i = 0; i < tree::kTreeSpeciesCount; ++i) {
         const auto id = static_cast<tree::TreeSpeciesId>(i);

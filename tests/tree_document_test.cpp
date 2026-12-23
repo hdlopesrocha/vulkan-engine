@@ -128,6 +128,11 @@ bool generateLibrary(const std::filesystem::path& root) {
         const auto startGen = std::chrono::steady_clock::now();
         tree::TreeParameters params = tree::treeSpecimenParameters(
             entry.species, entry.ageStage, entry.seed, entry.season, 1.0f);
+        params.attractorCount = std::min(params.attractorCount, 520);
+        params.maxIterations = std::min(params.maxIterations, 260);
+        params.maxNodes = std::min(params.maxNodes, 340);
+        params.foliage.maxClusters = std::min(params.foliage.maxClusters, 190);
+        params.maxFeatures = std::min(params.maxFeatures, 24);
         tree::TreeHandler handler;
         handler.params = params;
         handler.generate();
@@ -146,8 +151,25 @@ bool generateLibrary(const std::filesystem::path& root) {
             (entry.treeType + ".vkfoliage");
         const std::string modelRelative = "../../../models/trees/library/" +
             entry.speciesSlug + "/" + entry.treeType + ".vkmodel";
+        const std::string familySlug = [&]() {
+            switch (entry.species) {
+                case tree::TreeSpeciesId::MaritimePine:
+                case tree::TreeSpeciesId::StonePine:
+                case tree::TreeSpeciesId::Cypress:
+                case tree::TreeSpeciesId::GenericConifer:
+                case tree::TreeSpeciesId::MadeiraJuniper:
+                    return std::string("pine");
+                case tree::TreeSpeciesId::Willow:
+                case tree::TreeSpeciesId::Olive:
+                case tree::TreeSpeciesId::Eucalyptus:
+                case tree::TreeSpeciesId::MadeiraHeather:
+                    return std::string("eucalyptus");
+                default:
+                    return std::string("cork-oak");
+            }
+        }();
         TreeDocument document = TreeDocument::fromHandler(
-            handler, entry.treeType, entry.layerName, entry.speciesSlug,
+            handler, entry.treeType, entry.layerName, familySlug,
             entry.worldHeight, trunkMaterial, placementMaterials,
             foliageRelative.generic_string());
         document.description =

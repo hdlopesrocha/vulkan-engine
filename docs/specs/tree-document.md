@@ -1,25 +1,31 @@
-# Authored Tree Documents (`.vktree`, `.vkfoliage`)
+# Authored Tree Documents (`.vktree` v2, `.vkfoliage` v2)
 
-Scenes load trees as authored assets instead of running space-colonization
-simulation at load time. The nine canonical biome trees live under
-`assets/trees/` with their foliage documents in `assets/trees/foliage/` and
-generated procedural models under `assets/models/trees/`.
+Scenes load trees as authored assets instead of running space-colonization or
+botanical placement at load time. The nine canonical biome trees live under
+`assets/trees/` with foliage documents in `assets/trees/foliage/` and generated
+procedural models under `assets/models/trees/`. The species validation library
+uses `assets/trees/library/<species-slug>/<type>.vktree` and
+`assets/models/trees/library/<species-slug>/<type>.vkmodel`.
 
-## `.vkfoliage` (`FoliageDocument`)
+## `.vkfoliage` (`FoliageDocument`, v2)
 
-`format: "vulkan-foliage"`, `version: 1`. `foliage` stores the complete
-`tree::FoliageParameters` set: `enabled`, `materialIndex`, density/depth/order
-placement, `size`/`sizeJitter`/`lengthScale`/`widthScale`/`thickness`/
-`outwardOffset`, `surfaceOnly`/`surfaceThreshold`, `maxClusters`, `seed`,
-`architecture`, `distribution`, whorl/along-branch/cluster parameters,
-`orientationVariation`, `droop`, `windResponse`, `seasonalDrop`,
-`autumnColor`/`autumnMix`, `shape`, `bump`/`bumpFrequency`/`bumpAmplitude`/
-`bumpRotationDeg`, `primaryColor`/`secondaryColor`, `colorNoiseFrequency` and
-`colorVariation`.
+`format: "vulkan-foliage"`, `version: 2` (v1 documents load with neutral
+defaults for the new fields). `foliage` stores the complete
+`tree::FoliageParameters`: legacy placement/density/architecture/distribution/
+silhouette/bump/palette fields plus botanical morphology (`marginSerration`,
+`tipPointedness`, `leafCurvature`, `midribDepth`, `veinDensity`,
+`compoundLeaflets`), crown fill/orientation (`innerDensity`, `outerDensity`,
+`sunDensity`, `shadowDensity`, `orientationTilt`, `clusterOverlap`,
+`leafAttachAngleDeg`), multi-tone palette (`youngColor`, `oldColor`,
+`sunColor`, `shadowColor`, `springColor`, `winterColor`), seasonal density
+scales (`springDensityScale`, `autumnDensityScale`, `winterDensityScale`) and
+`evergreen`. `FoliageShape` adds `Compound`, `Serrated`, `Palmate`, `Cordate`
+and `Paddle` after the historical values 0..4.
 
-## `.vktree` (`TreeDocument`)
+## `.vktree` (`TreeDocument`, v2)
 
-`format: "vulkan-tree"`, `version: 1`. Top-level fields:
+`format: "vulkan-tree"`, `version: 2` (v1 documents load transparently;
+optional new fields default to neutral values). Top-level fields:
 
 - `metadata`, `treeType` (stable key, e.g. `cork-oak-young`), `layerName`
   (matching scene-forest layer names), `family` (`cork-oak`/`eucalyptus`/
@@ -30,42 +36,106 @@ placement, `size`/`sizeJitter`/`lengthScale`/`widthScale`/`thickness`/
   `.vktree` directory and parent asset root).
 - `model` (optional): relative path to the generated `.vkmodel`.
 - `parameters`: every `TreeParameters` field except foliage (species, age,
-  generation LOD, crown shape/distribution/distributionParams, growth,
-  environment, branching, trunk, taper, radius scales, variation, mesh leaf
+  season, generation LOD, crown shape/distribution/distributionParams, growth,
+  environment, branching, trunk shape/flare/twist/buttress/clustered stems,
+  damage/hollow/cavity/knot/dead/broken controls, bark type/parameters/colors/
+  material base, root architecture/mode/depth/spread/density/exposure/flare/
+  twist/bias, flower/fruit types/colors/sizes/densities/seasons/maturity/
+  persistence, taper/radius scales, variation strengths/intensity, mesh leaf
   size and light emission fields).
-- `skeleton`: authored `nodes` (`[x,y,z,radius,parent,depth,branchOrder]`) and
-  `clusters` (`center`, `axisX/Y/Z`, `half`, `tint`) snapshots exported from
-  the Tree Lab or generated once from the tree generator. `loadFromFile()`
-  restores a `TreeHandler` directly from these arrays (no generator run).
+- `botanical`: summary block (species id/name/Latin, age stage, season, seed,
+  variation intensity, bark/root/feature summaries, counts, detail segment
+  count). Authoring/validation metadata; deserialization derives authoritative
+  values from `parameters` and `skeleton`.
+- `skeleton`:
+  - `nodes`: arrays `[x,y,z,radius,parent,depth,branchOrder]` (v2 adds optional
+    trailing `dead,broken` 0/1 values; v1 arrays of 7 accepted).
+  - `clusters`: `center`, `axisX/Y/Z`, `half`, `tint`; v2 adds optional
+    `ageTint`, `sunTint`, `season`, `leafShape`, `color`.
+  - `roots`: objects `{position, radius, parent, depth, branchOrder, exposed}`
+    forming a parent-indexed connected root tree attached at the trunk base.
+  - `features`: objects `{type, center, axisX/Y/Z, half, color, season, mature,
+    isFlower}` for precomputed flowers/fruits/cones/catkins/pods.
+  - `cavities`: objects `{center, radii, hollow, trunkNode}` for trunk/branch
+    hollows/cavities (exported as `cut` operations).
+  - `detailSegments`: objects `{start, end, r1, r2, depth, branchOrder, kind,
+    dead, exposed}` for buttress/flute/knot capsules not part of the branch
+    parent graph.
+- `loadFromFile()` resolves and loads the referenced `.vkfoliage`, restores a
+  `TreeHandler` directly from these arrays (no generator run), and validates
+  acyclic parent indices, finite geometry, enum ranges and snapshot counts.
 
-`TreeDocumentLibrary` recursively discovers `assets/trees/**/*.vktree`
-(`VULKAN_TREE_LIBRARY` overrides), loads each referenced foliage document and
-looks up by tree type or layer name. `BiomeTreeCache` prefers the authored
-asset for each of the nine biome units and only falls back to generation when
-an asset is missing, species overrides are active, or explicit tree overrides
-request a new bake.
+## VK Model export (`TreeDocument::toModel`)
 
-## Scene references and generated `.vkmodel`
+`toModel()` emits a `ModelDocument` v1 (`vulkan-model`) directly usable by the
+existing `ModelDocument::stamp` interpreter with minimal runtime preparation:
+procedural materials (valid catalogue bases within `kProceduralTextureBaseCount`),
+operation groups and metadata:
 
-Scene-forest `dynamicLayers` entries in Main, Open World, Dynamic Materials,
-Lisbon and Madeira carry:
+- materials: `bark` (species/material base + HSV), `bark_deep`, `deadwood`,
+  `roots`, `exposedRoots`, `leaves`/`leaves_autumn` (foliage material index),
+  `flowers`, `fruits`; all procedural and referenced by operations.
+- operations: tapered capsules for trunk/branches/dead branches/broken stubs/
+  trunk detail/exposed and underground roots; ellipsoid foliage-cluster proxy
+  volumes; ellipsoid flower/fruit proxies (grouped `flowers`/`fruits` with
+  feature comments); `cut` ellipsoid operations for hollows/cavities. Optional
+  operation metadata fields are preserved but ignored by the interpreter.
+- `comments`: element-group descriptions; `impostor.solids`: crown ellipsoid,
+  trunk capsule and root occlusion proxies with stable seed/handoff height/tint.
+- conservative `bounds` cube/scaling derived from all scaled primitives
+  (including underground roots) so the octree root encloses the complete SDF.
+- `dimensions`: `worldHeight`, `branchCapsules`, `deadwoodSegments`,
+  `brokenStubs`, `trunkDetailSegments`, `rootSegments`, `rootNodes`,
+  `foliageClusters`, `flowers`, `fruits`, `botanicalFeatures`, `cavities`,
+  `sdfPrimitives`, LOD counts (`lodMediumBranches`, `lodMediumFoliage`,
+  `lodCoarseBranches`, `lodCoarseFoliage`), `estimatedMemoryBytes`,
+  `estimatedGpuBytes`.
+- `extraFields.tree`: species/id/name/Latin, age stage/season/seed/variation,
+  bark/root/feature/foliage summaries, detailed counts, memory estimates and
+  `lods` (`full`, `medium`, `coarse`, `impostor`). Each LOD carries a
+  smooth-transition threshold, compact reduced branch `[ax,ay,az,bx,by,bz,r1,r2]`
+  arrays, reduced foliage `[x,y,z,rx,ry,rz]` arrays, feature arrays, counts and
+  conservative bounds. Full=all authored elements; medium keeps lower-order
+  limbs/details/roots and reduced foliage; coarse keeps major limbs/roots and
+  fewer foliage clusters; impostor summarizes billboard solids/handoff.
+  LOD generation is deterministic geometry-index selection (no triangle mesh,
+  Marching Cubes, Surface Nets, Dual Contouring or QEF). Runtime continues to
+  use existing branch SDF/card/impostor LOD; LOD summaries are serialized for
+  tools/future runtime selection.
+- `TreeExportStats::compute(document, model, exportMs, loadMs)` reports
+  deterministic counts, estimates, serialized size/content hash and measured
+  wall times; identical inputs produce byte-identical model JSON and
+  `ModelDocument::contentHash()`.
 
-```json
-{"tree": "assets/trees/cork-oak-young.vktree",
- "model": "assets/models/trees/cork-oak-young.vkmodel"}
-```
+## Generation tooling
 
-`TreeDocument::toModel()` produces the model document: procedural `bark`/
-`leaves` materials, tapered-capsule branch operations from the skeleton,
-ellipsoid foliage-cluster proxy operations, element-group `comments`,
-impostor solids and a root cube scaled to `worldHeight`. Tree models are
-model-export-only in the Tree Lab.
+- `tests/tree_document_test.cpp --generate-assets [root]`: write the nine
+  canonical `.vktree`, `.vkfoliage` and `.vkmodel` assets from
+  `treebiome::parameters` (botanical species profiles at forest-LOD budgets).
+- `tests/tree_document_test.cpp --generate-library [root]` (or
+  `--generate-all`) and `scripts/test_tree_documents.sh --generate-*`: write
+  the full `TreeValidationCatalog` species x five-stage library (all 30
+  species, 150 entries) to `assets/trees/library/` and models to
+  `assets/models/trees/library/` plus the validation manifest.
+- `scripts/generate_tree_assets.sh` compiles `tests/tree_asset_generator.cpp`
+  and supports:
+  - `--canonical --root . [--write-models]` — canonical nine documents
+    (models only with `--write-models`, allowing docs staging without touching
+    `assets/models/`).
+  - `--species-library <dir> --species <slug,...> --stages all|mature|... --seasons all|summer|... [--write-models]`
+    — arbitrary species/stage/season `.vktree/.vkfoliage` (+ `.vkmodel`).
+  - `--validation-library <assetRoot> --species ... --stages ... [--write-models]`
+    — exact catalogue paths under `assets/trees/library` and
+    `assets/models/trees/library`.
+  - `--validation-manifest <path>` — validation catalogue manifest JSON.
 
-## Tree Lab editor
+## Compatibility and migration
 
-`TreeWidget` includes an **Authored tree assets** section: import a `.vktree`
-(loads its foliage and publishes the parameters to the active tree scene),
-export the current edited tree as `.vktree` plus its `foliage/<id>.vkfoliage`
-sidecar, and export the procedural model as `.vkmodel` only. The export world
-height control scales the generated model. `scripts/test_tree_documents.sh
---generate-assets` regenerates all nine canonical biome assets.
+- v1 `.vktree`/`.vkfoliage` documents load and validate; missing botanical /
+  root / feature / cavity / morphology fields take neutral defaults; all files
+  write as v2 canonically. Existing nine assets keep their `treeType`, layer
+  names, family, materials and scene references; their authored snapshots are
+  regenerated through the generator/exporter pipeline, never hand-edited.
+- `TreeDocumentLibrary` recursively discovers canonical assets, validation
+  library assets and any additional `.vktree` documents; duplicate `treeType`
+  values are rejected.

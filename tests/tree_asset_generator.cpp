@@ -233,6 +233,15 @@ bool writeSpeciesAsset(const Options& options, tree::TreeSpeciesId id,
 
 bool generateSpeciesLibrary(const Options& options, std::string* error) {
     const auto base = std::filesystem::absolute(options.speciesLibraryDir);
+    // When generating the canonical validation library under
+    // assets/trees/library, place .vkmodel files beside the matching
+    // assets/models/trees/library tree rather than inside the source folder.
+    std::filesystem::path modelRoot = base / "models";
+    if (base.filename() == "library" &&
+        base.parent_path().filename() == "trees" &&
+        base.parent_path().parent_path().filename() == "assets") {
+        modelRoot = base.parent_path().parent_path() / "models" / "trees" / "library";
+    }
     int written = 0;
     for (const tree::TreeSpeciesProfile& profile : tree::TreeSpeciesRegistry::profiles()) {
         if (!speciesSelected(options, profile.id)) continue;
@@ -249,7 +258,7 @@ bool generateSpeciesLibrary(const Options& options, std::string* error) {
                     type += "-" + seasonArg(season);
                 const auto treeDir = base / slug;
                 const auto foliageDir = treeDir / "foliage";
-                const auto modelDir = base / "models" / slug;
+                const auto modelDir = modelRoot / slug;
                 const float height = tree::TreeValidationCatalog::validationWorldHeight(
                     profile.id, stage);
                 const std::string family = [&]() {
