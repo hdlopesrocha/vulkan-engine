@@ -827,7 +827,7 @@ under \code{assets/models/trees/library/} (150 \code{.vkmodel}, 35.0 MB), with
 the manifest duplicated at \fpath{assets/trees/library/validation-catalogue.json}
 and \fpath{assets/trees/validation_catalogue.json}. The nine canonical
 \code{assets/trees/} documents and \code{assets/models/trees/} models were
-regenerated through the pipeline (0.79 MB documents and 1.43 MB models) while
+regenerated through the pipeline (1.28 MB documents and 2.34 MB models) while
 preserving all nine historical identities, layer names, families, materials and
 scene references. Madeira/tropical library slugs and filenames contain the
 \code{MadeiraCinematicScene} discovery keywords: \code{banana-plant},
@@ -887,9 +887,10 @@ the Vulkan app:
   \code{SatelliteDistance.cpp}/\code{RasterHeightFunction.cpp} sources, which
   are not needed by the tree/document tests. Direct
   \code{g++ -std=c++23 -DUSE_IMGUI -fsyntax-only} on \code{TreeWidget.cpp}
-  also completed without warnings. Asset generation measured 150
-  validation-library trees in about 0.7 s generation + 0.24 s model export
-  (full log in \fpath{logs/trees/tree_assets_library.log}).
+  also completed without warnings. Validation-library generation timing and
+  per-tree primitive counts are recorded in
+  \fpath{logs/trees/tree_assets_library.log}; canonical nine asset generation
+  is logged in \fpath{logs/trees/tree_canonical_generation.log}.
 \end{itemize}
 
 \subsection{Validation and limitations}
