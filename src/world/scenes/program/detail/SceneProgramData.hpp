@@ -73,7 +73,9 @@ struct SceneProgramData {
 
     std::string defaultLayer = "Opaque";
     double simplifier = 0.035;
-    double painterScale = 0.25;
+    // Real-world default: uvScale 1.0 -> one triplanar texture cycle per
+    // metre (OpenWorldTerrainConfig::kTextureUvScale).
+    double painterScale = 1.0;
     double sdfBias = 0.25;
     double defaultTile = 1.0;
     bool hasDefaultMaterial = false;

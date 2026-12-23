@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -109,6 +110,17 @@ public:
     // angle=0.95 (cos≈18°): normals within 18° → flat surface → full distance tolerance.
     // distance=0.2: flat patches may have up to 20% cube-size SDF error (curved gets 10%).
     Simplifier simplifier = Simplifier(0.05f);
+    // Triplanar UV scale stamped onto catalogue geometry. Default 1.0 follows
+    // the real-world one-cycle-per-metre convention; Main's
+    // HeightmapIslandTerrain explicitly sets 0.01 for its historical 100 m
+    // cycle.
+    float painterScale = 1.0f;
+    void setPainterScale(float scale) {
+        if (std::isfinite(scale) && scale > 0.0f) painterScale = scale;
+    }
+    TriplanarMappingPainter triplanarPainter() const {
+        return TriplanarMappingPainter(glm::vec2(painterScale));
+    }
     // First dedicated Normal-blended VideoSphere material (video slot 0); the
     // three sphere shapes use videoBrushIndex + 0/1/2.
     int videoBrushIndex = -1;
@@ -255,7 +267,7 @@ public:
                   << "' id=" << glyphId << " bounds=" << extent.x << "x"
                   << extent.y << "x" << extent.z << " m)" << std::endl;
         opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)),
-                          TriplanarMappingPainter(), textTile, simplifier,
+                          triplanarPainter(), textTile, simplifier,
                           opaqueUpdateHandler, opaqueDeleteHandler);
     }
 
@@ -316,7 +328,7 @@ public:
         std::cout << "\topaqueLayer.add(revolved text glyph 'X' id=" << glyphId
                   << ")" << std::endl;
         opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 11)),
-                          TriplanarMappingPainter(), tile, simplifier,
+                          triplanarPainter(), tile, simplifier,
                           opaqueUpdateHandler, opaqueDeleteHandler);
     }
 
@@ -362,50 +374,50 @@ public:
                 BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
                                   SimpleBrush(materialBrush(0, 7)),
-                                  TriplanarMappingPainter(), tileSize, simplifier,
+                                  triplanarPainter(), tileSize, simplifier,
                                   opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Tetrahedron: {
                 std::cout << "\topaqueLayer.add(tetrahedron)"<< std::endl;
                 TetrahedronDistanceFunction function = TetrahedronDistanceFunction(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Octrahedron: {
                 std::cout << "\topaqueLayer.add(octahedron)"<< std::endl;
                 OctahedronDistanceFunction function = OctahedronDistanceFunction(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Pyramid: {
                 std::cout << "\topaqueLayer.add(pyramid)"<< std::endl;
                 PyramidDistanceFunction function = PyramidDistanceFunction(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Torus: {
                 std::cout << "\topaqueLayer.add(torus)"<< std::endl;
                 TorusDistanceFunction function = TorusDistanceFunction(glm::vec2(0.5, 0.25), model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 3)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 3)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Cone: {
                 std::cout << "\topaqueLayer.add(cone)"<< std::endl;
                 ConeDistanceFunction function = ConeDistanceFunction(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Cylinder: {
                 std::cout << "\topaqueLayer.add(cylinder)"<< std::endl;
                 CylinderDistanceFunction function = CylinderDistanceFunction(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 4)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 4)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::TaperedCylinder: {
                 std::cout << "\topaqueLayer.add(taperedCylinder)"<< std::endl;
                 TaperedCylinderDistanceFunction function(0.25f, 0.5f, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 11)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 11)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::TaperedCapsule: {
@@ -413,7 +425,7 @@ public:
                 TaperedCapsuleDistanceFunction function(
                     glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.5f, 0.25f,
                     model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 11)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 11)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Mirror: {
@@ -422,28 +434,28 @@ public:
                 BoundingBox mirror(center - len * 0.5f, center + len * 0.5f);
                 Transformation customModel = Transformation(mirror, 0.0f, 0.0f, 0.0f);
                 BoxDistanceFunction function = BoxDistanceFunction(customModel, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 6)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 6)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::PerlinDistort: {
                 std::cout << "\topaqueLayer.add(perlinDistort)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
                 PerlinDistortDistanceEffect distortedFunction = PerlinDistortDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), distortedFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), distortedFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::PerlinCarve: {
                 std::cout << "\topaqueLayer.add(perlinCarve)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
                 PerlinCarveDistanceEffect carvedFunction = PerlinCarveDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::RidgedNoiseDistort: {
                 std::cout << "\topaqueLayer.add(ridgedNoiseDistort)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
                 RidgedNoiseDistortDistanceEffect distortedFunction = RidgedNoiseDistortDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), distortedFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), distortedFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::RidgedNoiseCarve: {
@@ -454,28 +466,28 @@ public:
                 // normalized ridge field and read as a uniform roughening.
                 RidgedNoiseCarveDistanceEffect carvedFunction = RidgedNoiseCarveDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
                 carvedFunction.threshold = 0.45f;
-                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::SineDistort: {
                 std::cout << "\topaqueLayer.add(sineDistort)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
                 SineDistortDistanceEffect carvedFunction = SineDistortDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::VoronoiDistort: {
                 std::cout << "\topaqueLayer.add(voronoiDistort)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
                 VoronoiCarveDistanceEffect distortFunction = VoronoiCarveDistanceEffect(function, noiseAmp, voronoiCellSize, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), distortFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), distortFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::VoronoiDistortInverse: {
                 std::cout << "\topaqueLayer.add(voronoiDistortInverse)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
                 VoronoiCarveDistanceEffect distortFunction = VoronoiCarveDistanceEffect(function, noiseAmp, voronoiCellSize, kEffectOffset, kEffectBrightness, -kEffectContrast, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), distortFunction, SimpleBrush(materialBrush(0, 15)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), distortFunction, SimpleBrush(materialBrush(0, 15)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::SvgExtrusion: {
@@ -489,7 +501,7 @@ public:
                               << " contours" << std::endl;
                     SvgPolygonDistanceFunction function(svgShapePtr, model, tileSize);
                     SvgBrush brush(materialBrush(0, 15), glm::vec3(0.0f, 0.5f, 0.5f));
-                    opaqueLayer.apply(AddSignedDistanceOperation(), function, brush, TriplanarMappingPainter(),
+                    opaqueLayer.apply(AddSignedDistanceOperation(), function, brush, triplanarPainter(),
                                       tileSize * 0.5f, simplifier, opaqueUpdateHandler,
                                       opaqueDeleteHandler);
                 } else {
@@ -502,7 +514,7 @@ public:
                 if (isValidBrush(sdfBrush)) {
                 std::cout << "\topaqueLayer.add(sdfGiven cube)" << std::endl;
                 BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(sdfBrush), TriplanarMappingPainter(),
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(sdfBrush), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 }
                 break;
@@ -524,7 +536,7 @@ public:
                 OctahedronDistanceFunction fn1(model, tileSize);
                 OctahedronDistanceFunction fn2(modelB, tileSize);
                 SweepSignedDistanceFunction<OctahedronDistanceFunction> sweepFn(fn1, fn2, sweepModel, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), sweepFn, SimpleBrush(materialBrush(0, 16)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), sweepFn, SimpleBrush(materialBrush(0, 16)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::DirectionalSphereTriangles:
@@ -581,7 +593,7 @@ public:
                     materialBrushes[0] != kNoTestMaterialOverride
                         ? materialBrushes[0] : patternMaterial;
                 opaqueLayer.apply(AddSignedDistanceOperation(), trail,
-                                  SimpleBrush(chosenPatternBrush), TriplanarMappingPainter(),
+                                  SimpleBrush(chosenPatternBrush), triplanarPainter(),
                                   static_cast<float>(tileSize), simplifier,
                                   opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
@@ -615,7 +627,7 @@ public:
                 OctahedronDistanceFunction source(model, tileSize);
                 BoxDistanceFunction target(model, tileSize);
                 InterpolatedDistanceFunction mixed(source, target, 0.5f, model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), mixed, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), mixed, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::ObjMesh: {
@@ -624,7 +636,7 @@ public:
                 // triplanar mapping like every other catalogue entry.
                 ObjDistanceFunction function("assets/models/bunny.obj", model, tileSize);
                 if (!function.empty()) {
-                    opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                    opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 }
                 break;
             }
@@ -640,7 +652,7 @@ public:
                 TwistDistanceFunction function(
                     base, glm::radians(180.0f) / fullHeight, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -656,7 +668,7 @@ public:
                 BendDistanceFunction function(
                     base, glm::radians(120.0f) / objectSize.x, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -670,7 +682,7 @@ public:
                     center, 0, 0, 0);
                 ExtrudeDistanceFunction function(profile, extrusionModel, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 11)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 11)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -685,7 +697,7 @@ public:
                     center, 0, 0, 0);
                 RevolveDistanceFunction function(profile, revolveModel, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 11)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 11)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -704,7 +716,7 @@ public:
                     1.0f, 0.5f, revolveModel, tileSize,
                     glm::vec3(0.0f, 1.0f, 0.0f));
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 11)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 11)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -714,7 +726,7 @@ public:
                 TriangularPrismDistanceFunction function(
                     1.0f, 1.0f, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -724,7 +736,7 @@ public:
                 HexagonalPrismDistanceFunction function(
                     1.0f, 1.0f, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 4)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 4)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -734,7 +746,7 @@ public:
                 CappedTorusDistanceFunction function(
                     glm::vec2(0.5f, 0.2f), glm::radians(270.0f), model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 11)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 11)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -744,7 +756,7 @@ public:
                 ChainLinkDistanceFunction function(
                     0.42f, 0.28f, 0.16f, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -763,7 +775,7 @@ public:
                 PrismDistanceFunction function(
                     sides, 1.0f, 1.0f, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -780,7 +792,7 @@ public:
                                             rockCutCount, rockCutInset, model,
                                             tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), rock,
-                                  SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                  SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -826,7 +838,8 @@ public:
                 Transformation treeModel(objectSize * 0.5f, treeRoot, 0, 0, 0);
                 handler.applyToOctree(opaqueLayer, opaqueUpdateHandler,
                                       opaqueDeleteHandler, treeModel,
-                                      materialBrush(0, kSceneLayerBark006), simplifier);
+                                      materialBrush(0, kSceneLayerBark006),
+                                      simplifier, glm::vec2(painterScale));
                 std::cout << "\t\tseed " << params.seed << ": "
                           << handler.stats.nodes << " nodes, "
                           << handler.stats.segments << " segments, "
@@ -839,43 +852,43 @@ public:
             case TestShape::Dodecahedron: {
                 std::cout << "\topaqueLayer.add(dodecahedron)" << std::endl;
                 DodecahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::Icosahedron: {
                 std::cout << "\topaqueLayer.add(icosahedron)" << std::endl;
                 IcosahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::StarTetrahedron: {
                 std::cout << "\topaqueLayer.add(starTetrahedron)" << std::endl;
                 StarTetrahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::StarOctahedron: {
                 std::cout << "\topaqueLayer.add(starOctahedron)" << std::endl;
                 StarOctahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::StarDodecahedron: {
                 std::cout << "\topaqueLayer.add(starDodecahedron)" << std::endl;
                 StarDodecahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::StarIcosahedron: {
                 std::cout << "\topaqueLayer.add(starIcosahedron)" << std::endl;
                 StarIcosahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::StarHexahedron: {
                 std::cout << "\topaqueLayer.add(starHexahedron)" << std::endl;
                 StarHexahedronDistanceFunction function(model, tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(materialBrush(0, 7)), triplanarPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::CompositeBrush: {
@@ -905,7 +918,7 @@ public:
                 if (validateCompositeBrush(composite)) {
                     CompositeBrushSdf function(composite);
                     opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                      SimpleBrush(materialBrush(0, 7)), TriplanarMappingPainter(),
+                                      SimpleBrush(materialBrush(0, 7)), triplanarPainter(),
                                       tileSize, simplifier, opaqueUpdateHandler,
                                       opaqueDeleteHandler);
                 }
@@ -920,7 +933,7 @@ public:
                     ? textureMixerBrushIndex : materialBrush(0, 7);
                 SphereDistanceFunction function(model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                  SimpleBrush(brush), TriplanarMappingPainter(),
+                                  SimpleBrush(brush), triplanarPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;
@@ -955,7 +968,7 @@ public:
                     const int brush = textureMixerBrushIndex >= 0
                         ? textureMixerBrushIndex : materialBrush(0, 7);
                     opaqueLayer.apply(AddSignedDistanceOperation(), function,
-                                      SimpleBrush(brush), TriplanarMappingPainter(),
+                                      SimpleBrush(brush), triplanarPainter(),
                                       tileSize, simplifier, opaqueUpdateHandler,
                                       opaqueDeleteHandler);
                 }

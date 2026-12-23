@@ -33,7 +33,9 @@ public:
     glm::vec3 rootOffset{-128.0f, -128.0f, -128.0f};
     float rootLength = 256.0f;
     float simplifier = 0.05f;
-    float defaultPainterScale = 0.25f;
+    // Real-world texture scale: 1.0 means one triplanar texture cycle per
+    // metre (OpenWorldTerrainConfig::kTextureUvScale).
+    float defaultPainterScale = 1.0f;
     float defaultTile = 1.0f;
 
     // Raw validated schema blocks. `materials` maps name -> {base, hsv,

@@ -478,8 +478,11 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
     std::string sceneKind;
     if (document) documentJsonReadString(document->sceneConfiguration, "sceneKind", sceneKind);
     applyBrush(object, document, sceneKind, brush);
+    // Real-world texture scale: 1.0 means one triplanar texture cycle per
+    // metre. Built-in scenes author painterScale 1.0; Main keeps its
+    // historical 0.01 (100 m cycle) inside HeightmapIslandTerrain instead.
     const TriplanarMappingPainter painter(
-        glm::vec2(static_cast<float>(readConfigNumber(document, "painterScale", 0.01))));
+        glm::vec2(static_cast<float>(readConfigNumber(document, "painterScale", 1.0))));
 
     glm::vec3 center(0.0f), rotation(0.0f);
     readVec3Member(object, "center", center);
@@ -830,6 +833,8 @@ bool SceneDocumentScene::Impl::loadTestScene(Octree* opaque, Handler& update,
     TestObjectCatalog catalog;
     catalog.setMaterialBrushes(options.testMaterialBrushes);
     catalog.setTextConfig(options.testText);
+    catalog.setPainterScale(static_cast<float>(
+        readConfigNumber(document, "painterScale", 1.0)));
     TestScene scene(options.testShape);
     testTreeFoliage.reset();
     catalog.applySelectedShape(scene.shape(), *opaque, update, remove, video,
@@ -896,6 +901,8 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
     const int tileSize = TestObjectCatalog::kTileSize;
     const Simplifier simplifier(0.05f);
     const int brush = makeLabBrush();
+    const float painterScale = static_cast<float>(
+        readConfigNumber(document, "painterScale", 1.0));
     bool custom = false;
     switch (options.labViewer.shape) {
         case LabShape::RoundedCube: {
@@ -903,7 +910,7 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
                                        glm::vec3(0.0f), rot.x, rot.y, rot.z);
             RoundedBoxDistanceFunction shape(model, 9.0f * scale.x, tileSize);
             opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
-                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          TriplanarMappingPainter(glm::vec2(painterScale)), tileSize, simplifier, update,
                           remove);
             custom = true;
             break;
@@ -930,7 +937,7 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
             RoundedBoxDistanceFunction shape(
                 model, static_cast<float>(corner) * scale.x, tileSize);
             opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
-                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          TriplanarMappingPainter(glm::vec2(painterScale)), tileSize, simplifier, update,
                           remove);
             custom = true;
             break;
@@ -940,7 +947,7 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
                                        glm::vec3(0.0f), rot.x, rot.y, rot.z);
             RoundedBoxDistanceFunction shape(model, 11.0f * scale.x, tileSize);
             opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
-                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          TriplanarMappingPainter(glm::vec2(painterScale)), tileSize, simplifier, update,
                           remove);
             custom = true;
             break;
@@ -950,7 +957,7 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
                                        glm::vec3(0.0f), rot.x, rot.y, rot.z);
             SphereDistanceFunction shape(model, tileSize);
             opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
-                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          TriplanarMappingPainter(glm::vec2(painterScale)), tileSize, simplifier, update,
                           remove);
             custom = true;
             break;
@@ -962,6 +969,7 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
         TestObjectCatalog catalog;
         catalog.setCatalogObjectTransform(scale, rot);
         catalog.setMaterialBrushes({brush, kNoTestMaterialOverride});
+        catalog.setPainterScale(painterScale);
         TestShape shape = TestShape::Cube;
         switch (options.labViewer.shape) {
             case LabShape::Torus: shape = TestShape::Torus; break;
