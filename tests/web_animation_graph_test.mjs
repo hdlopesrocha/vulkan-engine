@@ -416,6 +416,7 @@ test('sequence/track/modifier/constraint and project metadata editing keep model
   assert.equal(added.ok, true);
   assert.equal(project.sequences.length, 3);
   assert.equal(project.sequences[2].tracks.length, 0);
+  assert.equal(project.sequences[2].realBrickDestruction?.enabled, false);
   const dup = duplicateSequence(project, 0);
   assert.equal(dup.ok, true);
   assert.equal(project.sequences.length, 4);

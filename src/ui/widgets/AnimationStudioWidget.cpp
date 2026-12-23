@@ -283,6 +283,7 @@ void AnimationStudioWidget::render() {
     renderPlaybackSection(locked);
     renderSimulationSection(locked);
     renderDestructionSection(locked);
+    renderRealBrickDestructionSection(locked);
     renderTimelineSection(locked);
     renderTrackInspectorSection(locked);
     renderModifiersSection(locked);
@@ -368,6 +369,17 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         std::string err;
         if (controller_->addWallDestructionSequence(&err)) {
             localStatus_ = "Added SDF Wall Destruction sequence";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Add failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Add Real Brick Wall")) {
+        std::string err;
+        if (controller_->addRealBrickWallDestructionSequence(&err)) {
+            localStatus_ = "Added Real Brick Wall Destruction sequence";
             localStatusError_ = false;
         } else {
             localStatus_ = "Add failed: " + err;
@@ -1161,6 +1173,71 @@ void AnimationStudioWidget::renderDestructionSection(bool locked) {
     }
     ImGui::TextDisabled("Fixed timestep: %.2f Hz x %d substep(s). Trigger fires only when the whole sphere is inside the wall SDF.",
                         w.physics.simulationFrequency, w.physics.substeps);
+    ImGui::EndDisabled();
+}
+
+void AnimationStudioWidget::renderRealBrickDestructionSection(bool locked) {
+    if (!ImGui::CollapsingHeader("Real Brick Wall Destruction (Individual Bricks)")) return;
+    AnimationSequence& seq = controller_->project().activeSequence();
+    SdfMasonryWallDestructionSettings& m = seq.realBrickDestruction;
+    ImGui::BeginDisabled(locked);
+    ImGui::Checkbox("Enable Real Brick Destruction", &m.enabled);
+    ImGui::TextDisabled("Independent individual-brick masonry film (12 s / 360 frames). No Voronoi or arbitrary fragment subdivision.");
+    if (ImGui::CollapsingHeader("Wall & Running Bond")) {
+        ImGui::DragFloat("Wall Width", &m.wall.width, 0.05f, 0.6f, 12.0f, "%.2f m");
+        ImGui::DragFloat("Wall Height", &m.wall.height, 0.05f, 0.5f, 8.0f, "%.2f m");
+        ImGui::DragFloat("Wall Thickness", &m.wall.thickness, 0.005f, 0.05f, 0.8f, "%.3f m");
+        ImGui::DragFloat("Brick Length", &m.wall.brickLength, 0.005f, 0.08f, 0.6f, "%.3f m");
+        ImGui::DragFloat("Brick Height", &m.wall.brickHeight, 0.002f, 0.03f, 0.3f, "%.3f m");
+        ImGui::DragFloat("Brick Depth", &m.wall.brickDepth, 0.002f, 0.04f, 0.8f, "%.3f m");
+        ImGui::DragFloat("Mortar Joint", &m.wall.mortar, 0.001f, 0.002f, 0.04f, "%.3f m");
+        ImGui::DragFloat("Mortar Recess", &m.wall.mortarRecess, 0.001f, 0.0f, 0.02f, "%.3f m");
+        ImGui::DragFloat("Brick Density", &m.wall.brickDensity, 10.0f, 200.0f, 8000.0f, "%.0f kg/m3");
+        ImGui::DragFloat("Brick Irregularity", &m.wall.irregularity, 0.01f, 0.0f, 1.0f);
+        int wallSeed = static_cast<int>(m.wall.seed);
+        if (ImGui::InputInt("Brick Seed", &wallSeed))
+            m.wall.seed = static_cast<uint32_t>(std::max(0, wallSeed));
+    }
+    if (ImGui::CollapsingHeader("Projectile & Structure")) {
+        ImGui::DragFloat("Sphere Radius", &m.sphere.radius, 0.005f, 0.05f, 2.0f, "%.3f m");
+        ImGui::DragFloat("Sphere Density", &m.sphere.density, 25.0f, 250.0f, 20000.0f, "%.0f kg/m3");
+        ImGui::DragFloat("Mortar Strength", &m.structure.mortarStrength, 0.01f, 0.05f, 4.0f);
+        ImGui::DragFloat("Direct Impact Radius", &m.structure.directImpactRadius, 0.01f, 0.1f, 3.0f, "%.2f m");
+        ImGui::DragFloat("Damage Radius", &m.structure.damageRadius, 0.02f, 0.1f, 8.0f, "%.2f m");
+        ImGui::DragFloat("Crack Front Speed", &m.structure.crackSpeed, 0.01f, 0.05f, 8.0f, "%.2f m/s");
+        ImGui::DragFloat("Support Loss Delay", &m.structure.supportDelay, 0.01f, 0.02f, 3.0f, "%.2f s");
+        ImGui::DragFloat("Neighbour Load", &m.structure.neighborLoad, 0.01f, 0.0f, 2.0f);
+        ImGui::DragFloat("Bond Failure Load", &m.structure.bondFailureLoad, 0.01f, 0.1f, 4.0f);
+        int structSeed = static_cast<int>(m.structure.randomSeed);
+        if (ImGui::InputInt("Structure Seed", &structSeed))
+            m.structure.randomSeed = static_cast<uint32_t>(std::max(0, structSeed));
+    }
+    if (ImGui::CollapsingHeader("Physics & Debris")) {
+        ImGui::DragFloat("Gravity", &m.physics.gravity, 0.05f, 0.0f, 50.0f, "%.2f m/s2");
+        ImGui::SliderInt("Solver Iterations", &m.physics.solverIterations, 1, 32);
+        ImGui::SliderFloat("Restitution", &m.physics.restitution, 0.0f, 1.0f);
+        ImGui::SliderFloat("Static Friction", &m.physics.staticFriction, 0.0f, 1.5f);
+        ImGui::SliderFloat("Dynamic Friction", &m.physics.dynamicFriction, 0.0f, 1.5f);
+        ImGui::SliderFloat("Dust Intensity", &m.visual.dustIntensity, 0.0f, 2.0f);
+        ImGui::SliderFloat("Secondary Debris", &m.visual.secondaryDebris, 0.0f, 2.0f);
+        ImGui::Checkbox("Dust Enabled", &m.visual.dustEnabled);
+        ImGui::Checkbox("Debris Enabled", &m.visual.debrisEnabled);
+        ImGui::Checkbox("Shadows Enabled", &m.visual.shadowsEnabled);
+    }
+    if (ImGui::Button("Validate Masonry Settings")) {
+        m.clamp();
+        std::string err;
+        if (m.validate(&err)) {
+            localStatus_ = "Masonry destruction settings valid";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Invalid: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::TextDisabled("Fixed timestep: %.2f Hz x %d substep(s) = %.3f s; 30 FPS output = 4 fixed steps/frame.",
+                        m.physics.simulationFrequency, m.physics.substeps,
+                        m.substepSeconds());
     ImGui::EndDisabled();
 }
 

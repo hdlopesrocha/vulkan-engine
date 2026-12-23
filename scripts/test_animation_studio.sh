@@ -66,6 +66,7 @@ CORE_SRCS=(
     src/core/animation/AnimationLogicalCheckpoint.cpp
     src/core/animation/AnimationCommandRuntime.cpp
     src/core/settings/SdfWallDestructionSettings.cpp
+    src/core/settings/SdfMasonryWallDestructionSettings.cpp
     src/core/settings/MatrixSphereSettings.cpp
 )
 COMMAND_SRCS=(

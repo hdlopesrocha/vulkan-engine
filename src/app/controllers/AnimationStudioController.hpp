@@ -133,6 +133,7 @@ public:
     bool addBulletAnimationSequence(std::string* error = nullptr);
     bool addParticlePhysicsSequence(std::string* error = nullptr);
     bool addWallDestructionSequence(std::string* error = nullptr);
+    bool addRealBrickWallDestructionSequence(std::string* error = nullptr);
     bool driveOfflineFrame();
     bool renderActive() const;
     bool mp4Encoding() const;
@@ -175,6 +176,11 @@ private:
     void syncWallDestructionRuntime(int sequenceIndex, double localTimeSeconds,
         const std::unordered_map<std::string, AnimationValue>& values);
     static void applyDestructionOverrides(SdfWallDestructionSettings& settings,
+        const std::unordered_map<std::string, AnimationValue>& values);
+    void syncRealBrickDestructionRuntime(int sequenceIndex, double localTimeSeconds,
+        const std::unordered_map<std::string, AnimationValue>& values);
+    static void applyMasonryDestructionOverrides(
+        SdfMasonryWallDestructionSettings& settings,
         const std::unordered_map<std::string, AnimationValue>& values);
     void syncMatrixSphereRuntime(int sequenceIndex, double localTimeSeconds,
         const std::unordered_map<std::string, AnimationValue>& values);

@@ -41,6 +41,7 @@ private:
     void renderPlaybackSection(bool locked);
     void renderSimulationSection(bool locked);
     void renderDestructionSection(bool locked);
+    void renderRealBrickDestructionSection(bool locked);
     void renderTimelineSection(bool locked);
     void renderTrackInspectorSection(bool locked);
     void renderModifiersSection(bool locked);

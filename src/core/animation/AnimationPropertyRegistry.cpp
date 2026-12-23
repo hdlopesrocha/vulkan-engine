@@ -398,4 +398,42 @@ void AnimationPropertyRegistry::registerBuiltins() {
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.03f, 1.0f);
     add("destruction.sphereSpeed", "Projectile Forward Speed (m/s)", "SDF Destruction",
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 60.0f);
+
+    // ── Individual-brick masonry destruction (Real Brick Wall film) ─────
+    add("masonry.enabled", "Real Brick Destruction Enabled", "Real Brick Destruction",
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("masonry.gravity", "Gravity (m/s^2)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 50.0f);
+    add("masonry.solverIterations", "Solver Iterations", "Real Brick Destruction",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 32.0f);
+    add("masonry.restitution", "Restitution", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("masonry.staticFriction", "Static Friction", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.5f);
+    add("masonry.dynamicFriction", "Dynamic Friction", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.5f);
+    add("masonry.mortarStrength", "Mortar Strength", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 4.0f);
+    add("masonry.directImpactRadius", "Direct Impact Radius (m)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.1f, 3.0f);
+    add("masonry.damageRadius", "Mortar Damage Radius (m)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.1f, 8.0f);
+    add("masonry.crackSpeed", "Crack Front Speed (m/s)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 8.0f);
+    add("masonry.supportDelay", "Support-Loss Delay (s)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.02f, 3.0f);
+    add("masonry.neighborLoad", "Neighbour Load Transfer", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    add("masonry.bondFailureLoad", "Bond Failure Load", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.1f, 4.0f);
+    add("masonry.randomSeed", "Structure Random Seed", "Real Brick Destruction",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 4294967295.0f);
+    add("masonry.sphereRadius", "Projectile Radius (m)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 2.0f);
+    add("masonry.sphereSpeed", "Projectile Approach Speed (m/s)", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 60.0f);
+    add("masonry.dustIntensity", "Dust Intensity", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    add("masonry.debrisAmount", "Debris Amount", "Real Brick Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
 }

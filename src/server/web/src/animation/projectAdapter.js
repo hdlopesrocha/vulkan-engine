@@ -555,6 +555,39 @@ export function defaultWallDestruction() {
   };
 }
 
+export function defaultRealBrickDestruction() {
+  return {
+    enabled: false,
+    wall: {
+      width: 2.475, height: 2.015, thickness: 0.1025,
+      brickLength: 0.215, brickHeight: 0.065, brickDepth: 0.1025,
+      mortar: 0.01, mortarRecess: 0.006,
+      brickDensity: 1900, mortarDensity: 2000, irregularity: 0.25, seed: 7331,
+    },
+    sphere: {
+      radius: 0.5, density: 7800,
+      startPosition: [0, 0.5, 16.5],
+      initialVelocity: [0, 0, -8],
+      initialAngularVelocity: [-16, 0, 0],
+    },
+    structure: {
+      mortarStrength: 1, directImpactRadius: 0.56, damageRadius: 1.75,
+      crackSpeed: 0.58, supportDelay: 0.55, neighborLoad: 0.5,
+      bondFailureLoad: 0.95, impactImpulse: 1, randomSeed: 9241,
+    },
+    physics: {
+      gravity: 9.81, simulationFrequency: 30, solverIterations: 10, substeps: 4,
+      restitution: 0.12, staticFriction: 0.7, dynamicFriction: 0.5,
+      contactTolerance: 0.0015, sleepingLinearThreshold: 0.045,
+      sleepingAngularThreshold: 0.1, sleepTime: 0.55, continuousCollision: true,
+    },
+    visual: {
+      dustIntensity: 1, secondaryDebris: 1,
+      dustEnabled: true, debrisEnabled: true, shadowsEnabled: true,
+    },
+  };
+}
+
 export function defaultCameraConfig() {
   return {
     up: [0, 1, 0], sensorHeightMm: 24, defaultFocalLengthMm: 35, defaultFovDegrees: 60,
@@ -581,6 +614,7 @@ export function addSequence(project, name) {
     renderSettings: cloneJson(project.renderSettings ?? {}),
     transition: { type: 'cut', duration: 1 },
     wallDestruction: defaultWallDestruction(),
+    realBrickDestruction: defaultRealBrickDestruction(),
     overlayLayers: defaultOverlayLayers(),
     tracks: [],
   };

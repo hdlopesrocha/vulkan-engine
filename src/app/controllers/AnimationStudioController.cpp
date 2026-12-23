@@ -586,11 +586,15 @@ void AnimationStudioController::beginInteractiveFrame(float wallDeltaSeconds) {
         // Keep an enabled destruction sequence stepped even outside preview
         // playback so scrubbing/editing shows the exact local sequence time.
         if (app_->wallDestructionRenderActive() ||
-            project_.activeSequence().wallDestruction.enabled) {
+            app_->realBrickSimulationActive() ||
+            project_.activeSequence().wallDestruction.enabled ||
+            project_.activeSequence().realBrickDestruction.enabled) {
             std::unordered_map<std::string, AnimationValue> values;
             project_.activeSequence().evaluate(clock_.time(), values);
             syncWallDestructionRuntime(project_.activeSequenceIndex,
                                        clock_.time(), values);
+            syncRealBrickDestructionRuntime(project_.activeSequenceIndex,
+                                            clock_.time(), values);
         }
         if (app_->activeSceneIsMatrixSphere()) {
             std::unordered_map<std::string, AnimationValue> values;
@@ -640,6 +644,7 @@ void AnimationStudioController::applyInteractiveState() {
     seq.evaluate(localTime, values);
     applyValues(values);
     syncWallDestructionRuntime(project_.activeSequenceIndex, localTime, values);
+    syncRealBrickDestructionRuntime(project_.activeSequenceIndex, localTime, values);
     syncMatrixSphereRuntime(project_.activeSequenceIndex, localTime, values);
     app_->deterministicAnimationActive_ = true;
     app_->deterministicFrameDelta_ = static_cast<float>(clock_.frameDurationSeconds());
@@ -1286,6 +1291,29 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
         if (id == "destruction.sphereSpeed") { out = AnimationValue::fromFloat(s.sphere.initialVelocity.z); return true; }
         return false;
     }
+    if (id.rfind("masonry.", 0) == 0) {
+        const SdfMasonryWallDestructionSettings m =
+            project_.activeSequence().realBrickDestruction;
+        if (id == "masonry.enabled") { out = AnimationValue::fromBool(m.enabled); return true; }
+        if (id == "masonry.gravity") { out = AnimationValue::fromFloat(m.physics.gravity); return true; }
+        if (id == "masonry.solverIterations") { out = AnimationValue::fromInt(m.physics.solverIterations); return true; }
+        if (id == "masonry.restitution") { out = AnimationValue::fromFloat(m.physics.restitution); return true; }
+        if (id == "masonry.staticFriction") { out = AnimationValue::fromFloat(m.physics.staticFriction); return true; }
+        if (id == "masonry.dynamicFriction") { out = AnimationValue::fromFloat(m.physics.dynamicFriction); return true; }
+        if (id == "masonry.mortarStrength") { out = AnimationValue::fromFloat(m.structure.mortarStrength); return true; }
+        if (id == "masonry.directImpactRadius") { out = AnimationValue::fromFloat(m.structure.directImpactRadius); return true; }
+        if (id == "masonry.damageRadius") { out = AnimationValue::fromFloat(m.structure.damageRadius); return true; }
+        if (id == "masonry.crackSpeed") { out = AnimationValue::fromFloat(m.structure.crackSpeed); return true; }
+        if (id == "masonry.supportDelay") { out = AnimationValue::fromFloat(m.structure.supportDelay); return true; }
+        if (id == "masonry.neighborLoad") { out = AnimationValue::fromFloat(m.structure.neighborLoad); return true; }
+        if (id == "masonry.bondFailureLoad") { out = AnimationValue::fromFloat(m.structure.bondFailureLoad); return true; }
+        if (id == "masonry.randomSeed") { out = AnimationValue::fromInt(static_cast<int>(m.structure.randomSeed & 0x7FFFFFFFu)); return true; }
+        if (id == "masonry.sphereRadius") { out = AnimationValue::fromFloat(m.sphere.radius); return true; }
+        if (id == "masonry.sphereSpeed") { out = AnimationValue::fromFloat(-m.sphere.initialVelocity.z); return true; }
+        if (id == "masonry.dustIntensity") { out = AnimationValue::fromFloat(m.visual.dustIntensity); return true; }
+        if (id == "masonry.debrisAmount") { out = AnimationValue::fromFloat(m.visual.secondaryDebris); return true; }
+        return false;
+    }
     if (id.rfind("effects.", 0) == 0) {
         if (id.rfind("effects.smoke.", 0) == 0 || id.rfind("effects.bullet.", 0) == 0) {
             if (!app_->sceneRenderer || !app_->sceneRenderer->sdfRenderer) return false;
@@ -1518,6 +1546,7 @@ bool AnimationStudioController::addWallDestructionSequence(std::string* error) {
     rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
     rs.manifestPath = "manifest.json";
     seq.renderSettings = rs;
+    seq.overlayLayers.clear();
     seq.wallDestruction = SdfWallDestructionSettings{};
     seq.wallDestruction.enabled = true;
     seq.wallDestruction.clamp();
@@ -1544,6 +1573,70 @@ bool AnimationStudioController::addWallDestructionSequence(std::string* error) {
     refreshPropertyRegistry();
     app_->syncWallDestruction(seq.wallDestruction, 0.0);
     statusMessage_ = "Added SDF Wall Destruction sequence (120 frames @ 30 FPS)";
+    return true;
+}
+
+bool AnimationStudioController::addRealBrickWallDestructionSequence(std::string* error) {
+    if (!app_) {
+        if (error) *error = "Application is unavailable";
+        return false;
+    }
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        if (error) *error = "Cannot add a sequence while a render/encode is active";
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+    const std::string name = uniqueSequenceName("Real Brick Wall Destruction");
+    project_.addSequence(name);
+    project_.activeSequenceIndex = static_cast<int>(project_.sequences.size()) - 1;
+    AnimationSequence& seq =
+        project_.sequences[static_cast<size_t>(project_.activeSequenceIndex)];
+    seq.name = name;
+    seq.durationSeconds = 12.0;
+    RenderSettings rs = project_.renderSettings;
+    if (rs.width == 0) rs.width = 1920;
+    if (rs.height == 0) rs.height = 1080;
+    rs.outputMode = OutputMode::Mp4;
+    rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
+    rs.manifestPath = "manifest.json";
+    seq.renderSettings = rs;
+    seq.overlayLayers.clear();
+    seq.realBrickDestruction = SdfMasonryWallDestructionSettings{};
+    seq.realBrickDestruction.enabled = true;
+    seq.realBrickDestruction.clamp();
+    seq.camera.lookAtTargetActive = true;
+    AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                          InterpolationMode::CatmullRom);
+    pos.displayName = "Camera Position";
+    pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(3.30f, 2.05f, 6.20f)),
+                    InterpolationMode::CatmullRom);
+    pos.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(2.55f, 1.65f, 4.90f)),
+                    InterpolationMode::CatmullRom);
+    pos.addKeyframe(5.0, AnimationValue::fromVec3(glm::vec3(2.35f, 1.55f, 4.60f)),
+                    InterpolationMode::CatmullRom);
+    pos.addKeyframe(8.0, AnimationValue::fromVec3(glm::vec3(2.60f, 1.65f, 4.80f)),
+                    InterpolationMode::CatmullRom);
+    pos.addKeyframe(12.0, AnimationValue::fromVec3(glm::vec3(3.45f, 2.00f, 5.90f)),
+                    InterpolationMode::CatmullRom);
+    AnimationTrack& tgt = seq.ensureTrack("camera.target",
+                                          InterpolationMode::Linear);
+    tgt.displayName = "Camera Target";
+    tgt.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 1.05f, 0.0f)));
+    tgt.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.80f, 0.0f)));
+    tgt.addKeyframe(5.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.72f, -0.10f)));
+    tgt.addKeyframe(8.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.62f, -0.25f)));
+    tgt.addKeyframe(12.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.55f, -0.35f)));
+    AnimationTrack& fov = seq.ensureTrack("camera.fov", InterpolationMode::Linear);
+    fov.displayName = "Camera FOV";
+    fov.addKeyframe(0.0, AnimationValue::fromFloat(40.0f));
+    fov.addKeyframe(2.0, AnimationValue::fromFloat(38.0f));
+    fov.addKeyframe(5.0, AnimationValue::fromFloat(38.0f));
+    fov.addKeyframe(8.0, AnimationValue::fromFloat(39.0f));
+    fov.addKeyframe(12.0, AnimationValue::fromFloat(40.0f));
+    configureClockForActiveSequence();
+    refreshPropertyRegistry();
+    app_->syncRealBrickDestruction(seq.realBrickDestruction, 0.0);
+    statusMessage_ = "Added Real Brick Wall Destruction sequence (360 frames @ 30 FPS)";
     return true;
 }
 
@@ -1602,6 +1695,61 @@ void AnimationStudioController::syncWallDestructionRuntime(
         project_.sequences[static_cast<size_t>(idx)].wallDestruction;
     applyDestructionOverrides(settings, values);
     app_->syncWallDestruction(settings, localTimeSeconds);
+}
+
+void AnimationStudioController::syncRealBrickDestructionRuntime(
+        int sequenceIndex, double localTimeSeconds,
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    int idx = sequenceIndex;
+    if (idx < 0 || idx >= static_cast<int>(project_.sequences.size()))
+        idx = project_.activeSequenceIndex;
+    if (idx < 0 || idx >= static_cast<int>(project_.sequences.size())) return;
+    SdfMasonryWallDestructionSettings settings =
+        project_.sequences[static_cast<size_t>(idx)].realBrickDestruction;
+    applyMasonryDestructionOverrides(settings, values);
+    app_->syncRealBrickDestruction(settings, localTimeSeconds);
+}
+
+void AnimationStudioController::applyMasonryDestructionOverrides(
+        SdfMasonryWallDestructionSettings& s,
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    auto fval = [&](const char* id, float& out) {
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.component(0);
+    };
+    auto ival = [&](const char* id, int& out) {
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.intValue();
+    };
+    auto bval = [&](const char* id, bool& out) {
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.boolValue();
+    };
+    bval("masonry.enabled", s.enabled);
+    fval("masonry.gravity", s.physics.gravity);
+    ival("masonry.solverIterations", s.physics.solverIterations);
+    fval("masonry.restitution", s.physics.restitution);
+    fval("masonry.staticFriction", s.physics.staticFriction);
+    fval("masonry.dynamicFriction", s.physics.dynamicFriction);
+    fval("masonry.mortarStrength", s.structure.mortarStrength);
+    fval("masonry.directImpactRadius", s.structure.directImpactRadius);
+    fval("masonry.damageRadius", s.structure.damageRadius);
+    fval("masonry.crackSpeed", s.structure.crackSpeed);
+    fval("masonry.supportDelay", s.structure.supportDelay);
+    fval("masonry.neighborLoad", s.structure.neighborLoad);
+    fval("masonry.bondFailureLoad", s.structure.bondFailureLoad);
+    if (auto it = values.find("masonry.randomSeed"); it != values.end()) {
+        const float v = it->second.component(0);
+        if (std::isfinite(v) && v >= 0.0f)
+            s.structure.randomSeed = static_cast<uint32_t>(std::llround(v));
+    }
+    fval("masonry.sphereRadius", s.sphere.radius);
+    if (auto it = values.find("masonry.sphereSpeed"); it != values.end())
+        s.sphere.initialVelocity.z = -std::fabs(it->second.component(0));
+    fval("masonry.dustIntensity", s.visual.dustIntensity);
+    fval("masonry.debrisAmount", s.visual.secondaryDebris);
+    s.clamp();
 }
 
 void AnimationStudioController::applyMatrixSphereOverrides(
@@ -2672,6 +2820,8 @@ bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSetting
         applyValues(initialValues);
         syncWallDestructionRuntime(initialSequence, initialLocalTime,
                                    initialValues);
+        syncRealBrickDestructionRuntime(initialSequence, initialLocalTime,
+                                        initialValues);
         syncMatrixSphereRuntime(initialSequence, initialLocalTime,
                                 initialValues);
     }
@@ -2804,6 +2954,7 @@ bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double 
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
     syncWallDestructionRuntime(seqIndex, localTime, values);
+    syncRealBrickDestructionRuntime(seqIndex, localTime, values);
     syncMatrixSphereRuntime(seqIndex, localTime, values);
     if (app_->settings.dropletsEnabled && !app_->droplets_.ready()) {
         app_->deviceWaitIdle();
@@ -2835,6 +2986,7 @@ void AnimationStudioController::applySequenceShot(int sequenceIndex, double loca
     project_.sequences[static_cast<size_t>(sequenceIndex)].evaluate(localTime, values);
     applyValues(values);
     syncWallDestructionRuntime(sequenceIndex, localTime, values);
+    syncRealBrickDestructionRuntime(sequenceIndex, localTime, values);
     syncMatrixSphereRuntime(sequenceIndex, localTime, values);
     app_->deterministicAnimationActive_ = true;
     app_->animationOfflineRenderActive_ = true;
@@ -3804,6 +3956,7 @@ bool AnimationStudioController::applyActiveSequenceAtTime(double localTimeSecond
     project_.activeSequence().evaluate(localTimeSeconds, values);
     applyValues(values);
     syncWallDestructionRuntime(project_.activeSequenceIndex, localTimeSeconds, values);
+    syncRealBrickDestructionRuntime(project_.activeSequenceIndex, localTimeSeconds, values);
     syncMatrixSphereRuntime(project_.activeSequenceIndex, localTimeSeconds, values);
     app_->deterministicSceneTime_ = sceneTimeSeconds;
     return true;

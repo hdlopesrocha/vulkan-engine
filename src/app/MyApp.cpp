@@ -2071,9 +2071,11 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
             sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
         clearCompressedTable();
         sceneRenderer->octreeRaymarchRenderer->setDynamicSdfSimulation(nullptr);
+        sceneRenderer->octreeRaymarchRenderer->setDynamicSdfMasonrySimulation(nullptr);
         for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
             sceneRenderer->octreeRaymarchRenderer->uploadDynamicSdf(f);
         wallDestructionRenderActive_ = false;
+        realBrickSimulationActive_ = false;
     }
     if (sceneRenderer) {
         if (sceneRenderer->treeImpostorRenderer)
@@ -4405,7 +4407,8 @@ bool MyApp::applyAuthoredSceneEnvironment(scene::SceneTab& tab) {
         document->initialEnvironment, sceneRenderer->getSkySettings(),
         sceneRenderer->getCloudSettings(),
         sceneRenderer->getAtmosphereSettings(), wind,
-        tab.world().scene().lights(), environment.weather);
+        tab.world().scene().lights(), environment.weather,
+        &settings.volumetricSunlight);
     captureLiveEnvironment(environment);
     std::cout << "[SceneEnvironment] applied authored initialEnvironment for '"
               << tab.typeId() << "'\n";
@@ -5203,6 +5206,10 @@ void MyApp::checkAnimationAutoTest() {
         const std::string mode = modeEnv ? modeEnv : "";
         const char* wantedType = nullptr;
         if (mode == "wall_destruction") wantedType = scene::kWallDestructionType;
+        else if (mode == "real_brick_wall" || mode == "real-brick-wall" ||
+                 mode == "real_brick_destruction" ||
+                 mode == "real-brick-wall-destruction")
+            wantedType = scene::kRealBrickWallDestructionType;
         else if (mode == "brick_text") wantedType = scene::kBrickTextCinematicType;
         else if (mode == "procedural_biomes") wantedType = scene::kProceduralBiomeTextType;
         else if (mode == "main" || mode == "main_forest" ||
@@ -5306,7 +5313,9 @@ void MyApp::startPendingAnimationAutoTest() {
     const uint32_t width = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 320)));
     const uint32_t height = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 180)));
     const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
-        (mode == "wall_destruction" || mode == "brick_text" ||
+        (mode == "wall_destruction" || mode == "real_brick_wall" ||
+         mode == "real-brick-wall" || mode == "real_brick_destruction" ||
+         mode == "real-brick-wall-destruction" || mode == "brick_text" ||
          mode == "procedural_biomes" || mode == "matrix_sphere" ||
          mode == "matrix-sphere" || mode == "main" || mode == "main_forest" ||
          mode == "main_grass_forest" || mode == "main-forest" ||
@@ -5489,8 +5498,10 @@ void MyApp::startPendingAnimationAutoTest() {
         rs.frameRangeAll = true;
         rs.frameStart = -1;
         rs.frameEnd = -1;
-        rs.resume = false;
-        rs.overwriteExisting = true;
+        // Optional resume of an interrupted long render: completed PNG frames
+        // recorded in manifest.json under the same settings are skipped.
+        rs.resume = envInt("VULKAN_ANIMATION_RESUME", 0) != 0;
+        rs.overwriteExisting = !rs.resume;
         rs.motionBlur = false;
         rs.temporalSamples = 1;
         rs.qualityPreset = RenderQualityPreset::Custom;
@@ -7114,6 +7125,7 @@ void MyApp::startPendingAnimationAutoTest() {
         AnimationSequence& seq = project.sequences[0];
         seq.name = "Brick Wall Destruction";
         seq.durationSeconds = 4.0;
+        seq.overlayLayers.clear();
         seq.transition.type = SequenceTransition::Type::Cut;
         seq.wallDestruction.enabled = true;
         seq.wallDestruction.clamp();
@@ -7137,8 +7149,10 @@ void MyApp::startPendingAnimationAutoTest() {
         rs.frameRangeAll = true;
         rs.frameStart = -1;
         rs.frameEnd = -1;
-        rs.resume = false;
-        rs.overwriteExisting = true;
+        // Optional resume of an interrupted long render: completed PNG frames
+        // recorded in manifest.json under the same settings are skipped.
+        rs.resume = envInt("VULKAN_ANIMATION_RESUME", 0) != 0;
+        rs.overwriteExisting = !rs.resume;
         rs.motionBlur = false;
         rs.temporalSamples = 1;
         // Custom with -1 override sentinels preserves the caller's Maximum
@@ -7158,6 +7172,7 @@ void MyApp::startPendingAnimationAutoTest() {
         rs.overrideClouds = -1;
         rs.overrideVegetation = -1;
         rs.overrideRayMarching = -1;
+        applyPreviewOverride(rs);
         seq.renderSettings = rs;
         project.renderSettings = rs;
         // Cinematic push-in on the 4 x 3 m wall: read the impact, then widen
@@ -7203,6 +7218,135 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] wall_destruction startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "real_brick_wall" || mode == "real-brick-wall" ||
+        mode == "real_brick_destruction" ||
+        mode == "real-brick-wall-destruction") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Real Brick Wall Destruction";
+        project.description =
+            "Deterministic 12 s individual-brick masonry destruction film "
+            "(360 frames at 30 FPS, 1440 fixed 120 Hz steps). No Voronoi "
+            "fracture or arbitrary fragment subdivision.";
+        project.sceneRecipe.sceneType = "referenced";
+        project.sceneRecipe.sceneName = "Real Brick Wall Destruction";
+        project.setSceneReference(
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene,
+                "real-brick-wall-destruction.vkscene"),
+            "Real Brick Wall Destruction");
+        project.sceneRecipe.requiredFeatures = {
+            "sdf", "raymarch", "dynamic-sdf", "masonry-destruction"};
+        project.setFrameRate(30.0);
+        project.durationSeconds = 12.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Real Brick Wall Destruction";
+        seq.durationSeconds = 12.0;
+        seq.overlayLayers.clear();
+        seq.transition.type = SequenceTransition::Type::Cut;
+        seq.realBrickDestruction.enabled = true;
+        seq.realBrickDestruction.clamp();
+        const uint32_t brickW = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1920)));
+        const uint32_t brickH = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 1080)));
+        RenderSettings rs;
+        rs.width = brickW;
+        rs.height = brickH;
+        rs.outputDirectory = outDir;
+        rs.manifestPath = "manifest.json";
+        rs.videoPath = "real_brick_wall_destruction.mp4";
+        rs.outputMode = OutputMode::Mp4;
+        rs.streamingEncode = false;
+        rs.keepImageSequence = false;
+        rs.imageFormat = ImageFormat::Png;
+        rs.videoCodec = VideoCodec::H264;
+        rs.crf = 18;
+        rs.audioEnabled = false;
+        rs.frameRangeAll = true;
+        rs.frameStart = -1;
+        rs.frameEnd = -1;
+        // Optional resume of an interrupted long render: completed PNG frames
+        // recorded in manifest.json under the same settings are skipped.
+        rs.resume = envInt("VULKAN_ANIMATION_RESUME", 0) != 0;
+        rs.overwriteExisting = !rs.resume;
+        rs.motionBlur = false;
+        rs.temporalSamples = 1;
+        rs.qualityPreset = RenderQualityPreset::Custom;
+        rs.overrideRaycastPixelSize = -1;
+        rs.overrideSdfMaxSteps = -1;
+        rs.overrideSdfSmokeSamples = -1;
+        rs.overrideShadowMaxSteps = -1;
+        rs.overrideVegetationRenderScalePercent = -1;
+        rs.overrideCloudRaymarchSteps = -1;
+        rs.overrideCloudLightSteps = -1;
+        rs.overrideReflections = -1;
+        rs.overrideRefractions = -1;
+        rs.overrideShadows = -1;
+        rs.overrideClouds = -1;
+        rs.overrideVegetation = -1;
+        rs.overrideRayMarching = -1;
+        applyPreviewOverride(rs);
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+        seq.camera.lookAtTargetActive = true;
+        AnimationTrack& posTrack = seq.ensureTrack("camera.position",
+                                                   InterpolationMode::CatmullRom);
+        posTrack.displayName = "Camera Position";
+        posTrack.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(3.30f, 2.05f, 6.20f)),
+                             InterpolationMode::CatmullRom);
+        posTrack.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(2.55f, 1.65f, 4.90f)),
+                             InterpolationMode::CatmullRom);
+        posTrack.addKeyframe(5.0, AnimationValue::fromVec3(glm::vec3(2.35f, 1.55f, 4.60f)),
+                             InterpolationMode::CatmullRom);
+        posTrack.addKeyframe(8.0, AnimationValue::fromVec3(glm::vec3(2.60f, 1.65f, 4.80f)),
+                             InterpolationMode::CatmullRom);
+        posTrack.addKeyframe(12.0, AnimationValue::fromVec3(glm::vec3(3.45f, 2.00f, 5.90f)),
+                             InterpolationMode::CatmullRom);
+        AnimationTrack& targetTrack = seq.ensureTrack("camera.target",
+                                                      InterpolationMode::Linear);
+        targetTrack.displayName = "Camera Target";
+        targetTrack.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 1.05f, 0.0f)));
+        targetTrack.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.80f, 0.0f)));
+        targetTrack.addKeyframe(5.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.72f, -0.10f)));
+        targetTrack.addKeyframe(8.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.62f, -0.25f)));
+        targetTrack.addKeyframe(12.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.55f, -0.35f)));
+        AnimationTrack& fovTrack = seq.ensureTrack("camera.fov",
+                                                   InterpolationMode::Linear);
+        fovTrack.displayName = "Camera FOV";
+        fovTrack.addKeyframe(0.0, AnimationValue::fromFloat(40.0f));
+        fovTrack.addKeyframe(2.0, AnimationValue::fromFloat(38.0f));
+        fovTrack.addKeyframe(5.0, AnimationValue::fromFloat(38.0f));
+        fovTrack.addKeyframe(8.0, AnimationValue::fromFloat(39.0f));
+        fovTrack.addKeyframe(12.0, AnimationValue::fromFloat(40.0f));
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string savedProjectPath;
+        if (!saveAnimationAutoTestProject(project, "real_brick_wall_destruction.vkanim",
+                                          &savedProjectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] real_brick_wall save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved project: "
+                  << savedProjectPath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] real_brick_wall startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

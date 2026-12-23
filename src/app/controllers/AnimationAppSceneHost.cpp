@@ -1,4 +1,5 @@
 #include "src/app/controllers/AnimationAppSceneHost.hpp"
+#include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -364,6 +365,18 @@ bool AnimationAppSceneHost::hostReset(const AnimationSceneRecipe& recipe,
             lights && lights->isObject()) {
             for (const auto& [id, value] : lights->object)
                 applyEnvironment("configure_light", id, value, &envError);
+        }
+        if (app_->activeWeather_) {
+            if (const auto* dust = animationJsonMember(recipe.initialEnvironment, "dust");
+                dust && dust->isObject()) {
+                SceneInitialEnvironmentApplicator::applyDust(
+                    *dust, app_->activeWeather_->dustSettings());
+            }
+        }
+        if (const auto* vol = animationJsonMember(recipe.initialEnvironment, "volumetricSunlight");
+            vol && vol->isObject()) {
+            SceneInitialEnvironmentApplicator::applyVolumetricSunlight(
+                *vol, app_->settings.volumetricSunlight);
         }
     } else if (app_->activeWeather_) {
         app_->activeWeather_->setEnabled(true);

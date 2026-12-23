@@ -266,6 +266,41 @@ int main() {
             const auto* source = config ? config->find("sourceScene") : nullptr;
             check(source && source->getString("path") == "assets/scenes/wall-destruction.vkscene",
                   "project sceneConfiguration.sourceScene mirrors scene.path");
+            const auto* wd = sp ? sp->find("sequences") : nullptr;
+            const auto* firstSeq = wd && wd->isArray() && !wd->items().empty()
+                ? &wd->items().front() : nullptr;
+            const auto* wdSettings = firstSeq ? firstSeq->find("wallDestruction") : nullptr;
+            check(wdSettings && wdSettings->getBool("enabled", false),
+                  "tracked wall project enables Voronoi wall destruction");
+        }
+        const fs::path realSamplePath = root / "assets" / "animations" /
+                                         "real_brick_wall_destruction.vkanim";
+        check(fs::is_regular_file(realSamplePath),
+              "tracked assets/animations real brick project exists");
+        if (fs::is_regular_file(realSamplePath)) {
+            const std::string realCmd = "{\"cmd\":\"animation.project.load\",\"path\":\"" +
+                realSamplePath.generic_string() + "\"}";
+            const agentjson::Value rr = parseJson(api.handleText(realCmd), "real sample.load");
+            check(rr.getBool("ok", false), "real brick assets/animations project loads");
+            const auto* rp = rr.find("project");
+            const auto* rscene = rp ? rp->find("scene") : nullptr;
+            check(rscene && rscene->getString("path") ==
+                      "assets/scenes/real-brick-wall-destruction.vkscene",
+                  "real brick project references its .vkscene document");
+            const auto* rseqs = rp ? rp->find("sequences") : nullptr;
+            const auto* rseq = rseqs && rseqs->isArray() && !rseqs->items().empty()
+                ? &rseqs->items().front() : nullptr;
+            const auto* rbd = rseq ? rseq->find("realBrickDestruction") : nullptr;
+            const auto* rwd = rseq ? rseq->find("wallDestruction") : nullptr;
+            check(rbd && rbd->getBool("enabled", false),
+                  "real brick project enables realBrickDestruction");
+            check(rwd && !rwd->getBool("enabled", true),
+                  "real brick project keeps Voronoi wallDestruction disabled");
+            const auto* rovl = rseq ? rseq->find("overlayLayers") : nullptr;
+            check(rovl && rovl->isArray() && rovl->items().empty(),
+                  "real brick project clears default branding overlays");
+            check(rp && rp->getNumber("duration", 0.0) == 12.0,
+                  "real brick project has a 12 s timeline");
         }
         const std::string listResp = api.handleText("{\"cmd\":\"animation.projects.list\"}");
         const agentjson::Value lv = parseJson(listResp, "projects.list");
@@ -273,6 +308,7 @@ int main() {
         const auto* projects = lv.find("projects");
         check(projects && projects->isArray(), "projects list is array");
         bool listedWall = false, listedBrick = false, listedProcedural = false;
+        bool listedRealBrick = false;
         int assetProjectCount = 0;
         if (projects && projects->isArray()) {
             for (const auto& item : projects->items()) {
@@ -280,6 +316,7 @@ int main() {
                 if (path.rfind("assets/animations/", 0) != 0) continue;
                 ++assetProjectCount;
                 if (path == "assets/animations/brick_wall_destruction.vkanim") listedWall = true;
+                if (path == "assets/animations/real_brick_wall_destruction.vkanim") listedRealBrick = true;
                 if (path == "assets/animations/brick_text_v050.vkanim") listedBrick = true;
                 if (path == "assets/animations/procedural_biomes.vkanim") listedProcedural = true;
                 const std::string loadCmd = "{\"cmd\":\"animation.project.load\",\"path\":\"" +
@@ -296,8 +333,8 @@ int main() {
             }
         }
         check(assetProjectCount >= 3, "projects.list finds assets/animations library");
-        check(listedWall && listedBrick && listedProcedural,
-              "projects.list includes the three tracked .vkanim projects");
+        check(listedWall && listedRealBrick && listedBrick && listedProcedural,
+              "projects.list includes the tracked .vkanim projects");
 
         // Library/legacy fallback behavior in an isolated fixture root:
         // assets/animations is preferred for save/list/load, while legacy

@@ -69,7 +69,10 @@
 #include "src/world/vegetation/GrassPlacement.hpp"
 #include "src/geometry/octree/terrain/LandBrush.hpp"
 #include "src/geometry/sdf/core/SDF.hpp"
+#include "src/core/io/DocumentJson.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/geometry/physics/SdfWallDestructionSimulation.hpp"
+#include "src/geometry/physics/SdfMasonryWallSimulation.hpp"
 #include "src/core/math/geometry/BoundingCube.hpp"
 #include "src/geometry/brushes/brush/SvgBrush.hpp"
 #include "src/geometry/sdf/primitives/SvgPolygonDistanceFunction.hpp"
@@ -816,6 +819,9 @@ public:
     SdfWallDestructionSimulation wallDestructionSimulation_;
     SdfWallDestructionSettings wallDestructionActiveSettings_{};
     bool wallDestructionRenderActive_ = false;
+    SdfMasonryWallSimulation realBrickSimulation_;
+    SdfMasonryWallDestructionSettings realBrickActiveSettings_{};
+    bool realBrickSimulationActive_ = false;
     bool surfaceEffectsLabConfigured_ = false;
     // Headless validation hook for the procedural material live-update path
     // (VULKAN_PROCEDURAL_TEST_EDIT=color|composition|all_disabled|slot).
@@ -3926,6 +3932,9 @@ public:
                    std::getenv("VULKAN_SURFACE_EFFECT_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kSurfaceEffectsLabType, {});
             std::cout << "[MyApp::setup] Surface Effects Lab scene selected\n";
+        } else if (std::getenv("VULKAN_REAL_BRICK_WALL_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kRealBrickWallDestructionType, {});
+            std::cout << "[MyApp::setup] Real Brick Wall Destruction scene selected\n";
         } else if (std::getenv("VULKAN_WALL_DESTRUCTION_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kWallDestructionType, {});
             std::cout << "[MyApp::setup] Wall Destruction scene selected\n";
@@ -4509,6 +4518,8 @@ public:
             OctreeRaymarchRenderer* r = sceneRenderer->octreeRaymarchRenderer.get();
             r->setDynamicSdfSimulation(wallDestructionRenderActive_
                 ? &wallDestructionSimulation_ : nullptr);
+            r->setDynamicSdfMasonrySimulation(realBrickSimulationActive_
+                ? &realBrickSimulation_ : nullptr);
             r->setDynamicSdfBodiesOverride(activeSceneIsBrickText()
                 ? &brickTextRuntime_.bodies()
                 : (activeSceneIsHumanCharacter()
@@ -5231,9 +5242,11 @@ public:
         // variant there has a >3 minute cold compile and multi-second frames;
         // keep the flattened texture path for this scene instead.
         const bool wallSceneActive =
-            wallDestructionRenderActive_ ||
+            wallDestructionRenderActive_ || realBrickSimulationActive_ ||
             (sceneManager_ && sceneManager_->activeType() &&
-             sceneManager_->activeType()->id == scene::kWallDestructionType);
+             (sceneManager_->activeType()->id == scene::kWallDestructionType ||
+              sceneManager_->activeType()->id ==
+                  scene::kRealBrickWallDestructionType));
         // Graph layers/masks and Graph-driven geometry evaluate through the
         // data-driven Graph runtime compiled into the fast flat path; they no
         // longer request the heavy full procedural shading variant.
@@ -7531,6 +7544,44 @@ public:
     const SdfWallDestructionSimulation& wallDestructionSimulation() const {
         return wallDestructionSimulation_;
     }
+    // Synchronizes the individual-brick masonry destruction simulation to the
+    // active sequence's realBrickDestruction settings.
+    void syncRealBrickDestruction(
+            const SdfMasonryWallDestructionSettings& destructionSettings,
+            double localTimeSeconds) {
+        if (!destructionSettings.enabled) {
+            if (realBrickSimulationActive_) {
+                realBrickSimulation_.reset(destructionSettings);
+                realBrickActiveSettings_ = destructionSettings;
+                realBrickActiveSettings_.enabled = false;
+            }
+            realBrickSimulationActive_ = false;
+            return;
+        }
+        SdfMasonryWallDestructionSettings clamped = destructionSettings;
+        clamped.clamp();
+        const uint64_t hash = clamped.contentHash();
+        if (!realBrickSimulationActive_ ||
+            realBrickActiveSettings_.contentHash() != hash) {
+            realBrickSimulation_.reset(clamped);
+            realBrickActiveSettings_ = clamped;
+            realBrickSimulationActive_ = true;
+            std::cout << "[MasonryDestruction] configured bricks="
+                      << realBrickSimulation_.brickCount()
+                      << " rows=" << realBrickSimulation_.stats().rows
+                      << " cols=" << realBrickSimulation_.stats().columns
+                      << " freq=" << clamped.physics.simulationFrequency
+                      << " substeps=" << clamped.physics.substeps
+                      << " hash=" << hash << std::endl;
+        } else {
+            realBrickActiveSettings_ = clamped;
+        }
+        realBrickSimulation_.advanceToTime(localTimeSeconds);
+    }
+    bool realBrickSimulationActive() const { return realBrickSimulationActive_; }
+    const SdfMasonryWallSimulation& realBrickSimulation() const {
+        return realBrickSimulation_;
+    }
 
     void resetOfflineParticleState() {
         if (sceneRenderer && sceneRenderer->windRenderer)
@@ -7666,6 +7717,8 @@ public:
         resetOfflineParticleState();
         if (wallDestructionRenderActive_)
             wallDestructionSimulation_.reset(wallDestructionActiveSettings_);
+        if (realBrickSimulationActive_)
+            realBrickSimulation_.reset(realBrickActiveSettings_);
         if (sceneRenderer && sceneRenderer->skyRenderer) {
             std::lock_guard<std::mutex> lock(skySigMutex);
             skyRenderRuns = 0;
@@ -7700,6 +7753,26 @@ public:
 
         // Composite offscreen scene + water + brush into the swapchain
         if (sceneRenderer && sceneRenderer->postProcessRenderer) {
+            bool cinematicTone = false;
+            float cinematicExposure = 1.0f;
+            if (sceneManager_ && sceneManager_->tabCount() > 0) {
+                const auto& document = sceneManager_->activeTab().document();
+                if (document && document->initialEnvironment.isObject()) {
+                    if (const geojson::Value* tm = documentJsonMember(
+                            document->initialEnvironment, "cinematicToneMapping");
+                        tm && tm->isObject()) {
+                        bool enabled = true;
+                        documentJsonReadBool(*tm, "enabled", enabled);
+                        double exposure = 1.0;
+                        documentJsonReadNumber(*tm, "exposure", exposure);
+                        cinematicTone = enabled && std::isfinite(exposure);
+                        cinematicExposure = static_cast<float>(
+                            std::clamp(exposure, 0.1, 4.0));
+                    }
+                }
+            }
+            sceneRenderer->postProcessRenderer->setCinematicToneMapping(
+                cinematicTone, cinematicExposure);
             VkImageView skyViewPP = sceneRenderer->skyRenderer ? sceneRenderer->skyRenderer->getSkyView(frameIdx) : VK_NULL_HANDLE;
             VkImageView brushColorView = sceneRenderer->brushRenderer ? sceneRenderer->brushRenderer->getColorView(frameIdx) : VK_NULL_HANDLE;
             VkImageView brushDepthView = sceneRenderer->brushRenderer ? sceneRenderer->brushRenderer->getDepthView(frameIdx) : VK_NULL_HANDLE;

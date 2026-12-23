@@ -10,6 +10,7 @@
 #include "src/core/animation/RenderSettings.hpp"
 #include "src/core/animation/SequenceTransition.hpp"
 #include "src/core/settings/SdfWallDestructionSettings.hpp"
+#include "src/core/settings/SdfMasonryWallDestructionSettings.hpp"
 #include "src/core/settings/MatrixSphereSettings.hpp"
 
 // One named sequence (shot) of an animation project with its own duration,
@@ -25,6 +26,9 @@ public:
     // Per-sequence SDF brick-wall destruction controls (disabled by default;
     // owned and serialized with this sequence, never global to the app).
     SdfWallDestructionSettings wallDestruction;
+    // Per-sequence individual-brick masonry destruction controls (disabled
+    // by default; independent of the Voronoi wallDestruction block).
+    SdfMasonryWallDestructionSettings realBrickDestruction;
     // Per-sequence Matrix Digital Rain Sphere logical configuration (sphere,
     // rain, glyph shadows, lens flare, camera controls); only logical values
     // and seeds are stored, never generated GPU payloads.

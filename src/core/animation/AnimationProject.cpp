@@ -698,6 +698,8 @@ void writeSequence(JsonWriter& w, const AnimationSequence& s) {
     w.endObject();
     w.key("wallDestruction");
     s.wallDestruction.writeJson(w);
+    w.key("realBrickDestruction");
+    s.realBrickDestruction.writeJson(w);
     w.key("matrixSphere");
     s.matrixSphere.writeJson(w);
     w.key("overlayLayers");
@@ -734,6 +736,12 @@ bool readSequence(const geojson::Value& node, AnimationSequence& s, std::string*
         std::string destructionError;
         if (!SdfWallDestructionSettings::readJson(*wd, s.wallDestruction,
                                                   &destructionError))
+            return false;
+    }
+    if (const auto* rbd = node.find("realBrickDestruction")) {
+        std::string masonryError;
+        if (!SdfMasonryWallDestructionSettings::readJson(
+                *rbd, s.realBrickDestruction, &masonryError))
             return false;
     }
     if (const auto* ms = node.find("matrixSphere")) {
@@ -1314,6 +1322,14 @@ bool AnimationProject::validate(std::string* error,
             if (!seq.wallDestruction.validate(&destructionError)) {
                 if (error) *error = "sequence '" + seq.name +
                     "' wall destruction invalid: " + destructionError;
+                return false;
+            }
+        }
+        {
+            std::string masonryError;
+            if (!seq.realBrickDestruction.validate(&masonryError)) {
+                if (error) *error = "sequence '" + seq.name +
+                    "' real brick destruction invalid: " + masonryError;
                 return false;
             }
         }

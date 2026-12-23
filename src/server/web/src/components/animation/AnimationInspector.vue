@@ -229,6 +229,9 @@
             <FieldEditor :field="{ key: 'wallDestruction', label: 'Wall Destruction Enabled', type: 'boolean' }"
               :model-value="!!selectedSequence.wallDestruction?.enabled"
               @change="(v) => setSequenceField(seqIndex, ['wallDestruction', 'enabled'], v)" />
+            <FieldEditor :field="{ key: 'realBrickDestruction', label: 'Real Brick Destruction Enabled', type: 'boolean' }"
+              :model-value="!!selectedSequence.realBrickDestruction?.enabled"
+              @change="(v) => setSequenceField(seqIndex, ['realBrickDestruction', 'enabled'], v)" />
           </div>
           <div class="graphed-kv" style="margin-top:8px">
             <b>time range</b><span>{{ fmt(selectedNode.data.timeRange?.start) }}s → {{ fmt((selectedNode.data.timeRange?.start || 0) + (selectedNode.data.timeRange?.duration || 0)) }}s</span>

@@ -383,6 +383,13 @@ void testProjectSerializationAndSequences() {
     s2.wallDestruction.fracture.randomSeed = 1234u;
     s2.wallDestruction.physics.solverIterations = 11;
     s2.wallDestruction.visual.dustIntensity = 0.65f;
+    s2.realBrickDestruction.enabled = true;
+    s2.realBrickDestruction.wall.seed = 919u;
+    s2.realBrickDestruction.sphere.radius = 0.53f;
+    s2.realBrickDestruction.structure.supportDelay = 0.61f;
+    s2.realBrickDestruction.structure.crackSpeed = 0.72f;
+    s2.realBrickDestruction.physics.solverIterations = 13;
+    s2.realBrickDestruction.visual.dustIntensity = 0.58f;
     s2.transition.type = SequenceTransition::Type::CrossFade;
     s2.transition.durationSeconds = 0.75;
     AnimationTrack& fov = s2.ensureTrack("camera.fov");
@@ -461,6 +468,16 @@ void testProjectSerializationAndSequences() {
     check(loaded.sequences.size() == 2, "sequence count round-trip");
     check(!loaded.sequences[0].wallDestruction.enabled,
           "per-sequence wall destruction defaults disabled");
+    check(!loaded.sequences[0].realBrickDestruction.enabled,
+          "per-sequence real brick destruction defaults disabled");
+    check(loaded.sequences[1].realBrickDestruction.enabled &&
+              loaded.sequences[1].realBrickDestruction.wall.seed == 919u &&
+              std::fabs(loaded.sequences[1].realBrickDestruction.sphere.radius - 0.53f) < 1e-5f &&
+              std::fabs(loaded.sequences[1].realBrickDestruction.structure.supportDelay - 0.61f) < 1e-5f &&
+              std::fabs(loaded.sequences[1].realBrickDestruction.structure.crackSpeed - 0.72f) < 1e-5f &&
+              loaded.sequences[1].realBrickDestruction.physics.solverIterations == 13 &&
+              std::fabs(loaded.sequences[1].realBrickDestruction.visual.dustIntensity - 0.58f) < 1e-5f,
+          "per-sequence real brick masonry settings round-trip");
     check(loaded.sequences[1].wallDestruction.enabled,
           "per-sequence wall destruction enabled flag round-trip");
     checkNear(loaded.sequences[1].wallDestruction.wall.width, 4.5f, 1e-4f,
@@ -929,6 +946,7 @@ void testSceneReferenceAndProjectPaths() {
         "procedural_biomes.vkanim",
         "matrix_sphere.vkanim",
         "brick_wall_destruction.vkanim",
+        "real_brick_wall_destruction.vkanim",
     };
     for (const char* name : trackedProjects) {
         const fs::path path = root / "assets" / "animations" / name;
