@@ -1,0 +1,507 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{titlesec}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\title{\textbf{Dynamic Materials and True SDF Displacement Overhaul}\\
+\large Technical Assessment, Architecture and Validation Plan (pre-implementation)}
+\author{Vulkan Engine procedural materials work item}
+\date{December 2026}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\grad}{\nabla}
+\newcommand{\dd}{\mathrm{d}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report documents the audit of the existing procedural material,
+Dynamic Materials and octree displacement implementation and specifies the
+changes for a true-SDF, continuous-3D, multi-scale material displacement
+overhaul. It is written before implementation; Section~\ref{sec:results} is
+updated after implementation with measurements and honest limitations.
+The existing system already evaluates a four-component volumetric material
+field inside the octree raymarcher, but its displacement amplitudes, coordinate
+controls, normal reconstruction, procedural recipes and blending are unevenly
+developed relative to the requirements. The overhaul keeps the 288-byte
+\texttt{ProceduralTextureParamsGpu} layout and all existing base indices and
+caches intact, uses the reserved profile fields for explicit coordinate and
+displacement controls, generalises the displaced field to
+$d'(p)=d(p)-h(p)$ with independent positive and negative gains and band-limited
+multi-scale detail, replaces the first-order tetrahedral normal estimate with a
+central-difference gradient of the final field, expands the recipe/subtype
+library with real mathematical detail, and adds CPU contract tests plus render
+presets that the main integration agent can execute on the GPU.
+\end{abstract}
+
+\tableofcontents
+
+\section{Scope and constraints}
+
+The work item owns \texttt{src/geometry/procedural/**},
+\texttt{shaders/includes/procedural/**}, the octree raymarch field/accept/shadow/
+shade/debug shader modules (excluding the dynamic-SDF files owned by another
+work item), \texttt{src/geometry/materials/**}, the procedural material and
+texture-lab widgets, the procedural scene material groups, CPU tests and the
+procedural material specifications. The shared 288-byte GPU profile record in
+\texttt{shaders/types/ProceduralTextureParamsGpu.glsl} is owned by another
+concurrent task and must not change size or field offsets. Similarly
+\texttt{src/render/passes/octree} is only touched if absolutely necessary; the
+design below explicitly avoids requiring any new binding, descriptor or UBO
+field.
+
+\section{Audit of the existing implementation}
+\label{sec:existing}
+
+\subsection{GPU profile and catalogue}
+
+The engine has 113 source texture triples in
+\texttt{src/geometry/materials/SceneMaterialTable.cpp}, mirrored by 113
+procedural profiles in \texttt{assets/materials/scene.vkprocedural}. Each
+profile is packed by \texttt{packProceduralTextureParameters()} into a
+288-byte std430 record:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Offset & Field & Content \\
+\midrule
+0 & \texttt{header} (uvec4) & base, family (0..12), subtype, seed\\
+16--175 & \texttt{colorA..extraA} & 10 $\times$ vec4 colours/structure/surface/extra controls\\
+192 & \texttt{componentA} & primary/secondary/joint/accent percentages\\
+208 & \texttt{componentB} & organicBlend, sdfRelief, technique (0/1/2), sdfEnabled\\
+224 & \texttt{qualityParams} & geometry/shading detail multipliers, octaves, candidate radius\\
+240 & \texttt{lipParams} & $L_q$, $1/L_q$, \emph{z/w reserved (were 0)}\\
+256 & \texttt{cellParams} & cell counts + flags (bond/warp/valid)\\
+272 & \texttt{cellOffset} & gravel constant lattice offset xyz, \emph{w reserved (was 0)}\\
+\bottomrule
+\end{tabular}
+\end{center}
+The record is bound at generator compute binding 0 and as a 113-entry scene
+table at set 0 binding 45. The scene-side evaluator
+(\texttt{ProceduralMaterialScene.glsl}) resolves a procedural brush through
+the brush-index MSB, looks up the profile and evaluates either the legacy
+three-dimensional family evaluator (\texttt{ProceduralMaterial3D.glsl} plus
+\texttt{materials/Proc3Material*.glsl}) or the studio GPU graph when a
+definition graph is present. The 13 families, 108 subtype files and 113
+profiles are described in \texttt{docs/specs/procedural\_materials.md}.
+
+\subsection{Existing geometry path}
+
+For a procedural brush with \texttt{sdfEnabled} and relief depth
+\[
+R(p)= \operatorname{clamp}(\texttt{sdfRelief},0,8)\,
+       \operatorname{clamp}(\texttt{relief},0,2)\,
+       \operatorname{clamp}(\texttt{bumpAmplitude},0,2)
+\]
+the current \texttt{rmBaseFieldExLipMaterial()} does one of two things:
+\begin{enumerate}[nosep]
+\item \emph{Union / Intersection technique.} Let $d_b(p)$ be the base
+  octree trilinear field, $P_{\text{raw}}(q)$ the signed family field in tile
+  units and $L_q$ the CPU conservative bound in \texttt{lipParams.x}. The
+  material solid field in world metres is
+  $P(p)=P_{\text{raw}}(q)\,t_w/L_q$ with $t_w=1/w_s$ the world tile size and
+  $w_s$ derived from the per-vertex UV scale. In the shell
+  $\operatorname{shell}=|d_b|-R$ the march evaluates
+  \[
+  F = \max\bigl(\min(d_b,\max(P,\operatorname{shell})),\,
+                 \min(P,\,R-|d_b|)\bigr).
+  \]
+  This creates real protruding and carved volumes, is flagged as a CSG field,
+  and normals use \texttt{rmCsgNormal()} (a regular-tetrahedron forward
+  difference of the combined field).
+\item \emph{SurfaceShift technique.} The field is
+  $F=d_b - h(p)$, with
+  $h(p)=\operatorname{clamp}(-P_{\text{raw}}(q)\cdot 1.65,-1,1)\,R$ and a
+  declared Lipschitz contribution
+  $L_h=1.65\,R\,L_q/t_w$. Normals use \texttt{rmDisplacedNormal()}, a
+  regular-tetrahedron gradient of the scalar shift field combined with the
+  base normal.
+\end{enumerate}
+The Lab brush evaluates a weighted sum of up to eight entries' shifts and also
+uses the scalar path. Outside the shell/band the base field is used as a
+conservative early-out surrogate. Lipschitz bounds are computed analytically on
+the CPU by \texttt{ProceduralSdfBounds::lipschitzBoundQ()} and mirrored in the
+shader; stepping uses $\eta\,\mathrm{clearance}/\mathrm{lip}$ with
+$\eta=0.98$ and clamps steps to procedural cell-lattice faces.
+
+\subsection{Shadows, AO, GI, water, reflections and shading}
+
+The primary, shadow, water secondary-lobe and (in the flat variant) GI /
+continuation paths all call the same \texttt{rmFieldExLip()} family. Shadow
+rays evaluate the same displaced/CSG field at the inherited hit LOD and skip
+snow. \texttt{rmSdfAO} samples the same field at four hemisphere probes.
+Water reflection/refraction lobes call \texttt{rmMarchSolidRoots} which calls
+the same field and \texttt{rmHitAllowed()} normal reconstruction. Solid
+shading (\texttt{SolidSurface.glsl} / \texttt{MaterialMixSample.glsl}) samples
+the 3D material at the hit point for albedo, roughness, metallic, AO, water
+and wetness; normal maps are only applied to non-procedural contributions
+because the procedural hit normal is treated as the field normal. A noted
+RADV/ACO workaround in \texttt{RaymarchCompactTrace.glsl} makes
+\texttt{rmIndirectGeometryAware()} return false in the procedural solid-shade
+variant so GI and transparent continuation use the base-field approximation
+there rather than the full combined field.
+
+\subsection{Coordinates and UI}
+
+Procedural coordinates are currently world-anchored isotropic 3D coordinates
+$q=p\,w_s$ with $w_s=\tfrac12(|\text{uvScale}_x|+|\text{uvScale}_y|)$ times
+the mix contribution scale. There is no explicit per-profile coordinate-space
+selector, global scale/frequency multiplier, orientation or local origin, and
+the UI exposes no displacement polarity, multi-scale detail or debug-step
+controls beyond the existing generator previews and global octree debug views.
+The Procedural Texture Lab has world/object mapping (inverse quaternion and
+scale) in its own table; the scene profile path does not.
+
+\subsection{Recipe library coverage}
+
+The 13 families cover most requested categories, but several requested
+materials are only aliases or weakly differentiated: limestone/sandstone/
+basalt/slate/marble/weathered/eroded/cracked rock recipes mostly share one
+rock body; snow is one subtype and there is no ice; bark lacks moss/lichen/root
+variants; soil lacks explicit compacted/loose/stony/sandy/organic-debris
+recipes; vegetation lacks fallen-leaf/root/forest-floor derivations as distinct
+structural recipes; metal lacks painted/corroded/worn variants beyond rusted
+steel; coating lacks explicit cracked-concrete/mortar recipes. Many subtype
+files are parameter-only flags over a shared family body. Some controls are
+weakly connected to geometry (e.g.\ \texttt{porosity}, \texttt{crackAmount},
+\texttt{edgeWear}) and several source-profile roughness targets are extreme
+because the loaded roughness maps are inconsistent.
+
+\section{Identified limitations and requirements mapping}
+\label{sec:limits}
+
+\begin{enumerate}[nosep]
+\item \textbf{Displacement semantics.} There is no independent positive and
+  negative displacement control, no explicit overall strength, multi-scale
+  detail amplitudes/frequencies or influence control. SurfaceShift has a
+  single clamped signed field; Union/Intersection have a shell CSG but no
+  additional scalar detail on the final SDF. Multi-scale noise in geometry is
+  implicit in a few recipes and not configurable per profile.
+\item \textbf{Field math and stepping.} Stepping is conservative for the
+  existing bounds, but adding any new displacement must extend
+  $L'\le L_d+L_h$ (and clearance/band bounds) consistently; otherwise
+  high-frequency detail can miss surfaces. The CSG early-out band and child
+  skip bound must include the new scalar detail amplitude.
+\item \textbf{Normals.} \texttt{rmCsgNormal} and \texttt{rmDisplacedNormal}
+  use one-sided tetrahedral differences and a fixed cell-face clamp, not
+  central differences with adaptive $\varepsilon$. Snow adjustment and
+  puddle normal flattening are applied separately; there is no single
+  documented final-field normal contract for all ray classes.
+\item \textbf{Consistency.} Primary/shadow/AO/water use the same field; GI
+  in the procedural shade variant uses the documented compact base-field
+  fallback (ACO stability workaround), which must be stated honestly or
+  removed only with verification.
+\item \textbf{Coordinates.} No explicit world/local space, global scale or
+  transform controls; UI does not expose them.
+\item \textbf{Blending.} The hierarchical mix blends appearance and bump
+  dominance, but geometric displacement is not explicitly weighted by mix
+  influence, and material combinations have no per-contribution displacement
+  weighting/softening of boundaries.
+\item \textbf{Coverage.} Missing or thin recipes for several requested
+  categories; several existing recipes are too uniform/contrasty at close and
+  far distances and need spatially meaningful multi-scale variation.
+\item \textbf{UI and diagnostics.} Existing widgets must gain organised
+  material/coordinate/displacement/appearance/debug controls; debug modes
+  for final SDF normals, displacement magnitude, material weights, Lipschitz
+  conservative stepping and LOD need to be usable from the procedural widget
+  or existing debug set without breaking IDs.
+\end{enumerate}
+
+\section{Proposed architecture and changes}
+\label{sec:architecture}
+
+\subsection{Zero-layout-change GPU control encoding}
+
+The 288-byte record layout and all offsets stay unchanged. The reserved
+fields are assigned explicit, documented meanings:
+\begin{itemize}[nosep]
+\item \texttt{lipParams.x} remains the conservative q-space Lipschitz bound
+  $L_q$ and \texttt{lipParams.y} remains $1/L_q$ (so existing bounds and
+  validators keep working).
+\item \texttt{lipParams.z} becomes the signed coordinate frequency/scale:
+  magnitude is the global coordinate multiplier (default $1$), sign selects
+  space (positive = world, negative = material-local). Old records with
+  $z=0$ decode to world/1.0.
+\item \texttt{cellOffset.xyz} becomes the material-local origin (metres);
+  \texttt{cellOffset.w} is the local yaw rotation in radians. The former
+  constant gravel lattice offset moves into a profile flag
+  (\texttt{cellParams.w} bit 4) and is reconstructed in the lattice helpers,
+  preserving the existing gravel field and bounds.
+\item \texttt{lipParams.w} stores a packed integer (exact in float32 below
+  $2^{24}$) of six fields: positive displacement gain, negative displacement
+  gain, overall displacement strength, multi-scale detail frequency
+  multiplier, detail/noise intensity, and scale-count + influence. A zero
+  word decodes to legacy defaults (gains 1, strength 1, detail 1, noise 0,
+  single scale, influence 0), so older serialized settings remain valid.
+\end{itemize}
+CPU settings gain the corresponding editable fields, with JSON/document
+serialisation reading new keys optionally (defaults for old files). Packing,
+validation, equality and the widget use the same definitions.
+
+\subsection{Continuous 3D coordinates}
+
+For each profile we evaluate
+\[
+q(p) = \begin{cases}
+  p \cdot (w_s\,f_c), & \text{world mode},\\
+  R_y(\theta)\,(p-o)\cdot(w_s\,f_c), & \text{local mode},
+\end{cases}
+\]
+with $w_s$ the existing UV-density-derived world frequency, $f_c$ the
+coordinate frequency, $o$ the local origin and $\theta$ the yaw. Because the
+rotation is orthogonal, the Lipschitz scaling due to coordinates is still
+uniform and multiplicative; direction transforms for cell-boundary distances
+use $R_y(\theta)\,\mathrm{dir}\cdot(w_s f_c)$ and the conservative bounds are
+multiplied by $f_c$. World mode is the default, continuous and seam-free in
+all three dimensions; local mode is a rigid material frame that stays
+continuous across octree cells. All mapping types for loaded textures remain
+untouched. The same transformed coordinate and direction are used by geometry,
+normals, cell clamps and shading.
+
+\subsection{Multi-scale asymmetric displacement for the final SDF}
+
+We define a signed height field in world metres
+\[
+h(p) = s\,\Bigl[g_+(r)\,\max(r,0) + g_-(r)\,\min(r,0)\Bigr]\,\rho
+       + s\,\nu\, \rho \sum_{k=0}^{N-1} W_k\,\omega_k(q),
+\]
+where $\rho$ is the profile relief amplitude, $s$ the overall strength,
+$r\in[-1,1]$ the signed structural material relief (for SurfaceShift the
+existing clamped field; for CSG the material solid relation is retained and
+the extra detail is applied to the final CSG field), $g_+,g_-$ the positive/
+negative gains, $\nu$ the noise intensity, $N\in\{1..4\}$ the number of
+active scales, $W_k$ fixed normalised weights $(0.45,0.30,0.17,0.08)$
+truncated to $N$, and $\omega_k$ deterministic periodic 3D wave functions at
+integer frequencies derived from the profile's existing macro/detail/grain/
+fiber scale controls and the detail-scale multiplier. Frequencies are rounded
+to integers so they wrap exactly at the tile boundary; all wave terms are
+analytic and cheap during marching (no hash/noise loops in geometry).
+
+For scalar displacement materials the final field is
+\[
+F(p) = d_b(p) - h(p).
+\]
+For CSG materials, the shell CSG field $F_{\text{csg}}$ already includes
+union/carve components; scalar detail is applied only as a bounded surface
+perturbation:
+\[
+F(p) = F_{\text{csg}}(p) - h_{\text{detail}}(p),
+\]
+with $h_{\text{detail}}$ bound smaller than the shell depth so components are
+preserved and gaps cannot be filled beyond a controlled amount. The
+existing Union/Intersection solid/gap volumes remain true geometry and now
+also receive multi-scale asymmetric detail.
+
+\subsection{Conservative Lipschitz bound and stepping}
+
+Let $L_d\le 1$ be the normalised base/CSG field bound and
+\[
+L_h \le s\,\rho\,\bigl(\max(g_+,g_-)\,L_r + \nu\, f_{\text{detail}}\sum_k W_k L_{\omega,k}\bigr)
+\]
+the world-space gradient bound, where $L_r=1.65 L_q/t_w$ for SurfaceShift
+$r$ and $L_{\omega,k}$ is the analytic partial-derivative norm of
+\texttt{proc3Wave} at the integer frequency
+($\|\partial_q\omega\|\le (0.8/3)\,2\pi\,\|\text{freq}\|\cdot(4,3,4)$).
+For CSG, $L_d$ is the max of node, material and shell bounds and $h$ adds
+$L_h$. The field evaluator returns
+\[
+\mathrm{lip} = L_d + L_h,\qquad
+\mathrm{clearance} = \max(|F| - e_{\text{base}},\, 0),
+\]
+and every primary, shadow, AO, water-lobe and GI/continuation march uses the
+conservative step $\eta\,\mathrm{clearance}/\mathrm{lip}$ with $\eta=0.98$,
+cell-face clamps, and finite guards. Outside-band early-outs are widened by
+the full displacement amplitude band including the detail bound, and
+Empty/Solid child skip bounds include the same detail amplitude so no
+displaced surface is culled. The cost is safe, not exact: the field is a
+conservative distance estimator, not an exact Euclidean SDF, and the report
+documents where the bound is conservative (extra steps near high-frequency
+detail). Quality presets only filter micro detail/shading octaves as before;
+geometric positions/frequencies stay stable across octree LODs.
+
+\subsection{Final-field normals}
+
+Normals are computed from the final displaced/composed field $d'$ with
+adaptive central differences:
+\[
+\grad d'(p)\approx
+\left(\frac{d'(p+\varepsilon e_x)-d'(p-\varepsilon e_x)}{2\varepsilon},
+      \frac{d'(p+\varepsilon e_y)-d'(p-\varepsilon e_y)}{2\varepsilon},
+      \frac{d'(p+\varepsilon e_z)-d'(p-\varepsilon e_z)}{2\varepsilon}\right),
+\]
+and $\hat n=\grad d'/\|\grad d'\|$. The epsilon is chosen from the hit
+screen-space footprint, the owning cell size and the distance to the cell
+face: $\varepsilon = \mathrm{clamp}(\text{normalEps},\;10^{-5}\text{m},\;
+0.5\,\text{faceDistance})$, scaled so the stencil is precision-aware and
+never crosses a discontinuity face; if the stencil would be too small for
+float precision, a larger face-clamped value is used. A shared helper returns
+the final-field value used by both marching and the 6-tap central normal, so
+primary, shadow, AO, water secondary rays, reflections/refractions and GI use
+the same geometry rule and orientation convention (front-facing after
+normalization). Snow is folded into the same helper where active. Normal maps
+only add sub-geometric micro-detail on non-procedural contributions and never
+replace the displaced SDF normal. Central differences with 6+1 field samples
+are more expensive than 4+1; callers reuse the field evaluator within the
+cell and the hit path remains one normal evaluation per accepted hit. A
+central-tetrahedron alternative is documented as a cheaper future option but
+the axis central stencil is the reference.
+
+\subsection{Rendering consistency}
+
+All ray classes call \texttt{rmEvaluateSurfaceGeometry()}/
+\texttt{rmBaseFieldExLip()} and the same normal helper. Shadow rays use the
+same displaced field/params and the raised-detail/all bounds for the shadow
+origin bias; cavities self-shadow through the same field. AO probes sample the
+same final field. Water refracted/reflected solid hits use the same hit
+resolution and normals. The existing ACO stability fallback in
+\texttt{RaymarchCompactTrace.glsl} is a known limitation: if it cannot be
+removed safely without GPU verification, it stays documented as the only
+remaining approximation and is not silently described as exact. Material
+blending (below) weights the displacement field by the same contribution
+weights as shading so boundaries blend geometry and appearance coherently.
+
+\subsection{Material blending}
+
+The hierarchical mix already resolves up to four contributions with
+normalised weights. The overhaul weights each procedural contribution's
+material field/displacement by its mix influence and keeps independent
+per-contribution albedo, roughness, metallic, specular, AO, normal variation
+and displacement; the displacement maximum bound uses the contribution weights
+and the blend transition uses a bounded slope so transitions remain
+Lipschitz. Existing Material Groups, Terrain Group Mixers and explicit
+Texture Mixers keep their IDs/semantics; additional combos (soil+grass,
+stone+moss, wet/dry soil, sand+stones, snow+rock, mud+vegetation, weathered
+concrete, forest ground) are validated with CPU weight tests and can be used
+as scene material presets.
+
+\subsection{Expanded material library}
+
+Existing family recipes are improved in-place with spatial multi-scale
+detail, more realistic strata/crack/pore/grain distributions, reduced
+excessive contrast and explicit wet response (roughness variation across
+surfaces rather than a flat wet value). New subtypes are added to existing
+families with real math and their own recipe files/family branches and CPU
+defaults, preserving all existing base indices (0..112) and cache behaviour:
+\begin{itemize}[nosep]
+\item Ground: compacted/loose/sandy/stony soil, organic debris, roots,
+  forest humus and ice/snow variants.
+\item Rock: marble/limestone/sandstone/basalt/slate/weathered/eroded/cracked/
+  embedded-particle variants with distinct strata, vein, fracture and inclusion
+  functions.
+\item Sand/sediment: desert, fine/coarse, wet, stony, pebbles/gravel.
+\item Bark/wood/vegetation: bark moss/lichen/root and wood rough/smooth/
+  weathered/mossy variants, fallen leaves/forest floor, grass dry/lush.
+\item Water-related: shallow/deep/wet/foam/ripple response fields and wet
+  films in relevant recipes.
+\item Manufactured: rough/cracked concrete, mortar, corrosion/paint/worn
+  metal, ceramic/glaze variants.
+\end{itemize}
+New named recipe catalogue entries are exposed for selection and testing
+without changing the 113 material base count or texture-array layer layout
+(they map to existing base profiles/subtypes through a recipe preset library
+and/or new subtype selection in the UI). The recipe catalog is validated by
+CPU tests for IDs, names, families, finite parameters and coverage of the
+requested categories; no material is merely a colour rename (each recipe
+changes structural functions/parameters and displacement/detail).
+
+\subsection{UI changes}
+
+The Procedural Materials widget gains organised sections (preserving all
+existing controls and behaviour):
+\begin{itemize}[nosep]
+\item Coordinate Space (World/Local), Coordinate Frequency/Scale, Local
+  Origin XYZ, Local Yaw, and world/local coordinate readout.
+\item Displacement: enable/SDF toggle, positive gain, negative gain, overall
+  strength, amplitude/SDF relief, detail scale multiplier, noise intensity,
+  number of scales, influence, material-specific relief controls, quality.
+\item Surface appearance: albedo components, roughness, metallic, specular/
+  shininess, AO, emission/glaze, wetness/spatial roughness variation.
+\item Recipe library selector and new subtype/material combinations.
+\item Diagnostics: buttons/modes for original SDF vs displaced SDF, final
+  normals, normal orientation, displacement magnitude, material weights,
+  boundaries, Lipschitz/stepping diagnostics and LOD, mapped to existing
+  debug IDs where available and new IDs appended in the owned debug files.
+\end{itemize}
+
+\subsection{Performance strategy}
+
+Geometry detail uses only cheap analytic periodic waves (bounded integer
+frequencies) and the existing family fields; no fBm/hash noise is added to the
+marched field. The final normal uses central differences only at accepted
+hits; shadow/reflection paths reuse the same evaluation functions, exact
+sample caches and LOD/step budgets already present. Multi-scale count is
+bounded to 4, detail frequencies are rounded and capped, and the conservative
+Lipschitz bound allows the existing \texttt{clearance/lip} stepping to remain
+safe. CPU microbenchmarks measure field/height/gradient and packing costs and
+compare before/after step counts on representative ray-proxy cases. GPU
+benchmark methodology and scene presets are supplied for the main agent to
+run.
+
+\section{Validation plan (Tests A--J)}
+\label{sec:tests}
+
+\begin{description}[leftmargin=1.5em,style=nextline]
+\item[A. Continuous 3D coordinates] Source/contract checks that geometry and
+  shading share the transformed coordinate; tile-periodicity checks on
+  \texttt{proc3Wave}/\texttt{proc3Warp}; world/local transform round-trip and
+  no-seam continuity tests at cell boundaries.
+\item[B. Positive displacement] CPU proxy field $F=d-h$: outward zero-set
+  movement, silhouette change, intersection/hit shift, normal direction;
+  validation scene preset with multi-scale rock.
+\item[C. Negative displacement] Independent negative gain: inward cavities,
+  removal, bounded penetration; preset wet/cracked mud, snow cavities.
+\item[D. Normals] Analytical vs central-difference gradient comparison on
+  analytic SDFs, orientation, unit length, tolerance, and degenerate fallback
+  checks; contract test checks the shader uses the shared central helper.
+\item[E. Multi-scale safe stepping] Simulated ray march with
+  $L'=L_d+L_h$, clearance checks and step counts, no missed crossings on
+  rock/multi-scale presets.
+\item[F. Blending] CPU MaterialMixEvaluator weight normalization,
+  continuity, per-contribution displacement weighting and request combos.
+\item[G. Grazing lighting/shadows] Render preset camera/light instructions
+  for grazing sun; shadow field uses same displaced params.
+\item[H. Reflections/refractions] Water preset/instructions and CPU check
+  that secondary ray field/normal calls are shared.
+\item[I. Octree LOD] CPU/shader source checks that child skip bounds and
+  early-out bands include the new displacement bounds; root/LOD amplitude
+  independent of LOD.
+\item[J. Performance] CPU microbenchmark before/after (field evaluation,
+  multi-scale height, central normal, packing) and GPU benchmark script
+  instructions/measurement template.
+\end{description}
+
+\section{Known limitations before implementation}
+
+\begin{itemize}[nosep]
+\item The procedural material is a conservative SDF-like field built from
+  octree trilinear reconstruction plus periodic analytic fields; it is not an
+  exact global Euclidean distance field. The reported Lipschitz bound is
+  conservative, and high-frequency multi-scale detail can increase step counts.
+\item The profile GPU layout is fixed at 288 bytes due to concurrent
+  ownership; new controls are packed into reserved fields with documented
+  quantization for integer fields, and the signed coordinate frequency uses
+  the sign bit for world/local selection.
+\item GI in the procedural solid-shade variant still has the documented RADV
+  ACO compile-stability fallback unless GPU verification allows removing it.
+\item New recipes are authored mathematical approximations of real materials,
+  not scanned data; all parameters remain editable.
+\item GPU renders/validation are executed by the main integration agent; this
+  work item verifies CPU contract tests, shader syntax where feasible, and
+  source-level parity checks.
+\end{itemize}
+
+\section{Post-implementation results}
+\label{sec:results}
+
+This section is updated after implementation with the concrete field/function
+changes, new material/subtype list and counts, test outputs, microbenchmark
+numbers and remaining limitations.
+
+\end{document}
