@@ -1,10 +1,12 @@
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 
 #include "src/geometry/procedural/ProceduralSdfBounds.hpp"
+#include "src/geometry/procedural/ProceduralDisplacementEncoding.hpp"
 #include "src/geometry/procedural/ProceduralTextureDocument.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
@@ -1614,6 +1616,46 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.07f, 0.055f, 0.035f}, {0.15f, 0.11f, 0.07f},
                           {0.03f, 0.025f, 0.02f}, {0.12f, 0.18f, 0.07f});
                 s.fiberScale = 10.0f; s.roughness = 0.95f;
+            } else if (subtype == 8) { // Compacted soil
+                setColors(s, {0.20f, 0.16f, 0.115f}, {0.36f, 0.29f, 0.20f},
+                          {0.075f, 0.06f, 0.045f}, {0.20f, 0.29f, 0.12f});
+                s.relief = 0.45f; s.crackAmount = 0.10f; s.porosity = 0.22f;
+                s.roughness = 0.92f; s.patternScale = 3.2f;
+            } else if (subtype == 9) { // Loose soil
+                setColors(s, {0.19f, 0.14f, 0.09f}, {0.34f, 0.25f, 0.16f},
+                          {0.07f, 0.055f, 0.04f}, {0.20f, 0.30f, 0.11f});
+                s.relief = 0.80f; s.porosity = 0.50f; s.crackAmount = 0.18f;
+                s.roughness = 0.95f; s.patternScale = 5.0f;
+            } else if (subtype == 10) { // Sandy soil
+                setColors(s, {0.42f, 0.32f, 0.19f}, {0.60f, 0.48f, 0.29f},
+                          {0.16f, 0.12f, 0.07f}, {0.30f, 0.34f, 0.16f});
+                s.relief = 0.55f; s.grainScale = 36.0f; s.roughness = 0.90f;
+            } else if (subtype == 11) { // Stony soil
+                setColors(s, {0.21f, 0.18f, 0.14f}, {0.38f, 0.34f, 0.28f},
+                          {0.07f, 0.06f, 0.05f}, {0.22f, 0.29f, 0.13f});
+                s.relief = 0.85f; s.porosity = 0.28f; s.crackAmount = 0.20f;
+                s.roughness = 0.90f;
+            } else if (subtype == 12) { // Organic debris
+                setColors(s, {0.20f, 0.13f, 0.065f}, {0.36f, 0.25f, 0.13f},
+                          {0.055f, 0.04f, 0.025f}, {0.28f, 0.24f, 0.11f});
+                s.relief = 0.85f; s.mossAmount = 0.10f; s.roughness = 0.93f;
+                s.hueJitter = 0.55f; s.cellJitter = 0.85f;
+            } else if (subtype == 13) { // Roots
+                setColors(s, {0.16f, 0.11f, 0.065f}, {0.31f, 0.22f, 0.13f},
+                          {0.045f, 0.032f, 0.02f}, {0.18f, 0.28f, 0.10f});
+                s.relief = 0.90f; s.fiberScale = 14.0f; s.roughness = 0.92f;
+            } else if (subtype == 14) { // Ice
+                setColors(s, {0.42f, 0.55f, 0.64f}, {0.64f, 0.77f, 0.84f},
+                          {0.18f, 0.27f, 0.34f}, {0.70f, 0.84f, 0.90f});
+                s.relief = 0.35f; s.roughness = 0.16f; s.shininess = 0.75f;
+                s.glaze = 0.65f; s.wetness = 0.20f; s.porosity = 0.02f;
+                s.crackAmount = 0.30f; s.mossAmount = 0.0f;
+            } else if (subtype == 15) { // Frozen ice
+                setColors(s, {0.52f, 0.60f, 0.66f}, {0.72f, 0.79f, 0.83f},
+                          {0.28f, 0.34f, 0.38f}, {0.78f, 0.85f, 0.88f});
+                s.relief = 0.48f; s.roughness = 0.48f; s.shininess = 0.40f;
+                s.glaze = 0.30f; s.porosity = 0.22f; s.crackAmount = 0.42f;
+                s.mossAmount = 0.0f;
             }
             break;
 
@@ -1635,6 +1677,14 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.07f, 0.18f, 0.045f}, {0.17f, 0.29f, 0.075f},
                           {0.025f, 0.06f, 0.02f}, {0.22f, 0.32f, 0.11f});
                 s.mossAmount = 0.35f;
+            } else if (subtype == 5) { // Wet grass
+                setColors(s, {0.075f, 0.20f, 0.045f}, {0.17f, 0.33f, 0.075f},
+                          {0.025f, 0.055f, 0.02f}, {0.30f, 0.38f, 0.14f});
+                s.wetness = 0.55f; s.roughness = 0.62f; s.glaze = 0.25f;
+            } else if (subtype == 6) { // Root-bound turf
+                setColors(s, {0.09f, 0.20f, 0.05f}, {0.20f, 0.32f, 0.085f},
+                          {0.06f, 0.045f, 0.025f}, {0.26f, 0.24f, 0.12f});
+                s.relief = 0.78f; s.patternScale = 8.0f; s.mossAmount = 0.10f;
             }
             break;
 
@@ -1679,6 +1729,34 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
             } else if (subtype == 9) { // Chipped boulder
                 s.erosion = 0.65f; s.crackAmount = 0.45f; s.relief = 1.0f;
                 s.patternScale = 3.0f;
+            } else if (subtype == 10) { // Marble
+                setColors(s, {0.64f, 0.63f, 0.60f}, {0.82f, 0.81f, 0.77f},
+                          {0.20f, 0.20f, 0.20f}, {0.42f, 0.40f, 0.36f});
+                s.roughness = 0.24f; s.shininess = 0.72f; s.glaze = 0.60f;
+                s.relief = 0.40f; s.crackAmount = 0.10f; s.porosity = 0.04f;
+                s.warp = 0.85f; s.strataScale = 3.0f;
+            } else if (subtype == 11) { // Weathered rock
+                setColors(s, {0.30f, 0.29f, 0.26f}, {0.48f, 0.45f, 0.39f},
+                          {0.10f, 0.09f, 0.075f}, {0.20f, 0.30f, 0.11f});
+                s.erosion = 0.80f; s.porosity = 0.40f; s.mossAmount = 0.20f;
+                s.roughness = 0.88f;
+            } else if (subtype == 12) { // Eroded rock
+                setColors(s, {0.34f, 0.31f, 0.25f}, {0.54f, 0.49f, 0.40f},
+                          {0.12f, 0.10f, 0.08f}, {0.24f, 0.32f, 0.13f});
+                s.erosion = 0.95f; s.porosity = 0.28f; s.roughness = 0.86f;
+                s.relief = 0.80f;
+            } else if (subtype == 13) { // Cracked rock
+                setColors(s, {0.24f, 0.23f, 0.22f}, {0.42f, 0.39f, 0.35f},
+                          {0.04f, 0.035f, 0.035f}, {0.16f, 0.26f, 0.10f});
+                s.crackAmount = 0.85f; s.jointDepth = 0.75f; s.relief = 0.95f;
+            } else if (subtype == 14) { // Embedded pebbles
+                setColors(s, {0.30f, 0.27f, 0.23f}, {0.52f, 0.45f, 0.37f},
+                          {0.09f, 0.075f, 0.065f}, {0.34f, 0.33f, 0.28f});
+                s.crackAmount = 0.30f; s.hueJitter = 0.65f; s.roughness = 0.84f;
+            } else if (subtype == 15) { // Mossy limestone
+                setColors(s, {0.45f, 0.42f, 0.36f}, {0.64f, 0.60f, 0.52f},
+                          {0.14f, 0.13f, 0.10f}, {0.18f, 0.32f, 0.085f});
+                s.porosity = 0.55f; s.mossAmount = 0.65f; s.roughness = 0.90f;
             }
             break;
 
@@ -1702,6 +1780,25 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 s.wetness = 0.85f; s.roughness = 0.42f; s.relief = 0.45f;
             } else if (subtype == 4) { // Pebbled sand
                 s.grainScale = 14.0f; s.relief = 0.8f; s.patternScale = 8.0f;
+            } else if (subtype == 5) { // Desert sand
+                setColors(s, {0.62f, 0.49f, 0.29f}, {0.80f, 0.67f, 0.43f},
+                          {0.30f, 0.22f, 0.12f}, {0.68f, 0.54f, 0.32f});
+                s.relief = 0.62f; s.patternScale = 5.5f; s.roughness = 0.90f;
+                s.grainScale = 40.0f; s.porosity = 0.10f;
+            } else if (subtype == 6) { // Stony sand
+                setColors(s, {0.42f, 0.37f, 0.29f}, {0.63f, 0.56f, 0.44f},
+                          {0.15f, 0.12f, 0.09f}, {0.60f, 0.52f, 0.40f});
+                s.relief = 0.85f; s.patternScale = 7.5f; s.grainScale = 18.0f;
+                s.hueJitter = 0.45f;
+            } else if (subtype == 7) { // Fine sediment
+                setColors(s, {0.48f, 0.41f, 0.31f}, {0.66f, 0.58f, 0.44f},
+                          {0.20f, 0.16f, 0.11f}, {0.56f, 0.49f, 0.36f});
+                s.relief = 0.32f; s.grainScale = 46.0f; s.roughness = 0.88f;
+            } else if (subtype == 8) { // Wet rippled sand
+                setColors(s, {0.30f, 0.26f, 0.18f}, {0.46f, 0.40f, 0.28f},
+                          {0.10f, 0.08f, 0.055f}, {0.36f, 0.31f, 0.21f});
+                s.wetness = 0.80f; s.roughness = 0.38f; s.relief = 0.55f;
+                s.glaze = 0.22f;
             }
             break;
 
@@ -1728,6 +1825,26 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
             } else if (subtype == 4) { // Slurry
                 s.wetness = 0.95f; s.roughness = 0.28f; s.relief = 0.35f;
                 s.crackAmount = 0.05f; s.warp = 0.7f;
+            } else if (subtype == 5) { // Compacted mud
+                setColors(s, {0.21f, 0.17f, 0.12f}, {0.38f, 0.31f, 0.22f},
+                          {0.075f, 0.06f, 0.045f}, {0.20f, 0.27f, 0.12f});
+                s.wetness = 0.25f; s.roughness = 0.78f; s.relief = 0.40f;
+                s.crackAmount = 0.10f; s.porosity = 0.16f;
+            } else if (subtype == 6) { // Loose mud
+                setColors(s, {0.18f, 0.14f, 0.10f}, {0.34f, 0.26f, 0.18f},
+                          {0.06f, 0.045f, 0.035f}, {0.18f, 0.26f, 0.10f});
+                s.wetness = 0.35f; s.roughness = 0.82f; s.relief = 0.78f;
+                s.jointWidth = 0.11f; s.jointDepth = 0.55f;
+            } else if (subtype == 7) { // Deep cracked mud
+                setColors(s, {0.29f, 0.23f, 0.16f}, {0.45f, 0.37f, 0.26f},
+                          {0.045f, 0.032f, 0.022f}, {0.22f, 0.26f, 0.12f});
+                s.wetness = 0.0f; s.roughness = 0.94f; s.crackAmount = 0.95f;
+                s.jointWidth = 0.075f; s.jointDepth = 0.85f; s.relief = 0.85f;
+            } else if (subtype == 8) { // Organic mud
+                setColors(s, {0.10f, 0.085f, 0.055f}, {0.21f, 0.17f, 0.10f},
+                          {0.035f, 0.028f, 0.02f}, {0.16f, 0.28f, 0.09f});
+                s.wetness = 0.70f; s.roughness = 0.48f; s.relief = 0.60f;
+                s.mossAmount = 0.40f; s.accentAmount = 0.35f; s.porosity = 0.35f;
             }
             break;
 
@@ -1751,6 +1868,20 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.36f, 0.32f, 0.26f}, {0.56f, 0.50f, 0.42f},
                           {0.14f, 0.12f, 0.10f}, {0.28f, 0.32f, 0.16f});
                 s.patternScale = 14.0f; s.relief = 0.6f; s.grainScale = 30.0f;
+            } else if (subtype == 5) { // Stony sediment
+                setColors(s, {0.30f, 0.28f, 0.24f}, {0.48f, 0.44f, 0.37f},
+                          {0.12f, 0.105f, 0.085f}, {0.26f, 0.31f, 0.16f});
+                s.patternScale = 8.0f; s.relief = 0.75f; s.hueJitter = 0.50f;
+            } else if (subtype == 6) { // Wet gravel
+                setColors(s, {0.14f, 0.14f, 0.13f}, {0.29f, 0.28f, 0.25f},
+                          {0.035f, 0.035f, 0.03f}, {0.12f, 0.20f, 0.09f});
+                s.wetness = 0.88f; s.roughness = 0.32f; s.glaze = 0.28f;
+                s.patternScale = 11.0f;
+            } else if (subtype == 7) { // Loose stones
+                setColors(s, {0.28f, 0.26f, 0.23f}, {0.46f, 0.42f, 0.36f},
+                          {0.10f, 0.09f, 0.075f}, {0.22f, 0.30f, 0.13f});
+                s.patternScale = 7.0f; s.relief = 1.0f; s.jointDepth = 0.65f;
+                s.cellJitter = 0.90f;
             }
             break;
 
@@ -1800,6 +1931,35 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.35f, 0.17f, 0.09f}, {0.50f, 0.27f, 0.15f},
                           {0.16f, 0.15f, 0.13f}, {0.18f, 0.26f, 0.10f});
                 s.patternScale = 7.0f; s.patternAspect = 1.5f; s.hueJitter = 0.5f;
+            } else if (subtype == 10) { // Hex concrete pavers
+                setColors(s, {0.39f, 0.39f, 0.36f}, {0.56f, 0.55f, 0.50f},
+                          {0.17f, 0.17f, 0.15f}, {0.22f, 0.29f, 0.12f});
+                s.patternScale = 6.5f; s.patternAspect = 1.0f;
+                s.jointWidth = 0.045f; s.jointDepth = 0.55f;
+            } else if (subtype == 11) { // Rough concrete
+                setColors(s, {0.40f, 0.39f, 0.36f}, {0.58f, 0.56f, 0.51f},
+                          {0.16f, 0.15f, 0.13f}, {0.26f, 0.30f, 0.17f});
+                s.relief = 0.62f; s.erosion = 0.45f; s.porosity = 0.42f;
+                s.roughness = 0.90f; s.patternScale = 4.5f;
+            } else if (subtype == 12) { // Cracked concrete
+                setColors(s, {0.36f, 0.35f, 0.33f}, {0.54f, 0.52f, 0.48f},
+                          {0.095f, 0.09f, 0.085f}, {0.22f, 0.28f, 0.14f});
+                s.relief = 0.70f; s.crackAmount = 0.70f; s.jointWidth = 0.03f;
+                s.jointDepth = 0.65f; s.porosity = 0.28f;
+            } else if (subtype == 13) { // Mortar
+                setColors(s, {0.48f, 0.46f, 0.42f}, {0.66f, 0.63f, 0.58f},
+                          {0.30f, 0.28f, 0.24f}, {0.36f, 0.34f, 0.26f});
+                s.relief = 0.38f; s.porosity = 0.48f; s.grainScale = 34.0f;
+                s.roughness = 0.88f; s.crackAmount = 0.12f;
+            } else if (subtype == 14) { // Worn brick
+                setColors(s, {0.38f, 0.16f, 0.085f}, {0.54f, 0.27f, 0.14f},
+                          {0.20f, 0.18f, 0.15f}, {0.20f, 0.27f, 0.10f});
+                s.erosion = 0.60f; s.relief = 0.90f; s.porosity = 0.25f;
+            } else if (subtype == 15) { // Weathered brick
+                setColors(s, {0.32f, 0.20f, 0.14f}, {0.48f, 0.34f, 0.25f},
+                          {0.12f, 0.11f, 0.095f}, {0.22f, 0.32f, 0.11f});
+                s.erosion = 0.78f; s.crackAmount = 0.32f; s.mossAmount = 0.25f;
+                s.roughness = 0.90f; s.porosity = 0.30f;
             }
             break;
 
@@ -1870,6 +2030,18 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                           {0.13f, 0.095f, 0.065f}, {0.19f, 0.26f, 0.10f});
                 s.patternAspect = 1.7f; s.patternScale = 6.0f;
                 s.roughness = 0.58f; s.glaze = 0.35f;
+            } else if (subtype == 13) { // Glazed ceramic
+                setColors(s, {0.22f, 0.42f, 0.45f}, {0.38f, 0.60f, 0.62f},
+                          {0.07f, 0.14f, 0.16f}, {0.72f, 0.80f, 0.74f});
+                s.roughness = 0.18f; s.shininess = 0.85f; s.glaze = 0.88f;
+                s.relief = 0.55f; s.porosity = 0.06f; s.crackAmount = 0.08f;
+                s.mossAmount = 0.0f;
+            } else if (subtype == 14) { // Worn ceramic
+                setColors(s, {0.42f, 0.34f, 0.25f}, {0.60f, 0.51f, 0.39f},
+                          {0.14f, 0.11f, 0.085f}, {0.20f, 0.28f, 0.11f});
+                s.roughness = 0.62f; s.glaze = 0.25f; s.relief = 0.70f;
+                s.erosion = 0.65f; s.crackAmount = 0.40f; s.porosity = 0.25f;
+                s.mossAmount = 0.15f;
             }
             if (hasToken(name, "Stylized")) {
                 s.erosion = 0.42f; s.jointWidth = 0.075f;
@@ -1906,6 +2078,27 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.22f, 0.17f, 0.11f}, {0.39f, 0.31f, 0.20f},
                           {0.055f, 0.045f, 0.035f}, {0.22f, 0.28f, 0.12f});
                 s.patternAspect = 1.2f; s.roughness = 0.88f; s.mossAmount = 0.12f;
+            } else if (subtype == 9) { // Smooth wood
+                setColors(s, {0.36f, 0.22f, 0.11f}, {0.55f, 0.38f, 0.22f},
+                          {0.10f, 0.06f, 0.035f}, {0.36f, 0.27f, 0.13f});
+                s.roughness = 0.48f; s.shininess = 0.55f; s.glaze = 0.35f;
+                s.relief = 0.55f; s.crackAmount = 0.08f; s.erosion = 0.12f;
+                s.fiberScale = 16.0f;
+            } else if (subtype == 10) { // Mossy wood
+                setColors(s, {0.18f, 0.14f, 0.085f}, {0.33f, 0.27f, 0.16f},
+                          {0.045f, 0.035f, 0.025f}, {0.16f, 0.30f, 0.075f});
+                s.roughness = 0.92f; s.mossAmount = 0.55f; s.accentAmount = 0.45f;
+                s.crackAmount = 0.30f; s.erosion = 0.42f;
+            } else if (subtype == 11) { // Lichen wood
+                setColors(s, {0.26f, 0.24f, 0.19f}, {0.43f, 0.40f, 0.33f},
+                          {0.06f, 0.055f, 0.045f}, {0.48f, 0.52f, 0.34f});
+                s.roughness = 0.90f; s.mossAmount = 0.35f; s.accentAmount = 0.42f;
+                s.erosion = 0.52f; s.crackAmount = 0.35f;
+            } else if (subtype == 12) { // Weathered roots
+                setColors(s, {0.20f, 0.14f, 0.075f}, {0.36f, 0.27f, 0.15f},
+                          {0.05f, 0.035f, 0.02f}, {0.24f, 0.30f, 0.12f});
+                s.relief = 0.78f; s.roughness = 0.90f; s.erosion = 0.55f;
+                s.fiberScale = 14.0f; s.crackAmount = 0.28f; s.mossAmount = 0.20f;
             }
             break;
 
@@ -1943,6 +2136,21 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.23f, 0.23f, 0.22f}, {0.40f, 0.39f, 0.37f},
                           {0.06f, 0.06f, 0.055f}, {0.25f, 0.32f, 0.17f});
                 s.erosion = 0.50f; s.mossAmount = 0.18f;
+            } else if (subtype == 7) { // Mossy bark
+                setColors(s, {0.15f, 0.12f, 0.075f}, {0.29f, 0.24f, 0.15f},
+                          {0.03f, 0.025f, 0.015f}, {0.15f, 0.32f, 0.07f});
+                s.mossAmount = 0.65f; s.accentAmount = 0.55f; s.roughness = 0.95f;
+                s.jointDepth = 0.85f;
+            } else if (subtype == 8) { // Lichen bark
+                setColors(s, {0.22f, 0.21f, 0.17f}, {0.38f, 0.36f, 0.30f},
+                          {0.05f, 0.05f, 0.04f}, {0.46f, 0.50f, 0.36f});
+                s.mossAmount = 0.35f; s.accentAmount = 0.45f; s.roughness = 0.93f;
+                s.erosion = 0.52f;
+            } else if (subtype == 9) { // Root bark
+                setColors(s, {0.22f, 0.15f, 0.085f}, {0.38f, 0.28f, 0.17f},
+                          {0.05f, 0.035f, 0.02f}, {0.22f, 0.30f, 0.11f});
+                s.relief = 0.85f; s.roughness = 0.90f; s.fiberScale = 10.0f;
+                s.jointDepth = 0.60f; s.crackAmount = 0.30f;
             }
             break;
 
@@ -2003,6 +2211,23 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                           {0.04f, 0.045f, 0.05f}, {0.20f, 0.38f, 0.32f});
                 s.roughness = 0.52f; s.metallic = 0.05f; s.glaze = 0.2f;
                 s.patternScale = 9.0f; s.relief = 0.9f; s.shininess = 0.35f;
+            } else if (subtype == 11) { // Painted metal
+                setColors(s, {0.20f, 0.34f, 0.42f}, {0.38f, 0.54f, 0.62f},
+                          {0.06f, 0.09f, 0.10f}, {0.42f, 0.34f, 0.24f});
+                s.roughness = 0.42f; s.shininess = 0.35f; s.metallic = 0.15f;
+                s.glaze = 0.30f; s.erosion = 0.45f; s.accentAmount = 0.35f;
+                s.relief = 0.65f;
+            } else if (subtype == 12) { // Corroded metal
+                setColors(s, {0.19f, 0.17f, 0.15f}, {0.34f, 0.30f, 0.26f},
+                          {0.04f, 0.032f, 0.028f}, {0.40f, 0.20f, 0.075f});
+                s.roughness = 0.80f; s.metallic = 0.28f; s.accentAmount = 0.60f;
+                s.porosity = 0.48f; s.erosion = 0.62f; s.glaze = 0.0f;
+                s.relief = 0.75f;
+            } else if (subtype == 13) { // Worn metal
+                setColors(s, {0.42f, 0.43f, 0.44f}, {0.62f, 0.63f, 0.64f},
+                          {0.09f, 0.095f, 0.10f}, {0.32f, 0.31f, 0.27f});
+                s.roughness = 0.46f; s.metallic = 0.75f; s.glaze = 0.20f;
+                s.erosion = 0.55f; s.relief = 0.72f; s.patternScale = 5.0f;
             }
             break;
 
@@ -2048,6 +2273,26 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
                 setColors(s, {0.38f, 0.38f, 0.36f}, {0.56f, 0.55f, 0.52f},
                           {0.14f, 0.14f, 0.13f}, {0.24f, 0.30f, 0.16f});
                 s.porosity = 0.35f; s.crackAmount = 0.25f; s.erosion = 0.38f;
+            } else if (subtype == 9) { // Rough concrete
+                setColors(s, {0.40f, 0.39f, 0.36f}, {0.58f, 0.56f, 0.51f},
+                          {0.16f, 0.15f, 0.13f}, {0.26f, 0.30f, 0.17f});
+                s.porosity = 0.46f; s.erosion = 0.50f; s.roughness = 0.92f;
+                s.relief = 0.75f; s.detailScale = 7.0f;
+            } else if (subtype == 10) { // Cracked concrete
+                setColors(s, {0.36f, 0.35f, 0.33f}, {0.54f, 0.52f, 0.48f},
+                          {0.09f, 0.085f, 0.08f}, {0.22f, 0.28f, 0.14f});
+                s.crackAmount = 0.72f; s.jointWidth = 0.03f;
+                s.jointDepth = 0.65f; s.porosity = 0.30f; s.relief = 0.72f;
+            } else if (subtype == 11) { // Mortar
+                setColors(s, {0.48f, 0.46f, 0.42f}, {0.66f, 0.63f, 0.58f},
+                          {0.30f, 0.28f, 0.24f}, {0.36f, 0.34f, 0.26f});
+                s.relief = 0.40f; s.porosity = 0.46f; s.grainScale = 34.0f;
+                s.roughness = 0.88f; s.crackAmount = 0.12f;
+            } else if (subtype == 12) { // Worn paint
+                setColors(s, {0.58f, 0.56f, 0.50f}, {0.76f, 0.73f, 0.66f},
+                          {0.27f, 0.25f, 0.21f}, {0.35f, 0.26f, 0.18f});
+                s.erosion = 0.62f; s.relief = 0.50f; s.roughness = 0.76f;
+                s.accentAmount = 0.38f; s.porosity = 0.18f;
             } else if (subtype == 0) { // Smooth plaster
                 s.roughness = 0.70f; s.relief = 0.4f; s.porosity = 0.12f;
                 s.crackAmount = 0.08f;
@@ -2135,6 +2380,75 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
     s.sdfRelief = 1.0f;
     s.sdfEnabled = true;
 
+    // Continuous 3D coordinate defaults: world space, frequency 1. Local
+    // transforms and frequency are explicit per-profile controls.
+    s.coordinateSpace = ProceduralCoordinateSpace::World;
+    s.coordinateFrequency = 1.0f;
+    s.coordinateOrigin = glm::vec3(0.0f);
+    s.coordinateYawDeg = 0.0f;
+
+    // Multi-scale true-SDF displacement defaults: symmetric gains, detail
+    // noise tuned per family so rock/bark/leaf detail is richer while soft
+    // snow/sand stays smooth; scales are bounded to 1..4.
+    s.displacementPositive = 1.0f;
+    s.displacementNegative = 1.0f;
+    s.displacementStrength = 1.0f;
+    s.displacementDetailScale = 1.0f;
+    s.displacementNoiseIntensity = 0.30f;
+    s.displacementScales = 3u;
+    s.displacementInfluence = 0.75f;
+    switch (family) {
+        case F::Ground:
+            s.displacementNoiseIntensity = (subtype == 5) ? 0.18f : 0.36f;
+            s.displacementScales = (subtype == 5) ? 2u : 3u;
+            break;
+        case F::Grass:
+            s.displacementNoiseIntensity = 0.38f;
+            break;
+        case F::Rock:
+            s.displacementNoiseIntensity = 0.46f;
+            s.displacementScales = 4u;
+            break;
+        case F::Sand:
+            s.displacementNoiseIntensity = 0.22f;
+            s.displacementScales = 2u;
+            break;
+        case F::Mud:
+            s.displacementNoiseIntensity = 0.28f;
+            break;
+        case F::Gravel:
+            s.displacementNoiseIntensity = 0.34f;
+            break;
+        case F::Masonry:
+            s.displacementNoiseIntensity = 0.28f;
+            break;
+        case F::Tile:
+            s.displacementNoiseIntensity = 0.18f;
+            break;
+        case F::Wood:
+            s.displacementNoiseIntensity = 0.32f;
+            break;
+        case F::Bark:
+            s.displacementNoiseIntensity = 0.44f;
+            s.displacementScales = 4u;
+            break;
+        case F::Metal:
+            s.displacementNoiseIntensity = 0.16f;
+            s.displacementScales = 2u;
+            break;
+        case F::Coating:
+            s.displacementNoiseIntensity = 0.30f;
+            break;
+        case F::Organic:
+            s.displacementNoiseIntensity = 0.26f;
+            break;
+        default:
+            break;
+    }
+    if (subtype == 5 && family == F::Ground) { // Snow
+        s.displacementScales = 2u;
+    }
+
     applyAuthoredTextureOverrides(s, name);
     applyAnalysisOverrides(s, name);
 
@@ -2157,14 +2471,21 @@ ProceduralCompositionTechnique defaultTechnique(F family, uint32_t subtype,
     using T = ProceduralCompositionTechnique;
     switch (family) {
         case F::Ground:
-            if (subtype == 4 || subtype == 5) return T::SurfaceShift;
+            if (subtype == 4 || subtype == 5 || subtype == 14 || subtype == 15)
+                return T::SurfaceShift;
             return T::Union;
         case F::Sand:
-            if (subtype == 0 || subtype == 1 || subtype == 3)
+            if (subtype == 0 || subtype == 1 || subtype == 3 ||
+                subtype == 5 || subtype == 7 || subtype == 8)
                 return T::SurfaceShift;
             return T::Union;
         case F::Mud:
-            if (subtype == 0 || subtype == 3 || subtype == 4)
+            if (subtype == 0 || subtype == 3 || subtype == 4 ||
+                subtype == 5 || subtype == 7 || subtype == 8)
+                return T::SurfaceShift;
+            return T::Union;
+        case F::Masonry:
+            if (subtype == 11 || subtype == 12 || subtype == 13)
                 return T::SurfaceShift;
             return T::Union;
         case F::Tile:
@@ -2174,7 +2495,8 @@ ProceduralCompositionTechnique defaultTechnique(F family, uint32_t subtype,
                 return T::Intersection;
             return T::Union;
         case F::Wood:
-            return subtype == 7 ? T::SurfaceShift : T::Union;
+            return (subtype == 7 || subtype == 12) ? T::SurfaceShift
+                                                   : T::Union;
         case F::Bark:
             return subtype == 2 ? T::SurfaceShift : T::Union;
         case F::Metal:
@@ -2182,7 +2504,7 @@ ProceduralCompositionTechnique defaultTechnique(F family, uint32_t subtype,
         case F::Coating:
             if (subtype == 0 || subtype == 1 || subtype == 2 ||
                 subtype == 3 || subtype == 4 || subtype == 6 ||
-                subtype == 8)
+                subtype == 8 || subtype >= 9)
                 return T::SurfaceShift;
             return T::Union;
         case F::Organic:
@@ -2238,6 +2560,17 @@ void resetProceduralTextureSettings(uint32_t baseIndex,
     settings.subtype = info->defaultSubtype;
 }
 
+void applyProceduralTextureSubtypeDefaults(ProceduralTextureFamily family,
+                                           uint32_t subtype,
+                                           ProceduralTextureSettings& settings) {
+    settings = ProceduralTextureSettings{};
+    const uint32_t count = proceduralTextureSubtypeCount(family);
+    const uint32_t cleanSub = count > 0 ? std::min(subtype, count - 1u) : 0u;
+    applyFamilyDefaults(settings, family, cleanSub, 0u, "");
+    settings.technique = defaultTechnique(family, cleanSub, "");
+    settings.subtype = cleanSub;
+}
+
 ProceduralTextureParamsGpu packProceduralTextureParameters(
     uint32_t baseIndex, const ProceduralTextureSettings& s,
     uint32_t resolution, const ProceduralSdfSettings* quality) {
@@ -2278,17 +2611,41 @@ ProceduralTextureParamsGpu packProceduralTextureParameters(
     const float cand = q.pebbleCandidateRadius > 0 ? 1.0f : 0.0f;
     g.qualityParams = glm::vec4(detailX, detailY, octaves, cand);
     const float Lq = ProceduralSdfBounds::lipschitzBoundQ(g);
-    g.lipParams = glm::vec4(Lq, 1.0f / Lq, 0.0f, 0.0f);
+    // Signed coordinate frequency: positive = world, negative = local.
+    const float coordFrequency =
+        std::clamp(s.coordinateFrequency, 0.05f, 32.0f);
+    const bool localSpace =
+        s.coordinateSpace == ProceduralCoordinateSpace::Local;
+    ProceduralDisplacementControls disp;
+    disp.positiveGain = s.displacementPositive;
+    disp.negativeGain = s.displacementNegative;
+    disp.strength = s.displacementStrength;
+    disp.detailScale = s.displacementDetailScale;
+    disp.noiseIntensity = s.displacementNoiseIntensity;
+    disp.scales = std::clamp(s.displacementScales, 1u, 4u);
+    disp.influence = s.displacementInfluence;
+    const float dispWord = static_cast<float>(
+        packProceduralDisplacementWord(disp));
+    g.lipParams = glm::vec4(Lq, 1.0f / Lq,
+                            localSpace ? -coordFrequency : coordFrequency,
+                            dispWord);
     glm::vec3 cellCounts(1.0f);
-    glm::vec3 cellOffset(0.0f);
+    glm::vec3 latticeOffset(0.0f);
     int cellBond = 0;
     bool cellWarp = true;
     const bool hasCell = ProceduralSdfBounds::cellLattice(
-        g, cellCounts, cellBond, cellOffset, cellWarp);
+        g, cellCounts, cellBond, latticeOffset, cellWarp);
+    const bool hasLatticeOffset =
+        std::fabs(latticeOffset.x) > 1.0e-6f ||
+        std::fabs(latticeOffset.y) > 1.0e-6f ||
+        std::fabs(latticeOffset.z) > 1.0e-6f;
     const float cellFlags = static_cast<float>(
-        (hasCell ? 8 : 0) | ((cellBond & 3) << 0) | (cellWarp ? 4 : 0));
+        (hasCell ? 8 : 0) | ((cellBond & 3) << 0) | (cellWarp ? 4 : 0) |
+        (hasLatticeOffset ? 16 : 0));
     g.cellParams = glm::vec4(cellCounts, cellFlags);
-    g.cellOffset = glm::vec4(cellOffset, 0.0f);
+    const float yawRad = glm::radians(s.coordinateYawDeg);
+    g.cellOffset = glm::vec4(s.coordinateOrigin.x, s.coordinateOrigin.y,
+                             s.coordinateOrigin.z, yawRad);
     (void)resolution;
     return g;
 }
@@ -2314,6 +2671,11 @@ bool proceduralTextureSettingsEqual(const ProceduralTextureSettings& a,
         a.macroScale, a.fiberScale, a.cellJitter, a.hueJitter,
         a.primaryFraction, a.secondaryFraction, a.jointFraction, a.accentFraction,
         a.organicBlend, a.sdfRelief,
+        a.coordinateFrequency, a.coordinateOrigin.x, a.coordinateOrigin.y,
+        a.coordinateOrigin.z, a.coordinateYawDeg,
+        a.displacementPositive, a.displacementNegative,
+        a.displacementStrength, a.displacementDetailScale,
+        a.displacementNoiseIntensity, a.displacementInfluence,
     };
     const float bf[] = {
         b.colorVariation, b.secondaryMix, b.jointTint, b.accentAmount,
@@ -2326,8 +2688,15 @@ bool proceduralTextureSettingsEqual(const ProceduralTextureSettings& a,
         b.macroScale, b.fiberScale, b.cellJitter, b.hueJitter,
         b.primaryFraction, b.secondaryFraction, b.jointFraction, b.accentFraction,
         b.organicBlend, b.sdfRelief,
+        b.coordinateFrequency, b.coordinateOrigin.x, b.coordinateOrigin.y,
+        b.coordinateOrigin.z, b.coordinateYawDeg,
+        b.displacementPositive, b.displacementNegative,
+        b.displacementStrength, b.displacementDetailScale,
+        b.displacementNoiseIntensity, b.displacementInfluence,
     };
     for (size_t i = 0; i < sizeof(af) / sizeof(af[0]); ++i)
         if (af[i] != bf[i]) return false;
-    return a.sdfEnabled == b.sdfEnabled && a.technique == b.technique;
+    return a.sdfEnabled == b.sdfEnabled && a.technique == b.technique &&
+           a.coordinateSpace == b.coordinateSpace &&
+           a.displacementScales == b.displacementScales;
 }

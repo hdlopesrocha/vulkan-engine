@@ -8,8 +8,11 @@ Public contracts live in their owning headers:
 | `ProceduralSdfNodeOp.hpp` | Node operator catalogue/descriptors |
 | `ProceduralSdfGraphValidation.hpp` | Graph validation results and validators |
 | `ProceduralSdfGraphCompiler.hpp` / `.cpp` | `ProceduralSdfGraphCompileStats`, `compileProceduralSdfGraphProgram()` (validation, dependency DCE/remap, deterministic GPU program packing) |
-| `ProceduralTextureCatalog.hpp`, `ProceduralTextureFamily.hpp` | Texture catalogue/family queries |
-| `ProceduralTextureSettings.hpp`, `ProceduralSdfBounds.hpp` | Packed procedural settings and bound helpers |
+| `ProceduralTextureCatalog.hpp`, `ProceduralTextureFamily.hpp` | Texture catalogue/family queries, expanded subtype name tables (`proceduralTextureSubtypeCount/Name`, 161 subtypes) |
+| `ProceduralTextureSettings.hpp`, `ProceduralSdfBounds.hpp` | Packed procedural settings (including coordinate and displacement controls), `applyProceduralTextureSubtypeDefaults()`, and bound helpers |
+| `ProceduralCoordinateSpace.hpp/.cpp` | `enum class ProceduralCoordinateSpace { World = 0, Local = 1, Count }`, `kProceduralCoordinateSpaceCount`, `proceduralCoordinateSpaceName()` |
+| `ProceduralDisplacementEncoding.hpp/.cpp` | `ProceduralDisplacementControls`, `packProceduralDisplacementWord()`, `unpackProceduralDisplacementWord()` (24-bit word in reserved `lipParams.w`) |
+| `ProceduralMaterialRecipe.hpp`, `ProceduralMaterialRecipeCatalog.hpp/.cpp` | `ProceduralMaterialRecipe` (`id`, `name`, `category`, `description`, `family`, `subtype`, `baseProfile`, `shaderFile`, `newSubtype`), `proceduralMaterialRecipes()` (112 entries), `findProceduralMaterialRecipe()`, `applyProceduralMaterialRecipe()` |
 | `ProceduralSdfGraphGpuPack.hpp` | Deterministic graph GPU packing |
 | `ProceduralTextureStudioCatalog.hpp`, `ProceduralCompositionTechnique.hpp` | Studio definitions and composition techniques |
 | `ProceduralTextureSourceMetrics.hpp` | Source metric tables |
@@ -82,3 +85,49 @@ public:
 (or the staged/parent copies). `resetProceduralTextureSettings()` and
 `proceduralTextureInfo()` read it as the source of truth; the compiled family
 recipes remain a fallback if the asset is absent.
+
+Optional JSON keys added by the true-displacement overhaul (older files load
+with defaults): `coordinateSpace` (0 world, 1 local), `coordinateFrequency`
+(clamped 0.05..32), `coordinateOrigin` (vec3), `coordinateYawDeg`,
+`displacementPositive`/`displacementNegative` (0..2), `displacementStrength`
+(0..1.5), `displacementDetailScale` (0.25..3.36),
+`displacementNoiseIntensity`/`displacementInfluence` (0..1) and
+`displacementScales` (1..4).
+
+## Procedural settings, coordinate and displacement controls (`ProceduralTextureSettings.hpp`)
+
+`ProceduralTextureSettings` adds: `ProceduralCoordinateSpace coordinateSpace =
+World`, `float coordinateFrequency = 1.0f`, `glm::vec3 coordinateOrigin{0}`,
+`float coordinateYawDeg = 0.0f`, `float displacementPositive = 1.0f`,
+`displacementNegative = 1.0f`, `displacementStrength = 1.0f`,
+`displacementDetailScale = 1.0f`, `displacementNoiseIntensity = 0.30f`,
+`uint32_t displacementScales = 3u`, `float displacementInfluence = 0.75f`.
+`packProceduralTextureParameters()` keeps the fixed 288-byte
+`ProceduralTextureParamsGpu` layout: `lipParams = (L_q, 1/L_q,
+local ? -frequency : frequency, float(packedDisplacementWord))`,
+`cellParams.w` carries cell flags with bit 4 marking the legacy constant gravel
+lattice offset, and `cellOffset = (origin.xyz, yawRadians)`.
+
+`void applyProceduralTextureSubtypeDefaults(ProceduralTextureFamily family,
+uint32_t subtype, ProceduralTextureSettings& settings)` resets to neutral
+family/subtype defaults (technique, colours, structure, surface, displacement)
+for expanded subtype recipes.
+
+## Material recipe catalogue (`ProceduralMaterialRecipeCatalog.hpp/.cpp`)
+
+```cpp
+const std::vector<ProceduralMaterialRecipe>& proceduralMaterialRecipes();
+const ProceduralMaterialRecipe* findProceduralMaterialRecipe(std::string_view id);
+bool applyProceduralMaterialRecipe(uint32_t recipeIndex, uint32_t baseProfile,
+                                   ProceduralTextureSettings& out);
+```
+
+The 112 recipes comprise all 48 expanded subtype materials (each with its own
+categorized GLSL file) plus 64 curated recipes over the 113 original profiles
+across ground, snow/ice, grass, rock, sand, mud, gravel, masonry, tile, wood,
+bark, metal, coating and organic categories. Applying an existing-profile
+recipe resets that base profile and selects its subtype; applying a new-subtype
+recipe applies expanded subtype defaults and a deterministic seed derived from
+the target base profile and recipe index. Out-of-range indices return false.
+The catalogue is validation/test-covered in `tests/procedural_displacement_test.cpp`
+(ids unique, every `shaderFile` exists, recipe applies subtype + SDF enabled).

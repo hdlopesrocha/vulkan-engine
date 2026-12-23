@@ -10,6 +10,7 @@
 #include "src/geometry/procedural/ProceduralSdfGraphCompiler.hpp"
 #include "src/geometry/procedural/ProceduralSdfGraphValidation.hpp"
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/ProceduralDisplacementEncoding.hpp"
 #include "src/geometry/procedural/ProceduralTextureSourceMetrics.hpp"
 #include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
 #include "src/geometry/procedural/lab/LabCompositionMath.hpp"
@@ -138,9 +139,22 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
         const float relief = std::clamp(e.settings.sdfRelief, 0.0f, 8.0f) *
                              std::clamp(e.settings.relief, 0.0f, 2.0f) *
                              std::clamp(e.settings.bumpAmplitude, 0.0f, 2.0f);
-        maxRelief = std::max(maxRelief, relief);
+        ProceduralDisplacementControls disp;
+        disp.positiveGain = e.settings.displacementPositive;
+        disp.negativeGain = e.settings.displacementNegative;
+        disp.strength = e.settings.displacementStrength;
+        disp.detailScale = e.settings.displacementDetailScale;
+        disp.noiseIntensity = e.settings.displacementNoiseIntensity;
+        disp.scales = e.settings.displacementScales;
+        disp.influence = e.settings.displacementInfluence;
+        const float gain = std::max(disp.positiveGain, disp.negativeGain);
+        const float detailMax = disp.noiseIntensity * 0.24f * 0.8f;
+        const float effectiveRelief =
+            relief * std::clamp(disp.strength, 0.0f, 1.5f) *
+            (std::max(gain, 0.0f) + detailMax);
+        maxRelief = std::max(maxRelief, effectiveRelief);
         const float lq = std::max(dst.params.lipParams.x, 1.0e-4f);
-        maxBound = std::max(maxBound, relief * lq);
+        maxBound = std::max(maxBound, effectiveRelief * lq);
     }
     out.mapping = glm::vec4(
         static_cast<float>(static_cast<uint32_t>(clean.viewer.mappingSpace)),

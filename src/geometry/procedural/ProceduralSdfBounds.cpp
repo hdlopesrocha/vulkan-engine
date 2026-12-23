@@ -95,19 +95,22 @@ bool ProceduralSdfBounds::cellLattice(const ProceduralTextureParamsGpu& p,
     auto maxf = [](float a, float b) { return std::max(a, b); };
 
     if (fam == 0) {
+        if (sub == 14 || sub == 15) return false;
         counts = glm::vec3(rounded(maxf(2.0f, rows * 0.75f)));
     } else if (fam == 1) {
         counts = glm::vec3(rounded(maxf(2.0f, rows)));
     } else if (fam == 2) {
         counts = glm::vec3(rounded(maxf(1.5f, rows * 0.55f)));
     } else if (fam == 3) {
-        if (sub == 0 || sub == 1 || sub == 3) return false;
+        if (sub == 0 || sub == 1 || sub == 3 || sub == 5 || sub == 7 ||
+            sub == 8)
+            return false;
         const float cells = maxf(2.0f, rows);
         counts = glm::vec3(rounded(cells * 1.7f));
     } else if (fam == 4) {
         const float cells = maxf(2.0f, rows);
-        if (sub == 0 || sub == 3 || sub == 4) {
-            if (sub == 4) return false;
+        if (sub == 4) return false;
+        if (sub == 0 || sub == 3 || sub == 5 || sub == 7 || sub == 8) {
             counts = glm::vec3(rounded(maxf(2.0f, cells * 0.8f)));
         } else {
             counts = glm::vec3(rounded(cells));
@@ -120,6 +123,7 @@ bool ProceduralSdfBounds::cellLattice(const ProceduralTextureParamsGpu& p,
                            rounded(cells * 1.35f));
         offset = glm::vec3(0.37f, 0.61f, 0.19f);
     } else if (fam == 6) {
+        if (sub == 11 || sub == 12 || sub == 13) return false;
         float cellY = maxf(2.0f, rows);
         float cellX = maxf(2.0f, std::floor(cellY * maxf(aspect, 0.5f) + 0.5f));
         // Bricks are square in plan: match the shader's cellZ = cellX.
@@ -169,6 +173,7 @@ bool ProceduralSdfBounds::cellLattice(const ProceduralTextureParamsGpu& p,
         counts = glm::vec3(rounded(cellX), rounded(cellY), rounded(cellZ));
         bond = b;
     } else if (fam == 8) {
+        if (sub == 12) return false;
         float cellY = maxf(1.0f, rows);
         float cellX = maxf(1.0f, std::floor(cellY * maxf(aspect, 0.02f) + 0.5f));
         float cellZ = maxf(1.0f, std::floor(cellY * 0.5f + 0.5f));
@@ -190,10 +195,11 @@ bool ProceduralSdfBounds::cellLattice(const ProceduralTextureParamsGpu& p,
     } else if (fam == 10) {
         const float cells = maxf(1.0f, rows);
         if (sub == 0) return false;
-        if (sub == 8 || sub == 9 || sub == 10 || sub == 1) {
-            const float cn = (sub == 8 || sub == 9)
-                ? maxf(2.0f, cells * 1.5f)
-                : maxf(2.0f, cells);
+        if (sub == 8 || sub == 9 || sub == 10 || sub == 1 ||
+            sub == 11 || sub == 12) {
+            const float mult = (sub == 8 || sub == 9) ? 1.5f
+                               : ((sub == 12) ? 1.6f : 1.0f);
+            const float cn = maxf(2.0f, cells * mult);
             counts = glm::vec3(rounded(cn));
         } else {
             const float cy = maxf(1.0f, cells);
@@ -218,10 +224,12 @@ bool ProceduralSdfBounds::cellLattice(const ProceduralTextureParamsGpu& p,
             bond = 1;
         } else if (sub == 2 || sub == 6) {
             counts = glm::vec3(rounded(maxf(2.0f, cells)));
-        } else if (sub == 8) {
+        } else if (sub == 8 || sub == 9 || sub == 11) {
             const float pc = maxf(2.0f, std::floor(p.shapeC.x * 0.5f + 0.5f));
             counts = glm::vec3(rounded(pc));
             useWarp = false;
+        } else if (sub == 10) {
+            counts = glm::vec3(rounded(maxf(2.0f, cells)));
         } else {
             return false;
         }
@@ -262,7 +270,29 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         const double cells = static_cast<double>(latticeCounts.x);
         const double Cs = cells * Jw;
         const double Lbody = Jw * lipWave1F(std::max(2.0f, rowsF * 0.7f));
-        if (sub == 5) {
+        if (sub == 14 || sub == 15) {
+            // Continuous ice fields with analytic drift, grain, fracture and
+            // optional bubble-cavity terms.
+            const double Ldrift = Jw * lipWave1F(std::max(2.0f, rowsF * 0.8f));
+            const double Lfine = Jw * lipWave3F(
+                std::max(2.0f, rowsF * 0.5f), std::max(2.0f, rowsF * 0.25f),
+                std::max(2.0f, rowsF * 0.4f));
+            const double Lfrac = Jw * lipWave3F(
+                std::max(2.0f, rowsF * 1.2f), std::max(2.0f, rowsF * 0.5f),
+                std::max(2.0f, rowsF * 1.1f));
+            const double LcrackSlope = lipSmoothstep(0.015, 0.12);
+            double Lice = 0.22 * Ldrift + 0.10 * Lfine +
+                          0.16 * LcrackSlope * Lfrac +
+                          0.30 * erg * Lmacro;
+            if (sub == 15) {
+                const double Lbub = Jw * lipWave3F(
+                    std::max(2.0f, rowsF * 1.6f), std::max(2.0f, rowsF * 0.8f),
+                    std::max(2.0f, rowsF * 1.4f));
+                Lice = std::max(Lice,
+                    0.10 * lipSmoothstep(0.42, 0.65) * Lbub);
+            }
+            L = Lice;
+        } else if (sub == 5) {
             const double Ldrift = Jw * lipWave1F(std::max(2.0f, rowsF * 1.4f));
             L = 0.30 * Lbody + 0.14 * Ldrift + 0.40 * erg * Lmacro;
         } else {
@@ -271,7 +301,18 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
             const double coeff = (0.06 + 0.16 * clampd(p.shapeC.z, 0.0, 1.0)) *
                                  clampd(p.shapeA.w, 0.25, 1.5);
             Lsoil += coeff * Lfiss;
-            const double Lstone = 2.2 * Cs;
+            if (sub == 9) {
+                Lsoil += Jw * (0.11 * lipWave1F(std::max(2.0f, rowsF * 1.3f)) +
+                               0.05 * lipWave1F(std::max(2.0f, rowsF * 2.1f)));
+            } else if (sub == 10) {
+                Lsoil += 0.15 * Jw * lipWave3F(
+                    std::max(2.0f, rowsF * 0.6f), std::max(2.0f, rowsF * 0.2f),
+                    std::max(2.0f, rowsF * 0.4f));
+            } else if (sub == 11) {
+                Lsoil += 0.05 * Jw * lipWave1F(std::max(2.0f, rowsF * 0.9f));
+            }
+            const double Lstone = (sub == 12 || sub == 13) ? 2.2 * Cs
+                                                          : 2.2 * Cs;
             L = std::max(Lsoil, Lstone);
         }
     } else if (fam == 1) {
@@ -292,8 +333,22 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         double Lbase = 0.55 * Lbody + 0.12 * Llayers + Lmacro * erg;
         const double Cs = static_cast<double>(latticeCounts.x) * Jw;
         const double Lgap = lipSmoothstep(0.0, jw * 0.45 + 0.02) * Cs;
-        Lbase += (0.16 + 0.26 * clampd(p.shapeA.w, 0.0, 1.5)) * Lgap;
-        const double Lchunk = 2.0 * Cs;
+        double crackMul = 1.0;
+        if (sub == 13) crackMul = 1.65;
+        Lbase += crackMul * (0.16 + 0.26 * clampd(p.shapeA.w, 0.0, 1.5)) *
+                 Lgap;
+        // Additional subtype equations: smooth erosion wave, marble veins and
+        // embedded pebble chunks.
+        Lbase += 0.06 * Jw * lipWave1F(std::max(2.0f, rowsF * 0.45f));
+        if (sub == 10) {
+            const double cells = std::max(1.5, static_cast<double>(rowsF) * 0.55);
+            const double linear = kPi2 * Jw *
+                std::sqrt(cells * 1.20 * cells * 1.20 + 0.42 * 0.42 +
+                          cells * 0.80 * cells * 0.80);
+            const double phase = linear + kPi2 * 0.95 * Lmacro;
+            Lbase += (0.10 * lipSmoothstep(0.02, 0.24) + 0.035) * phase;
+        }
+        const double Lchunk = 2.4 * Cs;
         L = std::max(Lbase, Lchunk);
     } else if (fam == 3) {
         const double LbodyW = lipWave1F(std::max(2.0f, rowsF * 0.5f));
@@ -301,8 +356,15 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         const float linNormF = rowsF * std::sqrt(1.0f + 0.22f * 0.22f + 0.41f * 0.41f);
         const double linNorm = static_cast<double>(linNormF);
         const double Lripple = kPi2 * Jw * (linNorm + 0.55 * LbodyW);
-        const double LbodySd = 0.26 * Lripple + 0.22 * Lbody + Lmacro * erg;
-        if (sub == 0 || sub == 1 || sub == 3) {
+        double rippleGain = 1.0;
+        if (sub == 5) rippleGain = 1.45;
+        else if (sub == 8) rippleGain = 1.25;
+        else if (sub == 6) rippleGain = 0.85;
+        else if (sub == 7) rippleGain = 0.65;
+        const double LbodySd = 0.26 * rippleGain * Lripple +
+                               0.22 * Lbody + Lmacro * erg;
+        if (sub == 0 || sub == 1 || sub == 3 || sub == 5 || sub == 7 ||
+            sub == 8) {
             L = LbodySd;
         } else {
             const double C2 = static_cast<double>(latticeCounts.x) * Jw;
@@ -312,18 +374,32 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
     } else if (fam == 4) {
         const float cellsF = std::max(2.0f, rowsF);
         const double Lbody = Jw * lipWave1F(std::max(2.0f, cellsF * 0.6f));
-        if (sub == 0 || sub == 3 || sub == 4) {
+        if (sub == 0 || sub == 3 || sub == 4 || sub == 5 || sub == 7 ||
+            sub == 8) {
             const double Ldet = Jw * lipWave1F(std::max(2.0f, cellsF * 1.6f));
             double Lh = 0.42 * Lbody + 0.14 * Ldet + Lmacro * erg;
-            if (sub == 0 || sub == 3) {
+            const float cellsF2 = std::max(2.0f, rowsF);
+            double crackDepth = 1.0;
+            if (sub == 7) crackDepth = 1.85;
+            if (sub == 0 || sub == 3 || sub == 5 || sub == 7 || sub == 8) {
                 const double Cc = static_cast<double>(latticeCounts.x) * Jw;
                 const double Lcrack = lipSmoothstep(0.0, jw * 0.35 + 0.012) * Cc;
-                Lh += (0.07 + 0.16 * clampd(p.shapeC.z, 0.0, 1.0)) * Lcrack;
+                if (sub != 5) {
+                    Lh += crackDepth *
+                          (0.07 + 0.16 * clampd(p.shapeC.z, 0.0, 1.0)) * Lcrack;
+                }
+                if (sub == 8) {
+                    Lh += 0.09 * Jw * lipWave1F(std::max(2.0f, cellsF2 * 1.3f));
+                }
             }
             L = Lh;
         } else {
             const double C = static_cast<double>(latticeCounts.x) * Jw;
-            const double Lplate = 2.0 * C + 0.12 * Lbody + Lmacro * erg;
+            double Lplate = 2.0 * C + 0.12 * Lbody + Lmacro * erg;
+            if (sub == 6) {
+                Lplate += 0.08 * Jw *
+                          lipWave1F(std::max(2.0f, std::max(2.0f, rowsF) * 1.6f));
+            }
             const double Lstone = 2.2 * C;
             L = sub == 2 ? std::max(Lplate, Lstone) : Lplate;
         }
@@ -347,7 +423,41 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         L = std::max(LpebA, LpebB) + 0.5 * erg * Lmacro;
     } else if (fam == 6) {
         const double C = latticeMax * Jw;
-        if (sub == 8) {
+        if (sub == 11 || sub == 12 || sub == 13) {
+            const double LbodyC = Jw * lipWave1F(std::max(2.0f, rowsF * 0.7f));
+            const double LdetC = Jw * lipWave1F(std::max(2.0f, rowsF * 1.7f));
+            const double LmacroC = 0.4 * erg * Lmacro;
+            double Lconc = 0.42 * LbodyC + 0.16 * LdetC + LmacroC;
+            if (sub == 11) {
+                const double Lagg = 0.065 * Jw * lipWave3F(
+                    std::max(2.0f, rowsF * 1.9f), std::max(2.0f, rowsF * 1.4f),
+                    std::max(2.0f, rowsF * 1.7f));
+                const double Lpore = 0.06 * lipSmoothstep(0.52, 0.78) * Jw *
+                    lipWave3F(std::max(2.0f, rowsF * 2.8f),
+                              std::max(2.0f, rowsF * 2.3f),
+                              std::max(2.0f, rowsF * 2.6f));
+                Lconc += Lagg;
+                Lconc = std::max(Lconc, Lpore);
+            } else if (sub == 12) {
+                const double LcrackField = Jw * lipWave3F(
+                    std::max(2.0f, rowsF * 1.4f), std::max(2.0f, rowsF * 0.6f),
+                    std::max(2.0f, rowsF * 1.1f));
+                const double amp = 0.11 + 0.20 * clampd(p.shapeA.w, 0.0, 1.5) +
+                                   0.12 * clampd(p.shapeC.z, 0.0, 1.0);
+                Lconc += amp * lipSmoothstep(0.015, 0.10) * LcrackField;
+            } else {
+                const double Lsand = 0.05 * Jw * lipWave3F(
+                    std::max(2.0f, rowsF * 2.4f), std::max(2.0f, rowsF * 1.8f),
+                    std::max(2.0f, rowsF * 2.2f));
+                const double Lpore = 0.045 * lipSmoothstep(0.55, 0.80) * Jw *
+                    lipWave3F(std::max(2.0f, rowsF * 3.0f),
+                              std::max(2.0f, rowsF * 2.4f),
+                              std::max(2.0f, rowsF * 2.7f));
+                Lconc = 0.65 * Lconc + Lsand;
+                Lconc = std::max(Lconc, Lpore);
+            }
+            L = Lconc;
+        } else if (sub == 8) {
             L = 2.0 * C + 0.4 * erg * Lmacro;
         } else if (sub == 4 || sub == 5 || sub == 6) {
             const double Lgap = lipSmoothstep(jw * 0.5, jw * 0.5 + 0.08) * C;
@@ -356,11 +466,22 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         } else if (sub == 10) {
             L = 2.0 * C + Lmacro * erg;
         } else {
-            L = 2.0 * C + 0.10 * erosion * lipWave1F(std::max(2.0f, rowsF * 0.6f));
+            L = 2.0 * C +
+                0.10 * erosion * Jw * lipWave1F(std::max(2.0f, rowsF * 0.6f)) +
+                0.03 * Jw * lipWave3F(std::max(2.0f, rowsF * 1.1f),
+                                      std::max(2.0f, rowsF * 0.8f),
+                                      std::max(2.0f, rowsF * 1.0f)) +
+                0.09 * erosion * Jw *
+                    lipWave1F(std::max(2.0f, rowsF * 1.5f));
         }
     } else if (fam == 7) {
         const double C = latticeMax * Jw;
-        L = 2.0 * C + 0.7 * erg * Lmacro;
+        L = 2.0 * C + 0.06 * C + 0.7 * erg * Lmacro +
+            0.035 * Jw * lipWave3F(std::max(2.0f, rowsF * 1.2f),
+                                   std::max(2.0f, rowsF * 0.7f),
+                                   std::max(2.0f, rowsF * 1.1f)) +
+            0.06 * erosion * Jw *
+                lipWave1F(std::max(2.0f, rowsF * 0.6f));
         if (sub == 6 || sub == 7) {
             const double Lmotif = std::max(33.3334 * 1.41421356,
                                            std::max(31.25, std::max(33.3334, 30.0)));
@@ -375,7 +496,17 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         float cellYF = std::max(1.0f, rowsF);
         float cellXF = std::max(1.0f, std::floor(cellYF * std::max(aspectF, 0.02f) + 0.5f));
         const float cellZF = std::max(1.0f, std::floor(cellYF * 0.5f + 0.5f));
-        if (sub == 7) {
+        if (sub == 12) {
+            const float ffx = std::max(2.0f, cellXF);
+            const float ffy = std::max(2.0f, cellYF * 0.5f);
+            const float ffz = std::max(2.0f, cellZF);
+            const double Lfiber = lipWave3F(ffx, ffy, ffz);
+            const double Linner = std::fabs(p.extraA.y) + 1.5 * Lfiber +
+                                  0.7 * Lmacro;
+            const double Lphase = kPi2 * Linner;
+            const double Lroot = Jw * lipWave1F(std::max(2.0f, rowsF * 1.4f));
+            L = 0.16 * Lphase + 0.20 * Lroot + 0.12 * Lfiber;
+        } else if (sub == 7) {
             const float ffx = std::max(2.0f, cellXF);
             const float ffy = std::max(2.0f, cellYF * 0.5f);
             const float ffz = std::max(2.0f, cellZF);
@@ -394,7 +525,11 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
             const double ffz = std::max(2.0f, cellZF);
             const double partialX = wavePartial(2.0, ffy, ffz).x;
             const double Lfiber = partialX * 2.0 * static_cast<double>(cellXF) * Jw;
-            Lplank += 0.035 * Lfiber;
+            Lplank += 0.05 * Lfiber;
+            if (sub == 9) {
+                Lplank += 0.015 * Jw *
+                    lipWave1F(std::max(2.0f, rowsF * 0.8f));
+            }
             const double Lknot = 2.2 * C;
             L = std::max(Lplank, Lknot) + 0.4 * erg * Lmacro;
         }
@@ -422,8 +557,8 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
         } else if (sub == 8) {
             const double C = static_cast<double>(latticeCounts.x) * Jw;
             L = 2.0 * C;
-        } else if (sub == 9) {
-            const double Lplate = 0.04 * Lmacro +
+        } else if (sub == 9 || sub == 12) {
+            const double Lplate = 0.06 * Lmacro +
                 0.05 * Jw * lipWave1F(std::max(2.0f, cellsF));
             const double C = static_cast<double>(latticeCounts.x) * Jw;
             L = std::max(Lplate, std::max(2.4 * C, 2.0 * C));
@@ -435,9 +570,17 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
             L = 2.0 * C + 0.3 * erg * Lmacro;
         } else {
             const double C = latticeMax * Jw;
-            const double Lplate = 2.0 * C + 0.4 * erg * Lmacro;
-            if (sub == 2 || sub == 4 || sub == 5 || sub == 6 || sub == 7)
-                L = std::max(Lplate, 2.2 * C);
+            double Lplate = 2.0 * C + 0.4 * erg * Lmacro;
+            if (sub == 11) {
+                Lplate += 0.035 * lipSmoothstep(0.18, 0.46) * Lmacro;
+            } else if (sub == 13) {
+                Lplate += 0.03 * Jw *
+                              lipWave1F(std::max(2.0f, cellsF * 1.4f)) +
+                          0.05 * C;
+            }
+            if (sub == 2 || sub == 4 || sub == 5 || sub == 6 || sub == 7 ||
+                sub == 12)
+                L = std::max(Lplate, 2.4 * C);
             else
                 L = Lplate;
         }
@@ -463,10 +606,22 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
             const double Lbody = Jw * lipWave1F(std::max(2.0f, cellsF * 0.7f));
             const double Ldet = Jw * lipWave1F(std::max(2.0f, cellsF * 1.7f));
             double Lh = 0.42 * Lbody + 0.16 * Ldet;
-            if (sub == 2 || sub == 6) {
+            if (sub == 9) {
+                Lh += 0.06 * Jw * lipWave3F(
+                    std::max(2.0f, cellsF * 1.8f), std::max(2.0f, cellsF * 1.3f),
+                    std::max(2.0f, cellsF * 1.6f));
+            } else if (sub == 10) {
+                Lh += 0.04 * Jw *
+                    lipWave1F(std::max(2.0f, cellsF * 0.9f));
+            } else if (sub == 11) {
+                Lh = 0.65 * Lh +
+                     0.05 * Jw * lipWave1F(std::max(2.0f, cellsF * 2.2f));
+            }
+            if (sub == 2 || sub == 6 || sub == 10) {
                 const double C = static_cast<double>(latticeCounts.x) * Jw;
                 const double Lcrack = lipSmoothstep(0.0, jw * 0.9 + 0.025) * C;
-                const double crackScale = clampd(p.shapeC.z * 2.0, 0.0, 1.5);
+                double crackScale = clampd(p.shapeC.z * 2.0, 0.0, 1.5);
+                if (sub == 10) crackScale = std::max(crackScale, 0.65);
                 Lh += (0.16 + 0.22 * clampd(p.shapeA.w, 0.0, 1.5)) *
                       crackScale * Lcrack;
                 if (sub == 6) {
@@ -475,7 +630,12 @@ float ProceduralSdfBounds::lipschitzBoundQ(const ProceduralTextureParamsGpu& p) 
                     Lh += 0.035 * Lpeel;
                 }
             }
-            if (sub == 8) {
+            if (sub == 12) {
+                const double Lpeel = lipSmoothstep(0.15, 0.42) *
+                                     (Lmacro + 0.35 * Ldet);
+                Lh += 0.035 * Lpeel;
+            }
+            if (sub == 8 || sub == 9 || sub == 11) {
                 const double Cq = static_cast<double>(latticeCounts.x);
                 Lh = std::max(Lh, 2.4 * Cq);
             }

@@ -4,6 +4,8 @@
 
 #include <glm/glm.hpp>
 #include "src/geometry/procedural/ProceduralCompositionTechnique.hpp"
+#include "src/geometry/procedural/ProceduralCoordinateSpace.hpp"
+#include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 #include "src/core/types/ProceduralSdfSettings.hpp"
 #include "src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp"
 
@@ -100,12 +102,42 @@ struct ProceduralTextureSettings {
     // a scalar surface shift only.
     ProceduralCompositionTechnique technique =
         ProceduralCompositionTechnique::Union;
+
+    // ── Continuous 3D coordinate controls ───────────────────────────────
+    // Default World evaluates q = worldPos * worldScale * frequency (seamless
+    // in 3D, independent of UV charts). Local evaluates the same function in
+    // a rigid material frame: q = R_y(yaw) * (worldPos - origin) * scale.
+    // Packed into lipParams.z (signed frequency: sign selects local space)
+    // and cellOffset (xyz origin, w yaw radians), preserving the 288 B record.
+    ProceduralCoordinateSpace coordinateSpace =
+        ProceduralCoordinateSpace::World;
+    float coordinateFrequency = 1.0f;   // multiplicative coordinate frequency
+    glm::vec3 coordinateOrigin{0.0f, 0.0f, 0.0f};  // local origin (metres)
+    float coordinateYawDeg = 0.0f;      // local rotation around +Y (degrees)
+
+    // ── True SDF displacement controls ──────────────────────────────────
+    // Signed multi-scale displacement h(p) with independent positive and
+    // negative gains, overall strength, detail-scale frequency multiplier,
+    // detail/noise intensity, active scale count (1..4) and material-mix
+    // influence. Packed into the reserved lipParams.w word.
+    float displacementPositive = 1.0f;      // outward gain [0..2]
+    float displacementNegative = 1.0f;      // inward gain [0..2]
+    float displacementStrength = 1.0f;      // overall strength [0..1.5]
+    float displacementDetailScale = 1.0f;   // detail frequency mult [0.25..3.36]
+    float displacementNoiseIntensity = 0.30f; // detail amplitude [0..1]
+    uint32_t displacementScales = 3u;       // active detail scales [1..4]
+    float displacementInfluence = 0.75f;    // geometry blend-weight coupling [0..1]
 };
 
 // Reset `settings` to the authored defaults for source material `baseIndex`
 // (0..112). Out-of-range indices get neutral defaults in the Ground family.
 void resetProceduralTextureSettings(uint32_t baseIndex,
                                     ProceduralTextureSettings& settings);
+// Apply compiled family/subtype defaults to `settings` (used by the expanded
+// material recipe catalogue for newly authored subtype materials).
+void applyProceduralTextureSubtypeDefaults(ProceduralTextureFamily family,
+                                           uint32_t subtype,
+                                           ProceduralTextureSettings& settings);
 
 // Pack a profile into the 288-byte std430 GPU record for `baseIndex` (family
 // comes from the catalogue), and compare all editable fields. `quality`

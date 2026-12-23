@@ -1,5 +1,6 @@
 #include "src/geometry/procedural/ProceduralTextureDocument.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -89,6 +90,24 @@ geojson::Value settingsToJson(const ProceduralTextureSettings& s) {
     documentJsonSetMember(o, "sdfRelief", jnum(s.sdfRelief));
     documentJsonSetMember(o, "sdfEnabled", jbool(s.sdfEnabled));
     documentJsonSetMember(o, "technique", jnum(static_cast<uint32_t>(s.technique)));
+    // Continuous 3D coordinate controls (optional in older documents).
+    documentJsonSetMember(o, "coordinateSpace",
+                          jnum(static_cast<uint32_t>(s.coordinateSpace)));
+    documentJsonSetMember(o, "coordinateFrequency", jnum(s.coordinateFrequency));
+    writeVec3(o, "coordinateOrigin", s.coordinateOrigin);
+    documentJsonSetMember(o, "coordinateYawDeg", jnum(s.coordinateYawDeg));
+    // True-SDF multi-scale displacement controls.
+    documentJsonSetMember(o, "displacementPositive", jnum(s.displacementPositive));
+    documentJsonSetMember(o, "displacementNegative", jnum(s.displacementNegative));
+    documentJsonSetMember(o, "displacementStrength", jnum(s.displacementStrength));
+    documentJsonSetMember(o, "displacementDetailScale",
+                          jnum(s.displacementDetailScale));
+    documentJsonSetMember(o, "displacementNoiseIntensity",
+                          jnum(s.displacementNoiseIntensity));
+    documentJsonSetMember(o, "displacementScales",
+                          jnum(s.displacementScales));
+    documentJsonSetMember(o, "displacementInfluence",
+                          jnum(s.displacementInfluence));
     return o;
 }
 
@@ -147,6 +166,25 @@ bool readVec3(const geojson::Value& obj, const char* key, glm::vec3& out,
     return true;
 }
 
+// Optional fields keep older .vkprocedural files readable with safe defaults.
+bool readFloatOptional(const geojson::Value& obj, const char* key, float& out,
+                       const std::string& ctx, std::string* error) {
+    if (!documentJsonMember(obj, key)) return true;
+    return readFloat(obj, key, out, ctx, error);
+}
+
+bool readUIntOptional(const geojson::Value& obj, const char* key, uint32_t& out,
+                      const std::string& ctx, std::string* error) {
+    if (!documentJsonMember(obj, key)) return true;
+    return readUInt(obj, key, out, ctx, error);
+}
+
+bool readVec3Optional(const geojson::Value& obj, const char* key, glm::vec3& out,
+                      const std::string& ctx, std::string* error) {
+    if (!documentJsonMember(obj, key)) return true;
+    return readVec3(obj, key, out, ctx, error);
+}
+
 bool settingsFromJson(const geojson::Value& o, ProceduralTextureSettings& s,
                       const std::string& ctx, std::string* error) {
     uint32_t subtype = 0, seed = 0, technique = 0;
@@ -200,6 +238,34 @@ bool settingsFromJson(const geojson::Value& o, ProceduralTextureSettings& s,
     s.subtype = subtype;
     s.seed = seed;
     s.technique = static_cast<ProceduralCompositionTechnique>(technique);
+
+    uint32_t coordinateSpace = static_cast<uint32_t>(s.coordinateSpace);
+    uint32_t displacementScales = s.displacementScales;
+    if (!readUIntOptional(o, "coordinateSpace", coordinateSpace, ctx, error) ||
+        !readFloatOptional(o, "coordinateFrequency", s.coordinateFrequency, ctx, error) ||
+        !readVec3Optional(o, "coordinateOrigin", s.coordinateOrigin, ctx, error) ||
+        !readFloatOptional(o, "coordinateYawDeg", s.coordinateYawDeg, ctx, error) ||
+        !readFloatOptional(o, "displacementPositive", s.displacementPositive, ctx, error) ||
+        !readFloatOptional(o, "displacementNegative", s.displacementNegative, ctx, error) ||
+        !readFloatOptional(o, "displacementStrength", s.displacementStrength, ctx, error) ||
+        !readFloatOptional(o, "displacementDetailScale", s.displacementDetailScale, ctx, error) ||
+        !readFloatOptional(o, "displacementNoiseIntensity", s.displacementNoiseIntensity, ctx, error) ||
+        !readUIntOptional(o, "displacementScales", displacementScales, ctx, error) ||
+        !readFloatOptional(o, "displacementInfluence", s.displacementInfluence, ctx, error))
+        return false;
+    if (coordinateSpace >= kProceduralCoordinateSpaceCount) {
+        if (error) *error = ctx + ".coordinateSpace is out of range";
+        return false;
+    }
+    s.coordinateSpace = static_cast<ProceduralCoordinateSpace>(coordinateSpace);
+    s.displacementScales = std::clamp(displacementScales, 1u, 4u);
+    s.coordinateFrequency = std::clamp(s.coordinateFrequency, 0.05f, 32.0f);
+    s.displacementPositive = std::clamp(s.displacementPositive, 0.0f, 2.0f);
+    s.displacementNegative = std::clamp(s.displacementNegative, 0.0f, 2.0f);
+    s.displacementStrength = std::clamp(s.displacementStrength, 0.0f, 1.5f);
+    s.displacementDetailScale = std::clamp(s.displacementDetailScale, 0.25f, 3.36f);
+    s.displacementNoiseIntensity = std::clamp(s.displacementNoiseIntensity, 0.0f, 1.0f);
+    s.displacementInfluence = std::clamp(s.displacementInfluence, 0.0f, 1.0f);
     return true;
 }
 
