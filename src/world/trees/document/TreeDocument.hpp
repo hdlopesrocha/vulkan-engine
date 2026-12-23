@@ -5,8 +5,12 @@
 
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/world/landmarks/document/ModelDocument.hpp"
+#include "src/world/trees/BotanicalFeature.hpp"
 #include "src/world/trees/FoliageCluster.hpp"
+#include "src/world/trees/RootNode.hpp"
+#include "src/world/trees/TreeCavity.hpp"
 #include "src/world/trees/TreeParameters.hpp"
+#include "src/world/trees/TreeSegment.hpp"
 #include "src/world/trees/TreeNode.hpp"
 #include "src/world/trees/document/FoliageDocument.hpp"
 
@@ -14,14 +18,16 @@ namespace tree {
 class TreeHandler;
 }
 
-// Versioned `.vktree` authored tree document (format "vulkan-tree", v1).
-// A tree asset stores its typed growth parameters (foliage externalised to a
-// referenced `.vkfoliage`), the authored skeleton/foliage-cluster snapshot
+// Versioned `.vktree` authored tree document (format "vulkan-tree", v2; v1
+// documents load transparently with neutral botanical defaults). A tree asset
+// stores its typed growth/botanical parameters (foliage externalised to a
+// referenced `.vkfoliage`), the authored skeleton/root/feature/cavity snapshot
 // exported from the Tree Lab (so scenes load it without re-simulating space
-// colonization), optional rendered `.vkmodel` reference and impostor metadata.
+// colonization or botanical passes), optional rendered `.vkmodel` reference and
+// impostor metadata.
 class TreeDocument {
 public:
-    static constexpr int kFormatVersion = 1;
+    static constexpr int kFormatVersion = 2;
     static constexpr const char* kFormatIdentifier = "vulkan-tree";
     static constexpr const char* kExtension = ".vktree";
 
@@ -52,6 +58,10 @@ public:
     tree::TreeParameters parameters;
     std::vector<tree::TreeNode> nodes;
     std::vector<tree::FoliageCluster> clusters;
+    std::vector<tree::RootNode> roots;
+    std::vector<tree::BotanicalFeature> features;
+    std::vector<tree::TreeCavity> cavities;
+    std::vector<tree::TreeSegment> detailSegments;
 
     std::string sourcePath;
 

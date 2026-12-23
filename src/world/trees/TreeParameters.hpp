@@ -6,13 +6,18 @@
 
 #include "src/world/trees/AttractorDistribution.hpp"
 #include "src/world/trees/AttractorDistributionParameters.hpp"
+#include "src/world/trees/BotanicalFeatureType.hpp"
 #include "src/world/trees/CrownShape.hpp"
 #include "src/world/trees/FoliageParameters.hpp"
 #include "src/world/trees/TaperFunction.hpp"
 #include "src/world/trees/TreeGenerationLod.hpp"
 #include "src/world/trees/TreeGrowthEnvironment.hpp"
 #include "src/world/trees/TreeGrowthParameters.hpp"
+#include "src/world/trees/TreeSeason.hpp"
+#include "src/world/trees/species/BarkType.hpp"
 #include "src/world/trees/species/BranchingProfile.hpp"
+#include "src/world/trees/species/RootArchitecture.hpp"
+#include "src/world/trees/species/RootMode.hpp"
 #include "src/world/trees/species/TreeAgeStage.hpp"
 #include "src/world/trees/species/TreeSpeciesId.hpp"
 
@@ -30,6 +35,7 @@ struct TreeParameters {
     TreeSpeciesId species = TreeSpeciesId::GenericBroadleaf;
     TreeAgeStage ageStage = TreeAgeStage::Mature;
     TreeGenerationLod generationLod = TreeGenerationLod::Full;
+    TreeSeason season = TreeSeason::Summer;
 
     // ── Crown (attractor cloud) ──────────────────────────────────────────
     // Crown centre, measured from the root (root = 0,0,0).
@@ -64,6 +70,65 @@ struct TreeParameters {
     float trunkAsymmetry = 0.0f;
     float trunkBranchingHeight = 0.0f;
     float trunkIrregularity = 1.0f;
+    float trunkBaseFlare = 0.0f;     // extra basal radius multiplier
+    float trunkFlareHeight = 0.18f;  // fraction of trunk height
+    float trunkTwist = 0.0f;         // spiral twist along the stem
+    float trunkCrossSectionIrregularity = 0.0f;
+    int   trunkButtressCount = 0;
+    float trunkHollowFraction = 0.0f;
+    float trunkCavityFraction = 0.0f;
+    float trunkKnotTendency = 0.0f;
+    float deadBranchFraction = 0.0f;
+    float brokenBranchFraction = 0.0f;
+    int   trunkClusteredStems = 1;
+
+    // ── Bark description ────────────────────────────────────────────────
+    BarkType barkType = BarkType::Fissured;
+    float barkRoughness = 0.65f;
+    float barkFissureDepth = 0.0f;
+    float barkFissureFrequency = 4.0f;
+    float barkCorkThickness = 0.0f;
+    float barkPeeling = 0.0f;
+    float barkPlateScale = 1.0f;
+    glm::vec3 barkPrimaryColor{0.33f, 0.27f, 0.20f};
+    glm::vec3 barkSecondaryColor{0.20f, 0.16f, 0.12f};
+    int barkMaterialBase = 30;
+
+    // ── Roots ───────────────────────────────────────────────────────────
+    bool rootsEnabled = false;
+    RootArchitecture rootArchitecture = RootArchitecture::Lateral;
+    RootMode rootMode = RootMode::Both;
+    float rootDepth = 0.35f;
+    float rootSpread = 0.65f;
+    float rootDensity = 0.45f;
+    int   rootPrimaryCount = 5;
+    float rootSecondaryDensity = 0.6f;
+    float rootFineDensity = 0.5f;
+    float rootSurfaceExposure = 0.25f;
+    float rootButtressFlare = 0.15f;
+    float rootButtressHeight = 0.20f;
+    float rootRadiusScale = 0.45f;
+    float rootTwist = 0.20f;
+    float rootDownwardBias = 0.45f;
+
+    // ── Flower / fruit features ─────────────────────────────────────────
+    bool flowersEnabled = false;
+    bool fruitsEnabled = false;
+    BotanicalFeatureType flowerType = BotanicalFeatureType::Blossom;
+    BotanicalFeatureType fruitType = BotanicalFeatureType::Berry;
+    glm::vec3 flowerColor{0.92f, 0.88f, 0.76f};
+    glm::vec3 fruitColor{0.55f, 0.22f, 0.08f};
+    float flowerSize = 0.60f;
+    float fruitSize = 0.90f;
+    float flowerDensity = 0.25f;
+    float fruitDensity = 0.35f;
+    int   maxFeatures = 32;
+    float featureClusterRadius = 0.12f;
+    float featureHeightFraction = 0.55f;
+    TreeSeason flowerSeason = TreeSeason::Spring;
+    TreeSeason fruitSeason = TreeSeason::Autumn;
+    bool fruitPersists = false;
+    int featureMatureStage = 2;
 
     // ── Branch thickness ────────────────────────────────────────────────
     TaperFunction taperFunction = TaperFunction::Exponential;
@@ -81,6 +146,7 @@ struct TreeParameters {
     float crownVariation = 0.0f;
     float branchVariation = 0.0f;
     float foliageVariation = 0.0f;
+    float variationIntensity = 1.0f;
 
     // ── Foliage ─────────────────────────────────────────────────────────
     FoliageParameters foliage;

@@ -23,6 +23,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/trees/species/TreeAgeProfile.cpp \
     src/world/trees/species/TreeSpeciesRegistry.cpp \
     src/world/trees/species/TreeSpeciesPresets.cpp \
+    src/world/trees/TreeParametersValidator.cpp \
     src/geometry/sdf/operations/MultiUnionDistanceFunction.cpp \
     src/geometry/sdf/primitives/SphereDistanceFunction.cpp \
     src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.cpp \

@@ -6,11 +6,12 @@
 #include "src/world/trees/FoliageParameters.hpp"
 
 // Versioned `.vkfoliage` leaf-card/foliage parameter document (format
-// "vulkan-foliage", v1). A `.vktree` references one `.vkfoliage` instead of
-// duplicating foliage fields inline.
+// "vulkan-foliage", v2; v1 documents load with neutral botanical defaults).
+// A `.vktree` references one `.vkfoliage` instead of duplicating foliage fields
+// inline.
 class FoliageDocument {
 public:
-    static constexpr int kFormatVersion = 1;
+    static constexpr int kFormatVersion = 2;
     static constexpr const char* kFormatIdentifier = "vulkan-foliage";
     static constexpr const char* kExtension = ".vkfoliage";
 

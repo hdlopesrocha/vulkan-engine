@@ -17,6 +17,7 @@
 #include "src/ui/widgets/components/ColumnSection.hpp"
 #include "src/ui/widgets/components/WindowGuard.hpp"
 #include "src/world/trees/AttractorDistribution.hpp"
+#include "src/world/trees/BotanicalFeatureType.hpp"
 #include "src/world/trees/CrownShape.hpp"
 #include "src/world/trees/FoliageArchitecture.hpp"
 #include "src/world/trees/FoliageBump.hpp"
@@ -28,13 +29,21 @@
 #include "src/world/trees/TreeGrowthStrategy.hpp"
 #include "src/world/trees/TreeNoiseType.hpp"
 #include "src/world/trees/TreeParameters.hpp"
+#include "src/world/trees/TreeParametersValidator.hpp"
+#include "src/world/trees/TreeSeason.hpp"
 #include "src/world/trees/TreeNode.hpp"
 #include "src/world/trees/TreeHandler.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
+#include "src/world/trees/TreeExportStats.hpp"
 #include "src/world/trees/document/FoliageDocument.hpp"
 #include "src/world/trees/document/TreeDocument.hpp"
+#include "src/world/trees/foliage/FoliageTreeFamily.hpp"
+#include "src/world/trees/species/BarkType.hpp"
+#include "src/world/trees/species/RootArchitecture.hpp"
+#include "src/world/trees/species/RootMode.hpp"
 #include "src/world/trees/species/TreeAgeStage.hpp"
 #include "src/world/trees/species/TreeSpeciesId.hpp"
+#include "src/world/trees/species/TreeSpeciesRegistry.hpp"
 
 namespace {
 
@@ -47,7 +56,56 @@ float previewShapeAspect(tree::FoliageShape shape) {
         case tree::FoliageShape::Lanceolate: return 0.32f;
         case tree::FoliageShape::Lobed:      return 0.70f;
         case tree::FoliageShape::Needle:     return 0.14f;
+        case tree::FoliageShape::Compound:   return 0.54f;
+        case tree::FoliageShape::Serrated:   return 0.50f;
+        case tree::FoliageShape::Palmate:    return 0.86f;
+        case tree::FoliageShape::Cordate:    return 0.88f;
+        case tree::FoliageShape::Paddle:     return 0.62f;
         default:                             return 0.60f;
+    }
+}
+
+std::string familyForSpecies(tree::TreeSpeciesId species) {
+    switch (species) {
+        case tree::TreeSpeciesId::MaritimePine:
+        case tree::TreeSpeciesId::StonePine:
+        case tree::TreeSpeciesId::Cypress:
+        case tree::TreeSpeciesId::GenericConifer:
+        case tree::TreeSpeciesId::MadeiraJuniper:
+            return "pine";
+        case tree::TreeSpeciesId::Willow:
+        case tree::TreeSpeciesId::Olive:
+        case tree::TreeSpeciesId::Eucalyptus:
+        case tree::TreeSpeciesId::MadeiraHeather:
+            return "eucalyptus";
+        case tree::TreeSpeciesId::CorkOak:
+        case tree::TreeSpeciesId::HolmOak:
+        case tree::TreeSpeciesId::PedunculateOak:
+        case tree::TreeSpeciesId::PortugueseOak:
+            return "cork-oak";
+        default:
+            return "cork-oak";
+    }
+}
+
+std::string stageNameLower(tree::TreeAgeStage stage) {
+    switch (stage) {
+        case tree::TreeAgeStage::Sapling: return "sapling";
+        case tree::TreeAgeStage::Young:   return "young";
+        case tree::TreeAgeStage::Mature:  return "mature";
+        case tree::TreeAgeStage::Old:     return "old";
+        case tree::TreeAgeStage::Ancient: return "ancient";
+        default:                          return "mature";
+    }
+}
+
+std::string seasonNameLower(tree::TreeSeason season) {
+    switch (season) {
+        case tree::TreeSeason::Spring: return "spring";
+        case tree::TreeSeason::Summer: return "summer";
+        case tree::TreeSeason::Autumn: return "autumn";
+        case tree::TreeSeason::Winter: return "winter";
+        default:                       return "summer";
     }
 }
 
@@ -58,14 +116,44 @@ void TreeWidget::appendPreviewTree(const tree::TreeGenerator& generator,
                                    std::vector<PreviewLeaf>& foliage,
                                    const tree::TreeParameters& params) {
     segments.clear();
-    segments.reserve(generator.nodes.size());
+    segments.reserve(generator.nodes.size() + generator.roots.size() +
+                     generator.detailSegments.size());
     for (size_t i = 1; i < generator.nodes.size(); ++i) {
         const tree::TreeNode& child = generator.nodes[i];
         if (child.parent < 0) continue;
         const tree::TreeNode& parent = generator.nodes[static_cast<size_t>(child.parent)];
-        segments.push_back({glm::vec2(parent.position.x, parent.position.y),
-                            glm::vec2(child.position.x, child.position.y),
-                            parent.radius, child.depth, child.branchOrder});
+        PreviewSegment s;
+        s.a = glm::vec2(parent.position.x, parent.position.y);
+        s.b = glm::vec2(child.position.x, child.position.y);
+        s.r1 = parent.radius;
+        s.depth = child.depth;
+        s.branchOrder = child.branchOrder;
+        s.dead = child.dead;
+        s.broken = child.broken;
+        segments.push_back(s);
+    }
+    for (const tree::TreeSegment& d : generator.detailSegments) {
+        PreviewSegment s;
+        s.a = glm::vec2(d.start.x, d.start.y);
+        s.b = glm::vec2(d.end.x, d.end.y);
+        s.r1 = d.r1;
+        s.depth = 0;
+        s.branchOrder = 0;
+        segments.push_back(s);
+    }
+    for (size_t i = 1; i < generator.roots.size(); ++i) {
+        const tree::RootNode& child = generator.roots[i];
+        if (child.parent < 0 ||
+            static_cast<size_t>(child.parent) >= generator.roots.size()) continue;
+        const tree::RootNode& parent = generator.roots[static_cast<size_t>(child.parent)];
+        PreviewSegment s;
+        s.a = glm::vec2(parent.position.x, parent.position.y);
+        s.b = glm::vec2(child.position.x, child.position.y);
+        s.r1 = parent.radius;
+        s.depth = child.depth;
+        s.branchOrder = child.branchOrder;
+        s.root = true;
+        segments.push_back(s);
     }
     foliage.clear();
     foliage.reserve(generator.foliage.size());
@@ -84,11 +172,14 @@ void TreeWidget::appendPreviewTree(const tree::TreeGenerator& generator,
             axis = glm::normalize(projected);
         const float blend = glm::clamp(c.tint * f.colorVariation, 0.0f, 1.0f);
         glm::vec3 color = glm::mix(f.primaryColor, f.secondaryColor, blend);
-        if (f.autumnMix > 0.0f)
+        if (c.color != glm::vec3(0.0f)) color = c.color;
+        else if (f.autumnMix > 0.0f)
             color = glm::mix(color, f.autumnColor, glm::clamp(f.autumnMix, 0.0f, 1.0f));
+        const tree::FoliageShape shape = c.leafShape >= 0
+            ? static_cast<tree::FoliageShape>(c.leafShape) : f.shape;
         foliage.push_back({glm::vec2(c.center.x, c.center.y), axis, halfLong,
-                           halfLong * previewShapeAspect(f.shape), color,
-                           f.shape});
+                           halfLong * previewShapeAspect(shape), color,
+                           shape});
     }
 }
 
@@ -428,6 +519,11 @@ void TreeWidget::drawPreviewScene(
                 color = ImGui::GetColorU32(ImVec4(
                     0.42f + 0.28f * t, 0.28f + 0.22f * t,
                     0.14f + 0.12f * t + wobble, 1.0f));
+                if (seg.root) {
+                    color = ImGui::GetColorU32(ImVec4(0.45f, 0.31f, 0.18f, 0.85f));
+                } else if (seg.dead || seg.broken) {
+                    color = ImGui::GetColorU32(ImVec4(0.36f, 0.34f, 0.31f, 1.0f));
+                }
                 thickness = std::clamp(1.0f + seg.r1 * 45.0f, 1.0f, 4.5f);
             }
             draw->AddLine(toScreen(seg.a), toScreen(seg.b), color, thickness);
@@ -572,14 +668,29 @@ void TreeWidget::drawFoliageControls(bool& changed) {
     using tree::FoliageBump;
     using tree::FoliageArchitecture;
     using tree::FoliageDistributionMode;
+    using tree::TreeSeason;
     tree::FoliageParameters& f = params_.foliage;
 
+    {
+        std::array<const char*, tree::kTreeSeasonCount> seasons;
+        for (size_t i = 0; i < seasons.size(); ++i)
+            seasons[i] = tree::treeSeasonName(static_cast<TreeSeason>(i));
+        int season = static_cast<int>(params_.season);
+        ImGuiComponents::FieldLabel("Season",
+            "Spring flush, summer canopy, autumn colour/drop and winter leaf loss (evergreens retain foliage) are evaluated at generation/export time.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        if (ImGui::Combo("##treeSeason", &season, seasons.data(),
+                         static_cast<int>(seasons.size()))) {
+            params_.season = static_cast<TreeSeason>(season);
+            changed = true;
+        }
+    }
     changed |= ImGuiComponents::CheckboxField(
         "Enable foliage", &f.enabled,
         "Generate instanced leaf cards from the placed foliage clusters. The tree SDF carries branches only.");
     if (!f.enabled) return;
 
-    ImGui::SeparatorText("Architecture");
+    ImGui::SeparatorText("Architecture and distribution");
     {
         std::array<const char*, static_cast<size_t>(FoliageArchitecture::Count)> items;
         for (size_t i = 0; i < items.size(); ++i)
@@ -609,74 +720,77 @@ void TreeWidget::drawFoliageControls(bool& changed) {
             changed = true;
         }
     }
-    changed |= ImGuiComponents::SliderIntField(
-        "Whorl count", &f.whorlCount, 1, 16, "%d");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Whorl spacing", &f.whorlSpacing, 0.01f, 0.5f, "%.3f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Along-branch spacing", &f.alongBranchSpacing, 0.01f, 0.5f, "%.3f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Cluster radius", &f.clusterRadius, 0.01f, 0.6f, "%.3f");
-    changed |= ImGuiComponents::SliderIntField(
-        "Cluster group count", &f.clusterGroupCount, 1, 8, "%d");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Orientation variation", &f.orientationVariation, 0.0f, 1.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Droop", &f.droop, 0.0f, 1.2f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Wind response", &f.windResponse, 0.1f, 3.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Seasonal drop", &f.seasonalDrop, 0.0f, 0.95f, "%.2f");
-    changed |= ImGuiComponents::ColorEdit3Field(
-        "Autumn color", &f.autumnColor.x,
-        "Seasonal foliage tint blended into the canopy palette.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Autumn mix", &f.autumnMix, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::CheckboxField(
+        "Evergreen", &f.evergreen,
+        "Evergreens keep foliage in winter; deciduous species drop their leaves in the winter seasonal state.");
+    changed |= ImGuiComponents::SliderIntField("Whorl count", &f.whorlCount, 1, 16, "%d");
+    changed |= ImGuiComponents::SliderFloatField("Whorl spacing", &f.whorlSpacing, 0.01f, 0.5f, "%.3f");
+    changed |= ImGuiComponents::SliderFloatField("Along-branch spacing", &f.alongBranchSpacing, 0.01f, 0.5f, "%.3f");
+    changed |= ImGuiComponents::SliderFloatField("Cluster radius", &f.clusterRadius, 0.01f, 0.6f, "%.3f");
+    changed |= ImGuiComponents::SliderIntField("Cluster group count", &f.clusterGroupCount, 1, 8, "%d");
+    changed |= ImGuiComponents::SliderFloatField("Orientation variation", &f.orientationVariation, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Orientation tilt", &f.orientationTilt, -1.2f, 1.2f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Leaf attach angle", &f.leafAttachAngleDeg, 0.0f, 85.0f, "%.1f deg");
+    changed |= ImGuiComponents::SliderFloatField("Cluster overlap", &f.clusterOverlap, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Droop", &f.droop, 0.0f, 1.2f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Wind response", &f.windResponse, 0.1f, 3.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Seasonal drop", &f.seasonalDrop, 0.0f, 0.95f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Spring density", &f.springDensityScale, 0.05f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Autumn density", &f.autumnDensityScale, 0.05f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Winter density", &f.winterDensityScale, 0.0f, 1.0f, "%.2f");
 
-    ImGui::SeparatorText("Shape");
+    ImGui::SeparatorText("Leaf morphology");
     std::array<const char*, static_cast<size_t>(FoliageShape::Count)> shapes;
     for (size_t i = 0; i < shapes.size(); ++i)
         shapes[i] = tree::foliageShapeName(static_cast<FoliageShape>(i));
     int shape = static_cast<int>(f.shape);
-    ImGuiComponents::FieldLabel("Foliage shape",
-        "Cluster silhouette: round, elliptic, lanceolate, lobed or needle.");
+    ImGuiComponents::FieldLabel("Leaf / cluster shape",
+        "Round, elliptic, lanceolate, lobed, needle, compound, serrated, palmate, cordate or paddle leaf silhouette.");
     ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
     if (ImGui::Combo("##treeLeafShape", &shape, shapes.data(),
                      static_cast<int>(shapes.size()))) {
         f.shape = static_cast<FoliageShape>(shape);
         changed = true;
     }
+    changed |= ImGuiComponents::SliderFloatField("Margin serration", &f.marginSerration, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Tip pointedness", &f.tipPointedness, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Leaf curvature", &f.leafCurvature, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Midrib depth", &f.midribDepth, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Vein density", &f.veinDensity, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderIntField("Compound leaflets", &f.compoundLeaflets, 1, 24, "%d");
 
-    ImGui::SeparatorText("Placement");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Density", &f.density, 0.05f, 1.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Min depth fraction", &f.minDepthFraction, 0.0f, 0.9f, "%.2f");
-    changed |= ImGuiComponents::SliderIntField(
-        "Min branch order", &f.minBranchOrder, 0, 8, "%d");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Base size", &f.size, 0.012f, 0.18f, "%.3f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Size variation", &f.sizeJitter, 0.0f, 0.8f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Length scale", &f.lengthScale, 0.3f, 3.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Width scale", &f.widthScale, 0.3f, 2.5f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Thickness", &f.thickness, 0.15f, 1.5f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Outward offset", &f.outwardOffset, 0.0f, 0.5f, "%.2f");
-    changed |= ImGuiComponents::SliderIntField(
-        "Max clusters", &f.maxClusters, 1, 800, "%d");
-    changed |= ImGuiComponents::CheckboxField(
-        "Surface-only placement", &f.surfaceOnly, nullptr);
+    ImGui::SeparatorText("Placement and dimensions");
+    changed |= ImGuiComponents::SliderFloatField("Density", &f.density, 0.05f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Min depth fraction", &f.minDepthFraction, 0.0f, 0.9f, "%.2f");
+    changed |= ImGuiComponents::SliderIntField("Min branch order", &f.minBranchOrder, 0, 8, "%d");
+    changed |= ImGuiComponents::SliderFloatField("Base size", &f.size, 0.012f, 0.18f, "%.3f");
+    changed |= ImGuiComponents::SliderFloatField("Size variation", &f.sizeJitter, 0.0f, 0.8f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Length scale", &f.lengthScale, 0.3f, 3.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Width scale", &f.widthScale, 0.3f, 2.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Thickness", &f.thickness, 0.15f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Outward offset", &f.outwardOffset, 0.0f, 0.5f, "%.2f");
+    changed |= ImGuiComponents::SliderIntField("Max clusters", &f.maxClusters, 1, 1200, "%d");
+    changed |= ImGuiComponents::CheckboxField("Surface-only placement", &f.surfaceOnly, nullptr);
     if (f.surfaceOnly) {
-        changed |= ImGuiComponents::SliderFloatField(
-            "Surface threshold", &f.surfaceThreshold, 0.2f, 0.95f, "%.2f");
+        changed |= ImGuiComponents::SliderFloatField("Surface threshold", &f.surfaceThreshold, 0.2f, 0.95f, "%.2f");
     }
     changed |= ImGuiComponents::SliderIntField(
         "Foliage seed", &f.seed, 0, 99999, "%d",
         "Changing this reshuffles foliage clusters without changing branch topology.");
+
+    ImGui::SeparatorText("Sun / shadow and age tones");
+    changed |= ImGuiComponents::SliderFloatField("Inner density", &f.innerDensity, 0.0f, 2.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Outer density", &f.outerDensity, 0.0f, 2.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Sun density", &f.sunDensity, 0.0f, 2.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Shadow density", &f.shadowDensity, 0.0f, 2.0f, "%.2f");
+    changed |= ImGuiComponents::ColorEdit3Field("Young leaf color", &f.youngColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Old leaf color", &f.oldColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Sun leaf color", &f.sunColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Shadow leaf color", &f.shadowColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Spring color", &f.springColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Autumn color", &f.autumnColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Winter color", &f.winterColor.x);
+    changed |= ImGuiComponents::SliderFloatField("Autumn mix", &f.autumnMix, 0.0f, 1.0f, "%.2f");
 
     ImGui::SeparatorText("Surface deformation");
     std::array<const char*, static_cast<size_t>(FoliageBump::Count)> bumps;
@@ -690,20 +804,223 @@ void TreeWidget::drawFoliageControls(bool& changed) {
         f.bump = static_cast<FoliageBump>(bump);
         changed = true;
     }
-    changed |= ImGuiComponents::SliderFloatField(
-        "Bump frequency", &f.bumpFrequency, 0.5f, 20.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Bump amplitude", &f.bumpAmplitude, 0.0f, 0.8f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Bump rotation", &f.bumpRotationDeg, 0.0f, 360.0f, "%.0f deg");
+    changed |= ImGuiComponents::SliderFloatField("Bump frequency", &f.bumpFrequency, 0.5f, 20.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Bump amplitude", &f.bumpAmplitude, 0.0f, 0.8f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Bump rotation", &f.bumpRotationDeg, 0.0f, 360.0f, "%.0f deg");
 
-    ImGui::SeparatorText("Appearance");
+    ImGui::SeparatorText("Base palette");
     changed |= ImGuiComponents::ColorEdit3Field("Primary color", &f.primaryColor.x);
     changed |= ImGuiComponents::ColorEdit3Field("Secondary color", &f.secondaryColor.x);
-    changed |= ImGuiComponents::SliderFloatField(
-        "Color noise frequency", &f.colorNoiseFrequency, 0.2f, 20.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Color variation", &f.colorVariation, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Color noise frequency", &f.colorNoiseFrequency, 0.2f, 20.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Color variation", &f.colorVariation, 0.0f, 1.0f, "%.2f");
+}
+
+void TreeWidget::drawTrunkControls(bool& changed) {
+    using tree::BarkType;
+    changed |= ImGuiComponents::SliderFloatField("Trunk initial height", &params_.trunkInitialHeight, 0.0f, 1.8f, "%.2f", "0 derives the trunk height from the crown dimensions.");
+    float baseDiameter = params_.rootRadius * 2.0f;
+    if (ImGuiComponents::SliderFloatField("Base diameter (normalized)", &baseDiameter, 0.02f, 0.40f, "%.3f")) {
+        params_.rootRadius = std::max(0.005f, baseDiameter * 0.5f);
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField("Trunk curvature", &params_.trunkCurvature, 0.0f, 0.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Trunk asymmetry", &params_.trunkAsymmetry, -0.3f, 0.3f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Trunk branching height", &params_.trunkBranchingHeight, 0.0f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Trunk irregularity", &params_.trunkIrregularity, 0.2f, 3.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Base flare / buttress", &params_.trunkBaseFlare, 0.0f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Flare height fraction", &params_.trunkFlareHeight, 0.02f, 0.75f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Trunk twist", &params_.trunkTwist, 0.0f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Cross-section irregularity", &params_.trunkCrossSectionIrregularity, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderIntField("Buttress ribs", &params_.trunkButtressCount, 0, 12, "%d");
+    changed |= ImGuiComponents::SliderIntField("Clustered stems / pseudostems", &params_.trunkClusteredStems, 1, 6, "%d");
+    changed |= ImGuiComponents::SliderFloatField("Knot tendency", &params_.trunkKnotTendency, 0.0f, 1.0f, "%.2f");
+
+    ImGui::SeparatorText("Bark");
+    {
+        std::array<const char*, static_cast<size_t>(BarkType::Count)> items;
+        for (size_t i = 0; i < items.size(); ++i)
+            items[i] = tree::barkTypeName(static_cast<BarkType>(i));
+        int type = static_cast<int>(params_.barkType);
+        ImGuiComponents::FieldLabel("Bark type",
+            "Species bark structure influencing SDF detail, export materials and surface metadata.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        if (ImGui::Combo("##treeBarkType", &type, items.data(), static_cast<int>(items.size()))) {
+            params_.barkType = static_cast<BarkType>(type);
+            changed = true;
+        }
+    }
+    changed |= ImGuiComponents::SliderFloatField("Bark roughness", &params_.barkRoughness, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Bark fissure depth", &params_.barkFissureDepth, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Bark fissure frequency", &params_.barkFissureFrequency, 0.5f, 16.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Bark plate scale", &params_.barkPlateScale, 0.2f, 3.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Cork thickness", &params_.barkCorkThickness, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Peeling patches", &params_.barkPeeling, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::ColorEdit3Field("Bark primary color", &params_.barkPrimaryColor.x);
+    changed |= ImGuiComponents::ColorEdit3Field("Bark secondary color", &params_.barkSecondaryColor.x);
+    changed |= ImGuiComponents::SliderIntField("Bark material base", &params_.barkMaterialBase, 0, 112, "%d");
+
+    ImGui::SeparatorText("Damage, cavities and deadwood");
+    changed |= ImGuiComponents::SliderFloatField("Dead branch fraction", &params_.deadBranchFraction, 0.0f, 0.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Broken branch fraction", &params_.brokenBranchFraction, 0.0f, 0.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Trunk hollow fraction", &params_.trunkHollowFraction, 0.0f, 0.85f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Trunk cavity fraction", &params_.trunkCavityFraction, 0.0f, 0.75f, "%.2f");
+
+    ImGui::SeparatorText("Taper");
+    drawTaperControls(changed);
+    std::string validationError;
+    if (!tree::TreeParametersValidator::validate(params_, &validationError)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "Invalid parameters: %s",
+                           validationError.c_str());
+    }
+}
+
+void TreeWidget::drawRootControls(bool& changed) {
+    using tree::RootArchitecture;
+    using tree::RootMode;
+    changed |= ImGuiComponents::CheckboxField("Enable roots", &params_.rootsEnabled,
+        "Generate connected primary, secondary and fine roots; included in the tree SDF geometry, .vktree snapshot and .vkmodel export.");
+    if (!params_.rootsEnabled) return;
+    {
+        std::array<const char*, static_cast<size_t>(RootArchitecture::Count)> items;
+        for (size_t i = 0; i < items.size(); ++i)
+            items[i] = tree::rootArchitectureName(static_cast<RootArchitecture>(i));
+        int arch = static_cast<int>(params_.rootArchitecture);
+        ImGuiComponents::FieldLabel("Root architecture", "Taproot, heart, lateral, surface/exposed, buttress or fibrous root system.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        if (ImGui::Combo("##treeRootArch", &arch, items.data(), static_cast<int>(items.size()))) {
+            params_.rootArchitecture = static_cast<RootArchitecture>(arch);
+            changed = true;
+        }
+    }
+    {
+        std::array<const char*, static_cast<size_t>(RootMode::Count)> items;
+        for (size_t i = 0; i < items.size(); ++i)
+            items[i] = tree::rootModeName(static_cast<RootMode>(i));
+        int mode = static_cast<int>(params_.rootMode);
+        ImGuiComponents::FieldLabel("Root visibility mode", "Underground only, visible/exposed surface roots only, or both.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        if (ImGui::Combo("##treeRootMode", &mode, items.data(), static_cast<int>(items.size()))) {
+            params_.rootMode = static_cast<RootMode>(mode);
+            changed = true;
+        }
+    }
+    changed |= ImGuiComponents::SliderFloatField("Root depth", &params_.rootDepth, 0.05f, 2.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root lateral spread", &params_.rootSpread, 0.10f, 2.50f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root density", &params_.rootDensity, 0.05f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderIntField("Primary root count", &params_.rootPrimaryCount, 1, 16, "%d");
+    changed |= ImGuiComponents::SliderFloatField("Secondary root density", &params_.rootSecondaryDensity, 0.0f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Fine root density", &params_.rootFineDensity, 0.0f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Exposed root fraction", &params_.rootSurfaceExposure, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root buttress flare", &params_.rootButtressFlare, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root buttress height", &params_.rootButtressHeight, 0.0f, 0.8f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root radius scale", &params_.rootRadiusScale, 0.1f, 1.2f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root twist", &params_.rootTwist, 0.0f, 1.5f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Root downward bias", &params_.rootDownwardBias, 0.0f, 1.0f, "%.2f");
+}
+
+void TreeWidget::drawFlowerFruitControls(bool& changed) {
+    using tree::BotanicalFeatureType;
+    using tree::TreeSeason;
+    changed |= ImGuiComponents::CheckboxField("Enable flowers", &params_.flowersEnabled,
+        "Species-appropriate blossoms, catkins or flower clusters placed on mature branches in the flowering season.");
+    if (params_.flowersEnabled) {
+        std::array<const char*, static_cast<size_t>(BotanicalFeatureType::Count)> items;
+        for (size_t i = 0; i < items.size(); ++i)
+            items[i] = tree::botanicalFeatureTypeName(static_cast<BotanicalFeatureType>(i));
+        int type = static_cast<int>(params_.flowerType);
+        ImGuiComponents::FieldLabel("Flower type", nullptr);
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        if (ImGui::Combo("##treeFlowerType", &type, items.data(), static_cast<int>(items.size()))) {
+            params_.flowerType = static_cast<BotanicalFeatureType>(type);
+            changed = true;
+        }
+        changed |= ImGuiComponents::ColorEdit3Field("Flower color", &params_.flowerColor.x);
+        changed |= ImGuiComponents::SliderFloatField("Flower size", &params_.flowerSize, 0.1f, 3.0f, "%.2f");
+        changed |= ImGuiComponents::SliderFloatField("Flower density", &params_.flowerDensity, 0.0f, 1.0f, "%.2f");
+    }
+    changed |= ImGuiComponents::CheckboxField("Enable fruits / cones", &params_.fruitsEnabled,
+        "Acorns, chestnut husks, almonds, figs, olives, cones, pods, berries or capsules; immature in summer and mature in their fruit season.");
+    if (params_.fruitsEnabled) {
+        std::array<const char*, static_cast<size_t>(BotanicalFeatureType::Count)> items;
+        for (size_t i = 0; i < items.size(); ++i)
+            items[i] = tree::botanicalFeatureTypeName(static_cast<BotanicalFeatureType>(i));
+        int type = static_cast<int>(params_.fruitType);
+        ImGuiComponents::FieldLabel("Fruit / cone type", nullptr);
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        if (ImGui::Combo("##treeFruitType", &type, items.data(), static_cast<int>(items.size()))) {
+            params_.fruitType = static_cast<BotanicalFeatureType>(type);
+            changed = true;
+        }
+        changed |= ImGuiComponents::ColorEdit3Field("Fruit color", &params_.fruitColor.x);
+        changed |= ImGuiComponents::SliderFloatField("Fruit size", &params_.fruitSize, 0.1f, 3.5f, "%.2f");
+        changed |= ImGuiComponents::SliderFloatField("Fruit density", &params_.fruitDensity, 0.0f, 1.0f, "%.2f");
+    }
+    if (params_.flowersEnabled || params_.fruitsEnabled) {
+        changed |= ImGuiComponents::SliderIntField("Max features", &params_.maxFeatures, 1, 128, "%d");
+        changed |= ImGuiComponents::SliderFloatField("Feature cluster radius", &params_.featureClusterRadius, 0.01f, 0.5f, "%.3f");
+        changed |= ImGuiComponents::SliderFloatField("Feature height fraction", &params_.featureHeightFraction, 0.0f, 1.0f, "%.2f");
+        changed |= ImGuiComponents::SliderIntField("Mature from age stage", &params_.featureMatureStage, 0, 4, "%d",
+            "0 sapling .. 4 ancient; young stages do not flower/fruit.");
+        {
+            std::array<const char*, tree::kTreeSeasonCount> seasons;
+            for (size_t i = 0; i < seasons.size(); ++i)
+                seasons[i] = tree::treeSeasonName(static_cast<TreeSeason>(i));
+            int flowerSeason = static_cast<int>(params_.flowerSeason);
+            int fruitSeason = static_cast<int>(params_.fruitSeason);
+            ImGuiComponents::FieldLabel("Flower season", nullptr);
+            ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+            if (ImGui::Combo("##treeFlowerSeason", &flowerSeason, seasons.data(), static_cast<int>(seasons.size()))) {
+                params_.flowerSeason = static_cast<TreeSeason>(flowerSeason);
+                changed = true;
+            }
+            ImGuiComponents::FieldLabel("Fruit season", nullptr);
+            ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+            if (ImGui::Combo("##treeFruitSeason", &fruitSeason, seasons.data(), static_cast<int>(seasons.size()))) {
+                params_.fruitSeason = static_cast<TreeSeason>(fruitSeason);
+                changed = true;
+            }
+        }
+        changed |= ImGuiComponents::CheckboxField("Fruit persists into winter", &params_.fruitPersists, nullptr);
+    }
+}
+
+void TreeWidget::drawVariationControls(bool& changed) {
+    int seed = params_.seed;
+    ImGuiComponents::FieldLabel("Specimen seed",
+        "Deterministic stream selecting individual variation in trunk curvature/thickness, branches, crown, foliage, bark, roots and damage.");
+    ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth - 90.0f);
+    if (ImGui::InputInt("##treeSeed", &seed)) {
+        params_.seed = seed;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Random")) {
+        std::random_device rd;
+        params_.seed = static_cast<int>(rd() % 100000u);
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField("Variation intensity", &params_.variationIntensity, 0.0f, 2.0f, "%.2f",
+        "Scales the species variation ranges; 0 is an idealised specimen, 1 the default natural range.");
+    changed |= ImGuiComponents::SliderFloatField("Individual variation", &params_.individualVariation, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Crown variation", &params_.crownVariation, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Branch variation", &params_.branchVariation, 0.0f, 1.0f, "%.2f");
+    changed |= ImGuiComponents::SliderFloatField("Foliage variation", &params_.foliageVariation, 0.0f, 1.0f, "%.2f");
+    if (ImGui::Button("Generate specimen from profile")) {
+        params_ = tree::treeSpecimenParameters(params_.species, params_.ageStage,
+                                               params_.seed, params_.season,
+                                               params_.variationIntensity);
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Next specimen")) {
+        ++specimenCounter_;
+        params_ = tree::treeSpecimenParameters(params_.species, params_.ageStage,
+                                               specimenCounter_, params_.season,
+                                               params_.variationIntensity);
+        changed = true;
+    }
+    ImGui::TextDisabled("Current seed: %d  |  variation intensity %.2f", params_.seed,
+                        static_cast<double>(params_.variationIntensity));
 }
 
 void TreeWidget::drawSpeciesControls(bool& changed) {
@@ -713,7 +1030,7 @@ void TreeWidget::drawSpeciesControls(bool& changed) {
             items[i] = tree::treeSpeciesName(static_cast<tree::TreeSpeciesId>(i));
         int species = static_cast<int>(params_.species);
         ImGuiComponents::FieldLabel("Species",
-            "Initial procedural archetypes, not botanically exact simulations.");
+            "Botanical species library with 27 species profiles plus generic archetypes; selecting a species resets the snapshot.");
         ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
         if (ImGui::Combo("##treeSpecies", &species, items.data(),
                          static_cast<int>(items.size()))) {
@@ -728,8 +1045,8 @@ void TreeWidget::drawSpeciesControls(bool& changed) {
         for (size_t i = 0; i < items.size(); ++i)
             items[i] = tree::treeAgeStageName(static_cast<tree::TreeAgeStage>(i));
         int age = static_cast<int>(params_.ageStage);
-        ImGuiComponents::FieldLabel("Age stage",
-            "Applying an age stage resets this snapshot to the species profile at that stage.");
+        ImGuiComponents::FieldLabel("Development stage",
+            "Applying an age stage resets this snapshot to the species profile at that stage (trunk, bark, roots, damage, foliage and features change morphologically).");
         ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
         if (ImGui::Combo("##treeAgeStage", &age, items.data(),
                          static_cast<int>(items.size()))) {
@@ -741,34 +1058,26 @@ void TreeWidget::drawSpeciesControls(bool& changed) {
     }
     ImGui::TextDisabled("%s  |  %s", tree::treeSpeciesLatinName(params_.species),
                         tree::treeSpeciesName(params_.species));
+    const tree::TreeSpeciesProfile& profile =
+        tree::TreeSpeciesRegistry::profile(params_.species);
+    ImGui::TextWrapped("%s / %s  |  %s  |  %.1f-%.1f m  |  %d yr lifespan",
+                       profile.botanical.family.c_str(),
+                       profile.botanical.genus.c_str(),
+                       profile.botanical.habit.c_str(),
+                       static_cast<double>(profile.botanical.matureHeightMin),
+                       static_cast<double>(profile.botanical.matureHeightMax),
+                       profile.botanical.lifespanYears);
+    ImGui::TextWrapped("Bark: %s. Roots: %s (%s).",
+                       tree::barkTypeName(profile.bark.type),
+                       tree::rootArchitectureName(profile.roots.architecture),
+                       tree::rootModeName(profile.roots.mode));
+    if (!profile.botanical.notes.empty())
+        ImGui::TextWrapped("%s", profile.botanical.notes.c_str());
     if (ImGui::Button("Reset to species defaults")) {
         params_ = tree::treeSpeciesParameters(params_.species, params_.ageStage,
                                               params_.seed);
         changed = true;
     }
-
-    int seed = params_.seed;
-    ImGuiComponents::FieldLabel("Seed",
-        "Deterministic seed for placement and individual variation.");
-    ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth - 90.0f);
-    if (ImGui::InputInt("##treeSeed", &seed)) {
-        params_.seed = seed;
-        changed = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Random")) {
-        std::random_device rd;
-        params_.seed = static_cast<int>(rd() % 100000u);
-        changed = true;
-    }
-    changed |= ImGuiComponents::SliderFloatField(
-        "Individual variation", &params_.individualVariation, 0.0f, 1.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Crown variation", &params_.crownVariation, 0.0f, 1.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Branch variation", &params_.branchVariation, 0.0f, 1.0f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Foliage variation", &params_.foliageVariation, 0.0f, 1.0f, "%.2f");
 }
 
 void TreeWidget::drawNoiseBlock(const char* id,
@@ -1057,20 +1366,13 @@ void TreeWidget::drawBranchControls(bool& changed) {
         "Order distribution bias", &b.orderDistributionBias, -0.5f, 0.5f, "%.2f");
     changed |= ImGuiComponents::SliderFloatField(
         "Split probability", &b.splitProbability, 0.0f, 1.0f, "%.2f");
-    ImGui::SeparatorText("Trunk shape");
     changed |= ImGuiComponents::SliderFloatField(
-        "Trunk initial height", &params_.trunkInitialHeight, 0.0f, 1.8f, "%.2f",
-        "0 derives the trunk height from the crown dimensions.");
+        "Dead branch fraction", &params_.deadBranchFraction, 0.0f, 0.5f, "%.2f",
+        "Fraction of outer terminal branches marked dead/lealess.");
     changed |= ImGuiComponents::SliderFloatField(
-        "Trunk curvature", &params_.trunkCurvature, 0.0f, 0.5f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Trunk asymmetry", &params_.trunkAsymmetry, -0.3f, 0.3f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Trunk branching height", &params_.trunkBranchingHeight, 0.0f, 1.5f, "%.2f");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Trunk irregularity", &params_.trunkIrregularity, 0.2f, 3.0f, "%.2f");
-    ImGui::SeparatorText("Taper");
-    drawTaperControls(changed);
+        "Broken branch fraction", &params_.brokenBranchFraction, 0.0f, 0.5f, "%.2f",
+        "Fraction of outer terminal branches shortened to broken stubs.");
+    ImGui::TextDisabled("Thickness/taper controls are in the Trunk and bark section.");
 }
 
 void TreeWidget::drawEnvironmentControls(bool& changed) {
@@ -1122,6 +1424,12 @@ void TreeWidget::drawStatistics() {
         ImGui::Text("Max depth: %d   Max branch order: %d", stats_.maxDepth,
                     stats_.maxBranchOrder);
         ImGui::Text("Foliage clusters: %d", stats_.foliageClusters);
+        ImGui::Text("Roots: %d nodes / %d segments   Features: %d   Cavities: %d",
+                    stats_.rootNodes, stats_.rootSegments, stats_.features,
+                    stats_.cavities);
+        ImGui::Text("Dead branches: %d   Broken stubs: %d   Trunk detail: %d",
+                    stats_.deadBranches, stats_.brokenBranches,
+                    stats_.trunkDetailSegments);
         ImGui::Text("Iterations: %d", stats_.iterations);
         ImGui::Text("Generation time: %.2f ms", stats_.generationMs);
         ImGui::Text("Geometry memory estimate: %.1f KiB",
@@ -1148,8 +1456,60 @@ void TreeWidget::importTreeAsset() {
     lastChangeTime_ = -1.0;
     assetStatus_ = "Imported " + document.treeType + " (" +
                    std::to_string(document.nodes.size()) + " nodes, " +
-                   std::to_string(document.clusters.size()) + " clusters)";
+                   std::to_string(document.roots.size()) + " roots, " +
+                   std::to_string(document.clusters.size()) + " clusters, " +
+                   std::to_string(document.features.size()) + " features)";
     if (onApply_) onApply_(params_);
+}
+
+bool TreeWidget::writeTreeVariant(const std::string& treePath,
+                                  const std::string& modelPath,
+                                  const tree::TreeParameters& exportParams,
+                                  const std::string& treeType,
+                                  const std::string& family,
+                                  float worldHeight,
+                                  bool writeModel,
+                                  std::string& error) const {
+    namespace fs = std::filesystem;
+    if (treePath.empty()) {
+        error = "empty .vktree path";
+        return false;
+    }
+    const fs::path tp(treePath);
+    const fs::path treeDir = tp.has_parent_path() ? tp.parent_path() : fs::path(".");
+    const std::string stem = tp.stem().string();
+    const std::string type = treeType.empty() ? stem : treeType;
+    const fs::path foliageRelative = fs::path("foliage") / (stem + ".vkfoliage");
+    const fs::path foliageFile = treeDir / foliageRelative;
+
+    tree::TreeHandler handler;
+    handler.params = exportParams;
+    handler.generate();
+    TreeDocument document = TreeDocument::fromHandler(
+        handler, type, type, family, std::max(worldHeight, 0.5f), 30, {3, 22},
+        foliageRelative.generic_string());
+    document.foliage.name = type + " Foliage";
+    document.foliage.description = "Foliage parameter set for " + type + ".";
+    document.foliage.parameters = exportParams.foliage;
+    document.hasFoliage = true;
+    if (writeModel && !modelPath.empty()) {
+        document.modelPath = modelPath;
+        std::error_code ec;
+        const fs::path mp(modelPath);
+        const fs::path modelDir = mp.has_parent_path() ? mp.parent_path() : treeDir;
+        const fs::path relModel = fs::relative(mp, treeDir, ec);
+        if (!ec && !relModel.empty())
+            document.modelPath = relModel.generic_string();
+    }
+    if (!document.foliage.saveToFile(foliageFile.generic_string(), &error))
+        return false;
+    if (!document.saveToFile(treePath, &error))
+        return false;
+    if (writeModel) {
+        ModelDocument model = document.toModel();
+        if (!model.saveToFile(modelPath, &error)) return false;
+    }
+    return true;
 }
 
 void TreeWidget::exportTreeAsset() {
@@ -1160,49 +1520,17 @@ void TreeWidget::exportTreeAsset() {
         return;
     }
     const fs::path treePath(path);
-    const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
-    const std::string stem = treePath.stem().string();
-    const std::string type = stem.empty() ? "custom-tree" : stem;
-    const fs::path foliageRelative = fs::path("foliage") / (stem + ".vkfoliage");
-    const fs::path foliageFile = treeDir / foliageRelative;
-
-    tree::TreeHandler handler;
-    handler.params = params_;
-    handler.generate();
-
-    std::string family = "cork-oak";
-    switch (params_.species) {
-        case tree::TreeSpeciesId::MaritimePine:
-        case tree::TreeSpeciesId::StonePine:
-        case tree::TreeSpeciesId::Cypress:
-        case tree::TreeSpeciesId::GenericConifer:
-            family = "pine";
-            break;
-        case tree::TreeSpeciesId::Willow:
-        case tree::TreeSpeciesId::Olive:
-            family = "eucalyptus";
-            break;
-        default:
-            family = "cork-oak";
-            break;
-    }
-    TreeDocument document = TreeDocument::fromHandler(
-        handler, type, type, family, exportWorldHeight_, 30, {3, 22},
-        foliageRelative.generic_string());
-    document.foliage.name = type + " Foliage";
-    document.foliage.parameters = params_.foliage;
-    document.hasFoliage = true;
+    const std::string type = treePath.stem().empty()
+        ? "custom-tree" : treePath.stem().string();
     std::string error;
-    if (!document.foliage.saveToFile(foliageFile.generic_string(), &error)) {
+    if (!writeTreeVariant(path, "", params_, type,
+                          familyForSpecies(params_.species), exportWorldHeight_,
+                          false, error)) {
         assetStatus_ = "Export failed: " + error;
         return;
     }
-    if (!document.saveToFile(path, &error)) {
-        assetStatus_ = "Export failed: " + error;
-        return;
-    }
-    assetStatus_ = "Exported " + path + " + " + foliageRelative.generic_string() +
-                   " (" + std::to_string(document.nodes.size()) + " nodes)";
+    assetStatus_ = "Exported " + path + " + foliage/" + type +
+                   ".vkfoliage (v2 tree/foliage documents)";
 }
 
 void TreeWidget::exportTreeModel() {
@@ -1216,8 +1544,9 @@ void TreeWidget::exportTreeModel() {
     handler.generate();
     TreeDocument document = TreeDocument::fromHandler(
         handler, std::filesystem::path(path).stem().string(),
-        std::filesystem::path(path).stem().string(), "cork-oak",
-        exportWorldHeight_, 30, {3, 22}, "foliage/custom-tree.vkfoliage");
+        std::filesystem::path(path).stem().string(),
+        familyForSpecies(params_.species), exportWorldHeight_, 30, {3, 22},
+        "foliage/custom-tree.vkfoliage");
     document.foliage.parameters = params_.foliage;
     document.hasFoliage = true;
     ModelDocument model = document.toModel();
@@ -1226,8 +1555,161 @@ void TreeWidget::exportTreeModel() {
         assetStatus_ = "Model export failed: " + error;
         return;
     }
+    const tree::TreeExportStats stats = tree::TreeExportStats::compute(document, model);
     assetStatus_ = "Exported procedural model " + path + " (" +
-                   std::to_string(model.operations.size()) + " operations)";
+                   std::to_string(model.operations.size()) + " operations, " +
+                   std::to_string(stats.sdfPrimitives) + " SDF primitives, " +
+                   std::to_string(stats.roots) + " root segments)";
+}
+
+void TreeWidget::exportStageVariants() {
+    namespace fs = std::filesystem;
+    const fs::path treePath(treeAssetPath_.data());
+    const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const fs::path modelDir = treePath.has_parent_path()
+        ? treePath.parent_path() : fs::path(".");
+    const std::string baseStem = treePath.stem().empty()
+        ? "custom-tree" : treePath.stem().string();
+    int written = 0;
+    for (size_t i = 0; i < tree::kTreeAgeStageCount; ++i) {
+        const auto stage = static_cast<tree::TreeAgeStage>(i);
+        tree::TreeParameters variant = tree::treeSpecimenParameters(
+            params_.species, stage, params_.seed, params_.season,
+            params_.variationIntensity);
+        const std::string type = baseStem + "-" + stageNameLower(stage);
+        const std::string treeFile = (treeDir / (type + ".vktree")).generic_string();
+        const std::string modelFile = (modelDir / (type + ".vkmodel")).generic_string();
+        std::string error;
+        if (!writeTreeVariant(treeFile, modelFile, variant, type,
+                              familyForSpecies(params_.species),
+                              exportWorldHeight_, true, error)) {
+            assetStatus_ = "Stage export failed (" + type + "): " + error;
+            return;
+        }
+        ++written;
+    }
+    assetStatus_ = "Exported all " + std::to_string(written) +
+                   " development stages (vktree/vkfoliage/vkmodel) beside " +
+                   treeAssetPath_.data();
+}
+
+void TreeWidget::exportSeasonalVariants() {
+    namespace fs = std::filesystem;
+    const fs::path treePath(treeAssetPath_.data());
+    const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const fs::path modelDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const std::string baseStem = treePath.stem().empty()
+        ? "custom-tree" : treePath.stem().string();
+    int written = 0;
+    for (size_t i = 0; i < tree::kTreeSeasonCount; ++i) {
+        const auto season = static_cast<tree::TreeSeason>(i);
+        tree::TreeParameters variant = tree::treeSpecimenParameters(
+            params_.species, params_.ageStage, params_.seed, season,
+            params_.variationIntensity);
+        const std::string type = baseStem + "-" + seasonNameLower(season);
+        const std::string treeFile = (treeDir / (type + ".vktree")).generic_string();
+        const std::string modelFile = (modelDir / (type + ".vkmodel")).generic_string();
+        std::string error;
+        if (!writeTreeVariant(treeFile, modelFile, variant, type,
+                              familyForSpecies(params_.species),
+                              exportWorldHeight_, true, error)) {
+            assetStatus_ = "Season export failed (" + type + "): " + error;
+            return;
+        }
+        ++written;
+    }
+    assetStatus_ = "Exported " + std::to_string(written) +
+                   " seasonal variants (spring/summer/autumn/winter)";
+}
+
+void TreeWidget::exportSeededVariations() {
+    namespace fs = std::filesystem;
+    const fs::path treePath(treeAssetPath_.data());
+    const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const fs::path modelDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const std::string baseStem = treePath.stem().empty()
+        ? "custom-tree" : treePath.stem().string();
+    const int count = std::clamp(seededVariationCount_, 1, 12);
+    for (int i = 0; i < count; ++i) {
+        const int seed = params_.seed + i * 101;
+        tree::TreeParameters variant = tree::treeSpecimenParameters(
+            params_.species, params_.ageStage, seed, params_.season,
+            params_.variationIntensity);
+        const std::string type = baseStem + "-seed" + std::to_string(seed);
+        const std::string treeFile = (treeDir / (type + ".vktree")).generic_string();
+        const std::string modelFile = (modelDir / (type + ".vkmodel")).generic_string();
+        std::string error;
+        if (!writeTreeVariant(treeFile, modelFile, variant, type,
+                              familyForSpecies(params_.species),
+                              exportWorldHeight_, true, error)) {
+            assetStatus_ = "Seeded export failed (" + type + "): " + error;
+            return;
+        }
+    }
+    assetStatus_ = "Exported " + std::to_string(count) +
+                   " seeded specimen variations from seed " +
+                   std::to_string(params_.seed);
+}
+
+void TreeWidget::exportSpeciesLibrary() {
+    namespace fs = std::filesystem;
+    const fs::path treePath(treeAssetPath_.data());
+    const fs::path treeDir = (treePath.has_parent_path() ? treePath.parent_path() : fs::path(".")) / "species";
+    const fs::path modelDir = treeDir;
+    int written = 0;
+    for (size_t i = 0; i < tree::kTreeSpeciesCount; ++i) {
+        const auto id = static_cast<tree::TreeSpeciesId>(i);
+        if (id == tree::TreeSpeciesId::Count) continue;
+        if (id == tree::TreeSpeciesId::GenericBroadleaf ||
+            id == tree::TreeSpeciesId::GenericConifer ||
+            id == tree::TreeSpeciesId::GenericShrub)
+            continue;
+        tree::TreeParameters variant = tree::treeSpecimenParameters(
+            id, tree::TreeAgeStage::Mature, 42, tree::TreeSeason::Summer, 1.0f);
+        const std::string type = std::string(tree::treeSpeciesSlug(id)) + "-mature";
+        const std::string treeFile = (treeDir / (type + ".vktree")).generic_string();
+        const std::string modelFile = (modelDir / (type + ".vkmodel")).generic_string();
+        std::string error;
+        if (!writeTreeVariant(treeFile, modelFile, variant, type,
+                              familyForSpecies(id), exportWorldHeight_, true,
+                              error)) {
+            assetStatus_ = "Species library export failed (" + type + "): " + error;
+            return;
+        }
+        ++written;
+    }
+    assetStatus_ = "Exported " + std::to_string(written) +
+                   " botanical species assets to " + treeDir.generic_string();
+}
+
+void TreeWidget::drawExportControls(bool& changed) {
+    (void)changed;
+    namespace fs = std::filesystem;
+    ImGui::TextDisabled(".vktree v2 stores skeleton, roots, features, cavities, botanical metadata and LOD summaries; .vkmodel is the precomputed SDF export (stamping remains runtime preparation).");
+    ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+    ImGui::InputText("##treeAssetPath", treeAssetPath_.data(),
+                     treeAssetPath_.size());
+    if (ImGui::Button("Import .vktree")) importTreeAsset();
+    ImGui::SameLine();
+    if (ImGui::Button("Export .vktree")) exportTreeAsset();
+    ImGui::SameLine();
+    if (ImGui::Button("Export .vkmodel")) exportTreeModel();
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+    ImGui::InputText("##modelAssetPath", modelAssetPath_.data(),
+                     modelAssetPath_.size());
+    ImGuiComponents::SliderFloatField(
+        "Export world height", &exportWorldHeight_, 1.0f, 80.0f, "%.1f m");
+    ImGuiComponents::SliderIntField(
+        "Seeded variations count", &seededVariationCount_, 1, 12, "%d");
+    if (ImGui::Button("Export all 5 stages")) exportStageVariants();
+    ImGui::SameLine();
+    if (ImGui::Button("Export seasons")) exportSeasonalVariants();
+    if (ImGui::Button("Export seeded variations")) exportSeededVariations();
+    ImGui::SameLine();
+    if (ImGui::Button("Export species library")) exportSpeciesLibrary();
+    if (!assetStatus_.empty())
+        ImGui::TextWrapped("%s", assetStatus_.c_str());
 }
 
 void TreeWidget::render() {
@@ -1356,6 +1838,15 @@ void TreeWidget::render() {
                                 ImGuiTreeNodeFlags_DefaultOpen)) {
         drawSpeciesControls(changed);
     }
+    if (ImGui::CollapsingHeader("Trunk and bark", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawTrunkControls(changed);
+    }
+    if (ImGui::CollapsingHeader("Roots")) {
+        drawRootControls(changed);
+    }
+    if (ImGui::CollapsingHeader("Branches and hierarchy")) {
+        drawBranchControls(changed);
+    }
     if (ImGui::CollapsingHeader("Crown", ImGuiTreeNodeFlags_DefaultOpen)) {
         using tree::CrownShape;
         std::array<const char*, static_cast<size_t>(CrownShape::Count)> shapes;
@@ -1402,11 +1893,14 @@ void TreeWidget::render() {
     if (ImGui::CollapsingHeader("Growth", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawGrowthControls(changed);
     }
-    if (ImGui::CollapsingHeader("Branches and taper")) {
-        drawBranchControls(changed);
-    }
     if (ImGui::CollapsingHeader("Foliage", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawFoliageControls(changed);
+    }
+    if (ImGui::CollapsingHeader("Flowers and fruits")) {
+        drawFlowerFruitControls(changed);
+    }
+    if (ImGui::CollapsingHeader("Variation and specimens")) {
+        drawVariationControls(changed);
     }
     if (ImGui::CollapsingHeader("Environment")) {
         drawEnvironmentControls(changed);
@@ -1425,24 +1919,9 @@ void TreeWidget::render() {
                 "Light glow", &params_.lightGlow, 0.0f, 5.0f, "%.2f");
         }
     }
-    if (ImGui::CollapsingHeader("Authored tree assets",
+    if (ImGui::CollapsingHeader("Export and assets",
                                 ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::TextDisabled(".vktree references a .vkfoliage; .vkmodel export is model-only.");
-        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
-        ImGui::InputText("##treeAssetPath", treeAssetPath_.data(),
-                         treeAssetPath_.size());
-        if (ImGui::Button("Import .vktree")) importTreeAsset();
-        ImGui::SameLine();
-        if (ImGui::Button("Export .vktree")) exportTreeAsset();
-        ImGui::Spacing();
-        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
-        ImGui::InputText("##modelAssetPath", modelAssetPath_.data(),
-                         modelAssetPath_.size());
-        if (ImGui::Button("Export .vkmodel")) exportTreeModel();
-        ImGuiComponents::SliderFloatField(
-            "Export world height", &exportWorldHeight_, 1.0f, 80.0f, "%.1f m");
-        if (!assetStatus_.empty())
-            ImGui::TextWrapped("%s", assetStatus_.c_str());
+        drawExportControls(changed);
     }
     if (ImGui::CollapsingHeader("Statistics", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawStatistics();

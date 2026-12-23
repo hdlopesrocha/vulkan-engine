@@ -10,7 +10,9 @@
 namespace tree {
 
 // Foliage volumes stamped around branches. The color is a per-cluster HSV tint
-// of a green material, blended from two colors by position noise.
+// of a green material, blended from palette colors by position, age, sun
+// exposure and season noise. New botanical fields default to neutral values
+// so historical .vkfoliage v1 documents remain valid and behaviour-compatible.
 struct FoliageParameters {
     bool  enabled = true;
     int   materialIndex = 3; // Grass_001 (green, sampled with triplanar UVs)
@@ -59,6 +61,33 @@ struct FoliageParameters {
     glm::vec3 secondaryColor{0.45f, 0.68f, 0.12f};
     float colorNoiseFrequency = 0.9f;
     float colorVariation = 0.60f;
+
+    // Botanical leaf morphology (neutral defaults).
+    float marginSerration = 0.0f;   // 0..1 serrated margin depth
+    float tipPointedness = 0.35f;   // 0 rounded .. 1 pointed drip tip
+    float leafCurvature = 0.0f;     // 0..1 camber/curl out of plane
+    float midribDepth = 0.0f;       // 0..1 midrib relief hint
+    float veinDensity = 0.0f;       // relative vein count hint (0 = unspecified)
+    int compoundLeaflets = 1;       // 1 = simple, >1 compound leaflet count
+    float innerDensity = 1.0f;      // relative interior crown cluster weight
+    float outerDensity = 1.0f;      // relative outer/sun crown weight
+    float sunDensity = 1.0f;        // relative sunlit outer weight
+    float shadowDensity = 1.0f;     // relative shaded interior weight
+    float orientationTilt = 0.0f;   // extra leaf plane tilt (radians)
+    float clusterOverlap = 0.0f;    // 0..1 overlap/spacing tolerance
+    float leafAttachAngleDeg = 35.0f; // leaf angle from supporting branch
+
+    // Multi-tone seasonal palette.
+    glm::vec3 youngColor{0.16f, 0.42f, 0.07f};
+    glm::vec3 oldColor{0.45f, 0.68f, 0.12f};
+    glm::vec3 sunColor{0.45f, 0.68f, 0.12f};
+    glm::vec3 shadowColor{0.10f, 0.28f, 0.05f};
+    glm::vec3 springColor{0.30f, 0.54f, 0.13f};
+    glm::vec3 winterColor{0.22f, 0.36f, 0.14f};
+    float springDensityScale = 0.85f;
+    float autumnDensityScale = 0.82f;
+    float winterDensityScale = 0.12f;
+    bool evergreen = false;
 
     bool operator==(const FoliageParameters&) const = default;
 };

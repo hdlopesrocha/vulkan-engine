@@ -25,9 +25,15 @@ float radiusFloorFor(const Transformation& model, float meshMinSize) {
 } // namespace
 
 TreeGeometry TreeHandler::buildGeometry(const Transformation& model) const {
-    return TreeGeometry(segments(), model,
+    std::vector<TreeSegment> all = segments();
+    const std::vector<TreeSegment> roots = rootSegments();
+    all.insert(all.end(), roots.begin(), roots.end());
+    const std::vector<TreeSegment> details = generator.detailSegments;
+    all.insert(all.end(), details.begin(), details.end());
+    return TreeGeometry(all, model,
                         radiusFloorFor(model, params.meshMinSize));
 }
+
 
 void TreeHandler::applyToOctree(Octree& octree,
                                 Octree::OctreeNodeDataHandler& updateHandler,

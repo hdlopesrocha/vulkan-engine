@@ -11,6 +11,7 @@
 #include "src/world/trees/TaperFunction.hpp"
 #include "src/world/trees/TreeParameters.hpp"
 #include "src/world/trees/TreePresets.hpp"
+#include "src/world/trees/species/TreeSpeciesPresets.hpp"
 #include "src/geometry/materials/SceneMaterialTable.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
 #include "src/world/trees/TreeBiomePlacementProfile.hpp"
@@ -120,108 +121,68 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
     generation = std::min(generation, kGenerations - 1);
     tree::TreeParameters p;
 
+    // The nine canonical forest units use the botanical species profiles at
+    // young/mature/old stages while keeping their stable family identities and
+    // forest-LOD budgets. Editor/Tree Lab species use the full profiles.
     switch (family) {
         case Family::Cork: {
-            static constexpr tree::TreePreset kPresets[3] = {
-                tree::TreePreset::CorkYoung,
-                tree::TreePreset::CorkMiddleAged,
-                tree::TreePreset::CorkOld,
+            static constexpr tree::TreeAgeStage kAges[3] = {
+                tree::TreeAgeStage::Young,
+                tree::TreeAgeStage::Mature,
+                tree::TreeAgeStage::Old,
             };
-            p = tree::treePresetParameters(kPresets[generation]);
-            p.seed = 7100 + static_cast<int>(generation) * 37;
+            p = tree::treeSpeciesParameters(tree::TreeSpeciesId::CorkOak,
+                                            kAges[generation],
+                                            7100 + static_cast<int>(generation) * 37);
             p.maxNodes = 180;
+            p.attractorCount = std::min(p.attractorCount, 360);
+            p.maxIterations = std::min(p.maxIterations, 320);
             p.foliage.maxClusters = 120;
             p.foliage.size = 0.11f;
             p.foliage.density = 0.95f;
             break;
         }
         case Family::Eucalyptus: {
-            // Tall, straight, open-crowned eucalyptus: a high narrow ellipsoid
-            // crown with pale blue-green elliptic leaves.
-            p = tree::treePresetParameters(tree::TreePreset::Paper8);
-            const float age = static_cast<float>(generation);
-            p.crownShape = tree::CrownShape::Ellipsoid;
-            p.crownCenterY = 1.32f + 0.08f * age;
-            p.crownRadiusXZ = 0.45f + 0.12f * age;
-            p.crownRadiusY = 0.92f + 0.08f * age;
-            p.upwardBias = 0.20f;
-            p.rootRadius = 0.062f + 0.012f * age;
-            p.attractorCount = 320;
-            p.maxIterations = 320;
+            static constexpr tree::TreeAgeStage kAges[3] = {
+                tree::TreeAgeStage::Young,
+                tree::TreeAgeStage::Mature,
+                tree::TreeAgeStage::Old,
+            };
+            p = tree::treeSpeciesParameters(tree::TreeSpeciesId::Eucalyptus,
+                                            kAges[generation],
+                                            7400 + static_cast<int>(generation) * 41);
             p.maxNodes = 210;
-            p.killRadius = 0.17f;
-            p.influenceRadius = 0.40f;
-            p.taperFunction = tree::TaperFunction::PipeModel;
-            p.pipeExponent = 2.4f;
-            p.seed = 7400 + static_cast<int>(generation) * 41;
+            p.attractorCount = std::min(p.attractorCount, 340);
+            p.maxIterations = std::min(p.maxIterations, 320);
             p.foliage.maxClusters = 100;
             p.foliage.size = 0.095f;
             p.foliage.density = 0.85f;
-            p.foliage.minDepthFraction = 0.52f;
-            p.foliage.minBranchOrder = 1;
-            p.foliage.sizeJitter = 0.32f;
-            p.foliage.lengthScale = 1.25f;
-            p.foliage.widthScale = 0.90f;
-            p.foliage.thickness = 0.50f;
-            p.foliage.surfaceOnly = true;
-            p.foliage.surfaceThreshold = 0.50f;
-            p.foliage.shape = tree::FoliageShape::Elliptic;
-            p.foliage.bump = tree::FoliageBump::Perlin;
-            p.foliage.bumpFrequency = 6.0f;
-            p.foliage.bumpAmplitude = 0.30f;
-            p.foliage.primaryColor = glm::vec3(0.16f, 0.40f, 0.24f);
-            p.foliage.secondaryColor = glm::vec3(0.38f, 0.58f, 0.36f);
-            p.foliage.colorNoiseFrequency = 2.4f;
-            p.foliage.colorVariation = 0.60f;
-            p.foliage.seed = 19;
             break;
         }
         case Family::Pine: {
-            // Conical pine: the Paper 6b needle architecture with age-scaled
-            // cone dimensions and a darker blue-green palette.
-            p = tree::treePresetParameters(tree::TreePreset::Paper6b);
-            const float age = static_cast<float>(generation);
-            p.crownShape = tree::CrownShape::Cone;
-            p.crownCenterY = 0.98f + 0.14f * age;
-            p.crownRadiusXZ = 0.55f + 0.14f * age;
-            p.crownRadiusY = 0.85f + 0.12f * age;
-            p.upwardBias = 0.20f;
-            p.rootRadius = 0.045f + 0.012f * age;
-            p.attractorCount = 260;
-            p.maxIterations = 320;
+            static constexpr tree::TreeAgeStage kAges[3] = {
+                tree::TreeAgeStage::Young,
+                tree::TreeAgeStage::Mature,
+                tree::TreeAgeStage::Old,
+            };
+            p = tree::treeSpeciesParameters(tree::TreeSpeciesId::MaritimePine,
+                                            kAges[generation],
+                                            7700 + static_cast<int>(generation) * 43);
             p.maxNodes = 210;
-            p.killRadius = 0.18f;
-            p.influenceRadius = 0.38f;
-            p.seed = 7700 + static_cast<int>(generation) * 43;
+            p.attractorCount = std::min(p.attractorCount, 280);
+            p.maxIterations = std::min(p.maxIterations, 320);
             p.foliage.maxClusters = 110;
             p.foliage.size = 0.11f;
             p.foliage.density = 0.85f;
-            p.foliage.minDepthFraction = 0.34f;
-            p.foliage.minBranchOrder = 1;
-            p.foliage.sizeJitter = 0.28f;
-            p.foliage.lengthScale = 2.00f;
-            p.foliage.widthScale = 1.25f;
-            p.foliage.thickness = 0.72f;
-            p.foliage.surfaceOnly = false;
-            p.foliage.surfaceThreshold = 0.55f;
-            p.foliage.shape = tree::FoliageShape::Needle;
-            p.foliage.bump = tree::FoliageBump::Perlin;
-            p.foliage.bumpFrequency = 9.0f;
-            p.foliage.bumpAmplitude = 0.30f;
-            p.foliage.bumpRotationDeg = 90.0f;
-            p.foliage.primaryColor = glm::vec3(0.06f, 0.24f, 0.055f);
-            p.foliage.secondaryColor = glm::vec3(0.18f, 0.40f, 0.09f);
-            p.foliage.colorNoiseFrequency = 3.2f;
-            p.foliage.colorVariation = 0.55f;
-            p.foliage.seed = 23;
             break;
         }
         default:
             p = tree::treePresetParameters(tree::TreePreset::Paper12);
             break;
     }
-
-    // Common forest LOD. The editor still uses each preset's full detail.
+    // Keep the canonical forest assets bounded in size like the historical
+    // catalogue while preserving their botanical species/stage/generator data.
+    p.generationLod = tree::TreeGenerationLod::Full;
     p.meshMinSize = forestMeshMinSize(family, generation);
     return p;
 }

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# CPU contract test for the botanical tree evolution: 30 species, five age
+# stages, roots/trunk/bark/foliage/season/features/variation, validation
+# catalogue, v1->v2 document migration and VK model export/LOD/stats.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mkdir -p logs/trees
+OUT="${TMPDIR:-/tmp}/tree_botanical_test"
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
+SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)
+OCTREE_SRCS=$(find src/geometry/octree -maxdepth 1 -name '*.cpp' | sort)
+TERRAIN_SRCS=$(find src/geometry/octree/terrain -maxdepth 1 -name '*.cpp' | sort)
+MATH_SRCS=$(find src/core/math -maxdepth 1 -name '*.cpp' | sort)
+GEOM_SRCS=$(find src/core/math/geometry -maxdepth 1 -name '*.cpp' | sort)
+
+echo "=== building tree botanical test ==="
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS \
+    tests/tree_botanical_test.cpp \
+    src/world/trees/document/FoliageDocument.cpp \
+    src/world/trees/document/TreeDocument.cpp \
+    src/world/trees/document/TreeDocumentLibrary.cpp \
+    src/world/landmarks/document/ModelDocument.cpp \
+    src/world/landmarks/document/ModelDocumentLibrary.cpp \
+    src/world/trees/TreeGeometry.cpp \
+    src/world/trees/TreeHandler.cpp \
+    src/world/trees/TreeGenerator.cpp \
+    src/world/trees/TreeExportStats.cpp \
+    src/world/trees/TreeValidationCatalog.cpp \
+    src/world/trees/TreeParametersValidator.cpp \
+    src/world/trees/AttractorField.cpp \
+    src/world/trees/TreeGrowthEnvironment.cpp \
+    src/world/trees/TreeSpatialGrid.cpp \
+    src/world/trees/TreeGenerationConfig.cpp \
+    src/world/trees/foliage/FoliageSystem.cpp \
+    src/world/trees/species/TreeAgeProfile.cpp \
+    src/world/trees/species/TreeSpeciesRegistry.cpp \
+    src/world/trees/species/TreeSpeciesPresets.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/world/scenes/document/SceneDocumentCamera.cpp \
+    src/world/scenes/document/SceneDocumentLight.cpp \
+    src/world/scenes/document/SceneDocumentLayer.cpp \
+    src/world/scenes/document/SceneDocument.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/weather/document/ClimateHemisphere.cpp \
+    src/world/weather/document/DailyCyclePhase.cpp \
+    src/world/weather/document/DailyCycleSample.cpp \
+    src/world/weather/document/MonthlyClimateSample.cpp \
+    src/world/weather/document/WeatherAstronomyConfig.cpp \
+    src/world/weather/document/WeatherAuroraConfig.cpp \
+    src/world/weather/document/WeatherDistribution.cpp \
+    src/world/weather/document/WeatherDocument.cpp \
+    src/world/weather/document/WeatherDocumentLibrary.cpp \
+    src/world/weather/document/WeatherDocumentMetadata.cpp \
+    src/world/weather/document/WeatherEventDefinition.cpp \
+    src/world/weather/document/WeatherEventType.cpp \
+    src/world/weather/document/WeatherProfileReference.cpp \
+    src/world/weather/document/WeatherSeasonPhaseType.cpp \
+    src/world/weather/document/WeatherSeasonalPhase.cpp \
+    src/world/weather/document/WeatherSimulationConfig.cpp \
+    src/world/weather/document/WeatherSimulationProfile.cpp \
+    src/world/weather/document/WeatherStateJson.cpp \
+    src/world/weather/WeatherState.cpp \
+    src/world/weather/WeatherSeason.cpp \
+    src/world/weather/WeatherPreset.cpp \
+    src/world/weather/NightSettings.cpp \
+    src/world/weather/StarSettings.cpp \
+    src/world/weather/MoonSettings.cpp \
+    src/world/weather/AuroraSettings.cpp \
+    src/world/weather/SnowSettings.cpp \
+    src/world/weather/DustSettings.cpp \
+    src/geometry/brushes/brush/SimpleBrush.cpp \
+    src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
+    $SDF_SRCS $OCTREE_SRCS $TERRAIN_SRCS $MATH_SRCS $GEOM_SRCS \
+    src/core/animation/AnimationAsset.cpp \
+    src/core/animation/AnimationAssetManifest.cpp \
+    src/core/animation/AnimationJson.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/FileReader.cpp \
+    -Wl,--allow-multiple-definition \
+    -lstb -lz -lpthread \
+    -o "$OUT"
+
+echo "=== running ==="
+"$OUT" | tee logs/trees/tree_botanical_test.log

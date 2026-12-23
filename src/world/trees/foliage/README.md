@@ -161,3 +161,19 @@ pass. The exact wiring is listed in
   attachment if `branchSway` is raised far beyond the default.
 - Alpha-to-coverage is not used because the current solid target is
   single-sample. The shader emits alpha 1 and discards by cutoff.
+
+
+## Botanical foliage evolution (v2)
+
+`FoliageParameters` v2 adds leaf morphology (serration, pointed tip,
+curvature, midrib, vein density, compound leaflets), orientation/attachment
+tilt+overlap, inner/outer/sun/shadow density weights, multi-tone young/old/
+sun/shadow/spring/autumn/winter palette and seasonal density scales with an
+`evergreen` flag. `FoliageShape` adds Compound, Serrated, Palmate, Cordate and
+Paddle while keeping values 0..4 stable. `FoliageCluster` carries evaluated
+age/sun tone, season, leaf shape and colour alongside the legacy tint/axes/
+half extents. `FoliageSystem` cards and impostor baking keep the identical
+80-byte `FoliageInstance` layout and atlas cells; `FoliageDocument` v2 stores
+the new fields and v1 documents load with neutral defaults. See
+`docs/specs/foliage.md` for the seasonal rules and the note that the app-owned
+`SdfVegetationSceneBuilder` still consumes only the legacy cluster fields.

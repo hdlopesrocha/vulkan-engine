@@ -185,3 +185,97 @@ World-space light emitted from a tree's crown center (disabled by default), buil
 - `treeGenerationConfig()` includes every generation-relevant field explicitly (no raw struct memory); changing species, age, distribution/noise, growth, foliage or LOD changes the hash.
 - Each tree is one `TreeGeometry`: one capsule collection, one `MultiUnionDistanceFunction` over the trunk and every branch, and one `AABB` around that union. `TreeHandler::applyToOctree` issues exactly one `Octree::apply` per tree; the union's BVH keeps distance/check queries local to the branches near them. Radii are raised to at least half the leaf size so thin tips stay representable.
 - See [docs/specs/procedural_tree.md](../../docs/specs/procedural_tree.md) and [docs/specs/foliage_variations.md](../../docs/specs/foliage_variations.md); the scene builders/components that stamp trees are documented in [../../utils/API.md](../../utils/API.md).
+
+
+## Botanical evolution additions
+
+### New enums and value types
+
+- `TreeSeason` (`TreeSeason.hpp`): `Spring = 0`, `Summer`, `Autumn`, `Winter`,
+  `Count`; `kTreeSeasonCount`; `treeSeasonName()`.
+- `BotanicalFeatureType` (`BotanicalFeatureType.hpp`): `Acorn = 0`,
+  `ChestnutHusk`, `Almond`, `Fig`, `EucalyptusFlower`, `EucalyptusCapsule`,
+  `StrawberryFruit`, `PineCone`, `OliveFruit`, `CarobPod`, `Catkin`, `Blossom`,
+  `BeechNut`, `Samara`, `LindenFlower`, `Berry`, `Nutlet`, `Banana`, `Count`;
+  `botanicalFeatureTypeName()`, `botanicalFeatureIsFlower()`.
+- `BotanicalFeature` (`BotanicalFeature.hpp`): `type`, `center`,
+  `axisX/Y/Z`, `halfX/Y/Z`, `color`, `season`, `mature`, `isFlower`.
+- `RootNode` (`RootNode.hpp`): `position`, `radius`, `parent`, `depth`,
+  `branchOrder`, `exposed`; constructor `(pos, radius, parent, depth, order,
+  exposed)`.
+- `TreeCavity` (`TreeCavity.hpp`): `center`, `radii`, `hollow`, `trunkNode`.
+- `TreeSegmentKind` (`TreeSegmentKind.hpp`): `Branch = 0`, `Trunk`, `DeadBranch`,
+  `BrokenStub`, `Buttress`, `Knot`, `Root`, `ExposedRoot`;
+  `treeSegmentKindName()`.
+- `TreeParametersValidator` (`TreeParametersValidator.hpp/.cpp`):
+  `static bool validate(const TreeParameters&, std::string* error = nullptr)`;
+  `static bool sanitize(TreeParameters&, std::string* error = nullptr)`.
+- `TreeValidationCameraKind` (`TreeValidationCameraKind.hpp`): `Front = 0`,
+  `Side`, `ThreeQuarter`, `TrunkCloseup`, `FoliageCloseup`, `RootCloseup`,
+  `CrownSilhouette`, `Count`; `treeValidationCameraKindName()`.
+- `TreeValidationCamera` (`TreeValidationCamera.hpp`): `kind`, `name`,
+  `yawDeg`, `pitchDeg`, `distanceScale`, `targetHeightFraction`, `fovDeg`,
+  `showRoots`.
+- `TreeValidationEntry` (`TreeValidationEntry.hpp`): `species`, `ageStage`,
+  `season`, `speciesSlug`, `treeType`, `layerName`, `treePath`, `foliagePath`,
+  `modelPath`, `worldHeight`, `seed`.
+- `TreeValidationCatalog` (`TreeValidationCatalog.hpp/.cpp`):
+  `static std::span<const TreeValidationEntry> entries()` (30 species x 5
+  stages = 150); `static std::span<const TreeValidationCamera> cameras()`
+  (seven presets); `static bool validate(std::string* error = nullptr)`;
+  `static std::string describeJson()`;
+  `static bool writeManifest(path, error = nullptr)`;
+  `static float validationWorldHeight(species, stage)`;
+  `static std::string validationTreeType(species, stage)`;
+  `static std::string validationDirectory(species)`.
+- `TreeExportStats` (`TreeExportStats.hpp/.cpp`): deterministic counts
+  (`nodes`, `branches`, `deadwood`, `brokenStubs`, `trunkDetails`, `roots`,
+  `rootNodes`, `foliageClusters`, `flowerFeatures`, `fruitFeatures`,
+  `botanicalFeatures`, `cavities`, `sdfPrimitives`, `lodMediumBranches`,
+  `lodMediumFoliage`, `lodCoarseBranches`, `lodCoarseFoliage`,
+  `lodImpostorSolids`), `estimatedMemoryBytes`, `estimatedGpuBytes`,
+  `serializedBytes`, `exportMs`, `loadMs`, `contentHash`;
+  `static TreeExportStats compute(const TreeDocument&, const ModelDocument&,
+  double exportMs = 0.0, double loadMs = 0.0)`.
+
+### Extended types
+
+- `FoliageShape` adds `Compound = 5`, `Serrated`, `Palmate`, `Cordate`,
+  `Paddle`, `Count` (historical values 0..4 unchanged).
+- `FoliageParameters` adds morphology/tone/seasonal fields (see
+  [foliage/API.md](foliage/API.md)).
+- `FoliageCluster` adds `ageTint`, `sunTint`, `season`, `leafShape`, `color`
+  with backwards-compatible defaults.
+- `TreeNode` adds `dead`, `broken`, `trunk` flags and constructor defaults.
+- `TreeSegment` adds `branchOrder`, `kind`, `dead`, `exposed` after `depth`.
+- `TreeParameters` adds `season`; trunk flare/twist/cross-section/buttress/
+  hollow/cavity/knot/dead/broken/clustered-stem fields; bark type/parameters/
+  colors/materialBase; root enabled/architecture/mode/depth/spread/density/
+  primary/secondary/fine/exposure/buttress/flare/twist/bias; flower/fruit
+  enabled/types/colors/sizes/densities/maxFeatures/clusterRadius/
+  heightFraction/seasons/persistence/matureStage; `variationIntensity`. All
+  default neutral so legacy snapshots remain compatible; equality, `sameGeometry`
+  and `treeGenerationConfig()` include them.
+- `TreeGenerator` adds public vectors `roots`, `features`, `cavities`,
+  `detailSegments`; `Stats` adds `rootNodes`, `rootSegments`, `features`,
+  `deadBranches`, `brokenBranches`, `cavities`, `trunkDetailSegments`.
+- `TreeHandler` adds `rootSegments()`; `segments()` tags trunk/dead/broken roles;
+  `buildGeometry()` includes branches, roots and detail segments in the single
+  union; `applyToOctree()` stamps the complete union once.
+- `TreeDocument` v2 (`vulkan-tree`) adds `roots`, `features`, `cavities`,
+  `detailSegments` fields/arrays, `botanical` summary and v2 serialization;
+  `toModel()` emits complete materials/groups/cuts/LOD/stats/extraFields;
+  v1 documents load transparently. `FoliageDocument` v2 adds extended fields
+  and v1 migration. See [`document/API.md`](document/API.md).
+- `scripts/generate_tree_assets.sh` / `tests/tree_asset_generator.cpp` and
+  `tests/tree_document_test.cpp --generate-assets|--generate-library|--generate-all`
+  provide headless generation of canonical, species-library and validation
+  assets.
+
+### Species profiles
+
+See [`species/API.md`](species/API.md) for the 30-entry enum, new profile blocks
+(`BotanicalProfile`, `BarkProfile`, `BarkType`, `RootProfile`,
+`RootArchitecture`, `RootMode`, `BotanicalFeatureProfile`), extended
+`TreeAgeProfile`/`TrunkProfile`/`VariationProfile` fields and the
+`treeSpecimenParameters` / `applyTreeSpeciesVariation` applicators.

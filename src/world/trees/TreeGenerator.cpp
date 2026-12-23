@@ -38,6 +38,8 @@ float unitHash(std::uint64_t seed, std::uint32_t salt) {
     return 0.5f + 0.5f * signedUnit(seed, salt);
 }
 
+float clamp01(float value) { return std::clamp(value, 0.0f, 1.0f); }
+
 float hashVec(const glm::vec3& p, std::uint32_t salt) {
     const std::uint64_t a = std::bit_cast<std::uint32_t>(p.x);
     const std::uint64_t b = std::bit_cast<std::uint32_t>(p.y);
@@ -65,10 +67,35 @@ glm::vec3 rotateAroundAxis(const glm::vec3& v, const glm::vec3& axis,
 
 bool legacyFoliage(const TreeParameters& p) {
     const FoliageParameters& f = p.foliage;
-    return f.architecture == FoliageArchitecture::Broadleaf &&
+    const FoliageParameters defaults;
+    return p.season == TreeSeason::Summer &&
+           f.architecture == FoliageArchitecture::Broadleaf &&
            f.distribution == FoliageDistributionMode::Terminal &&
            f.droop == 0.0f && f.seasonalDrop == 0.0f &&
-           f.autumnMix == 0.0f && p.foliageVariation <= 0.0f;
+           f.autumnMix == 0.0f && p.foliageVariation <= 0.0f &&
+           f.marginSerration == defaults.marginSerration &&
+           f.tipPointedness == defaults.tipPointedness &&
+           f.leafCurvature == defaults.leafCurvature &&
+           f.midribDepth == defaults.midribDepth &&
+           f.veinDensity == defaults.veinDensity &&
+           f.compoundLeaflets == defaults.compoundLeaflets &&
+           f.innerDensity == defaults.innerDensity &&
+           f.outerDensity == defaults.outerDensity &&
+           f.sunDensity == defaults.sunDensity &&
+           f.shadowDensity == defaults.shadowDensity &&
+           f.orientationTilt == defaults.orientationTilt &&
+           f.clusterOverlap == defaults.clusterOverlap &&
+           f.leafAttachAngleDeg == defaults.leafAttachAngleDeg &&
+           !f.evergreen &&
+           f.springDensityScale == defaults.springDensityScale &&
+           f.autumnDensityScale == defaults.autumnDensityScale &&
+           f.winterDensityScale == defaults.winterDensityScale &&
+           f.youngColor == defaults.youngColor &&
+           f.oldColor == defaults.oldColor &&
+           f.sunColor == defaults.sunColor &&
+           f.shadowColor == defaults.shadowColor &&
+           f.springColor == defaults.springColor &&
+           f.winterColor == defaults.winterColor;
 }
 
 float architectureLengthFactor(FoliageArchitecture a) {
@@ -102,6 +129,74 @@ float architectureThicknessFactor(FoliageArchitecture a) {
         case FoliageArchitecture::Broadleaf:
         default: return 1.0f;
     }
+}
+
+float foliageShapeLengthFactor(FoliageShape shape) {
+    switch (shape) {
+        case FoliageShape::Lanceolate: return 1.16f;
+        case FoliageShape::Lobed: return 1.08f;
+        case FoliageShape::Compound: return 1.20f;
+        case FoliageShape::Serrated: return 1.06f;
+        case FoliageShape::Palmate: return 1.05f;
+        case FoliageShape::Cordate: return 0.96f;
+        case FoliageShape::Paddle: return 1.28f;
+        default: return 1.0f;
+    }
+}
+
+float foliageShapeWidthFactor(FoliageShape shape) {
+    switch (shape) {
+        case FoliageShape::Lanceolate: return 0.76f;
+        case FoliageShape::Lobed: return 1.04f;
+        case FoliageShape::Compound: return 0.90f;
+        case FoliageShape::Serrated: return 0.96f;
+        case FoliageShape::Palmate: return 1.12f;
+        case FoliageShape::Cordate: return 1.08f;
+        case FoliageShape::Paddle: return 1.30f;
+        default: return 1.0f;
+    }
+}
+
+float foliageShapeThicknessFactor(FoliageShape shape) {
+    switch (shape) {
+        case FoliageShape::Needle: return 0.82f;
+        case FoliageShape::Lanceolate: return 0.88f;
+        case FoliageShape::Compound: return 0.86f;
+        case FoliageShape::Palmate:
+        case FoliageShape::Cordate:
+        case FoliageShape::Paddle:
+            return 1.02f;
+        default: return 1.0f;
+    }
+}
+
+glm::vec3 evaluateFoliageColor(const TreeParameters& active,
+                               const FoliageCluster& cluster) {
+    const FoliageParameters& f = active.foliage;
+    const float tint = glm::clamp(cluster.tint * f.colorVariation, 0.0f, 1.0f);
+    glm::vec3 base = glm::mix(f.primaryColor, f.secondaryColor, tint);
+    const float sun = glm::clamp(cluster.sunTint, 0.0f, 1.0f);
+    const float age = glm::clamp(cluster.ageTint, 0.0f, 1.0f);
+    glm::vec3 col = glm::mix(f.shadowColor, base, 0.55f + 0.45f * sun);
+    col = glm::mix(col, f.sunColor, 0.30f * sun);
+    col = glm::mix(f.youngColor, col, 0.35f + 0.65f * age);
+    col = glm::mix(col, f.oldColor, 0.22f * age);
+    switch (active.season) {
+        case TreeSeason::Spring:
+            col = glm::mix(col, f.springColor, 0.42f);
+            break;
+        case TreeSeason::Autumn:
+            col = glm::mix(col, f.autumnColor,
+                           glm::clamp(f.autumnMix, 0.0f, 1.0f) * 0.85f);
+            break;
+        case TreeSeason::Winter:
+            col = glm::mix(col, f.winterColor, 0.38f);
+            break;
+        case TreeSeason::Summer:
+        default:
+            break;
+    }
+    return glm::max(col, glm::vec3(0.0f));
 }
 
 } // namespace
@@ -144,6 +239,10 @@ TreeGenerator::Stats TreeGenerator::generate() {
     (void)wasCapped;
     nodes.clear();
     foliage.clear();
+    roots.clear();
+    features.clear();
+    cavities.clear();
+    detailSegments.clear();
     childCount_.clear();
     growthOrder_.clear();
     nodePositions_.clear();
@@ -198,7 +297,13 @@ TreeGenerator::Stats TreeGenerator::generate() {
     assignBranchOrders(active);
     pruneToMaxOrder(active);
     assignRadii(active);
+    applyTrunkRadii(active);
+    applyAgeDamage(active);
+    buildTrunkDetails(active);
+    generateRoots(active);
+    generateCavities(active);
     placeFoliage(active);
+    generateFeatures(active);
 
     Stats stats;
     stats.nodes = static_cast<int>(nodes.size());
@@ -212,12 +317,25 @@ TreeGenerator::Stats TreeGenerator::generate() {
         0, static_cast<int>(field.size()) - stats.aliveAttractors);
     stats.iterations = iterations;
     stats.foliageClusters = static_cast<int>(foliage.size());
+    stats.rootNodes = static_cast<int>(roots.size());
+    stats.rootSegments = std::max(0, stats.rootNodes - 1);
+    stats.features = static_cast<int>(features.size());
+    stats.cavities = static_cast<int>(cavities.size());
+    stats.trunkDetailSegments = static_cast<int>(detailSegments.size());
+    for (const TreeNode& n : nodes) {
+        if (n.dead) ++stats.deadBranches;
+        if (n.broken) ++stats.brokenBranches;
+    }
     stats.capped = capped_;
     stats.generationMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - start).count();
     stats.geometryMemoryBytes =
         nodes.size() * sizeof(TreeNode) +
         foliage.size() * sizeof(FoliageCluster) +
+        roots.size() * sizeof(RootNode) +
+        features.size() * sizeof(BotanicalFeature) +
+        cavities.size() * sizeof(TreeCavity) +
+        detailSegments.size() * sizeof(TreeSegment) +
         field.size() * sizeof(Attractor);
     for (const TreeNode& n : nodes) {
         stats.maxDepth = std::max(stats.maxDepth, n.depth);
@@ -273,11 +391,65 @@ void TreeGenerator::buildTrunk(const TreeParameters& active) {
             wobbleZ = active.trunkCurvature * std::cos(fi * 0.43f * irr + phase * 1.7f) -
                       0.35f * lean + vz;
         }
+        if (active.trunkTwist > 0.0f) {
+            const float t = clamp01(fi / static_cast<float>(steps));
+            const float tw = active.trunkTwist * t;
+            const float radius = active.rootRadius * 0.45f * tw;
+            wobbleX += radius * std::cos(tw * 6.2831853f + phase);
+            wobbleZ += radius * std::sin(tw * 6.2831853f + phase * 1.3f);
+        }
         const glm::vec3 dir = normalizeOr(glm::vec3(wobbleX, 1.0f, wobbleZ),
                                           glm::vec3(0.0f, 1.0f, 0.0f));
         pos += dir * active.segmentLength;
         const int parent = static_cast<int>(nodes.size()) - 1;
-        if (appendNode(active, pos, active.rootRadius, parent, i, 0, 0) < 0) break;
+        const int index = appendNode(active, pos, active.rootRadius, parent, i, 0, 0);
+        if (index < 0) break;
+        nodes[static_cast<size_t>(index)].trunk = true;
+    }
+
+    // Clustered pseudostems / multi-stem shrubs (banana, coppice). Each extra
+    // stem is a real parented node chain so connectivity/export remain exact.
+    const int stems = std::clamp(active.trunkClusteredStems, 1, 8);
+    if (stems > 1 && !nodes.empty()) {
+        const uint64_t seed = static_cast<uint64_t>(
+            static_cast<uint32_t>(active.seed)) + 0xc1a5u;
+        for (int s = 1; s < stems; ++s) {
+            const float ang = kTwoPi * static_cast<float>(s) /
+                              static_cast<float>(stems) +
+                              signedUnit(seed, static_cast<uint32_t>(s)) * 0.45f;
+            const float offset = active.rootRadius * (1.7f + 0.5f * unitHash(seed, 90u + s));
+            const float heightScale = 0.62f + 0.28f * unitHash(seed, 120u + s);
+            const int subSteps = std::max(1, static_cast<int>(std::ceil(
+                trunkHeight * heightScale / step)));
+            const float subRadius = active.rootRadius * (0.62f + 0.18f * unitHash(seed, 150u + s));
+            glm::vec3 p(offset * std::cos(ang), 0.0f, offset * std::sin(ang));
+            int parent = 0;
+            for (int i = 1; i <= subSteps; ++i) {
+                const float t = static_cast<float>(i) /
+                                static_cast<float>(subSteps);
+                const float bend = (1.0f - t) * (0.22f * offset) +
+                                   active.trunkCurvature * std::sin(
+                                       static_cast<float>(i) * 0.4f + phase + ang);
+                const glm::vec3 prev = parent == 0
+                    ? glm::vec3(0.0f)
+                    : nodes[static_cast<size_t>(parent)].position;
+                glm::vec3 next(
+                    std::cos(ang) * (offset + bend * t),
+                    prev.y + step * heightScale * (1.0f - 0.25f * t),
+                    std::sin(ang) * (offset + bend * t));
+                next.x += 0.04f * active.trunkTwist *
+                          std::sin(t * 5.0f + ang);
+                next.z += 0.04f * active.trunkTwist *
+                          std::cos(t * 5.0f + ang);
+                const int index = appendNode(active, next,
+                    std::max(active.minRadius, subRadius * (1.0f - 0.4f * t)),
+                    parent, parent == 0 ? 1 : nodes[static_cast<size_t>(parent)].depth + 1,
+                    0, 0);
+                if (index < 0) break;
+                nodes[static_cast<size_t>(index)].trunk = true;
+                parent = index;
+            }
+        }
     }
 }
 
@@ -916,6 +1088,599 @@ void TreeGenerator::assignRadii(const TreeParameters& active) {
     }
 }
 
+void TreeGenerator::applyAgeDamage(const TreeParameters& active) {
+    const float deadFraction = clamp01(active.deadBranchFraction);
+    const float brokenFraction = clamp01(active.brokenBranchFraction);
+    if ((deadFraction <= 0.0f && brokenFraction <= 0.0f) || nodes.size() < 4)
+        return;
+    const std::uint64_t seed = static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(active.seed)) + 0xda3a6eull;
+    for (size_t i = 1; i < nodes.size(); ++i) {
+        TreeNode& node = nodes[i];
+        const bool leaf = i < childCount_.size() && childCount_[i] == 0;
+        if (!leaf || node.parent < 0 ||
+            static_cast<size_t>(node.parent) >= nodes.size())
+            continue;
+        const float uBroken = unitHash(seed, static_cast<std::uint32_t>(i) * 131u + 7u);
+        if (brokenFraction > 0.0f && uBroken < brokenFraction * 0.65f) {
+            const TreeNode& parent = nodes[static_cast<size_t>(node.parent)];
+            const glm::vec3 span = node.position - parent.position;
+            const float keep = 0.28f + 0.30f *
+                unitHash(seed, static_cast<std::uint32_t>(i) * 173u + 11u);
+            node.position = parent.position + span * keep;
+            node.radius = std::max(active.minRadius, node.radius * 1.20f);
+            node.broken = true;
+            continue;
+        }
+        const float uDead = unitHash(seed, static_cast<std::uint32_t>(i) * 197u + 23u);
+        if (deadFraction > 0.0f && uDead < deadFraction * 0.70f) {
+            node.dead = true;
+        }
+    }
+}
+
+void TreeGenerator::applyTrunkRadii(const TreeParameters& active) {
+    if (nodes.empty()) return;
+    const BranchingProfile& b = active.branching;
+    (void)b;
+    float maxTrunkY = 0.0f;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].trunk || nodes[i].branchOrder == 0 || nodes[i].parent == 0)
+            maxTrunkY = std::max(maxTrunkY, nodes[i].position.y);
+    }
+    if (!(maxTrunkY > 0.01f)) {
+        for (const TreeNode& n : nodes) maxTrunkY = std::max(maxTrunkY, n.position.y);
+    }
+    maxTrunkY = std::max(maxTrunkY, 0.05f);
+    const float flareSpan = std::clamp(active.trunkFlareHeight, 0.02f, 0.8f);
+    const float flareAmount = std::clamp(active.trunkBaseFlare, 0.0f, 2.0f);
+    if (flareAmount <= 0.0f) return;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        TreeNode& n = nodes[i];
+        if (!(n.trunk || n.branchOrder == 0 || n.parent == 0)) continue;
+        const float yT = clamp01(n.position.y / maxTrunkY);
+        if (yT >= flareSpan) continue;
+        const float falloff = 1.0f - yT / flareSpan;
+        const float factor = 1.0f + flareAmount * falloff * falloff;
+        n.radius = std::max(active.minRadius, n.radius * factor);
+        if (!std::isfinite(n.radius)) n.radius = std::max(active.minRadius, 1.0e-4f);
+    }
+}
+
+void TreeGenerator::buildTrunkDetails(const TreeParameters& active) {
+    if (nodes.size() < 2) return;
+    const std::uint64_t seed = static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(active.seed)) + 0xb0772e55ull;
+    std::vector<size_t> trunkNodes;
+    for (size_t i = 1; i < nodes.size(); ++i) {
+        if (nodes[i].trunk || nodes[i].branchOrder == 0) trunkNodes.push_back(i);
+    }
+    if (trunkNodes.empty()) return;
+    float maxY = 0.01f;
+    for (size_t idx : trunkNodes) maxY = std::max(maxY, nodes[idx].position.y);
+
+    auto pushDetail = [&](const glm::vec3& a, const glm::vec3& b, float r1,
+                          float r2, TreeSegmentKind kind) {
+        if (!finiteVec3(a) || !finiteVec3(b)) return;
+        if (glm::dot(b - a, b - a) <= 1.0e-9f) return;
+        TreeSegment segment;
+        segment.start = a;
+        segment.end = b;
+        segment.r1 = std::max(r1, active.minRadius * 0.5f);
+        segment.r2 = std::max(r2, active.minRadius * 0.5f);
+        segment.kind = kind;
+        detailSegments.push_back(segment);
+    };
+
+    const int buttressCount = std::clamp(active.trunkButtressCount, 0, 16);
+    if (buttressCount > 0) {
+        const float baseR = std::max(active.rootRadius, 1.0e-3f);
+        const float reach = baseR * (2.1f + 1.3f * clamp01(active.trunkBaseFlare)) +
+                            baseR * 1.4f * clamp01(active.rootButtressFlare);
+        const float height = std::max(maxY * std::clamp(active.rootButtressHeight, 0.02f, 0.8f),
+                                      baseR * 1.5f);
+        for (int i = 0; i < buttressCount; ++i) {
+            const float ang = kTwoPi * static_cast<float>(i) /
+                              static_cast<float>(buttressCount) +
+                              signedUnit(seed, 400u + static_cast<uint32_t>(i)) * 0.22f;
+            const float len = reach * (0.78f + 0.35f *
+                unitHash(seed, 430u + static_cast<uint32_t>(i)));
+            const glm::vec3 dir(std::cos(ang), 0.0f, std::sin(ang));
+            const glm::vec3 a = dir * (baseR * 0.42f) + glm::vec3(0.0f, 0.01f, 0.0f);
+            const glm::vec3 b = dir * len + glm::vec3(0.0f, height * 0.55f, 0.0f);
+            pushDetail(a, b, baseR * 0.62f, std::max(active.minRadius * 0.6f, baseR * 0.16f),
+                       TreeSegmentKind::Buttress);
+        }
+    }
+    const float ribbing = clamp01(active.trunkCrossSectionIrregularity);
+    if (ribbing > 0.0f) {
+        const float frequency = 0.18f + 0.55f * ribbing;
+        const int count = std::clamp(static_cast<int>(std::lround(3.0f + 5.0f * ribbing)), 2, 8);
+        for (int i = 0; i < count; ++i) {
+            const float t = clamp01((static_cast<float>(i) + 0.35f) /
+                                    static_cast<float>(count));
+            const size_t trunkIdx = trunkNodes[std::min(
+                trunkNodes.size() - 1,
+                static_cast<size_t>(t * static_cast<float>(trunkNodes.size() - 1)))];
+            const TreeNode& n = nodes[trunkIdx];
+            const float ang = kTwoPi * static_cast<float>(i) /
+                              static_cast<float>(count) + t * frequency * 4.0f +
+                              signedUnit(seed, 500u + static_cast<uint32_t>(i)) * 0.3f;
+            const glm::vec3 radial(std::cos(ang), 0.0f, std::sin(ang));
+            const float len = n.radius * (0.45f + 0.3f * ribbing);
+            const glm::vec3 a = n.position + radial * (n.radius * 0.35f) -
+                                glm::vec3(0.0f, len, 0.0f);
+            const glm::vec3 b = n.position + radial * (n.radius * (0.65f + 0.35f * ribbing)) +
+                                glm::vec3(0.0f, len, 0.0f);
+            pushDetail(a, b, std::max(active.minRadius * 0.7f, n.radius * 0.28f),
+                       std::max(active.minRadius * 0.5f, n.radius * 0.16f),
+                       TreeSegmentKind::Buttress);
+        }
+    }
+    const float knots = clamp01(active.trunkKnotTendency);
+    if (knots > 0.0f) {
+        const int count = std::clamp(static_cast<int>(std::lround(1.0f + 4.0f * knots)), 1, 6);
+        for (int i = 0; i < count; ++i) {
+            const float u = unitHash(seed, 600u + static_cast<uint32_t>(i));
+            const float t = 0.22f + 0.62f * unitHash(seed, 630u + static_cast<uint32_t>(i));
+            const size_t trunkIdx = trunkNodes[std::min(
+                trunkNodes.size() - 1,
+                static_cast<size_t>(t * static_cast<float>(trunkNodes.size() - 1)))];
+            const TreeNode& n = nodes[trunkIdx];
+            const float ang = kTwoPi * u;
+            const glm::vec3 radial(std::cos(ang), 0.0f, std::sin(ang));
+            const float r = n.radius * (0.28f + 0.22f * knots);
+            const glm::vec3 center = n.position + radial * (n.radius * 0.72f);
+            const glm::vec3 axis = normalizeOr(glm::cross(radial, glm::vec3(0.0f, 0.35f, 0.0f)),
+                                               glm::vec3(0.0f, 1.0f, 0.0f));
+            pushDetail(center - axis * r, center + axis * r, r * 0.9f, r * 0.55f,
+                       TreeSegmentKind::Knot);
+        }
+    }
+}
+
+void TreeGenerator::generateRoots(const TreeParameters& active) {
+    if (!active.rootsEnabled) return;
+    const int primaryCount = std::clamp(active.rootPrimaryCount, 0, 24);
+    if (primaryCount <= 0) return;
+    const RootMode mode = active.rootMode;
+    const bool allowUnderground = mode != RootMode::VisibleOnly;
+    const bool allowExposed = mode != RootMode::UndergroundOnly;
+    const float spread = std::clamp(active.rootSpread, 0.02f, 4.0f);
+    const float depth = std::clamp(active.rootDepth, 0.01f, 4.0f);
+    const float density = clamp01(active.rootDensity);
+    const float rScale = std::clamp(active.rootRadiusScale, 0.1f, 2.0f);
+    const float baseRadius = std::max(active.minRadius * 0.6f,
+                                      active.rootRadius * rScale * 0.72f);
+    const float exposure = clamp01(active.rootSurfaceExposure);
+    const float downward = clamp01(active.rootDownwardBias);
+    const float twist = clamp01(active.rootTwist);
+    const float secondaryDensity = std::max(active.rootSecondaryDensity, 0.0f);
+    const float fineDensity = std::max(active.rootFineDensity, 0.0f);
+    const std::uint64_t seed = static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(active.seed)) + 0x40075ull;
+    constexpr size_t kMaxRootNodes = 512;
+
+    auto pushRoot = [&](const glm::vec3& pos, float radius, int parent, int depthVal,
+                        int order, bool exposed) -> int {
+        if (roots.size() >= kMaxRootNodes) return -1;
+        if (!finiteVec3(pos) || !std::isfinite(radius)) return -1;
+        const int index = static_cast<int>(roots.size());
+        roots.emplace_back(pos, std::max(radius, active.minRadius * 0.25f),
+                           parent, depthVal, order, exposed);
+        return index;
+    };
+    const int baseIndex = pushRoot(glm::vec3(0.0f), baseRadius, -1, 0, 0,
+                                   mode == RootMode::VisibleOnly);
+    if (baseIndex < 0) return;
+
+    auto spawnFine = [&](const glm::vec3& pos, int parent, int depthVal, int order,
+                         float radius, float scale, float angle, bool exposed,
+                         int salt, int subSalt) {
+        if (fineDensity <= 0.0f) return;
+        const float chance = clamp01(fineDensity * density * 0.42f);
+        if (unitHash(seed, 1300u + static_cast<uint32_t>(salt) * 163u +
+                         static_cast<uint32_t>(subSalt) * 29u) >= chance)
+            return;
+        const float fa = angle + (unitHash(seed, 1400u + static_cast<uint32_t>(
+            salt * 31 + subSalt)) - 0.5f) * 2.4f;
+        const glm::vec3 fdir(std::cos(fa), exposed ? 0.005f : -0.10f * depth,
+                             std::sin(fa));
+        const glm::vec3 fp = pos + fdir * (scale * 0.35f);
+        pushRoot(fp, std::max(active.minRadius * 0.25f, radius * 0.34f),
+                 parent, depthVal, std::min(3, order + 1), exposed);
+    };
+
+    auto addRootChain = [&](int salt, bool exposed, float startAngle,
+                            float length, float depthUse, float startRadius,
+                            int steps, bool radial) {
+        glm::vec3 p(0.0f);
+        int parent = baseIndex;
+        int depthVal = 1;
+        float heading = startAngle;
+        const float phase = unitHash(seed, 700u + static_cast<uint32_t>(salt)) * 6.2831853f;
+        for (int step = 0; step < steps; ++step) {
+            const float t0 = static_cast<float>(step) / static_cast<float>(steps);
+            const float t1 = static_cast<float>(step + 1) / static_cast<float>(steps);
+            const float wobble = (unitHash(seed, 800u + static_cast<uint32_t>(salt) * 97u +
+                                           static_cast<uint32_t>(step) * 13u) - 0.5f) *
+                                 (0.35f + 0.85f * twist);
+            heading = startAngle + wobble * (0.4f + 0.6f * t1);
+            const glm::vec3 horiz(std::cos(heading), 0.0f, std::sin(heading));
+            glm::vec3 next;
+            if (radial) {
+                const float dist = length * t1;
+                const float lateralWobble = twist * 0.035f *
+                    std::sin(phase + t1 * 4.2f);
+                const glm::vec3 side(-std::sin(heading), 0.0f, std::cos(heading));
+                next = horiz * dist + side * lateralWobble;
+                if (exposed) {
+                    next.y = 0.010f + 0.020f * std::sin(t1 * 3.14159265f) +
+                             0.004f * std::sin((t1 * 2.0f + phase) * 3.14159f);
+                } else {
+                    next.y = p.y - depthUse * (t1 - t0) *
+                        (0.35f + 0.65f * (downward * 0.75f + 0.25f));
+                }
+            } else {
+                next = p + glm::vec3(horiz.x, 0.0f, horiz.z) * (length * 0.12f * t1);
+                next.y = p.y - depthUse * (t1 - t0) *
+                    (0.55f + 0.45f * downward);
+                next.x += 0.02f * twist * std::sin(phase + t1 * 5.0f);
+                next.z += 0.02f * twist * std::cos(phase + t1 * 4.3f);
+            }
+            const float radius = startRadius * (1.0f - 0.72f * t1);
+            const int node = pushRoot(next, radius, parent, depthVal, 1, exposed);
+            if (node < 0) break;
+
+            if (radial && secondaryDensity > 0.0f && step > 0 && step + 1 < steps) {
+                const float chance = clamp01(secondaryDensity * density * 0.30f);
+                if (unitHash(seed, 900u + static_cast<uint32_t>(salt) * 131u +
+                                 static_cast<uint32_t>(step) * 17u) < chance) {
+                    const float sideSign = unitHash(seed,
+                        930u + static_cast<uint32_t>(salt) * 71u +
+                         static_cast<uint32_t>(step) * 19u) > 0.5f ? 1.0f : -1.0f;
+                    const float sideAngle = heading + sideSign *
+                        (0.55f + 0.45f * unitHash(seed,
+                            950u + static_cast<uint32_t>(salt)));
+                    const float secLen = length * (0.34f + 0.22f * unitHash(
+                        seed, 970u + static_cast<uint32_t>(salt)));
+                    const float secR = radius * (0.50f + 0.16f * clamp01(density));
+                    glm::vec3 sp = next;
+                    int spParent = node;
+                    int sdepth = depthVal + 1;
+                    for (int k = 0; k < 2; ++k) {
+                        const float u = static_cast<float>(k + 1) * 0.5f;
+                        sp += glm::vec3(std::cos(sideAngle), 0.0f,
+                                        std::sin(sideAngle)) * (secLen * 0.5f) +
+                              glm::vec3(0.0f, exposed ? 0.004f :
+                                  -depthUse * 0.12f * (0.5f + 0.5f * u), 0.0f);
+                        const int sn = pushRoot(sp, secR * (1.0f - 0.35f * u),
+                                                spParent, sdepth, 2, exposed);
+                        if (sn < 0) break;
+                        spawnFine(sp, sn, sdepth + 1, 2, secR * 0.7f,
+                                  secLen * 0.6f, sideAngle, exposed, salt,
+                                  step * 4 + k);
+                        spParent = sn;
+                        ++sdepth;
+                    }
+                }
+            }
+            if (radial)
+                spawnFine(next, node, depthVal + 1, 1, radius, length,
+                          heading, exposed, salt, step);
+            parent = node;
+            p = next;
+            ++depthVal;
+        }
+    };
+
+    RootArchitecture arch = active.rootArchitecture;
+    int surfaceCount = 0;
+    if (allowExposed) {
+        if (arch == RootArchitecture::Surface) {
+            surfaceCount = primaryCount;
+        } else if (arch == RootArchitecture::Buttress) {
+            surfaceCount = std::max(2, static_cast<int>(std::lround(
+                static_cast<float>(primaryCount) * std::max(exposure, 0.45f))));
+        } else {
+            surfaceCount = static_cast<int>(std::lround(
+                static_cast<float>(primaryCount) * exposure));
+        }
+        surfaceCount = std::clamp(surfaceCount, 0, primaryCount);
+        if (mode == RootMode::VisibleOnly)
+            surfaceCount = std::max(1, primaryCount);
+    }
+    int undergroundCount = 0;
+    if (allowUnderground) {
+        switch (arch) {
+            case RootArchitecture::Taproot:
+                undergroundCount = std::max(1, primaryCount / 2);
+                break;
+            case RootArchitecture::Fibrous:
+                undergroundCount = std::min(24, primaryCount * 2);
+                break;
+            default:
+                undergroundCount = primaryCount;
+                break;
+        }
+    }
+
+    // Taproot / heart central anchor descending vertically.
+    if (allowUnderground && (arch == RootArchitecture::Taproot ||
+                             arch == RootArchitecture::Heart)) {
+        const int tapSteps = arch == RootArchitecture::Taproot ? 5 : 3;
+        const float tapDepth = depth * (arch == RootArchitecture::Taproot ? 1.75f : 0.95f);
+        const float tapRadius = baseRadius * (arch == RootArchitecture::Taproot ? 0.90f : 0.62f);
+        addRootChain(100, false, 0.0f, tapDepth, tapDepth, tapRadius, tapSteps, false);
+    }
+
+    const float surfaceLength = spread * (arch == RootArchitecture::Surface ? 1.25f : 1.0f);
+    const float surfaceRadiusMul = arch == RootArchitecture::Buttress ? 1.55f : 1.0f;
+    for (int i = 0; i < surfaceCount && roots.size() < kMaxRootNodes; ++i) {
+        const float angle = kTwoPi * static_cast<float>(i) /
+            static_cast<float>(std::max(1, surfaceCount)) +
+            signedUnit(seed, 1000u + static_cast<uint32_t>(i)) * 0.38f;
+        const float len = surfaceLength * (0.78f + 0.35f *
+            unitHash(seed, 1030u + static_cast<uint32_t>(i)));
+        const float rad = baseRadius * surfaceRadiusMul *
+            (0.70f + 0.28f * unitHash(seed, 1060u + static_cast<uint32_t>(i)));
+        addRootChain(200 + i, true, angle, len, depth * 0.4f, rad, 4, true);
+    }
+
+    float radialSpread = spread;
+    float radialDepth = depth * 0.85f;
+    float radialRadiusMul = 0.85f;
+    int radialSteps = 4;
+    switch (arch) {
+        case RootArchitecture::Taproot:
+            radialSpread = spread * 0.55f; radialDepth = depth * 0.55f;
+            radialRadiusMul = 0.70f; radialSteps = 3; break;
+        case RootArchitecture::Heart:
+            radialSpread = spread * 0.78f; radialDepth = depth * 1.20f;
+            radialRadiusMul = 0.90f; radialSteps = 4; break;
+        case RootArchitecture::Lateral:
+            radialSpread = spread; radialDepth = depth * 0.85f;
+            radialRadiusMul = 0.85f; radialSteps = 4; break;
+        case RootArchitecture::Surface:
+            radialSpread = spread * 0.90f; radialDepth = depth * 0.35f;
+            radialRadiusMul = 0.65f; radialSteps = 3; break;
+        case RootArchitecture::Buttress:
+            radialSpread = spread * 0.82f; radialDepth = depth * 0.45f;
+            radialRadiusMul = 1.10f; radialSteps = 3; break;
+        case RootArchitecture::Fibrous:
+            radialSpread = spread * 0.72f; radialDepth = depth * 0.48f;
+            radialRadiusMul = 0.48f; radialSteps = 3; break;
+        default: break;
+    }
+    for (int i = 0; i < undergroundCount && roots.size() < kMaxRootNodes; ++i) {
+        const float angle = kTwoPi * static_cast<float>(i) /
+            static_cast<float>(std::max(1, undergroundCount)) + 0.35f +
+            signedUnit(seed, 1100u + static_cast<uint32_t>(i)) * 0.42f;
+        const float len = radialSpread * (0.74f + 0.36f *
+            unitHash(seed, 1130u + static_cast<uint32_t>(i)));
+        const float rad = baseRadius * radialRadiusMul *
+            (0.72f + 0.26f * unitHash(seed, 1160u + static_cast<uint32_t>(i)));
+        addRootChain(300 + i, false, angle, len, radialDepth, rad,
+                     radialSteps, true);
+    }
+}
+
+void TreeGenerator::generateCavities(const TreeParameters& active) {
+    const float hollow = clamp01(active.trunkHollowFraction);
+    const float cavity = clamp01(active.trunkCavityFraction);
+    if ((hollow <= 0.0f && cavity <= 0.0f) || nodes.size() < 2) return;
+    const std::uint64_t seed = static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(active.seed)) + 0xca7127ull;
+    std::vector<size_t> trunkIdx;
+    for (size_t i = 1; i < nodes.size(); ++i) {
+        if (nodes[i].trunk || nodes[i].branchOrder == 0) trunkIdx.push_back(i);
+    }
+    if (trunkIdx.empty()) {
+        for (size_t i = 1; i < nodes.size(); ++i) trunkIdx.push_back(i);
+    }
+    auto pickNode = [&](std::uint32_t salt, float lo, float hi) -> const TreeNode& {
+        const float t = lo + (hi - lo) * unitHash(seed, salt);
+        const size_t pos = std::min(trunkIdx.size() - 1,
+            static_cast<size_t>(t * static_cast<float>(trunkIdx.size() - 1)));
+        return nodes[trunkIdx[pos]];
+    };
+    if (hollow > 0.0f) {
+        const int count = hollow > 0.55f ? 2 : 1;
+        for (int i = 0; i < count && cavities.size() < 6; ++i) {
+            const TreeNode& n = pickNode(1500u + static_cast<uint32_t>(i), 0.18f, 0.62f);
+            const float ang = kTwoPi * unitHash(seed, 1520u + static_cast<uint32_t>(i));
+            const float r = std::min(n.radius * 0.78f,
+                std::max(n.radius * 0.30f, n.radius * (0.30f + 0.35f * hollow)));
+            TreeCavity c;
+            c.center = n.position + glm::vec3(std::cos(ang), 0.0f, std::sin(ang)) *
+                       (n.radius * 0.22f);
+            c.radii = glm::vec3(r, r * 1.75f, r);
+            c.hollow = true;
+            c.trunkNode = static_cast<int>(trunkIdx[0]);
+            cavities.push_back(c);
+        }
+    }
+    if (cavity > 0.0f) {
+        const int count = std::clamp(static_cast<int>(std::lround(1.0f + 3.0f * cavity)), 1, 4);
+        for (int i = 0; i < count && cavities.size() < 8; ++i) {
+            const float u = unitHash(seed, 1600u + static_cast<uint32_t>(i));
+            const size_t idx = std::min(nodes.size() - 1,
+                static_cast<size_t>(u * static_cast<float>(nodes.size() - 1)) + 1);
+            const TreeNode& n = nodes[idx];
+            const float ang = kTwoPi * unitHash(seed, 1630u + static_cast<uint32_t>(i));
+            const glm::vec3 radial(std::cos(ang), 0.0f, std::sin(ang));
+            const float r = std::max(active.minRadius * 0.35f,
+                std::min(n.radius * 0.48f, n.radius * (0.22f + 0.22f * cavity)));
+            TreeCavity c;
+            c.center = n.position + radial * (n.radius * 0.55f);
+            c.radii = glm::vec3(r, r * 1.25f, r * 0.85f);
+            c.hollow = false;
+            c.trunkNode = static_cast<int>(idx);
+            cavities.push_back(c);
+        }
+    }
+}
+
+void TreeGenerator::generateFeatures(const TreeParameters& active) {
+    if (features.size() > 0) return;
+    if ((!active.flowersEnabled && !active.fruitsEnabled) || active.maxFeatures <= 0 ||
+        nodes.size() < 4)
+        return;
+    const int ageIndex = static_cast<int>(active.ageStage);
+    const int matureStage = std::max(2, active.featureMatureStage);
+    if (ageIndex < matureStage) return;
+
+    const TreeSeason season = active.season;
+    auto seasonOrder = [](TreeSeason s) {
+        switch (s) {
+            case TreeSeason::Spring: return 0;
+            case TreeSeason::Summer: return 1;
+            case TreeSeason::Autumn: return 2;
+            case TreeSeason::Winter: default: return 3;
+        }
+    };
+    const bool flowersActive = active.flowersEnabled && active.flowerDensity > 0.0f &&
+        season == active.flowerSeason;
+    bool fruitsActive = false;
+    bool fruitMature = true;
+    float fruitDensityScale = 1.0f;
+    if (active.fruitsEnabled && active.fruitDensity > 0.0f) {
+        if (season == active.fruitSeason) {
+            fruitsActive = true;
+        } else if (season == TreeSeason::Summer && active.fruitSeason == TreeSeason::Autumn) {
+            fruitsActive = true;
+            fruitMature = false;
+            fruitDensityScale = 0.55f;
+        } else if (season == TreeSeason::Winter &&
+                   (active.fruitPersists || active.fruitType == BotanicalFeatureType::PineCone)) {
+            fruitsActive = true;
+            fruitDensityScale = 0.78f;
+        } else if (active.fruitPersists &&
+                   seasonOrder(season) >= seasonOrder(active.fruitSeason) &&
+                   seasonOrder(season) < 3) {
+            fruitsActive = true;
+            fruitDensityScale = 0.7f;
+        }
+    }
+    if (!flowersActive && !fruitsActive) return;
+
+    // Features attach to the upper outer branch network of the actually
+    // generated specimen, so capped/smaller trees still carry their cones,
+    // acorns or blossom instead of depending on the nominal crown height.
+    float maxTreeY = 0.01f;
+    for (const TreeNode& n : nodes) maxTreeY = std::max(maxTreeY, n.position.y);
+    const float minFeatureHeight = maxTreeY * std::clamp(
+        1.0f - 0.55f * clamp01(active.featureHeightFraction), 0.15f, 0.85f);
+    struct Candidate { size_t index = 0; float key = 0.0f; };
+    std::vector<Candidate> candidates;
+    candidates.reserve(nodes.size());
+    const std::uint64_t seed = static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(active.seed)) +
+        static_cast<std::uint64_t>(static_cast<int>(active.species)) * 977ull + 0xf0a5ull;
+    for (size_t i = 1; i < nodes.size(); ++i) {
+        const TreeNode& n = nodes[i];
+        if (n.dead || n.broken) continue;
+        if (n.branchOrder < 1) continue;
+        if (n.parent < 0 || static_cast<size_t>(n.parent) >= nodes.size()) continue;
+        if (active.featureHeightFraction > 0.0f &&
+            n.position.y < minFeatureHeight)
+            continue;
+        const float key = unitHash(seed, static_cast<std::uint32_t>(i) * 113u + 31u);
+        candidates.push_back({i, key});
+    }
+    if (candidates.empty()) return;
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) {
+                  if (a.key != b.key) return a.key > b.key;
+                  return a.index < b.index;
+              });
+
+    const int maxFeatures = std::clamp(active.maxFeatures, 0, 256);
+    auto emitCategory = [&](bool flower, int budget, float density, bool mature) {
+        if (budget <= 0 || density <= 0.0f) return;
+        const int target = std::clamp(static_cast<int>(std::lround(
+            static_cast<float>(budget) * clamp01(density))), 1, budget);
+        const BotanicalFeatureType type = flower ? active.flowerType : active.fruitType;
+        const glm::vec3 baseColor = flower ? active.flowerColor : active.fruitColor;
+        const float size = flower ? active.flowerSize : active.fruitSize;
+        float length = 1.0f, width = 1.0f, depthF = 1.0f;
+        switch (type) {
+            case BotanicalFeatureType::CarobPod: length = 2.8f; width = 0.42f; depthF = 0.35f; break;
+            case BotanicalFeatureType::Catkin: length = 2.2f; width = 0.38f; depthF = 0.32f; break;
+            case BotanicalFeatureType::PineCone: length = 1.15f; width = 0.78f; depthF = 0.72f; break;
+            case BotanicalFeatureType::Acorn: length = 1.15f; width = 0.72f; depthF = 0.68f; break;
+            case BotanicalFeatureType::ChestnutHusk: length = 1.0f; width = 0.95f; depthF = 0.9f; break;
+            case BotanicalFeatureType::Fig: length = 0.95f; width = 0.9f; depthF = 0.9f; break;
+            case BotanicalFeatureType::EucalyptusCapsule: length = 0.9f; width = 0.8f; depthF = 0.8f; break;
+            case BotanicalFeatureType::EucalyptusFlower: length = 0.9f; width = 0.85f; depthF = 0.8f; break;
+            case BotanicalFeatureType::OliveFruit: length = 1.05f; width = 0.72f; depthF = 0.7f; break;
+            case BotanicalFeatureType::Almond: length = 1.15f; width = 0.68f; depthF = 0.52f; break;
+            case BotanicalFeatureType::Samara: length = 1.45f; width = 0.62f; depthF = 0.22f; break;
+            case BotanicalFeatureType::BeechNut: length = 0.95f; width = 0.75f; depthF = 0.72f; break;
+            case BotanicalFeatureType::LindenFlower: length = 0.9f; width = 0.8f; depthF = 0.75f; break;
+            case BotanicalFeatureType::StrawberryFruit: length = 0.95f; width = 0.9f; depthF = 0.9f; break;
+            case BotanicalFeatureType::Banana: length = 2.2f; width = 0.52f; depthF = 0.52f; break;
+            case BotanicalFeatureType::Blossom: length = 0.85f; width = 0.85f; depthF = 0.7f; break;
+            default: break;
+        }
+        const float halfBase = std::max(0.006f, 0.038f * std::max(size, 0.05f));
+        int emitted = 0;
+        for (size_t c = 0; c < candidates.size() && emitted < target &&
+                           static_cast<int>(features.size()) < maxFeatures; ++c) {
+            const TreeNode& node = nodes[candidates[c].index];
+            const TreeNode& parent = nodes[static_cast<size_t>(node.parent)];
+            glm::vec3 dir = node.position - parent.position;
+            if (glm::dot(dir, dir) <= 1.0e-10f) continue;
+            dir = normalizeOr(dir, glm::vec3(0.0f, 1.0f, 0.0f));
+            glm::vec3 outward = normalizeOr(
+                glm::vec3(node.position.x, 0.25f, node.position.z),
+                glm::vec3(0.0f, 1.0f, 0.0f));
+            const float cHash = unitHash(seed,
+                static_cast<uint32_t>(candidates[c].index) * 199u + (flower ? 3u : 5u));
+            const float clusterReach = std::max(active.featureClusterRadius, 0.0f) *
+                                       halfBase * 0.55f;
+            const float offset = halfBase * (0.8f + 1.6f * cHash) +
+                                 clusterReach * unitHash(seed,
+                                     static_cast<uint32_t>(candidates[c].index) * 223u + 17u);
+            const glm::vec3 center = node.position + outward * offset +
+                dir * (offset * 0.4f) - glm::vec3(0.0f, offset * 0.35f, 0.0f);
+            BotanicalFeature feature;
+            feature.type = type;
+            feature.center = center;
+            feature.axisX = dir;
+            feature.axisY = normalizeOr(glm::cross(
+                std::abs(dir.y) > 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f),
+                dir), glm::vec3(0.0f, 0.0f, 1.0f));
+            feature.axisZ = normalizeOr(glm::cross(feature.axisX, feature.axisY),
+                                        glm::vec3(0.0f, 0.0f, 1.0f));
+            const float jitter = 0.82f + 0.36f * cHash;
+            feature.halfX = halfBase * length * jitter;
+            feature.halfY = halfBase * width * jitter;
+            feature.halfZ = halfBase * depthF * jitter;
+            feature.color = baseColor;
+            if (!flower && !mature)
+                feature.color = glm::mix(baseColor, glm::vec3(0.30f, 0.42f, 0.14f), 0.55f);
+            if (!flower && mature)
+                feature.color = baseColor * (0.86f + 0.28f * unitHash(seed,
+                    static_cast<uint32_t>(candidates[c].index) * 211u + 9u));
+            feature.color = glm::clamp(feature.color, glm::vec3(0.0f), glm::vec3(1.0f));
+            feature.season = season;
+            feature.mature = mature;
+            feature.isFlower = flower;
+            features.push_back(feature);
+            ++emitted;
+        }
+    };
+
+    const int flowerBudget = (flowersActive && fruitsActive)
+        ? std::max(1, maxFeatures / 2) : (flowersActive ? maxFeatures : 0);
+    const int fruitBudget = (flowersActive && fruitsActive)
+        ? std::max(1, maxFeatures - maxFeatures / 2) : (fruitsActive ? maxFeatures : 0);
+    if (flowersActive) emitCategory(true, flowerBudget, active.flowerDensity, true);
+    if (fruitsActive)
+        emitCategory(false, fruitBudget, active.fruitDensity * fruitDensityScale, fruitMature);
+}
+
 void TreeGenerator::placeFoliage(const TreeParameters& active) {
     if (nodes.size() < 2 || !active.foliage.enabled) return;
     if (legacyFoliage(active)) {
@@ -957,6 +1722,7 @@ void TreeGenerator::placeLegacyFoliage(const TreeParameters& active) {
     for (size_t i = 1; i < nodes.size(); ++i) {
         const TreeNode& child = nodes[i];
         if (child.parent < 0) continue;
+        if (child.dead || child.broken) continue;
         if (static_cast<float>(child.depth) < minDepth) continue;
         if (child.branchOrder < f.minBranchOrder) continue;
         const TreeNode& parent = nodes[static_cast<size_t>(child.parent)];
@@ -1002,7 +1768,8 @@ void TreeGenerator::placeLegacyFoliage(const TreeParameters& active) {
         f.maxClusters,
         std::max(1, static_cast<int>(std::lround(
                         f.density * static_cast<float>(candidates.size())))));
-    const float spacing = f.size * 0.5f;
+    const float spacing = f.size * 0.5f *
+        (1.0f - 0.6f * clamp01(f.clusterOverlap));
     const float spacing2 = spacing * spacing;
     std::vector<glm::vec3> accepted;
     accepted.reserve(static_cast<size_t>(target));
@@ -1072,9 +1839,24 @@ void TreeGenerator::placeLegacyFoliage(const TreeParameters& active) {
 void TreeGenerator::adaptClusterForArchitecture(const TreeParameters& active,
                                                 FoliageCluster& cluster) const {
     const FoliageParameters& f = active.foliage;
-    cluster.halfX *= architectureLengthFactor(f.architecture);
-    cluster.halfY *= architectureWidthFactor(f.architecture);
-    cluster.halfZ *= architectureThicknessFactor(f.architecture);
+    cluster.halfX *= architectureLengthFactor(f.architecture) *
+                     foliageShapeLengthFactor(f.shape);
+    cluster.halfY *= architectureWidthFactor(f.architecture) *
+                     foliageShapeWidthFactor(f.shape);
+    cluster.halfZ *= architectureThicknessFactor(f.architecture) *
+                     foliageShapeThicknessFactor(f.shape);
+    if (f.orientationTilt != 0.0f) {
+        const float tilt = std::clamp(f.orientationTilt, -1.5f, 1.5f);
+        cluster.axisY = normalizeOr(
+            rotateAroundAxis(cluster.axisY, cluster.axisX, tilt), cluster.axisY);
+        cluster.axisZ = normalizeOr(
+            rotateAroundAxis(cluster.axisZ, cluster.axisX, tilt), cluster.axisZ);
+        cluster.axisY = normalizeOr(
+            cluster.axisY - cluster.axisX * glm::dot(cluster.axisY, cluster.axisX),
+            cluster.axisY);
+        cluster.axisZ = normalizeOr(glm::cross(cluster.axisX, cluster.axisY),
+                                    cluster.axisZ);
+    }
     if (f.droop > 0.0f) {
         const glm::vec3 down(0.0f, -std::clamp(f.droop, 0.0f, 1.5f), 0.0f);
         cluster.axisX = normalizeOr(cluster.axisX + down, cluster.axisX);
@@ -1105,6 +1887,21 @@ void TreeGenerator::adaptClusterForArchitecture(const TreeParameters& active,
     cluster.halfX = std::max(cluster.halfX, 1.0e-4f);
     cluster.halfY = std::max(cluster.halfY, 1.0e-4f);
     cluster.halfZ = std::max(cluster.halfZ, 1.0e-4f);
+    cluster.leafShape = static_cast<int>(f.shape);
+    cluster.season = static_cast<int>(active.season);
+    const float surface = clamp01(
+        AttractorField::crownSurfaceMetric(active, cluster.center));
+    const float ageBase = clamp01(
+        static_cast<float>(active.ageStage) /
+        static_cast<float>(std::max<size_t>(1, kTreeAgeStageCount - 1)));
+    const float h = unitHash(static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(active.seed)) + 0x7a1eull,
+        static_cast<std::uint32_t>(
+            hashVec(cluster.center, 23u) * 100000.0f));
+    cluster.ageTint = clamp01(ageBase + (h - 0.5f) * 0.18f);
+    cluster.sunTint = clamp01((surface - 0.42f) / 0.58f * 0.75f + 0.25f * h);
+    cluster.color = glm::clamp(evaluateFoliageColor(active, cluster),
+                               glm::vec3(0.0f), glm::vec3(1.0f));
 }
 
 bool TreeGenerator::buildCluster(const TreeParameters& active, size_t nodeIndex,
@@ -1204,6 +2001,7 @@ void TreeGenerator::placeExtendedFoliage(const TreeParameters& active) {
     for (size_t i = 1; i < nodes.size(); ++i) {
         const TreeNode& child = nodes[i];
         if (child.parent < 0) continue;
+        if (child.dead || child.broken) continue;
         if (static_cast<float>(child.depth) < minDepth) continue;
         if (child.branchOrder < f.minBranchOrder) continue;
         const TreeNode& parent = nodes[static_cast<size_t>(child.parent)];
@@ -1225,9 +2023,13 @@ void TreeGenerator::placeExtendedFoliage(const TreeParameters& active) {
         const float thin = 1.0f - radiusT;
         const float orderBias = std::clamp(active.branching.orderDistributionBias,
                                            -0.5f, 0.5f);
+        const float outer = clamp01((surface - 0.50f) / 0.50f);
+        const float toneWeight = glm::mix(
+            std::max(f.innerDensity, 0.0f) * std::max(f.shadowDensity, 0.0f),
+            std::max(f.outerDensity, 0.0f) * std::max(f.sunDensity, 0.0f), outer);
         const float weight = std::max(
             (0.45f + 0.55f * depthT) * (0.60f + 0.40f * thin) *
-                (0.80f + 0.20f * orderT + orderBias),
+                (0.80f + 0.20f * orderT + orderBias) * toneWeight,
             1.0e-3f);
         const float u = std::max(unit(rng), 1e-6f);
         const float key = std::pow(u, 1.0f / std::max(weight, 1e-3f));
@@ -1260,7 +2062,8 @@ void TreeGenerator::placeExtendedFoliage(const TreeParameters& active) {
         f.maxClusters,
         std::max(1, static_cast<int>(std::lround(
                         f.density * static_cast<float>(candidates.size())))));
-    const float spacing = f.size * 0.5f;
+    const float spacing = f.size * 0.5f *
+        (1.0f - 0.6f * clamp01(f.clusterOverlap));
     const float spacing2 = spacing * spacing;
     std::vector<glm::vec3> accepted;
     accepted.reserve(static_cast<size_t>(target));
@@ -1392,6 +2195,57 @@ void TreeGenerator::applySeasonalFoliage(const TreeParameters& active) {
         for (FoliageCluster& c : foliage) {
             c.tint = glm::clamp(c.tint * (1.0f - 0.25f * f.autumnMix) +
                                 0.12f * f.autumnMix, 0.0f, 1.0f);
+        }
+    }
+    if (active.season == TreeSeason::Summer && legacyFoliage(active)) return;
+    float keep = 1.0f;
+    switch (active.season) {
+        case TreeSeason::Spring:
+            keep = std::clamp(f.springDensityScale, 0.0f, 1.0f);
+            break;
+        case TreeSeason::Autumn:
+            keep = std::clamp(f.autumnDensityScale, 0.0f, 1.0f);
+            break;
+        case TreeSeason::Winter:
+            if (f.evergreen)
+                keep = std::clamp(std::max(f.winterDensityScale, 0.72f), 0.0f, 1.0f);
+            else
+                keep = std::clamp(f.winterDensityScale, 0.0f, 1.0f);
+            break;
+        case TreeSeason::Summer:
+        default:
+            keep = 1.0f;
+            break;
+    }
+    if (keep < 0.999f) {
+        const float drop = clamp01(1.0f - keep);
+        std::vector<FoliageCluster> kept;
+        kept.reserve(foliage.size());
+        for (FoliageCluster& c : foliage) {
+            const float u = hashVec(c.center,
+                static_cast<std::uint32_t>(f.seed) * 47u +
+                static_cast<uint32_t>(active.season) * 101u + 13u);
+            if (u >= drop) kept.push_back(c);
+        }
+        foliage = std::move(kept);
+    }
+    for (FoliageCluster& c : foliage) {
+        c.season = static_cast<int>(active.season);
+        if (c.color == glm::vec3(0.0f)) {
+            glm::vec3 base = glm::mix(f.primaryColor, f.secondaryColor,
+                                      clamp01(c.tint));
+            switch (active.season) {
+                case TreeSeason::Spring:
+                    base = glm::mix(base, f.springColor, 0.35f); break;
+                case TreeSeason::Autumn:
+                    base = glm::mix(base, f.autumnColor,
+                                    std::max(std::clamp(f.autumnMix, 0.0f, 1.0f), 0.5f));
+                    break;
+                case TreeSeason::Winter:
+                    base = glm::mix(base, f.winterColor, 0.4f); break;
+                default: break;
+            }
+            c.color = glm::clamp(base, glm::vec3(0.0f), glm::vec3(1.0f));
         }
     }
 }

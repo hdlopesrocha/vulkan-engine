@@ -65,3 +65,20 @@ Card-rank packing (also mirrored in `shaders/renderer/foliage/Foliage.vert`):
 - The draw-time tiers in `shaders/renderer/foliage/Foliage.vert` are fixed at 16/8/4 ranks by projected card height and are not configurable from `FoliageSettings`; `FoliageCardLod` is the only knob that can remove cards, and its default keeps all 16. The T13 decision (why the default is unchanged) and the gate to run before changing it are in [README.md](README.md#runtime-card-lod-default-and-the-t13-decision).
 - The static `buildTree()` / `appendTree()` functions are re-entrant; `buildAll()` mutates the owning object and must not be called concurrently on the same instance.
 - See [README.md](README.md), [../API.md](../API.md) and [../../../vulkan/renderer/foliage/API.md](../../../vulkan/renderer/foliage/API.md).
+
+
+## Botanical evolution additions
+
+- `FoliageParameters` new fields: morphology `marginSerration`, `tipPointedness`,
+  `leafCurvature`, `midribDepth`, `veinDensity`, `compoundLeaflets`; fill and
+  orientation `innerDensity`, `outerDensity`, `sunDensity`, `shadowDensity`,
+  `orientationTilt`, `clusterOverlap`, `leafAttachAngleDeg`; seasonal palette
+  `youngColor`, `oldColor`, `sunColor`, `shadowColor`, `springColor`,
+  `winterColor`; seasonal density scales `springDensityScale`,
+  `autumnDensityScale`, `winterDensityScale`; `evergreen`. All defaults neutral.
+- `FoliageShape` adds `Compound`, `Serrated`, `Palmate`, `Cordate`, `Paddle`.
+- `FoliageCluster` new fields `ageTint`, `sunTint`, `season`, `leafShape`,
+  `color` (zero color derives legacy palette in previews).
+- `FoliageSystem` card ABI, atlas cells and impostor bake contract are
+  unchanged; existing `buildTree/appendTree/buildTemplate/buildAll` methods
+  continue to consume clusters, axes, half extents and tint.

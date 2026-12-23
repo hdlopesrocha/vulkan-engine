@@ -14,7 +14,7 @@ TERRAIN_SRCS=$(find src/geometry/octree/terrain -maxdepth 1 -name '*.cpp' | sort
 MATH_SRCS=$(find src/core/math -maxdepth 1 -name '*.cpp' | sort)
 GEOM_SRCS=$(find src/core/math/geometry -maxdepth 1 -name '*.cpp' | sort)
 
-g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/tree_document_test.cpp \
     src/world/trees/document/FoliageDocument.cpp \
@@ -33,6 +33,9 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/trees/species/TreeAgeProfile.cpp \
     src/world/trees/species/TreeSpeciesRegistry.cpp \
     src/world/trees/species/TreeSpeciesPresets.cpp \
+    src/world/trees/TreeParametersValidator.cpp \
+    src/world/trees/TreeExportStats.cpp \
+    src/world/trees/TreeValidationCatalog.cpp \
     src/core/io/DocumentJson.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
@@ -81,8 +84,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     -lstb -lz -lpthread \
     -o "$OUT"
 
-if [ "${1:-}" = "--generate-assets" ]; then
-    "$OUT" --generate-assets "${2:-.}" | tee logs/trees/tree_assets_generate.log
+if [ "${1:-}" = "--generate-assets" ] || [ "${1:-}" = "--generate-library" ] || [ "${1:-}" = "--generate-all" ]; then
+    "$OUT" "$1" "${2:-.}" | tee "logs/trees/tree_assets_${1#--}.log"
     exit "${PIPESTATUS[0]}"
 fi
 "$OUT" | tee logs/trees/tree_document_test.log

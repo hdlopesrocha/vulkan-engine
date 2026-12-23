@@ -94,6 +94,55 @@ bool readVec3(const geojson::Value& obj, const char* key, glm::vec3& out,
     return true;
 }
 
+bool readOptionalNumber(const geojson::Value& obj, const char* key, float& out,
+                        const std::string& context, std::string* error) {
+    const geojson::Value* node = documentJsonMember(obj, key);
+    if (!node) return true;
+    if (!documentJsonIsFiniteNumber(*node)) {
+        if (error) *error = context + "." + key + " must be finite";
+        return false;
+    }
+    out = static_cast<float>(node->number);
+    return true;
+}
+
+bool readOptionalInt(const geojson::Value& obj, const char* key, int& out,
+                     const std::string& context, std::string* error) {
+    const geojson::Value* node = documentJsonMember(obj, key);
+    if (!node) return true;
+    if (!documentJsonIsFiniteNumber(*node) ||
+        std::floor(node->number) != node->number) {
+        if (error) *error = context + "." + key + " must be an integer";
+        return false;
+    }
+    out = static_cast<int>(node->number);
+    return true;
+}
+
+bool readOptionalBool(const geojson::Value& obj, const char* key, bool& out,
+                      const std::string& context, std::string* error) {
+    const geojson::Value* node = documentJsonMember(obj, key);
+    if (!node) return true;
+    if (node->type != geojson::Value::Type::Bool) {
+        if (error) *error = context + "." + key + " must be a bool";
+        return false;
+    }
+    out = node->boolean;
+    return true;
+}
+
+bool readOptionalVec3(const geojson::Value& obj, const char* key,
+                      glm::vec3& out, const std::string& context,
+                      std::string* error) {
+    const geojson::Value* node = documentJsonMember(obj, key);
+    if (!node) return true;
+    if (!documentJsonReadVec3(node, out)) {
+        if (error) *error = context + "." + key + " must be a vec3";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 geojson::Value FoliageDocument::toJson() const {
@@ -145,6 +194,29 @@ geojson::Value FoliageDocument::toJson() const {
     documentJsonSetMember(p, "secondaryColor", documentJsonVec3(f.secondaryColor));
     documentJsonSetMember(p, "colorNoiseFrequency", jnum(f.colorNoiseFrequency));
     documentJsonSetMember(p, "colorVariation", jnum(f.colorVariation));
+    documentJsonSetMember(p, "marginSerration", jnum(f.marginSerration));
+    documentJsonSetMember(p, "tipPointedness", jnum(f.tipPointedness));
+    documentJsonSetMember(p, "leafCurvature", jnum(f.leafCurvature));
+    documentJsonSetMember(p, "midribDepth", jnum(f.midribDepth));
+    documentJsonSetMember(p, "veinDensity", jnum(f.veinDensity));
+    documentJsonSetMember(p, "compoundLeaflets", jnum(f.compoundLeaflets));
+    documentJsonSetMember(p, "innerDensity", jnum(f.innerDensity));
+    documentJsonSetMember(p, "outerDensity", jnum(f.outerDensity));
+    documentJsonSetMember(p, "sunDensity", jnum(f.sunDensity));
+    documentJsonSetMember(p, "shadowDensity", jnum(f.shadowDensity));
+    documentJsonSetMember(p, "orientationTilt", jnum(f.orientationTilt));
+    documentJsonSetMember(p, "clusterOverlap", jnum(f.clusterOverlap));
+    documentJsonSetMember(p, "leafAttachAngleDeg", jnum(f.leafAttachAngleDeg));
+    documentJsonSetMember(p, "youngColor", documentJsonVec3(f.youngColor));
+    documentJsonSetMember(p, "oldColor", documentJsonVec3(f.oldColor));
+    documentJsonSetMember(p, "sunColor", documentJsonVec3(f.sunColor));
+    documentJsonSetMember(p, "shadowColor", documentJsonVec3(f.shadowColor));
+    documentJsonSetMember(p, "springColor", documentJsonVec3(f.springColor));
+    documentJsonSetMember(p, "winterColor", documentJsonVec3(f.winterColor));
+    documentJsonSetMember(p, "springDensityScale", jnum(f.springDensityScale));
+    documentJsonSetMember(p, "autumnDensityScale", jnum(f.autumnDensityScale));
+    documentJsonSetMember(p, "winterDensityScale", jnum(f.winterDensityScale));
+    documentJsonSetMember(p, "evergreen", jbool(f.evergreen));
     documentJsonSetMember(root, "foliage", p);
     return root;
 }
@@ -227,7 +299,30 @@ bool FoliageDocument::fromJson(const geojson::Value& node,
         !readVec3(*p, "primaryColor", f.primaryColor, ctx, error) ||
         !readVec3(*p, "secondaryColor", f.secondaryColor, ctx, error) ||
         !readNumber(*p, "colorNoiseFrequency", f.colorNoiseFrequency, ctx, error) ||
-        !readNumber(*p, "colorVariation", f.colorVariation, ctx, error)) {
+        !readNumber(*p, "colorVariation", f.colorVariation, ctx, error) ||
+        !readOptionalNumber(*p, "marginSerration", f.marginSerration, ctx, error) ||
+        !readOptionalNumber(*p, "tipPointedness", f.tipPointedness, ctx, error) ||
+        !readOptionalNumber(*p, "leafCurvature", f.leafCurvature, ctx, error) ||
+        !readOptionalNumber(*p, "midribDepth", f.midribDepth, ctx, error) ||
+        !readOptionalNumber(*p, "veinDensity", f.veinDensity, ctx, error) ||
+        !readOptionalInt(*p, "compoundLeaflets", f.compoundLeaflets, ctx, error) ||
+        !readOptionalNumber(*p, "innerDensity", f.innerDensity, ctx, error) ||
+        !readOptionalNumber(*p, "outerDensity", f.outerDensity, ctx, error) ||
+        !readOptionalNumber(*p, "sunDensity", f.sunDensity, ctx, error) ||
+        !readOptionalNumber(*p, "shadowDensity", f.shadowDensity, ctx, error) ||
+        !readOptionalNumber(*p, "orientationTilt", f.orientationTilt, ctx, error) ||
+        !readOptionalNumber(*p, "clusterOverlap", f.clusterOverlap, ctx, error) ||
+        !readOptionalNumber(*p, "leafAttachAngleDeg", f.leafAttachAngleDeg, ctx, error) ||
+        !readOptionalVec3(*p, "youngColor", f.youngColor, ctx, error) ||
+        !readOptionalVec3(*p, "oldColor", f.oldColor, ctx, error) ||
+        !readOptionalVec3(*p, "sunColor", f.sunColor, ctx, error) ||
+        !readOptionalVec3(*p, "shadowColor", f.shadowColor, ctx, error) ||
+        !readOptionalVec3(*p, "springColor", f.springColor, ctx, error) ||
+        !readOptionalVec3(*p, "winterColor", f.winterColor, ctx, error) ||
+        !readOptionalNumber(*p, "springDensityScale", f.springDensityScale, ctx, error) ||
+        !readOptionalNumber(*p, "autumnDensityScale", f.autumnDensityScale, ctx, error) ||
+        !readOptionalNumber(*p, "winterDensityScale", f.winterDensityScale, ctx, error) ||
+        !readOptionalBool(*p, "evergreen", f.evergreen, ctx, error)) {
         if (error) *error = "foliage: " + *error;
         return false;
     }
@@ -268,6 +363,25 @@ bool FoliageDocument::validate(std::string* error) const {
     if (static_cast<int>(f.bump) < 0 ||
         static_cast<int>(f.bump) >= static_cast<int>(tree::FoliageBump::Count))
         return fail("bump out of range");
+    if (f.marginSerration < 0.0f || f.marginSerration > 1.0f ||
+        f.tipPointedness < 0.0f || f.tipPointedness > 1.0f ||
+        f.leafCurvature < 0.0f || f.leafCurvature > 1.0f ||
+        f.midribDepth < 0.0f || f.midribDepth > 1.0f ||
+        f.veinDensity < 0.0f || f.veinDensity > 1.0f ||
+        f.compoundLeaflets < 1 || f.compoundLeaflets > 32)
+        return fail("leaf morphology controls out of range");
+    if (f.innerDensity < 0.0f || f.innerDensity > 2.0f ||
+        f.outerDensity < 0.0f || f.outerDensity > 2.0f ||
+        f.sunDensity < 0.0f || f.sunDensity > 2.0f ||
+        f.shadowDensity < 0.0f || f.shadowDensity > 2.0f ||
+        f.orientationTilt < -1.5f || f.orientationTilt > 1.5f ||
+        f.clusterOverlap < 0.0f || f.clusterOverlap > 1.0f ||
+        f.leafAttachAngleDeg < 0.0f || f.leafAttachAngleDeg > 89.0f)
+        return fail("foliage orientation/density controls out of range");
+    if (f.springDensityScale < 0.0f || f.springDensityScale > 1.0f ||
+        f.autumnDensityScale < 0.0f || f.autumnDensityScale > 1.0f ||
+        f.winterDensityScale < 0.0f || f.winterDensityScale > 1.0f)
+        return fail("seasonal density scales out of range");
     return true;
 }
 

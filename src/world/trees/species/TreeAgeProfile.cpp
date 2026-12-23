@@ -34,6 +34,20 @@ TreeAgeProfile interpolateTreeAgeProfile(const TreeAgeProfile& a,
     r.maxBranchOrderDelta = static_cast<int>(
         std::lround(lerp(static_cast<float>(a.maxBranchOrderDelta),
                          static_cast<float>(b.maxBranchOrderDelta), u)));
+    r.trunkFlareScale = lerp(a.trunkFlareScale, b.trunkFlareScale, u);
+    r.barkRugosityScale = lerp(a.barkRugosityScale, b.barkRugosityScale, u);
+    r.rootExposureScale = lerp(a.rootExposureScale, b.rootExposureScale, u);
+    r.rootSpreadScale = lerp(a.rootSpreadScale, b.rootSpreadScale, u);
+    r.rootDepthScale = lerp(a.rootDepthScale, b.rootDepthScale, u);
+    r.deadBranchScale = lerp(a.deadBranchScale, b.deadBranchScale, u);
+    r.brokenBranchScale = lerp(a.brokenBranchScale, b.brokenBranchScale, u);
+    r.hollowScale = lerp(a.hollowScale, b.hollowScale, u);
+    r.cavityScale = lerp(a.cavityScale, b.cavityScale, u);
+    r.crownIrregularityScale = lerp(a.crownIrregularityScale,
+                                    b.crownIrregularityScale, u);
+    r.featureScale = lerp(a.featureScale, b.featureScale, u);
+    r.branchTwistScale = lerp(a.branchTwistScale, b.branchTwistScale, u);
+    r.foliageAgeShift = lerp(a.foliageAgeShift, b.foliageAgeShift, u);
     return r;
 }
 

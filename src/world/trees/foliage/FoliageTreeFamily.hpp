@@ -49,19 +49,36 @@ inline TreeFamily foliageFamilyForSpecies(tree::TreeSpeciesId species) {
         case tree::TreeSpeciesId::StonePine:
         case tree::TreeSpeciesId::Cypress:
         case tree::TreeSpeciesId::GenericConifer:
+        case tree::TreeSpeciesId::MadeiraJuniper:
             return TreeFamily::Pine;
+        case tree::TreeSpeciesId::Willow:
+        case tree::TreeSpeciesId::Olive:
+        case tree::TreeSpeciesId::Eucalyptus:
+        case tree::TreeSpeciesId::MadeiraHeather:
+            return TreeFamily::Eucalyptus;
         case tree::TreeSpeciesId::CorkOak:
         case tree::TreeSpeciesId::HolmOak:
         case tree::TreeSpeciesId::PedunculateOak:
         case tree::TreeSpeciesId::Birch:
         case tree::TreeSpeciesId::Poplar:
+        case tree::TreeSpeciesId::StrawberryTree:
+        case tree::TreeSpeciesId::PortugueseOak:
+        case tree::TreeSpeciesId::Chestnut:
+        case tree::TreeSpeciesId::Carob:
+        case tree::TreeSpeciesId::Almond:
+        case tree::TreeSpeciesId::Fig:
+        case tree::TreeSpeciesId::Beech:
+        case tree::TreeSpeciesId::Ash:
+        case tree::TreeSpeciesId::Sycamore:
+        case tree::TreeSpeciesId::Linden:
+        case tree::TreeSpeciesId::Banana:
+        case tree::TreeSpeciesId::CanaryLaurel:
+        case tree::TreeSpeciesId::MadeiraMahogany:
+        case tree::TreeSpeciesId::MadeiraTil:
         case tree::TreeSpeciesId::GenericBroadleaf:
         case tree::TreeSpeciesId::GenericShrub:
         default:
             return TreeFamily::CorkOak;
-        case tree::TreeSpeciesId::Willow:
-        case tree::TreeSpeciesId::Olive:
-            return TreeFamily::Eucalyptus;
     }
 }
 

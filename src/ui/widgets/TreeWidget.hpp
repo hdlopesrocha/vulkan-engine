@@ -65,6 +65,9 @@ private:
         float r1 = 0.0f;
         int depth = 0;
         int branchOrder = 0;
+        bool root = false;
+        bool dead = false;
+        bool broken = false;
     };
     struct PreviewLeaf {
         glm::vec2 center{0.0f};
@@ -108,6 +111,11 @@ private:
     void drawTaperControls(bool& changed);
     void drawFoliageControls(bool& changed);
     void drawSpeciesControls(bool& changed);
+    void drawTrunkControls(bool& changed);
+    void drawRootControls(bool& changed);
+    void drawFlowerFruitControls(bool& changed);
+    void drawVariationControls(bool& changed);
+    void drawExportControls(bool& changed);
     void drawDistributionControls(bool& changed);
     void drawNoiseBlock(const char* id, tree::TreeNoiseParameters& noise,
                         bool& changed, bool densityStage);
@@ -119,6 +127,18 @@ private:
     void importTreeAsset();
     void exportTreeAsset();
     void exportTreeModel();
+    void exportStageVariants();
+    void exportSeasonalVariants();
+    void exportSeededVariations();
+    void exportSpeciesLibrary();
+    bool writeTreeVariant(const std::string& treePath,
+                          const std::string& modelPath,
+                          const tree::TreeParameters& params,
+                          const std::string& treeType,
+                          const std::string& family,
+                          float worldHeight,
+                          bool writeModel,
+                          std::string& error) const;
 
     ApplyCallback onApply_;
     ShapeCallback onSelectShape_;
@@ -153,5 +173,7 @@ private:
     std::array<char, 512> treeAssetPath_{};
     std::array<char, 512> modelAssetPath_{};
     float exportWorldHeight_ = 12.0f;
+    int seededVariationCount_ = 4;
+    int specimenCounter_ = 42;
     std::string assetStatus_;
 };

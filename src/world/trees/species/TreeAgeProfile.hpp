@@ -2,9 +2,10 @@
 
 namespace tree {
 
-// Scalar morphology overrides for one age stage. Values multiply or offset
-// the base species profile before generation; interpolation between stages is
-// linear in this multiplier space.
+// Scalar morphology overrides for one age stage. Existing multiplicative fields
+// shape overall generation; the botanical fields after them drive non-scalar
+// age progression (flare, bark, roots, deadwood, cavities, irregularity,
+// reproductive maturity). Defaults are neutral so older data remains valid.
 struct TreeAgeProfile {
     float overallScale = 1.0f;
     float trunkHeightScale = 1.0f;
@@ -22,6 +23,21 @@ struct TreeAgeProfile {
     float gravityScale = 1.0f;
     float apicalDominanceScale = 1.0f;
     int maxBranchOrderDelta = 0;
+
+    // Botanical progression fields.
+    float trunkFlareScale = 1.0f;
+    float barkRugosityScale = 1.0f;
+    float rootExposureScale = 1.0f;
+    float rootSpreadScale = 1.0f;
+    float rootDepthScale = 1.0f;
+    float deadBranchScale = 1.0f;
+    float brokenBranchScale = 1.0f;
+    float hollowScale = 1.0f;
+    float cavityScale = 1.0f;
+    float crownIrregularityScale = 1.0f;
+    float featureScale = 1.0f;
+    float branchTwistScale = 1.0f;
+    float foliageAgeShift = 0.0f;
 
     bool operator==(const TreeAgeProfile&) const = default;
 };

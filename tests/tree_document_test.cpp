@@ -1,6 +1,7 @@
 // CPU contract test for `.vktree`, `.vkfoliage`, authored tree assets and the
 // generated `.vkmodel` documents. `--generate-assets [root]` (re)writes the
 // nine canonical biome tree assets from the tree generator snapshot.
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,12 @@
 #include "src/world/trees/document/FoliageDocument.hpp"
 #include "src/world/trees/document/TreeDocument.hpp"
 #include "src/world/trees/document/TreeDocumentLibrary.hpp"
+#include "src/world/trees/TreeValidationCatalog.hpp"
+#include "src/world/trees/species/TreeSpeciesPresets.hpp"
+#include "src/world/trees/species/TreeSpeciesRegistry.hpp"
+#include "src/world/trees/TreeExportStats.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include <chrono>
 
 namespace {
 
@@ -65,8 +72,9 @@ bool generateAssets(const std::filesystem::path& root) {
                 foliageRelative);
             document.description =
                 "Authored " + layer + " tree asset for the scene biome forest. "
-                "Its skeleton and foliage clusters are stored as an editor "
-                "snapshot; runtime loads it without re-running space colonization.";
+                "Its botanical skeleton, roots, foliage clusters, damage and "
+                "features are stored as a precomputed editor snapshot; runtime "
+                "loads it without re-running generation or botanical passes.";
             document.modelPath = modelRelative;
             document.foliage.name = type + " Foliage";
             document.foliage.description =
@@ -87,8 +95,9 @@ bool generateAssets(const std::filesystem::path& root) {
             ModelDocument model = document.toModel();
             model.description =
                 "Procedural SDF model generated from " + type +
-                ".vktree: tapered-capsule branches and leaf-cluster proxy volumes "
-                "with procedural bark/foliage materials and impostor solids.";
+                ".vktree: tapered-capsule trunk/branches/roots, trunk detail and "
+                "leaf/feature proxy volumes with procedural bark/foliage "
+                "materials, LOD metadata and impostor solids.";
             if (!model.saveToFile(
                     (root / "assets" / "models" / "trees" / (type + ".vkmodel"))
                         .string(),
@@ -103,6 +112,115 @@ bool generateAssets(const std::filesystem::path& root) {
     return true;
 }
 
+
+bool generateLibrary(const std::filesystem::path& root) {
+    namespace fs = std::filesystem;
+    const auto entries = tree::TreeValidationCatalog::entries();
+    std::error_code ec;
+    fs::create_directories(root / "assets" / "trees" / "library", ec);
+    fs::create_directories(root / "assets" / "models" / "trees" / "library", ec);
+    double totalGenerationMs = 0.0;
+    double totalExportMs = 0.0;
+    size_t totalModelBytes = 0;
+    size_t totalTreeBytes = 0;
+    int generated = 0;
+    for (const tree::TreeValidationEntry& entry : entries) {
+        const auto startGen = std::chrono::steady_clock::now();
+        tree::TreeParameters params = tree::treeSpecimenParameters(
+            entry.species, entry.ageStage, entry.seed, entry.season, 1.0f);
+        tree::TreeHandler handler;
+        handler.params = params;
+        handler.generate();
+        const double genMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - startGen).count();
+        totalGenerationMs += genMs;
+        const int trunkMaterial = std::clamp(params.barkMaterialBase, 0,
+            static_cast<int>(kProceduralTextureBaseCount) - 1);
+        const auto placementArray =
+            treebiome::placementProfile(treebiome::Family::Cork).materials;
+        std::vector<int> placementMaterials(placementArray.begin(),
+                                            placementArray.end());
+        const fs::path treePath(entry.treePath);
+        const fs::path treeDir = treePath.parent_path();
+        const fs::path foliageRelative = fs::path("foliage") /
+            (entry.treeType + ".vkfoliage");
+        const std::string modelRelative = "../../../models/trees/library/" +
+            entry.speciesSlug + "/" + entry.treeType + ".vkmodel";
+        TreeDocument document = TreeDocument::fromHandler(
+            handler, entry.treeType, entry.layerName, entry.speciesSlug,
+            entry.worldHeight, trunkMaterial, placementMaterials,
+            foliageRelative.generic_string());
+        document.description =
+            "Tree Lab validation asset for " + std::string(tree::treeSpeciesName(entry.species)) +
+            " (" + tree::treeSpeciesLatinName(entry.species) + ") at the " +
+            treeAgeStageName(entry.ageStage) + " stage. Precomputed skeleton, "
+            "roots, foliage, botanical features and cavities; no runtime growth.";
+        document.modelPath = modelRelative;
+        document.foliage.name = entry.treeType + " Foliage";
+        document.foliage.description =
+            "Botanical foliage profile for " + entry.treeType + ".";
+        std::string error;
+        const fs::path foliagePath = root / entry.foliagePath;
+        if (!document.foliage.saveToFile(foliagePath.string(), &error)) {
+            std::fprintf(stderr, "library foliage save failed (%s): %s\n",
+                         entry.foliagePath.c_str(), error.c_str());
+            return false;
+        }
+        const fs::path treeFile = root / entry.treePath;
+        if (!document.saveToFile(treeFile.string(), &error)) {
+            std::fprintf(stderr, "library tree save failed (%s): %s\n",
+                         entry.treePath.c_str(), error.c_str());
+            return false;
+        }
+        const auto exportStart = std::chrono::steady_clock::now();
+        ModelDocument model = document.toModel();
+        model.description =
+            "Precomputed botanical SDF model for " + entry.treeType + ": "
+            "trunk, branches, roots, foliage clusters, flowers/fruits, cavities, "
+            "LOD metadata and impostor solids.";
+        const fs::path modelFile = root / entry.modelPath;
+        if (!model.saveToFile(modelFile.string(), &error)) {
+            std::fprintf(stderr, "library model save failed (%s): %s\n",
+                         entry.modelPath.c_str(), error.c_str());
+            return false;
+        }
+        const double exportMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - exportStart).count();
+        totalExportMs += exportMs;
+        std::error_code sizeEc;
+        const auto treeBytes = fs::file_size(treeFile, sizeEc);
+        const auto modelBytes = fs::file_size(modelFile, sizeEc);
+        totalTreeBytes += static_cast<size_t>(treeBytes);
+        totalModelBytes += static_cast<size_t>(modelBytes);
+        const tree::TreeExportStats stats =
+            tree::TreeExportStats::compute(document, model, exportMs);
+        std::printf("library %-36s gen=%6.1fms export=%5.1fms nodes=%4d "
+                    "roots=%3d foliage=%3d features=%2d cavities=%d "
+                    "ops=%4d tree=%6zuB model=%7zuB hash=%016llx\n",
+                    entry.treeType.c_str(), genMs, exportMs, handler.stats.nodes,
+                    handler.stats.rootNodes, handler.stats.foliageClusters,
+                    handler.stats.features, handler.stats.cavities,
+                    static_cast<int>(model.operations.size()),
+                    static_cast<size_t>(treeBytes),
+                    static_cast<size_t>(modelBytes),
+                    static_cast<unsigned long long>(stats.contentHash));
+        ++generated;
+    }
+    std::string error;
+    const fs::path manifestPath = root / "assets" / "trees" / "library" /
+        "validation-catalogue.json";
+    if (!tree::TreeValidationCatalog::writeManifest(manifestPath.string(),
+                                                    &error)) {
+        std::fprintf(stderr, "validation manifest failed: %s\n", error.c_str());
+        return false;
+    }
+    std::printf("library generated %d trees: generation %.1f ms, export %.1f ms, "
+                "tree bytes %zu, model bytes %zu, manifest %s\n",
+                generated, totalGenerationMs, totalExportMs,
+                totalTreeBytes, totalModelBytes,
+                manifestPath.generic_string().c_str());
+    return true;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -111,14 +229,28 @@ int main(int argc, char** argv) {
         const fs::path root = argc >= 3 ? fs::path(argv[2]) : fs::path(".");
         return generateAssets(root) ? 0 : 1;
     }
+    if (argc >= 2 && std::string(argv[1]) == "--generate-library") {
+        const fs::path root = argc >= 3 ? fs::path(argv[2]) : fs::path(".");
+        return generateLibrary(root) ? 0 : 1;
+    }
+    if (argc >= 2 && std::string(argv[1]) == "--generate-all") {
+        const fs::path root = argc >= 3 ? fs::path(argv[2]) : fs::path(".");
+        return (generateAssets(root) && generateLibrary(root)) ? 0 : 1;
+    }
 
     TreeDocumentLibrary library;
     std::string error;
     check(library.loadBuiltins(&error),
           "built-in .vktree library loads: " + error);
     check(library.documents().size() == treebiome::kFamilyCount *
-                                            treebiome::kGenerations,
-          "nine authored biome .vktree documents discovered");
+                                            treebiome::kGenerations +
+                                            tree::TreeValidationCatalog::entries().size(),
+          "nine canonical biome assets plus the 30x5 validation library are discovered");
+    for (const tree::TreeValidationEntry& entry :
+         tree::TreeValidationCatalog::entries()) {
+        check(library.findByType(entry.treeType) != nullptr,
+              "validation library tree asset present: " + entry.treeType);
+    }
     check(library.findByType("cork-oak-young") != nullptr,
           "cork-oak-young tree asset found");
     check(library.findByLayerName("Pine - Old") != nullptr,
@@ -144,8 +276,15 @@ int main(int argc, char** argv) {
         tree::TreeHandler handler = document.buildHandler();
         check(static_cast<size_t>(handler.stats.nodes) == document.nodes.size() &&
                   static_cast<size_t>(handler.stats.foliageClusters) ==
-                      document.clusters.size(),
-              "author handler restores skeleton stats: " + document.treeType);
+                      document.clusters.size() &&
+                  static_cast<size_t>(handler.stats.rootNodes) ==
+                      document.roots.size() &&
+                  static_cast<size_t>(handler.stats.features) ==
+                      document.features.size() &&
+                  static_cast<size_t>(handler.stats.cavities) ==
+                      document.cavities.size(),
+              "author handler restores skeleton/root/feature stats: " +
+                  document.treeType);
 
         const std::string serialized = document.serialize();
         TreeDocument round;
