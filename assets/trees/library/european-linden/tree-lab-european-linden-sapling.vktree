@@ -1,0 +1,1165 @@
+{
+  "format": "vulkan-tree",
+  "version": 2,
+  "metadata": {
+    "name": "tree-lab-european-linden-sapling",
+    "description": "Authored Tree Lab botanical asset: European Linden (Tilia europaea), Sapling, Summer.",
+    "engineVersion": "0.1.0"
+  },
+  "treeType": "tree-lab-european-linden-sapling",
+  "layerName": "Tree Lab - European Linden - Sapling",
+  "family": "cork-oak",
+  "worldHeight": 10.199999809265137,
+  "trunkMaterial": 30,
+  "placementMaterials": [
+    3,
+    22
+  ],
+  "impostor": {
+    "seed": 3564000237,
+    "handoffDistance": 120,
+    "fallbackTint": [
+      0.3199999928474426,
+      0.41999998688697815,
+      0.2199999988079071
+    ]
+  },
+  "foliage": "foliage/tree-lab-european-linden-sapling.vkfoliage",
+  "model": "../../../models/trees/library/european-linden/tree-lab-european-linden-sapling.vkmodel",
+  "parameters": {
+    "species": 23,
+    "ageStage": 0,
+    "generationLod": 0,
+    "crownShape": 0,
+    "crownDistribution": 0,
+    "distributionParams": {
+      "deriveMinimumSeparation": true,
+      "minimumSeparation": 0.07999999821186066,
+      "blueNoiseAttempts": 24,
+      "stratifiedCells": 4,
+      "stratifiedJitter": 0.8500000238418579,
+      "clusterCount": 8,
+      "clusterRadius": 0.25,
+      "clusterDensity": 0.6000000238418579,
+      "clusterVariation": 0.30000001192092896,
+      "hybridVolume": 0,
+      "hybridShell": 0,
+      "hybridUniformRandom": 0,
+      "hybridBlueNoise": 0,
+      "hybridStratified": 0,
+      "hybridPerlin": 0,
+      "hybridFbm": 0,
+      "hybridClustered": 0,
+      "densityModulationEnabled": false,
+      "densityNoise": {
+        "type": 0,
+        "frequency": 2,
+        "amplitude": 1,
+        "octaves": 3,
+        "lacunarity": 2,
+        "persistence": 0.5,
+        "bias": 0,
+        "strength": 1,
+        "seed": 1,
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "normalize": true
+      },
+      "densityNormalizationStrength": 1,
+      "normalizeDensity": true,
+      "targetAcceptedCount": false,
+      "targetAccepted": 0,
+      "candidateBudget": 0,
+      "displacementNoise": {
+        "type": 0,
+        "frequency": 2,
+        "amplitude": 1,
+        "octaves": 3,
+        "lacunarity": 2,
+        "persistence": 0.5,
+        "bias": 0,
+        "strength": 1,
+        "seed": 1,
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "normalize": true
+      },
+      "displacementAmplitude": 0,
+      "independentDisplacementChannels": false,
+      "secondaryDisplacementFrequency": 0,
+      "mask": {
+        "useCrownEnvelope": true,
+        "surfaceOnly": false,
+        "surfaceThreshold": 0.550000011920929,
+        "useHeight": false,
+        "minHeight": 0,
+        "maxHeight": 2,
+        "useHorizontal": false,
+        "minRadius": 0,
+        "maxRadius": 1,
+        "useDirection": false,
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "minDirectionCos": -1,
+        "useLight": false,
+        "minLight": 0,
+        "useEnvironment": false,
+        "minMoisture": 0,
+        "minSoil": 0,
+        "useProcedural": false,
+        "proceduralNoise": {
+          "type": 0,
+          "frequency": 2,
+          "amplitude": 1,
+          "octaves": 3,
+          "lacunarity": 2,
+          "persistence": 0.5,
+          "bias": 0,
+          "strength": 1,
+          "seed": 1,
+          "direction": [
+            0,
+            1,
+            0
+          ],
+          "normalize": true
+        },
+        "proceduralThreshold": 0.5,
+        "invertProcedural": false
+      }
+    },
+    "crownCenterY": 0.37060973048210144,
+    "crownRadiusXZ": 0.1454647034406662,
+    "crownRadiusY": 0.23266960680484772,
+    "crownFlattenZ": 0.949999988079071,
+    "crownShellThickness": 0.30000001192092896,
+    "crownAsymmetry": [
+      0.015868401154875755,
+      -0.026870066300034523
+    ],
+    "crownEnvelopeVariation": 0.08087921142578125,
+    "crownDensityDistribution": 0,
+    "attractorCount": 520,
+    "seed": 4349,
+    "influenceRadius": 0.47999998927116394,
+    "killRadius": 0.1599999964237213,
+    "segmentLength": 0.06199999898672104,
+    "upwardBias": 0.07000000029802322,
+    "maxIterations": 143,
+    "maxNodes": 340,
+    "growth": {
+      "strategy": 5,
+      "influenceRadius": 0.47999998927116394,
+      "killRadius": 0.1599999964237213,
+      "segmentLength": 0.06199999898672104,
+      "upwardBias": 0.07000000029802322,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "speciesDirection": [
+        0,
+        0,
+        0
+      ],
+      "attractorWeight": 1,
+      "directionalWeight": 0.10000000149011612,
+      "speciesDirectionWeight": 0,
+      "gravity": 0,
+      "phototropism": 0.20000000298023224,
+      "competitionWeight": 0,
+      "environmentalSensitivity": 0
+    },
+    "environment": {
+      "enabled": false,
+      "lightDirection": [
+        0.3499999940395355,
+        0.8600000143051147,
+        0.36000001430511475
+      ],
+      "lightIntensity": 1,
+      "lightVariation": 0.25,
+      "lightSeed": 0,
+      "windDirection": [
+        1,
+        0,
+        0
+      ],
+      "windIntensity": 0,
+      "windVariation": 0.15000000596046448,
+      "moisture": 0.5,
+      "soilQuality": 0.5,
+      "availableSpace": 1,
+      "neighbourDensity": 0,
+      "terrainNormal": [
+        0,
+        1,
+        0
+      ]
+    },
+    "branching": {
+      "maxBranchOrder": 4,
+      "branchingFrequency": 0.8492840528488159,
+      "branchAngleDeg": 39.324851989746094,
+      "branchAngleVariationDeg": 15,
+      "branchCurvature": 0.17502032220363617,
+      "branchLengthScale": 0.5412156581878662,
+      "branchLengthVariation": 0.10000000149011612,
+      "apicalDominance": 0.2800000011920929,
+      "lateralBranching": 1.149999976158142,
+      "orderDistributionBias": 0,
+      "splitProbability": 0.05999999865889549
+    },
+    "trunkInitialHeight": 0.30396801233291626,
+    "trunkCurvature": 0.10747496783733368,
+    "trunkAsymmetry": 0.029999999329447746,
+    "trunkBranchingHeight": 0.6800000071525574,
+    "trunkIrregularity": 1,
+    "taperFunction": 5,
+    "rootRadius": 0.012229415588080883,
+    "taper": 0.9679999947547913,
+    "taperRate": 0.05999999865889549,
+    "pipeExponent": 2.3499999046325684,
+    "minRadius": 0.010999999940395355,
+    "branchOrderRadiusScale": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "radiusVariation": 0,
+    "individualVariation": 0.11999999731779099,
+    "crownVariation": 0.2199999988079071,
+    "branchVariation": 0.18000000715255737,
+    "foliageVariation": 0.18000000715255737,
+    "meshMinSize": 2,
+    "emitLight": false,
+    "lightColor": [
+      1,
+      0.7799999713897705,
+      0.44999998807907104
+    ],
+    "lightIntensity": 400,
+    "lightRange": 500,
+    "lightGlow": 1,
+    "season": 1,
+    "trunkBaseFlare": 0.03359999880194664,
+    "trunkFlareHeight": 0.18000000715255737,
+    "trunkTwist": 0.04291965812444687,
+    "trunkCrossSectionIrregularity": 0.026399999856948853,
+    "trunkButtressCount": 4,
+    "trunkHollowFraction": 0.0062671322375535965,
+    "trunkCavityFraction": 0.008889627642929554,
+    "trunkKnotTendency": 0.30092376470565796,
+    "deadBranchFraction": 0.004393510986119509,
+    "brokenBranchFraction": 0.009945283643901348,
+    "trunkClusteredStems": 1,
+    "barkType": 6,
+    "barkRoughness": 0.2361169159412384,
+    "barkFissureDepth": 0.15865033864974976,
+    "barkFissureFrequency": 4.051136016845703,
+    "barkCorkThickness": 0,
+    "barkPeeling": 0.047744736075401306,
+    "barkPlateScale": 1,
+    "barkPrimaryColor": [
+      0.36000001430511475,
+      0.3100000023841858,
+      0.25
+    ],
+    "barkSecondaryColor": [
+      0.20000000298023224,
+      0.17000000178813934,
+      0.14000000059604645
+    ],
+    "barkMaterialBase": 30,
+    "rootsEnabled": true,
+    "rootArchitecture": 1,
+    "rootMode": 2,
+    "rootDepth": 0.22372278571128845,
+    "rootSpread": 0.385602205991745,
+    "rootDensity": 0.5949057936668396,
+    "rootPrimaryCount": 6,
+    "rootSecondaryDensity": 0.7799999713897705,
+    "rootFineDensity": 0.6499999761581421,
+    "rootSurfaceExposure": 0.022243641316890717,
+    "rootButtressFlare": 0.029999999329447746,
+    "rootButtressHeight": 0.18000000715255737,
+    "rootRadiusScale": 0.46000000834465027,
+    "rootTwist": 0.24327746033668518,
+    "rootDownwardBias": 0.5,
+    "flowersEnabled": true,
+    "fruitsEnabled": true,
+    "flowerType": 14,
+    "fruitType": 16,
+    "flowerColor": [
+      0.9399999976158142,
+      0.8799999952316284,
+      0.5400000214576721
+    ],
+    "fruitColor": [
+      0.47999998927116394,
+      0.4000000059604645,
+      0.23999999463558197
+    ],
+    "flowerSize": 0.05000000074505806,
+    "fruitSize": 0.05000000074505806,
+    "flowerDensity": 0,
+    "fruitDensity": 0,
+    "maxFeatures": 24,
+    "featureClusterRadius": 0.11999999731779099,
+    "featureHeightFraction": 0.5799999833106995,
+    "flowerSeason": 1,
+    "fruitSeason": 2,
+    "fruitPersists": false,
+    "featureMatureStage": 2,
+    "variationIntensity": 1
+  },
+  "botanical": {
+    "species": 23,
+    "speciesName": "European Linden",
+    "latinName": "Tilia europaea",
+    "ageStage": 0,
+    "ageStageName": "Sapling",
+    "season": 1,
+    "seasonName": "Summer",
+    "seed": 4349,
+    "variationIntensity": 1,
+    "barkType": 6,
+    "barkTypeName": "Fibrous strips",
+    "rootArchitecture": 1,
+    "rootArchitectureName": "Heart roots",
+    "rootMode": 2,
+    "rootModeName": "Underground + exposed",
+    "roots": 36,
+    "features": 0,
+    "cavities": 2,
+    "detailSegments": 9
+  },
+  "skeleton": {
+    "nodes": [
+      [
+        0,
+        0,
+        0,
+        0.012640323489904404,
+        -1,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        -0.005954104475677013,
+        0.06133351847529411,
+        0.006837283726781607,
+        0.012247387319803238,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        -0.0067335208877921104,
+        0.12308572232723236,
+        0.012319782748818398,
+        0.012229413725435734,
+        1,
+        2,
+        0,
+        0,
+        0
+      ],
+      [
+        -0.005405545700341463,
+        0.1850707083940506,
+        0.012007959187030792,
+        0.011121601797640324,
+        2,
+        3,
+        1,
+        0,
+        0
+      ],
+      [
+        -0.0013833441771566868,
+        0.2469041645526886,
+        0.009899432770907879,
+        0.010999999940395355,
+        3,
+        4,
+        2,
+        0,
+        0
+      ],
+      [
+        0.007577639538794756,
+        0.3081474006175995,
+        0.00629869569092989,
+        0.010999999940395355,
+        4,
+        5,
+        2,
+        0,
+        0
+      ],
+      [
+        0.013715120032429695,
+        0.3695788085460663,
+        0.0005966569297015667,
+        0.010999999940395355,
+        5,
+        6,
+        3,
+        0,
+        0
+      ],
+      [
+        0.02006208896636963,
+        0.4308474063873291,
+        -0.006465479731559753,
+        0.010999999940395355,
+        6,
+        7,
+        4,
+        0,
+        0
+      ],
+      [
+        0.0025467602536082268,
+        0.15594418346881866,
+        0.003988616168498993,
+        0.010999999940395355,
+        2,
+        3,
+        1,
+        0,
+        0
+      ],
+      [
+        0.0018234411254525185,
+        0.20859691500663757,
+        -0.01055675745010376,
+        0.010999999940395355,
+        3,
+        4,
+        2,
+        0,
+        0
+      ],
+      [
+        0.003978497348725796,
+        0.4016610085964203,
+        0.010737191885709763,
+        0.010999999940395355,
+        6,
+        7,
+        4,
+        0,
+        0
+      ],
+      [
+        -0.006380543578416109,
+        0.33970001339912415,
+        0.00023156218230724335,
+        0.010999999940395355,
+        5,
+        6,
+        3,
+        0,
+        0
+      ]
+    ],
+    "clusters": [
+      {
+        "center": [
+          0.06728978455066681,
+          0.09409970045089722,
+          -0.08545148372650146
+        ],
+        "axisX": [
+          0.0682784914970398,
+          0.9970240592956543,
+          -0.035793084651231766
+        ],
+        "axisY": [
+          -0.9715784788131714,
+          0.07460102438926697,
+          0.2246551364660263
+        ],
+        "axisZ": [
+          0.22665679454803467,
+          0.019436679780483246,
+          0.9737808108329773
+        ],
+        "half": [
+          0.050547122955322266,
+          0.052316270768642426,
+          0.019334271550178528
+        ],
+        "tint": 0.32026317715644836,
+        "ageTint": 0,
+        "sunTint": 0.5310889482498169,
+        "season": 1,
+        "leafShape": 8,
+        "color": [
+          0.19852760434150696,
+          0.48817330598831177,
+          0.10341864824295044
+        ]
+      }
+    ],
+    "roots": [
+      {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "radius": 0.0066000004298985004,
+        "parent": -1,
+        "depth": 0,
+        "branchOrder": 0,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.01224597916007042,
+          -0.054905299097299576,
+          -0.0018107985379174352
+        ],
+        "radius": 0.0031099203042685986,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.025395339354872704,
+          -0.10981059819459915,
+          -0.01014118455350399
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 1,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.04747188836336136,
+          -0.16471588611602783,
+          -0.005133843049407005
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 2,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.07189510017633438,
+          -0.050757113844156265,
+          0.037370845675468445
+        ],
+        "radius": 0.00398995541036129,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.06348920613527298,
+          -0.05329498276114464,
+          0.15049713850021362
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 4,
+        "depth": 2,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.14214427769184113,
+          -0.10151422768831253,
+          0.07816193997859955
+        ],
+        "radius": 0.003114111255854368,
+        "parent": 4,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.1984349936246872,
+          -0.1522713452577591,
+          0.14059953391551971
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 6,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.2521425783634186,
+          -0.20302845537662506,
+          0.20364393293857574
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 7,
+        "depth": 4,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.023306675255298615,
+          -0.050757113844156265,
+          0.06979522854089737
+        ],
+        "radius": 0.0035795962903648615,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.12380272895097733,
+          -0.053046487271785736,
+          0.08908655494451523
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 9,
+        "depth": 2,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.018697397783398628,
+          -0.10151422768831253,
+          0.14506855607032776
+        ],
+        "radius": 0.0027938310522586107,
+        "parent": 9,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.03294229134917259,
+          -0.1522713452577591,
+          0.21682216227054596
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 11,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.03189059719443321,
+          -0.15456071496009827,
+          0.31914764642715454
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 12,
+        "depth": 4,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.03692562133073807,
+          -0.20302845537662506,
+          0.2901569604873657
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 12,
+        "depth": 4,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.06180862709879875,
+          -0.050757113844156265,
+          0.025594282895326614
+        ],
+        "radius": 0.0045447926968336105,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.12217201292514801,
+          -0.10151422768831253,
+          0.051969654858112335
+        ],
+        "radius": 0.0035471550654619932,
+        "parent": 15,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.18095475435256958,
+          -0.1522713452577591,
+          0.08310308307409286
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 16,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.20245753228664398,
+          -0.20302845537662506,
+          0.17185279726982117
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 17,
+        "depth": 4,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.04952442646026611,
+          -0.050757113844156265,
+          -0.03714391961693764
+        ],
+        "radius": 0.00448995316401124,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.10140129923820496,
+          -0.10151422768831253,
+          -0.06918204575777054
+        ],
+        "radius": 0.0035043535754084587,
+        "parent": 19,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.15783286094665527,
+          -0.12567628920078278,
+          -0.06236059591174126
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 20,
+        "depth": 3,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.2142644226551056,
+          -0.1578923761844635,
+          -0.055539146065711975
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 21,
+        "depth": 4,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.2379322052001953,
+          -0.15842649340629578,
+          -0.058668602257966995
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 22,
+        "depth": 5,
+        "branchOrder": 3,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.18306496739387512,
+          -0.10343639552593231,
+          -0.09588166326284409
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 20,
+        "depth": 3,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.15689770877361298,
+          -0.1522713452577591,
+          -0.0965338870882988
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 20,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.20328231155872345,
+          -0.20302845537662506,
+          -0.13784725964069366
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 25,
+        "depth": 4,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.0011380305513739586,
+          -0.050757113844156265,
+          -0.061851903796195984
+        ],
+        "radius": 0.004701388068497181,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.018212102353572845,
+          -0.10151422768831253,
+          -0.12214194983243942
+        ],
+        "radius": 0.0036693760193884373,
+        "parent": 27,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.019590409472584724,
+          -0.1522713452577591,
+          -0.18379350006580353
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 28,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.008670017123222351,
+          -0.20302845537662506,
+          -0.24633367359638214
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 29,
+        "depth": 4,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          -0.023634325712919235,
+          -0.2049580067396164,
+          -0.33127275109291077
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 30,
+        "depth": 5,
+        "branchOrder": 2,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.06179555878043175,
+          -0.050757113844156265,
+          -0.05400883033871651
+        ],
+        "radius": 0.00472671166062355,
+        "parent": 0,
+        "depth": 1,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.10057064145803452,
+          -0.10151422768831253,
+          -0.1299149990081787
+        ],
+        "radius": 0.0036891407798975706,
+        "parent": 32,
+        "depth": 2,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.18548358976840973,
+          -0.1522713452577591,
+          -0.1619081199169159
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 33,
+        "depth": 3,
+        "branchOrder": 1,
+        "exposed": false
+      },
+      {
+        "position": [
+          0.2188412994146347,
+          -0.20302845537662506,
+          -0.24456831812858582
+        ],
+        "radius": 0.002749999985098839,
+        "parent": 34,
+        "depth": 4,
+        "branchOrder": 1,
+        "exposed": false
+      }
+    ],
+    "features": [],
+    "cavities": [
+      {
+        "center": [
+          0.0006778163369745016,
+          0.2469041645526886,
+          0.011167509481310844
+        ],
+        "radii": [
+          0.0033241286873817444,
+          0.005817225202918053,
+          0.0033241286873817444
+        ],
+        "hollow": true,
+        "trunkNode": 1
+      },
+      {
+        "center": [
+          0.009875595569610596,
+          0.4016610085964203,
+          0.012088757008314133
+        ],
+        "radii": [
+          0.0038499999791383743,
+          0.004812499973922968,
+          0.0032725001219660044
+        ],
+        "hollow": false,
+        "trunkNode": 10
+      }
+    ],
+    "detailSegments": [
+      {
+        "start": [
+          0.005029474850744009,
+          0.009999999776482582,
+          -0.00104236148763448
+        ],
+        "end": [
+          0.02828388102352619,
+          0.042653895914554596,
+          -0.005861849524080753
+        ],
+        "r1": 0.00758223794400692,
+        "r2": 0.0066000004298985004,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          -1.9070912458118983e-05,
+          0.009999999776482582,
+          0.0051363189704716206
+        ],
+        "end": [
+          -8.934069046517834e-05,
+          0.042653895914554596,
+          0.024061894044280052
+        ],
+        "r1": 0.00758223794400692,
+        "r2": 0.0066000004298985004,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          -0.00513296015560627,
+          0.009999999776482582,
+          0.00018670169811230153
+        ],
+        "end": [
+          -0.02455168217420578,
+          0.042653895914554596,
+          0.0008930209442041814
+        ],
+        "r1": 0.00758223794400692,
+        "r2": 0.0066000004298985004,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          -0.00029766614898107946,
+          0.009999999776482582,
+          -0.005127721931785345
+        ],
+        "end": [
+          -0.0014777163742110133,
+          0.042653895914554596,
+          -0.025455759838223457
+        ],
+        "r1": 0.00758223794400692,
+        "r2": 0.0066000004298985004,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          -0.0016832733526825905,
+          0.05572519451379776,
+          0.00647010887041688
+        ],
+        "end": [
+          0.0020901886746287346,
+          0.06694184243679047,
+          0.00614569429308176
+        ],
+        "r1": 0.007699999958276749,
+        "r2": 0.005499999970197678,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          -0.008506492711603642,
+          0.1799779087305069,
+          0.014360862784087658
+        ],
+        "end": [
+          -0.011246312409639359,
+          0.1901635080575943,
+          0.016439754515886307
+        ],
+        "r1": 0.007699999958276749,
+        "r2": 0.005499999970197678,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          0.008522956632077694,
+          0.303110271692276,
+          0.002566554816439748
+        ],
+        "end": [
+          0.009358185343444347,
+          0.313184529542923,
+          -0.0007309508509933949
+        ],
+        "r1": 0.007699999958276749,
+        "r2": 0.005499999970197678,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 4,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          0.004380885511636734,
+          0.2469041645526886,
+          0.016532888635993004
+        ],
+        "end": [
+          -0.0029653075616806746,
+          0.2469041645526886,
+          0.018543878570199013
+        ],
+        "r1": 0.005499999970197678,
+        "r2": 0.005499999970197678,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 5,
+        "dead": false,
+        "exposed": false
+      },
+      {
+        "start": [
+          -0.00963971484452486,
+          0.2469041645526886,
+          0.00688921520486474
+        ],
+        "end": [
+          -0.004187592305243015,
+          0.2469041645526886,
+          0.0015708520077168941
+        ],
+        "r1": 0.005499999970197678,
+        "r2": 0.005499999970197678,
+        "depth": 0,
+        "branchOrder": 0,
+        "kind": 5,
+        "dead": false,
+        "exposed": false
+      }
+    ]
+  }
+}

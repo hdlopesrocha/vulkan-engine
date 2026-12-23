@@ -1,0 +1,107 @@
+{
+  "format": "vulkan-foliage",
+  "version": 2,
+  "metadata": {
+    "name": "tree-lab-eucalyptus-young Foliage",
+    "description": "Foliage parameter set referenced by tree-lab-eucalyptus-young.vktree.",
+    "engineVersion": "0.1.0"
+  },
+  "foliage": {
+    "enabled": true,
+    "materialIndex": 3,
+    "density": 0.6938586235046387,
+    "minDepthFraction": 0.41999998688697815,
+    "minBranchOrder": 1,
+    "size": 0.040556978434324265,
+    "sizeJitter": 0.3499999940395355,
+    "lengthScale": 2.049999952316284,
+    "widthScale": 0.5799999833106995,
+    "thickness": 0.3799999952316284,
+    "outwardOffset": 0.03500000014901161,
+    "surfaceOnly": true,
+    "surfaceThreshold": 0.46000000834465027,
+    "maxClusters": 190,
+    "seed": 89,
+    "architecture": 3,
+    "distribution": 3,
+    "whorlCount": 5,
+    "whorlSpacing": 0.11999999731779099,
+    "alongBranchSpacing": 0.07000000029802322,
+    "clusterRadius": 0.18000000715255737,
+    "clusterGroupCount": 3,
+    "orientationVariation": 0.3499999940395355,
+    "droop": 0.30000001192092896,
+    "windResponse": 1.2999999523162842,
+    "seasonalDrop": 0,
+    "autumnColor": [
+      0.6200000047683716,
+      0.30000001192092896,
+      0.05999999865889549
+    ],
+    "autumnMix": 0.11999999731779099,
+    "shape": 2,
+    "bump": 1,
+    "bumpFrequency": 6,
+    "bumpAmplitude": 0.2199999988079071,
+    "bumpRotationDeg": 0,
+    "primaryColor": [
+      0.20679999887943268,
+      0.3996000289916992,
+      0.23240000009536743
+    ],
+    "secondaryColor": [
+      0.41999998688697815,
+      0.5799999833106995,
+      0.3799999952316284
+    ],
+    "colorNoiseFrequency": 2.4000000953674316,
+    "colorVariation": 0.5799999833106995,
+    "marginSerration": 0.05000000074505806,
+    "tipPointedness": 0.550000011920929,
+    "leafCurvature": 0.44484612345695496,
+    "midribDepth": 0.25,
+    "veinDensity": 0.30000001192092896,
+    "compoundLeaflets": 1,
+    "innerDensity": 0.7599999904632568,
+    "outerDensity": 1.159999966621399,
+    "sunDensity": 1.2200000286102295,
+    "shadowDensity": 0.6800000071525574,
+    "orientationTilt": 0.30000001192092896,
+    "clusterOverlap": 0,
+    "leafAttachAngleDeg": 35,
+    "youngColor": [
+      0.21199999749660492,
+      0.4620000422000885,
+      0.25
+    ],
+    "oldColor": [
+      0.41999998688697815,
+      0.5799999833106995,
+      0.3799999952316284
+    ],
+    "sunColor": [
+      0.45897597074508667,
+      0.6338240504264832,
+      0.41526398062705994
+    ],
+    "shadowColor": [
+      0.09919999539852142,
+      0.2232000082731247,
+      0.12400000542402267
+    ],
+    "springColor": [
+      0.22999998927116394,
+      0.49000000953674316,
+      0.25999999046325684
+    ],
+    "winterColor": [
+      0.13600000739097595,
+      0.3060000240802765,
+      0.17000000178813934
+    ],
+    "springDensityScale": 0.8500000238418579,
+    "autumnDensityScale": 0.8199999928474426,
+    "winterDensityScale": 0.7200000286102295,
+    "evergreen": true
+  }
+}

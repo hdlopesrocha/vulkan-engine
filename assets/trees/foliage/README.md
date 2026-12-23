@@ -1,7 +1,11 @@
-# Foliage parameter assets (`.vkfoliage`)
+# Foliage parameter assets (`.vkfoliage` v2)
 
-One `vulkan-foliage` v1 document per tree asset. Holds the complete
-`tree::FoliageParameters` configuration (enabled switch, material base, cluster
-placement/density/seed, architecture/distribution mode, shape, surface bump,
-palette, seasonal response and LOD-related sizes). Loaded by
-`FoliageDocument` and referenced by relative path from each `.vktree`.
+One `vulkan-foliage` v2 document per tree asset (v1 documents load with neutral
+defaults). Holds the complete `tree::FoliageParameters` configuration: enabled
+switch, material base, cluster placement/density/seed, architecture/
+distribution mode, extended leaf/cluster shape (Round/Elliptic/Lanceolate/
+Lobed/Needle/Compound/Serrated/Palmate/Cordate/Paddle), surface bump, palette
+(primary/secondary/young/old/sun/shadow/spring/autumn/winter), morphology
+(serration/tip/curvature/midrib/veins/compound leaflets), orientation/fill
+densities, seasonal density scales + evergreen flag, and wind response. Loaded
+by `FoliageDocument` and referenced by relative path from each `.vktree`.
