@@ -1,0 +1,725 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Tree Lab Botanical Evolution:\\
+Botanical Species Library, Advanced SDF Modelling and VK Model Export}
+\author{Vulkan Engine}
+\date{23 December 2026}
+
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+\section{Scope and status}
+
+This document is the pre-implementation engineering report for the Tree Lab
+botanical evolution. It analyses the code actually present in the repository
+before this change and specifies the architecture, data model, generation
+algorithms, export format extensions, LOD strategy, migration rules and
+validation plan that the implementation will follow. The report was written
+and committed before code changes; a final section will be updated with
+measured implementation results, test numbers and remaining limitations once
+the code and CPU verification exist.
+
+The task remains inside the existing CPU procedural tree architecture:
+\code{src/world/trees/} owns generation, species profiles, foliage placement,
+root and branch skeletons, provenance and document export. The engine's SDF
+renderer, octree, model document and impostor/leaf-card runtime stay the
+consumer surfaces; no triangle mesh, Marching Cubes, Surface Nets, Dual
+Contouring or QEF reconstruction is introduced. A tree continues to be an SDF
+union of tapered capsules plus foliage/flower/fruit cluster data in the
+existing \code{FoliageCluster} / leaf-card / vegetation pipeline.
+
+\section{Existing architecture and call graph}
+
+\subsection{Parameters, presets and species}
+
+\code{src/world/trees/TreeParameters.hpp} is a plain copyable snapshot passed
+to the content build thread. It stores crown shape/distribution/noise/mask
+blocks, growth strategy and environment, branching/trunk/taper controls,
+species and age metadata, generation LOD, variation strengths, a complete
+\code{FoliageParameters} block, \code{meshMinSize} and optional light
+emission. \code{TreeParameters::sameGeometry()} excludes light-only fields.
+
+\code{TreeParameters} is generated from:
+\begin{itemize}
+  \item \fpath{TreePresets.hpp}: 14 Runions/Lane/Prusinkiewicz paper
+  archetypes plus three Cork Oak age presets (\code{CorkYoung},
+  \code{CorkMiddleAged}, \code{CorkOld}); these are the legacy compatibility
+  surface and must keep their authored behaviour.
+  \item \fpath{src/world/trees/species/}: an immutable
+  \code{TreeSpeciesRegistry} with 13 enum entries (10 named species:
+  Cork Oak, Holm Oak, Pedunculate Oak, Maritime Pine, Stone Pine, Cypress,
+  Willow, Birch, Poplar, Olive; plus Generic Broadleaf/Conifer/Shrub) and five
+  \code{TreeAgeStage} entries (Sapling, Young, Mature, Old, Ancient).
+  \code{TreeSpeciesProfile} holds trunk, crown, branching, growth, thickness,
+  foliage, variation blocks and a \code{std::array<TreeAgeProfile,5>}.
+  \code{treeSpeciesParameters()} applies a profile, age and seed into a fresh
+  snapshot; \code{applyTreeSpeciesAge()} interpolates continuous age.
+\end{itemize}
+
+Each existing \code{TreeAgeProfile} is only a set of scalar multipliers on
+sizes, growth iteration/attractor counts, foliage density/size and branch-order
+delta. It changes real generation inputs rather than uniformly scaling a
+finished mesh, but it cannot express age-specific bark, buttress, cavities,
+deadwood, roots, leaf morphology or flowers/fruits. Profiles currently share a
+few helper constructors (\code{broadleafFoliage}, \code{needleFoliage}) and
+mostly differ by numeric controls and palette.
+
+\subsection{Generator pipeline}
+
+\code{TreeGenerator::generate()} performs, in order:
+\begin{enumerate}
+  \item generation-LOD reduction of attractors, iterations, segment length,
+  foliage clusters and branch order;
+  \item \code{AttractorField::populate()} inside the crown envelope, with
+  modular distributions, displacement, masks and density acceptance;
+  \item \code{buildTrunk()}: a pre-grown vertical node chain with sinusoidal
+  wobble/curvature/asymmetry;
+  \item per-iteration nearest-attractor association and growth
+  (\code{iterate()}), with the legacy Runions path preserved when all extended
+  controls are neutral and \code{growthDirection()} selecting
+  space-colonization/directional/gravitropic/photropic/competition/hybrid
+  vector sums, optional spatial environment fields, lateral branching
+  frequency, branch angle/variation/curvature, length scale/variation and
+  optional deterministic split buds;
+  \item branch-order recomputation and deterministic max-order pruning with
+  parent remap;
+  \item \code{assignRadii()} with exponential/linear/inverse/sigmoid/discrete/
+  pipe-model/Da Vinci taper, branch-order radius multipliers and deterministic
+  radius variation;
+  \item \code{placeFoliage()}: legacy weighted terminal placement or extended
+  distribution modes (BranchOrder, Whorl, AlongBranch, Cluster, CrownSurface)
+  producing \code{FoliageCluster} records with oriented frames, half extents
+  and a \code{tint} scalar; architecture-dependent aspect factors, droop,
+  seasonal drop and autumn tint are applied.
+\end{enumerate}
+
+The skeleton is a flat \code{std::vector<TreeNode>} with parent indices earlier
+than the child, depth, branch order and radius. There is no separate root
+skeleton, no deadwood flag, no bark topology or cavity representation, and no
+flower/fruit record type.
+
+\subsection{Geometry, handler and octree integration}
+
+\code{TreeHandler::segments()} converts every parent--child node pair into a
+\code{TreeSegment}. \code{TreeGeometry} turns every non-degenerate segment into
+one \code{TaperedCapsuleDistanceFunction} in one owned vector, and one
+\code{MultiUnionDistanceFunction} references the complete collection with one
+conservative AABB. \code{TreeHandler::applyToOctree()} issues one
+\code{Octree::apply()} with a material brush and triplanar mapping painter.
+Radii are raised to at least half the octree leaf size so thin twigs remain
+representable. Foliage is deliberately not in the tree octree: clusters feed
+the SDF leaf-cluster scene builder, leaf cards and impostor bake.
+
+\subsection{Foliage, impostor and runtime compatibility}
+
+\code{FoliageParameters} stores placement, architecture
+(\code{Broadleaf}, \code{Needles}, \code{Scale}, \code{NarrowLeaves},
+\code{Compound}), distribution, shape (\code{Round}, \code{Elliptic},
+\code{Lanceolate}, \code{Lobed}, \code{Needle}), surface bump, palette and
+seasonal drop/autumn mix/wind response. \code{FoliageCluster} owns centre,
+orthonormal axes, three half extents and tint.
+
+\begin{itemize}
+  \item \code{foliage::FoliageSystem} expands clusters into the fixed 80-byte
+  \code{FoliageInstance} leaf-card ABI (centre, axes, stiffness, phase, packed
+  atlas cell/rank, tint, fade); it uses the six atlas cells grouped into
+  Cork/Eucalyptus/Pine families.
+  \item \code{app::SdfVegetationSceneBuilder} turns each cluster into a
+  \code{SDF_PRIM_LEAF_CLUSTER} instance with one shared material per tree
+  model; the shader evaluates repeated leaf ellipsoids inside the cluster
+  envelope. The builder is app code and was not edited by this tree-owned
+  change; richer foliage data added to \code{FoliageParameters}/\code{FoliageCluster}
+  stays backward compatible and is consumed by export/impostor/preview now,
+  with documented runtime wiring left to its owner.
+  \item \code{treeimpostor::bakeAtlas()} rasterizes the same skeleton and
+  clusters into a view atlas with bark average and leaf-atlas cards.
+\end{itemize}
+
+\subsection{Authored documents and VK Model export}
+
+\code{FoliageDocument} is \code{vulkan-foliage} v1 and serializes the complete
+\code{FoliageParameters}. \code{TreeDocument} is \code{vulkan-tree} v1 and
+serializes tree identity/type/layer/family/world height/trunk and placement
+materials, impostor metadata, relative foliage path, complete \code{TreeParameters}
+(without foliage), the authored skeleton node array and foliage cluster array.
+\code{loadFromFile()} resolves and loads the referenced \code{.vkfoliage} and
+restores a \code{TreeHandler} without running space colonization.
+
+\code{TreeDocument::toModel()} builds a \code{ModelDocument} (\code{vulkan-model}
+v1): procedural \code{bark}/\code{leaves} materials, one tapered-capsule
+operation per branch, one ellipsoid operation per foliage cluster, element
+group comments, two impostor solids (crown ellipsoid and trunk capsule), a
+root cube scaled from \code{worldHeight}, and three \code{dimensions} entries
+(\code{worldHeight}, \code{branchCapsules}, \code{foliageClusters}).
+\code{ModelDocument} preserves arbitrary top-level JSON in its public
+\code{extraFields} value, validates operation material indirection and shape
+types, and stamps capsule/ellipsoid/cut operations with a single procedural
+brush. It already supports \code{cut} operations and \code{intersection}
+shapes, which can represent hollows and cavities.
+
+The nine canonical biome assets under \fpath{assets/trees/} (cork oak,
+eucalyptus and pine, each young/mature or middle-aged/old) with foliage
+sidecars under \fpath{assets/trees/foliage/} reference generated models under
+\fpath{assets/models/trees/} (owned by another concurrent agent; not edited
+in this task). \code{scripts/test_tree_documents.sh --generate-assets} and
+\code{tests/tree_document_test.cpp --generate-assets} regenerate the assets and
+models from the generator snapshot.
+
+\section{Current limitations}
+
+The investigation found these gaps relative to the requested botanical
+evolution:
+\begin{enumerate}
+  \item \textbf{Species library:} only 10 named species and three generics;
+  several requested species (strawberry tree, Portuguese oak, chestnut, carob,
+  almond, fig, eucalyptus, beech, ash, sycamore, linden) are absent. Existing
+  profiles are mainly tuned numeric presets instead of distinct botanical
+  architectures; several share identical foliage defaults.
+  \item \textbf{Age stages:} five scalar multiplier profiles exist, but there
+  is no age-dependent bark, buttress, root exposure, deadwood, cavity, hollow
+  trunk, broken branch or foliage-morphology progression.
+  \item \textbf{Trunk/bark:} the trunk is a straight chain with sinusoidal
+  lateral offset; radii are circular capsules. There is no buttress/root flare,
+  non-uniform cross-section, knots, broken sections, hollows/cavities/scars,
+  or species bark parameter system. \code{TreeGeometry} only packs uniform
+  tapered capsules.
+  \item \textbf{Branches:} space colonization is present, but dead/broken
+  branches, natural junctions, fork asymmetry and species-derived hierarchical
+  order/angle/taper presets are not represented. Branch order exists on nodes
+  but not in \code{TreeSegment} or the exported JSON.
+  \item \textbf{Roots:} no root nodes, root generation, root profile, root
+  export, root SDF or root visibility mode exists.
+  \item \textbf{Foliage:} shapes are only 5 primitive profiles; there are no
+  compound/serrated/palmate leaf options, serration/tip/curvature/midrib
+  parameters, inner/outer sun--shadow tone gradients, young/old/seasonal color
+  sets, explicit spring/autumn/winter behavior, or leaf-level morphology
+  export. Clusters carry only one tint scalar.
+  \item \textbf{Flowers/fruits/seasons:} no flower/fruit records, no species
+  botanical feature profile, no seasonal variant representation and no
+  seasonal export.
+  \item \textbf{Variation:} basic crown/branch/foliage parameter jitter exists,
+  but there is no unified deterministic specimen API, intensity scaling,
+  root/bark damage variation, multiple seeded specimen export or rejection of
+  implausible geometries.
+  \item \textbf{Tree Lab UI:} existing sections cover growth/distribution/
+  noise/crown/taper/foliage/environment/statistics/assets, but lack logical
+  botanical sections for trunk/bark/cavities/damage, roots, advanced branch
+  hierarchy/deadwood, leaf morphology/sun--shadow/season, flowers/fruits,
+  specimen variation and multi-stage/seasonal/multi-seed export.
+  \item \textbf{VK Model export:} exports only capsules plus ellipsoid cluster
+  proxies; no roots, trunk detail/cavities/deadwood, flowers/fruits, richer
+  materials, LOD representations, stored bounds/metadata/stats or deterministic
+  content hash fields. It does not scale/annotate bark feature metadata for
+  downstream material/parametric use.
+  \item \textbf{LOD:} only generation LOD (reduces attractors/foliage before
+  generation) and runtime card/impostor LOD exist; there are no exported
+  in-model LOD variants or reduced SDF/branch/foliage representations.
+  \item \textbf{Validation:} no species/stage validation catalogue, camera
+  presets, comparison scene descriptor or scripted multi-view render workflow;
+  tests do not cover 20 species, root connectivity, seasonal variants, LOD
+  export, stats or deterministic export hashes.
+\end{enumerate}
+
+\section{Proposed botanical architecture}
+
+\subsection{Compatibility-preserving species model}
+
+The 24-entry enum will preserve the existing numeric values 0--12 exactly:
+\code{CorkOak=0}, \code{HolmOak=1}, \code{PedunculateOak=2},
+\code{MaritimePine=3}, \code{StonePine=4}, \code{Cypress=5}, \code{Willow=6},
+\code{Birch=7}, \code{Poplar=8}, \code{Olive=9}, \code{GenericBroadleaf=10},
+\code{GenericConifer=11}, \code{GenericShrub=12}. New values start at 13:
+\code{StrawberryTree=13}, \code{PortugueseOak=14}, \code{Chestnut=15},
+\code{Carob=16}, \code{Almond=17}, \code{Fig=18}, \code{Eucalyptus=19},
+\code{Beech=20}, \code{Ash=21}, \code{Sycamore=22}, \code{Linden=23},
+\code{Count}. Compatibility aliases remain available:
+\code{EnglishOak = PedunculateOak}, \code{WhiteWillow = Willow},
+\code{SilverBirch = Birch}, \code{BlackPoplar = Poplar}. Display names and
+Latin binomials are updated to the requested botanical identities:
+\emph{Quercus suber}, \emph{Q. ilex}, \emph{Q. robur}, \emph{Pinus pinaster},
+\emph{P. pinea}, \emph{Cupressus sempervirens}, \emph{Salix alba},
+\emph{Betula pendula}, \emph{Populus nigra}, \emph{Olea europaea},
+\emph{Arbutus unedo}, \emph{Quercus faginea}, \emph{Castanea sativa},
+\emph{Ceratonia siliqua}, \emph{Prunus dulcis}, \emph{Ficus carica},
+\emph{Eucalyptus globulus}, \emph{Fagus sylvatica}, \emph{Fraxinus excelsior},
+\emph{Acer pseudoplatanus}, \emph{Tilia europaea} and the three generic
+archetypes. This yields 21 distinct botanical species profiles plus 3 generic
+archetypes (24 registry entries), exceeding the required 20 while preserving
+every existing id.
+
+Each \code{TreeSpeciesProfile} will gain structured botanical blocks while
+keeping the existing fields and equality:
+\begin{itemize}
+  \item \code{BotanicalProfile}: habit (evergreen/deciduous), family/genus,
+  mature height range (metres), lifespan, moisture/soil preferences, notable
+  bark/leaf/fruit description, flower/fruit phenology and seasonal state flags.
+  \item \code{BarkProfile}: \code{BarkType} enum (Smooth, Fissured, Cork,
+  Peeling, ScalyPlates, Twisted, Fibrous, Thorny, Count), primary/secondary
+  colour, roughness, fissure depth/frequency, plate size, cork thickness,
+  peeling amount, lenticel/knot/scar tendency, twist, and an existing
+  procedural bark material base hint.
+  \item \code{RootProfile}: \code{RootArchitecture} enum (Taproot, Heart,
+  Lateral, Surface, Buttress, Fibrous, Count), \code{RootMode} enum
+  (UndergroundOnly, VisibleOnly, Both, Count), enabled flag, depth, lateral
+  spread, density, primary count, secondary/fine density, surface exposure,
+  buttress flare/height, radius scale, twist, and age-scaled multipliers.
+  \item \code{BotanicalFeatureProfile} (flowers and fruits): enable flags,
+  feature type enums, season, colour, size, density, cluster radius, shape
+  (spherical/cone/pod/husk/berry), material base, placement (tips/inner
+  branches/along), age threshold and hermaphrodite/male/female flags where
+  botanically appropriate. A \code{BotanicalFeature} record type will store
+  the precomputed placed flower/fruit instances for documents/export.
+  \item \code{FoliageMorphology}: extended \code{FoliageShape} values and
+  serration/tip/curvature/midrib/vein/leaf-thickness fields plus multi-tone
+  palette (young, mature, old, sun, shadow, spring, autumn, winter) and
+  inner/outer density controls.
+\end{itemize}
+
+\subsection{Five age stages with real morphological progression}
+
+Each species retains its five \code{TreeAgeProfile} entries but every entry is
+extended with non-scalar feature controls: trunk flare/buttress amount,
+non-uniform taper power/irregularity, bark depth/cork/peeling progression,
+cavity/hollow probabilities and sizes, dead/broken branch fraction, exposed
+root fraction, crown irregularity, foliage density/shape aging, flower/fruit
+maturity and twist. Species-specific stage tables express real progression:
+saping stands thin and upright with juvenile bark and no flowers/fruits;
+young adds first crown spread, developing roots and juvenile bark; mature has
+full crown, mature bark, reproductive structures and anchoring roots; old adds
+thicker buttressed trunk, fissured/layered bark, exposed roots, larger limbs,
+some deadwood/knots/scars and cavities; ancient adds twisted irregular trunk,
+massive limbs, hollow trunk sections, broken limbs/stubs, extensive exposed
+roots, asymmetric irregular crown, sparser or resprouting foliage and
+species-appropriate ancient damage. Age staging changes parameters and
+generator feature passes, not a final uniform scale.
+
+\subsection{Trunk, bark and damage modelling}
+
+The generator will replace the plain trunk chain with a species- and
+age-aware trunk builder:
+\begin{itemize}
+  \item non-uniform taper along height (base flare/buttress multiplying the
+  root radius over a short height band; species profiles for cork, olive,
+  willow and ancient trees emphasize flare, twist and buttress lobes);
+  \item natural curvature: multi-frequency deterministic lateral bend,
+  species lean/asymmetry, twist accumulated along the stem and age-scaled
+  wobble;
+  \item cross-section irregularity represented conservatively in SDF: the
+  existing capsule chain keeps the spine, and additional conservative side
+  ribs/buttress capsules and knot burls are generated where the profile calls
+  for them; no mesh reconstruction is used. Non-uniform radii modulate the
+  spine segment radii and extra lobes approximate fluted/buttressed bases;
+  \item knots, scars, broken top stubs and branch junctions: deterministic
+  specimen-seeded placements derived from branch nodes and age damage profile;
+  broken branches end in a short thicker stub rather than continuing; dead
+  branches are flagged in \code{TreeNode} (extension fields with safe
+  defaults) and exported as separate material/group;
+  \item hollows/cavities: cut operations in \code{ModelDocument} using
+  existing \code{cut} support (ellipsoids inside old trunk segments) and an
+  explicit cavity metadata list in \code{TreeDocument}; the runtime SDF
+  capsules stay the conservative solid branch skeleton, while exported
+  models contain cuts for visual hollows. A bounded cavity fraction prevents
+  open/disconnected geometry.
+  \item species bark parameter system stored in profile and serialized to
+  \code{.vktree}/\code{.vkfoliage} and model metadata, mapping to existing
+  procedural material indices plus HSV variation and tile/scale/roughness
+  surface attributes (the procedural material library itself is not changed).
+\end{itemize}
+
+\subsection{Hierarchical branch generation}
+
+The existing space-colonization solver remains the base. Its output is
+augmented deterministically:
+\begin{itemize}
+  \item branch hierarchy retains \code{branchOrder} and adds child counts,
+  order-dependent angles/taper already present through profiles; species
+  profiles define fork angle, curvature, apical dominance, lateral branching,
+  split probability, branch length ratio and taper by order;
+  \item natural junctions: lateral branches inherit their parent's position
+  (structural connectivity guaranteed by parent indices) and receive a small
+  junction thickening in radius assignment; fork asymmetry comes from
+  deterministic seed streams;
+  \item secondary/tertiary twigs are grown through the existing later-order
+  iterations/order caps with profile-controlled minimum length and radius;
+  \item dead/broken branches: after generation, a deterministic fraction of
+  higher-order distal branches (or specific ancient limbs) are marked dead or
+  truncated to a broken stub based on age/damage profile, preserving parent
+  connectivity and finite bounds;
+  \item controlled irregularity uses explicit SplitMix64 streams from seed +
+  category salts; same seed reproduces identical topology/geometry.
+\end{itemize}
+
+\subsection{Root architecture}
+
+A new \code{RootGenerator} pass (inside \code{TreeGenerator}) produces a
+connected \code{RootNode} tree from the trunk base:
+\begin{itemize}
+  \item architecture models: taproot (deep central), heart (several oblique
+  descending primaries), lateral (wide shallow radial primaries), surface
+  (exposed twisting horizontal roots, e.g.\ olive, willow, beech), buttress
+  (flared plate-like basal ribs, e.g.\ cork oak, old tropical/fig), fibrous
+  (many fine shallow roots).
+  \item species/age profiles specify primary root count, lateral spread,
+  underground depth, branching/secondary/fine density, curvature/twist,
+  downward bias, exposed fraction and buttress flare; roots attach at the
+  trunk base and along a shallow flare band with parent indices, never
+  floating.
+  \item \code{RootMode}: \code{UndergroundOnly} generates the full below-ground
+  root tree (exported in document/export root group but not the visible
+  above-ground branch showcase by default), \code{VisibleOnly} generates only
+  exposed/surface roots and flare ribs above/at the ground line,
+  \code{Both} generates underground roots plus exposed surface roots. The mode
+  is stored in parameters and document; deterministic geometry is identical
+  for shared roots where appropriate.
+  \item root segments are exposed by \code{TreeHandler::rootSegments()} and
+  optionally included in \code{TreeGeometry} via an overload/combined path,
+  while legacy branch-only \code{segments()} behaviour is preserved so
+  existing renderers/tests remain compatible. Root nodes and visibility mode
+  serialize in \code{TreeDocument} v2 skeleton and appear as \code{roots}
+  operations in exported VK models.
+\end{itemize}
+
+\subsection{Foliage morphology, palette and seasonal variation}
+
+\code{FoliageShape} is extended compatibly after the existing five values with
+\code{Compound}, \code{Serrated}, \code{Palmate} (and optional shape names).
+\code{FoliageParameters} gains morphology/orientation/color fields with
+neutral defaults preserving old documents:
+\begin{itemize}
+  \item morphology: \code{marginSerration}, \code{tipPointedness},
+  \code{leafCurvature}, \code{midribDepth}, \code{veinDensity},
+  \code{leafThickness} (alias/use thickness), \code{compoundLeaflets};
+  \item distribution/density: \code{innerDensity} (inner crown fill),
+  \code{outerDensity}, \code{sunDensity}, \code{orientationTilt},
+  \code{clusterOverlap}, \code{leafAttachAngle};
+  \item palette: \code{youngColor}, \code{oldColor}, \code{sunColor},
+  \code{shadowColor}, \code{springColor}, \code{winterColor}, plus existing
+  \code{primaryColor}/\code{secondaryColor}/\code{autumnColor} and seasonal
+  drop/mix. \code{FoliageCluster} records carry extra optional tone/phase
+  fields (\code{ageTint}, \code{seasonPhase}, \code{leafShape}) with safe
+  defaults and canonical serialization when differing from defaults or in v2.
+\end{itemize}
+Placement uses the species/age distribution mode plus inner/outer and
+sun/shadow weighting: clusters near the crown envelope get sun tone and
+greater size/density; interior clusters get darker, sparser fill; species
+angles/attachment/droop/whorl/compound grouping are already applied and are
+enriched by morphology. The SDF leaf-cluster shader/leaf-card ABI stays
+untouched (fixed layouts), while the foliage document and exported model
+metadata carry shape/serration/midrib/vein/curvature parameters for existing
+and future runtime consumption.
+
+\subsection{Flowers, fruits and seasons}
+
+A species feature profile drives deterministic feature placement on eligible
+branches after foliage placement:
+\begin{itemize}
+  \item types: acorns (oaks), chestnut husks (chestnut), almonds, figs,
+  eucalyptus flowers/capsules, strawberry-tree berries, pine cones (maritime
+  and stone pine), olives, carob pods, oak catkins/flowers, almond blossoms,
+  fig syconia, beech nuts, ash samaras, sycamore/linden keys, linden
+  flowers, plus generic flower/fruit fallbacks; each has shape, colour,
+  size, density, cluster radius, distribution and material/base metadata.
+  \item placement is deterministic, attached to branch positions, avoids
+  trunk/interior where profile requires; stored as \code{BotanicalFeature}
+  records with position/axes/extents/type/color/season; included in
+  \code{TreeDocument} v2 and exported as ellipsoid/capsule/cones in VK model
+  operations with material groups \code{flowers}/\code{fruits}.
+  \item \code{TreeSeason} enum (Spring, Summer, Autumn, Winter) is added to
+  \code{TreeParameters} (default Summer preserves legacy assets). Seasonal
+  evaluation modifies foliage density/tint/drop and feature stage without
+  changing branch topology: Spring fresh pale foliage and blossoms; Summer
+  full foliage and developing fruit; Autumn species autumn palette/mix and
+  mature fruits; Winter deciduous species drop leaves (evergreens keep
+  reduced foliage) and retain persistent fruit/cones or bare branches.
+  Seasonal variants are exportable independently through
+  \code{TreeDocument::toModel()} and multi-variant export tools/document
+  metadata; no botanical growth simulation runs at runtime.
+\end{itemize}
+
+\subsection{Deterministic natural variation and specimen API}
+
+\code{TreeParameters} adds explicit variation intensity/rejection controls and
+the existing variation profile applies deterministic per-specimen changes:
+\begin{itemize}
+  \item \code{SpecimenGenerator} or \code{treeSpecimenParameters(id, stage,
+  seed, season, variationIntensity)} builds a validated snapshot from the
+  species registry with seeded variation in trunk curvature/thickness, branch
+  distribution/angles, crown dimensions/asymmetry, foliage density/leaf
+  dimensions, bark details, root spread/depth, and age damage; identical
+  inputs produce bit-identical snapshots and generated geometry.
+  \item Variation is bounded by species biological ranges (min/max multipliers,
+  clamp limits) and a validation pass rejects non-finite or implausible
+  outputs (zero/negative radii, missing trunk, disconnected parents, extreme
+  height/crown ratios relative to species bounds). Multiple specimens from the
+  same profile use different explicit seeds.
+\end{itemize}
+
+\subsection{Tree Lab UI}
+
+\code{TreeWidget} is extended in place, preserving existing preview,
+comparison, import/export and live rebuild paths. New/expanded logical
+sections:
+\begin{itemize}
+  \item \textbf{Species:} 24-entry species selector (grouped/ordered with
+  compatibility aliases visible via display names), botanical info (Latin
+  name, habit, family, mature height, seasonal/flower/fruit summary), species
+  presets and development stage.
+  \item \textbf{Trunk:} height/base diameter/taper/curvature/irregularity,
+  buttress/flare, bark type and parameters, cavities/hollows/damage.
+  \item \textbf{Roots:} enabled, architecture, visibility mode, depth, spread,
+  density, exposed fraction and buttress.
+  \item \textbf{Branches:} hierarchy/order limit, angles/variation, curvature,
+  density/frequency, thickness/taper, asymmetry, dead/broken probability, split
+  probability.
+  \item \textbf{Crown:} shape/width/height/depth/density/irregularity/asymmetry
+  (existing controls plus botanical envelope controls).
+  \item \textbf{Foliage:} architecture/shape (incl.\ compound/serrated),
+  dimensions, density, orientation/attachment, inner/outer and sun/shadow
+  tone, midrib/veins/serration/curvature, clusters and season selector with
+  seasonal palette preview.
+  \item \textbf{Flowers \& Fruits:} feature type/selection, density, size,
+  distribution, stage, seasonal availability and palette.
+  \item \textbf{Variation:} seed, randomise button, intensity, specimen
+  generator and multiple seeded specimen preview/export.
+  \item \textbf{Export:} current tree and flora documents, all five stages,
+  multiple seeded variations, seasonal variants, species-library batch export,
+  plus world height/material fields. Export feedback reports stats, path and
+  timing.
+\end{itemize}
+Defaults remain the current snapshot; new fields default neutral so old
+\code{.vktree} loading and legacy presets behave unchanged.
+
+\subsection{SDF representation and conservative bounds}
+
+No geometry reconstruction is introduced. The complete visible branch/trunk SDF
+remains a \code{MultiUnionDistanceFunction} of \code{TaperedCapsuleDistanceFunction}
+segments; trunk buttress ribs, knots, exposed roots and broken stubs are extra
+capsule segments in the same union, so bounds and distance remain exact for the
+represented capsules and conservative for the botanical approximation. Dead
+branches/roots are assigned materials through operation groups in export and
+metadata in the document; cavities/hollows are represented as \code{cut}
+operations in \code{ModelDocument} (existing interpreter support) plus cavity
+metadata in \code{TreeDocument}. Foliage/flowers/fruits remain cluster/feature
+records consumed by the existing foliage/material/export paths, never meshed.
+Every SDF primitive has finite position/radius and is included in the union
+AABB; tests assert containment and field equivalence for branch and root
+segments.
+
+\subsection{VK Model export changes}
+
+\code{TreeDocument} will bump to format version 2 (reading v1 transparently)
+and add versioned sections while keeping legacy top-level keys:
+\begin{itemize}
+  \item \code{parameters} includes all new botanical/root/season/feature fields
+    with defaults; old v1 docs deserialize to defaults and serialize in the
+    canonical v2 form.
+  \item \code{skeleton}: existing \code{nodes} and \code{clusters} plus new
+    optional \code{roots} array ([x,y,z,radius,parent,depth,order,exposed])
+    and \code{features} array (type, center, axes, extents, colour, season,
+    material); v1 docs have none and still validate.
+  \item \code{botanical} metadata block (species id/name/Latin, age stage,
+    variation seed/intensity, season, bark/root/flower/fruit profile summary,
+    LOD definitions and export stats) and optional \code{lods} map.
+  \item \code{foliage} \code{FoliageDocument} bumps to v2, reads v1 defaults,
+    serializes new morphology/palette/seasonal fields and retains full v1
+    compatibility; validation bounds enum/float ranges.
+\end{itemize}
+\code{TreeDocument::toModel()} remains a \code{ModelDocument} v1 producer, now
+emitting:
+\begin{enumerate}
+  \item materials: bark (species-appropriate existing procedural base + HSV),
+  deep bark, deadwood, leaves, young/old/autumn leaf materials, flowers,
+  fruits, root bark and exposed root materials; all procedural bases within
+  the existing catalogue and all referenced from operations.
+  \item branch operations: tapered capsules from skeleton with group
+  \code{branches} or \code{deadwood}, enlarged conservative radius floor for
+  fine twigs, trunk feature capsules for buttress/knot ribs;
+  \item root operations grouped \code{roots} / \code{exposedRoots} respecting
+  generated root visibility mode;
+  \item individual feature operations (ellipsoids/capsules) grouped
+  \code{flowers}/\code{fruits} with material and tile metadata;
+  \item cavity \code{cut} operations for old/ancient hollows; scar/broken
+  stubs represented by geometry/material grouping; foliage cluster proxy
+  operations remain for leaf representation (augmented with shape/material
+  metadata in operation comments/tags or only extra fields to stay within the
+  existing ModelDocument schema);
+  \item complete conservative bounds in \code{bounds}/\code{dimensions} and
+  detailed stats in \code{dimensions} and \code{extraFields.tree} (primitive
+  counts, segments, roots, features, LOD counts, estimated GPU memory,
+  export metadata; no pointers/transient state).
+  \item LOD variants in \code{extraFields.tree.lods}: \code{full},
+  \code{medium}, \code{coarse}, \code{impostor} with reduced capsule/foliage/
+  feature counts, bounds, material names and smooth distance thresholds;
+  deterministic selection metadata documented. Runtime continues to use the
+  existing branch SDF/card/impostor LOD APIs; LOD data is serialized for
+  tools and future runtime selection.
+\end{enumerate}
+Export/timing statistics will be produced by a new \code{TreeExportStats}
+helper/function and shown by the widget/diagnostics; deterministic export
+content hash is computed over canonical operation/material/extra JSON (stable
+field order) for tests. Minimal runtime preparation remains \code{ModelDocument}
+stamping/loading; all growth, placement and botanical computation is
+precomputed.
+
+\subsection{LOD strategy}
+
+\begin{itemize}
+  \item Full: complete skeleton (trunk, branches, deadwood), all roots,
+  all foliage clusters, flowers/fruits and cavities; used near camera.
+  \item Medium: branch order pruning or branch simplification (collapse/merge
+  short twig chains while preserving parent connectivity and major limbs),
+  ~60\% foliage clusters, reduced features; species-specific silhouette
+  preserved by keeping crown extremes and trunk/primary limbs; exported as a
+  separate reduced operation list or referenced reduction ratios in metadata.
+  \item Coarse: primary/secondary limbs and trunk only, ~30\% clusters,
+  no small feature detail; used for far SDF/riparian forest.
+  \item Impostor/shadow: canonical oversized crown/trunk/root ellipsoid and
+  capsule solids for billboard/shadow; existing \code{impostor.solids} gets
+  additional root/feature occlusion proxies where useful.
+\end{itemize}
+LOD generation is deterministic from the same authored skeleton/clusters;
+counts are derived from species/age, smooth thresholds are documented in
+metadata and tests verify monotonic reduction, non-empty major silhouette and
+connectivity. No mesh simplification (QEF) is used.
+
+\subsection{Performance and memory}
+
+Generation remains CPU-only and bounded; profiles cap attractor count and
+nodes, root/feature budgets are proportional and clamped, and extra data uses
+contiguous vectors reused per tree. SDF branch/root segments remain one
+union/BVH and one octree apply; extra capsules are limited to trunk/root
+features and fine twigs. Document export uses compact arrays and optional LOD
+summaries rather than duplicating geometry per stage; material lookup is by
+name. Estimated memory is reported from node/root/cluster/feature counts and
+export sizes; tests record generation/export timings without asserting wall
+time. Runtime remains precomputed with no per-frame botanical work.
+
+\subsection{Compatibility and migration}
+
+\begin{itemize}
+  \item Existing \code{TreePreset} enum and outputs remain unchanged; old
+  \code{.vktree}/\code{.vkfoliage} v1 documents load and validate with default
+  values for new fields. New writes use v2; explicit migration tests check v1
+  fixture and canonical round-trip.
+  \item Existing nine biome tree identities, \code{treeType}/layer names,
+  families, materials and asset paths are preserved; updated assets are
+  regenerated through the generator/exporter pipeline, never hand-written.
+  Existing \code{TreeHandler} public methods stay compatible; root and
+  feature accessors are additive. \code{TreeGeometry} default constructor keeps
+  branch-only semantics when roots are absent/disabled.
+  \item \code{TreeParameters::operator==}, \code{sameGeometry()} and
+  \code{treeGenerationConfig()} include all new generation fields; new fields
+  default to legacy-neutral values. \code{FoliageParameters} equality and
+  document versioning handle new fields.
+  \item Other agents own \fpath{assets/models/**}, scenes, app/controller and
+  procedural material files. This task updates only \fpath{assets/trees/**}
+  documents and provides exporter/generation tooling; main integrates/regenerates
+  \code{.vkmodel} and scene wiring after concurrent work finishes.
+\end{itemize}
+
+\subsection{Validation strategy}
+
+\begin{enumerate}
+  \item Extend \code{tests/procedural_tree_framework_test.cpp} and add a new
+  CPU test suite covering: 24 registry entries with unique names/Latin names
+  and >=20 distinct morphological profiles; five age stages per species with
+  non-uniform parameter/geometry progression; trunk/bark/root/branch/foliage
+  parameter validity; deterministic seeds vs different seeds; rejection of
+  implausible parameters; root connectivity/bounds/visibility modes; deadwood/
+  cavity/feature validity; extended foliage shapes/seasons/colors; flower/fruit
+  seasons; SDF union connectivity/conservative bounds including roots; legacy
+  presets and biome catalogue compatibility.
+  \item Extend \code{tests/tree_document_test.cpp}: v1 compatibility/migration
+  and v2 round-trip for tree/foliage, roots/features/season/LOD metadata,
+  \code{toModel()} completeness (materials referenced, operations valid,
+  bounds contain all primitives, stats, LOD monotonicity), deterministic hash
+  and save/load identity, existing nine assets validate/load and can be
+  exported.
+  \item Generation tooling: \code{scripts/test_tree_documents.sh --generate-assets}
+  or dedicated \code{scripts/test_tree_botanical.sh} regenerates the nine
+  canonical assets/documents plus optional species-library and multi-stage/
+  seasonal/variation assets under \fpath{logs/trees/} or \fpath{assets/trees/};
+  the widget exporter uses the same code path.
+  \item Validation scene/catalogue: new \code{TreeValidationCatalog} API
+  generating organised species x five stages descriptors, camera presets
+  (front/side/three-quarter/close-up trunk/foliage/root/crown silhouette),
+  material/sun settings and a JSON descriptor suitable for main to adapt into
+  \code{assets/scenes/}; CPU tests validate catalogue completeness.
+  \item GPU/screenshot visual validation is left to the main integrator because
+  this subtask must not run the app or GPU tests concurrently; this report
+  documents the exact commands and expected captures.
+\end{enumerate}
+
+\section{Implementation phase plan}
+
+\begin{enumerate}
+  \item Commit this pre-implementation report (compiled with pdflatex into
+  \fpath{logs/trees/report/}).
+  \item Species library and botanical profiles: new enums/structs/headers,
+  registry profiles for 21 botanical species + 3 generic, age stage extensions,
+  new helper applicators, deterministic specimen/variation API; update
+  \code{TreeGenerationConfig}, \code{FoliageTreeFamily}, \code{TreeBiomeCatalog}
+  (nine identities preserved).
+  \item Generator evolution: root generation, trunk shape/buttress/twist/damage,
+  dead/broken branch flags and stub truncation, extended foliage morphology/
+  palette/season, feature (flower/fruit) placement, seasonal evaluation,
+  conservative bounds and handlers. Keep legacy path bit-stable when neutral.
+  \item Documents/export: \code{FoliageDocument} v2, \code{TreeDocument} v2
+  with roots/features/botanical/LOD metadata, \code{toModel()} evolution with
+  materials/groups/cuts/stats/extraFields LOD, deterministic hash/export stats,
+  generation tooling.
+  \item TreeWidget UI extensions and asset generation; update nine canonical
+  \fpath{assets/trees/} documents.
+  \item Validation catalogue, CPU tests/scripts, docs/specs/folder docs update,
+  regenerate report with results and limitations, compile final report.
+\end{enumerate}
+
+\section{Pre-implementation test baseline and constraints}
+
+At the time of writing, the existing standalone CPU tests are:
+\fpath{scripts/test_procedural_tree_framework.sh} (species/age, distributions,
+noise, masks, growth strategies, branching/LOD, foliage architectures/cards,
+geometry/hash, biome scale) and \fpath{scripts/test_tree_documents.sh}
+(\code{.vktree}/\code{.vkfoliage} loading, nine authored assets, canonical
+serialization, \code{.vkmodel} validation and export/import round-trip).
+These compile with \code{g++ -std=c++23} directly, without linking Vulkan or
+running the app. Concurrent agents are editing animation/overlay/scene/model
+and human-anatomy files; this task does not build the app, run GPU tests, edit
+\fpath{assets/models/**}, scenes, app files, procedural material libraries or
+handbook chapters. The tree changes must therefore keep all shared headers
+source-compatible and coordinate integration instructions in the final section.
+
+\section{Implementation results (to be completed after implementation)}
+
+This section will record the delivered files/classes, species/stage details,
+export/LOD schema and commands, CPU test results, warnings/limitations and
+remaining GPU validation steps after implementation and verification.
+
+\end{document}
