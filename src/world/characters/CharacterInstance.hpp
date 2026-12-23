@@ -6,17 +6,23 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/CharacterDefinition.hpp"
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/CharacterSkeleton.hpp"
 #include "src/core/character/GeometryTemplateKey.hpp"
+#include "src/core/character/MuscleActivationState.hpp"
 #include "src/core/character/SkeletonPose.hpp"
+#include "src/geometry/character/CharacterAnatomyDeformer.hpp"
 #include "src/geometry/character/CharacterGeometryLibrary.hpp"
 
 // One runtime character instance: binds persistent region template keys into
 // the shared geometry library (reference-counted), owns its independent pose,
-// and evaluates the combined articulated SDF. No mutable global state and no
-// octree rebuilds are required per pose update.
+// and evaluates the combined articulated SDF. In addition it owns a
+// multilayer CharacterAnatomyDeformer for the detailed anatomy profile
+// (skeleton/muscle/tendon/fascia/fat/skin/face/hand/foot layers) with
+// incremental per-region rebuilds. No mutable global state and no octree
+// rebuilds are required per pose update.
 class CharacterInstance {
 public:
     CharacterInstance() = default;
@@ -52,6 +58,31 @@ public:
     float conservativeStep(float approximateDistance, float errorBound,
                            float lipschitzBound) const;
 
+    // ── Multilayer anatomy integration ─────────────────────────────────
+    const CharacterAnatomyProfile& anatomyProfile() const {
+        return definition_.anatomy;
+    }
+    bool setAnatomyProfile(const CharacterAnatomyProfile& profile,
+                           std::string* error = nullptr,
+                           uint64_t dirtyRegionMask = kAllCharacterRegionsMask);
+    bool setJointConstraint(CharacterBoneId bone, const JointConstraint& joint);
+    CharacterAnatomyDeformer& anatomyDeformer() { return anatomyDeformer_; }
+    const CharacterAnatomyDeformer& anatomyDeformer() const {
+        return anatomyDeformer_;
+    }
+    bool updateAnatomy(const MuscleActivationState* activation = nullptr,
+                       float timeSeconds = 0.0f, float breathing = -1.0f,
+                       bool forceAll = false);
+    float evaluateAnatomySdf(const glm::vec3& worldPoint,
+                             uint32_t layerMask = kAllAnatomicalLayersMask) const;
+    float evaluateAnatomyLayerSdf(const glm::vec3& worldPoint,
+                                  AnatomicalLayer layer) const;
+    bool evaluateAnatomyNormal(const glm::vec3& worldPoint,
+                               glm::vec3& outNormal,
+                               uint32_t layerMask = kAllAnatomicalLayersMask) const;
+    float conservativeAnatomyStep(float approximateDistance, float errorBound,
+                                  float lipschitzBound) const;
+
 private:
     void retainTemplates();
     void releaseTemplates();
@@ -65,4 +96,5 @@ private:
     std::array<GeometryTemplateKey, kCharacterRegionCount> boundKeys_;
     std::array<bool, kCharacterRegionCount> acquired_{};
     std::array<bool, kCharacterRegionCount> regionVisible_{};
+    CharacterAnatomyDeformer anatomyDeformer_;
 };

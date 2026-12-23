@@ -17,7 +17,8 @@ CharacterInstance::CharacterInstance(const CharacterInstance& other)
       library_(other.library_),
       boundKeys_(other.boundKeys_),
       acquired_{},
-      regionVisible_(other.regionVisible_) {
+      regionVisible_(other.regionVisible_),
+      anatomyDeformer_(other.anatomyDeformer_) {
     retainTemplates();
 }
 
@@ -30,6 +31,7 @@ CharacterInstance& CharacterInstance::operator=(
     library_ = other.library_;
     boundKeys_ = other.boundKeys_;
     regionVisible_ = other.regionVisible_;
+    anatomyDeformer_ = other.anatomyDeformer_;
     acquired_.fill(false);
     retainTemplates();
     return *this;
@@ -41,7 +43,8 @@ CharacterInstance::CharacterInstance(CharacterInstance&& other) noexcept
       library_(other.library_),
       boundKeys_(other.boundKeys_),
       acquired_(other.acquired_),
-      regionVisible_(other.regionVisible_) {
+      regionVisible_(other.regionVisible_),
+      anatomyDeformer_(std::move(other.anatomyDeformer_)) {
     other.library_ = nullptr;
     other.acquired_.fill(false);
 }
@@ -56,6 +59,7 @@ CharacterInstance& CharacterInstance::operator=(
     boundKeys_ = other.boundKeys_;
     acquired_ = other.acquired_;
     regionVisible_ = other.regionVisible_;
+    anatomyDeformer_ = std::move(other.anatomyDeformer_);
     other.library_ = nullptr;
     other.acquired_.fill(false);
     return *this;
@@ -85,11 +89,14 @@ bool CharacterInstance::initialize(const CharacterDefinition& definition,
         definition_.regionTemplates[i] = resolved;
     }
     pose_ = SkeletonPose{};
+    anatomyDeformer_.configure(definition_.skeleton, definition_.anatomy);
+    anatomyDeformer_.update(pose_, nullptr, 0.0f, 0.0f, true);
     return true;
 }
 
 void CharacterInstance::shutdown() {
     releaseTemplates();
+    anatomyDeformer_ = CharacterAnatomyDeformer{};
     library_ = nullptr;
 }
 
@@ -207,5 +214,55 @@ float CharacterInstance::conservativeStep(float approximateDistance,
                                           float errorBound,
                                           float lipschitzBound) const {
     return CharacterGeometryLibrary::conservativeStep(
+        approximateDistance, errorBound, lipschitzBound);
+}
+
+bool CharacterInstance::setAnatomyProfile(const CharacterAnatomyProfile& profile,
+                                          std::string* error,
+                                          uint64_t dirtyRegionMask) {
+    if (!profile.validate(error)) return false;
+    definition_.anatomy = profile;
+    anatomyDeformer_.setProfile(profile, dirtyRegionMask);
+    return true;
+}
+
+bool CharacterInstance::setJointConstraint(CharacterBoneId bone,
+                                           const JointConstraint& joint) {
+    if (!definition_.skeleton.setJointConstraint(bone, joint)) return false;
+    anatomyDeformer_.setSkeleton(definition_.skeleton);
+    return true;
+}
+
+bool CharacterInstance::updateAnatomy(const MuscleActivationState* activation,
+                                      float timeSeconds, float breathing,
+                                      bool forceAll) {
+    if (!initialized()) return false;
+    return anatomyDeformer_.update(pose_, activation, timeSeconds, breathing,
+                                   forceAll);
+}
+
+float CharacterInstance::evaluateAnatomySdf(const glm::vec3& worldPoint,
+                                            uint32_t layerMask) const {
+    if (!initialized()) return 1.0e30f;
+    return anatomyDeformer_.evaluateSdf(worldPoint, layerMask);
+}
+
+float CharacterInstance::evaluateAnatomyLayerSdf(
+    const glm::vec3& worldPoint, AnatomicalLayer layer) const {
+    if (!initialized()) return 1.0e30f;
+    return anatomyDeformer_.evaluateLayerSdf(worldPoint, layer);
+}
+
+bool CharacterInstance::evaluateAnatomyNormal(const glm::vec3& worldPoint,
+                                              glm::vec3& outNormal,
+                                              uint32_t layerMask) const {
+    if (!initialized()) return false;
+    return anatomyDeformer_.evaluateNormal(worldPoint, outNormal, layerMask);
+}
+
+float CharacterInstance::conservativeAnatomyStep(float approximateDistance,
+                                                 float errorBound,
+                                                 float lipschitzBound) const {
+    return CharacterAnatomyDeformer::conservativeStep(
         approximateDistance, errorBound, lipschitzBound);
 }
