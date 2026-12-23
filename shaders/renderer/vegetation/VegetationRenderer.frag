@@ -24,13 +24,11 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 #include "../../includes/Textures.glsl"
 #include "../../includes/solid/MaterialMixCore.glsl"
 
-// Legacy billboard texture set (set=1) is retained in the pipeline layout for
-// compatibility but intentionally undeclared here: bladed grass is fully
-// procedural. The terrain albedo array (set 0) is sampled only for the
-// texture-driven colour match below.
+// The terrain albedo array (set 0) is sampled only for the texture-driven
+// colour match below; bladed grass is fully procedural.
 const float kTerrainColourInfluence = 0.65;
 
-layout(set = 2, binding = 0) uniform WindParamsUBO {
+layout(set = 1, binding = 0) uniform WindParamsUBO {
     vec4 windDirAndStrength;
     vec4 windNoise;
     vec4 windShape;

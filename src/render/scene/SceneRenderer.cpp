@@ -493,7 +493,7 @@ void SceneRenderer::beginInit(VulkanApp* app, TextureArrayManager* textureArrayM
     // Bind external texture arrays if provided; allocation/initialization should be done by the application
     if (vegetationRenderer) {
         if (textureArrayManager) {
-            vegetationRenderer->setTextureArrayManager(textureArrayManager, app);
+            vegetationRenderer->setTextureArrayManager(textureArrayManager);
             vegetationRenderer->init();
         } else {
             std::cerr << "[SceneRenderer::init] No TextureArrayManager provided — vegetation renderer initialization deferred" << std::endl;

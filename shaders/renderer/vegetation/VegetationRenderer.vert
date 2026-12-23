@@ -47,8 +47,8 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
 };
 
 #ifndef VEG_CAPTURE
-// Canonical wind params block (set=2 binding=0)
-layout(std140, set = 2, binding = 0) uniform WindParamsBlock {
+// Canonical wind params block (set=1 binding=0 for the blade/depth family)
+layout(std140, set = 1, binding = 0) uniform WindParamsBlock {
     WindParamsUBO windParams;
 };
 #endif
@@ -68,7 +68,7 @@ layout(push_constant) uniform PushConstants {
 #ifndef VEG_CAPTURE
 #include "../../includes/vegetation/VegetationCommon.glsl"
 #else
-// Capture has no set=2 wind params binding, so VegetationCommon.glsl cannot
+// Capture has no wind params binding, so VegetationCommon.glsl cannot
 // be included (densityFactorForDistance reads windParams, and wind is
 // compiled out above). The capture path only needs rotateY (from
 // NormalTilt.glsl) and vegetationHeightScale, mirrored here verbatim.

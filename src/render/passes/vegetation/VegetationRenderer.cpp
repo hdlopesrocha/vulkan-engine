@@ -51,14 +51,6 @@ void VegetationRenderer::cleanup(VulkanApp* app) {
     for (NodeID id : idsToDestroy) destroyInstanceBuffer(id);
     chunkBuffers.clear();
     chunkInstanceCounts.clear();
-    // Stable descriptor set: owned by the app descriptor pool, never freed or
-    // deferred-destroyed in the render loop. Just drop our handle; pool
-    // teardown reclaims it. Re-init reallocates on demand via ensure.
-    vegDescriptorSet = VK_NULL_HANDLE;
-    if (vegetationTextureArrayManager && vegTextureListenerId != -1) {
-        vegetationTextureArrayManager->removeAllocationListener(vegTextureListenerId);
-        vegTextureListenerId = -1;
-    }
     billboardVBO.vertexBuffer.buffer = VK_NULL_HANDLE;
     billboardVBO.vertexBuffer.memory = VK_NULL_HANDLE;
     billboardVBO.indexBuffer.buffer = VK_NULL_HANDLE;
@@ -769,84 +761,12 @@ void VegetationRenderer::writeVegChunkInfo() {
     vegChunkInfoDirty = false;
 }
 
-void VegetationRenderer::setTextureArrayManager(TextureArrayManager* mgr, VulkanApp* app) {
-    // Unregister old listener
-    if (vegetationTextureArrayManager && vegTextureListenerId != -1) {
-        vegetationTextureArrayManager->removeAllocationListener(vegTextureListenerId);
-        vegTextureListenerId = -1;
-    }
+void VegetationRenderer::setTextureArrayManager(TextureArrayManager* mgr) {
+    // Pointer only: the retained GPU-placement fallback reads albedoArray when
+    // no MaterialMixManager noise image is available. The live blade
+    // pipelines no longer sample a billboard texture descriptor set.
     vegetationTextureArrayManager = mgr;
-    if (!vegetationTextureArrayManager) return;
-    // Try to allocate descriptor set immediately if possible
-    ensureVegDescriptorSet(app);
-    // Register listener to react to future reallocations
-    vegTextureListenerId = vegetationTextureArrayManager->addAllocationListener([this, app]() {
-        this->onTextureArraysReallocated(app);
-    });
 }
-
-void VegetationRenderer::onTextureArraysReallocated(VulkanApp* app) {
-    std::cerr << "[VEGETATION] onTextureArraysReallocated: refreshing vegDescriptorSet in place" << std::endl;
-    if (!app) return;
-    // Stable set: no free/realloc, no deferred destruction, no versioning.
-    // Just rewrite the bindings into the existing set (or allocate once if
-    // the set does not exist yet). Event-driven only — never in the loop.
-    if (vegDescriptorSet != VK_NULL_HANDLE) {
-        refreshVegDescriptors(app);
-        return;
-    }
-    if (ensureVegDescriptorSet(app)) {
-        std::cerr << "[VEGETATION] onTextureArraysReallocated: created vegDescriptorSet=" << (void*)vegDescriptorSet << std::endl;
-    } else {
-        std::cerr << "[VEGETATION] onTextureArraysReallocated: descriptor still not ready" << std::endl;
-    }
-}
-
-void VegetationRenderer::refreshVegDescriptors(VulkanApp* app) {
-    if (!app) return;
-    if (vegDescriptorSet == VK_NULL_HANDLE) return;
-    if (billboardAlbedoView  == VK_NULL_HANDLE ||
-        billboardNormalView  == VK_NULL_HANDLE ||
-        billboardOpacityView == VK_NULL_HANDLE ||
-        billboardArraySampler == VK_NULL_HANDLE) return;
-    // In-place rewrite of the 3 billboard bindings. Safe while the set is
-    // bound by pending work (UPDATE_AFTER_BIND layout/pool); with descriptor
-    // buffers this is a plain host memory write — no allocation/free.
-    DescriptorWriter writer(app->getDevice());
-    writer.writeImage(vegDescriptorSet, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                      billboardArraySampler, billboardAlbedoView,
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    writer.writeImage(vegDescriptorSet, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                      billboardArraySampler, billboardNormalView,
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    writer.writeImage(vegDescriptorSet, 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                      billboardArraySampler, billboardOpacityView,
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    writer.flush();
-}
-
-bool VegetationRenderer::ensureVegDescriptorSet(VulkanApp* app) {
-    if (!app) return false;
-    if (descriptorSetLayout == VK_NULL_HANDLE) {
-        std::cerr << "[VEGETATION] ensureVegDescriptorSet: descriptorSetLayout not created yet, deferring allocation" << std::endl;
-        return false;
-    }
-
-    if (billboardAlbedoView  == VK_NULL_HANDLE ||
-        billboardNormalView  == VK_NULL_HANDLE ||
-        billboardOpacityView == VK_NULL_HANDLE ||
-        billboardArraySampler == VK_NULL_HANDLE) return false;
-
-    if (vegDescriptorSet == VK_NULL_HANDLE) {
-        vegDescriptorSet = app->createDescriptorSet(descriptorSetLayout);
-
-        refreshVegDescriptors(app);
-        app->registerDescriptorSet(vegDescriptorSet);
-        std::cerr << "[VEGETATION] Allocated vegDescriptorSet=" << (void*)vegDescriptorSet << " (3 sampler2DArray)" << std::endl;
-    }
-    return vegDescriptorSet != VK_NULL_HANDLE;
-}
-
 
 void VegetationRenderer::init(VulkanApp* app) {
     if (!app) return;
@@ -860,25 +780,12 @@ void VegetationRenderer::init(VulkanApp* app) {
 
     DescriptorAllocator descAlloc{device, app};
 
-    VkDescriptorSetLayoutBinding texBindings[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
-        texBindings[i].binding         = i;
-        texBindings[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        texBindings[i].descriptorCount = 1;
-        texBindings[i].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        texBindings[i].pImmutableSamplers = nullptr;
-    }
-    descriptorSetLayout = descAlloc.createLayout(
-        texBindings, 3,
-        VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-        nullptr,
-        "VegetationRenderer: descriptorSetLayout");
-
     // vkCmdDrawIndexedIndirectCount is core since Vulkan 1.2 — called
     // directly (see VulkanApp::createLogicalDevice drawIndirectCount check).
 
-    // ── Wind params UBO + descriptor set layout (set=2) ───────────────────
-    // binding 0 = wind params.
+    // ── Wind params UBO + descriptor set layout ────────────────────────────
+    // binding 0 = wind params. The same layout is bound at set 1 in the
+    // blade/depth pipelines and at set 2 in the impostor pipeline.
     {
         VkDescriptorSetLayoutBinding bindings[1]{};
         bindings[0].binding         = 0;
@@ -888,8 +795,7 @@ void VegetationRenderer::init(VulkanApp* app) {
         // L14 (report 26): plain layout, no UPDATE_AFTER_BIND. This set is
         // written exactly once at init (below) and never updated — the UBO
         // contents stream via memcpy to persistently-mapped memory, which
-        // needs no descriptor update. Only the billboard texture set keeps
-        // UPDATE_AFTER_BIND (event-driven in-place refresh while pending).
+        // needs no descriptor update.
         windParamsDescSetLayout = descAlloc.createLayout(
             bindings, 1,
             0,
@@ -941,9 +847,9 @@ void VegetationRenderer::init(VulkanApp* app) {
         windFieldCacheValid = false;
     }
 
+    // Blade/depth family: set 0 = scene/global, set 1 = wind params.
     std::vector<VkDescriptorSetLayout> setLayouts;
     setLayouts.push_back(app->getDescriptorSetLayout());
-    setLayouts.push_back(descriptorSetLayout);
     setLayouts.push_back(windParamsDescSetLayout);
     VkPushConstantRange pushConstantRange{};
     pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -1297,7 +1203,12 @@ void VegetationRenderer::setImpostorData(VulkanApp* app,
                                           VkImageView depthArray60,
                                           VkBuffer captureInvVPBuf,
                                           VkFence captureFence) {
-    if (!app || albedoArray60 == VK_NULL_HANDLE || normalArray60 == VK_NULL_HANDLE || sampler == VK_NULL_HANDLE) return;
+    if (!app || albedoArray60 == VK_NULL_HANDLE || normalArray60 == VK_NULL_HANDLE ||
+        sampler == VK_NULL_HANDLE || depthArray60 == VK_NULL_HANDLE ||
+        captureInvVPBuf == VK_NULL_HANDLE) {
+        std::cerr << "[VegetationRenderer] setImpostorData: missing required impostor resource (albedo/normal/sampler/depth/invVP); ignoring\n";
+        return;
+    }
     // M11 (perf report 27): no waitForFrameFences on the sync path. The
     // synchronous capture (ImpostorService::rewire after captureAll) already
     // fence-waits internally before publish, which covers the capture data
@@ -1319,20 +1230,11 @@ void VegetationRenderer::setImpostorData(VulkanApp* app,
     impostorDescSetLayout       = VK_NULL_HANDLE;
     impostorDescPool            = VK_NULL_HANDLE;
     impostorDescSet             = VK_NULL_HANDLE;
-    impostorDepthPipeline       = VK_NULL_HANDLE;
-    impostorDepthPipelineLayout = VK_NULL_HANDLE;
-    impostorDepthDescSetLayout  = VK_NULL_HANDLE;
-    impostorDepthDescPool       = VK_NULL_HANDLE;
-    impostorDepthDescSet        = VK_NULL_HANDLE;
-
-    bool hasImpostorDepth = (depthArray60 != VK_NULL_HANDLE && captureInvVPBuf != VK_NULL_HANDLE);
 
     // ── Set 1: impostor color pipeline (albedo, normal, depth + captureInvVP) ──
     // Bindings 2-3 provide depth data so the fragment shader writes gl_FragDepth.
     // Single-pass rendering: depthWrite=true, LESS compare (no separate depth prepass).
     {
-        uint32_t numBindings = hasImpostorDepth ? 4u : 2u;
-
         VkDescriptorSetLayoutBinding bindings[4]{};
         bindings[0].binding         = 0;
         bindings[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -1342,151 +1244,47 @@ void VegetationRenderer::setImpostorData(VulkanApp* app,
         bindings[1].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         bindings[1].descriptorCount = 1;
         bindings[1].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        if (hasImpostorDepth) {
-            bindings[2].binding         = 2;
-            bindings[2].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            bindings[2].descriptorCount = 1;
-            bindings[2].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-            bindings[3].binding         = 3;
-            bindings[3].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            bindings[3].descriptorCount = 1;
-            bindings[3].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
+        bindings[2].binding         = 2;
+        bindings[2].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[2].descriptorCount = 1;
+        bindings[2].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[3].binding         = 3;
+        bindings[3].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        bindings[3].descriptorCount = 1;
+        bindings[3].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
         // L14 (report 26): plain layout + pool, no UPDATE_AFTER_BIND. This set
         // is written once here and never updated afterwards — sampled
         // views/buffers are immutable for the set lifetime (M11, report 27:
         // the old sets are orphaned, never freed, so pending work keeps
-        // valid handles). Same for the depth-variant pair below. Only the
-        // billboard texture set keeps UPDATE_AFTER_BIND.
+        // valid handles).
         DescriptorAllocator descAlloc{device, app};
         impostorDescSetLayout = descAlloc.createLayout(
-            bindings, numBindings,
+            bindings, 4,
             0,
             nullptr,
             "VegetationRenderer: impostorDescSetLayout");
 
-        {
-            std::vector<VkDescriptorPoolSize> poolSz;
-            poolSz.emplace_back(VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, hasImpostorDepth ? 3u : 2u});
-            if (hasImpostorDepth)
-                poolSz.emplace_back(VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u});
-            impostorDescPool = descAlloc.createPool(
-                poolSz.data(), static_cast<uint32_t>(poolSz.size()), 1,
-                0,
-                "VegetationRenderer: impostorDescPool");
-        }
+        VkDescriptorPoolSize poolSizes[] = {
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}
+        };
+        impostorDescPool = descAlloc.createPool(
+            poolSizes, 2, 1,
+            0,
+            "VegetationRenderer: impostorDescPool");
 
         impostorDescSet = descAlloc.allocateSet(impostorDescPool, impostorDescSetLayout);
 
-        DescriptorWriter writer(device);
-        writer.writeImage(impostorDescSet, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                          sampler, albedoArray60,
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        writer.writeImage(impostorDescSet, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                          sampler, normalArray60,
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        if (hasImpostorDepth) {
-            writer.writeImage(impostorDescSet, 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                              sampler, depthArray60,
-                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            writer.writeBuffer(impostorDescSet, 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                               captureInvVPBuf, 0, VK_WHOLE_SIZE);
-        }
-        writer.flush();
-    }
-
-    // ── Set 1 (depth variant): depth array + capture inv VP buffer ──────
-    if (hasImpostorDepth) {
-        VkDescriptorSetLayoutBinding depthBindings[2]{};
-        depthBindings[0].binding         = 0;
-        depthBindings[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        depthBindings[0].descriptorCount = 1;
-        depthBindings[0].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        depthBindings[1].binding         = 1;
-        depthBindings[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        depthBindings[1].descriptorCount = 1;
-        depthBindings[1].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        DescriptorAllocator depthDescAlloc{device, app};
-        impostorDepthDescSetLayout = depthDescAlloc.createLayout(
-            depthBindings, 2,
-            0,
-            nullptr,
-            "VegetationRenderer: impostorDepthDescSetLayout");
-
-        VkDescriptorPoolSize depthPoolSizes[] = {
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}
-        };
-        impostorDepthDescPool = depthDescAlloc.createPool(
-            depthPoolSizes, 2, 1,
-            0,
-            "VegetationRenderer: impostorDepthDescPool");
-
-        impostorDepthDescSet = depthDescAlloc.allocateSet(impostorDepthDescPool, impostorDepthDescSetLayout);
-
         DescriptorWriter(device)
-            .writeImage(impostorDepthDescSet, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .writeImage(impostorDescSet, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        sampler, albedoArray60, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            .writeImage(impostorDescSet, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        sampler, normalArray60, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            .writeImage(impostorDescSet, 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                         sampler, depthArray60, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-            .writeBuffer(impostorDepthDescSet, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .writeBuffer(impostorDescSet, 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                          captureInvVPBuf, 0, VK_WHOLE_SIZE)
             .flush();
-
-        // ── Build impostor depth pipeline ────────────────────────────────
-        VkShaderModule depthVertMod = app->getOrCreateShaderModule("shaders/renderer/vegetation/VegetationRendererImpostorDepth.vert.spv");
-        VkShaderModule depthFragMod = app->getOrCreateShaderModule("shaders/renderer/vegetation/VegetationRendererImpostorDepth.frag.spv");
-
-        VkPipelineShaderStageCreateInfo depthStages[2]{};
-        depthStages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        depthStages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
-        depthStages[0].module = depthVertMod;
-        depthStages[0].pName  = "main";
-        depthStages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        depthStages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-        depthStages[1].module = depthFragMod;
-        depthStages[1].pName  = "main";
-
-        VkVertexInputBindingDescription depthBindingDescs[3]{};
-        depthBindingDescs[0] = { 0, sizeof(Vertex),       VK_VERTEX_INPUT_RATE_VERTEX   };
-        depthBindingDescs[1] = { 1, static_cast<uint32_t>(kInstanceStride), VK_VERTEX_INPUT_RATE_INSTANCE };
-        // Baked heights aux (perf report 22 C2/H4): one float per instance.
-        depthBindingDescs[2] = { 2, sizeof(float),        VK_VERTEX_INPUT_RATE_INSTANCE };
-
-        std::vector<VkDescriptorSetLayout> depthSetLayouts = {
-            app->getDescriptorSetLayout(),
-            impostorDepthDescSetLayout,
-            windParamsDescSetLayout
-        };
-        VkPushConstantRange depthPCRange{};
-        depthPCRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        depthPCRange.offset     = 0;
-        depthPCRange.size       = sizeof(WindPushConstants);
-
-        GraphicsPipelineConfig impDepthCfg{};
-        impDepthCfg.cullMode = VK_CULL_MODE_NONE;
-        impDepthCfg.colorWrite = false;
-        impDepthCfg.depthCompareOp = VK_COMPARE_OP_LESS;
-        impDepthCfg.noColorAttachment = true;
-        auto [depthPipe, depthLayout] = app->createGraphicsPipeline(
-            { depthStages[0], depthStages[1] },
-            std::vector<VkVertexInputBindingDescription>{ depthBindingDescs[0], depthBindingDescs[1], depthBindingDescs[2] },
-            {
-                { ATTR_UV, 0, VK_FORMAT_R32G32_SFLOAT,       (uint32_t)offsetof(Vertex, texCoord) },
-                { ATTR_INSTANCE, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0                              },
-                { ATTR_VEG_AUX, 2, VK_FORMAT_R32_SFLOAT, 0                                          },
-                { ATTR_VEG_NORMAL, 1, VK_FORMAT_R32G32B32_SFLOAT, sizeof(glm::vec4)                  },
-            },
-            depthSetLayouts,
-            &depthPCRange,
-            impDepthCfg
-        );
-        impostorDepthPipeline       = depthPipe;
-        impostorDepthPipelineLayout = depthLayout;
-
-        if (impostorDepthPipeline == VK_NULL_HANDLE)
-            std::cerr << "[VegetationRenderer] WARNING: impostor depth pipeline creation failed\n";
-        else
-            std::cerr << "[VegetationRenderer] Impostor depth pipeline created: " << (void*)impostorDepthPipeline << "\n";
-
     }
 
     // ── Build impostor color pipeline ───────────────────────────────────
@@ -1791,18 +1589,17 @@ void VegetationRenderer::drawDepth(VulkanApp* app, VkCommandBuffer& commandBuffe
     if (vegetationDepthPipeline != VK_NULL_HANDLE) {
         if (cmdState) cmdState->bindGraphicsPipeline(commandBuffer, vegetationDepthPipeline);
         else vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vegetationDepthPipeline);
-        // Bladed grass uses sets 0 (global) and 2 (wind) only; set 1
-        // (legacy billboard textures) stays unbound (undeclared in shader).
+        // Blade/depth layout: set 0 = global, set 1 = wind params.
         if (cmdState) {
             cmdState->bindGraphicsDescriptorSets(commandBuffer,
                 vegetationDepthPipelineLayout, 0, 1, &globalSet, 0, nullptr);
             cmdState->bindGraphicsDescriptorSets(commandBuffer,
-                vegetationDepthPipelineLayout, 2, 1, &windParamsDescSet, 0, nullptr);
+                vegetationDepthPipelineLayout, 1, 1, &windParamsDescSet, 0, nullptr);
         } else {
             vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 vegetationDepthPipelineLayout, 0, 1, &globalSet, 0, nullptr);
             vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                vegetationDepthPipelineLayout, 2, 1, &windParamsDescSet, 0, nullptr);
+                vegetationDepthPipelineLayout, 1, 1, &windParamsDescSet, 0, nullptr);
         }
         issueVegetationDraws(commandBuffer, vegetationDepthPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pc);
     }
@@ -1823,7 +1620,7 @@ void VegetationRenderer::drawColor(VulkanApp* app, VkCommandBuffer& commandBuffe
     updateWindParamsUBO(cameraPos);
     WindPushConstants pc = buildWindPushConstants();
 
-    // Shading pass (bladed tufts; set 1 legacy textures unbound).
+    // Shading pass (bladed tufts): set 0 = global, set 1 = wind params.
     if (drawBillboards && vegetationPipeline != VK_NULL_HANDLE) {
         if (cmdState) cmdState->bindGraphicsPipeline(commandBuffer, vegetationPipeline);
         else vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vegetationPipeline);
@@ -1831,12 +1628,12 @@ void VegetationRenderer::drawColor(VulkanApp* app, VkCommandBuffer& commandBuffe
             cmdState->bindGraphicsDescriptorSets(commandBuffer,
                 pipelineLayout, 0, 1, &globalSet, 0, nullptr);
             cmdState->bindGraphicsDescriptorSets(commandBuffer,
-                pipelineLayout, 2, 1, &windParamsDescSet, 0, nullptr);
+                pipelineLayout, 1, 1, &windParamsDescSet, 0, nullptr);
         } else {
             vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 pipelineLayout, 0, 1, &globalSet, 0, nullptr);
             vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                pipelineLayout, 2, 1, &windParamsDescSet, 0, nullptr);
+                pipelineLayout, 1, 1, &windParamsDescSet, 0, nullptr);
         }
         issueVegetationDraws(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pc);
     }

@@ -15,7 +15,7 @@ layout(location = VARY_POSLIGHT) flat in vec3 inTangentWS;
 layout(location = VARY_TANGENTWS) flat in vec3 inLightDirN;
 layout(location = VARY_VEG_MATERIAL) flat in int inTerrainMaterial;
 
-layout(set = 2, binding = 0) uniform WindParamsUBO {
+layout(set = 1, binding = 0) uniform WindParamsUBO {
     vec4 windDirAndStrength;
     vec4 windNoise;
     vec4 windShape;

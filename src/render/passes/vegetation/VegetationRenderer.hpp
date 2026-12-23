@@ -61,7 +61,9 @@ public:
     explicit VegetationRenderer();
     ~VegetationRenderer();
 
-    void setTextureArrayManager(TextureArrayManager* mgr, VulkanApp* app);
+    // Stores the billboard texture array manager pointer used only by the
+    // retained GPU-placement fallback (binding 14 noise/albedo fallback).
+    void setTextureArrayManager(TextureArrayManager* mgr);
     // Hierarchical material-mix tables used by the retained GPU placement
     // shader (the CPU path consumes them through MaterialVegetationContext).
     void setMaterialMixManager(MaterialMixManager* mgr) { materialMixManager_ = mgr; }
@@ -69,7 +71,6 @@ public:
     // also emits the blade/impostor commands. VegetationRenderer supplies its
     // per-frame output buffers + per-chunk veg metadata to that renderer.
     void setSolidIndirectRenderer(IndirectRenderer* ir) { solidIR = ir; }
-    void onTextureArraysReallocated(VulkanApp* app);
     void init();
     void cleanup(VulkanApp* app) override;
     void init(VulkanApp* app);
@@ -210,8 +211,11 @@ public:
     void setImpostorData(VulkanApp* app,                         VkImageView albedoArray60,
                          VkImageView normalArray60,
                          VkSampler sampler,
-                         VkImageView depthArray60 = VK_NULL_HANDLE,
-                         VkBuffer   captureInvVPBuf = VK_NULL_HANDLE,
+                         // Depth array (binding 2) and per-layer inverse-VP
+                         // buffer (binding 3) are required by the impostor
+                         // fragment shader's unconditional set=1 layout.
+                         VkImageView depthArray60,
+                         VkBuffer   captureInvVPBuf,
                          // M11 (perf report 27): capture fence for the async
                          // path (captureAllAsync contract: wait it before
                          // first sampling). VK_NULL_HANDLE when no capture is
@@ -337,29 +341,8 @@ private:
     TrackedHandle<VkPipeline> vegetationDepthPipeline;
     TrackedHandle<VkPipelineLayout> vegetationDepthPipelineLayout;
     TrackedHandle<VkPipelineLayout> pipelineLayout;
-    TrackedHandle<VkDescriptorSetLayout> descriptorSetLayout;
     TextureArrayManager* vegetationTextureArrayManager = nullptr;
     MaterialMixManager* materialMixManager_ = nullptr;
-    VkImageView billboardAlbedoView   = VK_NULL_HANDLE;
-    VkImageView billboardNormalView   = VK_NULL_HANDLE;
-    VkImageView billboardOpacityView  = VK_NULL_HANDLE;
-    TrackedHandle<VkSampler> billboardArraySampler;
-
-    // Descriptor set allocated once from the app's descriptor pool and updated
-    // in place when the texture arrays are (re)allocated. The layout carries
-    // UPDATE_AFTER_BIND_POOL_BIT (pool has UPDATE_AFTER_BIND_BIT), so an
-    // in-place vkUpdateDescriptorSets is legal even while pending command
-    // buffers reference the set — no free/realloc and no deferred destruction
-    // is ever needed. With VK_EXT_descriptor_buffer this update becomes a
-    // plain host memory write (vkGetDescriptorEXT); no set allocation/free.
-    TrackedHandle<VkDescriptorSet> vegDescriptorSet;
-    bool ensureVegDescriptorSet(VulkanApp* app);
-    // Rewrite the 3 billboard bindings into the existing set (event-driven
-    // only: onTextureArraysReallocated — never called from the render loop,
-    // so steady state issues 0 updates).
-    void refreshVegDescriptors(VulkanApp* app);
-    // Listener id returned from TextureArrayManager::addAllocationListener(), -1 if none
-    int vegTextureListenerId = -1;
 
     struct InstanceBuffer {
         VkBuffer buffer = VK_NULL_HANDLE;
@@ -423,23 +406,19 @@ private:
     DistanceDensitySettings distanceDensitySettings;
     float windTimeSeconds = 0.0f;
 
-    // Impostor pipeline resources (populated via setImpostorData).
+    // Impostor pipeline resources (populated via setImpostorData). Single-pass
+    // color pipeline writes gl_FragDepth; there is no separate impostor depth
+    // pipeline.
     TrackedHandle<VkPipeline> impostorPipeline;
     TrackedHandle<VkPipelineLayout> impostorPipelineLayout;
     TrackedHandle<VkDescriptorSetLayout> impostorDescSetLayout;
     TrackedHandle<VkDescriptorPool> impostorDescPool;
     TrackedHandle<VkDescriptorSet> impostorDescSet;
 
-    // Impostor depth pipeline (camera depth prepass).
-    TrackedHandle<VkPipeline> impostorDepthPipeline;
-    TrackedHandle<VkPipelineLayout> impostorDepthPipelineLayout;
-    TrackedHandle<VkDescriptorSetLayout> impostorDepthDescSetLayout;
-    TrackedHandle<VkDescriptorPool> impostorDepthDescPool;
-    TrackedHandle<VkDescriptorSet> impostorDepthDescSet;
-
     float                 impostorDistance       = 0.0f;
 
-    // Wind params UBO (set=2, binding=0) — updated once per frame.
+    // Wind params UBO (binding=0) — bound at set 1 in the blade/depth
+    // pipelines and at set 2 in the impostor pipeline; updated once per frame.
     Buffer                windParamsBuffer;
     // M11 (perf report 22): last payload written, so the repeated per-pass
     // calls in one frame (depth + color) skip the
