@@ -49,8 +49,14 @@ OpenStreetMap Overpass (reservoirs/lakes + river/stream/levada centrelines)
 assets/osm/water/madeira_water.geojson (ODbL, staged to bin/assets/osm/water/)
         │  OsmWaterAreas: DEM filter > 1 m, UTM 28N, 100 m union mask
         ▼
-InlandWaterStamp: lake prisms + river ribbons in the transparent layer
-        │  matching Delete on the opaque terrain (one-leaf hollow)
+InlandWaterStamp::stampInlandWater: reservoir lake prisms in the transparent layer
+        │  (SimpleBrush(1), 8 m tiles, highest shore fill, 28 m boost)
+InlandWaterStamp::paintInlandRivers: rivers/levadas painted into the opaque terrain
+        │  (PaintSignedDistanceOperation, 8 m tiles, material/HSV only;
+        │   RiverPaintBrush preserves terrain material + reserved HSV marker)
+        ▼
+RiverSurface.glsl: flowing 3D water texture over the terrain surface
+           (downhill flow from geomN.xz advected with sky.windTime)
 ```
 
 A scene-forest build publishes about 3.26M nodes across the terrain, water and
@@ -86,15 +92,45 @@ crop; the terrain occludes it over the islands.
 The DSM includes vegetation and buildings. At 200 m the difference from a
 bare-earth DTM is small; Madeira is predominantly natural terrain.
 
-Inland water is loaded from `assets/osm/water/madeira_water.geojson`: the reservoirs
-and lakes plus the island's river, stream and levada/canal centrelines are
-projected to UTM 28N, filtered to features above 1 m DEM height and
-union-filled into a 100 m `WaterMask` for coverage stats. The rings and
-centrelines are stamped into the **transparent** layer by
-`src/world/scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with `SimpleBrush(1)`, and the same rings cut matching one-tile-deep hollows out of the opaque
-terrain with `DeleteSignedDistanceOperation` (its material stays woodland). River channels keep their typical OSM width (6–16 m; `width` tags win), and
-`InlandWaterStamp` adds the 28 m visibility radius on each bank before
-stamping the ribbon on 8 m tiles.
+Inland water is loaded from `assets/osm/water/madeira_water.geojson`: the
+reservoirs and lakes plus the island's river, stream and levada/canal
+centrelines are projected to UTM 28N, filtered to features above 1 m DEM
+height and union-filled into a 100 m `WaterMask` for coverage stats.
+Representation is split by feature type:
+
+- **Lakes/reservoirs** stay thin transparent water prisms: `stampInlandWater()`
+  in `src/world/scenes/InlandWaterStamp` stamps each ring into the **transparent**
+  layer on 8 m tiles with `SimpleBrush(1)`, filled to the highest sampled shore.
+  Each edge gets the 28 m visibility radius boost (4 m base + 24 m extra;
+  `VULKAN_OSM_WATER_RADIUS=<metres>` overrides it). Lakes are never cut out of
+  the opaque terrain.
+- **Rivers/streams/levadas** are no longer carved or represented as transparent
+  water-layer SDF ribbons. After the terrain stamp, `paintInlandRivers()` paints
+  each centreline longer than 500 m into the **opaque terrain octree** with
+  `PaintSignedDistanceOperation`: the operation leaves every stored SDF value
+  bit-identical (no geometry change) and repaints only the touched terrain
+  nodes at the `riverPaint.tile` lattice (default 8 m). The OSM polyline is
+  resampled every 10 m, widened to at least `riverPaint.width` (default 48 m;
+  wider OSM `width` tags win) and swept as a vertical ribbon slab that covers
+  the terrain surface across the corridor. `RiverPaintBrush` delegates the
+  material index to `MadeiraBrush`, preserving the laurisilva/plantation Forest
+  Floor material or the `LAND_BRUSH_INDEX` classifier fallback, and writes the
+  reserved marker HSV `(0, 4, 4)` outside the valid authored HSV range.
+- `shaders/includes/octree/RiverSurface.glsl` detects that marker in the solid
+  shading hook and composites a continuous 3D procedural water texture over the
+  already-sampled terrain material/texture (preserving base detail in shallow
+  water and wet banks): anisotropic Perlin/fBm flow bands and ripples are
+  advected downstream with `sky.windTime` along `normalize(geomN.xz)` (which
+  points downhill for a heightfield), flow speed scales with slope, steep
+  reaches add foam/whitewater, and roughness/reflection strength feed the
+  existing lighting, shadow, GI and Fresnel reflection paths. No UV tiling,
+  seams, geometry carving or water-pass river slab is involved.
+- `sceneConfiguration.riverPaint` in `madeira.vkscene` configures
+  `{enabled, width, flowSpeed, waterColor, foam, wetness, tile}` (defaults
+  `true, 48, 2.4, [0.045,0.095,0.115], 1, 1, 8`). `VULKAN_NO_INLAND_WATER`
+  (non-zero first character) skips both lake stamping and river painting for
+  load-time A/B runs; `sceneConfiguration.riverPaint.enabled=false` skips only
+  river painting.
 
 ## Forest
 
@@ -158,13 +194,17 @@ archipelago is visible and the ocean reaches the horizon.
 
 | File | Role |
 |---|---|
-| `src/world/scenes/components/MadeiraTerrain.hpp` | Terrain/water stamping, OSM water/woodland masks, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
+| `src/world/scenes/components/MadeiraTerrain.hpp` | Terrain/water stamping, OSM wood/water masks, lake stamping and opaque-terrain river painting, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `assets/scenes/madeira.vkscene` | UTM 28N centre/crop/grid/elevation/ocean/forest configuration and `.vksettings` paths. |
 | `src/app/scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
-| `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
-| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper on 8 m tiles for the transparent layer (`SimpleBrush(1)`), lakes filled to the highest shore sample and rivers to the highest terrain sample across the ribbon; no opaque carve. 28 m lake radius boost (4 m base + 24 m extra), 4 m river banks, overridable with `VULKAN_OSM_WATER_RADIUS`. |
+| `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer; `forEachLake` feeds transparent lake prisms and `forEachRiver` feeds painted terrain rivers. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | `stampInlandWater`: lake-only transparent water prisms on 8 m tiles (`SimpleBrush(1)`, highest shore sample, 28 m lake boost via `VULKAN_OSM_WATER_RADIUS`). `paintInlandRivers`: material-only `PaintSignedDistanceOperation` river paint into the opaque terrain at 8 m tiles (min width 48 m, 10 m resampling, >500 m rivers) with `RiverPaintBrush` preserving the terrain material and writing the reserved HSV marker; no geometry carve. |
+| `scenes/RiverSurfaceConfig.hpp/.cpp` | CPU configuration/constants/marker helpers and downhill-flow math for painted rivers; parses/serializes `sceneConfiguration.riverPaint`. |
+| `geometry/brushes/brush/RiverPaintBrush.hpp/.cpp` | Opaque-terrain river brush: delegates the material index to `LisbonBrush`/`MadeiraBrush`/`LandBrush` and writes the `(0, 4, 4)` HSV marker. |
+| `shaders/includes/octree/RiverSurface.glsl` | Procedural flowing-water surface helper (3D advected flow bands/ripples/foam over base terrain shading, downhill from `geomN.xz`); hook in `shaders/includes/octree/API.md`. |
+| `tests/river_surface_test.cpp`, `scripts/test_river_surface.sh` | CPU contract test for lake/river separation, paint-only geometry invariance, marker/brush preservation, flow math, config round-trip and shader source/compile checks. |
 | `assets/osm/forest/madeira_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `assets/osm/water/madeira_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `assets/osm/heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |
@@ -176,8 +216,9 @@ archipelago is visible and the ocean reaches the horizon.
 | `scripts/fetch_osm_water.py --site madeira` | Reproducible Overpass download, crop and conversion for the inland-water extract. |
 
 Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
-CPU-heavy OSM inland-water body stamping (735 bodies on Madeira) while keeping
-the identical default scene when unset; the skip is recorded in the load log.
+CPU-heavy OSM inland-water lake stamping and river painting (735 inland-water
+bodies on Madeira) while keeping the identical default scene when unset; the
+skip is recorded in the load log.
 
 See also [assets/osm/heightmaps/README.md](../../assets/osm/heightmaps/README.md),
 [assets/osm/forest/README.md](../../assets/osm/forest/README.md),

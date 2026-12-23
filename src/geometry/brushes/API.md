@@ -6,8 +6,8 @@ interfaces in [`../../math/API.md`](../../math/API.md).
 
 ## Folders
 
-- [brush/API.md](brush/API.md) — `SimpleBrush`, `NormalBrush`, `LandBrush` and
-  `SvgBrush`.
+- [brush/API.md](brush/API.md) — `SimpleBrush`, `NormalBrush`, `LandBrush`,
+  `RiverPaintBrush` and `SvgBrush`.
 - [textureCoordinates/API.md](textureCoordinates/API.md) —
   `TriplanarMappingPainter`, `ProjectionX/Y/ZMappingPainter` and
   `AngularMappingPainter`.

@@ -33,7 +33,7 @@ live in `src/app/scenes/`.
 | `SceneInitialEnvironmentApplicator.hpp/.cpp` | Applies `.vkscene`/`.vkanim` `initialEnvironment` blocks (weather/sky/clouds/atmosphere/wind/sun/snow/fog/lights plus dust and optional volumetric-sunlight settings; `applyDust`/`applyVolumetricSunlight` exposed for recipe replay). |
 | `document/` | `.vkscene` format/library plus the generic `SceneDocumentScene` builder (authored object interpreter, specialized view components, world component adapters). |
 | `program/` | Data-driven `.vkscene` scene program compiler/runner (`SceneProgram`, `SceneProgramScene`). |
-| `components/` | Generic terrain/biome components (`HeightmapIslandTerrain`, `OpenWorldTerrain`, `LisbonTerrain`, `MadeiraTerrain`, `DesertBiome`) driven by document configuration. |
+| `components/` | Generic terrain/biome components (`HeightmapIslandTerrain`, `OpenWorldTerrain`, `LisbonTerrain`, `MadeiraTerrain`, `DesertBiome`) driven by document configuration. Lisbon/Madeira stamp OSM lakes as transparent prisms and paint rivers into the opaque terrain with `InlandWaterStamp::paintInlandRivers` (`riverPaint` document block). |
 | `TestObjectCatalog.hpp`, `TestShapeMaterials.hpp/.cpp`, `TestScene.hpp` | Shared test-shape geometry catalogue, per-role material catalogue and camera helper used by the generic `test-shape` view. Catalogue stamps use `painterScale` (default `1.0`, real-world 1 m triplanar cycle); Main's `HeightmapIslandTerrain` overrides it to `0.01` (historical 100 m cycle) and the generic Test/Lab views read `sceneConfiguration.painterScale`. |
 | `MusicScene.hpp/.cpp` | Music-scene descriptor/camera fallback; capsule instances are `.vkscene` objects. |
 | `ProceduralBiomeTextLayout.hpp` | Shared layout constants for the biome-text cinematic runtime. |
@@ -41,7 +41,8 @@ live in `src/app/scenes/`.
 | `SceneStatistics.hpp/.cpp`, `SceneLayerStatistics.hpp` | Per-scene resource snapshot for MP4 export stats JSON: layer list, per-layer octree node count/memory estimate, impostor atlas/instance memory, foliage card/transform memory, process RSS and optional GPU heap usage/budget. |
 | `InfiniteTerrainListener.hpp/.cpp` | Camera-following terrain listener used by `HeightmapIslandTerrain`. |
 | `OpenWorldTerrainConfig.hpp/.cpp`, `OpenWorldTerrainSettings.hpp/.cpp` | Open-world scale constants and `.vkscene` terrain configuration codec. |
-| `InlandWaterStamp.hpp/.cpp` | OSM inland-water SDF stamping. |
+| `InlandWaterStamp.hpp/.cpp` | OSM inland water: lake-only transparent water prism stamping (`stampInlandWater`) and material-only river painting into the opaque terrain (`paintInlandRivers` with `RiverPaintBrush` + `PaintSignedDistanceOperation`). |
+| `RiverSurfaceConfig.hpp/.cpp` | CPU configuration/constants/marker helpers and downhill-flow math for painted rivers; parses/serializes `sceneConfiguration.riverPaint` and mirrors `shaders/includes/octree/RiverSurface.glsl`. |
 | `SceneEnvironment.hpp/.cpp` | Per-scene weather/sky/cloud/atmosphere/water/wind document. |
 | `SceneMaterialGroups.hpp/.cpp`, `SceneVegetationRules.hpp/.cpp` | Material/vegetation classification helpers. |
 | `LandmarkLayer.hpp` | Legacy `{id,name}` record; new scenes declare landmark layers in `.vkscene` `dynamicLayers`. |

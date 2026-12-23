@@ -50,8 +50,14 @@ OpenStreetMap Overpass (lakes/reservoirs/riverbanks + river/stream/canal)
 assets/osm/water/lisbon_water.geojson (ODbL, staged to bin/assets/osm/water/)
         │  OsmWaterAreas: DEM filter > 1 m, UTM 29N, 100 m union mask
         ▼
-InlandWaterStamp: lake prisms + river ribbons in the transparent layer
-        │  matching Delete on the opaque terrain (one-leaf hollow)
+InlandWaterStamp::stampInlandWater: lake prisms in the transparent layer
+        │  (SimpleBrush(1), 8 m tiles, highest shore fill, 28 m boost)
+InlandWaterStamp::paintInlandRivers: rivers painted into the opaque terrain
+        │  (PaintSignedDistanceOperation, 8 m tiles, material/HSV only;
+        │   RiverPaintBrush preserves terrain material + reserved HSV marker)
+        ▼
+RiverSurface.glsl: flowing 3D water texture over the terrain surface
+           (downhill flow from geomN.xz advected with sky.windTime)
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
@@ -91,14 +97,42 @@ Inland water comes from `assets/osm/water/lisbon_water.geojson`: `OsmWaterAreas`
 projects the lake/reservoir/riverbank polygons and the river/stream/canal
 centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
 the Atlantic stay on the sea slab) and union-fills them into a 100 m
-`WaterMask` for coverage stats. The rings and centrelines are stamped into
-the **transparent** layer by `src/world/scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with
-`SimpleBrush(1)`; the same rings/centrelines cut matching one-tile-deep hollows out of
-opaque terrain with `DeleteSignedDistanceOperation`, while its material stays
-woodland / LandBrush.
-River channels keep their typical OSM width (6–16 m; `width` tags win), and
-`InlandWaterStamp` adds the 28 m visibility radius on each bank before
-stamping the ribbon on 8 m tiles.
+`WaterMask` for coverage stats. Representation is split by feature type:
+
+- **Lakes/reservoirs** stay thin transparent water prisms: `stampInlandWater()`
+  in `src/world/scenes/InlandWaterStamp` stamps each ring into the **transparent**
+  layer on 8 m tiles with `SimpleBrush(1)`, filled to the highest sampled shore.
+  Each edge gets the 28 m visibility radius boost (4 m base + 24 m extra;
+  `VULKAN_OSM_WATER_RADIUS=<metres>` overrides it). Lakes are never cut out of
+  the opaque terrain.
+- **Rivers/streams/canals** are no longer carved or represented as transparent
+  water-layer SDF ribbons. After the terrain stamp (and after the aqueduct
+  valley cut), `paintInlandRivers()` paints each centreline longer than 500 m
+  into the **opaque terrain octree** with `PaintSignedDistanceOperation`:
+  the operation leaves every stored SDF value bit-identical (no geometry change)
+  and repaints only the touched terrain nodes at the `riverPaint.tile` lattice
+  (default 8 m). The OSM polyline is resampled every 10 m, widened to at least
+  `riverPaint.width` (default 48 m; wider OSM `width` tags win) and swept as a
+  vertical ribbon slab that covers the terrain surface across the corridor.
+  `RiverPaintBrush` delegates the material index to `LisbonBrush`, preserving
+  the woodland Forest Floor material or the `LAND_BRUSH_INDEX` classifier
+  fallback, and writes the reserved marker HSV `(0, 4, 4)` outside the valid
+  authored HSV range.
+- `shaders/includes/octree/RiverSurface.glsl` detects that marker in the solid
+  shading hook and composites a continuous 3D procedural water texture over the
+  already-sampled terrain material/texture (preserving base detail in shallow
+  water and wet banks): anisotropic Perlin/fBm flow bands and ripples are
+  advected downstream with `sky.windTime` along `normalize(geomN.xz)` (which
+  points downhill for a heightfield), flow speed scales with slope, steep
+  reaches add foam/whitewater, and roughness/reflection strength feed the
+  existing lighting, shadow, GI and Fresnel reflection paths. No UV tiling,
+  seams, geometry carving or water-pass river slab is involved.
+- `sceneConfiguration.riverPaint` in `lisbon.vkscene` configures
+  `{enabled, width, flowSpeed, waterColor, foam, wetness, tile}` (defaults
+  `true, 48, 2.4, [0.045,0.095,0.115], 1, 1, 8`). `VULKAN_NO_INLAND_WATER`
+  (non-zero first character) skips both lake stamping and river painting for
+  load-time A/B runs; `sceneConfiguration.riverPaint.enabled=false` skips only
+  river painting.
 
 ## Landmark layers
 
@@ -222,7 +256,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 | File | Role |
 |---|---|
-| `src/world/scenes/components/LisbonTerrain.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
+| `src/world/scenes/components/LisbonTerrain.hpp` | Terrain/water/aqueduct-cut stamping, OSM wood/water masks, lake stamping and opaque-terrain river painting, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `assets/scenes/lisbon.vkscene` | UTM crop, raster/OSM paths, landmark placements/yaw/seeds/tints/hand-offs and document directories via `.vksettings`. |
 | `assets/models/landmarks/cristo-rei.vkmodel` | Cristo Rei `.vkmodel` operations, materials and canonical impostor solids. |
@@ -235,8 +269,12 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
 | `assets/osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
-| `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
-| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper on 8 m tiles for the transparent layer (`SimpleBrush(1)`), lakes filled to the highest shore sample and rivers to the highest terrain sample across the ribbon; no opaque carve. 28 m lake radius boost (4 m base + 24 m extra), 4 m river banks, overridable with `VULKAN_OSM_WATER_RADIUS`. |
+| `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer; `forEachLake` feeds transparent lake prisms and `forEachRiver` feeds painted terrain rivers. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | `stampInlandWater`: lake-only transparent water prisms on 8 m tiles (`SimpleBrush(1)`, highest shore sample, 28 m lake boost via `VULKAN_OSM_WATER_RADIUS`). `paintInlandRivers`: material-only `PaintSignedDistanceOperation` river paint into the opaque terrain at 8 m tiles (min width 48 m, 10 m resampling, >500 m rivers) with `RiverPaintBrush` preserving the terrain material and writing the reserved HSV marker; no geometry carve. |
+| `scenes/RiverSurfaceConfig.hpp/.cpp` | CPU configuration/constants/marker helpers and downhill-flow math for painted rivers; parses/serializes `sceneConfiguration.riverPaint`. |
+| `geometry/brushes/brush/RiverPaintBrush.hpp/.cpp` | Opaque-terrain river brush: delegates the material index to `LisbonBrush`/`MadeiraBrush`/`LandBrush` and writes the `(0, 4, 4)` HSV marker. |
+| `shaders/includes/octree/RiverSurface.glsl` | Procedural flowing-water surface helper (3D advected flow bands/ripples/foam over base terrain shading, downhill from `geomN.xz`); hook in `shaders/includes/octree/API.md`. |
+| `tests/river_surface_test.cpp`, `scripts/test_river_surface.sh` | CPU contract test for lake/river separation, paint-only geometry invariance, marker/brush preservation, flow math, config round-trip and shader source/compile checks. |
 | `assets/osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `assets/osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `assets/osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
@@ -244,8 +282,9 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `scripts/fetch_osm_water.py` | Reproducible Overpass download, crop and conversion for the inland-water extracts. |
 
 Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
-CPU-heavy OSM inland-water body stamping (877 bodies on Lisbon) while keeping
-the identical default scene when unset; the skip is recorded in the load log.
+CPU-heavy OSM inland-water lake stamping and river painting (877 inland-water
+bodies on Lisbon) while keeping the identical default scene when unset; the
+skip is recorded in the load log.
 
 See also [src/world/README.md](../../models/README.md),
 [src/core/io/README.md](../../utils/README.md),

@@ -51,6 +51,18 @@ georeferenced OSM mask at stamp time.
 ### `LisbonBrush` (`LisbonBrush.hpp`)
 - `explicit LisbonBrush(const ForestMask& mask)` — paints mapped woodland with the Forest Floor Material Group (`kSceneLayerGroundForest003`, `kSceneLayerGroundForest002`, `kSceneLayerForestFloor004` picked per node), falling back to LandBrush elsewhere.
 
+### `RiverPaintBrush` (`RiverPaintBrush.hpp`)
+
+Opaque-terrain river paint brush for Lisbon/Madeira; keeps the underlying terrain material and writes the reserved river HSV marker for `shaders/includes/octree/RiverSurface.glsl`.
+- `static constexpr float kMarkerSaturation = 4.0f`, `kMarkerValue = 4.0f`, `kValidHsvMax = 1.0f`.
+- `explicit RiverPaintBrush(const BrushPainter& baseBrush)` — stores a reference to the scene terrain brush (`LisbonBrush`/`MadeiraBrush`/`LandBrush`); the caller keeps it alive for the synchronous `Octree::apply`.
+- `int paint(const OctreeNode& o) const override` — delegates to `baseBrush.paint(o)`.
+- `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — delegates to `baseBrush.paint(o, nodeCenter)`, preserving the woodland/LandBrush classification.
+- `glm::vec3 paintHSV(const OctreeNode& o) const override` — returns `markerHsv()`.
+- `static glm::vec3 markerHsv()` — `(0, 4, 4)` (S/V outside valid authored [0, 1]).
+- `static bool isMarkerHsv(const glm::vec3& hsv)` — true when `hue > 360` or `S/V > 1`, including interpolated border values.
+- `static float markerMask(const glm::vec3& hsv)` — smooth 0..1 mask from `max(S, V)`: neutral/valid HSV is 0, full marker is 1.
+
 ### `SvgBrush` (`SvgBrush.hpp`)
 
 Per-vertex painter for SVG-extruded chunks: uses the brush's material index and a fallback HSV tint.

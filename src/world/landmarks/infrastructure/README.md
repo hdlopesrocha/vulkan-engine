@@ -29,7 +29,11 @@ Placement coordinates, yaw, hand-off distances and seeds live in
 `OsmForestAreas`/`OsmWaterAreas` are fed by paths from the scene document
 (`forestData`, `waterData`); `LisbonTerrain`/`MadeiraTerrain` pass the woodland
 mask into `sceneforest::build()` and paint mapped woodland with
-`LisbonBrush`/`MadeiraBrush`. Inland-water rings/ribbons are stamped through
-`src/world/scenes/InlandWaterStamp` into the transparent layer. See
+`LisbonBrush`/`MadeiraBrush`. Inland lakes are stamped as transparent water
+prisms through `src/world/scenes/InlandWaterStamp::stampInlandWater`; rivers
+are painted into the opaque terrain octree with
+`InlandWaterStamp::paintInlandRivers` (`RiverPaintBrush` + material-only
+`PaintSignedDistanceOperation`) and shaded as flowing procedural water over the
+terrain surface by `shaders/includes/octree/RiverSurface.glsl`. See
 [assets/osm/forest/README.md](../../../../assets/osm/forest/README.md) and
 [assets/osm/water/README.md](../../../../assets/osm/water/README.md).

@@ -26,7 +26,7 @@ are rounded to 6 decimals (~0.1 m). The full OSM JSON is not committed.
 
 ## Runtime use
 
-`LisbonLoader` and `MadeiraLoader` load their file through `OsmWaterAreas`. The
+`LisbonTerrain` and `MadeiraTerrain` load their file through `OsmWaterAreas`. The
 reader:
 
 - projects every ring and river vertex from WGS84 to the scene UTM zone,
@@ -38,24 +38,35 @@ reader:
   typical OSM channels of 6–16 m, with `width` tags winning and clamped to
   1–120 m).
 
-`scenes/InlandWaterStamp` turns each lake ring into a water polygon prism and
-each river centreline into a ribbon, all stamped on 8 m tiles. Lake
-level is the highest shore sample, not the ring-centre sample: a single
-centre height left sloping Madeira reservoirs buried. River level is the
-highest terrain sample across the ribbon (its slope, clamped to 45°, times the
-half width) over a centreline resampled every 10 m, filled to the highest
-section within ±30 m, so the coarse 125/200 m terrain leaves cannot poke
-through the water or break the run into dots. River prisms are 16 m deep with
-the top at the water level, which keeps the ribbon continuous through the
-raymarch's distance LOD. All
-features are stamped into the scene's **transparent** layer with
-`SimpleBrush(1)`; the opaque terrain is not cut (subtracting the footprint from
-the octree makes the SDF raymarch drop the whole refined region and reveal the
-sea slab underneath). Lakes get the full 28 m radius boost (4 m base + 24 m
-extra; `VULKAN_OSM_WATER_RADIUS=<metres>` to override) so small features cover
-a stamp tile; rivers are stamped at a fixed 48 m width (six 8 m stamp tiles,
-a wider OSM `width` tag wins) so they read as lines instead of hairlines while
-staying inside the octree node budget.
+`scenes/InlandWaterStamp` splits the two feature types:
+
+- **Lakes/reservoirs** become thin water polygon prisms stamped into the
+  scene's **transparent** layer on 8 m tiles with `SimpleBrush(1)`. Lake level
+  is the highest shore sample, not the ring-centre sample: a single centre
+  height left sloping Madeira reservoirs buried. Lakes get the full 28 m
+  radius boost (4 m base + 24 m extra; `VULKAN_OSM_WATER_RADIUS=<metres>` to
+  override) so small features cover a stamp tile. The opaque terrain is not
+  cut.
+- **Rivers/streams/levadas** are painted into the **opaque terrain octree**
+  with `paintInlandRivers()` and `PaintSignedDistanceOperation`, which only
+  repaints material/HSV and leaves every stored terrain SDF value unchanged
+  (no carving, no transparent water-layer ribbon). Centrelines longer than
+  500 m are resampled every 10 m, widened to at least `riverPaint.width`
+  (default 48 m; a wider OSM `width` tag wins) and swept as a vertical ribbon
+  slab covering the terrain surface across the corridor, painted at the
+  `riverPaint.tile` lattice (default 8 m). `RiverPaintBrush` preserves the
+  underlying woodland/`LandBrush` terrain material and writes the reserved HSV
+  marker `(0, 4, 4)`; `shaders/includes/octree/RiverSurface.glsl` composites a
+  continuous 3D procedural water texture on top of the terrain texture and
+  advects it downhill (`normalize(geomN.xz)`) with scene time (`sky.windTime`)
+  and slope-scaled speed, with foam, wet banks, ripple normals, lowered
+  roughness and Fresnel reflection response.
+
+`sceneConfiguration.riverPaint` in `lisbon.vkscene`/`madeira.vkscene` accepts
+`{enabled, width, flowSpeed, waterColor, foam, wetness, tile}` (defaults
+`true, 48, 2.4, [0.045,0.095,0.115], 1, 1, 8`). `VULKAN_NO_INLAND_WATER`
+(non-zero first character) skips both lake stamping and river painting for
+headless load-time A/B runs.
 
 ## Regeneration
 
