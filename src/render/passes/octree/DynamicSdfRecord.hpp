@@ -24,9 +24,10 @@ struct DynamicSdfBodyGpu {
     static constexpr uint32_t kMortarBlock = 7u;
     // Character organic SDF primitives. kCapsule: shape.x = radius at local
     // -Y end, shape.y = radius at +Y end, shape.z = half length along local Y.
-    // kEllipsoid: shape.xyz = semi-axis radii. Both use meta.y = anatomical
-    // region index (diagnostic) and meta.z = CharacterMaterialStyle (0 skin,
-    // 1 shirt, 2 pants, 3 shoes, 4 hair, 5 eye); meta.x carries a stable seed.
+    // kEllipsoid: shape.xyz = semi-axis radii. All character primitives use
+    // meta.y = anatomical region index and meta.z = CharacterMaterialStyle
+    // (0..23, preserved legacy 0..5 plus tissue styles); meta.x carries a
+    // stable seed.
     static constexpr uint32_t kCapsule = 8u;
     static constexpr uint32_t kEllipsoid = 9u;
     // Individual-brick masonry mortar backing slab: rounded recessed box
@@ -35,6 +36,10 @@ struct DynamicSdfBodyGpu {
     // meta.z count). Used only by the Real Brick Wall Destruction film; no
     // Voronoi or arbitrary fragment data is involved.
     static constexpr uint32_t kMortarLattice = 10u;
+    // Character rounded-box primitive: shape.x = bevel radius, shape.yzw =
+    // half extents. Same meta.y region and meta.z CharacterMaterialStyle
+    // convention as kCapsule/kEllipsoid.
+    static constexpr uint32_t kRoundedBox = 11u;
 
     glm::vec4 posType{0.0f};      // xyz body position, w unused
     glm::vec4 rot{0.0f, 0.0f, 0.0f, 1.0f}; // xyzw world <- local quaternion
@@ -58,5 +63,5 @@ struct DynamicSdfParamsGpu {
 static_assert(sizeof(DynamicSdfParamsGpu) == 16,
               "DynamicSdfParamsGpu must match the GLSL std430 layout");
 
-inline constexpr uint32_t kDynamicSdfMaxBodies = 512u;
+inline constexpr uint32_t kDynamicSdfMaxBodies = 2048u;
 inline constexpr uint32_t kDynamicSdfMaxPlanes = 8192u;

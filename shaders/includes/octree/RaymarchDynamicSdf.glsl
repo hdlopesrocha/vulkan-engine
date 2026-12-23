@@ -50,14 +50,39 @@ const uint RM_DYN_MORTAR_BLOCK = 7u;
 const uint RM_DYN_CAPSULE = 8u;
 const uint RM_DYN_ELLIPSOID = 9u;
 const uint RM_DYN_MORTAR_LATTICE = 10u;
+const uint RM_DYN_ROUNDED_BOX = 11u;
 
-// Character material styles (must match CharacterMaterialStyle).
+// Character material styles (must match CharacterMaterialStyle in
+// src/geometry/character/CharacterMaterialStyle.hpp).
 const uint RM_CHAR_STYLE_SKIN = 0u;
 const uint RM_CHAR_STYLE_SHIRT = 1u;
 const uint RM_CHAR_STYLE_PANTS = 2u;
 const uint RM_CHAR_STYLE_SHOES = 3u;
 const uint RM_CHAR_STYLE_HAIR = 4u;
 const uint RM_CHAR_STYLE_EYE = 5u;
+const uint RM_CHAR_STYLE_BONE = 6u;
+const uint RM_CHAR_STYLE_MUSCLE = 7u;
+const uint RM_CHAR_STYLE_TENDON = 8u;
+const uint RM_CHAR_STYLE_FASCIA = 9u;
+const uint RM_CHAR_STYLE_FAT = 10u;
+const uint RM_CHAR_STYLE_VISCERAL_FAT = 11u;
+const uint RM_CHAR_STYLE_TEETH = 12u;
+const uint RM_CHAR_STYLE_GUMS = 13u;
+const uint RM_CHAR_STYLE_NAIL = 14u;
+const uint RM_CHAR_STYLE_CARTILAGE = 15u;
+const uint RM_CHAR_STYLE_EYE_SCLERA = 16u;
+const uint RM_CHAR_STYLE_EYE_IRIS = 17u;
+const uint RM_CHAR_STYLE_EYE_PUPIL = 18u;
+const uint RM_CHAR_STYLE_SKIN_EPIDERMIS = 19u;
+const uint RM_CHAR_STYLE_SKIN_DERMIS = 20u;
+const uint RM_CHAR_STYLE_MUCOSA = 21u;
+const uint RM_CHAR_STYLE_TONGUE = 22u;
+const uint RM_CHAR_STYLE_LIGAMENT = 23u;
+
+bool rmDynIsCharacterType(uint type) {
+    return type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID ||
+           type == RM_DYN_ROUNDED_BOX;
+}
 
 float rmDynSdBox(vec3 p, vec3 halfExtents) {
     vec3 q = abs(p) - halfExtents;
@@ -66,7 +91,7 @@ float rmDynSdBox(vec3 p, vec3 halfExtents) {
 
 float rmDynSdRoundBox(vec3 p, vec3 halfExtents, float radius) {
     float r = max(0.0, min(radius,
-        min(halfExtents.x, min(halfExtents.y, halfExtents.z)) * 0.45));
+        min(halfExtents.x, min(halfExtents.y, halfExtents.z)) * 0.95));
     return rmDynSdBox(p, max(halfExtents - vec3(r), vec3(1.0e-4))) - r;
 }
 
@@ -246,6 +271,10 @@ float rmDynBodySdfLocal(uint idx, vec3 local, out uint material) {
         // smallest semi-axis), preserving safe ray-march steps.
         return (length(local / r) - 1.0) * min(r.x, min(r.y, r.z));
     }
+    if (type == RM_DYN_ROUNDED_BOX) {
+        vec3 halfExtents = max(b.shape.yzw, vec3(1.0e-4));
+        return rmDynSdRoundBox(local, halfExtents, b.shape.x);
+    }
     if (type == RM_DYN_BRICK_WALL) {
         RmDynWallSample s = rmDynWallSample(local, b);
         float d = s.distance;
@@ -308,7 +337,7 @@ int rmDynBodyMaterial(int idx, vec3 worldPos) {
     if (type == RM_DYN_BOX) return 4;
     if (type == RM_DYN_CHIP) return 4;
     if (type == RM_DYN_DUST) return 5;
-    if (type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID) return 0;
+    if (rmDynIsCharacterType(type)) return 0;
     if (type == RM_DYN_BRICK_BLOCK) return 1;
     if (type == RM_DYN_MORTAR_BLOCK) return 2;
     uint m = 0u;
@@ -356,7 +385,7 @@ RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax,
     hitResult.body = 0u;
     hitResult.local = vec3(0.0);
     hitResult.material = 0;
-    const uint bodyCount = min(rmDynParams.x, 512u);
+    const uint bodyCount = min(rmDynParams.x, 2048u);
     if (bodyCount == 0u) return hitResult;
     const float rdLen = length(rd);
     if (rdLen < 1.0e-8) return hitResult;
@@ -396,7 +425,7 @@ RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax,
 }
 
 bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) {
-    const uint bodyCount = min(rmDynParams.x, 512u);
+    const uint bodyCount = min(rmDynParams.x, 2048u);
     if (bodyCount == 0u) return false;
     const float rdLen = length(rd);
     if (rdLen < 1.0e-8) return false;
@@ -428,19 +457,37 @@ bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) {
 // Approximate diffuse/reflection albedo of a dynamic body at a world point,
 // shared by GI bounce rays, water secondary lobes and shortcut shading.
 vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
-    if (idx >= min(rmDynParams.x, 512u)) return vec3(0.5);
+    if (idx >= min(rmDynParams.x, 2048u)) return vec3(0.5);
     DynamicSdfBody b = rmDynBodies[idx];
     const uint type = b.meta.w;
     const vec3 local = rmDynRotateInv(b.rot, worldPos - b.posType.xyz);
     if (type == RM_DYN_SPHERE) return vec3(0.30, 0.32, 0.35);
     if (type == RM_DYN_BOX) return vec3(0.42, 0.40, 0.37);
-    if (type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID) {
+    if (rmDynIsCharacterType(type)) {
         const uint style = b.meta.z;
         if (style == RM_CHAR_STYLE_SHIRT) return vec3(0.12, 0.29, 0.42);
         if (style == RM_CHAR_STYLE_PANTS) return vec3(0.10, 0.12, 0.17);
         if (style == RM_CHAR_STYLE_SHOES) return vec3(0.055, 0.050, 0.045);
         if (style == RM_CHAR_STYLE_HAIR) return vec3(0.050, 0.038, 0.028);
         if (style == RM_CHAR_STYLE_EYE) return vec3(0.070, 0.058, 0.048);
+        if (style == RM_CHAR_STYLE_BONE) return vec3(0.82, 0.78, 0.66);
+        if (style == RM_CHAR_STYLE_MUSCLE) return vec3(0.46, 0.085, 0.075);
+        if (style == RM_CHAR_STYLE_TENDON) return vec3(0.78, 0.72, 0.60);
+        if (style == RM_CHAR_STYLE_FASCIA) return vec3(0.75, 0.73, 0.65);
+        if (style == RM_CHAR_STYLE_FAT) return vec3(0.86, 0.70, 0.36);
+        if (style == RM_CHAR_STYLE_VISCERAL_FAT) return vec3(0.78, 0.56, 0.30);
+        if (style == RM_CHAR_STYLE_TEETH) return vec3(0.86, 0.84, 0.76);
+        if (style == RM_CHAR_STYLE_GUMS) return vec3(0.62, 0.18, 0.20);
+        if (style == RM_CHAR_STYLE_NAIL) return vec3(0.84, 0.62, 0.54);
+        if (style == RM_CHAR_STYLE_CARTILAGE) return vec3(0.72, 0.80, 0.82);
+        if (style == RM_CHAR_STYLE_EYE_SCLERA) return vec3(0.86, 0.84, 0.80);
+        if (style == RM_CHAR_STYLE_EYE_IRIS) return vec3(0.20, 0.30, 0.38);
+        if (style == RM_CHAR_STYLE_EYE_PUPIL) return vec3(0.015, 0.015, 0.020);
+        if (style == RM_CHAR_STYLE_SKIN_EPIDERMIS) return vec3(0.66, 0.46, 0.35);
+        if (style == RM_CHAR_STYLE_SKIN_DERMIS) return vec3(0.68, 0.38, 0.30);
+        if (style == RM_CHAR_STYLE_MUCOSA) return vec3(0.70, 0.24, 0.25);
+        if (style == RM_CHAR_STYLE_TONGUE) return vec3(0.66, 0.22, 0.24);
+        if (style == RM_CHAR_STYLE_LIGAMENT) return vec3(0.72, 0.68, 0.58);
         return vec3(0.66, 0.46, 0.35);
     }
     if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
@@ -499,7 +546,7 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
 void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, out float ao, out float wear) {
     ao = 1.0;
     wear = 0.0;
-    if (idx >= min(rmDynParams.x, 512u)) return;
+    if (idx >= min(rmDynParams.x, 2048u)) return;
     DynamicSdfBody b = rmDynBodies[idx];
     const uint type = b.meta.w;
     const vec3 local = rmDynRotateInv(b.rot, worldPos - b.posType.xyz);
@@ -549,6 +596,44 @@ void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, out float ao, out float wea
             b.meta.x ^ 0x9e3779b9u));
         ao = 0.78 + 0.22 * grain;
         wear = 0.35;
+    } else if (rmDynIsCharacterType(type)) {
+        const uint style = b.meta.z;
+        if (style == RM_CHAR_STYLE_SKIN || style == RM_CHAR_STYLE_SKIN_EPIDERMIS ||
+            style == RM_CHAR_STYLE_SKIN_DERMIS) {
+            // Micro-pores and directional wrinkle/fold modulation.
+            const float pores = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 910.0 + local.z * 670.0)),
+                int(floor(local.y * 880.0 + local.z * 610.0)),
+                b.meta.x ^ 0x51ed270bu));
+            const float folds = 0.5 + 0.5 * sin(local.y * 260.0 +
+                                                local.x * 90.0 + b.meta.x);
+            ao = 1.0 - 0.10 * smoothstep(0.72, 1.0, pores) -
+                 0.06 * folds * folds;
+            wear = 0.08 * smoothstep(0.8, 1.0, pores);
+        } else if (style == RM_CHAR_STYLE_MUSCLE) {
+            const float fibre = 0.5 + 0.5 * sin(local.y * 520.0 +
+                                               local.x * 120.0);
+            ao = 0.86 + 0.14 * fibre;
+            wear = 0.12 * fibre;
+        } else if (style == RM_CHAR_STYLE_BONE) {
+            const float pore = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 360.0)), int(floor(local.y * 340.0)),
+                b.meta.x ^ 0x7f4a7c15u));
+            ao = 1.0 - 0.14 * smoothstep(0.72, 1.0, pore);
+        } else if (style == RM_CHAR_STYLE_TENDON ||
+                   style == RM_CHAR_STYLE_LIGAMENT ||
+                   style == RM_CHAR_STYLE_FASCIA) {
+            const float fibre = 0.5 + 0.5 * sin(local.y * 640.0 +
+                                               local.x * 70.0);
+            ao = 0.9 + 0.10 * fibre;
+        } else if (style == RM_CHAR_STYLE_FAT ||
+                   style == RM_CHAR_STYLE_VISCERAL_FAT) {
+            const float lobule = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 170.0 + local.z * 110.0)),
+                int(floor(local.y * 160.0 + local.z * 100.0)),
+                b.meta.x ^ 0x27d4eb2fu));
+            ao = 0.9 + 0.1 * lobule;
+        }
     }
 }
 

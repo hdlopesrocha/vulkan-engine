@@ -20,7 +20,7 @@ float rmDynDustPhase(float cosTheta, float g) {
 
 vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                        vec3 rd) {
-    if (bodyIndex >= min(rmDynParams.x, 512u)) return vec3(0.05, 0.05, 0.05);
+    if (bodyIndex >= min(rmDynParams.x, 2048u)) return vec3(0.05, 0.05, 0.05);
     DynamicSdfBody body = rmDynBodies[bodyIndex];
     const uint type = body.meta.w;
     float detailAo = 1.0;
@@ -37,6 +37,10 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
     float envStrength = 0.04;
     bool castShadow = true;
     bool dustLike = false;
+    float subsurfaceWrap = 0.0;
+    float subsurfaceStrength = 0.0;
+    vec3 subsurfaceColor = vec3(0.0);
+    float microNormalStrength = 0.0;
 
     if (type == RM_DYN_SPHERE) {
         albedo = vec3(0.34, 0.36, 0.40);
@@ -59,24 +63,38 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         roughness = 0.85;
         specStrength = 0.04;
         envStrength = 0.04;
-    } else if (type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID) {
+    } else if (rmDynIsCharacterType(type)) {
         const uint style = body.meta.z;
-        if (style == RM_CHAR_STYLE_SKIN) {
-            // Subtle deterministic skin tone variation plus broad soft sheen;
-            // the geometric detail stays analytic SDF without extra octree data.
-            vec3 local = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
-            float tone = rmDynUnitHash(rmDynHashCell(
+        const vec3 local = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
+        const float seed = float(body.meta.x & 0xFFFFu) * 0.0113;
+        if (style == RM_CHAR_STYLE_SKIN || style == RM_CHAR_STYLE_SKIN_EPIDERMIS ||
+            style == RM_CHAR_STYLE_SKIN_DERMIS) {
+            const float tone = rmDynUnitHash(rmDynHashCell(
                 int(floor(local.x * 37.0 + local.z * 19.0)),
                 int(floor(local.y * 41.0 + local.z * 23.0)),
                 body.meta.x ^ 0x51ed270bu));
-            albedo *= 0.94 + 0.12 * tone;
-            roughness = 0.62;
+            const float pores = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 910.0 + local.z * 670.0)),
+                int(floor(local.y * 880.0 + local.z * 610.0)),
+                body.meta.x ^ 0x51ed270bu));
+            const float folds = 0.5 + 0.5 * sin(local.y * 260.0 +
+                                                local.x * 90.0 + seed);
+            albedo *= 0.93 + 0.12 * tone;
+            albedo *= 0.96 + 0.07 * (1.0 - smoothstep(0.72, 1.0, pores));
+            albedo *= 1.0 - 0.05 * folds * folds;
+            if (style == RM_CHAR_STYLE_SKIN_DERMIS) {
+                albedo = mix(albedo, vec3(0.62, 0.28, 0.24), 0.35);
+            }
+            roughness = clamp(0.54 + 0.12 * pores - 0.05 * folds, 0.32, 0.82);
             metallic = 0.0;
-            specStrength = 0.08;
-            envStrength = 0.05;
+            specStrength = 0.10;
+            envStrength = 0.055;
+            subsurfaceWrap = 0.55;
+            subsurfaceStrength = 0.35;
+            subsurfaceColor = vec3(0.78, 0.24, 0.16);
+            microNormalStrength = 0.055;
         } else if (style == RM_CHAR_STYLE_SHIRT || style == RM_CHAR_STYLE_PANTS) {
-            vec3 local = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
-            float weave = rmDynUnitHash(rmDynHashCell(
+            const float weave = rmDynUnitHash(rmDynHashCell(
                 int(floor(local.x * 191.0 + local.z * 97.0)),
                 int(floor(local.y * 173.0 + local.z * 89.0)),
                 body.meta.x ^ 0x9e3779b9u));
@@ -89,14 +107,132 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             specStrength = 0.08;
             envStrength = 0.05;
         } else if (style == RM_CHAR_STYLE_HAIR) {
-            roughness = 0.76;
-            specStrength = 0.055;
-            envStrength = 0.028;
+            const float strand = 0.5 + 0.5 * sin(local.x * 900.0 +
+                                                  local.y * 310.0 + seed);
+            albedo *= 0.85 + 0.30 * strand;
+            roughness = 0.70;
+            specStrength = 0.075;
+            envStrength = 0.035;
+            microNormalStrength = 0.08;
         } else if (style == RM_CHAR_STYLE_EYE) {
             roughness = 0.22;
             metallic = 0.05;
             specStrength = 0.55;
             envStrength = 0.22;
+        } else if (style == RM_CHAR_STYLE_EYE_SCLERA) {
+            albedo *= 0.94 + 0.08 * rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 120.0)), int(floor(local.y * 120.0)),
+                body.meta.x ^ 0x2f1b3c4du));
+            roughness = 0.16;
+            specStrength = 0.70;
+            envStrength = 0.30;
+        } else if (style == RM_CHAR_STYLE_EYE_IRIS) {
+            const float radial = 0.5 + 0.5 * sin(atan(local.y, local.x) * 26.0 +
+                                                 seed);
+            albedo = mix(vec3(0.16, 0.24, 0.34), vec3(0.42, 0.34, 0.20), radial);
+            roughness = 0.14;
+            specStrength = 0.75;
+            envStrength = 0.34;
+        } else if (style == RM_CHAR_STYLE_EYE_PUPIL) {
+            roughness = 0.10;
+            specStrength = 0.85;
+            envStrength = 0.40;
+        } else if (style == RM_CHAR_STYLE_BONE) {
+            const float trabec = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 420.0)), int(floor(local.y * 380.0)),
+                body.meta.x ^ 0x7f4a7c15u));
+            albedo *= 0.88 + 0.20 * trabec;
+            roughness = 0.52 + 0.16 * (1.0 - trabec);
+            specStrength = 0.16;
+            envStrength = 0.08;
+            subsurfaceWrap = 0.25;
+            subsurfaceStrength = 0.16;
+            subsurfaceColor = vec3(0.86, 0.62, 0.42);
+            microNormalStrength = 0.04;
+        } else if (style == RM_CHAR_STYLE_MUSCLE) {
+            const float fibre = 0.5 + 0.5 * sin(local.y * 520.0 +
+                                                local.x * 120.0 + seed);
+            albedo *= 0.82 + 0.30 * fibre;
+            roughness = 0.40 + 0.12 * (1.0 - fibre);
+            specStrength = 0.22;
+            envStrength = 0.10;
+            subsurfaceWrap = 0.35;
+            subsurfaceStrength = 0.28;
+            subsurfaceColor = vec3(0.72, 0.12, 0.08);
+            microNormalStrength = 0.06;
+        } else if (style == RM_CHAR_STYLE_TENDON) {
+            const float fibre = 0.5 + 0.5 * sin(local.y * 640.0 +
+                                                local.x * 70.0 + seed);
+            albedo *= 0.82 + 0.26 * fibre;
+            roughness = 0.34 + 0.10 * fibre;
+            specStrength = 0.30;
+            envStrength = 0.14;
+            microNormalStrength = 0.04;
+        } else if (style == RM_CHAR_STYLE_FASCIA ||
+                   style == RM_CHAR_STYLE_LIGAMENT) {
+            const float fibre = 0.5 + 0.5 * sin(local.y * 560.0 +
+                                                local.x * 60.0 + seed);
+            albedo *= 0.86 + 0.20 * fibre;
+            roughness = 0.50 + 0.10 * fibre;
+            specStrength = 0.20;
+            envStrength = 0.10;
+            subsurfaceWrap = 0.20;
+            subsurfaceStrength = 0.14;
+            subsurfaceColor = vec3(0.80, 0.74, 0.60);
+        } else if (style == RM_CHAR_STYLE_FAT ||
+                   style == RM_CHAR_STYLE_VISCERAL_FAT) {
+            const float lobule = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 170.0 + local.z * 110.0)),
+                int(floor(local.y * 160.0 + local.z * 100.0)),
+                body.meta.x ^ 0x27d4eb2fu));
+            albedo *= 0.86 + 0.24 * lobule;
+            roughness = 0.46;
+            specStrength = 0.22;
+            envStrength = 0.10;
+            subsurfaceWrap = 0.50;
+            subsurfaceStrength = 0.32;
+            subsurfaceColor = vec3(0.92, 0.66, 0.30);
+            if (style == RM_CHAR_STYLE_VISCERAL_FAT) {
+                albedo = mix(albedo, vec3(0.72, 0.42, 0.26), 0.40);
+                roughness = 0.58;
+            }
+        } else if (style == RM_CHAR_STYLE_TEETH) {
+            albedo *= 0.94 + 0.08 * rmDynUnitHash(rmDynHashCell(
+                int(floor(local.y * 300.0)), 7, body.meta.x ^ 0x11u));
+            roughness = 0.16;
+            specStrength = 0.72;
+            envStrength = 0.30;
+        } else if (style == RM_CHAR_STYLE_GUMS || style == RM_CHAR_STYLE_MUCOSA ||
+                   style == RM_CHAR_STYLE_TONGUE) {
+            const float bumps = 0.5 + 0.5 * sin(local.x * 700.0 + local.y * 620.0 +
+                                                seed);
+            albedo *= 0.88 + 0.18 * bumps;
+            roughness = 0.24;
+            specStrength = 0.48;
+            envStrength = 0.20;
+            subsurfaceWrap = 0.45;
+            subsurfaceStrength = 0.30;
+            subsurfaceColor = vec3(0.78, 0.20, 0.20);
+            if (style == RM_CHAR_STYLE_TONGUE) {
+                albedo *= 0.92;
+                microNormalStrength = 0.05;
+            }
+        } else if (style == RM_CHAR_STYLE_NAIL) {
+            albedo *= 0.94 + 0.10 * sin(local.y * 430.0 + seed) * 0.5;
+            roughness = 0.18;
+            specStrength = 0.62;
+            envStrength = 0.26;
+            microNormalStrength = 0.02;
+        } else if (style == RM_CHAR_STYLE_CARTILAGE) {
+            albedo *= 0.92 + 0.12 * rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 260.0)), int(floor(local.y * 240.0)),
+                body.meta.x ^ 0x55u));
+            roughness = 0.26;
+            specStrength = 0.42;
+            envStrength = 0.18;
+            subsurfaceWrap = 0.30;
+            subsurfaceStrength = 0.20;
+            subsurfaceColor = vec3(0.70, 0.82, 0.84);
         }
     } else if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
         // Damp lime mortar with coarse per-cell grain and recessed-joint
@@ -165,6 +301,13 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         }
     }
 
+    if (microNormalStrength > 0.0) {
+        const vec3 localM = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
+        const vec3 micro = vec3(sin(localM.y * 900.0 + localM.z * 300.0),
+                                sin(localM.z * 820.0 + localM.x * 260.0),
+                                sin(localM.x * 860.0 + localM.y * 280.0));
+        N = normalize(N + micro * microNormalStrength);
+    }
     vec3 toSun = normalize(-ubo.lightDirection);
     // Ground contact darkening (bricks/fragments resting on the floor) and
     // analytic cavity/edge occlusion give ambient contact shading without an
@@ -253,6 +396,12 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             continue;
         }
         direct += albedo * radiance * ndl * lit;
+        if (subsurfaceStrength > 0.0) {
+            const float wrapNdl = max((dot(N, L) + subsurfaceWrap) /
+                                      (1.0 + subsurfaceWrap), 0.0);
+            const float ss = max(wrapNdl - ndl, 0.0) * subsurfaceStrength;
+            direct += subsurfaceColor * radiance * ss * lit;
+        }
         vec3 H = normalize(L + V);
         float ndh = max(dot(N, H), 0.0);
         float vdh = max(dot(V, H), 0.0);
