@@ -1,5 +1,5 @@
 // CPU contract test for the two cinematic scene runtimes:
-//   * BrickTextRuntime: deterministic "v0.5.0" block-glyph brick/mortar body
+//   * BrickTextRuntime: deterministic "v0.5.1" block-glyph brick/mortar body
 //     emission, bottom-to-top row stacking, mortar-before-brick ordering and
 //     the 512-body dynamic SDF budget.
 //   * ProceduralBiomeTextRuntime: 8 natural Lab biomes spanning [0,1] across
@@ -44,10 +44,10 @@ int main() {
     // ── BrickTextRuntime ─────────────────────────────────────────────────
     {
         BrickTextRuntime runtime;
-        check(runtime.brickCount() == 70,
-              "v0.5.0 layout yields 70 brick cells (" +
+        check(runtime.brickCount() == 64,
+              "v0.5.1 layout yields 64 brick cells (" +
                   std::to_string(runtime.brickCount()) + ")");
-        check(runtime.mortarCount() == 70, "one mortar backing per brick cell");
+        check(runtime.mortarCount() == 64, "one mortar backing per brick cell");
         check(runtime.error().empty(), "default runtime layout has no error");
         check(runtime.bodies().empty() && runtime.visibleBricks() == 0 &&
                   runtime.visibleMortar() == 0,

@@ -85,7 +85,7 @@ if grep -q '\[WallDestruction\] configured' "$LOG"; then
     exit 1
 fi
 
-MP4="$OUT/real_brick_wall_destruction.mp4"
+MP4="$OUT/real_brick_wall_destruction_banner.mp4"
 [ -s "$MP4" ] || { echo "FAIL: output MP4 missing: $MP4" >&2; exit 1; }
 [ -s "$OUT/real_brick_wall_destruction.vkanim" ] ||
     { echo "FAIL: per-sequence project file missing" >&2; exit 1; }

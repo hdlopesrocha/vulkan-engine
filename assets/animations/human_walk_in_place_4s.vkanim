@@ -50,7 +50,7 @@
     "frameStart": -1,
     "frameEnd": -1,
     "outputDirectory": "output/animations",
-    "videoPath": "human_walk_in_place_4s.mp4",
+    "videoPath": "human_walk_in_place_4s_banner.mp4",
     "manifestPath": "manifest.json",
     "encoderQueueCapacity": 2,
     "readbackRingSize": 3,
@@ -173,7 +173,7 @@
         "frameStart": -1,
         "frameEnd": -1,
         "outputDirectory": "output/animations",
-        "videoPath": "human_walk_in_place_4s.mp4",
+        "videoPath": "human_walk_in_place_4s_banner.mp4",
         "manifestPath": "manifest.json",
         "encoderQueueCapacity": 2,
         "readbackRingSize": 3,
@@ -272,7 +272,42 @@
           "shadowsEnabled": true
         }
       },
-      "overlayLayers": [],
+      "overlayLayers": [
+        {
+          "id": "branding-banner",
+          "name": "Developed By Banner",
+          "type": "video",
+          "enabled": true,
+          "opacity": 1.0,
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 480.0,
+          "imagePath": "",
+          "videoPath": "assets/branding/developed-by-banner.mp4",
+          "videoLoop": true,
+          "videoStartSeconds": 0.0,
+          "chromaKey": true,
+          "chromaKeyColor": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "chromaKeySimilarity": 0.6,
+          "chromaKeySmoothness": 0.2,
+          "text": "",
+          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+          "fontSize": 32.0,
+          "lineHeight": 32.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "shadow": true
+        }
+      ],
       "tracks": [
         {
           "propertyId": "Character.Root.Position",

@@ -297,8 +297,16 @@ int main() {
             check(rwd && !rwd->getBool("enabled", true),
                   "real brick project keeps Voronoi wallDestruction disabled");
             const auto* rovl = rseq ? rseq->find("overlayLayers") : nullptr;
-            check(rovl && rovl->isArray() && rovl->items().empty(),
-                  "real brick project clears default branding overlays");
+            check(rovl && rovl->isArray() && rovl->items().size() == 1,
+                  "real brick project includes the branding banner overlay");
+            if (rovl && rovl->isArray() && !rovl->items().empty()) {
+                const auto& banner = rovl->items().front();
+                check(banner.getString("id") == "branding-banner" &&
+                      banner.getString("videoPath") ==
+                          "assets/branding/developed-by-banner.mp4" &&
+                      banner.getNumber("height", 0.0) == 480.0,
+                      "real brick project uses the 480 px green-keyed banner");
+            }
             check(rp && rp->getNumber("duration", 0.0) == 12.0,
                   "real brick project has a 12 s timeline");
         }

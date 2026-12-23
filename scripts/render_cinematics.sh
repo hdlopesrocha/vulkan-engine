@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Final 4 s / 30 FPS / 1280x720 Maximum-quality cinematic renders and
 # acceptance checks for:
-#   - brick_text         -> logs/brick-text-cinematic/render + output/animations/brick_text_v050.mp4 + assets/animations/brick_text_v050.vkanim
-#   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes.mp4 + assets/animations/procedural_biomes.vkanim
-#   - matrix_sphere      -> logs/matrix-sphere/render          + output/animations/matrix_sphere.mp4 + output/animations/matrix_sphere.vkanim + assets/animations/matrix_sphere.vkanim
-#   - main               -> logs/main-grass-forest/render      + output/animations/main_grass_forest_4s.mp4 + output/animations/main_grass_forest_4s.vkanim + assets/animations/main_grass_forest_4s.vkanim
+#   - brick_text         -> logs/brick-text-cinematic/render + (v0.5.1 sign, banner overlay) output/animations/brick_text_v051_banner.mp4 + assets/animations/brick_text_v051.vkanim
+#   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes_banner.mp4 + assets/animations/procedural_biomes.vkanim
+#   - matrix_sphere      -> logs/matrix-sphere/render          + output/animations/matrix_sphere_banner.mp4 + output/animations/matrix_sphere.vkanim + assets/animations/matrix_sphere.vkanim
+#   - main               -> logs/main-grass-forest/render      + output/animations/main_grass_forest_4s_banner.mp4 + output/animations/main_grass_forest_4s.vkanim + assets/animations/main_grass_forest_4s.vkanim
 #
-# Optional positional targets select one or more cinematics independently
+# Every export renders with the bottom-left green-keyed branding banner and
+# writes new *_banner.mp4 files; existing output/animations/*.mp4 files stay
+# untouched. Optional positional targets select one or more cinematics independently
 # (e.g. `scripts/render_cinematics.sh matrix_sphere`); with no arguments all
 # four targets are rendered. Existing outputs of unselected targets are left
 # untouched.
@@ -153,16 +155,16 @@ rendered=0
 for target in "$@"; do
     case "$target" in
         brick_text)
-            render_one brick_text brick-text-cinematic brick_text_v050.mp4 brick_text_v050.vkanim
+            render_one brick_text brick-text-cinematic brick_text_v051_banner.mp4 brick_text_v051.vkanim
             ;;
         procedural_biomes)
-            render_one procedural_biomes procedural-biomes procedural_biomes.mp4 procedural_biomes.vkanim
+            render_one procedural_biomes procedural-biomes procedural_biomes_banner.mp4 procedural_biomes.vkanim
             ;;
         matrix_sphere)
-            render_one matrix_sphere matrix-sphere matrix_sphere.mp4 matrix_sphere.vkanim
+            render_one matrix_sphere matrix-sphere matrix_sphere_banner.mp4 matrix_sphere.vkanim
             ;;
         main)
-            render_one main main-grass-forest main_grass_forest_4s.mp4 main_grass_forest_4s.vkanim
+            render_one main main-grass-forest main_grass_forest_4s_banner.mp4 main_grass_forest_4s.vkanim
             ;;
         *)
             echo "unknown cinematic target: $target (expected brick_text, procedural_biomes, matrix_sphere, main)" >&2

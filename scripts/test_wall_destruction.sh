@@ -95,7 +95,7 @@ grep -q '\[LocalScene\] SDF raymarch table: .* nodes across 1 terrain layer(s)' 
 grep -q 'graphics quality preset: maximum' "$LOG" ||
     { echo "FAIL: Maximum graphics quality preset not active" >&2; exit 1; }
 
-MP4="$OUT/brick_wall_destruction.mp4"
+MP4="$OUT/brick_wall_destruction_banner.mp4"
 [ -s "$MP4" ] || { echo "FAIL: output MP4 missing: $MP4" >&2; exit 1; }
 [ -s "$OUT/brick_wall_destruction.vkanim" ] ||
     { echo "FAIL: per-sequence project file missing" >&2; exit 1; }

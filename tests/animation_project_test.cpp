@@ -963,6 +963,23 @@ void testSceneReferenceAndProjectPaths() {
             check(src && src->isObject() && animationJsonMember(*src, "path") &&
                   animationJsonMember(*src, "path")->string == ref,
                   "tracked .vkanim sourceScene matches scene.path");
+            if (std::string(name) != "brick_text_v050.vkanim") {
+                // Legacy v0.5.0 brick project remains preserved as-is; every
+                // other tracked animation uses the single 480 px green-keyed
+                // bottom-left branding banner overlay.
+                const AnimationSequence& first = tracked.sequences.front();
+                check(first.overlayLayers.size() == 1 &&
+                      first.overlayLayers[0].id == "branding-banner" &&
+                      first.overlayLayers[0].type == OverlayLayerType::Video &&
+                      first.overlayLayers[0].x == 0.0f &&
+                      first.overlayLayers[0].y == 0.0f &&
+                      first.overlayLayers[0].width == 0.0f &&
+                      std::abs(first.overlayLayers[0].height - 480.0f) < 1.0e-5f &&
+                      first.overlayLayers[0].chromaKey &&
+                      first.overlayLayers[0].videoPath ==
+                          "assets/branding/developed-by-banner.mp4",
+                      "tracked .vkanim carries the 480 px branding banner overlay");
+            }
         } else {
             check(false, "tracked .vkanim loads");
         }
