@@ -141,6 +141,22 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
   active document's post composite reads to enable opt-in ACES filmic
   exposure/tone mapping (default disabled; both wall-destruction scenes enable
   it at exposure 0.68).
+- `sceneConfiguration.pitchGrass` is an optional object enabling the dedicated
+  football-pitch SDF grass (`SdfPitchGrass` / `SdfVegetationSceneBuilder::buildFootballPitchScene()`),
+  used by `football-stadium.vkscene`: `enabled` (default true when present),
+  `length`/`width`/`runOff` (defaults fall back to `sceneConfiguration.pitch`),
+  `surfaceY` (default `pitch.topY`), `baseLift`, `bladeLengthMin/Max`,
+  `bladeWidthMin/Max` (optional `bladeThickness` alias), `bladesPerCell`,
+  `cellSize`, `coverage`, `mowingStripeWidth`, `stripeColorLight/Dark`,
+  `greenVariation`, `lineWidth`, `lineColor`, `lineWear`, `windMaxLean`,
+  `windGain`, `lodNear`, `lodFar`, `boundsPadding`, `seed` and
+  `turfRoughness`. Defaults describe a real 105 × 68 m pitch with 25-45 mm
+  blades, 3-5 mm width, 48 blades per 0.125 m cell, 12 cm white markings and
+  5.25 m mowing stripes; the resulting `SDF_PRIM_PITCH_GRASS` scene includes a
+  painted flat turf base (flush over the model pitch box) and analytic
+  touch/goal/halfway lines, centre circle/spot, penalty and six-yard boxes,
+  penalty spots/arcs and corner arcs. Missing block leaves the pitch scene
+  disabled and the plain stadium pitch box unchanged.
 - `sceneConfiguration.leafCanopies` is an optional array of scene-authored
   SDF leaf-cluster volumes consumed by `SdfVegetationSceneBuilder::buildLeafScene()`
   (used by the brick-text diorama's 90 tree crown entries): each object has

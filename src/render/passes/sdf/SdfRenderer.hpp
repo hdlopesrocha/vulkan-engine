@@ -227,11 +227,12 @@ public:
     void setRenderMode(RenderMode mode);
     void setDebugFlags(uint32_t flags);
     // ── SDF-repetition vegetation scene ──────────────────────────────────
-    // Replaces the wind-reactive SDF grass patches / leaf clusters merged
-    // into the generic march. The scene contains SDF_PRIM_GRASS and/or
-    // SDF_PRIM_LEAF_CLUSTER instances with their own containers (built on
-    // the CPU, e.g. from biome vegetation samples). Main thread only; marks
-    // every frame slot dirty so the next prepareCull uploads the change.
+    // Replaces the wind-reactive SDF grass patches / leaf clusters / football
+    // pitch turf merged into the generic march. The scene contains
+    // SDF_PRIM_GRASS, SDF_PRIM_LEAF_CLUSTER and/or SDF_PRIM_PITCH_GRASS
+    // instances with their own containers (built on the CPU, e.g. from biome
+    // vegetation samples or sceneConfiguration.pitchGrass). Main thread only;
+    // marks every frame slot dirty so the next prepareCull uploads the change.
     void setVegetationScene(sdf_gpu::SdfScene scene);
     void clearVegetationScene();
     size_t vegetationInstanceCount() const;

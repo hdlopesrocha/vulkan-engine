@@ -8,7 +8,7 @@ None. `Dispatcher.glsl` includes every primitive and [`../../../types/SdfPrimiti
 
 ## Functions
 
-- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5`. `SDF_PRIM_TEXT_GLYPH`, `SDF_PRIM_GRASS` and `SDF_PRIM_LEAF_CLUSTER` bypass this dispatcher and are evaluated directly from `sdfEvalInstance()` in `SdfRenderer.frag` (grass/leaf via `../SdfVegetation.glsl`).
+- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5`. `SDF_PRIM_TEXT_GLYPH`, `SDF_PRIM_GRASS`, `SDF_PRIM_LEAF_CLUSTER` and `SDF_PRIM_PITCH_GRASS` bypass this dispatcher and are evaluated directly from `sdfEvalInstance()` in `SdfRenderer.frag` (grass/leaf via `../SdfVegetation.glsl`, pitch turf via `../SdfPitchGrass.glsl`).
 - `float sdSphere(vec3 p, vec4 p0, vec4 p1)` — sphere; `p0.x` = radius.
 - `float sdBox(vec3 p, vec4 p0, vec4 p1)` — axis-aligned box; `p0.xyz` = half extents.
 - `float sdRoundedBox(vec3 p, vec4 p0, vec4 p1)` — box with rounded corners; `p0.xyz` = outer half extents, `p1.x` = corner radius.
@@ -40,6 +40,7 @@ No structs; parameter packing per primitive:
 | Text glyph | `.x` local half depth | unused; `SdfGlyphRecord` (binding 11) + atlas (binding 12) supply geometry |
 | Grass | `.x` patch half extent XZ, `.y` max plant height, `.z` repetition cell size, `.w` cell coverage 0..1 | `.x` max wind lean radians, `.y` lean gain (radians/m/s), `.z` flower probability, `.w` small-plant probability. Evaluated by `sdGrassPatch()` in `../SdfVegetation.glsl`, not `sdfPrimitive()`. |
 | Leaf cluster | `.x` crown radius XZ, `.y` crown half height, `.z` leaf cell size, `.w` cell density 0..1 | `.x` max wind lean radians, `.y` lean gain, `.z` leaf size, `.w` shape id (0 ellipsoid, 1 cone). Evaluated by `sdLeafCluster()` in `../SdfVegetation.glsl`, not `sdfPrimitive()`. |
+| Pitch grass | `.x` pitch half length X, `.y` half width Z, `.z` max blade length, `.w` requested cell size | `.x` max blade radius; `.y/.z/.w` bit-packed byte records (blades/coverage/min fractions; stripe width/green variation/line width/wear; wind lean/gain/LOD near/far). Evaluated by `sdPitchGrassPatch()` in `../SdfPitchGrass.glsl`, not `sdfPrimitive()`. |
 
 ## Contracts
 

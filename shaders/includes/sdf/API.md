@@ -23,7 +23,7 @@ The generic SDF renderer's descriptor layout is declared by its own shaders: set
 
 ### `SdfPrimitives.glsl`
 
-- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space). `SDF_PRIM_TEXT_GLYPH`, `SDF_PRIM_GRASS` and `SDF_PRIM_LEAF_CLUSTER` bypass this dispatcher and are evaluated directly by `sdfEvalInstance()` in `SdfRenderer.frag`.
+- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space). `SDF_PRIM_TEXT_GLYPH`, `SDF_PRIM_GRASS`, `SDF_PRIM_LEAF_CLUSTER` and `SDF_PRIM_PITCH_GRASS` bypass this dispatcher and are evaluated directly by `sdfEvalInstance()` in `SdfRenderer.frag`.
 - `float sdTextGlyph(vec3 p, SdfGlyphRecord rec, float halfDepth, vec3 axisScale, sampler2D atlas)` — atlas-backed text primitive (`primitives/TextGlyph.glsl`); returns a world-unit distance from the anisotropic 2D/Z terms.
 
 ### `SdfOps.glsl`
@@ -62,6 +62,18 @@ Wind-reactive SDF-repetition vegetation primitives (`SDF_PRIM_GRASS` / `SDF_PRIM
 - `float sdLeafCluster(vec3 q, vec4 p0, vec4 p1, float seed, float time, float lodT, float instWorldScale, vec2 windDir, float windAmp)` — tree-crown volume: `p0 = (radiusXZ, halfHeightY, leaf cell size, density)`, `p1 = (max lean radians, lean gain, leaf size, shapeId 0 ellipsoid / 1 cone)`. The crown leans rigidly into the local wind (distance-preserving), evaluates 3D repeated cells inside the local box, and fills each occupied cell with up to sixteen oriented leaf ellipsoids culled individually outside the crown envelope. It has no solid inner core. Beyond ~160 crown radii (`camScale`) the smooth conservative crown envelope is returned as the far-camera impostor; steps inside the leaf cloud are capped at `0.45 * cell`.
 - `vec3 sdfVegGrassColor(vec3 qLocal, SdfDefinition def, SdfInstance inst, SdfMaterial mat, vec3 foliageTint, float foliageStrength)` / `vec3 sdfVegLeafColor(...)` — deterministic per-cell variant/flower/plant/leaf colours modulated by the shared seasonal foliage tint (`sdfVegSeasonTint`).
 
+### `SdfPitchGrass.glsl`
+
+Dedicated football-pitch SDF grass primitive (`SDF_PRIM_PITCH_GRASS = 14u`, macro defined here; no descriptor bindings; included directly by `SdfRenderer.frag` after `SdfVegetation.glsl`). Constants: `PITCH_GRASS_SLAB_THICKNESS = 0.02`, `PITCH_GRASS_SPOT_RADIUS = 0.15`, `PITCH_GRASS_MAX_CURVE = 0.22`.
+
+- `PitchGrassParams pitchGrassParams(vec4 p0, vec4 p1)` — unpacks the 48 B definition packing: `p0 = (halfExtentX, halfExtentZ, maxBladeLength, cellSize)`, `p1.x = maxBladeRadius`, `p1.yzw = bit-packed byte records` (blades/coverage/min length/width fractions; stripe width/green variation/line width/wear; wind lean/gain/LOD near/far). CPU twin: `SdfPitchGrass`.
+- `void sdfPitchGrassWind(vec4 p1, out float maxLean, out float gain)` — wind falloff scalars consumed by `sdfResolveVegetationWind()`.
+- `float sdPitchGrassBase(vec3 p, float halfX, float halfZ)` — exact box distance to the thin flat turf slab whose top face is local `y=0`.
+- `float sdPitchGrassPatch(vec3 p, vec4 p0, vec4 p1, float seed, float time, float lodT, vec2 windDir, float windAmp)` — dense mown-turf field: rectangular cell repetition (`ceil` grid fit), per-cell deterministic low-discrepancy curved tapered round-cone blades (up to 64/cell, 25-45 mm tall, 3-5 mm wide at the root) inscribed in each cell eroded by a uniform margin, plus the painted base slab. Returns `min(baseD, min(cellPlantD, neighbourBound))` with a cell-envelope early-out; outside the pitch rectangle returns the conservative slab+blades bounding-box distance. Distance LOD shrinks/fades individual blades smoothly between `lodNear` and `lodFar` and returns only the base slab beyond `lodFar`; wind lean and subtle time sway bend the blades.
+- `float sdfPitchSegment2D(vec2 p, vec2 a, vec2 b)`, `float sdfPitchStripe(float x, float halfX, float stripeWidth)` — analytic line/stripe helpers.
+- `float sdfPitchLineMask(float x, float z, PitchGrassParams pr, float seed)` — analytic football markings in pitch-local metres: touchlines, goal lines, halfway line, 9.15 m centre circle, centre/penalty spots (0.15 m radius), 16.5 x 40.32 m penalty areas, 5.5 x 18.32 m six-yard areas, 11 m penalty spots, 9.15 m penalty arcs outside the box and 1 m corner arcs, with a 4 mm soft edge and deterministic wear/grain (CPU twin `SdfPitchGrass::lineMask`).
+- `vec3 sdfVegPitchGrassColor(vec3 qLocal, SdfDefinition def, SdfInstance inst, SdfMaterial mat, vec3 foliageTint, float foliageStrength, out float paintOut)` — mowing stripe colours (`mat.baseColor` light / `mat.emission` dark), coarse/fine green variation, root-to-tip gradient, seasonal tint on the green, then white line paint (`mat.density/absorption/scattering`) mixed by `sdfPitchLineMask`; `paintOut` drives the shader's roughness/specular paint mix.
+
 ### `SdfSmoke.glsl`
 
 All points below are in the smoke instance's **local** frame; the module never transforms them.
@@ -92,7 +104,7 @@ No structs are declared here; the API consumes `SdfDefinition`, `SdfInstance`, `
 ## Contracts
 
 - Every primitive follows `float sdfX(vec3 p, vec4 p0, vec4 p1)` and is evaluated in its own local frame; the evaluator applies `SdfModel` first. Parameter packing is documented in [`primitives/API.md`](primitives/API.md).
-- Include order: `SdfOps.glsl` before `SdfModel.glsl` (`sdfEulerMat`); `SdfNoise.glsl` before `SdfSmoke.glsl`; `SdfPrimitives.glsl` / `SdfOps.glsl` before any evaluator. `SdfVegetation.glsl` is included directly by `SdfRenderer.frag` after `Perlin.glsl` and `Weather/WindField.glsl` (it uses `SdfDefinition`, `SdfInstance`, `SdfMaterial` and the caller-resolved wind parameters but declares no bindings).
+- Include order: `SdfOps.glsl` before `SdfModel.glsl` (`sdfEulerMat`); `SdfNoise.glsl` before `SdfSmoke.glsl`; `SdfPrimitives.glsl` / `SdfOps.glsl` before any evaluator. `SdfVegetation.glsl` is included directly by `SdfRenderer.frag` after `Perlin.glsl` and `Weather/WindField.glsl` (it uses `SdfDefinition`, `SdfInstance`, `SdfMaterial` and the caller-resolved wind parameters but declares no bindings); `SdfPitchGrass.glsl` follows it and reuses `sdfVegHash*`, `sdfVegBlade`, `sdfVegLeanedUp` and `sdfVegSeasonTint`.
 - `SdfSmoke.glsl` requires the exact `SmokeBlock` layout and ownership (set 1 binding 8, declared once). Its functions read `smokeGpu` implicitly.
 - `SdfMaterial`/`SdfDefinition`/`SdfInstance` layouts are canonical std430 records with CPU twins; do not reorder fields.
 - Consumers: [`../../renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`../weather/Clouds.glsl`](../weather/Clouds.glsl), [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
