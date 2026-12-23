@@ -32,6 +32,12 @@
 //               density 0..1; params1.x = max wind lean radians,
 //               params1.y = lean gain, params1.z = leaf size,
 //               params1.w = shape id (0 ellipsoid, 1 cone).
+//   PitchGrass: params0 = (pitch half extent X, pitch half extent Z, max
+//               blade length, requested cell size); params1.x = max blade
+//               radius; params1.yzw = bit-packed byte records (blades per
+//               cell, coverage, min length/width fractions; stripe width,
+//               green variation, line width, line wear; wind lean/gain, LOD
+//               near/far). Full mapping: SdfPitchGrass.hpp / SdfPitchGrass.cpp.
 //   TextGlyph:  params0.x = extrusion half depth in local (em) units;
 //               params1 unused. The 2D field lives in the glyph atlas and the
 //               per-glyph record comes from SdfInstance::glyphIdx.

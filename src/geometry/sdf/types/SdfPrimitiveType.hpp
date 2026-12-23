@@ -41,5 +41,11 @@ enum class SdfPrimitiveType : uint32_t {
     // Wind-reactive SDF leaf cluster (tree crown volume filled by 3D SDF
     // repetition of leaf ellipsoids, with a smooth far-camera canopy
     // impostor): see SdfVegetation.glsl (sdLeafCluster).
-    LeafCluster = 13
+    LeafCluster = 13,
+    // Dedicated football-pitch SDF grass primitive: dense mown curved SDF
+    // blades repeated per small cell plus a flat painted turf base with
+    // analytic football markings, mowing stripes, wear and distance LOD.
+    // Parameters/material packing: SdfPitchGrass.hpp and
+    // shaders/includes/sdf/SdfPitchGrass.glsl (sdPitchGrassPatch).
+    PitchGrass = 14
 };

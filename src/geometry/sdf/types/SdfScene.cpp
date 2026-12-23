@@ -117,6 +117,17 @@ glm::vec3 localHalfExtents(SdfPrimitiveType prim, const glm::vec4& p0,
             return glm::vec3(std::max(rad, 0.001f), std::max(hh, 0.001f),
                              std::max(rad, 0.001f));
         }
+        case SdfPrimitiveType::PitchGrass: {
+            // Rectangular mown-turf patch: params0.x/z = half extents X/Z,
+            // params0.y = max blade length. The local turf slab sits below
+            // y=0 (0.02 m thick, SdfPitchGrass::kSlabThickness) so the
+            // symmetric half height covers max(blade length, slab).
+            const float halfX = std::max(p0.x, 0.05f) * radial;
+            const float halfZ = std::max(p0.y, 0.05f) * radial;
+            const float h = std::max(std::max(p0.z, 0.02f) * height, 0.001f);
+            return glm::vec3(std::max(halfX, 0.001f), h,
+                             std::max(halfZ, 0.001f));
+        }
         case SdfPrimitiveType::TextGlyph: {
             // Exact bounds come from the SdfGlyphRecord in
             // computeInstanceBounds(); this fallback only keeps the switch
@@ -222,6 +233,11 @@ BoundingBox SdfScene::computeInstanceBounds(const SdfInstance& in) const {
             // Plants are inscribed in the patch footprint; no generic noise
             // deformation padding (which would inflate a 2.8 m patch by ~1 m
             // and overlap neighbouring grid cells).
+            half = localHalfExtents(def.prim, def.params0, radial, height, uni);
+            pad = std::max(uni * 0.01f, 1.0e-4f);
+        } else if (def.prim == SdfPrimitiveType::PitchGrass) {
+            // Tight rectangular turf patch; no generic noise inflation (the
+            // blades + slab stay inside the footprint and half height).
             half = localHalfExtents(def.prim, def.params0, radial, height, uni);
             pad = std::max(uni * 0.01f, 1.0e-4f);
         } else if (def.prim == SdfPrimitiveType::LeafCluster) {
