@@ -175,7 +175,7 @@ test('default overlay layers match the engine video banner branding', () => {
   assert.equal(banner.x, 0);
   assert.equal(banner.y, 0);
   assert.equal(banner.width, 0);
-  assert.equal(banner.height, 0);
+  assert.equal(banner.height, 480);
 });
 
 test('graph generation maps every command and relationship with distinct edge semantics', () => {

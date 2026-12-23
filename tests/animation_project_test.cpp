@@ -714,8 +714,8 @@ void testOverlayLayers() {
               "branding banner is an enabled video overlay");
         checkNear(banner.x, 0.0f, 1e-5f, "branding banner x 0");
         checkNear(banner.y, 0.0f, 1e-5f, "branding banner y 0");
-        checkNear(banner.width, 0.0f, 1e-5f, "branding banner intrinsic width");
-        checkNear(banner.height, 0.0f, 1e-5f, "branding banner intrinsic height");
+        checkNear(banner.width, 0.0f, 1e-5f, "branding banner proportional width sentinel");
+        checkNear(banner.height, 480.0f, 1e-5f, "branding banner 480 px height");
         check(banner.videoLoop && banner.videoStartSeconds == 0.0f,
               "branding banner loops from timeline zero");
         check(banner.chromaKey && banner.chromaKeyColor == glm::vec3(0.0f, 1.0f, 0.0f),

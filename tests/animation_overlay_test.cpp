@@ -77,8 +77,8 @@ void testBrandingDefaults() {
         check(banner.videoLoop && banner.videoStartSeconds == 0.0f,
               "branding video loops from timeline time zero");
         check(banner.x == 0.0f && banner.y == 0.0f && banner.width == 0.0f &&
-                  banner.height == 0.0f,
-              "branding video is bottom-left anchored at intrinsic size");
+                  banner.height == 480.0f,
+              "branding video is bottom-left anchored at 480 px height with proportional width");
         check(banner.chromaKey, "branding video enables chroma key");
         check(banner.chromaKeyColor == glm::vec3(0.0f, 1.0f, 0.0f),
               "branding video keys green");
@@ -114,18 +114,21 @@ void testBrandingVideoComposite() {
     check(compositor.composite(frame, kWidth, kHeight, 0.0, &err),
           "branding video composite succeeds at t=0");
 
-    // Pure green parts of the 1280x720 banner map to base pixels in this
-    // 640x360 bottom-left crop, proving the chroma key removes the backdrop.
-    check(equalsBase(pixelAt(frame, 700, 10)),
+    // The default banner is 480 px tall with proportional width (853.333 px
+    // for the 1280x720 clip), anchored bottom-left. In this 640x360 frame the
+    // visible banner box maps source x = 1.5*frameX, source y = 180 +
+    // 1.5*frameYFromTop (1.5x uniform scale). Pure green backdrop maps to base
+    // pixels, proving the chroma key removes it.
+    check(equalsBase(pixelAt(frame, 600, 10)),
           "green backdrop in banner upper area is keyed out");
     check(equalsBase(pixelAt(frame, 600, 350)),
           "green backdrop in banner lower-right is keyed out");
 
-    // Logo blob region and the "hdlopesrocha" wordmark region contain composited
-    // non-green pixels (banner row = frameRow + 360; ROI_Y = 320, so local y =
-    // frameRow + 40).
-    const int logoDiff = boxDifferenceCount(frame, base, 95, 150, 260, 250);
-    const int textDiff = boxDifferenceCount(frame, base, 360, 175, 630, 285);
+    // Logo blob region (frame box 126..346 x 220..286) and the visible
+    // "hdlopesrocha" wordmark region (frame box 480..640 x 236..310, clipped
+    // by the 640 px frame) contain composited non-green pixels.
+    const int logoDiff = boxDifferenceCount(frame, base, 126, 220, 346, 286);
+    const int textDiff = boxDifferenceCount(frame, base, 480, 236, 640, 310);
     check(logoDiff > 800, "animated 3D logo octree composites over the frame");
     check(textDiff > 600, "3D developed-by/hdlopesrocha text composites over the frame");
 
@@ -159,7 +162,7 @@ void testBrandingVideoComposite() {
     auto dimFrame = makeBaseFrame();
     check(dimCompositor.composite(dimFrame, kWidth, kHeight, 0.0, &err),
           "half-opacity banner composite succeeds");
-    check(boxDifferenceCount(dimFrame, frame, 95, 150, 260, 250) > 400,
+    check(boxDifferenceCount(dimFrame, frame, 126, 220, 346, 286) > 400,
           "half-opacity banner blends differently from opaque banner");
 
     auto hiddenLayers = layers;

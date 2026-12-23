@@ -11,7 +11,7 @@ Pure JavaScript modules and the shared Animation Graph Editor store.
 - `rationalFps(project) -> { numerator, denominator }`, `getFps(project)`, `frameToTime(project, frame)`, `timeToFrame(project, time)`, `snapTimeToFrame(project, time) -> { frame, time }` — project rational frame conversion.
 - `sequenceLayout(project) -> { sequences: [{ index, name, start, duration, end, overlapToNext }], combinedDuration }`, `combinedDuration(project)`, `sequenceAtGlobalTime(project, globalTime)` — effective CrossFade overlap/combined timeline matching the engine.
 - `serializeProject(project) -> string`, `parseProject(jsonText) -> object`, `projectIdentity(project, path) -> string`, `preserveUnknownFields(project) -> object`.
-- `defaultOverlayLayers()`, `defaultWallDestruction()`, `defaultCameraConfig()` — engine-compatible new-sequence defaults; `defaultOverlayLayers()` returns the single looping, green-keyed `branding-banner` video layer (`assets/branding/developed-by-banner.mp4`, 1280x720 intrinsic, chroma key similarity 0.60/smoothness 0.20).
+- `defaultOverlayLayers()`, `defaultWallDestruction()`, `defaultCameraConfig()` — engine-compatible new-sequence defaults; `defaultOverlayLayers()` returns the single looping, green-keyed `branding-banner` video layer at `(0,0)` with `width=0`, `height=480` (853.333 px proportional width from the 1280x720 intrinsic video), `assets/branding/developed-by-banner.mp4`, chroma key similarity 0.60/smoothness 0.20.
 
 ### Command model helpers
 

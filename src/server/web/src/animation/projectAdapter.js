@@ -534,7 +534,7 @@ export function defaultOverlayLayers() {
   return [
     {
       id: 'branding-banner', name: 'Developed By Banner', type: 'video', enabled: true,
-      opacity: 1, x: 0, y: 0, width: 0, height: 0,
+      opacity: 1, x: 0, y: 0, width: 0, height: 480,
       imagePath: '', videoPath: 'assets/branding/developed-by-banner.mp4',
       videoLoop: true, videoStartSeconds: 0,
       chromaKey: true, chromaKeyColor: [0, 1, 0], chromaKeySimilarity: 0.6, chromaKeySmoothness: 0.2,

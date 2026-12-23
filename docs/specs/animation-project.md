@@ -165,8 +165,9 @@ video layers optionally enable a dominant-channel chroma key (`chromaKey`,
 alpha, un-premultiplies partially keyed edge pixels and suppresses key-colour
 spill, so green-screen assets disappear in final exports. New sequences and
 older documents without the field get `OverlayLayer::brandingDefaults()`: one
-enabled looping `branding-banner` video layer at `(0,0)` with intrinsic
-1280x720 size, `assets/branding/developed-by-banner.mp4`, green chroma key and
+enabled looping `branding-banner` video layer at `(0,0)` with `width=0`,
+`height=480` (proportional width 853.333 px from the clip's 1280x720 aspect),
+`assets/branding/developed-by-banner.mp4`, green chroma key and
 the defaults above. An explicit empty `overlayLayers` array stays empty. Layers
 remain editable per sequence in the Animation Studio **2D Overlays (Image /
 Video / Text)** section; the field is validated and included in the

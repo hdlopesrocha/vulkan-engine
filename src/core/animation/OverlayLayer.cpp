@@ -76,8 +76,8 @@ std::vector<OverlayLayer> OverlayLayer::brandingDefaults() {
     banner.opacity = 1.0f;
     banner.x = 0.0f;
     banner.y = 0.0f;
-    banner.width = 0.0f;  // intrinsic 1280x720 banner
-    banner.height = 0.0f;
+    banner.width = 0.0f;   // proportional width from height + 1280x720 aspect
+    banner.height = 480.0f; // bottom-left 480 px tall banner (853.333 px wide)
     banner.videoPath = "assets/branding/developed-by-banner.mp4";
     banner.videoLoop = true;
     banner.videoStartSeconds = 0.0f;
