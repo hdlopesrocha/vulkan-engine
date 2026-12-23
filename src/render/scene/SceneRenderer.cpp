@@ -136,7 +136,6 @@ void SceneRenderer::cleanup(VulkanApp* app) {
     if (app) {
         streamer.destroy();
     }
-    destroySSRSamplers(app);
     // Cleanup all sub-renderers to properly destroy GPU resources (app may be null)
     if (postProcessRenderer && app) {
         postProcessRenderer->cleanup(app);
@@ -414,9 +413,6 @@ void SceneRenderer::onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t 
         skyRenderer->destroyOffscreenTargets(app);
         skyRenderer->createOffscreenTargets(app);
     }
-    // Solid SSR sources are new handles after the solid render targets above
-    // were recreated; re-point bindings 19/20 (resize is idle-safe).
-    writeSSRBindings(app);
 }
 
 void SceneRenderer::recreateVolumetricTargets(VulkanApp* app,
@@ -634,7 +630,7 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     std::vector<VkDescriptorImageInfo> writesImg;
     std::vector<VkDescriptorBufferInfo> writesBuf;
     writesImg.reserve(24); // 5 texture arrays + 2 RT outputs + star map + 3 moon maps + aurora + mix noise (+7 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
-    writesBuf.reserve(40);  // materials + brush map + water params + water render UBO + wind-field UBO + 3 mix tables + mapping tables + surface-effect sidecar + RT params (same no-realloc requirement as writesImg)
+    writesBuf.reserve(40);  // materials + brush map + water params + wind-field UBO + 3 mix tables + mapping tables + surface-effect sidecar + RT params (same no-realloc requirement as writesImg)
 
     // Helper to add image write if valid. dstSet is set to the static descriptor set
     // so the accumulated writes serve as a template for the static set.
@@ -883,23 +879,11 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     waterParamsWrite.pBufferInfo = &waterParamsInfo;
     writes.push_back(waterParamsWrite);
 
-    // Bind water render UBO to binding 10 of main descriptor set (the buffer
-    // itself is created and updated by WaterRenderer).
-    VkDescriptorBufferInfo& waterRenderUBOInfo = writesBuf.emplace_back(waterRenderer->getWaterRenderUBO().buffer, 0, sizeof(WaterRenderUBO));
-    VkWriteDescriptorSet waterRenderUBOWrite{};
-    waterRenderUBOWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    waterRenderUBOWrite.dstSet = staticDs;
-    waterRenderUBOWrite.dstBinding = 10;
-    waterRenderUBOWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    waterRenderUBOWrite.descriptorCount = 1;
-    waterRenderUBOWrite.pBufferInfo = &waterRenderUBOInfo;
-    writes.push_back(waterRenderUBOWrite);
-
     // Bind shared wind-field UBO to binding 27 of the main descriptor set
-    // (binding-10 precedent: the buffer is owned + packed by
-    // VegetationRenderer, bound here once into the static set; the per-frame
-    // copy loop below propagates it, and contents stream via memcpy with
-    // write-on-change — never via descriptor updates).
+    // (the buffer is owned + packed by VegetationRenderer, bound here once
+    // into the static set; the per-frame copy loop below propagates it, and
+    // contents stream via memcpy with write-on-change — never via descriptor
+    // updates).
     if (vegetationRenderer && vegetationRenderer->getWindFieldBuffer().buffer != VK_NULL_HANDLE) {
         VkDescriptorBufferInfo& windFieldInfo = writesBuf.emplace_back(
             vegetationRenderer->getWindFieldBuffer().buffer, 0, sizeof(WindField));
@@ -939,8 +923,9 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     }
 
     // ── Per-frame descriptor sets ──
-    // For each frame, copy bindings 1-13 from the static set and write binding 0
-    // (per-frame UBO) separately using DescriptorWriter. Init-time only: after
+    // For each frame, copy every non-zero static binding from the static set
+    // and write binding 0 (per-frame UBO) separately using DescriptorWriter.
+    // Init-time only: after
     // this point the per-frame sets are never touched in the render loop —
     // per-frame UBO contents stream via host memcpy into the already-bound
     // buffers. Batched into one vkUpdateDescriptorSets call for all frames.
@@ -988,17 +973,12 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         }
     }
 
-    // ── Solid SSR source bindings (19/20) ─────────────────────────────────
-    // Per-frame main sets sample the previous slot's solid color/depth for
-    // precise screen-space reflections. Written after the static→main copies
-    // above so the copies (which don't carry 19/20) cannot clobber them.
-    initSSRSamplers(app);
-    writeSSRBindings(app);
-
     // ── Descriptor buffers (Phase 1, step 1–2) ────────────────────────────
     // Allocate 3 host-visible descriptor buffers and populate every static
     // set-0 binding via vkGetDescriptorEXT. No-op when the device lacks
-    // VK_EXT_descriptor_buffer (classic sets above stay authoritative).
+    // VK_EXT_descriptor_buffer, or while the main layout is not
+    // descriptor-buffer-capable (Phase 1: classic sets above stay
+    // authoritative, no mirror memory is allocated or written).
     // Snapshot the signature so the first allocation-listener callback with
     // unchanged resources is a no-op (0 vkUpdateDescriptorSets in steady state).
     initDescriptorBuffers(app);
@@ -1106,13 +1086,17 @@ PostProcessSurfaceResources SceneRenderer::postProcessSurfaceResources(
 // the driver's set-0 layout size (vkGetDescriptorSetLayoutSizeEXT on the
 // DESCRIPTOR_BUFFER_BIT query layout), aligned to
 // descriptorBufferOffsetAlignment. Per-binding offsets come from
-// vkGetDescriptorSetLayoutBindingOffsetEXT on the same layout.
+// vkGetDescriptorSetLayoutBindingOffsetEXT on the same layout. The mirror
+// has no runtime consumer until the main layout carries the descriptor-buffer
+// bit, so it is only allocated when descriptorBufferBindActive() is true.
 void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     destroyDescriptorBuffers(app);
     if (!app || !app->useDescriptorBuffer()) return;
+    if (!app->sceneDescriptorLayout ||
+        !app->sceneDescriptorLayout->descriptorBufferBindActive())
+        return;
     if (!app->fpGetDescriptorSetLayoutSizeEXT || !app->fpGetDescriptorSetLayoutBindingOffsetEXT)
         return;
-    if (!app->sceneDescriptorLayout) return;
     VkDescriptorSetLayout query = app->sceneDescriptorLayout->descriptorBufferQueryLayout();
     if (query == VK_NULL_HANDLE) return;
 
@@ -1148,11 +1132,12 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     }
     // Query only the bindings that actually exist in the set-0 layout.
     // Bindings 4, 8, 9 and 11 are deliberately absent (retired CSM/legacy
-    // cubemap); querying them violates
+    // cubemap), as are 10 (retired water render UBO) and 19/20 (removed SSR
+    // sources); querying them violates
     // VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021.
     static constexpr uint32_t kSet0Bindings[] = {
-        0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 14u, 15u, 16u, 17u, 18u,
-        19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 42u, 43u, 44u, 45u, 46u,
+        0u, 1u, 2u, 3u, 5u, 6u, 7u, 12u, 13u, 14u, 15u, 16u, 17u, 18u,
+        27u, 28u, 29u, 30u, 31u, 32u, 33u, 42u, 43u, 44u, 45u, 46u,
         47u, 48u
     };
     for (uint32_t binding : kSet0Bindings) {
@@ -1188,21 +1173,20 @@ void SceneRenderer::destroyDescriptorBuffers(VulkanApp* app) {
 }
 
 // Step 2/4: populate every frame's descriptor buffer with the static set-0
-// bindings (1–13) plus the per-frame UBO address (binding 0) via
+// bindings plus the per-frame UBO address (binding 0) via
 // DescriptorBuffer::writeBuffer / writeImage (vkGetDescriptorEXT host writes —
 // no vkUpdateDescriptorSets, no driver validation work on this path).
 // Host-visible + coherent memory makes the writes visible without explicit
 // barriers; this runs at init / on resource change (same serialization as the
-// classic writes it mirrors), never in the render loop.
+// classic writes it mirrors), never in the render loop. No-op while the
+// descriptor-buffer bind path is inactive.
 void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArrayManager* textureArrayManager) {
-    if (!app || !descBuffers_.ready || !app->useDescriptorBuffer()) return;
+    if (!app || !descriptorBufferBindActive(app)) return;
     if (!app->fpGetDescriptorEXT) return;
     const auto& props = app->descriptorBufferProps;
 
     Buffer skyUBO{};
     if (skyRenderer) skyUBO = skyRenderer->getSkyUniformBuffer();
-    Buffer waterRenderUBO{};
-    if (waterRenderer) waterRenderUBO = waterRenderer->getWaterRenderUBO();
     uint32_t failures = 0;
     for (size_t fi = 0; fi < descBuffers_.buffers.size(); ++fi) {
         Buffer& dst = descBuffers_.buffers[fi];
@@ -1269,10 +1253,9 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             wBuf(5, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
         if (waterParamsBufferSize_ > 0)
             wBuf(7, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, waterParamsBuffer_.buffer, waterParamsBufferSize_);
-        // Binding 6: sky UBO. Binding 10: water render UBO. (Binding 11 removed:
-        // legacy cubemap.)
+        // Binding 6: sky UBO. (Bindings 10 and 11 are absent: retired water
+        // render UBO and legacy cubemap.)
         wBuf(6, uboSize, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, skyUBO.buffer, sizeof(SkyUniform));
-        wBuf(10, uboSize, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, waterRenderUBO.buffer, sizeof(WaterRenderUBO));
         // Binding 27: shared wind-field UBO (packed by VegetationRenderer;
         // contents stream via memcpy — the mirror only carries the address).
         if (vegetationRenderer) {
@@ -1472,16 +1455,14 @@ StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager
 // contents are streamed via host memcpy into the already-bound UBO buffers
 // (src/app/MyApp.cpp preRenderPass) — never via
 // descriptor updates — so the GPU timeline overlaps descriptor-buffer-friendly
-// uploads with compute. When VulkanApp::useDescriptorBuffer() is true, the
-// static writes go to the per-frame descriptor buffers first (direct
+// uploads with compute. The descriptor-buffer write path is only taken when
+// SceneDescriptorLayout::descriptorBufferBindActive() is true (direct
 // vkGetDescriptorEXT host writes via writeStaticDescriptorsToBuffers, no
-// vkUpdateDescriptorSets); while SceneDescriptorLayout::
-// descriptorBufferBindActive() is false the classic DescriptorWriter path below
-// still runs so the bound sets stay current (buffers kept warm for the
-// cutover), otherwise it returns early. Full set-0 descriptor-buffer *binding*
-// requires the main layout to carry
-// VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT plus the set-1/2
-// migration — tracked as follow-up; the buffer update path here is live.
+// vkUpdateDescriptorSets); while the main layout stays classic the classic
+// DescriptorWriter path below is the only writer and no mirror buffers are
+// allocated or populated. Full set-0 descriptor-buffer *binding* requires the
+// main layout to carry VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT
+// plus the set-1/2 migration — tracked as follow-up.
 void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager * textureArrayManager) {
     if (!app) return;
 
@@ -1509,16 +1490,14 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
     }
 
     // Step 4: on texture-array (re)alloc, refresh the descriptor buffers with
-    // plain host writes (vkGetDescriptorEXT) — no vkUpdateDescriptorSets. Once
-    // the bind path is live this returns right after (classic sets are never
-    // bound then); while binding stays classic the classic writes below still
-    // run so the bound sets stay current, and the buffers are kept warm for
-    // the cutover. Event-driven only — never in the render loop.
-    if (descBuffers_.ready && app->useDescriptorBuffer()) {
+    // plain host writes (vkGetDescriptorEXT) — no vkUpdateDescriptorSets. Only
+    // applies once the bind path is live (the function returns right after,
+    // since classic sets are never bound then); while binding stays classic
+    // the classic writes below are the sole writer and no mirror buffers are
+    // allocated or written. Event-driven only — never in the render loop.
+    if (descriptorBufferBindActive(app)) {
         writeStaticDescriptorsToBuffers(app, textureArrayManager);
-        if (descriptorBufferBindActive(app)) {
-            return;
-        }
+        return;
     }
 
     // 1. Write updated bindings to the static descriptor set.
@@ -1656,7 +1635,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
         writer.flush();
     }
 
-    // 2. Propagate static bindings (1-13) to all per-frame descriptor sets.
+    // 2. Propagate static bindings to all per-frame descriptor sets.
     // Batched into ONE vkUpdateDescriptorSets call across all frames (fewer
     // driver round-trips than one call per frame). Event-time only — never in
     // the render loop. With descriptor buffers this copy list becomes a set of
@@ -1671,10 +1650,11 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
             VkDescriptorSet mainDs = app->getMainDescriptorSetForFrame(static_cast<uint32_t>(s));
             if (mainDs == VK_NULL_HANDLE) continue;
 
-            // Binding 1..4, 8, 9, 12, 13 (textures). Binding 11 (legacy
-            // cubemap) is removed; SSR bindings 19/20 are written separately.
-            // Binding 29 (all-sky photo) is written once at init and never
-            // changes, so it is not part of this refresh list.
+            // Binding 1..4, 8, 9, 12, 13 (textures). Bindings 10, 11, 19 and
+            // 20 are absent (retired water render UBO, legacy cubemap,
+            // removed SSR sources). Binding 29 (all-sky photo) is written once
+            // at init and never changes, so it is not part of this refresh
+            // list.
             for (uint32_t b : {1u, 2u, 3u, 12u, 13u, 14u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
@@ -1683,8 +1663,8 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
                 c.descriptorCount = 1;
                 copies.push_back(c);
             }
-            // Binding 5, 7, 28 (storage buffers), 6 (Sky UBO), 10 (Water render UBO)
-            for (uint32_t b : {5u, 6u, 7u, 10u, 28u, 15u, 16u, 17u, 18u, 42u, 43u, 44u, 45u, 46u, 47u, 48u}) {
+            // Binding 5, 7, 28 (storage buffers) and 6 (Sky UBO)
+            for (uint32_t b : {5u, 6u, 7u, 28u, 15u, 16u, 17u, 18u, 42u, 43u, 44u, 45u, 46u, 47u, 48u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
                 c.srcSet = staticDs; c.srcBinding = b; c.srcArrayElement = 0;
@@ -2554,82 +2534,3 @@ size_t SceneRenderer::getTransparentModelCount() {
     }
     return total;
 }
-
-void SceneRenderer::initSSRSamplers(VulkanApp* app) {
-    if (!app) return;
-    if (ssrColorSampler == VK_NULL_HANDLE) {
-        VkSamplerCreateInfo ci{};
-        ci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-        ci.magFilter = VK_FILTER_LINEAR;
-        ci.minFilter = VK_FILTER_LINEAR;
-        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-        ci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        ci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        ci.maxLod = 0.0f;
-        if (vkCreateSampler(app->getDevice(), &ci, nullptr, &ssrColorSampler) != VK_SUCCESS) {
-            ssrColorSampler = VK_NULL_HANDLE;
-        } else {
-            app->resources.addSampler(ssrColorSampler, "SceneRenderer: ssrColorSampler");
-        }
-    }
-    if (ssrDepthSampler == VK_NULL_HANDLE) {
-        VkSamplerCreateInfo ci{};
-        ci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-        ci.magFilter = VK_FILTER_NEAREST;
-        ci.minFilter = VK_FILTER_NEAREST;
-        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-        ci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        ci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        ci.maxLod = 0.0f;
-        if (vkCreateSampler(app->getDevice(), &ci, nullptr, &ssrDepthSampler) != VK_SUCCESS) {
-            ssrDepthSampler = VK_NULL_HANDLE;
-        } else {
-            app->resources.addSampler(ssrDepthSampler, "SceneRenderer: ssrDepthSampler");
-        }
-    }
-}
-
-void SceneRenderer::destroySSRSamplers(VulkanApp* app) {
-    if (!app) return;
-    VkDevice device = app->getDevice();
-    if (ssrColorSampler != VK_NULL_HANDLE) {
-        if (app->resources.removeSampler(ssrColorSampler))
-            vkDestroySampler(device, ssrColorSampler, nullptr);
-        ssrColorSampler = VK_NULL_HANDLE;
-    }
-    if (ssrDepthSampler != VK_NULL_HANDLE) {
-        if (app->resources.removeSampler(ssrDepthSampler))
-            vkDestroySampler(device, ssrDepthSampler, nullptr);
-        ssrDepthSampler = VK_NULL_HANDLE;
-    }
-}
-
-void SceneRenderer::writeSSRBindings(VulkanApp* app) {
-    if (!app || !solidRenderer) return;
-    if (ssrColorSampler == VK_NULL_HANDLE || ssrDepthSampler == VK_NULL_HANDLE) return;
-    const uint32_t nsrc = VulkanApp::MAX_FRAMES_IN_FLIGHT;
-    if (nsrc == 0) return;
-    DescriptorWriter writer(app->getDevice());
-    auto bind = [&](VkDescriptorSet ds, uint32_t slot) {
-        if (ds == VK_NULL_HANDLE) return;
-        // Set `slot` renders into slot `slot`'s solid images; sample the
-        // previous frame's images, which live in (slot - 1) mod nsrc.
-        const uint32_t src = (slot + nsrc - 1u) % nsrc;
-        VkImageView c = solidRenderer->getColorView(src);
-        VkImageView d = solidRenderer->getDepthView(src);
-        if (c == VK_NULL_HANDLE || d == VK_NULL_HANDLE) return;
-        writer.writeImage(ds, 19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                          ssrColorSampler, c, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        writer.writeImage(ds, 20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                          ssrDepthSampler, d, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    };
-    for (size_t fi = 0; fi < app->getMainDescriptorSetCount(); ++fi)
-        bind(app->getMainDescriptorSetForFrame(static_cast<uint32_t>(fi)), static_cast<uint32_t>(fi));
-    // Keep the static set valid too (it may be bound by passes that don't touch
-    // bindings 19/20; slot 0 views are always a legal image).
-    bind(app->getStaticDescriptorSet(), 0);
-    writer.flush();
-}
-

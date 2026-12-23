@@ -293,17 +293,20 @@ public:
 
     // ── Descriptor-buffer migration (Phase 1) ─────────────────────────────
     // Step 1: allocate 3 host-visible descriptor buffers (one per frame).
-    // No-op (leaves descBuffers_.ready false) when !app->useDescriptorBuffer().
+    // No-op (leaves descBuffers_.ready false) when !app->useDescriptorBuffer()
+    // or while SceneDescriptorLayout::descriptorBufferBindActive() is false:
+    // the mirror buffers have no consumers until the main layout carries
+    // VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT.
     void initDescriptorBuffers(VulkanApp* app);
     // Step 2/4: (re)write all static set-0 bindings into every frame's
     // descriptor buffer via DescriptorBuffer::writeBuffer/writeImage.
-    // No-op when buffers are not ready. Sources that are not yet allocated
-    // are skipped.
+    // No-op when the bind path is inactive or buffers are not ready. Sources
+    // that are not yet allocated are skipped.
     void writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArrayManager* textureArrayManager);
     bool hasDescriptorBuffers() const { return descBuffers_.ready; }
     // Step 5 helper: true only when the descriptor-buffer bind path is live
     // (extension supported + buffers ready + layout capable). False keeps the
-    // existing vkUpdateDescriptorSets path unchanged.
+    // existing vkUpdateDescriptorSets path unchanged and skips mirror work.
     bool descriptorBufferBindActive(VulkanApp* app) const;
     void destroyDescriptorBuffers(VulkanApp* app);
     // cleanup declared above (accepts VulkanApp*)
@@ -364,19 +367,6 @@ public:
 
     // Runtime introspection helpers for UI/debug
     size_t getTransparentModelCount();
-    // ── Solid SSR (bindings 19/20) ────────────────────────────────────────
-    // SolidRenderer.frag resolves solid reflections against the real rendered scene by
-    // marching the *previous* frame's solid color/depth. Each per-frame main
-    // descriptor set is bound once to the solid views of the slot it does NOT
-    // render into, so the feedback loop (sampling the color attachment being
-    // written) never happens and no per-frame descriptor updates are needed.
-    // The solid pass waits on the previous frame's tlSolid value, so the source
-    // images are complete and visible before the ray march samples them.
-    VkSampler ssrColorSampler = VK_NULL_HANDLE;
-    VkSampler ssrDepthSampler = VK_NULL_HANDLE;
-    void initSSRSamplers(VulkanApp* app);
-    void writeSSRBindings(VulkanApp* app);
-    void destroySSRSamplers(VulkanApp* app);
 
     // The solid/water space-change lambdas are constructed by the app
     // (src/app/MyApp.cpp) — they need world state, chunk management and debug
@@ -448,10 +438,11 @@ private:
     // event-driven (allocation listener / swapchain resize) — never called from
     // the render loop — and this signature makes repeated invocations with
     // unchanged resources a no-op, guaranteeing 0 vkUpdateDescriptorSets calls
-    // in steady state. When VulkanApp::useDescriptorBuffer() is true the same
-    // guard selects the GPU-side path (direct vkGetDescriptorEXT host writes
-    // into the descriptor buffer, overlapped with compute) instead of the
-    // classic vkUpdateDescriptorSets fallback below.
+    // in steady state. When the descriptor-buffer bind path is active the
+    // same guard selects the descriptor-buffer write path (direct
+    // vkGetDescriptorEXT host writes into the descriptor buffer) instead of
+    // the classic vkUpdateDescriptorSets fallback below; while the bind path
+    // is inactive the mirror is not allocated and only classic writes run.
     StaticTextureSignature lastStaticSignature_{};
 
     // Build the StaticTextureSignature for the current resources (shared by
@@ -464,12 +455,13 @@ private:
     // (DescriptorBuffer wrapper) instead of vkUpdateDescriptorSets. Binding 0
     // (per-frame UBO) stores the UBO device address once — per-frame UBO
     // *contents* still stream via memcpy into the already-bound UBO buffers.
-    // While SceneDescriptorLayout::descriptorBufferBindActive() is false the
-    // buffers are warm mirrors (classic sets stay authoritative); once the
-    // main layout flips to DESCRIPTOR_BUFFER_BIT, the descriptor-buffer bind
-    // path becomes active and classic set-0 writes stop.
-    // Offsets cover the set-0 bindings in use (binding 11 stays absent —
-    // legacy cubemap removed).
+    // The mirror is allocated and populated only while
+    // SceneDescriptorLayout::descriptorBufferBindActive() is true (currently
+    // false: the main layout is classic, so classic sets stay authoritative
+    // and no descriptor-buffer memory is allocated). Once the main layout
+    // flips to DESCRIPTOR_BUFFER_BIT, the descriptor-buffer bind path becomes
+    // active and classic set-0 writes stop. Offsets cover the set-0 bindings
+    // in use (bindings 4, 8, 9, 10, 11, 19 and 20 stay absent).
     Set0DescriptorBuffers descBuffers_;
 
     // Async visible-count snapshot for stats (updated once per frame in

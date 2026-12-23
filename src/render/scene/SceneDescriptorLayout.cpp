@@ -70,19 +70,11 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     waterParamsBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
 
     // Per-instance / per-draw descriptor set uses bindings: 0 (UBO),
-    // 1..3 (samplers), 5 (Materials SSBO), 6 (Sky UBO), 7 (water params),
-    // 10 (water render UBO). Bindings 4, 8 and 9 are intentionally absent:
-    // directional shadows are SDF raymarched, not sampled from CSM maps.
-
-    // binding 10: Water render UBO (time parameter for water shaders)
-    VkDescriptorSetLayoutBinding waterRenderUBOBinding{};
-    waterRenderUBOBinding.binding = 10;
-    waterRenderUBOBinding.descriptorCount = 1;
-    waterRenderUBOBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    waterRenderUBOBinding.pImmutableSamplers = nullptr;
-    // VERTEX is included for the WATER_NO_TESS water vertex path (C1), which
-    // reads the water time from the vertex stage.
-    waterRenderUBOBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
+    // 1..3 (samplers), 5 (Materials SSBO), 6 (Sky UBO), 7 (water params).
+    // Bindings 4, 8 and 9 are intentionally absent: directional shadows are
+    // SDF raymarched, not sampled from CSM maps. Binding 10 (retired water
+    // render UBO), 11 (legacy 360° environment cubemap) and 19/20 (removed
+    // SSR colour/depth sources) are also intentionally absent.
 
     // NOTE: binding 11 (legacy 360° environment cubemap) was REMOVED. Solid
     // and water shading use the SDF raymarched surfaces plus the sky fallback;
@@ -104,22 +96,10 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     aoSamplerBinding.pImmutableSamplers = nullptr;
     aoSamplerBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    // binding 19: previous-frame solid HDR color (screen-space reflection
-    // refinement in SolidRenderer.frag — precise mirror samples of the real scene).
-    VkDescriptorSetLayoutBinding ssrColorBinding{};
-    ssrColorBinding.binding = 19;
-    ssrColorBinding.descriptorCount = 1;
-    ssrColorBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    ssrColorBinding.pImmutableSamplers = nullptr;
-    ssrColorBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-
-    // binding 20: previous-frame solid depth (SSR march + occlusion test).
-    VkDescriptorSetLayoutBinding ssrDepthBinding{};
-    ssrDepthBinding.binding = 20;
-    ssrDepthBinding.descriptorCount = 1;
-    ssrDepthBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    ssrDepthBinding.pImmutableSamplers = nullptr;
-    ssrDepthBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Bindings 19/20 (previous-frame solid HDR colour and depth) are gone:
+    // the SSR shader declarations and the descriptor cascade were dead.
+    // They stay intentionally absent so the binding numbers above/below are
+    // stable.
 
     // binding 27: shared wind-field UBO (ambient + up to 4 tornadoes, packed
     // by VegetationRenderer). Read via shaders/includes/weather/WindField.glsl by
@@ -255,13 +235,12 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     const VkDescriptorSetLayoutBinding surfaceEffectLayersBinding =
         makeMappingStorageBinding(48);
 
-    // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
+    // Binding numbers are sparse by design: 4, 8, 9, 10, 11, 19 and 20 are
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 31> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 28> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
-        materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
+        materialBinding, skyBinding, waterParamsBinding,
         roughnessSamplerBinding, aoSamplerBinding,
-        ssrColorBinding, ssrDepthBinding,
         windFieldBinding, brushMapBinding, starMapBinding,
         moonMapBindings[0], moonMapBindings[1], moonMapBindings[2],
         auroraBinding,
@@ -274,23 +253,15 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());
 
-    // No update-after-bind bindings remain: the legacy cubemap binding 11
-    // (the only UPDATE_AFTER_BIND binding, for swapchain-resize view churn)
-    // is gone. SSR views are the only resizable image bindings and they are
-    // rewritten only while the device is idle.
-    std::array<VkDescriptorBindingFlags, 32> bindingFlags{};
-    bindingFlags.fill(0);
-
-    VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo{};
-    bindingFlagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
-    bindingFlagsInfo.bindingCount = layoutBindingCount;
-    bindingFlagsInfo.pBindingFlags = bindingFlags.data();
-
-    (void)bindingFlagsInfo;
+    // No update-after-bind binding remains (the legacy cubemap binding 11 was
+    // the last one), so the main layout needs neither
+    // VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT nor a
+    // binding-flags pNext chain. All allocations come from the shared pool,
+    // which may carry UPDATE_AFTER_BIND_BIT without forcing it on layouts.
     descriptorSetLayout_ = app.createDescriptorSetLayout(
         bindings.data(), layoutBindingCount,
-        VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-        bindingFlags.data(),
+        0,
+        nullptr,
         "SceneDescriptorLayout: descriptorSetLayout");
     if (descriptorSetLayout_ == VK_NULL_HANDLE) {
         throw std::runtime_error("failed to create descriptor set layout!");

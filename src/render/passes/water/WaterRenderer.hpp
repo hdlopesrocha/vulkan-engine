@@ -5,7 +5,6 @@
 #include "src/render/gpu/resources/Buffer.hpp"
 #include "src/core/types/WaterSettings.hpp"
 #include "src/render/gpu/ssbo/WaterParams.hpp"
-#include "src/render/gpu/ubo/WaterRenderUBO.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -14,8 +13,8 @@
 // there is no water geometry pass, back-face pass or water offscreen target
 // pair any more. This class is the small parameter service that survives:
 // it owns the per-layer WaterParams SSBO contents (the scene descriptor binds
-// that buffer) and the WaterRenderUBO, and exposes a zeroed 1x1 color view the
-// composite binds for its (now unused) water input.
+// that buffer) and exposes a zeroed 1x1 color view the composite binds for its
+// (now unused) water input.
 class WaterRenderer : public Renderer {
 public:
     WaterRenderer();
@@ -24,9 +23,6 @@ public:
     void init(VulkanApp* app, Buffer& waterParamsBuffer, const std::vector<WaterSettings>& waterParams,
               uint32_t layerCount);
     void cleanup(VulkanApp* app) override;
-
-    // Water render UBO (set 0 binding 10), bound by SceneRenderer.
-    Buffer& getWaterRenderUBO() { return waterRenderUBO_; }
 
     // Per-layer parameter upload (WaterWidget edits).
     void updateGPUParamsForLayer(uint32_t layer, const WaterSettings& params);
@@ -55,8 +51,6 @@ private:
 
     Buffer waterParamsBuffer;
     uint32_t waterParamsCount = 0;
-
-    Buffer waterRenderUBO_;
 
     VkImage dummyWaterImage_ = VK_NULL_HANDLE;
     VmaAllocation dummyWaterAlloc_ = VK_NULL_HANDLE;

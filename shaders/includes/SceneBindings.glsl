@@ -9,7 +9,6 @@
 #include "../ubo/UniformObject.glsl"
 #include "../ssbo/WaterParams.glsl"
 #include "../types/WaterParamsNamed.glsl"
-#include "../ubo/WaterRenderUBO.glsl"
 // UBO layout must match the CPU-side UniformObject (std140-like):
 // mat4 viewProjection; vec4 viewPos; vec4 lightDir; vec4 lightColor;
 // Canonical scene UBO (set=0 binding=0): the shared struct IS the block
@@ -42,14 +41,6 @@ layout(std430, set = 0, binding = 5) readonly buffer Materials {
 layout(std140, set = 0, binding = 6) uniform SkyUBOBlock {
     SkyUniform sky;
 };
-
-// Canonical water render block (set=0 binding=10): the shared struct IS the
-// block layout — no packed/named-view split.
-layout(std140, set = 0, binding = 10) uniform WaterRenderBlock {
-    WaterRenderUBO waterRenderUBO;
-};
-
-
 
 layout(std430, set = 0, binding = 7) readonly buffer WaterParamsBlock {
     WaterParams waterParams[];

@@ -37,8 +37,8 @@ public:
     // flipping the main layout to DESCRIPTOR_BUFFER_BIT would invalidate every
     // classic vkCmdBindDescriptorSets of set 0 (VUID-08010) and classic set-1/2
     // binds in the same draws — that cutover ships with the set-1/set-2
-    // migration. While false, descriptor buffers are maintained as warm mirrors
-    // (written on the same events) alongside the classic sets.
+    // migration. While false, classic sets stay authoritative and the
+    // SceneRenderer descriptor-buffer mirror is neither allocated nor written.
     bool descriptorBufferBindActive() const { return mainLayoutDescriptorBufferCapable_; }
 
     // Per-frame main descriptor set (round-robin by currentFrame).

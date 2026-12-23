@@ -95,12 +95,6 @@ void WaterRenderer::init(VulkanApp* app, Buffer& paramsBuffer,
     waterParamsBuffer = paramsBuffer;
     waterParamsCount = layerCount;
 
-    VkBufferUsageFlags uboUsage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-    if (app && app->useDescriptorBuffer())
-        uboUsage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-    waterRenderUBO_ = app->createBuffer(sizeof(WaterRenderUBO), uboUsage,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
     if (waterParamsBuffer.buffer != VK_NULL_HANDLE) {
         for (uint32_t i = 0; i < waterParams.size() && i < waterParamsCount; ++i)
             updateGPUParamsForLayer(i, waterParams[i]);
@@ -171,5 +165,4 @@ void WaterRenderer::cleanup(VulkanApp* app) {
             dummyWaterImage_ = VK_NULL_HANDLE;
         }
     }
-    if (waterRenderUBO_.buffer != VK_NULL_HANDLE) waterRenderUBO_ = {};
 }
