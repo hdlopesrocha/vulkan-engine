@@ -1,5 +1,6 @@
 #include <filesystem>
 #include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/server/AnimationEditorApi.hpp"
 #include "src/app/MyApp.hpp"
@@ -3916,7 +3917,14 @@ void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
     if (activeSceneIsBrickText()) {
         if (!brickTextRuntimeConfigured_) {
             BrickTextRuntime::Config cfg;
-            cfg.text = "v0.5.0";
+            cfg.text = "v0.5.1";
+            // Scene documents may override the sign text; the active
+            // brick-text-cinematic document authors "v0.5.1".
+            if (const scene::SceneType* activeType =
+                    sceneManager_ ? sceneManager_->activeType() : nullptr;
+                activeType && activeType->document) {
+                cfg.text = activeType->document->configString("text", cfg.text);
+            }
             // Matches BrickTextCinematicLoader's plinth top (y = 6.1) and the
             // sceneConfiguration cell dimensions.
             cfg.origin = glm::vec3(0.0f, 6.1f, 0.0f);
@@ -5550,7 +5558,7 @@ void MyApp::startPendingAnimationAutoTest() {
         const uint32_t walkH = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
         RenderSettings rs = makeCinematicRenderSettings(
-            inPlace ? "human_walk_in_place_4s.mp4" : "human_walk_4s.mp4",
+            inPlace ? "human_walk_in_place_4s_banner.mp4" : "human_walk_4s_banner.mp4",
             outDir, walkW, walkH);
         applyPreviewOverride(rs);
         const std::string scenePath =
@@ -5616,7 +5624,7 @@ void MyApp::startPendingAnimationAutoTest() {
         const uint32_t h = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
         RenderSettings rs = makeCinematicRenderSettings(
-            "main_grass_forest_4s.mp4", outDir, w, h);
+            "main_grass_forest_4s_banner.mp4", outDir, w, h);
         applyPreviewOverride(rs);
         // Gather the published global forest trees (roots + crown centers)
         // and SDF grass patch centers, then frame a hero tree at eye level
@@ -5875,7 +5883,7 @@ void MyApp::startPendingAnimationAutoTest() {
         seq.name = "Main Grass Forest";
         seq.durationSeconds = 4.0;
         seq.transition.type = SequenceTransition::Type::Cut;
-        seq.overlayLayers.clear();
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
         seq.renderSettings = rs;
         project.renderSettings = rs;
 
@@ -5976,9 +5984,9 @@ void MyApp::startPendingAnimationAutoTest() {
     if (mode == "brick_text") {
         AnimationProject& project = animationStudio_->project();
         project = AnimationProject{};
-        project.name = "v0.5.0 Brick Sign Cinematic";
+        project.name = "v0.5.1 Brick Sign Cinematic";
         project.description =
-            "4 s alpine-lake cinematic: procedural brick sign \"v0.5.0\" laid "
+            "4 s alpine-lake cinematic: procedural brick sign \"v0.5.1\" laid "
             "brick-by-brick with mortar filling, water reflection, mountains, "
             "trees, grass, clouds and a 4 s weather cycle.";
         project.sceneRecipe.sceneType = "referenced";
@@ -5991,16 +5999,16 @@ void MyApp::startPendingAnimationAutoTest() {
         project.durationSeconds = 4.0;
         project.ensureDefaultSequence();
         AnimationSequence& seq = project.sequences[0];
-        seq.name = "v0.5.0 Brick Sign";
+        seq.name = "v0.5.1 Brick Sign";
         seq.durationSeconds = 4.0;
         seq.transition.type = SequenceTransition::Type::Cut;
-        seq.overlayLayers.clear();
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
         const uint32_t w = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
         const uint32_t h = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
         RenderSettings rs = makeCinematicRenderSettings(
-            "brick_text_v050.mp4", outDir, w, h);
+            "brick_text_v051_banner.mp4", outDir, w, h);
         applyPreviewOverride(rs);
         seq.renderSettings = rs;
         project.renderSettings = rs;
@@ -6138,7 +6146,7 @@ void MyApp::startPendingAnimationAutoTest() {
         std::filesystem::create_directories(outDir, ec);
         std::string saveErr;
         std::string savedProjectPath;
-        if (!saveAnimationAutoTestProject(project, "brick_text_v050.vkanim",
+        if (!saveAnimationAutoTestProject(project, "brick_text_v051.vkanim",
                                           &savedProjectPath, &saveErr)) {
             std::cout << "[AnimationStudioTest] brick_text save failed: "
                       << saveErr << std::endl;
@@ -6185,7 +6193,7 @@ void MyApp::startPendingAnimationAutoTest() {
         const uint32_t h = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
         RenderSettings rs = makeCinematicRenderSettings(
-            "procedural_biomes.mp4", outDir, w, h);
+            "procedural_biomes_banner.mp4", outDir, w, h);
         applyPreviewOverride(rs);
         seq.renderSettings = rs;
         project.renderSettings = rs;
@@ -6332,14 +6340,14 @@ void MyApp::startPendingAnimationAutoTest() {
         seq.name = "Matrix Digital Rain Sphere";
         seq.durationSeconds = 4.0;
         seq.transition.type = SequenceTransition::Type::Cut;
-        seq.overlayLayers.clear();
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
 
         const uint32_t w = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
         const uint32_t h = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
         RenderSettings rs = makeCinematicRenderSettings(
-            "matrix_sphere.mp4", outDir, w, h);
+            "matrix_sphere_banner.mp4", outDir, w, h);
         applyPreviewOverride(rs);
         seq.renderSettings = rs;
         project.renderSettings = rs;
@@ -6519,9 +6527,12 @@ void MyApp::startPendingAnimationAutoTest() {
         project = AnimationProject{};
         project.name = "Football Stadium \xE2\x80\x94 Spring Flyby";
         project.description =
-            "Deterministic 4 s spring daylight SDF stadium flyby: establishing "
-            "aerial, corner/roof approach, rapid long-side pass and elevated "
-            "final reveal (120 frames at 30 FPS, 1920x1080 H.264).";
+            "Deterministic 8 s spring daylight SDF stadium cinematic: approach "
+            "the +Z main entrance, glide through the x=0 tunnel (z 85->40) "
+            "into the bowl, settle at pitch centre and look around a full 360 "
+            "degrees at the stands, then fly up and back over the open roof to "
+            "an aerial view while keeping the stadium centre framed (240 frames "
+            "at 30 FPS, 1920x1080 H.264).";
         AnimationSceneRecipe& recipe = project.sceneRecipe;
         recipe.sceneType = "football-stadium";
         recipe.sceneName = "Football Stadium";
@@ -6590,83 +6601,157 @@ void MyApp::startPendingAnimationAutoTest() {
         project.setSceneReference(SettingsDocument::loadActive().documentPath(SettingsDocumentKind::Scene, "football-stadium.vkscene"),
                                   "Football Stadium", 0, "football-stadium");
         project.setFrameRate(30.0);
-        project.durationSeconds = 4.0;
+        project.durationSeconds = 8.0;
         project.ensureDefaultSequence();
         AnimationSequence& seq = project.sequences[0];
         seq.name = "Spring Stadium Flyby";
-        seq.durationSeconds = 4.0;
+        seq.durationSeconds = 8.0;
         seq.transition.type = SequenceTransition::Type::Cut;
-        // Keep the stadium export free of the default branding overlay: the
-        // cyan logo/banner reads like a coloured cloud blob over the pitch.
-        // Sky/atmosphere clouds stay authored by the scene document.
-        seq.overlayLayers.clear();
+        // Every animation exports with the bottom-left green-keyed branding
+        // banner; authored sky/atmosphere clouds remain from the scene recipe.
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
         const uint32_t stadiumW = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1920)));
         const uint32_t stadiumH = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 1080)));
         RenderSettings rs = makeCinematicRenderSettings(
-            "football_stadium_spring_flyby.mp4", outDir, stadiumW, stadiumH);
+            "football_stadium_spring_flyby_banner.mp4", outDir, stadiumW, stadiumH);
         applyPreviewOverride(rs);
         seq.renderSettings = rs;
         project.renderSettings = rs;
 
         seq.camera.lookAtTargetActive = true;
         seq.camera.showPath = true;
+        // 8 s / 240 frames @ 30 FPS, three editable phases:
+        //   0.0-3.0 s  approach +Z main entrance (x=0), glide through the
+        //              tunnel (z 85->40, opening x +/-2.7, y 0.2..6.2) and
+        //              settle at pitch centre (0, 2.2, 0).
+        //   3.0-6.0 s  near-stationary at centre while camera.target orbits
+        //              360 degrees (8 keys, 45 degrees / 0.375 s each,
+        //              starting facing -Z into the field) at radius 20 m and
+        //              target height 4.0 m to frame stands and pitch.
+        //   6.0-8.0 s  fly upward and backward (+Z) through the open central
+        //              roof (y >= 24 m before z passes the +/-43.5 inner roof
+        //              edge / facade) to an aerial view; target settles on the
+        //              stadium centre (0, 2.0, 0) so the exit keeps the
+        //              stadium framed.
         AnimationTrack& pos = seq.ensureTrack("camera.position",
                                               InterpolationMode::CatmullRom);
         pos.displayName = "Camera Position";
-        pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(-128.0f, 78.0f, 116.0f)),
+        // Entrance approach (outside z=112 -> outer mouth z=85).
+        pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 3.2f, 112.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(0.8, AnimationValue::fromVec3(glm::vec3(-106.0f, 58.0f, 94.0f)),
+        pos.addKeyframe(0.85, AnimationValue::fromVec3(glm::vec3(0.0f, 3.2f, 98.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(1.3, AnimationValue::fromVec3(glm::vec3(-92.0f, 45.0f, 84.0f)),
+        pos.addKeyframe(1.55, AnimationValue::fromVec3(glm::vec3(0.0f, 3.2f, 85.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(1.8, AnimationValue::fromVec3(glm::vec3(-76.0f, 35.0f, 79.0f)),
+        // Tunnel (z 85 -> 40, straight x=0 centre line, eye height ~3.2 m
+        // inside the x +/-2.7, y 0.2..6.2 opening).
+        pos.addKeyframe(1.95, AnimationValue::fromVec3(glm::vec3(0.0f, 3.2f, 72.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(2.3, AnimationValue::fromVec3(glm::vec3(-20.0f, 28.0f, 81.0f)),
+        pos.addKeyframe(2.30, AnimationValue::fromVec3(glm::vec3(0.0f, 3.2f, 57.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(2.8, AnimationValue::fromVec3(glm::vec3(64.0f, 31.0f, 78.0f)),
+        pos.addKeyframe(2.60, AnimationValue::fromVec3(glm::vec3(0.0f, 3.1f, 43.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(3.4, AnimationValue::fromVec3(glm::vec3(104.0f, 54.0f, 78.0f)),
+        // Emerging into the bowl and moving to pitch centre.
+        pos.addKeyframe(2.82, AnimationValue::fromVec3(glm::vec3(0.0f, 2.6f, 20.0f)),
                         InterpolationMode::CatmullRom);
-        pos.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(118.0f, 72.0f, 96.0f)),
+        pos.addKeyframe(3.00, AnimationValue::fromVec3(glm::vec3(0.0f, 2.2f, 0.0f)),
                         InterpolationMode::CatmullRom);
+        // Near-stationary look-around hold at centre (3.0-6.0 s).
+        pos.addKeyframe(3.15, AnimationValue::fromVec3(glm::vec3(0.0f, 2.2f, 0.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(4.50, AnimationValue::fromVec3(glm::vec3(0.0f, 2.2f, 0.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(5.85, AnimationValue::fromVec3(glm::vec3(0.0f, 2.2f, 0.0f)),
+                        InterpolationMode::CatmullRom);
+        // Fly-out: rise through the open centre, then climb/back over the
+        // +Z stand and roof (kept above the ~23.5 m roof once past z=43.5).
+        pos.addKeyframe(6.00, AnimationValue::fromVec3(glm::vec3(0.0f, 2.3f, 0.2f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(6.30, AnimationValue::fromVec3(glm::vec3(0.0f, 6.5f, 2.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(6.65, AnimationValue::fromVec3(glm::vec3(0.0f, 17.0f, 6.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(7.00, AnimationValue::fromVec3(glm::vec3(0.0f, 30.0f, 16.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(7.35, AnimationValue::fromVec3(glm::vec3(0.0f, 44.0f, 38.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(7.70, AnimationValue::fromVec3(glm::vec3(0.0f, 57.0f, 78.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(8.00, AnimationValue::fromVec3(glm::vec3(0.0f, 68.0f, 122.0f)),
+                        InterpolationMode::CatmullRom);
+
         AnimationTrack& target = seq.ensureTrack("camera.target",
                                                  InterpolationMode::CatmullRom);
         target.displayName = "Camera Target";
-        target.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 3.0f, 0.0f)),
+        // Outside approach: look through the tunnel toward the stadium centre.
+        target.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 4.0f, 0.0f)),
                            InterpolationMode::CatmullRom);
-        target.addKeyframe(0.8, AnimationValue::fromVec3(glm::vec3(0.0f, 5.0f, 0.0f)),
+        target.addKeyframe(1.55, AnimationValue::fromVec3(glm::vec3(0.0f, 3.6f, 0.0f)),
                            InterpolationMode::CatmullRom);
-        target.addKeyframe(1.8, AnimationValue::fromVec3(glm::vec3(-6.0f, 7.0f, 0.0f)),
+        target.addKeyframe(2.60, AnimationValue::fromVec3(glm::vec3(0.0f, 3.4f, 0.0f)),
                            InterpolationMode::CatmullRom);
-        target.addKeyframe(2.3, AnimationValue::fromVec3(glm::vec3(0.0f, 7.0f, 0.0f)),
+        target.addKeyframe(2.85, AnimationValue::fromVec3(glm::vec3(0.0f, 3.7f, -10.0f)),
                            InterpolationMode::CatmullRom);
-        target.addKeyframe(2.8, AnimationValue::fromVec3(glm::vec3(6.0f, 7.0f, 0.0f)),
+        // 360-degree look-around: target orbits camera(0, 2.2, 0) at 20 m
+        // radius, y=4.0 m, in 45-degree steps from facing -Z (3.0 s) back to
+        // -Z (6.0 s); smooth Catmull-Rom interpolation between the 9 keys.
+        target.addKeyframe(3.000, AnimationValue::fromVec3(glm::vec3(0.0f, 4.0f, -20.0f)),
                            InterpolationMode::CatmullRom);
-        target.addKeyframe(3.4, AnimationValue::fromVec3(glm::vec3(0.0f, 6.0f, 0.0f)),
+        target.addKeyframe(3.375, AnimationValue::fromVec3(glm::vec3(-14.142f, 4.0f, -14.142f)),
                            InterpolationMode::CatmullRom);
-        target.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(0.0f, 4.0f, 0.0f)),
+        target.addKeyframe(3.750, AnimationValue::fromVec3(glm::vec3(-20.0f, 4.0f, 0.0f)),
                            InterpolationMode::CatmullRom);
+        target.addKeyframe(4.125, AnimationValue::fromVec3(glm::vec3(-14.142f, 4.0f, 14.142f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.500, AnimationValue::fromVec3(glm::vec3(0.0f, 4.0f, 20.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.875, AnimationValue::fromVec3(glm::vec3(14.142f, 4.0f, 14.142f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(5.250, AnimationValue::fromVec3(glm::vec3(20.0f, 4.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(5.625, AnimationValue::fromVec3(glm::vec3(14.142f, 4.0f, -14.142f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(6.000, AnimationValue::fromVec3(glm::vec3(0.0f, 4.0f, -20.0f)),
+                           InterpolationMode::CatmullRom);
+        // Fly-out: smoothly settle the target on the stadium centre and hold
+        // it there while the camera climbs/backs away to the aerial view.
+        target.addKeyframe(6.15, AnimationValue::fromVec3(glm::vec3(0.0f, 3.6f, -12.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(6.30, AnimationValue::fromVec3(glm::vec3(0.0f, 2.8f, -4.5f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(6.45, AnimationValue::fromVec3(glm::vec3(0.0f, 2.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(6.80, AnimationValue::fromVec3(glm::vec3(0.0f, 2.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(7.20, AnimationValue::fromVec3(glm::vec3(0.0f, 2.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(8.00, AnimationValue::fromVec3(glm::vec3(0.0f, 2.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+
         AnimationTrack& fov = seq.ensureTrack("camera.fov",
                                               InterpolationMode::Linear);
         fov.displayName = "Camera FOV";
-        fov.addKeyframe(0.0, AnimationValue::fromFloat(55.0f));
-        fov.addKeyframe(0.8, AnimationValue::fromFloat(52.0f));
-        fov.addKeyframe(1.8, AnimationValue::fromFloat(48.0f));
-        fov.addKeyframe(2.8, AnimationValue::fromFloat(47.0f));
-        fov.addKeyframe(3.4, AnimationValue::fromFloat(50.0f));
-        fov.addKeyframe(4.0, AnimationValue::fromFloat(53.0f));
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(58.0f));
+        fov.addKeyframe(1.55, AnimationValue::fromFloat(56.0f));
+        fov.addKeyframe(2.60, AnimationValue::fromFloat(50.0f));
+        fov.addKeyframe(3.00, AnimationValue::fromFloat(55.0f));
+        fov.addKeyframe(4.50, AnimationValue::fromFloat(60.0f));
+        fov.addKeyframe(6.00, AnimationValue::fromFloat(56.0f));
+        fov.addKeyframe(7.00, AnimationValue::fromFloat(53.0f));
+        fov.addKeyframe(8.00, AnimationValue::fromFloat(58.0f));
         AnimationTrack& roll = seq.ensureTrack("camera.roll",
                                                InterpolationMode::Linear);
         roll.displayName = "Camera Roll";
         roll.addKeyframe(0.0, AnimationValue::fromFloat(0.0f));
-        roll.addKeyframe(0.8, AnimationValue::fromFloat(-1.2f));
-        roll.addKeyframe(1.8, AnimationValue::fromFloat(0.8f));
-        roll.addKeyframe(2.3, AnimationValue::fromFloat(0.4f));
-        roll.addKeyframe(2.8, AnimationValue::fromFloat(-0.6f));
-        roll.addKeyframe(3.4, AnimationValue::fromFloat(0.2f));
-        roll.addKeyframe(4.0, AnimationValue::fromFloat(1.0f));
+        roll.addKeyframe(1.55, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(2.60, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(3.00, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(6.00, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(6.80, AnimationValue::fromFloat(-1.0f));
+        roll.addKeyframe(7.40, AnimationValue::fromFloat(0.6f));
+        roll.addKeyframe(8.00, AnimationValue::fromFloat(0.8f));
 
         // Spring daylight: re-assert the selection and authored look as frame
         // tracks so they survive the animation host's weather reset order.
@@ -6675,7 +6760,7 @@ void MyApp::startPendingAnimationAutoTest() {
             AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Constant);
             t.displayName = name;
             t.addKeyframe(0.0, value, InterpolationMode::Constant);
-            t.addKeyframe(4.0, value, InterpolationMode::Constant);
+            t.addKeyframe(8.0, value, InterpolationMode::Constant);
         };
         constantTrack("environment.season", "Season (Spring)",
                       AnimationValue::fromFloat(0.0f));
@@ -6706,13 +6791,14 @@ void MyApp::startPendingAnimationAutoTest() {
                                                 InterpolationMode::Linear);
             t.displayName = "Cloud Time Scale";
             t.addKeyframe(0.0, AnimationValue::fromFloat(0.45f));
-            t.addKeyframe(4.0, AnimationValue::fromFloat(0.62f));
+            t.addKeyframe(4.0, AnimationValue::fromFloat(0.53f));
+            t.addKeyframe(8.0, AnimationValue::fromFloat(0.62f));
             AnimationTrack& w = seq.ensureTrack("environment.wind.speed",
                                                 InterpolationMode::Linear);
             w.displayName = "Wind Speed";
             w.addKeyframe(0.0, AnimationValue::fromFloat(0.55f));
-            w.addKeyframe(2.0, AnimationValue::fromFloat(0.70f));
-            w.addKeyframe(4.0, AnimationValue::fromFloat(0.62f));
+            w.addKeyframe(4.0, AnimationValue::fromFloat(0.70f));
+            w.addKeyframe(8.0, AnimationValue::fromFloat(0.62f));
         }
 
         // Keep the deterministic simulation weather block aligned with the
@@ -6936,13 +7022,13 @@ void MyApp::startPendingAnimationAutoTest() {
         seq.name = "Night Stadium Flyby";
         seq.durationSeconds = 8.0;
         seq.transition.type = SequenceTransition::Type::Cut;
-        seq.overlayLayers.clear();
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
         const uint32_t nightW = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1920)));
         const uint32_t nightH = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 1080)));
         RenderSettings rs = makeCinematicRenderSettings(
-            "football_stadium_night_flyby.mp4", outDir, nightW, nightH);
+            "football_stadium_night_flyby_banner.mp4", outDir, nightW, nightH);
         applyPreviewOverride(rs);
         seq.renderSettings = rs;
         project.renderSettings = rs;
@@ -7125,7 +7211,7 @@ void MyApp::startPendingAnimationAutoTest() {
         AnimationSequence& seq = project.sequences[0];
         seq.name = "Brick Wall Destruction";
         seq.durationSeconds = 4.0;
-        seq.overlayLayers.clear();
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
         seq.transition.type = SequenceTransition::Type::Cut;
         seq.wallDestruction.enabled = true;
         seq.wallDestruction.clamp();
@@ -7138,7 +7224,7 @@ void MyApp::startPendingAnimationAutoTest() {
         rs.height = wallH;
         rs.outputDirectory = outDir;
         rs.manifestPath = "manifest.json";
-        rs.videoPath = "brick_wall_destruction.mp4";
+        rs.videoPath = "brick_wall_destruction_banner.mp4";
         rs.outputMode = OutputMode::Mp4;
         rs.streamingEncode = false;
         rs.keepImageSequence = false;
@@ -7249,7 +7335,7 @@ void MyApp::startPendingAnimationAutoTest() {
         AnimationSequence& seq = project.sequences[0];
         seq.name = "Real Brick Wall Destruction";
         seq.durationSeconds = 12.0;
-        seq.overlayLayers.clear();
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
         seq.transition.type = SequenceTransition::Type::Cut;
         seq.realBrickDestruction.enabled = true;
         seq.realBrickDestruction.clamp();
@@ -7262,7 +7348,7 @@ void MyApp::startPendingAnimationAutoTest() {
         rs.height = brickH;
         rs.outputDirectory = outDir;
         rs.manifestPath = "manifest.json";
-        rs.videoPath = "real_brick_wall_destruction.mp4";
+        rs.videoPath = "real_brick_wall_destruction_banner.mp4";
         rs.outputMode = OutputMode::Mp4;
         rs.streamingEncode = false;
         rs.keepImageSequence = false;

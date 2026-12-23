@@ -1546,7 +1546,7 @@ bool AnimationStudioController::addWallDestructionSequence(std::string* error) {
     rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
     rs.manifestPath = "manifest.json";
     seq.renderSettings = rs;
-    seq.overlayLayers.clear();
+    seq.overlayLayers = OverlayLayer::brandingDefaults();
     seq.wallDestruction = SdfWallDestructionSettings{};
     seq.wallDestruction.enabled = true;
     seq.wallDestruction.clamp();
@@ -1600,7 +1600,7 @@ bool AnimationStudioController::addRealBrickWallDestructionSequence(std::string*
     rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
     rs.manifestPath = "manifest.json";
     seq.renderSettings = rs;
-    seq.overlayLayers.clear();
+    seq.overlayLayers = OverlayLayer::brandingDefaults();
     seq.realBrickDestruction = SdfMasonryWallDestructionSettings{};
     seq.realBrickDestruction.enabled = true;
     seq.realBrickDestruction.clamp();
@@ -1886,6 +1886,7 @@ bool AnimationStudioController::addBulletAnimationSequence(std::string* error) {
     AnimationSequence& seq = project_.sequences[static_cast<size_t>(project_.activeSequenceIndex)];
     seq.name = name;
     seq.durationSeconds = 6.0;
+    seq.overlayLayers = OverlayLayer::brandingDefaults();
     // The preset owns its copy of render settings (MP4 by default); per-sequence
     // export gives it a unique directory and slug-named video file.
     RenderSettings rs = project_.renderSettings;
@@ -1961,6 +1962,7 @@ bool AnimationStudioController::addParticlePhysicsSequence(std::string* error) {
     AnimationSequence& seq = project_.sequences[static_cast<size_t>(project_.activeSequenceIndex)];
     seq.name = name;
     seq.durationSeconds = 6.0;
+    seq.overlayLayers = OverlayLayer::brandingDefaults();
     RenderSettings rs = project_.renderSettings;
     if (rs.width == 0) rs.width = 1280;
     if (rs.height == 0) rs.height = 720;

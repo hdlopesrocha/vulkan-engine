@@ -16,6 +16,7 @@
 #include "src/core/animation/AnimationStudioRenderState.hpp"
 #include "src/core/animation/AnimationCommandRuntime.hpp"
 #include "src/core/animation/AnimationProject.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/geometry/sdf/types/SdfEffectConfig.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/app/controllers/AnimationEngineSnapshot.hpp"

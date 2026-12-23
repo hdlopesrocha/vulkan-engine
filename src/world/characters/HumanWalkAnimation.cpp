@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/core/animation/AnimationSequence.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/core/animation/AnimationTrack.hpp"
 #include "src/core/animation/AnimationValue.hpp"
 #include "src/core/character/CharacterBoneId.hpp"
@@ -102,12 +103,12 @@ AnimationProject HumanWalkAnimation::buildProject(
     seq.name = inPlace ? "Walk In-Place" : "Walk Forward";
     seq.durationSeconds = kDurationSeconds;
     seq.transition.type = SequenceTransition::Type::Cut;
-    seq.overlayLayers.clear();
+    seq.overlayLayers = OverlayLayer::brandingDefaults();
     seq.renderSettings = renderSettings;
     project.renderSettings = renderSettings;
     if (inPlace) {
-        seq.renderSettings.videoPath = "human_walk_in_place_4s.mp4";
-        project.renderSettings.videoPath = "human_walk_in_place_4s.mp4";
+        seq.renderSettings.videoPath = "human_walk_in_place_4s_banner.mp4";
+        project.renderSettings.videoPath = "human_walk_in_place_4s_banner.mp4";
     }
     seq.camera.lookAtTargetActive = true;
     seq.camera.showPath = true;
@@ -277,7 +278,7 @@ AnimationProject HumanWalkAnimation::buildProject(
     rs.height = 720;
     rs.outputDirectory = "output/animations";
     rs.manifestPath = "manifest.json";
-    rs.videoPath = "human_walk_4s.mp4";
+    rs.videoPath = "human_walk_4s_banner.mp4";
     rs.outputMode = OutputMode::Mp4;
     rs.streamingEncode = false;
     rs.keepImageSequence = false;

@@ -69,6 +69,15 @@ const char* BrickTextRuntime::glyphPattern(char c, int& width) {
                    "00001"
                    "00001"
                    "11110";
+        case '1':
+            width = 5;
+            return "00100"
+                   "01100"
+                   "00100"
+                   "00100"
+                   "00100"
+                   "00100"
+                   "01110";
         default:
             width = 0;
             return nullptr;

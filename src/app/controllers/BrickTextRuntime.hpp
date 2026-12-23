@@ -8,7 +8,7 @@
 
 #include "src/render/passes/octree/DynamicSdfRecord.hpp"
 
-// Deterministic time-authored dynamic SDF scene for the "v0.5.0" brick-sign
+// Deterministic time-authored dynamic SDF scene for the "v0.5.1" brick-sign
 // cinematic. The text is authored as chunky block glyphs on a run-bond-like
 // cell grid: each filled cell owns a mortar backing block (revealed row by row
 // from bottom to top, growing upward) followed by one clay brick that drops
@@ -18,7 +18,7 @@
 class BrickTextRuntime {
 public:
     struct Config {
-        std::string text = "v0.5.0";
+        std::string text = "v0.5.1";
         // Bottom-centre of the word in world space; the sign faces +Z.
         glm::vec3 origin{0.0f, 6.1f, 0.0f};
         float cellWidth = 1.62f;

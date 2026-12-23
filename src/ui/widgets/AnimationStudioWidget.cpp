@@ -1911,7 +1911,7 @@ void AnimationStudioWidget::renderOverlaysSection(bool locked) {
         layer.x = 0.0f;
         layer.y = 0.0f;
         layer.width = 0.0f;
-        layer.height = 0.0f;
+        layer.height = 480.0f;
         layer.opacity = 1.0f;
         seq.overlayLayers.push_back(std::move(layer));
         selectedOverlay_ = static_cast<int>(seq.overlayLayers.size()) - 1;
