@@ -33,6 +33,7 @@ inline constexpr const char* kSdfMaterialTestType = "sdf-materials";
 inline constexpr const char* kRealismTestType = "realism";
 inline constexpr const char* kProceduralTextureLabType = "procedural-texture-lab";
 inline constexpr const char* kWallDestructionType = "wall-destruction";
+inline constexpr const char* kRealBrickWallDestructionType = "real-brick-wall-destruction";
 inline constexpr const char* kSurfaceEffectsLabType = "surface-effects-lab";
 inline constexpr const char* kBrickTextCinematicType = "brick-text-cinematic";
 inline constexpr const char* kProceduralBiomeTextType = "procedural-biome-text";

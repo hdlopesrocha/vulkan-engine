@@ -45,7 +45,8 @@ Files:
 | `surface-mapping.vkscene` | Five mapping test objects sharing one material |
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |
-| `wall-destruction.vkscene` | Brick floor for the SDF wall destruction film |
+| `wall-destruction.vkscene` | Brick floor for the Voronoi SDF wall destruction film (Animation A): warm key/cool fill/cool rim/bounce/impact light rig, low-density volumetric dust environment and opt-in ACES filmic tone mapping |
+| `real-brick-wall-destruction.vkscene` | Brick floor for the independent individual-brick masonry destruction film (Animation B): same cinematic light/dust/tone-mapping setup, no Voronoi path |
 | `brick-text-cinematic.vkscene` | Alpine lake diorama and dynamic brick-sign "v0.5.0" cinematic; ten conifers use 90 `sceneConfiguration.leafCanopies` SDF leaf-cluster volumes (no crown spheres); the default Mediterranean `weatherProfile` stays enabled with `initialEnvironment.snow` disabled, and the autotest overlays smooth explicit environment tracks |
 | `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic; four rock outcrops use non-displacing natural rock brush indices 74/47/48/74 |
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |

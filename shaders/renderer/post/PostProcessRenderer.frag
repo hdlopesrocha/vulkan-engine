@@ -21,7 +21,7 @@ layout(push_constant) uniform WindDebugPush {
     vec4 emitterPositionRadius;  // offset 32  xyz world center, w halo radius (m)
     vec4 emitterColorIntensity;  // offset 48  rgb colour, w halo strength
     vec4 precipitation;          // offset 64  x rain intensity, y snow intensity, z lightning flash
-    vec4 volumetricParams;       // offset 80  x active, y debug output, zw reserved
+    vec4 volumetricParams;       // offset 80  x active, y debug output, z cinematic tone map, w exposure
 } windPush;
 
 // Final compositing pass: Sky + Solid + Water + Brush
@@ -1054,6 +1054,18 @@ void main() {
         }
         outColor = vec4(clamp(moonDbg, 0.0, 1.0), 1.0);
         return;
+    }
+    // Opt-in cinematic HDR presentation: finalColor is accumulated in linear
+    // light; apply exposure and an ACES-style filmic shoulder only for scenes
+    // that author initialEnvironment.cinematicToneMapping. Default scenes keep
+    // the established display-referred output unchanged.
+    if (windPush.volumetricParams.z > 0.5) {
+        const float exposure = max(windPush.volumetricParams.w, 0.1);
+        vec3 x = max(finalColor, vec3(0.0)) * exposure;
+        // Narkowicz ACES filmic fit; preserves shadow detail and rolls bright
+        // rim/specular highlights smoothly instead of clipping.
+        x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+        finalColor = clamp(x, vec3(0.0), vec3(1.0));
     }
     outColor = vec4(finalColor, 1.0);
 }

@@ -29,6 +29,12 @@ struct DynamicSdfBodyGpu {
     // 1 shirt, 2 pants, 3 shoes, 4 hair, 5 eye); meta.x carries a stable seed.
     static constexpr uint32_t kCapsule = 8u;
     static constexpr uint32_t kEllipsoid = 9u;
+    // Individual-brick masonry mortar backing slab: rounded recessed box
+    // (shape.x bevel radius, shape.yzw half extents) carved by per-detached-
+    // brick spheres stored in the shared plane buffer (meta.y start,
+    // meta.z count). Used only by the Real Brick Wall Destruction film; no
+    // Voronoi or arbitrary fragment data is involved.
+    static constexpr uint32_t kMortarLattice = 10u;
 
     glm::vec4 posType{0.0f};      // xyz body position, w unused
     glm::vec4 rot{0.0f, 0.0f, 0.0f, 1.0f}; // xyzw world <- local quaternion

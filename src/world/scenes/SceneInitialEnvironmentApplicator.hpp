@@ -6,8 +6,9 @@ struct SkySettings;
 struct CloudSettings;
 struct AtmosphereSettings;
 struct WaterSettings;
+struct VolumetricSunlightSettings;
 namespace lighting { class LightCollection; }
-namespace weather { class WeatherSystem; struct WindSettings; }
+namespace weather { class WeatherSystem; struct WindSettings; struct DustSettings; }
 
 // Applies a `.vkscene` / `.vkanim` `initialEnvironment` document block to the
 // live scene targets. The block is authored JSON (weather selection plus
@@ -23,5 +24,10 @@ public:
                       AtmosphereSettings& atmosphere,
                       weather::WindSettings& wind,
                       lighting::LightCollection& lights,
-                      weather::WeatherSystem& weatherSystem);
+                      weather::WeatherSystem& weatherSystem,
+                      VolumetricSunlightSettings* volumetricSunlight = nullptr);
+    static void applyDust(const geojson::Value& block,
+                          weather::DustSettings& dust);
+    static void applyVolumetricSunlight(const geojson::Value& block,
+                                        VolumetricSunlightSettings& settings);
 };

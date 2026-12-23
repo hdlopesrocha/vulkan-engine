@@ -4,7 +4,7 @@
   "version": 1,
   "metadata": {
     "name": "Wall Destruction",
-    "description": "Static procedural brick floor slab for the dynamic SDF brick-wall rigid-body destruction film; wall, sphere, fragments and debris come from the simulation layer.",
+    "description": "Static procedural brick floor slab for the Voronoi SDF brick-wall destruction film; improved cinematic light rig, illuminated dust and filmic HDR presentation. Wall, sphere, Voronoi fragments and debris come from the simulation layer.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-21T00:00:00Z"
   },
@@ -37,43 +37,100 @@
   "lights": [
     {
       "type": "directional",
-      "name": "Wall Key",
+      "name": "Key Light",
       "enabled": true,
       "castShadows": true,
       "color": [
         1.0,
-        0.93,
-        0.82
+        0.88,
+        0.72
       ],
-      "intensity": 1.25,
+      "intensity": 1.5,
       "direction": [
-        -0.755616387,
-        -0.4539905,
-        -0.472161522
+        -0.66,
+        -0.56,
+        -0.5
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Soft Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.5,
+        0.68,
+        1.0
+      ],
+      "intensity": 0.22,
+      "direction": [
+        0.62,
+        -0.22,
+        -0.75
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Rim Light",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.5,
+        0.7,
+        1.0
+      ],
+      "intensity": 1.35,
+      "direction": [
+        -0.5,
+        -0.5,
+        0.7
       ]
     },
     {
       "type": "point",
-      "name": "Wall Rim",
+      "name": "Floor Bounce",
       "enabled": true,
-      "castShadows": true,
+      "castShadows": false,
       "color": [
-        0.72,
-        0.84,
-        1.0
+        1.0,
+        0.7,
+        0.42
       ],
-      "intensity": 180,
+      "intensity": 0.55,
       "position": [
-        -260,
-        190,
-        -220
+        0.5,
+        0.35,
+        1.5
       ],
       "attenuation": [
         1.0,
-        0.05,
-        0.002
+        0.18,
+        0.1
       ],
-      "range": 1400
+      "range": 6.5
+    },
+    {
+      "type": "point",
+      "name": "Impact Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.82,
+        0.58
+      ],
+      "intensity": 0.35,
+      "position": [
+        0.0,
+        1.0,
+        1.15
+      ],
+      "attenuation": [
+        1.0,
+        0.25,
+        0.18
+      ],
+      "range": 5.0
     }
   ],
   "sceneConfiguration": {
@@ -109,7 +166,84 @@
     }
   },
   "terrainConfiguration": {},
-  "initialEnvironment": {},
+  "initialEnvironment": {
+    "weather": {
+      "enabled": true,
+      "preset": "Clear",
+      "season": "Summer",
+      "timeOfDay": "Afternoon"
+    },
+    "sky": {
+      "horizonColor": [
+        0.26,
+        0.32,
+        0.42
+      ],
+      "zenithColor": [
+        0.02,
+        0.04,
+        0.1
+      ],
+      "warmth": 0.25
+    },
+    "clouds": {
+      "enabled": true,
+      "lowCoverage": 0.2,
+      "midCoverage": 0.16,
+      "highCoverage": 0.1,
+      "densityScale": 0.5,
+      "exposure": 0.45,
+      "raymarchSteps": 12,
+      "lightSteps": 3
+    },
+    "atmosphere": {
+      "enabled": true,
+      "density": 0.0004,
+      "distanceDensity": 0.0002,
+      "color": [
+        0.45,
+        0.52,
+        0.62
+      ],
+      "sunScattering": 0.6
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.35,
+      "amplitude": 0.15,
+      "fbmFrequency": 0.5
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0,
+      "temperatureC": 18.0
+    },
+    "dust": {
+      "enabled": true,
+      "density": 0.012,
+      "coverage": 0.18,
+      "height": 0.75,
+      "baseHeight": 0.0,
+      "noiseScale": 0.14,
+      "octaves": 2,
+      "turbulence": 0.3,
+      "domainWarp": 0.2,
+      "windResponse": 0.08,
+      "speed": 0.15,
+      "steps": 10,
+      "maxDistance": 9.0,
+      "brightness": 0.2,
+      "color": [
+        0.6,
+        0.48,
+        0.36
+      ]
+    },
+    "cinematicToneMapping": {
+      "enabled": true,
+      "exposure": 0.68
+    }
+  },
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],

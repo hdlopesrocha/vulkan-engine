@@ -6,6 +6,7 @@
 #include "src/render/passes/post/PostProcessSurfaceResources.hpp"
 #include "src/render/gpu/ubo/MatrixLensFlareUniform.hpp"
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <array>
 #include "src/render/scene/CommandBufferState.hpp"
 
@@ -88,8 +89,18 @@ public:
     VkSampler getLinearSampler() const { return linearSampler; }
 
     void setRenderSize(uint32_t width, uint32_t height);
+    // Opt-in filmic HDR tone mapping for cinematic scenes authored with an
+    // initialEnvironment.cinematicToneMapping block. Defaults disabled so
+    // every unrelated scene stays on the established display-referred path.
+    void setCinematicToneMapping(bool enabled, float exposure = 1.0f) {
+        cinematicToneMappingEnabled_ = enabled;
+        cinematicToneMappingExposure_ =
+            std::clamp(std::isfinite(exposure) ? exposure : 1.0f, 0.1f, 4.0f);
+    }
 
 private:
+    bool cinematicToneMappingEnabled_ = false;
+    float cinematicToneMappingExposure_ = 1.0f;
     void createSampler(VulkanApp* app);
     void createPipeline(VulkanApp* app);
     void createDescriptorSets(VulkanApp* app);

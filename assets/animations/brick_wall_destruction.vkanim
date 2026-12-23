@@ -259,54 +259,129 @@
           "shadowsEnabled": true
         }
       },
-      "overlayLayers": [
-        {
-          "id": "branding-logo",
-          "name": "Logo",
-          "type": "image",
-          "enabled": true,
-          "opacity": 1,
-          "x": 16,
-          "y": 16,
-          "width": 128,
-          "height": 128,
-          "imagePath": "assets/branding/logo.png",
-          "text": "",
-          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
-          "fontSize": 32,
-          "lineHeight": 32,
-          "color": [
-            1,
-            1,
-            1,
-            1
-          ],
-          "shadow": true
+      "realBrickDestruction": {
+        "enabled": false,
+        "wall": {
+          "width": 2.4749999046325684,
+          "height": 2.015000104904175,
+          "thickness": 0.10249999910593033,
+          "brickLength": 0.2150000035762787,
+          "brickHeight": 0.06499999761581421,
+          "brickDepth": 0.10249999910593033,
+          "mortar": 0.009999999776482582,
+          "mortarRecess": 0.006000000052154064,
+          "brickDensity": 1900,
+          "mortarDensity": 2000,
+          "irregularity": 0.25,
+          "seed": 7331
         },
-        {
-          "id": "branding-credit",
-          "name": "Developed By",
-          "type": "text",
-          "enabled": true,
-          "opacity": 1,
-          "x": 156,
-          "y": 48,
-          "width": 0,
-          "height": 0,
-          "imagePath": "",
-          "text": "developed by:\nhdlopesrocha",
-          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
-          "fontSize": 32,
-          "lineHeight": 32,
-          "color": [
-            1,
-            1,
-            1,
-            1
+        "sphere": {
+          "radius": 0.5,
+          "density": 7800,
+          "startPosition": [
+            0,
+            0.5,
+            16.5
           ],
-          "shadow": true
+          "initialVelocity": [
+            0,
+            0,
+            -8
+          ],
+          "initialAngularVelocity": [
+            -16,
+            0,
+            0
+          ]
+        },
+        "structure": {
+          "mortarStrength": 1,
+          "directImpactRadius": 0.5600000023841858,
+          "damageRadius": 1.75,
+          "crackSpeed": 0.5799999833106995,
+          "supportDelay": 0.550000011920929,
+          "neighborLoad": 0.5,
+          "bondFailureLoad": 0.949999988079071,
+          "impactImpulse": 1,
+          "randomSeed": 9241
+        },
+        "physics": {
+          "gravity": 9.8100004196167,
+          "simulationFrequency": 30,
+          "solverIterations": 10,
+          "substeps": 4,
+          "restitution": 0.11999999731779099,
+          "staticFriction": 0.699999988079071,
+          "dynamicFriction": 0.5,
+          "contactTolerance": 0.001500000013038516,
+          "sleepingLinearThreshold": 0.04500000178813934,
+          "sleepingAngularThreshold": 0.10000000149011612,
+          "sleepTime": 0.550000011920929,
+          "continuousCollision": true
+        },
+        "visual": {
+          "dustIntensity": 1,
+          "secondaryDebris": 1,
+          "dustEnabled": true,
+          "debrisEnabled": true,
+          "shadowsEnabled": true
         }
-      ],
+      },
+      "matrixSphere": {
+        "sphereRadius": 1.5,
+        "sphereTransparency": 0.7200000286102295,
+        "sphereEmissionIntensity": 1.149999976158142,
+        "sphereEmissionColor": [
+          0.07999999821186066,
+          0.8999999761581421,
+          0.23999999463558197
+        ],
+        "sphereRimIntensity": 0.8500000238418579,
+        "sphereInternalIllumination": 1,
+        "sphereColor": [
+          0.00800000037997961,
+          0.054999999701976776,
+          0.019999999552965164
+        ],
+        "rainDepthDistribution": 0.5,
+        "rainDensity": 1,
+        "rainStreamCount": 260,
+        "rainCharsPerStream": 26,
+        "rainSpeed": 1.0499999523162842,
+        "rainSpeedVariation": 0.44999998807907104,
+        "rainStreamLength": 3.200000047683716,
+        "rainChangeInterval": 0.14000000059604645,
+        "rainGlyphSize": 0.11500000208616257,
+        "rainBrightness": 1.350000023841858,
+        "rainSeed": 196883,
+        "rainTrailIntensity": 1,
+        "glyphShadowsEnabled": true,
+        "glyphShadowIntensity": 1,
+        "glyphShadowSoftness": 0.550000011920929,
+        "glyphShadowBias": 0.006000000052154064,
+        "glyphShadowResolution": 512,
+        "glyphShadowOpacity": 0.8199999928474426,
+        "glyphShadowDistance": 3.5,
+        "glyphShadowReceiverStrength": 1,
+        "glyphShadowOnShell": true,
+        "glyphShadowBetweenSymbols": true,
+        "lensFlareEnabled": true,
+        "lensFlareIntensity": 1,
+        "lensFlareThreshold": 0.3499999940395355,
+        "lensFlareHaloRadius": 0.1599999964237213,
+        "lensFlareStreakIntensity": 0.550000011920929,
+        "lensFlareStreakLength": 0.30000001192092896,
+        "lensFlareGhostIntensity": 0.25,
+        "lensFlareGhostCount": 4,
+        "lensFlareChromaticStrength": 0.20000000298023224,
+        "lensFlareStarburstIntensity": 0.11999999731779099,
+        "lensFlareOcclusionStrength": 0.800000011920929,
+        "cameraDistance": 6.5,
+        "cameraOrbitDegrees": 5,
+        "cameraPushIn": 0.699999988079071,
+        "cameraFovDegrees": 42
+      },
+      "overlayLayers": [],
       "tracks": [
         {
           "propertyId": "camera.position",

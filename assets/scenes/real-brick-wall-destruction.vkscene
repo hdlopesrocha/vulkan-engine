@@ -1,0 +1,290 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Real Brick Wall Destruction",
+    "description": "Static procedural brick floor slab for the individual-brick masonry destruction film: thousands of independent rectangular bricks with mortar/support bonds, debris and dust from the masonry simulation layer. No Voronoi fragmentation.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "real-brick-wall-destruction",
+  "sceneName": "Real Brick Wall Destruction",
+  "worldSize": 64,
+  "chunkSize": 2,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Real Brick Wall Destruction",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      3.4,
+      2.3,
+      7.0
+    ],
+    "yawDeg": 20.0,
+    "pitchDeg": -8.5,
+    "rollDeg": 0.0,
+    "farPlane": 2000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Key Light",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.88,
+        0.72
+      ],
+      "intensity": 1.5,
+      "direction": [
+        -0.66,
+        -0.56,
+        -0.5
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Soft Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.5,
+        0.68,
+        1.0
+      ],
+      "intensity": 0.22,
+      "direction": [
+        0.62,
+        -0.22,
+        -0.75
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Rim Light",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.5,
+        0.7,
+        1.0
+      ],
+      "intensity": 1.35,
+      "direction": [
+        -0.5,
+        -0.5,
+        0.7
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Floor Bounce",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.7,
+        0.42
+      ],
+      "intensity": 0.55,
+      "position": [
+        0.5,
+        0.35,
+        1.5
+      ],
+      "attenuation": [
+        1.0,
+        0.18,
+        0.1
+      ],
+      "range": 6.5
+    },
+    {
+      "type": "point",
+      "name": "Impact Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.82,
+        0.58
+      ],
+      "intensity": 0.35,
+      "position": [
+        0.0,
+        1.0,
+        1.15
+      ],
+      "attenuation": [
+        1.0,
+        0.25,
+        0.18
+      ],
+      "range": 5.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "wall-destruction",
+    "rootHalfExtent": 24,
+    "tileSize": 2,
+    "simplifier": 0.005,
+    "floor": {
+      "center": [
+        0,
+        -1.5,
+        0
+      ],
+      "size": [
+        40,
+        3,
+        40
+      ]
+    },
+    "brickMaterialBase": 57,
+    "wall": {
+      "width": 2.475,
+      "height": 2.015,
+      "thickness": 0.1025,
+      "brickLength": 0.215,
+      "brickHeight": 0.065,
+      "brickDepth": 0.1025,
+      "mortar": 0.01
+    },
+    "structure": {
+      "mortarStrength": 1.0,
+      "supportDelay": 0.55,
+      "crackSpeed": 0.58,
+      "directImpactRadius": 0.56,
+      "damageRadius": 1.75
+    },
+    "physics": {
+      "fixedHz": 120,
+      "gravity": -9.81,
+      "outputFps": 30,
+      "substepsPerFrame": 4
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {
+    "weather": {
+      "enabled": true,
+      "preset": "Clear",
+      "season": "Summer",
+      "timeOfDay": "Afternoon"
+    },
+    "sky": {
+      "horizonColor": [
+        0.26,
+        0.32,
+        0.42
+      ],
+      "zenithColor": [
+        0.02,
+        0.04,
+        0.1
+      ],
+      "warmth": 0.25
+    },
+    "clouds": {
+      "enabled": true,
+      "lowCoverage": 0.2,
+      "midCoverage": 0.16,
+      "highCoverage": 0.1,
+      "densityScale": 0.5,
+      "exposure": 0.45,
+      "raymarchSteps": 12,
+      "lightSteps": 3
+    },
+    "atmosphere": {
+      "enabled": true,
+      "density": 0.0004,
+      "distanceDensity": 0.0002,
+      "color": [
+        0.45,
+        0.52,
+        0.62
+      ],
+      "sunScattering": 0.6
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.35,
+      "amplitude": 0.15,
+      "fbmFrequency": 0.5
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0,
+      "temperatureC": 18.0
+    },
+    "dust": {
+      "enabled": true,
+      "density": 0.012,
+      "coverage": 0.18,
+      "height": 0.75,
+      "baseHeight": 0.0,
+      "noiseScale": 0.14,
+      "octaves": 2,
+      "turbulence": 0.3,
+      "domainWarp": 0.2,
+      "windResponse": 0.08,
+      "speed": 0.15,
+      "steps": 10,
+      "maxDistance": 9.0,
+      "brightness": 0.2,
+      "color": [
+        0.6,
+        0.48,
+        0.36
+      ]
+    },
+    "cinematicToneMapping": {
+      "enabled": true,
+      "exposure": 0.68
+    }
+  },
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "brick-floor",
+      "label": "procedural brick floor stamped (top y=0, static octree preserved)",
+      "shape": "box",
+      "center": [
+        0,
+        -1.5,
+        0
+      ],
+      "halfExtents": [
+        20.0,
+        1.5,
+        20.0
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "tileSize": 2,
+      "simplifier": 0.005
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "dynamic-sdf",
+    "masonry-destruction",
+    "physics"
+  ],
+  "dependencyVersions": {}
+}

@@ -63,6 +63,7 @@
 // revision records OctreeDerive.comp and barriers its writes to that slot's
 // march (see recordDerive()).
 class SdfWallDestructionSimulation;
+class SdfMasonryWallSimulation;
 
 class OctreeRaymarchRenderer : public Renderer {
 public:
@@ -471,6 +472,13 @@ public:
     void setDynamicSdfSimulation(const SdfWallDestructionSimulation* simulation) {
         dynamicSdfSimulation_ = simulation;
     }
+    // Individual-brick masonry simulation (Real Brick Wall Destruction).
+    // When set and enabled it uploads one compact record per brick plus the
+    // shared mortar backing and debris; precedence is override > masonry >
+    // Voronoi wall simulation.
+    void setDynamicSdfMasonrySimulation(const SdfMasonryWallSimulation* simulation) {
+        dynamicSdfMasonrySimulation_ = simulation;
+    }
     // Direct analytic body list for time-authored cinematic dynamic SDF
     // scenes (for example the brick-text construction). When non-null it takes
     // precedence over the wall-destruction simulation; records are copied up
@@ -795,6 +803,7 @@ private:
     Buffer surfaceWaterDummy_{};
     Buffer compressedStaging_{};
     const SdfWallDestructionSimulation* dynamicSdfSimulation_ = nullptr;
+    const SdfMasonryWallSimulation* dynamicSdfMasonrySimulation_ = nullptr;
     const std::vector<DynamicSdfBodyGpu>* dynamicSdfBodiesOverride_ = nullptr;
     std::array<DynamicSdfSlot, RAYMARCH_FRAMES> dynamicSdfSlots_{};
     VkDeviceSize compressedStagingCapacity_ = 0;

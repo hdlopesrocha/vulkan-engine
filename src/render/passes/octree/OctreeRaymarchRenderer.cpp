@@ -10,6 +10,7 @@
 #include "src/render/gpu/pipeline/PipelinePriority.hpp"
 #include "src/render/gpu/includes/debug/DebugMode.hpp"
 #include "src/geometry/physics/SdfWallDestructionSimulation.hpp"
+#include "src/geometry/physics/SdfMasonryWallSimulation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -3148,6 +3149,103 @@ void OctreeRaymarchRenderer::uploadDynamicSdf(uint32_t frameIndex) {
         if (count > 0u) std::memcpy(bodies, src.data(), count * sizeof(DynamicSdfBodyGpu));
         slot.bodyCount = count;
         params.counts = glm::uvec4(count, 0u, 0u, 0u);
+        std::memcpy(slot.params.mappedData, &params, sizeof(params));
+        return;
+    }
+    const SdfMasonryWallSimulation* masonry = dynamicSdfMasonrySimulation_;
+    if (masonry && masonry->settings().enabled && !masonry->bricks().empty()) {
+        auto* bodies = static_cast<DynamicSdfBodyGpu*>(slot.bodies.mappedData);
+        auto* planes = static_cast<glm::vec4*>(slot.planes.mappedData);
+        const SdfRigidBodyWorld& world = masonry->world();
+        uint32_t bodyCount = 0u;
+        uint32_t planeCount = 0u;
+        // Shared recessed mortar backing/carve record (one SDF for the wall).
+        {
+            DynamicSdfBodyGpu rec{};
+            const glm::vec3 wallPos = masonry->wallPosition();
+            const glm::vec3 half = masonry->mortarHalfExtents();
+            rec.posType = glm::vec4(wallPos, 0.0f);
+            rec.rot = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+            const glm::vec3 boundHalf = masonry->wallHalfExtents() +
+                                        glm::vec3(0.015f);
+            rec.boundsMin = glm::vec4(wallPos - boundHalf, 0.0f);
+            rec.boundsMax = glm::vec4(wallPos + boundHalf, 0.0f);
+            rec.shape = glm::vec4(0.003f, half.x, half.y, half.z);
+            const uint32_t planeStart = planeCount;
+            for (const SdfMasonryWallSimulation::Brick& brick :
+                 masonry->bricks()) {
+                if (!brick.dynamic || planeCount >= kDynamicSdfMaxPlanes)
+                    continue;
+                const float radius =
+                    glm::length(brick.halfExtents) + 0.006f;
+                planes[planeCount++] =
+                    glm::vec4(brick.localCenter, radius);
+            }
+            const uint32_t carveCount = planeCount - planeStart;
+            rec.meta = glm::uvec4(masonry->settings().wall.seed,
+                                  planeStart, carveCount,
+                                  DynamicSdfBodyGpu::kMortarLattice);
+            bodies[bodyCount++] = rec;
+        }
+        constexpr float kBevel = 0.006f;
+        for (const SdfMasonryWallSimulation::Brick& brick :
+             masonry->bricks()) {
+            if (bodyCount >= kDynamicSdfMaxBodies) break;
+            const SdfRigidBody* body = world.findBody(brick.bodyId);
+            if (!body) continue;
+            DynamicSdfBodyGpu rec{};
+            rec.posType = glm::vec4(body->position, 0.0f);
+            const glm::quat q = glm::normalize(body->orientation);
+            rec.rot = glm::vec4(q.x, q.y, q.z, q.w);
+            rec.boundsMin = glm::vec4(body->worldBoundsMin, 0.0f);
+            rec.boundsMax = glm::vec4(body->worldBoundsMax, 0.0f);
+            rec.shape = glm::vec4(kBevel, brick.halfExtents.x,
+                                  brick.halfExtents.y, brick.halfExtents.z);
+            rec.meta = glm::uvec4(
+                brick.seed,
+                (static_cast<uint32_t>(brick.row) << 16u) |
+                    static_cast<uint32_t>(brick.col & 0xFFFF),
+                brick.dynamic ? 1u : 0u,
+                DynamicSdfBodyGpu::kBrickBlock);
+            bodies[bodyCount++] = rec;
+        }
+        if (const SdfRigidBody* sphere = world.findBody(masonry->sphereBodyId());
+            sphere && bodyCount < kDynamicSdfMaxBodies) {
+            DynamicSdfBodyGpu rec{};
+            rec.posType = glm::vec4(sphere->position, 0.0f);
+            const glm::quat q = glm::normalize(sphere->orientation);
+            rec.rot = glm::vec4(q.x, q.y, q.z, q.w);
+            rec.boundsMin = glm::vec4(sphere->worldBoundsMin, 0.0f);
+            rec.boundsMax = glm::vec4(sphere->worldBoundsMax, 0.0f);
+            rec.shape = glm::vec4(masonry->settings().sphere.radius,
+                                  0.0f, 0.0f, 0.0f);
+            rec.meta = glm::uvec4(0u, 0u, 0u, DynamicSdfBodyGpu::kSphere);
+            bodies[bodyCount++] = rec;
+        }
+        for (const SdfDebrisParticle& p : masonry->debrisParticles()) {
+            if (!p.active || bodyCount >= kDynamicSdfMaxBodies) continue;
+            if (!masonry->settings().visual.debrisEnabled && p.kind == 1u)
+                continue;
+            if (!masonry->settings().visual.dustEnabled && p.kind == 0u)
+                continue;
+            DynamicSdfBodyGpu rec{};
+            rec.posType = glm::vec4(p.position, 0.0f);
+            rec.rot = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+            const glm::vec3 r(p.radius * 1.05f);
+            rec.boundsMin = glm::vec4(p.position - r, 0.0f);
+            rec.boundsMax = glm::vec4(p.position + r, 0.0f);
+            rec.shape = glm::vec4(p.radius, 0.0f, 0.0f, 0.0f);
+            uint32_t seedBits = 0u;
+            std::memcpy(&seedBits, &p.seed, sizeof(seedBits));
+            rec.meta = glm::uvec4(
+                seedBits, 0u, 0u,
+                p.kind == 0u ? DynamicSdfBodyGpu::kDust
+                             : DynamicSdfBodyGpu::kChip);
+            bodies[bodyCount++] = rec;
+        }
+        slot.bodyCount = bodyCount;
+        slot.planeCount = planeCount;
+        params.counts = glm::uvec4(bodyCount, planeCount, 0u, 0u);
         std::memcpy(slot.params.mappedData, &params, sizeof(params));
         return;
     }

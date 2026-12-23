@@ -30,7 +30,7 @@ live in `src/app/scenes/`.
 | `SceneContentBuilder.hpp`, `SceneCameraPose.hpp` | Generic content-builder interface (layers/handlers, impostor/foliage bindings, event listener, camera pose). |
 | `SceneType.hpp` | Registry entry (`id`, `displayName`, presentation flags, `makeBuilder`, `cameraPose`, authoritative `SceneDocument`). |
 | `SceneLightPresets.hpp/.cpp` | Applies authored lights from `.vkscene` documents. |
-| `SceneInitialEnvironmentApplicator.hpp/.cpp` | Applies `.vkscene`/`.vkanim` `initialEnvironment` blocks. |
+| `SceneInitialEnvironmentApplicator.hpp/.cpp` | Applies `.vkscene`/`.vkanim` `initialEnvironment` blocks (weather/sky/clouds/atmosphere/wind/sun/snow/fog/lights plus dust and optional volumetric-sunlight settings; `applyDust`/`applyVolumetricSunlight` exposed for recipe replay). |
 | `document/` | `.vkscene` format/library plus the generic `SceneDocumentScene` builder (authored object interpreter, specialized view components, world component adapters). |
 | `program/` | Data-driven `.vkscene` scene program compiler/runner (`SceneProgram`, `SceneProgramScene`). |
 | `components/` | Generic terrain/biome components (`HeightmapIslandTerrain`, `OpenWorldTerrain`, `LisbonTerrain`, `MadeiraTerrain`, `DesertBiome`) driven by document configuration. |
@@ -51,10 +51,11 @@ live in `src/app/scenes/`.
 Every built-in scene is a `.vkscene` file:
 - object/list scenes (lighting, volumetric-sunlight, visibility,
   sdf-materials, realism, music, surface-mapping, blend-test, pattern-test,
-  displacement-test, wall-destruction, surface-effects-lab,
+  displacement-test, wall-destruction, real-brick-wall-destruction, surface-effects-lab,
   brick-text-cinematic, procedural-biome-text) author all geometry in
   `objects` or a `program`;
-- football-stadium is a complete `sceneConfiguration.program` document;
+- `real-brick-wall-destruction` shares the procedural brick floor object and hosts the individual-brick masonry film (Animation B); `wall-destruction` hosts the Voronoi film (Animation A) with the improved light rig/environment, both consuming dynamic SDF simulation layers;
+- football-stadium is a complete `sceneConfiguration.models` model-program document;
 - world scenes author terrain/water/forest/rock/plant/model placements and
   runtime recipes in `sceneConfiguration`; satellite-DEM scenes reference
   `.vkmodel` landmark documents from `sceneConfiguration.models`;

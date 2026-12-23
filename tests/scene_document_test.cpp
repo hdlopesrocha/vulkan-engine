@@ -57,8 +57,8 @@ void testBuiltins() {
     std::string error;
     check(library.loadBuiltins(&error), "built-in scene document library loads");
     if (!error.empty()) std::fprintf(stderr, "library error: %s\n", error.c_str());
-    check(library.documents().size() == 27,
-          "27 built-in .vkscene documents loaded (" +
+    check(library.documents().size() == 28,
+          "28 built-in .vkscene documents loaded (" +
               std::to_string(library.documents().size()) + ")");
 
     const std::set<std::string> expected = {
@@ -66,6 +66,7 @@ void testBuiltins() {
         "madeira", "desert", "test", "music", "pattern-test", "blend-test",
         "displacement-test", "visibility-test", "lighting-test",
         "surface-mapping", "sdf-materials", "realism", "wall-destruction",
+        "real-brick-wall-destruction",
         "surface-effects-lab", "procedural-texture-lab",
         "brick-text-cinematic", "procedural-biome-text", "football-stadium",
         "human-character", "volumetric-sunlight", "matrix-sphere"};

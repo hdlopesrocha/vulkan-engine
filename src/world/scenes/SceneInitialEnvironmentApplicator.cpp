@@ -14,6 +14,8 @@
 #include "src/world/weather/SkySettings.hpp"
 #include "src/world/weather/SnowSettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/DustSettings.hpp"
+#include "src/world/weather/VolumetricSunlightSettings.hpp"
 #include "src/world/weather/WindSettings.hpp"
 
 namespace {
@@ -204,10 +206,81 @@ void applySun(lighting::DirectionalLight* sun, const geojson::Value& block) {
 
 } // namespace
 
+void SceneInitialEnvironmentApplicator::applyDust(
+        const geojson::Value& block, weather::DustSettings& dust) {
+    if (!block.isObject()) return;
+    readBool(block, "enabled", dust.enabled);
+    readNumber(block, "density", dust.density);
+    readNumber(block, "coverage", dust.coverage);
+    readNumber(block, "height", dust.height);
+    readNumber(block, "baseHeight", dust.baseHeight);
+    readNumber(block, "noiseScale", dust.noiseScale);
+    float octaves = static_cast<float>(dust.octaves);
+    if (readNumber(block, "octaves", octaves))
+        dust.octaves = std::clamp(static_cast<int>(std::lround(octaves)), 1, 6);
+    readNumber(block, "turbulence", dust.turbulence);
+    readNumber(block, "domainWarp", dust.domainWarp);
+    readNumber(block, "windResponse", dust.windResponse);
+    readNumber(block, "speed", dust.speed);
+    float steps = static_cast<float>(dust.steps);
+    if (readNumber(block, "steps", steps))
+        dust.steps = std::clamp(static_cast<int>(std::lround(steps)), 8, 64);
+    readNumber(block, "maxDistance", dust.maxDistance);
+    readNumber(block, "brightness", dust.brightness);
+    glm::vec3 color;
+    if (readVec3(documentJsonMember(block, "color"), color)) dust.color = color;
+}
+
+void SceneInitialEnvironmentApplicator::applyVolumetricSunlight(
+        const geojson::Value& block, VolumetricSunlightSettings& settings) {
+    if (!block.isObject()) return;
+    readBool(block, "enabled", settings.enabled);
+    readBool(block, "crepuscular", settings.crepuscular);
+    readNumber(block, "intensity", settings.intensity);
+    readNumber(block, "scattering", settings.scattering);
+    readNumber(block, "maxDistance", settings.maxDistance);
+    readNumber(block, "density", settings.density);
+    readNumber(block, "resolutionScale", settings.resolutionScale);
+    float samples = static_cast<float>(settings.samples);
+    if (readNumber(block, "samples", samples))
+        settings.samples = std::clamp(static_cast<int>(std::lround(samples)), 8, 128);
+    readNumber(block, "earlyOutTransmittance", settings.earlyOutTransmittance);
+    readNumber(block, "sunScattering", settings.sunScattering);
+    readBool(block, "sunShadows", settings.sunShadows);
+    readNumber(block, "shadowMaxDistance", settings.shadowMaxDistance);
+    readNumber(block, "shadowSoftness", settings.shadowSoftness);
+    float shadowSteps = static_cast<float>(settings.shadowSteps);
+    if (readNumber(block, "shadowSteps", shadowSteps))
+        settings.shadowSteps = std::clamp(static_cast<int>(std::lround(shadowSteps)), 1, 64);
+    readNumber(block, "shadowCellSize", settings.shadowCellSize);
+    readNumber(block, "shaftIntensity", settings.shaftIntensity);
+    readNumber(block, "shaftContrast", settings.shaftContrast);
+    readNumber(block, "shaftAnisotropy", settings.shaftAnisotropy);
+    readNumber(block, "rayleigh", settings.rayleigh);
+    readNumber(block, "mie", settings.mie);
+    readNumber(block, "mieAnisotropy", settings.mieAnisotropy);
+    readNumber(block, "forwardScattering", settings.forwardScattering);
+    readNumber(block, "backwardScattering", settings.backwardScattering);
+    glm::vec3 color;
+    if (readVec3(documentJsonMember(block, "color"), color)) settings.color = color;
+    readNumber(block, "homogeneousFog", settings.homogeneousFog);
+    readNumber(block, "scaleHeight", settings.scaleHeight);
+    readNumber(block, "referenceAltitude", settings.referenceAltitude);
+    readNumber(block, "localDensity", settings.localDensity);
+    readNumber(block, "localRange", settings.localRange);
+    readBool(block, "cloudShadows", settings.cloudShadows);
+    readNumber(block, "cloudShadowStrength", settings.cloudShadowStrength);
+    readBool(block, "temporalEnabled", settings.temporalEnabled);
+    readNumber(block, "temporalHistory", settings.temporalHistory);
+    readNumber(block, "depthRejection", settings.depthRejection);
+    sanitizeVolumetricSunlightSettings(settings);
+}
+
 void SceneInitialEnvironmentApplicator::apply(
     const geojson::Value& block, SkySettings& sky, CloudSettings& clouds,
     AtmosphereSettings& atmosphere, weather::WindSettings& wind,
-    lighting::LightCollection& lights, weather::WeatherSystem& weatherSystem) {
+    lighting::LightCollection& lights, weather::WeatherSystem& weatherSystem,
+    VolumetricSunlightSettings* volumetricSunlight) {
     if (!block.isObject()) return;
 
     if (const geojson::Value* weather = documentJsonMember(block, "weather");
@@ -276,5 +349,16 @@ void SceneInitialEnvironmentApplicator::apply(
     if (const geojson::Value* snowBlock = documentJsonMember(block, "snow");
         snowBlock && snowBlock->isObject()) {
         applySnow(weatherSystem.snowSettings(), *snowBlock);
+    }
+    if (const geojson::Value* dustBlock = documentJsonMember(block, "dust");
+        dustBlock && dustBlock->isObject()) {
+        applyDust(*dustBlock, weatherSystem.dustSettings());
+    }
+    if (volumetricSunlight) {
+        if (const geojson::Value* volBlock =
+                documentJsonMember(block, "volumetricSunlight");
+            volBlock && volBlock->isObject()) {
+            applyVolumetricSunlight(*volBlock, *volumetricSunlight);
+        }
     }
 }

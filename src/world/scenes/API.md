@@ -49,14 +49,14 @@ and scene helpers. Include the owning header directly.
 - `SceneCameraPose` (`SceneCameraPose.hpp`): `valid`, `position`,
   `orientation`, `farPlane`; `makeSceneCameraPose(position, yawDeg, pitchDeg,
   rollDeg)`.
-- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`),
+- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`, `kWallDestructionType = "wall-destruction"` and `kRealBrickWallDestructionType = "real-brick-wall-destruction"`),
   `makeBuilder(const LoadOptions&)`, `cameraPose(const LoadOptions&)`,
   authoritative `SceneDocument`.
 - `SceneEnvironment` (`SceneEnvironment.hpp`): per-scene sky/cloud/atmosphere/
   water/wind/WeatherSystem document (format 9, WeatherSystem format 6) with
   binary save/load and live-block copy helpers.
 - `SceneInitialEnvironmentApplicator` (`SceneInitialEnvironmentApplicator.hpp`):
-  applies authored weather/sky/cloud/atmosphere/wind/sun/snow blocks.
+  `apply(block, sky, clouds, atmosphere, wind, lights, weatherSystem, VolumetricSunlightSettings* = nullptr)`, `applyDust(block, DustSettings&)`, `applyVolumetricSunlight(block, VolumetricSunlightSettings&)`; applies authored weather/sky/cloud/atmosphere/wind/sun/snow/fog/dust and optional volumetric-sunlight blocks.
 - `SceneLightPresets` (`SceneLightPresets.hpp`):
   `applySceneLightPreset(LightCollection&, typeId|SceneDocument)`.
 

@@ -49,6 +49,7 @@ const uint RM_DYN_BRICK_BLOCK = 6u;
 const uint RM_DYN_MORTAR_BLOCK = 7u;
 const uint RM_DYN_CAPSULE = 8u;
 const uint RM_DYN_ELLIPSOID = 9u;
+const uint RM_DYN_MORTAR_LATTICE = 10u;
 
 // Character material styles (must match CharacterMaterialStyle).
 const uint RM_CHAR_STYLE_SKIN = 0u;
@@ -216,6 +217,21 @@ float rmDynBodySdfLocal(uint idx, vec3 local, out uint material) {
     }
     if (type == RM_DYN_BRICK_BLOCK || type == RM_DYN_MORTAR_BLOCK) {
         return rmDynSdRoundBox(local, b.shape.yzw, b.shape.x);
+    }
+    if (type == RM_DYN_MORTAR_LATTICE) {
+        vec3 halfExtents = max(b.shape.yzw, vec3(1.0e-4));
+        float d = rmDynSdRoundBox(local, halfExtents, b.shape.x);
+        const uint start = b.meta.y;
+        const uint count = b.meta.z;
+        for (uint i = 0u; i < count; ++i) {
+            const uint planeIndex = start + i;
+            if (planeIndex >= rmDynParams.y) break;
+            const vec4 carve = rmDynPlanes[planeIndex];
+            const float hole = length(local - carve.xyz) - carve.w;
+            d = max(d, -hole);
+        }
+        material = 2u;
+        return d;
     }
     if (type == RM_DYN_CAPSULE) {
         const float halfLength = max(b.shape.z, 1.0e-4);
@@ -427,23 +443,34 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
         if (style == RM_CHAR_STYLE_EYE) return vec3(0.070, 0.058, 0.048);
         return vec3(0.66, 0.46, 0.35);
     }
-    if (type == RM_DYN_MORTAR_BLOCK) {
+    if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
         float grain = rmDynUnitHash(rmDynHashCell(
             int(floor(local.x * 113.0 + local.z * 71.0)),
             int(floor(local.y * 109.0 + local.z * 67.0)),
             b.meta.x ^ 0x51ed270bu));
-        return mix(vec3(0.48, 0.45, 0.40), vec3(0.68, 0.64, 0.57), grain);
+        float damp = 0.85 + 0.15 * rmDynUnitHash(rmDynHashCell(
+            int(floor(local.y * 31.0 + local.x * 17.0)),
+            int(floor(local.z * 29.0)), b.meta.x ^ 0x27d4eb2fu));
+        return mix(vec3(0.43, 0.41, 0.37), vec3(0.68, 0.65, 0.58), grain) * damp;
     }
     if (type == RM_DYN_BRICK_BLOCK) {
+        const int col = int(b.meta.y & 0xFFFFu);
+        const int row = int((b.meta.y >> 16u) & 0xFFFFu);
+        const uint brickSeed = b.meta.x ^ (b.meta.y * 0x9e3779b1u);
         float grain = rmDynUnitHash(rmDynHashCell(
-            int(floor(local.x * 197.0 + local.z * 89.0)),
-            int(floor(local.y * 191.0 + local.z * 83.0)),
+            int(floor(local.x * 231.0 + local.z * 97.0)),
+            int(floor(local.y * 227.0 + local.z * 89.0)),
             b.meta.x ^ 0x9e3779b9u));
-        vec3 brick = mix(vec3(0.46, 0.19, 0.12), vec3(0.70, 0.34, 0.21),
-                         rmDynUnitHash(rmDynHashCell(
-                             int(b.meta.x & 0xFFFFu), int(b.meta.y & 0xFFFFu),
-                             b.meta.z)));
-        return brick * (0.88 + 0.24 * grain);
+        float speckle = rmDynUnitHash(rmDynHashCell(
+            int(floor(local.x * 613.0 + local.y * 389.0)),
+            col * 31 + row * 17, brickSeed ^ 0x7f4a7c15u));
+        vec3 brick = mix(vec3(0.40, 0.145, 0.085), vec3(0.69, 0.31, 0.175),
+                         rmDynUnitHash(rmDynHashCell(col, row, b.meta.x)));
+        // Occasional darker over-fired bricks and pale mortar dust residue.
+        brick *= 0.82 + 0.34 * rmDynUnitHash(brickSeed ^ 0x165667b1u);
+        brick *= 0.88 + 0.22 * grain;
+        brick += vec3(0.055, 0.050, 0.042) * pow(speckle, 4.0) * 0.35;
+        return brick;
     }
     if (type == RM_DYN_DUST) {
         float h = rmDynUnitHash(b.meta.x);
@@ -464,6 +491,65 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
     brick *= brickShade;
     vec3 mortar = vec3(0.54, 0.50, 0.44);
     return (s.material == 2u) ? mortar : brick;
+}
+
+// Per-body cavity/edge ambient-occlusion weight and subtle exposed-fracture
+// highlight mask. Shared by dynamic shading for individual bricks, mortar
+// joints, Voronoi wall fragments and general solid boxes.
+void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, out float ao, out float wear) {
+    ao = 1.0;
+    wear = 0.0;
+    if (idx >= min(rmDynParams.x, 512u)) return;
+    DynamicSdfBody b = rmDynBodies[idx];
+    const uint type = b.meta.w;
+    const vec3 local = rmDynRotateInv(b.rot, worldPos - b.posType.xyz);
+    if (type == RM_DYN_BRICK_BLOCK) {
+        const vec3 he = max(b.shape.yzw, vec3(1.0e-4));
+        const vec3 uvw = abs(local) / he;
+        const float maxC = max(uvw.x, max(uvw.y, uvw.z));
+        const float edge = smoothstep(0.72, 1.0, maxC);
+        const float corner = smoothstep(0.60, 1.0, uvw.x) *
+                             smoothstep(0.60, 1.0, uvw.y) *
+                             smoothstep(0.60, 1.0, uvw.z);
+        const float pores = rmDynUnitHash(rmDynHashCell(
+            int(floor(local.x * 401.0 + local.z * 173.0)),
+            int(floor(local.y * 389.0 + local.z * 157.0)),
+            b.meta.x ^ 0x51ed270bu));
+        ao = 1.0 - 0.16 * edge - 0.14 * corner - 0.10 * smoothstep(0.72, 1.0, pores);
+        wear = clamp(0.55 * edge + 0.80 * corner, 0.0, 1.0);
+        // Freshly exposed fracture edges on detached bricks read slightly
+        // brighter and rougher than the fired face.
+        if (b.meta.z > 0.5) wear = clamp(wear + 0.25 * edge, 0.0, 1.0);
+    } else if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
+        const vec3 he = max(b.shape.yzw, vec3(1.0e-4));
+        const vec3 uvw = abs(local) / he;
+        const float edge = smoothstep(0.65, 1.0, max(uvw.x, max(uvw.y, uvw.z)));
+        const float pores = rmDynUnitHash(rmDynHashCell(
+            int(floor(local.x * 337.0 + local.z * 181.0)),
+            int(floor(local.y * 331.0 + local.z * 163.0)),
+            b.meta.x ^ 0x27d4eb2fu));
+        ao = 1.0 - 0.24 * edge - 0.16 * smoothstep(0.62, 1.0, pores);
+        wear = 0.20 * edge;
+    } else if (type == RM_DYN_BRICK_WALL || type == RM_DYN_BRICK_FRAGMENT) {
+        const vec3 pWall = (type == RM_DYN_BRICK_WALL) ? local
+                                                       : local + b.home.xyz;
+        const float grain = rmDynUnitHash(rmDynHashCell(
+            int(floor(pWall.x * 389.0 + pWall.z * 173.0)),
+            int(floor(pWall.y * 373.0 + pWall.z * 149.0)),
+            b.meta.x ^ 0x7f4a7c15u));
+        // Wall face/mortar cavities plus a fracture-facing highlight for
+        // Voronoi pieces exposed in the opening.
+        ao = 0.92 - 0.14 * smoothstep(0.62, 1.0, grain);
+        wear = (type == RM_DYN_BRICK_FRAGMENT)
+            ? clamp(0.25 + 0.35 * smoothstep(0.55, 1.0, grain), 0.0, 1.0)
+            : 0.18 * smoothstep(0.55, 1.0, grain);
+    } else if (type == RM_DYN_CHIP) {
+        const float grain = rmDynUnitHash(rmDynHashCell(
+            int(floor(local.x * 421.0)), int(floor(local.y * 397.0)),
+            b.meta.x ^ 0x9e3779b9u));
+        ao = 0.78 + 0.22 * grain;
+        wear = 0.35;
+    }
 }
 
 #endif // OCTREE_RAYMARCH_DYNAMIC_SDF_GLSL

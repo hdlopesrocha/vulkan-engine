@@ -745,7 +745,7 @@ void SdfWallDestructionSimulation::spawnDebris() {
         // Fine airborne dust motes/chips rather than large opaque blobs: the
         // dynamic SDF renderer draws them as small analytic spheres, so a
         // compact radius reads as a dust plume around the impact.
-        p.radius = 0.012f + 0.036f * randomUnit();
+        p.radius = 0.005f + 0.014f * randomUnit();
         p.lifetime = 1.0f + 2.0f * randomUnit();
         p.seed = randomUnit();
         p.density = 0.45f + 0.65f * randomUnit();
@@ -760,7 +760,7 @@ void SdfWallDestructionSimulation::spawnDebris() {
         p.velocity = dir * (0.7f + 1.4f * randomUnit()) +
                      randomInBox(glm::vec3(-1.0f, -0.4f, -1.0f),
                                  glm::vec3(1.0f, 1.1f, 1.0f));
-        p.radius = 0.008f + 0.028f * randomUnit();
+        p.radius = 0.004f + 0.010f * randomUnit();
         p.lifetime = 1.6f + 1.8f * randomUnit();
         p.seed = randomUnit();
         p.density = 0.7f + 0.6f * randomUnit();
@@ -785,7 +785,7 @@ void SdfWallDestructionSimulation::updateDebris(float dt) {
                 p.velocity.x *= 0.80f;
                 p.velocity.z *= 0.80f;
             }
-            p.radius += dt * 0.016f * p.density;
+            p.radius += dt * 0.003f * p.density;
         } else {
             p.velocity.y -= g * dt;
             p.position += p.velocity * dt;

@@ -1012,7 +1012,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
         std::clamp(lightningBoltWidth, 0.2f, 4.0f));
     push.volumetricParams = glm::vec4(
         volumetricActive ? 1.0f : 0.0f,
-        volumetricDebugView ? 1.0f : 0.0f, 0.0f, 0.0f);
+        volumetricDebugView ? 1.0f : 0.0f,
+        cinematicToneMappingEnabled_ ? 1.0f : 0.0f,
+        cinematicToneMappingExposure_);
     vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPush), &push);
 
     // Draw fullscreen triangle (3 vertices, no vertex buffer needed)

@@ -88,9 +88,9 @@ grep -q '\[AnimationStudioTest\] complete.*encoded=120.*submitted=120.*failed=0'
     { echo "FAIL: autotest did not encode all 120 frames" >&2; tail -20 "$LOG" >&2; exit 1; }
 grep -q '\[WallDestruction\] configured' "$LOG" ||
     { echo "FAIL: wall destruction simulation was not configured" >&2; exit 1; }
-grep -q 'wall destruction scene: procedural brick floor stamped' "$LOG" ||
+grep -q 'scene object: procedural brick floor stamped' "$LOG" ||
     { echo "FAIL: dedicated Wall Destruction scene was not loaded" >&2; exit 1; }
-grep -q '\[LocalScene\] SDF raymarch table: .* nodes across 2 terrain layer(s)' "$LOG" ||
+grep -q '\[LocalScene\] SDF raymarch table: .* nodes across 1 terrain layer(s)' "$LOG" ||
     { echo "FAIL: procedural brick floor octree table missing" >&2; exit 1; }
 grep -q 'graphics quality preset: maximum' "$LOG" ||
     { echo "FAIL: Maximum graphics quality preset not active" >&2; exit 1; }
