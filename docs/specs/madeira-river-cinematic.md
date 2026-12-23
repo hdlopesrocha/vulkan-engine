@@ -124,8 +124,8 @@ World metres, +X east, +Z south, Y elevation. The `camera.position` and
 | 8.0 | (-36280, 290, -8620) | (-35800, 210, -9500) | 60 | Intimate river/forest view looking north along the valley |
 
 Roll keys: 0 s 0 deg, 2.4 s -1.2 deg, 4.8 s +0.5 deg, 6.4 s -0.35 deg, 8 s
-0 deg. The final camera is 55.5 m from the OSM centreline and the final target
-is 950 m ahead along the river corridor.
+0 deg. The final camera is about 49 m from the OSM centreline, and the final
+target is about 1.0 km ahead (about 73 m from the river corridor).
 
 ### Terrain clearance
 
@@ -148,7 +148,7 @@ sequence at 30 FPS (240 frames):
   `sceneRecipe.sceneConfiguration.sourceScene`; recipe copies the document's
   world size/chunk size/seed, configuration/environment blocks, 12 dynamic
   layers, 2 assets, objects and required features, with no octree/GPU payload.
-- Default render settings: 1920x1080 H.264 MP4 H.264 `crf 18`, streaming
+- Default render settings: 1920x1080 H.264 MP4 (`crf 18`), streaming
   encode off, audio disabled, `Custom` quality preset with every override
   set to `-1` so the caller's Maximum graphics preset is preserved,
   `videoPath = madeira_river_cinematic_banner.mp4`.
