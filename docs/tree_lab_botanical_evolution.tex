@@ -674,9 +674,10 @@ time. Runtime remains precomputed with no per-frame botanical work.
   (front/side/three-quarter/close-up trunk/foliage/root/crown silhouette),
   material/sun settings and a JSON descriptor suitable for main to adapt into
   \code{assets/scenes/}; CPU tests validate catalogue completeness.
-  \item GPU/screenshot visual validation is left to the main integrator because
-  this subtask must not run the app or GPU tests concurrently; this report
-  documents the exact commands and expected captures.
+  \item GPU/screenshot validation: the committed \code{TreeLabValidationScene}
+  builds the selected species' five stages from the precomputed library and
+  resolves the seven validation cameras for headless Maximum-quality captures
+  (see the validation results below).
 \end{enumerate}
 
 \section{Implementation phase plan}
@@ -837,8 +838,20 @@ scene references. Madeira/tropical library slugs and filenames contain the
 \fpath{assets/scenes/tree-lab-validation.vkscene} references this catalogue,
 30 species, five stages and seven cameras for main-integrator scene wiring and
 GPU captures; it validates and round-trips through \code{SceneDocument} in the
-tree botanical test. The scene document library count changes from 30 to 31
-until the main integrator updates the app scene registry/autotest count.
+tree botanical test. The scene count is now 32 built-in documents including
+\code{tree-lab-validation} and the concurrent \code{human-anatomy-validation}
+scene. \code{TreeLabValidationScene} (\code{src/world/scenes/components/})
+dispatches from \code{SceneDocumentScene}; it loads the selected species'
+five \code{.vktree}/\code{.vkfoliage} entries, scales their canonical-unit
+skeletons by the same height factor as the impostor billboards, stamps the
+five SDF skeletons at world-space validation resolution
+\code{clamp(worldHeight*0.04, 0.25, 0.65)}~m on five dedicated layers, binds
+the baked impostor atlases and leaf-card templates, adds a thick ground slab
+in the default opaque layer (hidden for the root close-up), and selects
+species/stage/view with \code{VULKAN_TREE_VALIDATION_SPECIES},
+\code{VULKAN_TREE_VALIDATION_STAGE} and \code{VULKAN_TREE_VALIDATION_VIEW}
+(\code{VULKAN_GENERATE_SCENE=tree-lab-validation} or
+\code{VULKAN_SCENE=../assets/scenes/tree-lab-validation.vkscene}).
 
 \subsection{Headless generation commands}
 
@@ -916,16 +929,24 @@ the Vulkan app:
   tree-owned change, while existing branch SDF/leaf card/impostor LOD remains
   active. Runtime reduced-LOD selection can consume the serialized arrays
   later without regenerating trees.
-  \item GPU visual/screenshot validation (including the seven validation
-  camera views, Maximum graphics preset, and wiring
-  \fpath{assets/scenes/tree-lab-validation.vkscene} into the app scene
-  registry) remains for the main integrator because this subtask must not run
-  the app/GPU tests concurrently. CPU geometry, document/model validation,
-  bounds, deterministic hashes, asset regeneration and catalogue manifests are
-  covered by the tests; no GPU capture claims are made here. The validation
-  scene keeps \code{dynamicLayers: []} and stores its species/stage/camera
-  descriptors in \code{sceneConfiguration}; the main integrator can construct
-  layers from \code{TreeValidationCatalog::entries()} or the manifest.
+  \item GPU visual validation was run in Maximum graphics quality with the
+  wired validation scene and is logged under \fpath{logs/trees/validation/}.
+  Seventeen 1280$\times$720 captures cover all seven cameras of mature Cork
+  Oak (front, side, three-quarter, trunk/foliage/root close-ups and crown
+  silhouette), the five Cork Oak age stages, the Banana Plant (three-quarter
+  and foliage close-up) and mature Canary Laurel, Madeira Mahogany, Madeira
+  Til, Madeira Heather and Madeira Juniper; every run reported clean
+  validation logs and exited cleanly. The
+  screenshots show distinguishable species architectures, staged growth,
+  exposed/underground roots, cluster pseudostems, broad leaf cards, crown
+  silhouettes and bark/trunk material, while also making the current
+  capsule-union SDF aesthetic and atlas-card foliage limitation visible at
+  close range (the scene does not add triangle meshes or a new foliage
+  renderer). The validation scene renders one selected species at a time;
+  cross-species comparison uses the catalogue/library assets or multiple
+  env-selected captures rather than a side-by-side all-150 grid, and the
+  Banana leaf close-up frames the trunk/bark at very close range. No GPU
+  timing benchmark claims are made here.
   \item Library assets store full precomputed snapshots and models (52 MB
   total for 150 trees); the generator supports species/stage/season filters
   and documents-only mode (\code{--write-models} optional) if a smaller

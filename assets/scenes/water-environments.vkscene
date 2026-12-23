@@ -209,18 +209,18 @@
         "shape": "box",
         "center": [
           -240,
-          -3.0,
+          -4.8,
           -240
         ],
         "halfExtents": [
           100,
-          3.0,
+          4.0,
           100
         ],
         "rotationDeg": [
           0,
           0,
-          6
+          0
         ],
         "brush": {
           "kind": "simple",
@@ -254,12 +254,12 @@
         "shape": "box",
         "center": [
           -240,
-          -2.0,
+          -4.8999999999999995,
           -240
         ],
         "halfExtents": [
           105,
-          2.0,
+          5.1,
           105
         ],
         "rotationDeg": [
@@ -295,7 +295,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -340,7 +340,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -350,12 +350,12 @@
         "shape": "box",
         "center": [
           0,
-          -2.0,
+          -4.8999999999999995,
           -240
         ],
         "halfExtents": [
           105,
-          2.0,
+          5.1,
           105
         ],
         "rotationDeg": [
@@ -391,7 +391,7 @@
         "rockCuts": 7,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -418,7 +418,7 @@
         "rockCuts": 7,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -445,7 +445,7 @@
         "rockCuts": 7,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -472,7 +472,7 @@
         "rockCuts": 7,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -499,7 +499,7 @@
         "rockCuts": 7,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -526,7 +526,7 @@
         "rockCuts": 7,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -571,7 +571,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -596,7 +596,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -621,7 +621,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -646,7 +646,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -673,7 +673,7 @@
         "rockCuts": 8,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -683,12 +683,12 @@
         "shape": "box",
         "center": [
           240,
-          -2.0,
+          -4.8999999999999995,
           -240
         ],
         "halfExtents": [
           90,
-          2.0,
+          5.1,
           90
         ],
         "rotationDeg": [
@@ -724,7 +724,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -754,12 +754,12 @@
         "shape": "box",
         "center": [
           -240,
-          -2.0,
+          -4.8999999999999995,
           0
         ],
         "halfExtents": [
           105,
-          2.0,
+          5.1,
           105
         ],
         "rotationDeg": [
@@ -795,7 +795,7 @@
         "rockCuts": 5,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -822,7 +822,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -852,12 +852,12 @@
         "shape": "box",
         "center": [
           0,
-          -2.0,
+          -4.8999999999999995,
           0
         ],
         "halfExtents": [
           105,
-          2.0,
+          5.1,
           105
         ],
         "rotationDeg": [
@@ -893,7 +893,7 @@
         "rockCuts": 5,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -920,7 +920,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -937,7 +937,7 @@
         "height": 5.0,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 2
       },
@@ -1007,12 +1007,12 @@
         "shape": "box",
         "center": [
           240,
-          -1.0,
+          -4.8999999999999995,
           0
         ],
         "halfExtents": [
           36,
-          1.0,
+          5.1,
           105
         ],
         "rotationDeg": [
@@ -1023,7 +1023,7 @@
         "brush": {
           "kind": "normal"
         },
-        "tileSize": 4
+        "tileSize": 8
       },
       {
         "id": "river-rock-0",
@@ -1048,7 +1048,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1075,7 +1075,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1102,7 +1102,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1129,7 +1129,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1156,7 +1156,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1246,12 +1246,12 @@
         "shape": "box",
         "center": [
           -240,
-          -2.0,
+          -4.8999999999999995,
           240
         ],
         "halfExtents": [
           105,
-          2.0,
+          5.1,
           105
         ],
         "rotationDeg": [
@@ -1327,7 +1327,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1367,7 +1367,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1387,7 +1387,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1407,7 +1407,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1427,7 +1427,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1447,7 +1447,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1457,12 +1457,12 @@
         "shape": "box",
         "center": [
           0,
-          -2.0,
+          -4.8999999999999995,
           240
         ],
         "halfExtents": [
           100,
-          2.0,
+          5.1,
           100
         ],
         "rotationDeg": [
@@ -1498,7 +1498,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1538,7 +1538,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1558,7 +1558,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1598,7 +1598,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1618,7 +1618,7 @@
         ],
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1688,12 +1688,12 @@
         "shape": "box",
         "center": [
           240,
-          -2.0,
+          -4.8999999999999995,
           212
         ],
         "halfExtents": [
           55,
-          2.0,
+          5.1,
           45
         ],
         "rotationDeg": [
@@ -1704,7 +1704,7 @@
         "brush": {
           "kind": "normal"
         },
-        "tileSize": 4
+        "tileSize": 8
       },
       {
         "id": "falls-rapids-water",
@@ -1712,12 +1712,12 @@
         "shape": "box",
         "center": [
           240,
-          -1.6,
+          -4.8999999999999995,
           152
         ],
         "halfExtents": [
           22,
-          1.6,
+          5.1,
           30
         ],
         "rotationDeg": [
@@ -1728,7 +1728,7 @@
         "brush": {
           "kind": "normal"
         },
-        "tileSize": 4
+        "tileSize": 8
       },
       {
         "id": "falls-source-pool",
@@ -1736,12 +1736,12 @@
         "shape": "box",
         "center": [
           240,
-          17.8,
+          13.1,
           285
         ],
         "halfExtents": [
           30,
-          0.5,
+          5.1,
           16
         ],
         "rotationDeg": [
@@ -1752,21 +1752,21 @@
         "brush": {
           "kind": "normal"
         },
-        "tileSize": 4
+        "tileSize": 8
       },
       {
         "id": "falls-sheet",
         "layer": 1,
         "shape": "box",
         "center": [
-          240,
-          3.0,
-          254
+          240.0,
+          9.0,
+          251.5
         ],
         "halfExtents": [
-          14,
-          0.6,
-          18
+          14.0,
+          9.0,
+          1.5
         ],
         "rotationDeg": [
           -65,
@@ -1776,7 +1776,7 @@
         "brush": {
           "kind": "normal"
         },
-        "tileSize": 4
+        "tileSize": 2
       },
       {
         "id": "falls-rock-0",
@@ -1801,7 +1801,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1828,7 +1828,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1855,7 +1855,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       },
@@ -1882,7 +1882,7 @@
         "rockCuts": 4,
         "brush": {
           "kind": "simple",
-          "index": 19
+          "index": 7
         },
         "tileSize": 4
       }
