@@ -24,7 +24,16 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
     baseNormal = rmNodeNormal(node, p);
     normal = baseNormal;
     displacement = 0.0;
-    if (waterRoot) return abs(normalize(baseNormal).y) > 1.0e-3;
+    if (waterRoot) {
+        if (abs(normalize(baseNormal).y) > 1.0e-3) return true;
+        // Optional vertical waterfall sheets: accept side-facing water faces
+        // only when layer 0 uses WaterFlowMode::Waterfall (profileInfo.z == 3)
+        // and the face is front-facing to the ray. Horizontal top/bottom
+        // acceptance is unchanged; solid terrain rules are unaffected.
+        bool waterfallSheet = waterParams.length() > 0 &&
+            int(waterParams[0].profileInfo.z + 0.5) == 3;
+        return waterfallSheet && dot(normalize(baseNormal), rd) < 0.0;
+    }
     if (material == RAYMARCH_DISCARD_BRUSH) return false;
     if (ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) {
         // The field bypasses displacement/CSG in this view; keep the

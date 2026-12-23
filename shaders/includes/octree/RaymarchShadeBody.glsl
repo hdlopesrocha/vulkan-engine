@@ -14,6 +14,11 @@
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
+// Painted river surface overlay helper (RiverPaintBrush HSV marker). Included
+// before SolidSurface.glsl and by both shading variants so the full solid body
+// and the water-only compact secondary solid shading share one implementation.
+#include "RiverSurface.glsl"
+
 // Solid surface shading (extracted): writes outColor; debug branches return.
 #ifndef OCTREE_WATER_ONLY_SHADE
 #include "../solid/SolidSurface.glsl"
@@ -261,6 +266,25 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     vec4 blendedMatFlags = c0.materialFlags * w.x + c1.materialFlags * w.y + c2.materialFlags * w.z;
     vec4 blendedRA = c0.roughnessAOParams * w.x + c1.roughnessAOParams * w.y + c2.roughnessAOParams * w.z;
     vec4 blendedSpec = c0.specularParams * w.x + c1.specularParams * w.y + c2.specularParams * w.z;
+    // Painted river surface overlay (RiverPaintBrush HSV marker).
+    bool riverSurfaceOverlay = false;
+    if (riverSurfaceMarkerPresent(h.blend.hsv)) {
+        riverSurfaceOverlay = true;
+        const float riverMask = riverSurfaceHsvMask(h.blend.hsv);
+        const RiverSurfaceResult river = riverSurfaceShadeDefault(
+            albedoColor, worldNormal, geomN, pos,
+            normalize(ubo.viewPosition - pos), roughnessValue,
+            clamp(c0.reflectionStrength * w.x + c1.reflectionStrength * w.y +
+                  c2.reflectionStrength * w.z, 0.0, 1.0),
+            sky.windTime, riverMask);
+        albedoColor = river.albedo;
+        worldNormal = river.normal;
+        roughnessValue = river.roughness;
+        blendedSpec.x = max(blendedSpec.x, river.specularStrength);
+        c0.reflectionStrength = c1.reflectionStrength = c2.reflectionStrength =
+            river.reflectionStrength;
+        h.blend.hsv = vec3(0.0, 0.5, 0.5); // consume the marker tint
+    }
     float aoBlend = (blendedRA.z > 0.5 && aoEnabled) ? ambientOcclusion : 1.0;
     aoBlend = mix(1.0, aoBlend, blendedRA.y);
     vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend;
@@ -373,7 +397,8 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
                                      snowWetAmount);
         }
         if (blendedRefStrength > 1e-4) {
-            vec3 reflN = normalize(N);
+            vec3 reflN = riverSurfaceOverlay
+                ? normalize(worldNormal) : normalize(N);
             vec3 reflV = normalize(viewDir);
             float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);
             float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
@@ -453,11 +478,13 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
 // fallback and the shadow uses the unshadowed value. The refracted bed is not
 // distance bounded: it is the surface under the water, not a secondary lobe.
 // Independently of the opt-in caps, the reflection march always takes the
-// distance-scaled step budget from rmWaterReflectionBudget() (full near, half
-// far), so the default path already scales its work with the visible water.
+// profile-quality-aware, distance-scaled step budget from
+// rmWaterReflectionBudget(wp, nearestT) and the refraction lobe uses
+// rmWaterRefractionBudget(wp), so the default path already scales its work
+// with the visible water.
 vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                            vec3 N, vec3 Nw, vec3 V, float nearestT,
-                           float remainingTransmittance, RmWaterSurface wave,
+                           float remainingTransmittance, inout RmWaterSurface wave,
                            out float foamCrestOut, out float foamContactOut,
                            out float waterDepthOut) {
     const uint pixel = rvmPixelIndex();
@@ -482,19 +509,14 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             clamp(wp.noiseScale * 4.0, 0.25, 4.0));
         Nw = normalize(Nw + vec3(rainRipple.x, 0.0, rainRipple.y));
     }
-    float ndv = clamp(dot(Nw, V), 0.0, 1.0);
-    // Raster water Fresnel: Schlick base + refraction/reflection mix.
-    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndv,
-                          clamp(wp.fresnelPower, 1.0, 8.0)), 0.0, 1.0);
-
-    // Mirror weight of the reflection lobe, composed exactly like the raster
-    // water surface (Reflection Strength is the mirror amount: 1 = full
-    // mirror, 0 = physical Fresnel only; uniformReflection drops the Fresnel
-    // factor). Evaluated BEFORE the lobes so the reflection lobe can be gated
-    // on the weight it would actually be composed with (R4).
-    float reflMix = wp.uniformReflection
-        ? clamp(wp.reflectionStrength, 0.0, 1.0)
-        : mix(fresnel, 1.0, clamp(wp.reflectionStrength, 0.0, 1.0));
+    // Mirror weight of the reflection lobe from the water-optics helper:
+    // F0/Fresnel, roughness/distance stability, reflectionStrength and
+    // uniformReflection (Reflection Strength is the mirror amount: 1 = full
+    // mirror, 0 = physical Fresnel only). Evaluated BEFORE the lobes so the
+    // reflection lobe can be gated on the weight it would actually be composed
+    // with (R4).
+    float roughRefl = waterReflectionRoughness(wp, nearestT, 0.0);
+    float reflMix = waterReflectionMix(wp, Nw, V, roughRefl, nearestT);
 
     // Global settings gates: when off, the matching lobe is not ray marched at
     // all (the point of the toggle is to remove the secondary cost), not just
@@ -557,13 +579,15 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // keeps the loop instead of unrolling it back into two copies; the
     // per-iteration gates (R4 weight, T2 distance) only guard the march.
     float thickness = max(wp.maxThickness, 0.0);
+    const vec3 sunForCaustics = max(ubo.lightColor, vec3(0.0));
     vec3 refrOrigin;
     vec3 refrDir;
-    rmWaterRefractionRay(rd, N, Nw, hitPos, wp, refractionAllowed,
-                         refrOrigin, refrDir);
+    rmWaterRefractionRay(wp, rd, N, Nw, hitPos, shadePos, nearestT,
+                         refractionAllowed, sky.windTime, refrOrigin, refrDir);
     vec3 reflOrigin;
     vec3 reflDir;
-    rmWaterReflectionRay(rd, Nw, shadePos, reflOrigin, reflDir);
+    rmWaterReflectionRay(wp, rd, Nw, shadePos, sky.windTime, nearestT,
+                         reflOrigin, reflDir);
 
     // The refraction lobe is lobe 0 and reflection is lobe 1 below, so the
     // count must keep the reflection slot when refraction is disabled.
@@ -587,13 +611,15 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         // single rmMarchSolidRoots/rmShadeSolidHit call site this loop exists
         // for, so the T2 gate adds no clone of the march graph.
         //
-        // T2 reflection step LOD: the budget is per lobe at that same single
-        // call site. Refraction keeps RM_SECONDARY_STEPS (the bed is a primary
-        // visible surface); the reflection lobe scales it with the camera-to-
-        // water-hit distance, full near and half at/beyond the far band. The
-        // surface shadow above is untouched: it runs its own LOD-locked budget.
+        // T2 reflection step LOD + profile-quality budgets: the budget is per
+        // lobe at that same single call site. The reflection lobe scales the
+        // distance-ramped budget by `reflectionQuality`; refraction scales
+        // RM_SECONDARY_STEPS by `refractionQuality` (0 half, 1 3/4, 2 full).
+        // The surface shadow above is untouched: it runs its own LOD-locked
+        // budget.
         const int lobeBudget = isReflection
-            ? rmWaterReflectionBudget(nearestT) : RM_SECONDARY_STEPS;
+            ? rmWaterReflectionBudget(wp, nearestT)
+            : rmWaterRefractionBudget(wp);
         const uint lobeClass = isReflection
             ? RV_CLASS_REFLECTION : RV_CLASS_REFRACTION;
         const float lobeWeight = remainingTransmittance *
@@ -666,7 +692,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                 vec3 layerCol = shaded.rgb;
                 if (!isReflection) {
                     layerCol = rmWaterRefractionApplyColumn(
-                        wp, layerCol, hitT, lobeDir, N, thickness, refrDepth);
+                        wp, layerCol, hitT, lobeDir, N, thickness, refrDepth,
+                        lobePos, sky.windTime, sunForCaustics);
                 }
                 float wgt;
                 float nextLayerT;
@@ -748,6 +775,21 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
 
     // Lightning bright streak/specular on the water surface.
     color += lightningWaterSpecular(Nw, V, 0.08);
+    // Measured-depth shoreline/foam update: once the refracted bed resolves
+    // the water column, refresh the wave field's depth-aware shoaling,
+    // breaking and foam terms before evaluating foam/crest views. The mirror
+    // lobe and Nw above keep the deep-field sample (no second refraction pass
+    // is launched just to re-shade the reflection).
+    if (refrDepth >= 0.0) {
+        vec3 dPosDepth;
+        float hitDistD = length(hitPos - ubo.viewPosition);
+        float pixAngleD = 2.0 / max(abs(ubo.viewProjection[1][1]) *
+            max(pc.viewport.y, 1.0), 1e-6);
+        vec2 stepD = vec2(hitDistD * pixAngleD);
+        wave = rmWaterSurfaceDisplaced(wp, hitPos, N, 1.0,
+            vec2(stepD.x, 0.0), vec2(0.0, stepD.y),
+            -V, nearestT, refrDepth, dPosDepth);
+    }
     foamCrestOut = waterCrestFoam(wave.crest, wave.slope, hitPos, time,
                                   refrDepth, wp);
     foamContactOut = waterContactFoam(refrDepth, wave.crest, hitPos, time, wp);
@@ -1246,31 +1288,38 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     // traces both lobes through the octree itself (no screen-space/previ-
     // ous-frame dependency).
     if (isWater) {
-        WaterParamsNamed wp = waterParamsNamed(waterParams[0]);
+        // Per-layer water params: use the hit layer's brush index when it maps
+        // into the uploaded WaterParams table, falling back to layer 0.
+        int waterLayer = clamp(nearestBrush, 0,
+            max(1, int(waterParams.length())) - 1);
+        WaterParamsNamed wp = waterParamsNamed(waterParams[waterLayer]);
         vec3 N = normalize(normal);
         vec3 V = -rd;
-        // Wind-driven swell: animated interface normal + a small upward-only
-        // surface offset (the flat SDF plane carries the same wave motion the
-        // raster TES/FS produce from the shared fBm wind field).
-        // Screen-space footprint of this pixel on the water plane: the wave
-        // field's analytic AA fades any swell band that would alias (the
-        // raster path passes dFdx/dFdy; ray hits have no such derivatives, so
-        // use the distance and the projection's pixel angle instead).
+        // Wind-driven swell: animated interface normal + bounded displaced
+        // surface re-intersection along the camera ray (the flat SDF traversal
+        // still owns the depth). Screen-space footprint of this pixel on the
+        // water plane: the wave field's analytic AA fades any swell band that
+        // would alias (the raster path passes dFdx/dFdy; ray hits have no such
+        // derivatives, so use the distance and the projection's pixel angle).
         float hitDist = length(hitPos - ubo.viewPosition);
         float pixelAngle = 2.0 / max(abs(ubo.viewProjection[1][1]) *
                                      max(pc.viewport.y, 1.0), 1e-6);
         vec2 waveStep = vec2(hitDist * pixelAngle);
-        // Same ripple-detail LOD band as the raster surface (WaterSurface.glsl).
-        float waveDetail = 1.0 - smoothstep(200.0, 1000.0, hitDist);
-        RmWaterSurface wave = rmWaterSurface(wp, hitPos, N, waveDetail,
-                                             vec2(waveStep.x, 0.0),
-                                             vec2(0.0, waveStep.y));
+        // Same ripple-detail LOD band as the raster surface (WaterSurface.glsl),
+        // clamped so a degenerate authored LOD range stays a valid smoothstep.
+        float waveLodNear = max(wp.waveLodDistance, 1.0);
+        float waveLodFar = max(wp.waveLodFade, waveLodNear + 1.0);
+        float waveDetail = 1.0 - smoothstep(waveLodNear, waveLodFar, hitDist);
+        vec3 displacedHit = hitPos;
+        RmWaterSurface wave = rmWaterSurfaceDisplaced(
+            wp, hitPos, N, waveDetail,
+            vec2(waveStep.x, 0.0), vec2(0.0, waveStep.y),
+            rd, nearestT, -1.0, displacedHit);
         vec3 Nw = wave.normal;
         if (!(dot(Nw, Nw) > 0.25)) Nw = N;
-        // Never push the mirror origin below the flat interface: a trough
-        // below a shallow bed would start the secondary ray inside terrain and
-        // produce holes/speckles.
-        vec3 shadePos = hitPos + N * min(max(wave.height, 0.0), 1.0);
+        // Offset just above the displaced interface so the secondary ray
+        // origins stay in open air instead of starting inside the water.
+        vec3 shadePos = displacedHit + N * 0.05;
         // nearestT is the accepted camera-ray distance from the traversal, so
         // the body bounds both secondary lobes without recomputing it (the
         // local hitDist above stays as-is: it feeds the wave footprint, and
@@ -1278,15 +1327,19 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         float foamCrest = 0.0;
         float foamContact = 0.0;
         float waterDepth = -1.0;
-        vec3 color = shadeRaymarchWaterSDF(wp, hitPos, shadePos, N, Nw, V,
-                                           nearestT, 1.0, wave,
+        vec3 color = shadeRaymarchWaterSDF(wp, displacedHit, shadePos, N, Nw,
+                                           V, nearestT, 1.0, wave,
                                            foamCrest, foamContact, waterDepth);
-        // Sun specular highlight (the raster water adds it separately).
+        // Sun specular highlight (the raster water adds it separately) plus
+        // profile-driven micro-facet glitter after the highlight.
         vec3 toSun = normalize(-ubo.lightDirection);
         vec3 halfDir = normalize(toSun + V);
         float spec = pow(max(dot(Nw, halfDir), 0.0), max(wp.specularPower, 1.0)) *
                      max(wp.specularIntensity, 0.0);
         color += vec3(1.0, 0.97, 0.90) * spec;
+        color += waterGlitterSpecular(wp, Nw, V, toSun, displacedHit,
+                                      sky.windTime, vec3(1.0, 0.97, 0.90),
+                                      waveDetail);
         if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
         const bool transportDebug = rmTransportDebugActive();
         if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE ||

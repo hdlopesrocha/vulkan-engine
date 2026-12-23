@@ -360,6 +360,33 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         }
     }
 
+    // ── Painted river surface overlay ────────────────────────────────────
+    // RiverPaintBrush preserves the underlying terrain material and writes
+    // the reserved HSV marker (-720, 4, 4). Composite the flowing procedural
+    // water over the sampled terrain shading before lighting, GI publication
+    // and reflections consume albedo/normal/roughness/reflection strength.
+    bool riverSurfaceOverlay = false;
+    if (riverSurfaceMarkerPresent(hsvColor)) {
+        riverSurfaceOverlay = true;
+        const float riverMask = riverSurfaceHsvMask(hsvColor);
+        const RiverSurfaceResult river = riverSurfaceShadeDefault(
+            albedoColor, worldNormal, geomN, fragPosWorld,
+            normalize(ubo.viewPosition - fragPosWorld),
+            roughnessValue,
+            clamp(c0.reflectionStrength * w.x + c1.reflectionStrength * w.y +
+                  c2.reflectionStrength * w.z, 0.0, 1.0),
+            sky.windTime, riverMask);
+        albedoColor = river.albedo;
+        worldNormal = river.normal;
+        roughnessValue = river.roughness;
+        c0.reflectionStrength = c1.reflectionStrength = c2.reflectionStrength =
+            river.reflectionStrength;
+        c0.specularParams.x = max(c0.specularParams.x, river.specularStrength);
+        c1.specularParams.x = max(c1.specularParams.x, river.specularStrength);
+        c2.specularParams.x = max(c2.specularParams.x, river.specularStrength);
+        hsvColor = vec3(0.0, 0.5, 0.5); // consume the marker tint
+    }
+
     // ── Scene-owned lighting ─────────────────────────────────────────────
     // The UBO carries every enabled light of the scene being rendered. The
     // legacy single-sun fields hold its first enabled directional, so the sky,
@@ -569,7 +596,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         // Skip non-reflective surfaces (the mix factor below collapses to zero).
         if (blendedRefStrength > 1e-4) {
             vec3 reflN = normalize(surfaceWaterPuddle > 0.001 ||
-                                   surfaceWaterWetness > 0.001
+                                   surfaceWaterWetness > 0.001 ||
+                                   riverSurfaceOverlay
                                        ? worldNormal : fragNormal);
             vec3 reflV = normalize(viewDir);
             float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);

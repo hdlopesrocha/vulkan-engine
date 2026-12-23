@@ -21,7 +21,7 @@ Bindings declared here:
 | `RaymarchPrelude.glsl` | push constant `OctreeRaymarchPush` (72 B; 104 B under `OCTREE_VIRTUAL_SDF_OCTREE`) | `vec4 viewport` (xy target extent), `uint rootCount`, `uint tableVersion`, `uint nodeCount`, `uint flags` (bit 0 root-interval reuse, bit 1 cheap child-exit test, bit 2 opt-in water distance caps, bit 3 coarse-LOD child skip, bit 4 batched pure descent, bit 5 exact shadow traversal, bit 6 CPU primary sky-clear predicate, bit 7 primary-only frustum root mask, bit 8 separate child displacement/snow bounds, bit 9 ancestor-stack rebuild in shading; mirrors `OctreeRaymarchRenderer::kFlags*`), `uint hiddenRootMask`, `uint primarySteps` (primary camera-march budget, default 1024), `float opacityThreshold`, `uint visibilityFlags` (bit 3 visibility map/opacity, bit 4 GPU stats), `uint opacityLayers`, `float visibilityWeightEpsilon`, `uint transportFlags` (bit 0 unified traversal, bit 1 adaptive medium, bit 2 interval merging, bit 3 contribution-aware), `uint transportMediumSteps` (2..16, default 8), `float transportContributionEpsilon` (0..0.05, default 0.01), `uint primaryRootMask` (CPU-built primary-camera-only root mask; secondary rays ignore it; former reserved word); virtual-trace-only appended fields (offsets 72..100): `uint virtualFlags` (bit 0 local, bit 1 shared cache, bit 2 detailed stats), `uint virtualMaxDepth` (1..6), `uint virtualMaxNodes`, `float virtualMinCellSize`, `uint virtualStrategy` (low2 sampling mode, bit 2 parent reuse), `uint virtualTableRevHi`, `uint virtualMaterialRevLo`, `uint virtualMaterialRevHi` |
 | `../RayVisibility.glsl` (included by `RaymarchPrelude.glsl` after `RayTransport.glsl`) | set 3 bindings 3/4 | `RayVisibilityBuffer` (`uvec2 rvmPixels[]`, 8 B/px) and `RayVisibilityStatsBuffer` (`uint rvmStats[]`, 128 words: per-class 0..63, globals 64..67, active transport 68..72, unused 73..79, opt-in traversal attribution 80..100, spare to 127) |
 
-Include order: `RaymarchTable.glsl` first, then `SdfCompression.glsl` when `OCTREE_SDF_COMPRESSION` is defined. `RaymarchPrelude.glsl` pulls `Locations.glsl`, `SceneBindings.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `octree/RayTransport.glsl` then `RayVisibility.glsl`, `LandBrush.glsl` and `RaymarchMaterial.glsl`. `RaymarchPrelude.glsl` no longer declares the unused set-0 SSR colour/depth samplers (former bindings 19/20). Traversal/shading operations live in their own headers with self-contained includes: `RaymarchField.glsl`, `RaymarchRootSchedule.glsl`, `RaymarchRefine.glsl`, `RaymarchHitAccept.glsl`, `RaymarchPrimary.glsl` (includes `VirtualSdfOctree.glsl` under `OCTREE_VIRTUAL_SDF_OCTREE`), `RaymarchHitRing.glsl`, `RaymarchDebugHelpers.glsl`, `RaymarchAO.glsl`, `RaymarchHitResolve.glsl`, `RaymarchSolidRoots.glsl`, `RaymarchCompactTrace.glsl`, `RaymarchGI.glsl`, `RaymarchShadow.glsl` and `RaymarchWaterSurface.glsl` (owns the `Gerstner.glsl`/`WaterFoam.glsl`/`WindField.glsl` includes). `RaymarchShadeBody.glsl` must come after the prelude and operation modules it uses (it declares `outColor`, includes `SolidSurface.glsl` and the water lobe headers `RaymarchWaterReflection.glsl`/`RaymarchWaterRefraction.glsl`). The trace entry point includes only `RaymarchPrelude.glsl` + `RaymarchPrimary.glsl`; the telemetry module adds `RaymarchDebugHelpers.glsl`, `RaymarchPrimary.glsl`, `RaymarchShadow.glsl` and `RaymarchHitResolve.glsl`; solid shading adds the field/hit/shadow/GI chain; water shading additionally includes `RaymarchWaterSurface.glsl` and `RaymarchSolidRoots.glsl`.
+Include order: `RaymarchTable.glsl` first, then `SdfCompression.glsl` when `OCTREE_SDF_COMPRESSION` is defined. `RaymarchPrelude.glsl` pulls `Locations.glsl`, `SceneBindings.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `octree/RayTransport.glsl` then `RayVisibility.glsl`, `LandBrush.glsl` and `RaymarchMaterial.glsl`. `RaymarchPrelude.glsl` no longer declares the unused set-0 SSR colour/depth samplers (former bindings 19/20). Traversal/shading operations live in their own headers with self-contained includes: `RaymarchField.glsl`, `RaymarchRootSchedule.glsl`, `RaymarchRefine.glsl`, `RaymarchHitAccept.glsl`, `RaymarchPrimary.glsl` (includes `VirtualSdfOctree.glsl` under `OCTREE_VIRTUAL_SDF_OCTREE`), `RaymarchHitRing.glsl`, `RaymarchDebugHelpers.glsl`, `RaymarchAO.glsl`, `RaymarchHitResolve.glsl`, `RaymarchSolidRoots.glsl`, `RaymarchCompactTrace.glsl`, `RaymarchGI.glsl`, `RaymarchShadow.glsl` and `RaymarchWaterSurface.glsl` (owns the `Gerstner.glsl`/`WaterFoam.glsl`/`WindField.glsl` includes). `RaymarchShadeBody.glsl` must come after the prelude and operation modules it uses (it declares `outColor`, includes `RiverSurface.glsl` before the `SolidSurface.glsl` branch and the water lobe headers `RaymarchWaterReflection.glsl`/`RaymarchWaterRefraction.glsl`). The trace entry point includes only `RaymarchPrelude.glsl` + `RaymarchPrimary.glsl`; the telemetry module adds `RaymarchDebugHelpers.glsl`, `RaymarchPrimary.glsl`, `RaymarchShadow.glsl` and `RaymarchHitResolve.glsl`; solid shading adds the field/hit/shadow/GI chain; water shading additionally includes `RaymarchWaterSurface.glsl` and `RaymarchSolidRoots.glsl`.
 
 ### Unified ray transport (`RayTransport.glsl`)
 
@@ -231,12 +231,12 @@ Each raymarch operation lives in its own header so entry points compile only the
 - `vec3 rmWaterRefractionBackground(vec3 dir, WaterParamsNamed wp)` (`RaymarchWaterRefraction.glsl`) — refraction-side deep-water/procedural-sky mix.
 - `bool rmWaterReflectionEnabled(WaterParamsNamed wp)` / `bool rmWaterReflectionTraceAllowed(WaterParamsNamed wp, float reflMix, bool waterDistanceCaps, float nearestT)` / `void rmWaterReflectionRay(vec3 rd, vec3 Nw, vec3 shadePos, out vec3 reflOrigin, out vec3 reflDir)` / `void rmWaterReflectionRay(WaterParamsNamed wp, vec3 rd, vec3 Nw, vec3 shadePos, float time, float distance, out vec3 reflOrigin, out vec3 reflDir)` / `int rmWaterReflectionBudget(float cameraToHit)` / `int rmWaterReflectionBudget(WaterParamsNamed wp, float cameraToHit)` (`RaymarchWaterReflection.glsl`) — reflection gate, quality distance bounds (quality 0 >450 m / 1 >1200 m fallback to sky), legacy ideal + roughness-stabilised mirror rays, distance-ramped and profile-quality-scaled budgets.
 - `bool rmWaterRefractionEnabled(WaterParamsNamed wp)` / `void rmWaterRefractionRay(vec3 rd, vec3 N, vec3 Nw, vec3 hitPos, WaterParamsNamed wp, bool refractionAllowed, out vec3 refrOrigin, out vec3 refrDir)` / `void rmWaterRefractionRay(WaterParamsNamed wp, vec3 rd, vec3 N, vec3 Nw, vec3 hitPos, vec3 surfacePos, float distance, bool refractionAllowed, float time, out vec3 refrOrigin, out vec3 refrDir)` / `int rmWaterRefractionBudget(WaterParamsNamed wp)` / `vec3 rmWaterRefractionApplyColumn(WaterParamsNamed wp, vec3 layerCol, float hitT, vec3 lobeDir, vec3 N, inout float thickness, inout float refrDepth)` / `(..., vec3 surfacePos, float time, vec3 sunColor)` (`RaymarchWaterRefraction.glsl`) — refraction gate, quality step budget (0 = half, 1 = 3/4, 2 = full) and thickness scale, legacy + displaced/roughness Snell-bent bed rays, optical column (turbidity/shallow-deep/visibility/scattering) and caustic-aware overload.
-- `vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos, vec3 N, vec3 Nw, vec3 V, float nearestT, float remainingTransmittance, RmWaterSurface wave, out float foamCrestOut, out float foamContactOut, out float waterDepthOut)` — SDF water refraction/reflection composition; both lobes perform visibility-tested layered solid accumulation using `rmMarchSolidRoots`/`rmShadeSolidHit` and share one call site. The refracted bed distance projected onto the interface normal feeds `waterContactFoam()`/`waterVolumetricInscatter()` and the `WaterContact`/`WaterFoamMask` debug views; `wave.crest`/`wave.slope` feed `waterCrestFoam()`. Foam and in-scatter consume the existing per-layer `WaterParams` fields and are gated by `wp.enableFoam`/`wp.enableVolumetric`.
+- `vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos, vec3 N, vec3 Nw, vec3 V, float nearestT, float remainingTransmittance, inout RmWaterSurface wave, out float foamCrestOut, out float foamContactOut, out float waterDepthOut)` — SDF water refraction/reflection composition; both lobes perform visibility-tested layered solid accumulation using `rmMarchSolidRoots`/`rmShadeSolidHit` and share one call site. Uses the water-optics mirror mix/roughness helpers, roughness-stabilized reflection ray, displaced/roughness refraction ray, profile-quality march budgets and the caustic-aware optical-column overload. After the refracted bed resolves `refrDepth`, the measured-depth `rmWaterSurfaceDisplaced` update is written back through `inout wave` so `waterCrestFoam()`/`waterContactFoam()` and the caller's `WaterContact` debug view consume the depth-aware crest/slope/breaking/foam. The refracted bed distance projected onto the interface normal feeds `waterContactFoam()`/`waterVolumetricInscatter()`; foam and in-scatter consume the existing per-layer `WaterParams` fields and are gated by `wp.enableFoam`/`wp.enableVolumetric`.
 - `vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal)` — compact opaque water response for a water root reached behind a transparent solid layer: Fresnel/strength mirror mix over `rmWaterRefractionBackground()`/`rmWaterReflectionBackground()` deep-water/sky/cloud backgrounds gated by `wp.enableReflection`/`ubo.reflectionsEnabled`, plus the sun and derived Moonlight (`rmWaterMoonSpecular`, `ubo.moonLight`) specular highlights; uses the flat analytic SDF normal and does not trace refraction/reflection lobes, wind swell/ripples or a surface SDF shadow.
 - `vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode, uint firstRoot, int firstBrush, vec3 firstNormal, RmHitShading firstShading)` — solid-only primary opacity accumulation loop: front-to-back `C += T*alpha*C_sample`, `A += T*alpha`, continuation via the compact all-root `rmMarchIndirectRay(..., includeWaterRoots=true)` (visibility-tested, primary-space, `tStart`-continued), returns straight colour + coverage alpha. A next water hit is shaded by `rmShadeCompactWaterHit()` with alpha 1 and terminates the layer chain after accumulation; opaque solid behavior is unchanged. GI bounce rays (`RmGiState`/`rmGiSampleRay`/`rmGiAccumulate`/`rmGiFinish`) and the transparent-continuation ray share **one static `rmMarchIndirectRay()` call site** in a task loop inside this function (RADV compile-budget requirement; do not add a second call site). Under `OCTREE_WATER_ONLY_SHADE` the layered solid/GI body is compiled out.
 - `void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT, uint nearestNode, uint nearestRoot, int nearestBrush, vec3 nearestNormal)` — full post-hit half of the march, including `outColor` and depth. Under `OCTREE_SDF_COMPRESSION` it sets `rmCompressedRoot = nearestRoot` before the solid/water partition, then after the partition calls `scShadeCompressionDebug(nearestRoot, hitPos, rmPixelWorldSize(nearestT), color)` and returns early for diagnostic views 2..10; views 0/1 return false and continue normal solid/water shading (view 0 original field, view 1 compressed shading). When `RM_FLAG_ANCESTOR_STACK` is set it reconstructs the accepted hit's ancestor chain with `rmRebuildHitStack()` before shading so ring/AO/water-normal queries start from a containing ancestor. `rmShadeSolidHit` and `rmShadeLayeredSolid` likewise set `rmCompressedRoot = root` for each shaded hit.
 - Water distance caps: reflection cap `RM_WATER_REFLECTION_MAX_DIST 900.0` in `RaymarchWaterReflection.glsl`; surface-shadow `RM_WATER_SHADOW_FADE_START 1000.0`, `RM_WATER_SHADOW_MAX_DIST 1400.0` in `RaymarchShadeBody.glsl` (metres, camera to water hit). The fade start must stay below the shadow cap. They are opt-in: `pc.flags` bit 2 (`VULKAN_WATER_DISTANCE_CAPS=1`); the default frame keeps the pre-T2 water image because the A/B showed the caps flatten the far water.
-- Reflection march step LOD (`RaymarchWaterReflection.glsl`, always active, independent of the caps): `int rmWaterReflectionBudget(float cameraToHit)` returns `RM_SECONDARY_STEPS` up to `RM_WATER_REFLECTION_LOD_FULL_DIST` (400 m), ramps (ceil) down to `RM_WATER_REFLECTION_LOD_MIN_STEPS` (256) at `RM_WATER_REFLECTION_LOD_FAR_DIST` (2000 m). The lobe loop passes it to `rmMarchSolidRoots` for the reflection lobe only; the refraction lobe keeps `RM_SECONDARY_STEPS` and the surface shadow keeps `solidShadowTrace()`'s own budget.
+- Reflection march step LOD (`RaymarchWaterReflection.glsl`, always active, independent of the caps): `int rmWaterReflectionBudget(float cameraToHit)` returns `RM_SECONDARY_STEPS` up to `RM_WATER_REFLECTION_LOD_FULL_DIST` (400 m), ramps (ceil) down to `RM_WATER_REFLECTION_LOD_MIN_STEPS` (256) at `RM_WATER_REFLECTION_LOD_FAR_DIST` (2000 m). The lobe loop passes the profile-quality-aware overload `rmWaterReflectionBudget(wp, nearestT)` for the reflection lobe and `rmWaterRefractionBudget(wp)` for the refraction lobe to `rmMarchSolidRoots`; the surface shadow keeps `solidShadowTrace()`'s own budget.
 
 ## Types
 
@@ -269,12 +269,12 @@ Budget constants: `RM_STEP_ETA 0.98`, `RM_MAX_STEPS 1024` (default `pc.primarySt
 - `DEBUG_MODE_HIT_LOD` (77) colours the accepted hit by its stored-cell level (`log2(rootSize / hitSize)`, one hue per level, darkening with depth, hatched for the non-leaf fallback), so the distance LOD gate and `RM_WATER_LOD_SCALE` read as flat bands. `DEBUG_MODE_FOREST` (76) is the solid-path forest coverage view: green where the shaded material is one of the Forest Floor Material Group packs (67/68/69) that the OSM woodland brushes paint.
 - Water secondary lobes are distance bounded when `pc.flags` bit 2 is set (T2, `VULKAN_WATER_DISTANCE_CAPS=1`): inside `RM_WATER_REFLECTION_MAX_DIST` the reflection march runs unchanged; past it the lobe takes its miss-path procedural-sky fallback (the R4 skip path, never black/NaN). The surface SDF shadow traces only inside `RM_WATER_SHADOW_MAX_DIST` and fades its occlusion out over `[RM_WATER_SHADOW_FADE_START, RM_WATER_SHADOW_MAX_DIST]`; past the cap it keeps 0.0, this convention's unshadowed value (`solidShadowTrace` returns 1.0 when blocked). The refracted bed keeps its own unbounded shading.
 - `RaymarchPrelude.glsl`/`RaymarchShadeBody.glsl` consume `ubo.moonLight` in the solid/compact light loops, including Moonlight cloud-shadow transmittance (`MoonRuntime.castShadows` gate) and lunar water specular/volume/foam contributions; direct Moonlight SDF shadows use the existing shadow march with a per-light softness override and are skipped while the Sun is high (`sunDirTo.y > 0.05`) to avoid a second shadow march.
-- `RaymarchShadeBody.glsl` additionally applies the reflection step LOD on the default path: the mirror march's iteration budget is `rmWaterReflectionBudget(nearestT)` (full to 400 m, half from 2000 m), so the default frame scales the reflection cost with the visible water without removing the lobe. Refraction and the surface shadow have separate budgets; `RM_WATER_REFLECTION_LOD_FULL_DIST` must stay below `RM_WATER_REFLECTION_LOD_FAR_DIST`.
+- `RaymarchShadeBody.glsl` applies the reflection step LOD and profile-quality budgets on the default path: the mirror march's iteration budget is `rmWaterReflectionBudget(wp, nearestT)` (distance ramp full to 400 m, half from 2000 m, scaled by `reflectionQuality`), and the refracted bed uses `rmWaterRefractionBudget(wp)` (quality 0 half, 1 3/4, 2 full); the surface shadow keeps its own budget. `RM_WATER_REFLECTION_LOD_FULL_DIST` must stay below `RM_WATER_REFLECTION_LOD_FAR_DIST`.
 - Unified ray transport is runtime-selected through `pc.transportFlags` + `pc.transportContributionEpsilon`/`pc.transportMediumSteps` and is pure-policy in `RayTransport.glsl`: B routes secondary/continuation traces through the shared sorted root-interval scheduler and incremental node descent; C is implemented in the post composite (`weather/MediumIntegration.glsl`); D coalesces provably skipped empty/solid sibling intervals in primary and non-displaced shadow marches; E lifts the contribution cutoff, passes actual remaining weight to continuation/compact shadows/GI and terminates layers/lobes by remaining transmittance. The default (0) preserves the historical reference path, including unsorted secondary root order and unit continuation weight.
 - Traversal/shading flags default to the exact mask (`483`: root interval reuse, fast child exit, exact shadow traversal, primary sky-clear, primary frustum mask, separated child displacement/snow bounds; the primary sky-clear bit is only pushed to the primary traversal draw when the CPU predicate holds, never to shading/secondary draws) but every bit is individually runtime-switchable through `pc.flags`; `pc.flags == 0` restores the reference traversal contract. `RM_FLAG_ROOT_INTERVAL_REUSE` reuses the sorted root slab interval on every primary root kind. Three bits are opt-in experimental only and excluded from the exact default/all: `RM_FLAG_COARSE_LOD_CHILD_SKIP` (bit 3, 8) skipped absent Empty/Solid child cells at stopped LOD but changed distant terrain samples on Main (mean image diff 0.040 vs 0.0008 same-binary floor) because coarse parent trilinear sampling is not covered by child metadata; `RM_FLAG_BATCH_DESCENT` (bit 4, 16) refunds pure-descent iterations from the step budget, filling budget-limited displaced/snow holes (0.245 vs 0.054 floor); `RM_FLAG_ANCESTOR_STACK` (bit 9, 512) rebuilds the shading stack from the hit position and changed derivative/ring neighbourhoods on Main (0.0133 vs 0.0008 floor). `RM_FLAG_PRIMARY_FRUSTUM_MASK`/`RM_FLAG_PRIMARY_SKY_CLEAR` are computed on the CPU per frame slot revision and never affect secondary rays or `hiddenRootMask`. All accepted-hit writes clamp depth with `rmHitDepth()`; misses keep the cleared 1.0 sentinel. Traversal counters live in stats words 80..100 and are only emitted by the telemetry diagnostics module; production trace/shade builds compile `rmCount` to a no-op.
 - `RaymarchPrelude.glsl` defines the fragment globals `fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragPosWorldNotDisplaced`, `fragTexWeights`, `fragHSV`, `fragSharpNormal`, `fragTessLevel`, `fragSdfAO`, `fragDisplacementBound`, `fragShadowBias`, `fragSnowCoverage`; `RaymarchShadeBody.glsl` declares `outColor` and must be included after them.
 - `rmRootVisible()` must gate every root loop (camera, continuation, shadow, water bed); hidden roots contribute no hit and no occlusion.
-- Primary continuation is a bounded all-root trace (`rmMarchIndirectRay` with `includeWaterRoots=true`): unmodified materials use the trilinear/compressed base path; modified materials use the canonical geometry-aware branch (`rmEvaluateSurfaceGeometry()` with snow/displacement/pattern-CSG/procedural-CSG/Graph-geometry/Surface-Effects flags, adaptive six-tap central-difference final-field normal `rmIndirectGeoNormal`), except the procedural/compressed solid-shade RADV workaround (`rmIndirectGeometryAware()` returns false). It returns the nearest accepted solid or water root hit with `hitRoot`, hit node, normal and `tStart` continuation semantics, keeps the mandatory `rvmTestRay()` primary-space test, and never clones `rmMarchRoot()`. GI bounce rays and continuation share one static `rmMarchIndirectRay()` call site. A water layer behind a transparent solid is accumulated as `rmShadeCompactWaterHit()` (alpha 1) using the `rmWaterRefractionBackground()`/`rmWaterReflectionBackground()` response; full `shadeRaymarchWaterSDF()` remains the primary water path. The compact secondary solid shading in the water-only pipeline adds the procedural-sky environment-reflection term and invalid-normal debug red return, but cannot cheaply duplicate the full solid debug dispatcher or cloud-reflection add without growing cold compile memory; those remain deliberate bounded gaps. Under `OCTREE_WATER_ONLY_SHADE` the Graph-backed Surface Effects appearance queue is compiled out (fail-safe skip of Graph appearance layers/masks/sources on water secondary hits; non-Graph Surface Effects still apply, and water secondary intersections still use Graph geometry via the canonical field).
+- Primary continuation is a bounded all-root trace (`rmMarchIndirectRay` with `includeWaterRoots=true`): unmodified materials use the trilinear/compressed base path; modified materials use the canonical geometry-aware branch (`rmEvaluateSurfaceGeometry()` with snow/displacement/pattern-CSG/procedural-CSG/Graph-geometry/Surface-Effects flags, adaptive six-tap central-difference final-field normal `rmIndirectGeoNormal`), except the procedural/compressed solid-shade RADV workaround (`rmIndirectGeometryAware()` returns false). It returns the nearest accepted solid or water root hit with `hitRoot`, hit node, normal and `tStart` continuation semantics, keeps the mandatory `rvmTestRay()` primary-space test, and never clones `rmMarchRoot()`. GI bounce rays and continuation share one static `rmMarchIndirectRay()` call site. A water layer behind a transparent solid is accumulated as `rmShadeCompactWaterHit()` (alpha 1) using the `rmWaterRefractionBackground()`/`rmWaterReflectionBackground()` response; full `shadeRaymarchWaterSDF()` remains the primary water path. The compact secondary solid shading in the water-only pipeline adds the procedural-sky environment-reflection term, the painted-river marker overlay and the invalid-normal debug red return, but cannot cheaply duplicate the full solid debug dispatcher or cloud-reflection add without growing cold compile memory; those remain deliberate bounded gaps. Under `OCTREE_WATER_ONLY_SHADE` the Graph-backed Surface Effects appearance queue is compiled out (fail-safe skip of Graph appearance layers/masks/sources on water secondary hits; non-Graph Surface Effects still apply, and water secondary intersections still use Graph geometry via the canonical field).
 - `pc.primarySteps` is the only primary-march budget. `RM_MAX_STEPS` (1024) is its default and `RM_PRIMARY_MIN_STEPS` (64) its floor; the renderer clamps `VULKAN_PRIMARY_STEPS` into that range, so no shader edit is needed for the 1024/512/256/128 A/B. The floor is the A/B lower bound, not a fidelity guarantee (the prelude notes that a 320-step budget already left holes on grazing leaf-lattice rays); do not apply the knob to `RM_SHADOW_STEPS` / `RM_SECONDARY_STEPS`.
 - Primary distance LOD (T1): `rmTraversePrimary` reduces the budget only for roots entered beyond `RM_PRIMARY_LOD_FULL_DIST` (300 m), reaching `RM_PRIMARY_LOD_MIN_STEPS` (512) at `RM_PRIMARY_LOD_FAR_DIST` (3000 m); the near tier is exactly `pc.primarySteps`, and an A/B at or below 512 is unchanged. The reduction is an iteration ceiling only: `rmMarchRoot` still writes the full hit record for any accepted distance. The sky/horizon early-out (`rmPrimaryRayEscapesUpward`) and the empty-interval early-out return the cleared record, i.e. they behave exactly like a march that found nothing. The optional CPU sky-clear flag is a pure O(1) replacement for the same conservative predicate; it is derived from the exact per-slot revision's clamped root boxes and only set when the camera is strictly above every primary-visible root.
 - `RM_MAX_ROOTS` is 32 (T7; the renderer's `SHADER_MAX_ROOTS` must match). It sizes `RmRootInterval iv[RM_MAX_ROOTS]` in the primary, shadow, water-bed and (under B) continuation root lists and is exactly the width of `hiddenRootMask`; roots past it use the unsorted fallback loop in the primary/shadow paths and disable the sky/horizon early-out (which needs to scan every root).
@@ -347,7 +347,7 @@ Types/constants (GLSL std430 mirror of `src/render/passes/octree/DynamicSdfRecor
 
 ### Painted river surface (`RiverSurface.glsl`)
 
-`RiverSurface.glsl` is a pure (no bindings/uniforms) helper included after the noise include guard and before `SolidSurface.glsl` in `RaymarchShadeBody.glsl`. It composites a continuous 3D procedural flowing-water texture over the base terrain material sampled by the solid shader. Rivers are painted by `RiverPaintBrush` (`src/geometry/brushes/brush/RiverPaintBrush.*`), which preserves the underlying woodland/`LAND_BRUSH_INDEX` material and writes the reserved marker HSV `(-720, 4, 4)` (negative hue and S/V = 4, both outside the authored H `[0, 360]` / S-V `[0, 1]` ranges); any positive blend with neutral stays negative-hued so border vertices are detected too.
+`RiverSurface.glsl` is a pure (no bindings/uniforms) helper included before the `SolidSurface.glsl` branch in `RaymarchShadeBody.glsl` (available to both the full solid shading and the water-only compact secondary solid shading). It composites a continuous 3D procedural flowing-water texture over the base terrain material sampled by the solid shader. Rivers are painted by `RiverPaintBrush` (`src/geometry/brushes/brush/RiverPaintBrush.*`), which preserves the underlying woodland/`LAND_BRUSH_INDEX` material and writes the reserved marker HSV `(-720, 4, 4)` (negative hue and S/V = 4, both outside the authored H `[0, 360]` / S-V `[0, 1]` ranges); any positive blend with neutral stays negative-hued so border vertices are detected too.
 
 Constants: `RIVER_SURFACE_HSV_MARKER = (-720, 4, 4)` (mirror of `RiverPaintBrush::markerHsv()`), `RIVER_SURFACE_MARKER_HUE = -720.0`, `RIVER_SURFACE_MARKER_HUE_SPAN = 720.0`, `RIVER_SURFACE_HSV_VALID_MAX = 1.0`, `RIVER_SURFACE_DEFAULT_WATER_COLOR = (0.045, 0.095, 0.115)`, `RIVER_SURFACE_DEFAULT_FLOW_SPEED = 2.4` (m/s base), `RIVER_SURFACE_DEFAULT_FOAM = 1.0`, `RIVER_SURFACE_DEFAULT_WETNESS = 1.0`, `RIVER_SURFACE_FALLBACK_BRIGHTNESS = 0.08`, `RIVER_SURFACE_FALLBACK_FLOW = (0, 1)`, `RIVER_SURFACE_MAX_SLOPE = 4.0`, flow-speed factors `0.65..1.75` over `smoothstep(0.02, 0.70, slope)`. CPU mirrors: `src/world/scenes/RiverSurfaceConfig.hpp/.cpp` (`downhillDirection`, `slopeSteepness`, `flowSpeedForSlope`, `fromSceneValue`/`toSceneValue`).
 
@@ -362,9 +362,9 @@ Constants: `RIVER_SURFACE_HSV_MARKER = (-720, 4, 4)` (mirror of `RiverPaintBrush
 
 No new uniform is required: the hook passes the existing `sky.windTime` clock and `ubo.viewPosition - pos`. Scene `sceneConfiguration.riverPaint.{enabled,width,tile}` drive CPU painting; `flowSpeed/waterColor/foam/wetness` are parsed/validated on the CPU and currently match the shader defaults — wiring per-scene shader overrides would require forwarding those values into the full `riverSurfaceShade(...)` overload through a future UBO extension (the minimal hook below uses `riverSurfaceShadeDefault`).
 
-Required integration hook (main-owned shaders, applied after the procedural-materials changes):
+Integration hook — **applied** (preserving the procedural final-field normal / wetness flow and applied before lighting, shadows, GI publication and reflections):
 
-1. In `shaders/includes/octree/RaymarchShadeBody.glsl`, immediately before `#include "../solid/SolidSurface.glsl"`:
+1. In `shaders/includes/octree/RaymarchShadeBody.glsl`, before the `SolidSurface.glsl` include branch (so both solid-only and water-only shading variants see it):
 ```glsl
 #include "RiverSurface.glsl"
 ```
@@ -410,7 +410,7 @@ Required integration hook (main-owned shaders, applied after the procedural-mate
         h.blend.hsv = vec3(0.0, 0.5, 0.5); // consume the marker tint
     }
 ```
-The hook runs before direct lighting, GI publication (`fragIndirectAlbedo`/`fragIndirectNormal`), specular and environment reflection, so shadows, lighting, GI and reflections use the updated albedo/normal/roughness/reflection strength.
+The hook runs before direct lighting, GI publication (`fragIndirectAlbedo`/`fragIndirectNormal`), specular and environment reflection, so shadows, lighting, GI and reflections use the updated albedo/normal/roughness/reflection strength. It is applied once per shaded solid hit in the full `SolidSurface.glsl` path and has an analogous copy in the compact water-only `rmShadeSolidHit`; both consume the marker by resetting HSV to neutral so no marker tint fringe remains. Border contamination (negative hue or S/V > 1) uses the smooth `riverSurfaceHsvMask`; valid authored HSV values never enter the branch. Per-scene river configuration (`sceneConfiguration.riverPaint.{flowSpeed, waterColor, foam, wetness}`) still uses `riverSurfaceShadeDefault` and would need a future UBO extension to forward overrides; the rendered flow derives from the octree geometric normal and the static terrain river nodes only (no carved geometry or water-pass ribbon).
 
 ### HSV neutral check
 - `RaymarchShadeBody.glsl` applies brush HSV tints when `hsvColor != (0, 0.5, 0.5)` (hue/saturation/value differ from neutral), matching `SolidSurface.glsl`; hue-zero saturation/value tints (concrete, grass, white paint, metal) are no longer skipped.
@@ -423,29 +423,39 @@ Dynamic SDF character extension (`RaymarchDynamicSdf.glsl`): `RM_DYN_CAPSULE = 8
 The water overhaul lives in owned includes (`Gerstner.glsl`,
 `WaterShoreline.glsl`, `WaterOptics.glsl`, `WaterEnvironment.glsl`,
 `WaterFoam.glsl`, `RaymarchWaterSurface.glsl`,
-`RaymarchWaterReflection.glsl`, `RaymarchWaterRefraction.glsl`). The existing
-`RaymarchShadeBody.glsl` compiles and runs unchanged with the new field values,
-but the following minimal hooks enable displaced primary surface geometry,
-depth-aware foam/optics after refraction, caustics, glitter, roughness
-reflection/refraction rays and profile-quality march budgets. They were left
-for the integrating agent to apply after the concurrent procedural-material
-edit to `RaymarchShadeBody.glsl`/`RaymarchHitAccept.glsl` settles.
+`RaymarchWaterReflection.glsl`, `RaymarchWaterRefraction.glsl`). The hooks
+below are **applied** in `RaymarchShadeBody.glsl`/`RaymarchHitAccept.glsl`:
+displaced primary surface geometry, per-layer water params selection,
+roughness-aware reflection/refraction rays and mirror mix, profile-quality
+march budgets, caustics on the refracted bed, measured-depth wave/foam update,
+sun glitter and optional vertical waterfall sheets. The procedural
+final-field-normal/displacement and wetness logic remains intact; only the
+water hooks below were integrated. Limitations: the reflection lobe and `Nw`
+keep the deep-field wave sample (no second refraction pass is launched to
+re-shade the mirror); the compact water response (`rmShadeCompactWaterHit`)
+keeps its flat analytic normal and authored Fresnel path; and the compact
+continuation/water-root gate in `RaymarchCompactTrace.glsl` still rejects
+near-vertical water side faces (`|n.y| > 1e-3`).
 
-### 1. Displaced surface + optional per-layer water params (`RaymarchShadeBody.glsl::rmShadeResolvedHit`, water branch)
+### 1. Displaced surface + optional per-layer water params (`RaymarchShadeBody.glsl::rmShadeResolvedHit`, water branch) — applied
 
-Replace the `WaterParamsNamed wp = waterParamsNamed(waterParams[0]);` line
-with the layer index (keep layer 0 fallback; existing scenes use brush 0):
+The water branch selects the hit layer's brush index clamped into the uploaded
+`WaterParams` table (layer 0 fallback; existing scenes use brush 0, and a
+degenerate/absent brush maps to 0):
 
 ```glsl
 int waterLayer = clamp(nearestBrush, 0, max(1, int(waterParams.length())) - 1);
 WaterParamsNamed wp = waterParamsNamed(waterParams[waterLayer]);
 ```
 
-Replace the `rmWaterSurface(...)` / `shadePos` / `shadeRaymarchWaterSDF(...)`
-call block with:
+The primary water hit uses the displaced-surface entry point with
+`waveLodDistance`/`waveLodFade` (clamped to a valid smoothstep range) and
+passes the displaced hit/position into `shadeRaymarchWaterSDF`:
 
 ```glsl
-float waveDetail = 1.0 - smoothstep(wp.waveLodDistance, wp.waveLodFade, hitDist);
+float waveLodNear = max(wp.waveLodDistance, 1.0);
+float waveLodFar = max(wp.waveLodFade, waveLodNear + 1.0);
+float waveDetail = 1.0 - smoothstep(waveLodNear, waveLodFar, hitDist);
 vec3 displacedHit = hitPos;
 RmWaterSurface wave = rmWaterSurfaceDisplaced(wp, hitPos, N, waveDetail,
     vec2(waveStep.x, 0.0), vec2(0.0, waveStep.y),
@@ -461,7 +471,7 @@ vec3 color = shadeRaymarchWaterSDF(wp, displacedHit, shadePos, N, Nw, V,
                                    foamCrest, foamContact, waterDepth);
 ```
 
-### 2. Rough mirror ray, quality budgets, roughness Fresnel, displaced refraction ray (`RaymarchShadeBody.glsl::shadeRaymarchWaterSDF`)
+### 2. Rough mirror ray, quality budgets, roughness Fresnel, displaced refraction ray (`RaymarchShadeBody.glsl::shadeRaymarchWaterSDF`) — applied
 
 - Replace the Fresnel/`reflMix` block with:
 
@@ -492,7 +502,7 @@ const int lobeBudget = isReflection
     : rmWaterRefractionBudget(wp);
 ```
 
-### 3. Caustics on the refracted bed (`shadeRaymarchWaterSDF`, inside the lobe loop)
+### 3. Caustics on the refracted bed (`shadeRaymarchWaterSDF`, inside the lobe loop) — applied
 
 Replace `layerCol = rmWaterRefractionApplyColumn(wp, layerCol, hitT, lobeDir, N, thickness, refrDepth);` with the caustic-aware overload (add `vec3 sunForCaustics = max(ubo.lightColor, vec3(0.0));` once before the loop):
 
@@ -501,9 +511,9 @@ layerCol = rmWaterRefractionApplyColumn(wp, layerCol, hitT, lobeDir, N,
     thickness, refrDepth, lobePos, sky.windTime, sunForCaustics);
 ```
 
-### 4. Measured-depth shoreline/foam update (`shadeRaymarchWaterSDF`, after the lobe loop / before foam)
+### 4. Measured-depth shoreline/foam update (`shadeRaymarchWaterSDF`, after the lobe loop / before foam) — applied
 
-Insert before `foamCrestOut = waterCrestFoam(...)`:
+Inserted before `foamCrestOut = waterCrestFoam(...)`:
 
 ```glsl
 if (refrDepth >= 0.0) {
@@ -518,28 +528,27 @@ if (refrDepth >= 0.0) {
 }
 ```
 
-This updates `wave.crest`/`wave.slope`/`wave.breaking`/`wave.foam` used by
-`waterCrestFoam()`/`waterContactFoam()` and the foam debug views. The
-reflection lobe and `Nw` already traced above keep the deep-field normal
-(honest limitation: no second refraction pass is launched just to re-shade
-the mirror before the lobe).
+`shadeRaymarchWaterSDF` takes `wave` as `inout`, so this updates
+`wave.crest`/`wave.slope`/`wave.breaking`/`wave.foam` for
+`waterCrestFoam()`/`waterContactFoam()`, the `WaterFoamMask`/`WaterContact`
+debug views and the caller's wave state. The reflection lobe and `Nw` already
+traced above keep the deep-field normal (honest limitation: no second
+refraction pass is launched just to re-shade the mirror before the lobe).
 
-### 5. Sun glitter (`RaymarchShadeBody.glsl::rmShadeResolvedHit`, water branch)
+### 5. Sun glitter (`RaymarchShadeBody.glsl::rmShadeResolvedHit`, water branch) — applied
 
-After `color += vec3(1.0, 0.97, 0.90) * spec;` add:
+After `color += vec3(1.0, 0.97, 0.90) * spec;` the water branch adds:
 
 ```glsl
 color += waterGlitterSpecular(wp, Nw, V, toSun, displacedHit, sky.windTime,
                               vec3(1.0, 0.97, 0.90), waveDetail);
 ```
 
-### 6. Optional vertical waterfall faces (`RaymarchHitAccept.glsl::rmHitAllowed`)
+### 6. Optional vertical waterfall faces (`RaymarchHitAccept.glsl::rmHitAllowed`) — applied
 
-Current line `if (waterRoot) return abs(normalize(baseNormal).y) > 1.0e-3;`
-rejects vertical water walls. Steeply tilted top faces (such as the authored
-`falls-sheet` box, `|N.y| ~ 0.42`) are already accepted and shaded as flow
-sheets. To also accept true vertical water walls when layer 0 uses
-`WaterFlowMode::Waterfall` (`profileInfo.z == 3`), replace that line with:
+`rmHitAllowed` accepts horizontal water faces (`|n.y| > 1e-3`) unconditionally
+and additionally accepts front-facing vertical water walls only when layer 0
+uses `WaterFlowMode::Waterfall` (`profileInfo.z == 3`):
 
 ```glsl
 if (waterRoot) {
@@ -549,3 +558,9 @@ if (waterRoot) {
     return waterfallSheet && dot(normalize(baseNormal), rd) < 0.0;
 }
 ```
+
+Normal terrain and horizontal water acceptance is unchanged. Limitation: the
+compact continuation water-root gate in `RaymarchCompactTrace.glsl`
+(`rmMarchIndirectRay`) still rejects near-vertical water side faces, so a
+waterfall wall is visible to the primary ray (and water secondary lobes march
+solid roots only) but not to transparent continuation behind a solid layer.
