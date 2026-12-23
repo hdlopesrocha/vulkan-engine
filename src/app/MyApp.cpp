@@ -29,6 +29,7 @@
 #include "src/app/controllers/MadeiraCinematicProject.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
+#include "src/geometry/sdf/types/SdfPitchGrass.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedGpuEncoding.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
@@ -1323,6 +1324,11 @@ bool MyApp::sdfGrassSceneReady() const {
            !raymarchPendingSamples_;
 }
 
+uint64_t MyApp::sdfPitchSceneSignature(const SceneDocument* document) const {
+    if (!document) return 0;
+    return document->contentHash();
+}
+
 uint64_t MyApp::sdfLeafSceneSignature() const {
     uint64_t h = 1469598103934665603ull;
     auto mix = [&h](uint64_t v) {
@@ -1360,14 +1366,24 @@ void MyApp::syncSdfVegetationScene() {
         if (sdfVegSceneUploaded_) {
             sdfGrassSceneBuilt_ = false;
             sdfLeafSceneBuilt_ = false;
+            sdfPitchSceneBuilt_ = false;
         }
         sdfVegSettingsSig_ = setSig;
     }
+    const scene::SceneType* activeType =
+        sceneManager_ ? sceneManager_->activeType() : nullptr;
+    const SceneDocument* document =
+        activeType && activeType->document ? activeType->document.get()
+                                           : nullptr;
     const bool sdfGrassActive =
         settings.grassMode == Settings::GrassMode::Sdf &&
         settings.sdfVegetation.enabled;
     const bool sdfLeafActive =
         settings.sdfVegetation.enabled && settings.sdfVegetation.sdfLeaves;
+    const bool sdfPitchActive =
+        document != nullptr && settings.sdfVegetation.enabled &&
+        SdfPitchGrass::configFromConfiguration(
+            document->sceneConfiguration).enabled;
 
     bool changed = false;
     if (!sdfGrassActive) {
@@ -1407,11 +1423,6 @@ void MyApp::syncSdfVegetationScene() {
         if (!sdfLeafSceneBuilt_ || sig != sdfLeafSceneSig_) {
             const auto start = std::chrono::steady_clock::now();
             Scene* scene = world ? &world->activeScene() : nullptr;
-            const scene::SceneType* activeType =
-                sceneManager_ ? sceneManager_->activeType() : nullptr;
-            const SceneDocument* document =
-                activeType && activeType->document
-                    ? activeType->document.get() : nullptr;
             sdfLeafScene_ = app::SdfVegetationSceneBuilder::buildLeafScene(
                 scene, document, settings.sdfVegetation);
             sdfLeafSceneSig_ = sig;
@@ -1422,8 +1433,35 @@ void MyApp::syncSdfVegetationScene() {
         }
     }
 
+    // Football-pitch SDF grass/markings: enabled by the document's
+    // sceneConfiguration.pitchGrass block, independent of the biome grass
+    // samples table (the stadium scene has no terrain vegetation samples).
+    if (!sdfPitchActive) {
+        if (sdfPitchSceneBuilt_ || !sdfPitchScene_.containers().empty() ||
+            !sdfPitchScene_.instances().empty()) {
+            sdfPitchScene_.clear();
+            sdfPitchSceneBuilt_ = false;
+            sdfPitchSceneSig_ = 0;
+            changed = true;
+        }
+    } else {
+        const uint64_t sig = sdfPitchSceneSignature(document);
+        if (!sdfPitchSceneBuilt_ || sig != sdfPitchSceneSig_) {
+            const auto start = std::chrono::steady_clock::now();
+            sdfPitchScene_ =
+                app::SdfVegetationSceneBuilder::buildFootballPitchScene(
+                    document);
+            sdfPitchSceneSig_ = sig;
+            sdfPitchSceneBuilt_ = true;
+            sdfVegLastBuildMs_ = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+            changed = true;
+        }
+    }
+
     const bool hasGrass = !sdfGrassScene_.containers().empty();
     const bool hasLeaves = !sdfLeafScene_.containers().empty();
+    const bool hasPitch = !sdfPitchScene_.containers().empty();
     sdfLeavesActive_ = sdfLeafActive && hasLeaves;
     if (!changed) return;
     sdf_gpu::SdfScene merged;
@@ -1434,13 +1472,22 @@ void MyApp::syncSdfVegetationScene() {
     } else if (hasLeaves) {
         merged = sdfLeafScene_;
     }
+    if (hasPitch) {
+        if (!merged.containers().empty() || !merged.instances().empty()) {
+            merged = sdf_gpu::SdfScene::merge(merged, sdfPitchScene_);
+        } else {
+            merged = sdfPitchScene_;
+        }
+    }
     const size_t grassInstances = sdfGrassScene_.instances().size();
     const size_t leafInstances = sdfLeafScene_.instances().size();
+    const size_t pitchInstances = sdfPitchScene_.instances().size();
     sceneRenderer->sdfRenderer->setVegetationScene(std::move(merged));
     sdfVegSceneUploaded_ = true;
-    sdfVegLastInstances_ = grassInstances + leafInstances;
+    sdfVegLastInstances_ = grassInstances + leafInstances + pitchInstances;
     std::cout << "[sdf-veg] scene: grassPatches=" << grassInstances
               << " leafClusters=" << leafInstances
+              << " pitchPatches=" << pitchInstances
               << " containers=" << sceneRenderer->sdfRenderer->getContainerCount()
               << " build=" << sdfVegLastBuildMs_ << " ms" << std::endl;
 }
@@ -2063,8 +2110,11 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
         raymarchSamplesPublished_ = false;
         sdfGrassScene_.clear();
         sdfLeafScene_.clear();
+        sdfPitchScene_.clear();
         sdfGrassSceneBuilt_ = false;
         sdfLeafSceneBuilt_ = false;
+        sdfPitchSceneBuilt_ = false;
+        sdfPitchSceneSig_ = 0;
         sdfVegSceneUploaded_ = false;
         sdfLeavesActive_ = false;
         if (sceneRenderer->sdfRenderer)
@@ -3084,8 +3134,11 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         }
         sdfGrassScene_.clear();
         sdfLeafScene_.clear();
+        sdfPitchScene_.clear();
         sdfGrassSceneBuilt_ = false;
         sdfLeafSceneBuilt_ = false;
+        sdfPitchSceneBuilt_ = false;
+        sdfPitchSceneSig_ = 0;
         sdfVegSceneUploaded_ = false;
         sdfLeavesActive_ = false;
         if (sceneRenderer->treeImpostorRenderer)

@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
-# Final 4 s / 30 FPS / 1280x720 Maximum-quality cinematic renders and
-# acceptance checks for:
-#   - brick_text         -> logs/brick-text-cinematic/render + (v0.5.1 sign, banner overlay) output/animations/brick_text_v051_banner.mp4 + assets/animations/brick_text_v051.vkanim
-#   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes_banner.mp4 + assets/animations/procedural_biomes.vkanim
-#   - matrix_sphere      -> logs/matrix-sphere/render          + output/animations/matrix_sphere_banner.mp4 + output/animations/matrix_sphere.vkanim + assets/animations/matrix_sphere.vkanim
-#   - main               -> logs/main-grass-forest/render      + output/animations/main_grass_forest_4s_banner.mp4 + output/animations/main_grass_forest_4s.vkanim + assets/animations/main_grass_forest_4s.vkanim
+# Final Maximum-quality banner cinematic renders and acceptance checks.
 #
-# Every export renders with the bottom-left green-keyed branding banner and
-# writes new *_banner.mp4 files; existing output/animations/*.mp4 files stay
-# untouched. Optional positional targets select one or more cinematics independently
-# (e.g. `scripts/render_cinematics.sh matrix_sphere`); with no arguments all
-# four targets are rendered. Existing outputs of unselected targets are left
-# untouched.
+# Every export renders with the bottom-left green-keyed branding banner
+# (assets/branding/developed-by-banner.mp4, 480 px tall, proportional width)
+# and writes new output/animations/*_banner.mp4 files; existing
+# output/animations/*.mp4 files stay untouched.
 #
-# The app is run headlessly with Maximum graphics quality and its output is
-# logged under each task's logs/<task>/render/run.log. After rendering the
-# script verifies the MP4 stream (H.264, 1280x720, 30 FPS, 120 frames, 4.0 s)
-# and scans the log for Vulkan validation errors / device loss. For the Matrix
-# and Main cinematics it also extracts inspection frames 0/30/60/90/119 under
-# logs/matrix-sphere/frames/ and logs/main-grass-forest/frames/.
+# Targets (optional positional arguments; default: the four 4 s cinematics):
+#   brick_text               4 s  1280x720  brick_text_v051_banner.mp4
+#   procedural_biomes        4 s  1280x720  procedural_biomes_banner.mp4
+#   matrix_sphere            4 s  1280x720  matrix_sphere_banner.mp4
+#   main                     4 s  1280x720  main_grass_forest_4s_banner.mp4
+#   human_walk               4 s  1280x720  human_walk_4s_banner.mp4
+#   human_walk_in_place      4 s  1280x720  human_walk_in_place_4s_banner.mp4
+#   football_stadium_spring  8 s 1920x1080  football_stadium_spring_flyby_banner.mp4
+#   football_stadium_night   8 s 1920x1080  football_stadium_night_flyby_banner.mp4
+#   wall_destruction         4 s 1920x1080  brick_wall_destruction_banner.mp4
+#   real_brick_wall         12 s 1920x1080  real_brick_wall_destruction_banner.mp4
+#   madeira_river            8 s 1920x1080  madeira_river_cinematic_banner.mp4
+#   all                      all of the above
+#
+# The app runs headlessly with VULKAN_GRAPHICS_QUALITY=maximum and its output
+# is logged under each task's logs/<task>/render/run.log. After rendering the
+# script verifies the MP4 stream (H.264, resolution, 30 FPS, frame count,
+# duration) and scans the log for Vulkan validation errors / device loss.
 #
 # Environment:
 #   CINEMATIC_SKIP_BUILD=1        use the existing bin/app (default: make -j8 debug)
@@ -57,10 +62,14 @@ render_one() {
     local task="$2"
     local video="$3"
     local project="$4"
+    local width="$5"
+    local height="$6"
+    local frames="$7"
+    local expected_duration="$8"
     local out="$ROOT/logs/$task/render"
     local log="$out/run.log"
 
-    echo "=== Rendering $mode (1280x720 Maximum, 4 s) ==="
+    echo "=== Rendering $mode (${width}x${height} Maximum, $frames frames) ==="
     rm -rf "$out"
     mkdir -p "$out"
 
@@ -71,8 +80,8 @@ render_one() {
             VULKAN_NO_VIDEO=1 \
             VULKAN_GRAPHICS_QUALITY=maximum \
             VULKAN_ANIMATION_AUTOTEST="$mode" \
-            VULKAN_ANIMATION_WIDTH=1280 \
-            VULKAN_ANIMATION_HEIGHT=720 \
+            VULKAN_ANIMATION_WIDTH="$width" \
+            VULKAN_ANIMATION_HEIGHT="$height" \
             VULKAN_ANIMATION_OUTPUT="$out" \
             "$ROOT/bin/app"
     ) >"$log" 2>&1
@@ -102,21 +111,23 @@ render_one() {
         exit 1
     fi
 
-    local codec width height fps frames duration
+    local codec stream_width stream_height fps stream_frames duration
     codec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$mp4")
-    width=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of default=nw=1:nk=1 "$mp4")
-    height=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of default=nw=1:nk=1 "$mp4")
+    stream_width=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of default=nw=1:nk=1 "$mp4")
+    stream_height=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of default=nw=1:nk=1 "$mp4")
     fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of default=nw=1:nk=1 "$mp4")
-    frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=nw=1:nk=1 "$mp4")
+    stream_frames=$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of default=nw=1:nk=1 "$mp4")
     duration=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$mp4")
-    echo "$mode: codec=$codec ${width}x${height} fps=$fps frames=$frames duration=$duration s"
-    if [ "$codec" != "h264" ] || [ "$width" != "1280" ] || [ "$height" != "720" ] ||
-       [ "$fps" != "30/1" ] || [ "$frames" != "120" ]; then
+    echo "$mode: codec=$codec ${stream_width}x${stream_height} fps=$fps frames=$stream_frames duration=$duration s"
+    if [ "$codec" != "h264" ] || [ "$stream_width" != "$width" ] ||
+       [ "$stream_height" != "$height" ] || [ "$fps" != "30/1" ] ||
+       [ "$stream_frames" != "$frames" ]; then
         echo "unexpected video stream properties for $mp4" >&2
         exit 1
     fi
-    awk -v d="$duration" 'BEGIN { exit !(d >= 3.95 && d <= 4.05) }' || {
-        echo "unexpected duration $duration for $mp4" >&2
+    awk -v d="$duration" -v e="$expected_duration" \
+        'BEGIN { exit !(d >= e - 0.05 && d <= e + 0.05) }' || {
+        echo "unexpected duration $duration for $mp4 (expected $expected_duration)" >&2
         exit 1
     }
     if grep -nE "failedFrames=[1-9]|failed=[1-9]|error=\"[^\"]" "$log" >/dev/null; then
@@ -155,23 +166,52 @@ rendered=0
 for target in "$@"; do
     case "$target" in
         brick_text)
-            render_one brick_text brick-text-cinematic brick_text_v051_banner.mp4 brick_text_v051.vkanim
+            render_one brick_text brick-text-cinematic brick_text_v051_banner.mp4 brick_text_v051.vkanim 1280 720 120 4
             ;;
         procedural_biomes)
-            render_one procedural_biomes procedural-biomes procedural_biomes_banner.mp4 procedural_biomes.vkanim
+            render_one procedural_biomes procedural-biomes procedural_biomes_banner.mp4 procedural_biomes.vkanim 1280 720 120 4
             ;;
         matrix_sphere)
-            render_one matrix_sphere matrix-sphere matrix_sphere_banner.mp4 matrix_sphere.vkanim
+            render_one matrix_sphere matrix-sphere matrix_sphere_banner.mp4 matrix_sphere.vkanim 1280 720 120 4
             ;;
         main)
-            render_one main main-grass-forest main_grass_forest_4s_banner.mp4 main_grass_forest_4s.vkanim
+            render_one main main-grass-forest main_grass_forest_4s_banner.mp4 main_grass_forest_4s.vkanim 1280 720 120 4
+            ;;
+        human_walk)
+            render_one human_walk human-anatomy/walk-banner human_walk_4s_banner.mp4 human_walk_4s.vkanim 1280 720 120 4
+            ;;
+        human_walk_in_place)
+            render_one human_walk_in_place human-anatomy/walk-in-place-banner human_walk_in_place_4s_banner.mp4 human_walk_in_place_4s.vkanim 1280 720 120 4
+            ;;
+        football_stadium_spring)
+            render_one football_stadium football-stadium/spring-banner football_stadium_spring_flyby_banner.mp4 football_stadium_spring_flyby.vkanim 1920 1080 240 8
+            ;;
+        football_stadium_night)
+            render_one football_stadium_night football-stadium/night-banner football_stadium_night_flyby_banner.mp4 football_stadium_night_flyby.vkanim 1920 1080 240 8
+            ;;
+        wall_destruction)
+            render_one wall_destruction brick-destruction/voronoi-banner brick_wall_destruction_banner.mp4 brick_wall_destruction.vkanim 1920 1080 120 4
+            ;;
+        real_brick_wall)
+            render_one real_brick_wall brick-destruction/real-banner real_brick_wall_destruction_banner.mp4 real_brick_wall_destruction.vkanim 1920 1080 360 12
+            ;;
+        madeira_river)
+            render_one madeira_river madeira-cinematic/river-banner madeira_river_cinematic_banner.mp4 madeira_river_cinematic.vkanim 1920 1080 240 8
+            ;;
+        all)
+            set -- brick_text procedural_biomes matrix_sphere main human_walk \
+                human_walk_in_place football_stadium_spring \
+                football_stadium_night wall_destruction real_brick_wall \
+                madeira_river
+            "$0" "$@"
+            exit 0
             ;;
         *)
-            echo "unknown cinematic target: $target (expected brick_text, procedural_biomes, matrix_sphere, main)" >&2
+            echo "unknown cinematic target: $target" >&2
             exit 2
             ;;
     esac
     rendered=$((rendered + 1))
 done
 
-echo "Cinematic renders verified: $rendered target(s) x H.264 1280x720 30 FPS 120 frames 4.0 s, validation clean."
+echo "Cinematic renders verified: $rendered target(s) with H.264 30 FPS exact frames and validation-clean logs."

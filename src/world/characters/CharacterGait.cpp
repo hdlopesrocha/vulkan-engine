@@ -386,7 +386,6 @@ bool CharacterGait::evaluate(const CharacterSkeleton& skeleton,
     ToeState toeStates[2];
     for (int li = 0; li < 2; ++li) {
         const LegSpec& leg = legs[li];
-        const float stance = params.stanceFraction;
         float toeOffFactor = 0.0f;
         float heelStrikeFactor = 0.0f;
         if (leg.phase < stance) {
@@ -470,7 +469,6 @@ bool CharacterGait::evaluate(const CharacterSkeleton& skeleton,
     sample.rightFingerCurl = rightFingerCurl;
     auto activationFromPhase = [&](const LegSpec& leg, float kneeFlexRad,
                                    float armForward) {
-        const float stance = params.stanceFraction;
         const float swingPhase = leg.phase >= stance
             ? (leg.phase - stance) / (1.0f - stance) : 0.0f;
         const float loading = leg.stance

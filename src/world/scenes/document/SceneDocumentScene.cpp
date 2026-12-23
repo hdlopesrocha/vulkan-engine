@@ -61,6 +61,7 @@
 #include "src/world/scenes/components/LisbonTerrain.hpp"
 #include "src/world/scenes/components/MadeiraCinematicScene.hpp"
 #include "src/world/scenes/components/MadeiraTerrain.hpp"
+#include "src/world/scenes/components/TreeLabValidationScene.hpp"
 #include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/document/SceneDocumentCamera.hpp"
 #include "src/core/io/DocumentJson.hpp"
@@ -169,6 +170,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<LisbonTerrain> lisbon;
     std::unique_ptr<MadeiraTerrain> madeira;
     std::unique_ptr<MadeiraCinematicScene> madeiraCinematic;
+    std::unique_ptr<TreeLabValidationScene> treeLabValidation;
     std::unique_ptr<DesertBiome> desert;
     SceneContentBuilder* activeComponent = nullptr;
 
@@ -180,7 +182,8 @@ struct SceneDocumentScene::Impl {
                          const std::string& kind,
                          std::shared_ptr<const SceneDocument> sharedDoc) {
         if (document == doc && (program || heightmap || openWorld || lisbon ||
-                                madeira || madeiraCinematic || desert))
+                                madeira || madeiraCinematic ||
+                                treeLabValidation || desert))
             return;
         document = doc;
         program.reset();
@@ -189,6 +192,7 @@ struct SceneDocumentScene::Impl {
         lisbon.reset();
         madeira.reset();
         madeiraCinematic.reset();
+        treeLabValidation.reset();
         desert.reset();
         activeComponent = nullptr;
         if (!doc) return;
@@ -257,6 +261,11 @@ struct SceneDocumentScene::Impl {
                 if (sharedDoc) lisbon->setSceneDocument(sharedDoc);
                 activeComponent = lisbon.get();
             }
+        } else if (kind == TreeLabValidationScene::kSceneKind) {
+            treeLabValidation = std::make_unique<TreeLabValidationScene>(
+                options.foliage, options.treeCache);
+            if (sharedDoc) treeLabValidation->setSceneDocument(sharedDoc);
+            activeComponent = treeLabValidation.get();
         } else if (kind == "desert") {
             desert = std::make_unique<DesertBiome>(
                 options.foliage, options.plantCache);
@@ -1248,6 +1257,10 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
     }
     if (sceneKind == WaterEnvironmentsScene::kSceneKind) {
         SceneCameraPose pose = WaterEnvironmentsScene::cameraPose(*doc);
+        if (pose.valid) return pose;
+    }
+    if (sceneKind == TreeLabValidationScene::kSceneKind) {
+        SceneCameraPose pose = TreeLabValidationScene::cameraPose(*doc);
         if (pose.valid) return pose;
     }
     if (sceneKind == "music-capsules") {

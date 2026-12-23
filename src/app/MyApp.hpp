@@ -469,11 +469,14 @@ public:
     // SdfRenderer::setVegetationScene().
     sdf_gpu::SdfScene sdfGrassScene_;
     sdf_gpu::SdfScene sdfLeafScene_;
+    sdf_gpu::SdfScene sdfPitchScene_;
     uint64_t sdfGrassSceneSig_ = 0;
     uint64_t sdfLeafSceneSig_ = 0;
+    uint64_t sdfPitchSceneSig_ = 0;
     uint64_t sdfVegSettingsSig_ = 0;
     bool sdfGrassSceneBuilt_ = false;
     bool sdfLeafSceneBuilt_ = false;
+    bool sdfPitchSceneBuilt_ = false;
     bool sdfVegSceneUploaded_ = false;
     bool sdfLeavesActive_ = false;
     float sdfVegLastBuildMs_ = 0.0f;
@@ -3198,6 +3201,11 @@ public:
             } else if (kind == "matrix-sphere" || kind == "matrix_sphere" ||
                        kind == "matrix") {
                 sceneManager_->requestGenerate(scene::kMatrixSphereType, {});
+            } else if (kind == "tree-lab-validation" ||
+                       kind == "tree_lab_validation" ||
+                       kind == "tree-validation") {
+                sceneManager_->requestGenerate(scene::kTreeLabValidationType,
+                                               {});
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -4219,6 +4227,7 @@ public:
     uint64_t sdfVegetationSettingsSignature() const;
     uint64_t sdfGrassSceneSignature() const;
     uint64_t sdfLeafSceneSignature() const;
+    uint64_t sdfPitchSceneSignature(const SceneDocument* document) const;
     bool sdfGrassSceneReady() const;
     bool treeFamilyEnabled(treebiome::Family family) const;
 

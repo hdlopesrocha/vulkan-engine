@@ -543,10 +543,10 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
     float schema = 1.0f;
     if (readN(node, "schemaVersion", schema) && schema >= 1.0f)
         loaded.schemaVersion = static_cast<uint32_t>(schema);
-    std::string bodyType;
+    std::string bodyTypeKey;
     BodyTypePreset parsedBodyType;
-    if (readS(node, "bodyType", bodyType) &&
-        bodyTypePresetFromKey(bodyType.c_str(), parsedBodyType))
+    if (readS(node, "bodyType", bodyTypeKey) &&
+        bodyTypePresetFromKey(bodyTypeKey.c_str(), parsedBodyType))
         loaded.bodyType = parsedBodyType;
     if (const geojson::Value* p = documentJsonMember(node, "proportions");
         p && p->isObject()) {
