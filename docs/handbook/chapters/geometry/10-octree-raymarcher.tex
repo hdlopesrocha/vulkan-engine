@@ -653,7 +653,7 @@ reports a modifier (snow, legacy/material displacement, secondary CSG,
 procedural CSG/SurfaceShift, Graph geometry or geometric
 \code{SurfaceEffectStack}), \code{rmIndirectGeoField()} calls the canonical
 \code{rmEvaluateSurfaceGeometry()} with all geometry flags and
-\code{rmIndirectGeoNormal()} returns a compact tetrahedral combined-field
+\code{rmIndirectGeoNormal()} returns the six-tap final-field central-difference
 normal at accepted front crossings. The explicit RADV workaround exception is
 the procedural/compressed solid-shading variant
 (\code{OCTREE_NO_LEGACY_PROCEDURAL} without \code{OCTREE_NO_PROCEDURAL_SDF}
@@ -680,43 +680,53 @@ and AO and clamped to 4.0.
 
 The primary march treats a water root as a surface hit and the water shading
 pipeline composes the water response. \code{rmWaterSurface} samples the shared
-wind field and Gerstner wave model, producing an interface normal, vertical
-shade offset, normalized crest profile and crest slope; ripples are added with
-the same fBm detail as the raster water path and fade with distance. Flat water
-keeps its analytic SDF normal; curved water (for example the transparent
-spheres) blends the local cell-ring normals before the wind perturbation.
+wind/weather field and the profile-selected 1--4 band spectral Gerstner model
+(PM/JONSWAP/Phillips/directional-spread envelopes, analytic inverse-transpose
+Jacobian normal, LOD) and combines it with fBm ripple detail, producing an
+interface normal, vertical shade offset, normalized crest profile and crest
+slope; \code{rmWaterSurfaceDisplaced} performs bounded fixed-point camera-ray
+re-intersection of the displaced surface. Flat water keeps its analytic SDF
+normal; curved water (for example the transparent spheres) blends the local
+cell-ring normals before the wind/wave perturbation. \code{WaterShoreline.glsl},
+\code{WaterOptics.glsl} and \code{WaterEnvironment.glsl} add shoaling/
+refraction/breaking/curl/swash, turbidity/Beer-Lambert/caustics/glitter and
+flow/waterfall/rain/wind response; see \cref{chap:water}.
 
-\code{shadeRaymarchWaterSDF} computes Fresnel from the view angle and the
-authored reflection strength/uniform-reflection mix. The lobe-specific math is
-split by file: \code{RaymarchWaterRefraction.glsl} owns the Snell-bent ray
-(falling back to reflection on total internal reflection, mixed with the
-straight-through direction by the refraction strength), the deep-water/sky
-background and the per-layer absorption/tint column; \code{RaymarchWaterReflection
-.glsl} owns the mirror ray (clamped above the horizon so a microfacet does not
-point into the lake bed), the reflection gate/distance cap/step-budget LOD and
-the procedural-sky-plus-clouds background. Refraction and reflection still
-share one lobe loop in \code{RaymarchShadeBody.glsl} so the heavy solid-root
-march and secondary solid shading are compiled once; the loop bound is runtime
-so the driver does not unroll two copies. Both lobes march solid roots only
-(\code{rmMarchSolidRoots}) with the reflection and refraction visibility
-classes and front-to-back layered solid accumulation (the layering and
-visibility rules are in \cref{chap:visibility-transport}). A missed or gated
-lobe takes \code{rmWaterRefractionBackground} or
-\code{rmWaterReflectionBackground} as appropriate.
+\code{shadeRaymarchWaterSDF} receives the displaced primary hit and selects
+per-layer \code{waterParams} by nearest brush; it uses
+\code{waterReflectionMix}/\code{waterReflectionRoughness}, the displaced
+reflection/refraction ray helpers and profile/quality lobe budgets. The
+lobe-specific math is split by file: \code{RaymarchWaterRefraction.glsl} owns
+the Snell-bent ray (falling back to reflection on total internal reflection,
+mixed with the straight-through direction by the refraction strength), the
+deep-water/sky background and the caustic-aware optical absorption/tint column
+(9-argument overload with lobe position, shared clock and sun radiance);
+\code{RaymarchWaterReflection.glsl} owns the mirror ray (clamped above the
+horizon so a microfacet does not point into the lake bed), the reflection
+gate/distance cap/step-budget helpers and the procedural-sky-plus-clouds
+background. Refraction and reflection still share one lobe loop in
+\code{RaymarchShadeBody.glsl} so the heavy solid-root march and secondary solid
+shading are compiled once; the loop bound is runtime so the driver does not
+unroll two copies. Both lobes march solid roots only (\code{rmMarchSolidRoots})
+with the reflection and refraction visibility classes and front-to-back layered
+solid accumulation (the layering and visibility rules are in
+\cref{chap:visibility-transport}). A missed or gated lobe takes
+\code{rmWaterRefractionBackground} or \code{rmWaterReflectionBackground} as
+appropriate.
 The surface sun shadow is an SDF shadow trace from the water hit using the
-water-shadow class. Foam uses the already-sampled crest profile/slope for
-whitecaps and the refracted bed distance projected on the interface normal for
-shoreline contact foam and single-scattering in-scatter, gated by the existing
-\texttt{enableFoam}/\texttt{enableVolumetric} fields. Water debug views 33
-(WaterContact), 35 (WaterFoamMask) and 37 (ShoreDirection) are dispatched in
-this path.
+water-shadow class. Foam uses the measured refracted depth to update the wave
+before whitecap/breaking/shoreline/flow/rain foam and single-scattering
+in-scatter; \code{waterGlitterSpecular} adds sun glitter after the sun
+specular. Water debug views 33 (WaterContact), 35 (WaterFoamMask) and 37
+(ShoreDirection) are dispatched in this path.
 
 A second water path exists for compact secondary shading. When a transparent
 solid layer is followed by a water root during primary continuation, or in the
 water-only pipeline's compact secondary shading, \code{rmShadeCompactWaterHit}
 returns an opaque water response using the Fresnel/strength mirror mix over
 \code{rmWaterRefractionBackground}/\code{rmWaterReflectionBackground}, sun and Moon specular highlights and the flat
-analytic normal. It deliberately does not launch reflection/refraction lobe
+deep-field analytic normal with \code{waterParams[0]} (this bounded subset is
+the documented water-only compact limitation). It deliberately does not launch reflection/refraction lobe
 marches, wind swell/ripples, refracted-bed tracing or a surface SDF shadow; that
 bounded subset keeps the water pipeline's compile memory under control while
 the full primary water path remains unchanged. Water secondary solid
@@ -765,7 +775,7 @@ and mortar albedo also feeds diffuse GI and water reflection lobes.
 \code{OctreeRaymarchRenderer::setDynamicSdfBodiesOverride()} lets a
 time-authored scene supply the body list directly (temporarily taking
 precedence over the wall simulation); the \code{brick-text-cinematic} scene
-uses it for the 70-cell / 140-body ``v0.5.0'' sign built brick-by-brick with
+uses it for the 64-cell / 128-body ``v0.5.1'' sign (glyph \code{1}) built brick-by-brick with
 rising mortar per row and staggered brick drops.
 
 \code{OctreeRaymarchTrace.frag} first runs the static octree march and then

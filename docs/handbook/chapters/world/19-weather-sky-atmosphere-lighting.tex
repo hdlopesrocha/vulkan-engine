@@ -692,7 +692,7 @@ Lighting Test & Key Sun, azimuth 215 degrees, elevation 38 degrees, plus Red Key
 Realism and SDF Materials & Neutral daylight/studio key with a low warm or cool fill point light for inspecting shoreline, snow, masonry and material detail. \\
 Surface Mapping & Even studio key at azimuth 60 degrees, elevation 42 degrees with a warm fill point light. \\
 Wall Destruction & Warm key directional $(1,0.88,0.72)$, 1.5, castShadows, direction $(-0.66,-0.56,-0.5)$; cool fill $(0.5,0.68,1.0)$, 0.22, direction $(0.62,-0.22,-0.75)$; cool rim $(0.5,0.7,1.0)$, 1.35, direction $(-0.5,-0.5,0.7)$; warm floor bounce point $(0.5,0.35,1.5)$, $(1,0.7,0.42)$, 0.55, range 6.5; impact fill point $(0,1.0,1.15)$, $(1,0.82,0.58)$, 0.35, range 5.0. \\
-Real Brick Wall Destruction & Same five-light cinematic rig (warm shadow-casting key, cool fill, cool back rim, warm floor bounce, impact fill) as Wall Destruction; both scenes author Clear/Summer/Afternoon sky/clouds, low-density dust, ACES exposure 0.68 and `painterScale` 0.85 for a real-size ~0.2 m paver floor. \\
+Real Brick Wall Destruction & Same five-light cinematic rig (warm shadow-casting key, cool fill, cool back rim, warm floor bounce, impact fill) as Wall Destruction; both scenes author Clear/Summer/Afternoon sky/clouds, low-density dust, ACES exposure 0.68 and real-world \code{painterScale} 1.0 (about 0.167 m paving bricks). \\
 Surface Effects Lab & Surface Effects Key, azimuth 220 degrees, elevation 34 degrees, $(1,0.97,0.92)$, 1.10, plus warm fill at $(230,180,260)$ and cool rim at $(-240,190,-120)$ point lights (ranges 1200). \\
 Procedural Texture Lab & Studio Key (azimuth 45 degrees, elevation 42 degrees, 1.10), Studio Fill point at $(220,170,240)$ (range 1000) and Studio Rim (azimuth 215 degrees, elevation 28 degrees, 0.65); the live lab studio rig replaces these while the lab is active. \\
 \bottomrule
@@ -794,7 +794,7 @@ temperate Storm/Fog presets leave dust disabled while scaling density), GPU
 packing, scene light presets, bundle serialization and malformed-input safety,
 plus the Moon physics, phase, Lambert curve, distance, refraction,
 compression, presets, sanitization and lerp tests. The climate document/library contract is
-guarded by \fpath{scripts/test_weather_documents.sh} (884 checks: 19 profiles,
+guarded by \fpath{scripts/test_weather_documents.sh} (890 checks: 19 profiles,
 validation, canonical round-trip/content hash, atomic save, unknown fields and
 scene reference/portable export), and deterministic climate/astronomy/aurora
 behavior by \fpath{scripts/test_climate_simulation.sh} (119 checks: clock/day
@@ -951,14 +951,32 @@ directly; headless overrides (\code{VULKAN\_PRECIP}, \code{VULKAN\_RAIN},
 \code{VULKAN\_LIGHTNING\_*}, \code{VULKAN\_SURFACE\_WATER},
 \code{VULKAN\_WATER\_*}) mirror the same controls.
 
+The authored octree water layers now consume the overhauled \code{WaterParams}
+(profile/flow/four-band spectral waves, shoreline, optics, foam, rain/wind
+response; see \cref{chap:water}). \code{WaterEnvironment.glsl} samples the same
+shared wind and live precipitation state for rain impact rings/chop, wind wave
+steering/amplitude/whitecaps/storm factor, and rain splash foam; existing
+water layers also receive \code{waterLayerRainRipple()} and lightning
+specular/sky-reflection terms. Headless profile overrides
+(\code{VULKAN\_WATER\_PROFILE}/\code{SUBPROFILE}/\code{SPECTRUM}/\code{COMPONENTS}/
+\code{WAVE\_HEIGHT}/\code{FLOW\_SPEED}) drive the nine-environment
+\code{water-environments} validation scene.
+
 Validation uses \fpath{tests/weather_water_test.cpp} /
-\fpath{scripts/test_weather_water.sh} (CPU contracts plus Maximum-mode captures
-with debug view 114 extended to R wetness, G puddle coverage, B ripple) on
+\fpath{scripts/test_weather_water.sh} (\textbf{260 CPU checks} including the
+water-overhaul layout contract, plus Maximum-mode captures with debug view 114
+extended to R wetness, G puddle coverage, B ripple) on
 \fpath{assets/scenes/surface-water-weather.vkscene} (flat, inclined, steep,
 concave bowl, valley channel, multiple materials and multi-chunk tiles).
 \code{GpuProfiler} slots 32--39 report per-pass ground/rain/accumulate/
 redistribute timings in \code{[Bench]}; \fpath{scripts/bench_weather_water.sh}
 records the condition/cell-size matrix under
-\fpath{logs/surface-water-weather/bench/}. Full data, equations, layouts and
-measured results are in \fpath{docs/surface_water_thunderstorm.tex} and the
-runtime specification \fpath{docs/specs/surface_water_thunderstorm.md}.
+\fpath{logs/surface-water-weather/bench/}. The water overhaul contract is
+\fpath{tests/water_environment_test.cpp} (\textbf{348 checks, 0 failures}),
+driven by \fpath{scripts/test_water_environment.sh}. Full data, equations,
+layouts and previously measured results are in
+\fpath{docs/surface_water_thunderstorm.tex},
+\fpath{docs/water_rendering_overhaul.tex} and the runtime specifications
+\fpath{docs/specs/surface_water_thunderstorm.md} and
+\fpath{docs/specs/scene-document.md}. Weather-document CPU checks are now 890
+(\fpath{scripts/test_weather_documents.sh}).

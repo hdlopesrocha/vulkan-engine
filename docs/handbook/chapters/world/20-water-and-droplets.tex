@@ -7,39 +7,81 @@ Water is not a raster mesh or a separate water pass in the current renderer.
 A water layer is an ordinary octree root layer whose renderer kind is
 \code{LayerRendererType::Water}; the octree raymarcher marches solid and water
 roots in one traversal, writes a compact hit record and shades the accepted
-water surface inside the solid pass. The shading body then traces a reflection
-lobe and a refraction lobe through the same conservative SDF octree, composes
-them with the authored Fresnel/mirror mix, adds volumetric scattering, foam
-and Moonlight, and applies a surface SDF shadow. The second half of the
+water surface inside the solid pass. The shading body traces displaced
+reflection and refraction lobes through the same conservative SDF octree,
+composes them with profile-aware Fresnel/roughness mixing, optical absorption/
+scattering, caustics, glitter and coherent foam, and applies a surface SDF
+shadow. The water rendering overhaul (2026) adds 14 environment profiles and 23
+sub-profiles, four-band spectral Gerstner waves, shoreline shoaling/breaking/
+run-up/backwash, displaced re-intersection, optics/turbidity/caustics/glitter,
+coherent foam types, flow/waterfall/rapids, and weather/rain/wind integration.
+The Lisbon and Madeira scenes also paint OSM rivers directly into the opaque
+terrain as an animated downhill flowing-water overlay. The second half of the
 chapter documents the independent GPU droplet simulation: particles collide
 with the same trilinear octree SDF and are rendered as ray-marched refractive
 spheres through a separate billboard pass.
 
-\section{Water as a transparent octree root layer}
+\section{Water profiles, parameters and octree root layer}
 
+\paragraph{Environment profiles and UI.}
+\code{WaterEnvironmentProfile} adds 14 presets: Custom, Coastal, Calm Lake,
+Windy Lake, Open Ocean, Calm Sea, Rough Sea, Stormy Sea, River, Mountain
+Stream, Estuary, Lagoon, Rapids and Waterfall; \code{WaterSubProfile} adds 23
+characteristics (Calm, Rocky, Sandy, Exposed, Sheltered, Breeze, Moderate,
+Strong, Mountain, Reservoir, Mediterranean, Atlantic, Inland, Tropical, Cold,
+Northern, Fast, Wide, Shallow Rocky, Deep Slow, Cascade, Plunge and Default).
+\code{src/world/weather/WaterProfiles} provides \code{apply(settings, profile,
+subProfile)}, \code{clamp(settings)} and \code{summary(profile)}. Selecting a
+profile replaces the full parameter block coherently (wave bands, shoreline,
+foam/whitecaps, flow, rain/wind response and quality defaults) while every
+value remains editable; sub-profiles modulate the base profile. The
+\code{WaterWidget} is organised into Environment, Waves (per-band editor and
+wind drive), Shoreline, Surface Detail, Foam, Optical, Flow, Weather Response
+and Quality/Performance sections; legacy controls remain mapped to the new GPU
+fields, and former dead tessellation fields now drive SDF water detail LOD.
+
+\code{WaterSettings} appends the overhaul fields without moving legacy offsets.
+\code{WaterParams} and \fpath{shaders/ssbo/WaterParams.glsl} grow from 42 to
+\textbf{69 \code{vec4} (672 to 1104 B)}, preserving legacy offsets 0--41;
+\code{WaterParamsNamed.glsl} decodes the appended fields.
+\code{WaterParamsPacking} extracts CPU packing and one-time period/scale
+conversion from \code{WaterRenderer} and fixes the legacy bug that treated
+\code{shoreWaveFade} (40 m) as a period. \code{SceneEnvironment} binary format
+is bumped to 10: pre-v10 documents use prefix-compatible block reads so shorter
+water blocks load into a default Custom/legacy layer; current bundles require
+an exact size match. Headless overrides include \code{VULKAN_WATER_PROFILE},
+\code{VULKAN_WATER_SUBPROFILE}, \code{VULKAN_WATER_SPECTRUM},
+\code{VULKAN_WATER_COMPONENTS}, \code{VULKAN_WATER_WAVE_HEIGHT} and
+\code{VULKAN_WATER_FLOW_SPEED}, in addition to the legacy per-layer switches.
+
+\paragraph{Water roots and hit acceptance.}
 The flattened raymarch table stores one entry per renderable layer root with
 \code{kind} equal to 0 for Solid and 1 for Water. Primary traversal orders
 root intervals front-to-back and keeps the nearest accepted hit across every
-visible terrain root. A candidate water hit is accepted only when its
-geometric normal is sufficiently horizontal:
+visible terrain root. A candidate water hit is accepted when its geometric
+normal is sufficiently horizontal:
 \begin{equation}
   \left|n_y\right| > 1.0\times 10^{-3},
 \end{equation}
 so the top and bottom faces of a water prism are visible (including from below
-the surface) while vertical side walls are rejected and treated as a
-non-surface. Solid layers carry no such restriction. Water roots never receive
-the solid material bump/displacement or the dynamic snow shell, and their
-marching target uses a finer relative LoD cell size
+the surface) while near-vertical side walls remain rejected as non-surfaces.
+The hit-acceptance hook additionally accepts front-facing vertical water walls
+when layer 0 uses \code{WaterFlowMode::Waterfall} (\code{profileInfo.z == 3})
+so authored waterfall sheets render as flowing sheets; steep tilted top faces
+such as the validation scene's 65$^\circ$ sheet are already accepted and shaded
+as flow sheets without this hook. Solid layers carry no such restriction.
+Water roots never receive the solid material bump/displacement or the dynamic
+snow shell, and their marching target uses a finer relative LoD cell size
 (\code{RM_WATER_LOD_SCALE = 0.25}) so thin water prisms do not break into
 dotted islands at distance.
 
 The phrase ``water is transparent'' refers to how the layer is composed, not
 to alpha blending in the solid target. The water shader evaluates refraction
 through the volume to the lake/sea bed and reflection from the surface, mixes
-them with Fresnel, and writes the final opaque colour with alpha 1. Because
-the layer is still marked as a water root, the ray-visibility and opacity
-system treats it as its own surface kind: reflection and refraction lobes
-register \code{RV_CLASS_REFLECTION} and \code{RV_CLASS_REFRACTION}, the
+them with Fresnel/roughness, and writes the final opaque colour with alpha 1.
+Because the layer is still marked as a water root, the ray-visibility and
+opacity system treats it as its own surface kind: reflection and refraction
+lobes register \code{RV_CLASS_REFLECTION} and \code{RV_CLASS_REFRACTION}, the
 surface SDF sun shadow uses the distinct \code{RV_CLASS_WATER_SHADOW} class,
 and the per-pixel visibility predicate can reject a lobe or shadow before its
 march when its remaining contribution weight is below the configured epsilon.
@@ -49,46 +91,91 @@ the Visibility Test scene's optional water slab behind alpha plates exercises
 exactly this continuation. The water result itself is resolved completely
 inside \code{shadeRaymarchWaterSDF()} and therefore writes alpha 1.
 
-\paragraph{Surface motion and normals.}
-The SDF water interface is geometrically flat; the base interface normal
-comes from the trilinear interpolation of the octree corner SDF samples,
-while the visible swell and ripples are a shading normal and lobe-origin
-deformation. \code{rmWaterSurface()}
-samples the shared wind field for the local wind direction and speed, applies
-a saturating wind-sea amplitude response, evaluates the Gerstner wave train
-through the shared \code{Gerstner.glsl} helper, and combines the analytic
-inverse-transpose Jacobian normal with the per-pixel fBm ripple normal from
-\code{waterRippleNormal()}. The surface returns the perturbed interface normal
-\code{Nw}, a vertical height offset, the normalized swell crest and slope for
-foam, and a calm mask. Waves are disabled cleanly when \code{enableWaves} or
-bump amplitude is zero, in which case the ripple normal is still evaluated so
-the water does not collapse to a flat mirror. The surface uses the deep-water
-sentinel depth $-1$ because a water layer does not store a local column depth;
-this disables the shallow-water amplitude fade that would otherwise flatten
-the whole lake, leaving the shoreline case to the contact foam's measured
-refracted depth. Reflection and refraction ray origins are moved by the wave
-height and normal so the animated normal visibly moves both lobes.
+\paragraph{Spectral waves and displaced surface.}
+The SDF water interface is still the flat plane for primary traversal/depth,
+hit records, budgets and shadows; visible waveforms are a shading/ray-origin
+re-intersection on top of that traversal, not a triangle mesh or QEF
+replacement. \code{rmWaterSurface()} samples the shared wind field and live
+weather, evaluates the \code{Gerstner.glsl} spectrum and combines the
+inverse-transpose analytic Jacobian normal with the per-pixel fBm ripple normal
+from \code{waterRippleNormal()}. \code{waveSpectrumModel == Legacy} keeps the
+bit-compatible single Gerstner train for old scenes; profiles switch to a
+1--4 band analytic Gerstner sum with per-band wavelength, amplitude weight,
+phase speed (or deep-water dispersion $\sqrt{g/k}$), steepness, direction
+offset, directional spread, phase and environmental weight. Radiation-stress-
+like envelope weighting approximates Pierson--Moskowitz, JONSWAP (narrow peak
+enhancement) and Phillips spectra analytically (no FFT); wave-group envelope
+modulation, deterministic phase-warp with analytic gradient, a cross-swell
+train, spread side lobes (main 0.64 + two lobes 0.18 at quality $\ge2$) and
+per-pixel analytic anti-aliasing are included. The Jacobian determinant and
+band steepness feed breaking/steepness/foam probability. Distance LOD uses
+profile \code{waveLodDistance/Fade}, \code{simulationQuality} band budget and
+the former tessellation fields as SDF detail LOD.
+
+\code{rmWaterSurfaceDisplaced()} performs a bounded four-iteration analytic
+fixed-point re-intersection of the displaced surface along the camera ray
+(vertical height along the flat SDF normal plus Gerstner horizontal
+displacement), re-evaluates the wave field at the solved base point for a
+consistent geometric normal and returns the displaced hit position. The solid
+shading entry passes that displaced primary hit into
+\code{shadeRaymarchWaterSDF()} and derives \code{shadePos = displacedHit +
+N*0.05}; the refracted-column path also re-intersects using measured depth.
+The flat plane still owns primary traversal/depth, hit records, budgets and
+shadows, so conservative bounds and cell traversal stay unchanged; crest
+silhouettes can deviate slightly from the flat-plane depth/solid occlusion at
+extreme amplitudes/grazing angles (guarded by \code{abs(dot(rd,N)) > 0.12} and
+clamped to the authored amplitude bound). Steep faces (\code{abs(N.y) < 0.75})
+in Waterfall/Rapids flow mode bypass horizontal swells and use advected
+vertical-sheet streak flow, turbulence and splash foam. The deep-water sentinel
+depth $-1$ is used before measured depth is available; the shoreline case uses
+the refracted column's measured depth after the refraction lobe. Reflection and
+refraction ray origins are moved by the displaced position and normal so the
+animated normal visibly moves both lobes.
+
+\paragraph{Shoreline physics.}
+\code{WaterShoreline.glsl} computes continuous shoaling/shoal gain from
+\code{deepRef/depth} (bounded, deep gain near 1, monotonic growth toward the
+break depth), refraction blending toward the authored shore direction/depth
+gradient, breaking/curl from depth and steepness, surf zone, deterministic
+spatial swash with a secondary-wave harmonic, run-up/backwash weights and
+shoreline direction. Depth comes from the measured refracted column depth once
+available (deep sentinel before), with no extra depth ray march. Whitecaps use
+offshore steepness plus wind response independently of the shore mask;
+breaking/run-up/backwash/trailing wet-sand foam are continuous functions of
+depth and swash. The shoreline gradient is an approximation: refraction bends
+wave direction toward the authored shore direction (with optional supplied
+depth gradient) rather than solving a depth-gradient field across screen space.
+
+\paragraph{Optics, caustics and glitter.}
+\code{WaterOptics.glsl} adds effective extinction (legacy absorption plus
+turbidity/suspended particles), visibility-limited Beer--Lambert transmittance,
+depth-dependent shallow/deep/sediment colour (disabled when
+\code{shallowColorDepth == 0} for legacy parity), F0 Fresnel/reflection mix,
+reflection/refraction roughness and distance-LOD micro-normals, inverse-Jacobian
+wave-curvature caustic focusing/irradiance with softness/depth scale/shared
+clock, and deterministic sun glitter. The refracted column applies the optical
+column; the caustic-aware overload adds focused bed irradiance. In the applied
+hooks, \code{shadeRaymarchWaterSDF} uses per-layer \code{waterParams} indexed
+by the nearest brush, calls \code{waterReflectionMix}/\code{waterGlitterSpecular}
+and the roughness/displaced/budget lobe helpers, and runs the caustic-aware
+9-argument refraction column with the sun radiance. Existing lightning and
+Moonlight reflection/specular paths remain intact.
 
 \section{Reflection, refraction and Fresnel composition}
 
-\code{shadeRaymarchWaterSDF()} receives the hit position, shading position,
-geometric normal \code{N}, wave normal \code{Nw}, view vector, camera-to-hit
-distance \code{nearestT}, the remaining pixel transmittance, and the sampled
-\code{RmWaterSurface}. Its authored composition mirrors the water material
-model:
+\code{shadeRaymarchWaterSDF()} receives the hit position, displaced shading
+position, geometric normal \code{N}, wave normal \code{Nw}, view vector,
+camera-to-hit distance \code{nearestT}, remaining pixel transmittance and the
+sampled per-layer \code{WaterParamsNamed} (selected by nearest brush; legacy
+single-layer call sites use \code{waterParams[0]}). Its composition mirrors
+the water material model:
 
 \begin{itemize}
-  \item The Schlick-style Fresnel base is
-  \begin{equation}
-    F=\clip\!\left(0.02+0.98(1-\vect{N}_w\cdot\vect{V})^{\text{fresnelPower}},
-    0,1\right),
-  \end{equation}
-  with \code{fresnelPower} clamped to 1..8. The reflection lobe's mirror
-  weight is \code{mix(F, 1, reflectionStrength)} unless
-  \code{uniformReflection} is set, in which case it is simply
-  \code{clamp(reflectionStrength,0,1)}. This exact expression is shared with
-  the historical raster water reference so the authored Reflection Strength
-  keeps its meaning: 1 is a full mirror, 0 is physical Fresnel only.
+  \item Fresnel/reflection mixing uses \code{waterReflectionMix(wp, Nw, V,
+  waterReflectionRoughness(wp, nearestT, 0.0), nearestT)}, with the F0-style
+  Fresnel base $F=\clip(0.02+0.98(1-\vect{N}_w\cdot\vect{V})^{p},0,1)$,
+  roughness-driven reflection energy and per-profile transparency; reflection
+  strength 1 still means a full mirror while 0 keeps physical Fresnel.
   \item Global gates \code{ubo.reflectionsEnabled} and
   \code{ubo.refractionsEnabled} combine with per-layer
   \code{enableReflection}/\code{enableRefraction}. A disabled lobe performs
@@ -96,19 +183,19 @@ model:
   The reflection lobe additionally respects the per-layer
   \code{reflectionSkipWeight}: if its composed mirror weight is below that
   threshold it takes the miss-path sky fallback directly.
-  \item Refraction bends the view ray with Snell's law,
-  $\vect{t}=\operatorname{refract}(\vect{r},\vect{N}_w,1/\max(\text{IOR},1))$.
-  Total internal reflection falls back to the reflected direction.
-  \code{refractionStrength} then interpolates between the straight-through
-  view direction and the Snell-bent direction (0 means no bending). The
-  refracted ray starts just below the real interface,
-  \code{hitPos - N * 0.02}, not on the wave-displaced shading point, because
-  the SDF plane itself does not geometrically displace; the swell is a
-  shading/rotational deformation.
-  \item The reflection direction is the mirror of the view about \code{Nw},
-  clamped so its Y component is never below zero (a height field cannot
-  mirror the sky below the horizon), and its origin starts just above the
-  surface, \code{shadePos + Nw * 0.05}.
+  \item Refraction uses the displaced-water refraction ray helper
+  \code{rmWaterRefractionRay(wp, rd, N, Nw, hitPos, shadePos, nearestT,
+  refractionAllowed, sky.windTime, ...)}: Snell's law
+  $\vect{t}=\operatorname{refract}(\vect{r},\vect{N}_w,1/\max(\text{IOR},1))$
+  with total-internal-reflection fallback to the reflected direction and
+  \code{refractionStrength} interpolation between straight-through and bent
+  directions. The ray starts just below the real interface; the flat SDF plane
+  owns traversal, while the displaced re-intersection moves the shading hit
+  and origins along the camera ray.
+  \item Reflection calls \code{rmWaterReflectionRay(wp, rd, Nw, shadePos,
+  sky.windTime, nearestT, ...)}; its direction is the mirror of the view about
+  \code{Nw}, clamped so its Y component is never below zero, and its origin
+  starts just above the displaced surface.
 \end{itemize}
 
 Both lobes share one loop and therefore one call site for
@@ -122,30 +209,28 @@ transport, accumulating up to \code{pc.opacityLayers} layers (clamped 1..16)
 so transparent solid geometry in the secondary path resolves with the same
 opacity rule as the primary path. Each iteration passes its remaining lobe
 weight to the ray-visibility predicate; when refraction reaches the solid bed,
-the bed is shaded with the compact solid path and its own shadow logic.
+the bed is shaded with the compact solid path (including the painted-river
+overlay) and its own shadow logic. Lobe step budgets use
+\code{rmWaterReflectionBudget(wp, nearestT)} and
+\code{rmWaterRefractionBudget(wp)} so profile/quality settings scale work.
 
 For the refracted bed, the path length inside the water is
-\code{thickness = min(hitT, maxThickness)}. The measured normal water depth
-for foam and volumetric terms is
-\code{refrDepth = hitT * abs(dot(lobeDir, N))}. The bed colour is attenuated
-by Beer--Lambert absorption with the layer's authored absorption vector and
-absorption scale,
-\begin{equation}
-  \vect{T}_{\text{med}}=\exp\!\left(-\min(
-  \vect{\sigma}_a\,\cdot\text{thickness}\cdot\text{absorptionScale},\,
-  2.5)\right),
-\end{equation}
-then tinted toward \code{waterColor} by a depth falloff
-$1-\exp(-\text{thickness}\cdot\text{depthFalloff})$ (optionally multiplied by
-a shore-fade smoothstep over \code{tintShoreFadeDepth}), scaled by the layer
-tint and clamped to $1-\text{transparency}$. The result is
-\code{mix(bed * mediumTrans, waterColor, tintBlend)}. A refraction lobe that
-misses, is gated off, or is contribution-rejected uses
-\code{rmWaterRefractionBackground()}: a deep-water tint mixed about 85\% toward
-\code{waterColor}. A reflection miss uses the procedural sky gradient plus
-the cloud reflection approximation. The final colour begins as the
+\code{thickness = min(hitT, maxThickness)} and the measured normal water depth
+for foam/volumetric/optics terms is
+\code{refrDepth = hitT * abs(dot(lobeDir, N))}. The caustic-aware 9-argument
+refraction-column overload receives the lobe position, shared \code{sky.windTime}
+and sun radiance; it applies \code{WaterOptics.glsl} effective extinction
+(legacy absorption plus turbidity/suspended particles), visibility-limited
+Beer--Lambert transmittance, depth-dependent shallow/deep/sediment colour
+(disabled when \code{shallowColorDepth == 0} for legacy parity), optional
+focused caustic irradiance and shallow/deep tinting toward \code{waterColor},
+scaled by the layer tint and clamped to $1-\text{transparency}$. A refraction
+lobe that misses, is gated off, or is contribution-rejected uses
+\code{rmWaterRefractionBackground()} (a deep-water tint mixed about 85\%
+toward \code{waterColor}). A reflection miss uses the procedural sky gradient
+plus the cloud reflection approximation. The final colour begins as the
 refraction result and, when reflection is allowed, is mixed with the
-reflection lobe by \code{reflMix}. The two lobe helpers come from
+reflection lobe. The two lobe helpers come from
 \fpath{RaymarchWaterReflection.glsl} and \fpath{RaymarchWaterRefraction.glsl};
 the layered solid-root march remains one shared call site in
 \fpath{RaymarchShadeBody.glsl}.
@@ -168,18 +253,23 @@ receives some scattered/ambient light rather than collapsing to black, while
 the direct highlight and bed shadow add the rest of the occlusion.
 \code{remainingTransmittance} from an upper transparent layer scales the
 contribution weight used for visibility rejection and transport accounting.
+A deterministic sun-glitter highlight from \code{waterGlitterSpecular()} is
+added after the sun specular in \code{rmShadeResolvedHit}.
 
 \subsection{Lobe budgets, distance LOD and optional caps}
 
-Secondary rays use \code{RM_SECONDARY_STEPS = 512} in the default path. The
-refraction lobe always keeps that budget because the lake/sea bed is a
-primary visible surface, not a decorative lobe. Reflection uses a
-camera-to-water distance LOD: full 512 steps up to
-\code{RM_WATER_REFLECTION_LOD_FULL_DIST = 400} m, ramping smoothly down to the
-floor \code{RM_WATER_REFLECTION_LOD_MIN_STEPS = 256} at
-\code{RM_WATER_REFLECTION_LOD_FAR_DIST = 2000} m. The input is the accepted
-camera-ray distance to the water hit, so near water keeps the exact full
-path and far water spends less work on a mirror ray that is mostly sky.
+Secondary rays use the profile/quality lobe budgets from
+\code{rmWaterReflectionBudget(wp, nearestT)} and
+\code{rmWaterRefractionBudget(wp)}. The legacy default path keeps
+\code{RM_SECONDARY_STEPS = 512}; reflection uses a camera-to-water distance LOD
+(full 512 steps up to \code{RM_WATER_REFLECTION_LOD_FULL_DIST = 400} m,
+ramping to \code{RM_WATER_REFLECTION_LOD_MIN_STEPS = 256} at
+\code{RM_WATER_REFLECTION_LOD_FAR_DIST = 2000} m) and profile quality gates can
+reduce reflection/refraction step budgets and thickness scale. The input is
+the accepted camera-ray distance to the water hit, so near water keeps the
+exact full path and far water spends less work on a mirror ray that is mostly
+sky. Profile \code{simulationQuality} also budgets spectral bands (1--4) and
+spread lobes (main 0.64 + two side lobes 0.18 at quality $\ge2$).
 
 An additional opt-in distance-cap set is controlled by
 \code{VULKAN_WATER_DISTANCE_CAPS=1} (the
@@ -198,8 +288,8 @@ off by default. When enabled:
 The caps are deliberately not the default: the measured A/B showed that on
 the reference views they removed real far-water reflection content and
 flattened the surface, even though they saved measurable work on the shading
-pass. The always-on reflection step LOD is the budget rule that applies
-without changing the near-water image.
+pass. The always-on reflection step LOD and the profile budgets are the rules
+that apply without changing the near-water image.
 
 \begin{table}[htbp]
 \centering\small
@@ -207,9 +297,9 @@ without changing the near-water image.
 \toprule
 Rule & Default and effect \\
 \midrule
-Refraction lobe budget & 512 steps, independent of distance; bed is a visible surface. \\
-Reflection lobe budget & 512 steps up to 400 m, smoothly reduced to 256 at 2000 m and beyond. \\
-Detail ripple LOD & Ripple/wave detail fades with camera distance (about 200 to 1000 m) so far water does not alias. \\
+Refraction lobe budget & Profile/quality-scaled; legacy default 512 steps; bed is a visible surface. \\
+Reflection lobe budget & Profile/quality-scaled with 512 steps up to 400 m, reduced to 256 at 2000 m and beyond. \\
+Detail ripple LOD & Profile wave-distance/fade and SDF detail LOD (former tessellation fields) fade wave detail with camera distance. \\
 Optional reflection cap & Disabled by default; \code{VULKAN_WATER_DISTANCE_CAPS=1} skips reflection past 900 m to sky/cloud fallback. \\
 Optional shadow cap & Disabled by default; same switch fades surface shadow from 1000 to 1400 m to unshadowed. \\
 Reflection skip weight & Per-layer weight below \code{reflectionSkipWeight} skips the march and takes the sky fallback. \\
@@ -220,59 +310,139 @@ Lobe gates & Disabled reflection/refraction lobes are not marched; disabled laye
 \label{tab:water-budgets}
 \end{table}
 
-\subsection{Foam, contact foam and volumetric scattering}
+\subsection{Coherent foam, flow, waterfall and weather response}
 
-\code{WaterFoam.glsl} is a binding-free helper library that consumes the
-existing per-layer \code{WaterSettings} foam/volumetric fields, so no new
-parameters or bindings are needed. It evaluates three effects from quantities
-already available in the water shading function:
+\code{WaterFoam.glsl} is a binding-free helper library consuming the extended
+per-layer \code{WaterSettings}/profile fields. It separates the foam sources
+while sharing advected noise, depth/crest/slope masks, coverage/edge/decay and
+colour amount:
 
 \begin{enumerate}
-  \item \textbf{Breaking-crest whitewater} uses the Gerstner swell crest and
-  slope returned by \code{rmWaterSurface()} with \code{foamCrestThreshold},
-  edge hardness, coverage, trail phase, decay and advected 2D foam noise.
-  It is multiplied by the shared \code{waterShoreFoamMask(depth, wp)} band, so
-  whitecaps and the mask-floor residual only appear in the near-shore depth
-  band rather than across open water; foam is zero when no refracted depth is
-  available. The result is gated by \code{enableFoam} and scaled by the
-  authored foam colour amount.
-  \item \textbf{Shoreline contact foam} uses the same shared squared
-  \code{waterShoreFoamMask} falloff over \code{foamContactWidth}, broken by
-  the same advected noise and pulsed by the passing swell. It returns zero
-  whenever the refraction lobe did not provide a measured depth (refraction
-  gated off, no bed hit, or depth below zero), so no extra depth ray is
-  launched just to draw contact foam.
+  \item \textbf{Open-water whitecaps} from offshore wave steepness and wind
+  response, independent of the shoreline depth mask.
+  \item \textbf{Breaking/curling whitewater} from wave crest, slope, Jacobian
+  fold, depth and steepness, with deterministic breakup and decay.
+  \item \textbf{Shoreline contact, run-up, backwash and trailing wet-sand
+  foam} from the shared squared \code{waterShoreFoamMask}, the measured
+  refracted depth, deterministic spatial swash with a secondary-wave harmonic
+  and continuous run-up/backwash weights. Legacy Custom defaults (all new
+  strengths zero) reproduce the old crest/contact behaviour.
+  \item \textbf{Flow/rapids/waterfall and obstacle turbulence foam} from
+  localized boulder/obstacle patches, longitudinal river/rapids chop and
+  vertical-sheet streak flow on steep waterfall faces.
+  \item \textbf{Rain splash foam} from live \code{sky.precipitationFx.x} with
+  deterministic expanding circular impact rings, a secondary ring layer, chop
+  and splash roughness scaled by \code{rainResponse}.
   \item \textbf{Single-scattering water volume} integrates a physical
-  Henyey--Greenstein phase function normalized to $1/(4\pi)$ at $g=0$ over
-  the measured normal depth with an exponential scatter fraction and the
-  authored \code{volumetricColor}, strength and phase parameter. It is added
-  on the refracted side, weighted by $(1-\text{reflMix})$ when reflection is
-  enabled, and never double-counted with the bed shading.
+  Henyey--Greenstein phase function normalized to $1/(4\pi)$ at $g=0$ over the
+  measured normal depth with an exponential scatter fraction and authored
+  \code{volumetricColor}, strength and phase parameter.
 \end{enumerate}
 
-The authored foam mask is \code{max(crestFoam, contactFoam)}, mixed with
-\code{waterFoamRadiance} (ambient floor plus direct sun/Moon lighting and
-the authored foam colour) when non-zero. When Moonlight is active, a
-dedicated water-column scatter term and a wave-perturbed Blinn--Phong style
-lunar specular lobe (\code{rmWaterMoonSpecular}) add a broadened highlight
-distributed by water roughness; the reflection probe already contains the
-atmospheric Moon through the equirect sky pass. Three debug views expose the
-new fields and are dispatched by the water shading body: id 33
-\code{WaterContact} shows signed swell crest in R and contact foam in G; id
-35 \code{WaterFoamMask} shows whitecap in R and contact foam in G; id 37
-\code{ShoreDirection} shows the fallback shore-direction encoding in RG with
-the measured-depth flag in B (zero in the SDF path because there is no
-screen-space depth gradient to measure from).
+The measured-depth \code{rmWaterSurfaceDisplaced(..., refrDepth, ...)} update
+is inserted into \code{wave} before \code{waterCrestFoam}/\code{waterContactFoam}
+so crest/slope/breaking/foam derive from the measured refracted column depth
+(deep sentinel before that). \code{WaterEnvironment.glsl} derives a unit
+current direction/speed from profile fields, optionally blended with a
+deterministic terrain-slope proxy when \code{deriveFlowFromTerrain} is set,
+adds river/rapids longitudinal chop and localized boulder/obstacle turbulence
+patches, waterfall steep-sheet streaks/foam and smooth estuary/lagoon
+energy/sediment blending through wave amplitude, current, turbidity and
+roughness. It also samples the shared \code{windSVF()} field and live rain:
+wind scales wave amplitude, direction steering, spread, surface roughness,
+whitecap probability and storm factor; rain adds impact rings/chop/splash
+roughness; calm air calms lakes through the saturating wind response.
+Flow advection and all effects use \code{sky.windTime}; there is no
+independent clock. The authored foam mask is mixed with
+\code{waterFoamRadiance}, and the Moonlight water-column scatter plus
+wave-perturbed lunar specular lobe remain available. Debug views 33
+\code{WaterContact} (crest/contact foam), 35 \code{WaterFoamMask} (whitecap/
+contact foam) and 37 \code{ShoreDirection} expose the fields.
 
-\begin{decisionbox}[: One lobe loop and no extra depth ray]
+\subsection{Painted OSM rivers (Lisbon and Madeira)}
+
+\code{InlandWaterStamp::stampInlandWater} now stamps only lakes as transparent
+water prisms with \code{SimpleBrush(1)} on 8 m tiles (highest shore sample,
+28 m radius boost via \code{VULKAN_OSM_WATER_RADIUS}); rivers/streams/levadas
+are no longer carved or represented as transparent SDF ribbons.
+\code{paintInlandRivers} paints each OSM centreline longer than 500 m into the
+opaque terrain octree using \code{PaintSignedDistanceOperation}: the operation
+leaves every stored SDF value bit-identical (no geometry change) and repaints
+only touched terrain nodes at the \code{sceneConfiguration.riverPaint.tile}
+lattice (default 8 m). The polyline is resampled every 10 m, widened to at
+least \code{riverPaint.width} (default 48 m; wider OSM \code{width} tags win)
+and swept as a vertical ribbon slab covering the terrain surface across the
+corridor. \code{RiverPaintBrush} delegates material selection to
+\code{LisbonBrush}/\code{MadeiraBrush}/\code{LandBrush}, preserving woodland
+Forest Floor or the \code{LAND_BRUSH_INDEX} classifier fallback, and writes
+the reserved HSV marker \code{(-720, 4, 4)} outside the valid authored HSV
+range. \code{RiverSurfaceConfig} parses/serializes the \code{riverPaint} block
+(\code{enabled}, \code{width}, \code{flowSpeed}, \code{waterColor},
+\code{foam}, \code{wetness}, \code{tile}) and provides CPU mirrors of the
+downhill-flow math.
+
+\fpath{shaders/includes/octree/RiverSurface.glsl} detects the marker in the
+solid shading hook (\code{SolidSurface.glsl} and the compact
+\code{rmShadeSolidHit}), composites a continuous 3D procedural flowing-water
+overlay over the already-sampled terrain material/texture (preserving shallow
+base detail and wet banks), perturbs the normal from finite-difference ripples,
+lowers roughness and raises reflection strength for the existing Fresnel
+sky/light reflection path, and consumes/resets the HSV marker tint.
+Downhill direction comes from the terrain geometric normal's XZ projection,
+with slope-clamped flow speed and anisotropic advected Perlin/fBm flow
+bands/ripples/foam on steep reaches; no new UBO binding is required (it uses
+existing \code{sky.windTime}, normals and reflection path).
+\code{VULKAN_NO_INLAND_WATER} skips both lake stamping and river painting;
+\code{riverPaint.enabled=false} skips only painting. See
+\fpath{docs/specs/lisbon.md}, \fpath{docs/specs/madeira.md} and
+\code{tests/river_surface_test.cpp} (\textbf{152 checks, 0 failures}).
+The per-scene \code{riverPaint.flowSpeed/waterColor/foam/wetness} values are
+parsed/validated on the CPU but the shading hook currently uses the
+CPU-mirrored defaults; forwarding per-scene overrides into the shader would
+require a future UBO extension.
+
+\begin{decisionbox}[: One lobe loop, one displaced hit and no extra depth ray]
 Reflection and refraction share one loop and one secondary-march/shading call
-site to keep the generated shader module small and compilation bounded.
-Contact foam reuses the refracted lobe's measured depth instead of tracing a
-second depth ray when refraction is disabled. Reflection is the only lobe
-whose step budget scales with camera distance; the surface shadow inherits the
-primary LoD and uses its own ray class so visibility rejection can stop it
-independently of the refracted bed.
+site to keep the generated shader module small and compilation bounded. The
+displaced primary hit is passed into the water shading body; the refraction
+lobe's measured depth drives shoreline/foam/optics updates without a second
+depth ray. Reflection is the only lobe whose step budget scales with camera
+distance; the surface shadow inherits the primary LoD and uses its own ray
+class so visibility rejection can stop it independently of the refracted bed.
 \end{decisionbox}
+
+\subsection{Validation scene, tests and honest limitations}
+
+\code{assets/scenes/water-environments.vkscene} is the built-in
+\code{water-environments} validation scene: 72 authored objects across nine
+environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough
+sea, river with rocks, estuary, sheltered lagoon, waterfall/rapids) with nine
+camera views selected through \code{WaterEnvironmentsScene} via
+\code{VULKAN_WATER_ENV_VIEW=0..8} and suggested
+\code{VULKAN_WATER_PROFILE}/\code{VULKAN_WATER_SUBPROFILE} overrides.
+\code{tests/water_environment_test.cpp} reports \textbf{348 checks, 0 failures}
+(profiles/sub-profiles, preset coherence/ordering, legacy defaults and v10
+prefix migration/round-trip, exact 69-vec4/1104 B layout/packing, spectral wave
+and shoreline/flow/foam/LOD references, widget/shader/scene source contracts);
+the extended \code{tests/weather_water_test.cpp} reports \textbf{260 checks, 0
+failures}. \code{scripts/test_water_environment.sh} runs the CPU contracts,
+glslc syntax checks and (unless \code{WATER_ENVIRONMENT_SKIP_GPU=1})
+Maximum-quality captures of the nine views with validation-log scanning under
+\fpath{logs/water-overhaul/}. No new GPU visual/performance results are claimed
+here; the integration report \fpath{docs/water_rendering_overhaul.tex} contains
+the CPU/microbenchmark measurements and the validation commands.
+
+Documented limits: the compact/water-only secondary solid hit path uses the
+flat deep-field normal and \code{waterParams[0]} rather than a per-layer
+profile lookup; per-scene \code{riverPaint} flow/colour overrides are not yet
+forwarded via UBO; there is no true hydraulic/FFT ocean solve (analytic
+discrete bands and a deterministic terrain-slope flow proxy); shoreline
+refraction uses the authored shore direction/depth gradient approximation
+(no screen-space depth-gradient field); displaced water re-intersection moves
+the shaded hit/origins along the existing camera ray while the flat SDF plane
+still owns traversal, budgets, hit records and shadows, so extreme amplitude/
+grazing silhouettes can deviate slightly. The profile/sub-profile presets are
+coherent parameter starts, not physically calibrated measurements.
 
 \begin{retiredbox}[: Legacy raster water targets and composite blur]
 Water was once rasterized into its own colour/depth targets with a separate
@@ -288,7 +458,11 @@ it. The LayerRendererType water kind, \code{enableBlur}/blur fields and the
 composite's water texture bindings still exist for layout compatibility, but
 a reader must not mistake them for a live offscreen water pass. In
 particular, \code{createRenderTargets()} and \code{destroyRenderTargets()} are
-no-ops and the composite samples the dummy view.
+no-ops and the composite samples the dummy view. The old flat-interface-only
+shading-normal wave model and single legacy Gerstner train are superseded by
+the profile/spectral waves, shoreline physics and displaced re-intersection
+above; the legacy train remains only as the bit-compatible Custom/Legacy
+spectrum default.
 \end{retiredbox}
 
 \section{GPU water droplets}
@@ -459,25 +633,29 @@ opt-in distance caps must stay off by default because they cut visible
 reflection detail; the always-on reflection step LOD is the safe budget.
 \end{pitfallbox}
 
-\begin{modulebox}[: Water and droplet code map]
-\fpath{shaders/includes/octree/RaymarchWaterSurface.glsl} contains water surface
-wave sampling and root/march rules live in the shared prelude/operation modules;
-\fpath{shaders/includes/octree/RaymarchShadeBody.glsl}
-contains the \code{shadeRaymarchWaterSDF()} orchestration loop and compact
-secondary solid shading, while \fpath{RaymarchWaterReflection.glsl} and
+\begin{modulebox}[: Water, river and droplet code map]
+\fpath{shaders/includes/octree/RaymarchWaterSurface.glsl} contains water
+surface wave sampling and displaced re-intersection; root/march rules live in
+the shared prelude/operation modules. \fpath{RaymarchShadeBody.glsl} contains
+the \code{shadeRaymarchWaterSDF()} orchestration loop and compact secondary
+solid shading, while \fpath{RaymarchWaterReflection.glsl} and
 \fpath{RaymarchWaterRefraction.glsl} own the reflection/refraction ray,
-gate/background and refraction-column math (with one shared
-\code{rmMarchSolidRoots}/\code{rmShadeSolidHit} call site);
-\fpath{shaders/includes/weather/Gerstner.glsl} and
-\fpath{shaders/includes/weather/WaterFoam.glsl} provide pure wave/foam math;
-\fpath{shaders/includes/physics/WorldSdf.glsl},
-\fpath{shaders/includes/physics/ParticlePhysics.glsl} and
-\fpath{shaders/computation/physics/ParticlePhysics.comp} implement droplet
-physics; \fpath{services/ParticlePhysicsSim.*} and
-\fpath{app/DropletController.*} own the simulation; \fpath{src/render/passes/water/}
-holds the parameter service and \code{DropletRenderer}; the water shaders are
-\fpath{shaders/renderer/water/}. Parameter and proxy types are documented in
-\fpath{src/world/weather/}, \fpath{src/core/types/WaterSettings.hpp} and \fpath{src/render/gpu/ssbo/}.
+roughness/budget helpers, gate/background and refractive-column math (with one
+shared \code{rmMarchSolidRoots}/\code{rmShadeSolidHit} call site).
+\fpath{shaders/includes/weather/Gerstner.glsl} (four-band spectral waves),
+\fpath{WaterFoam.glsl}, \fpath{WaterShoreline.glsl}, \fpath{WaterOptics.glsl}
+and \fpath{WaterEnvironment.glsl} (wind/rain/flow) provide binding-free water
+math; \fpath{shaders/includes/octree/RiverSurface.glsl} is the painted-river
+overlay. \fpath{shaders/includes/physics/WorldSdf.glsl},
+\fpath{ParticlePhysics.glsl} and \fpath{ParticlePhysics.comp} implement
+droplet physics; \fpath{src/geometry/physics/ParticlePhysicsSim.*} (service
+under \fpath{services/ParticlePhysicsSim.*}) and \fpath{app/DropletController.*}
+own the simulation; \fpath{src/render/passes/water/} holds the parameter/
+packing service and \code{DropletRenderer}; the water shaders are
+\fpath{shaders/renderer/water/}. Parameter/profile/proxy types and CPU mirrors
+are documented in \fpath{src/world/weather/WaterProfiles.*},
+\fpath{src/core/types/WaterSettings.hpp}, \fpath{src/world/scenes/RiverSurfaceConfig.*}
+and \fpath{src/render/gpu/ssbo/}; UI in \fpath{src/ui/widgets/weather/components/WaterWidget.*}.
 \end{modulebox}
 
 \paragraph{Dynamic surface water and rain ripples.}

@@ -160,7 +160,7 @@ category, a generic \code{makeBuilder} factory, an optional camera-pose factory,
 (\code{testShapePicker}, \code{musicReactive}, \code{editable},
 \code{globalForest} and \code{sceneForest}) and the authoritative
 \code{std::shared\_ptr<const SceneDocument>}. \code{SceneTypeRegistry::builtins()}
-loads the twenty-seven \file{.vkscene} files in \fpath{assets/scenes/} through
+loads the thirty-two \file{.vkscene} files in \fpath{assets/scenes/} through
 \code{SceneDocumentLibrary}, derives each record from its document and maps
 \code{sceneType} to the single generic \code{SceneDocumentScene} (which delegates
 \code{sceneConfiguration.program} and \code{modelPrograms: true} model lists to \code{SceneProgramScene}, dispatches
@@ -289,16 +289,16 @@ weather, snow, dust, palettes and camera.
 
 \section{Built-in scene catalogue}
 
-The registry contains twenty-four built-in scene types, each defined by its
+The registry contains \textbf{32} built-in scene types, each defined by its
 \fpath{assets/scenes/<type>.vkscene} document. The table below summarises each
 builder's data source and forest policy;
 \code{globalForest} defaults to true in the record, but isolated test, pattern,
-music, desert and lab scenes set it false so their raymarch tables stay small.
-\code{sceneForest} is true for Lisbon, Madeira, Open World and Dynamic
-Materials, which build their own nine layers from their own DEM/OSM mask or
-Open World's selected terrain heightmap (Classic fBM \code{OpenWorldSurface}
-or Fibonacci \code{FibonacciTerrainSurface}; Classic fBM for Dynamic
-Materials).
+music, desert, validation and lab scenes set it false so their raymarch tables
+stay small. \code{sceneForest} is true for Lisbon, Madeira, Madeira River
+Cinematic, Open World and Dynamic Materials, which build their own nine layers
+from their own DEM/OSM mask or Open World's selected terrain heightmap (Classic
+fBM \code{OpenWorldSurface} or Fibonacci \code{FibonacciTerrainSurface};
+Classic fBM for Dynamic Materials).
 
 \begin{longtable}{@{}L{2.15cm}L{2.0cm}L{6.4cm}L{3.2cm}@{}}
 \caption{Built-in scene types, builder/component data sources and forest policy.}
@@ -315,8 +315,9 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{main} / Main & \code{HeightmapIslandTerrain} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
 \code{open-world} / Open World & \code{OpenWorldTerrain} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), coarse sea-slab water layer (64 m leaves, top at selected water level, opaque-terrain occlusion shoreline) and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
 \code{dynamic-materials} / Dynamic Materials & \code{OpenWorldTerrain} & Generic Open World component in dynamic-materials mode seeding Classic fBM terrain (the built-in document uses Classic fBM; a \file{.vkscene} \code{terrainConfiguration}/\code{terrainBrush} can override it) and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
-\code{lisbon} / Lisbon & \code{LisbonTerrain} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
-\code{madeira} / Madeira & \code{MadeiraTerrain} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
+\code{lisbon} / Lisbon & \code{LisbonTerrain} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask, lake-only transparent water prisms, OSM rivers painted into opaque terrain (\code{sceneConfiguration.riverPaint}) and shaded by \code{RiverSurface.glsl}, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
+\code{madeira} / Madeira & \code{MadeiraTerrain} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland mask, lake-only prisms, painted river/levada corridors with flowing downhill overlay, scene-local nine-layer forest. & editable, scene forest \\
+\code{madeira-river-cinematic} / Madeira River Cinematic & \code{MadeiraCinematicScene} wrapping \code{MadeiraTerrain} & Same 112x88 km GLO-30/UTM 28N georeference and dense nine-layer OSM forest, tropical/subtropical afternoon \code{initialEnvironment}, and three additive foreground layers (\code{Madeira Tropical Canopy}, \code{Madeira Banana Plants}, \code{Madeira Riverbank Trees}) built along the real OSM Ribeira da Janela polyline with DEM height fit and dynamic authored Madeira species discovery; companion 8 s / 240-frame 1920x1080 project \code{madeira\_river\_cinematic.vkanim}. & editable, scene forest \\
 \code{test} / Test & \code{SceneDocumentScene} & One selected \code{TestShape} at the origin with per-role materials, single-glyph text and generated tree/preset support; video entries spawn no octree geometry. & chooser, editable \\
 \code{music} / Music & \code{SceneDocumentScene} & Seven horizontal capsules on nine secondary-SDF pattern slots driven by audio analysis. & music reactive, editable \\
 \code{pattern-test} / Pattern Test & \code{SceneDocumentScene} & Focused secondary-SDF pattern displacement validation composition. & editable \\
@@ -328,15 +329,20 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{surface-mapping} / Surface Mapping & \code{SceneDocumentScene} & Five shapes A--E sharing one material: sphere, torus, complex rock terrain, recursive CSG composite and a wavy multi-chunk slab. & editable \\
 \code{sdf-materials} / SDF Materials & \code{SceneDocumentScene} & Nine world-space material pads exercising procedural brick, pebble, rock, grass/soil, snow, mud and mixed/repeat/chunk cases. & editable \\
 \code{realism} / Realism & \code{SceneDocumentScene} & Lake basin and tilted beach, wet shoreline, snow and wet mud pads, imperfect brick wall, vegetation and distant haze pillars for visual-realism validation. & editable \\
+\code{volumetric-sunlight} / Volumetric Sunlight & \code{SceneDocumentScene} & Deterministic validation geometry: indoor room with window opening plus block-building cluster for shadow-aware volumetric sunlight/crepuscular rays. & editable, no forest \\
+\code{surface-water-weather} / Surface Water Weather & \code{SceneDocumentScene} & Thunderstorm/surface-water validation scene: flat base, inclined slab, steep slope, carved concave bowl, valley drainage channel, multiple material slots and reflective props across chunks/LODs. & editable, no forest \\
+\code{water-environments} / Water Environments & \code{SceneDocumentScene} + \code{WaterEnvironmentsScene} & 72 authored objects across nine water environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough sea, river rocks, estuary, sheltered lagoon, waterfall/rapids) with nine camera views (\code{VULKAN\_WATER\_ENV\_VIEW=0..8}) and suggested profile overrides. & editable, no forest \\
 \code{procedural-texture-lab} / Procedural Texture Lab & \code{SceneDocumentScene} & Independent lab document with viewer shape, reserved lab brush and GPU procedural graph/texture composition. & isolated document \\
 \code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectLabSetup} + \code{SceneDocumentScene} objects & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
-\code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs; crowns are 90 scene-authored \code{sceneConfiguration.leafCanopies} SDF leaf-cluster volumes instead of stamped crown spheres; the scene keeps the default Mediterranean \code{weatherProfile} and autotest environment tracks pin the look), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
+\code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs; crowns are 90 scene-authored \code{sceneConfiguration.leafCanopies} SDF leaf-cluster volumes instead of stamped crown spheres; the scene keeps the default Mediterranean \code{weatherProfile} and autotest environment tracks pin the look), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.1'' (glyph \code{1}, 64 cells/128 bodies) is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
 \code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four natural rock outcrops (non-displacing simple rock brushes 74/47/48/74; legacy displacement is gated by \code{ubo.displacementEnabled}, and \code{SphereDistanceFunction::getSphere} conservatively bounds anisotropic ellipsoids so rock tips are not clipped); the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
 \code{matrix-sphere} / Matrix Digital Rain Sphere & \code{SceneDocumentScene} + \code{MatrixSphereRenderer} & Isolated-night cinematic with one pure analytic SDF sphere ($d(p)=\lVert p-c\rVert-R$), translucent dark-green emissive shell, scene-local green point light, deterministic 3D world-vertical glyph volume (instanced billboards from a logical stream SSBO; shared 90-glyph 8$\times$8 bitmap table), real alpha-tested six-face glyph shadow map on the inner shell and sphere-only emissive source mask for the \code{PostProcessRenderer} lens flare. Logical parameters/tracks live under \code{sceneConfiguration.matrixSphere}/\code{AnimationSequence::matrixSphere}; no generated glyph/shadow/GPU state is serialized. & fixed cinematic hero, global/scene forest none \\
-\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (model programs; no dedicated builder) & Nine categorized \fpath{assets/models/stadium/*.vkmodel} model programs (\code{sceneConfiguration.models} + \code{modelPrograms: true}; main stadium, entrances, seats, goals, advertising, scoreboards, facilities, floodlights, landscaping) each with embedded program, group comments, procedural-only materials and impostor metadata; shared 380 m root cube, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions and 15 toned/focused authored lights. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, acrylic-plated semi-transparent \code{StadiumRoofDistanceFunction} canopy (panel seam/bump procedural profile, base 99 surfaceOpacity 0.66) with ribs/trusses/fascia/gutter/walkways/columns, main-entrance corridor plus two secondary interior tunnels and staircases, toned/focused stadium lights, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
-\code{wall-destruction} / Wall Destruction & \code{SceneDocumentScene} & Procedural brick floor (procedural brush 57, 2 m leaf cells, \code{painterScale} 0.85 for ~0.2 m real-size paving bricks, top y=0) stamped into the static octree; wall/projectile/Voronoi fragments/debris come from \code{SdfWallDestructionSimulation} through the dynamic SDF layer. Scene authors a five-light cinematic rig (warm shadow-casting key, cool fill, cool rim, warm floor bounce, impact fill), Clear/Summer/Afternoon sky/clouds, low-density ground dust slab, dimmed atmosphere and opt-in ACES filmic exposure 0.68; companion project \file{assets/animations/brick_wall_destruction.vkanim} (4 s / 120 frames). & editable, no forest \\
-\code{real-brick-wall-destruction} / Real Brick Wall Destruction & \code{SceneDocumentScene} & Same procedural brick floor (real-size ~0.2 m pavers via \code{painterScale} 0.85) and cinematic light/dust/tone-map setup; bodies come from the independent individual-brick \code{SdfMasonryWallSimulation} (310 running-bond clay bricks, shared full/half box SDFs, mortar/support bond graph, 12 s / 360 frames at 30 FPS, no Voronoi path) through \code{OctreeRaymarchRenderer::setDynamicSdfMasonrySimulation()}. Companion project \file{assets/animations/real_brick_wall_destruction.vkanim}. & editable, no forest \\
-\code{human-character} / Human Character & \code{HumanCharacterStudioController} + \file{.vkscene} ground & Initial Human Character Studio slice: 17 regions sharing 11 immutable organic SDF templates, 18-bone skeleton/joint constraints, 30 analytic capsule/ellipsoid dynamic-SDF bodies with skin/cloth/shoe/hair shading; companion four-second walk project \file{human_walk_4s.vkanim}. & editable, no forest \\
+\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (model programs; no dedicated builder) + \code{SdfPitchGrass} & Nine categorized \fpath{assets/models/stadium/*.vkmodel} model programs (\code{sceneConfiguration.models} + \code{modelPrograms: true}; main stadium, entrances, seats, goals, advertising, scoreboards, facilities, floodlights, landscaping) each with embedded program, group comments, procedural-only materials and impostor metadata; shared 380 m root cube, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions and 15 toned/focused authored lights. Main model builds a 105x68 m pitch box prepared for painted SDF turf (raised line SDF boxes removed) and run-off; \code{sceneConfiguration.pitchGrass} enables \code{SdfPrimitiveType::PitchGrass = 14} (dense 48 curved two-segment tapered blades per 0.125 m cell = 3072 blades/m², 25-45 mm tall/3-5 mm wide, painted turf base + analytic touch/goal/halfway lines, 9.15 m centre circle, spots, 16.5x40.32 m penalty area, 5.5x18.32 m six-yard box, penalty arcs, 1 m corner arcs, 4 mm edge + deterministic wear, 5.25 m mowing stripes, wind lean and 25/90 m LOD); \code{MyApp::syncSdfVegetationScene()} builds/merges/uploads the pitch scene independently of biome samples (document block + \code{settings.sdfVegetation.enabled}, cleared on resets, logs \code{pitchPatches}). Also builds connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, facade, acrylic-plated semi-transparent \code{StadiumRoofDistanceFunction} canopy (panel seam/bump procedural profile, base 99 surfaceOpacity 0.66) with ribs/trusses/fascia/gutter/walkways/columns, main-entrance corridor plus secondary interior tunnels/staircases, 6,620 real SDF seats + 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m}, goals, boards, scoreboards, facilities, floodlights, gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, displacement and legacy tessellation while enabling SDF vegetation (\code{vegetation: true}, \code{grassMode: "sdf"}) and keeping Maximum shadows/reflections/refractions/GI/clouds and live procedural shading. & editable, global/scene forest none, live procedural material shading \\
+\code{wall-destruction} / Wall Destruction & \code{SceneDocumentScene} & Procedural brick floor (procedural brush 57, 2 m leaf cells, real-world \code{painterScale} 1.0 for ~0.167 m six-cell paving bricks, top y=0) stamped into the static octree; wall/projectile/Voronoi fragments/debris come from \code{SdfWallDestructionSimulation} through the dynamic SDF layer. Scene authors a five-light cinematic rig, Clear/Summer/Afternoon sky/clouds, low-density ground dust slab, dimmed atmosphere and opt-in ACES filmic exposure 0.68; companion project \file{assets/animations/brick_wall_destruction.vkanim} (4 s / 120 frames) carries the branding banner. & editable, no forest \\
+\code{real-brick-wall-destruction} / Real Brick Wall Destruction & \code{SceneDocumentScene} & Same real-scale \code{painterScale} 1.0 brick floor (~0.167 m pavers) and cinematic light/dust/tone-map setup; bodies come from the independent individual-brick \code{SdfMasonryWallSimulation} (310 running-bond clay bricks, shared full/half box SDFs, mortar/support bond graph, 12 s / 360 frames at 30 FPS, no Voronoi path) through \code{OctreeRaymarchRenderer::setDynamicSdfMasonrySimulation()}. Companion project \file{assets/animations/real_brick_wall_destruction.vkanim} carries the branding banner. & editable, no forest \\
+\code{human-character} / Human Character & \code{HumanCharacterStudioController} + \file{.vkscene} ground & Multilayer anatomy scene: 133-bone skeleton, 36 granular regions, 15 tissue layers, 75 landmarks, 133 muscles, 46 tendons and 60 fascia structures; grouped multisublayer SDF (~1498 primitives default 1.75 m; rounded-box kind 11, material styles 0-23, incremental dirty-region deformer, breathing/heartbeat/sway/contraction; dynamic SDF capacity 2048); explicit \code{character.anatomy} profile and \code{anatomyValidation} metadata (11 views); companion 150-track four-second walk project \file{human_walk_4s.vkanim} and \code{human_walk_in_place_4s.vkanim}. & editable, no forest \\
+\code{human-anatomy-validation} / Human Anatomy Validation & \code{HumanCharacterStudioController} + \code{HumanAnatomyValidationProject} & Dedicated anatomy inspection scene sharing the \code{human-character} builder/controller with neutral studio key/fill/rim/bounce lighting, soft daylight sky, explicit authored anatomy profile, 11 catalogue validation views and pose/mode metadata; one-frame-per-view clean PNG validation project/autotest (\code{human_anatomy_validation}) and interactive view/pose/mode hooks. & editable, no forest \\
+\code{tree-lab-validation} / Tree Lab Validation & \code{TreeLabValidationScene} + \code{BiomeTreeCache} & Loads the selected species' five precomputed stages (Sapling, Young, Mature, Old, Ancient) from the 30-species x 5-stage validation library on five dedicated layers (ids 3-7) with baked impostor/leaf-card assets, a ground slab hidden for root close-ups, and seven camera presets; \code{VULKAN_TREE_VALIDATION_SPECIES/_STAGE/_VIEW/_GROUND} and \code{VULKAN_GENERATE_SCENE=tree-lab-validation}. & editable, no forest \\
 \bottomrule
 \end{longtable}
 
@@ -352,34 +358,56 @@ shares one 380 m root reset, executes the programs sequentially, clears unused
 layers so only the opaque and \code{Seats} roots reach the raymarch table,
 emits 6,620 seat instances at \code{handoffDistance = 15} and returns the
 shared atlas through \code{SceneContentBuilder::layerImpostors()}. The main
-model adds the marked pitch (including its restoring torus bounding-sphere fix),
-two-tier bowl, facade and an acrylic-plated semi-transparent roof (procedural
-panel profile with panel seam/bump relief, base 99 \code{surfaceOpacity = 0.66});
-the entrances model carves the main entrance and two secondary interior wing
-tunnels with staircases and ENTRANCE doors; stadium lights are toned down and
-focused on the pitch. \code{graphicsPolicy} is applied by
-\code{MyApp} after the headless preset (explicit env overrides such as
-\code{VULKAN\_TESSELLATION}, \code{VULKAN\_DISPLACEMENT},
+model adds the 105x68 m pitch box for the painted SDF turf (raised line SDF
+boxes removed; analytic markings come from the separate \code{PitchGrass}
+dynamic-SDF scene built by \code{SdfVegetationSceneBuilder::buildFootballPitchScene()}
+and merged by \code{MyApp::syncSdfVegetationScene()} independent of biome
+samples, gated by the document's \code{pitchGrass} block plus
+\code{settings.sdfVegetation.enabled}, cleared on resets and logging
+\code{pitchPatches}), two-tier bowl, facade and an acrylic-plated
+semi-transparent roof (procedural panel profile with panel seam/bump relief,
+base 99 \code{surfaceOpacity = 0.66}); the entrances model carves the main
+entrance and two secondary interior wing tunnels with staircases and ENTRANCE
+doors; stadium lights are toned down and focused on the pitch.
+\code{graphicsPolicy} is applied by \code{MyApp} after the headless preset
+(explicit env overrides such as \code{VULKAN\_TESSELLATION},
+\code{VULKAN\_DISPLACEMENT}, \code{VULKAN\_GRASS\_MODE},
 \code{VULKAN\_WIND\_RAYMARCH} and \code{VULKAN\_SCENE\_LOADED\_MATERIALS}
-still win), and the program's 14 \code{proceduralMaterialBases} are warmed
-before the build. Live environment overrides and animation recipes reuse the
-same weather-first then explicit-block order through
-\code{SceneInitialEnvironmentApplicator} and
-\code{AnimationAppSceneHost::hostReset()}; the four-second flyby clears its 2D
-overlay layers for a clean export while authored sky/atmosphere/clouds remain.
-Detailed measurements and acceptance evidence are recorded in
-\fpath{docs/reports/football_stadium_scene.tex}. The companion
-\code{VULKAN_ANIMATION_AUTOTEST=football_stadium_night} recipe builds the 8\,s /
-30\,FPS / 240-frame Maximum-quality night flyby: moonlit establishing shot,
-approach through the open main-entrance portal and carved entrance corridor,
-orbit under the roof lamps and pitch lights, and exit through the portal.
-Separately, \code{VULKAN_ANIMATION_AUTOTEST=main|main_forest|main_grass_forest|main-forest}
+still win); it disables droplets, wind debug/particles, displacement and
+legacy tessellation, enables SDF vegetation (\code{vegetation: true},
+\code{grassMode: "sdf"}) and warms the program's 14
+\code{proceduralMaterialBases} before the build. Live environment overrides
+and animation recipes reuse the same weather-first then explicit-block order
+through \code{SceneInitialEnvironmentApplicator} and
+\code{AnimationAppSceneHost::hostReset()}; every animation sequence carries
+\code{OverlayLayer::brandingDefaults()} (the 480 px green-keyed
+\code{branding-banner} video), including the stadium flybys and wall/cinematic
+projects, while authored sky/atmosphere/clouds remain. Detailed historical
+measurements and acceptance evidence are recorded in
+\fpath{docs/reports/football_stadium_scene.tex}; pitch/renderer integration is
+in \fpath{docs/handbook/chapters/geometry/08-sdf-library-and-text.tex} and
+\fpath{docs/specs/scene-document.md}. The companion
+\code{VULKAN_ANIMATION_AUTOTEST=football_stadium_spring} recipe builds the
+8\,s / 30\,FPS / 240-frame 1920$\times$1080 Maximum-quality spring flyby
+(main-entrance tunnel $\to$ pitch centre $\to$ 360$^\circ$ look-around $\to$
+aerial exit) and \code{football_stadium_night} the 8\,s / 240-frame night
+flyby (moonlit establishing shot, approach through the open main-entrance
+portal and carved corridor, orbit under the roof lamps and pitch lights, and
+exit through the portal); both use the branding banner and \code{*\_banner.mp4}
+output paths. Separately,
+\code{VULKAN_ANIMATION_AUTOTEST=main|main_forest|main_grass_forest|main-forest}
 builds the 4\,s / 30\,FPS / 1280$\times$720 \textbf{Main Grass and Forest}
 cinematic from Main's global trees and SDF grass patches (hero cork/pine tree,
 eye-level 18--30\,m orbit, golden-hour \code{environment.timeOfDay=4}, SDF
-grass/flowers foreground, empty overlays), saved as
+grass/flowers foreground, branding banner), saved as
 \fpath{assets/animations/main_grass_forest_4s.vkanim} and rendered to
-\fpath{output/animations/main_grass_forest_4s.mp4}.
+\fpath{output/animations/main_grass_forest_4s_banner.mp4} while the old clean
+MP4 remains preserved. The Madeira river cinematic companion is
+\code{VULKAN\_ANIMATION\_AUTOTEST=madeira\_river} (aliases \code{madeira-river},
+\code{madeira\_cinematic}, \code{madeira-cinematic}): 8 s / 30 FPS / 240 frames at
+1920$\times$1080 with the real island aerial $\to$ Ribeira da Janela valley
+descent, tropical foreground vegetation and branding banner; see
+\fpath{docs/specs/madeira-river-cinematic.md}.
 
 The focused test scenes deliberately avoid loading the full catalogue or the
 nine tree roots. The Test scene stamps exactly the selected shape (the default
@@ -565,25 +593,33 @@ is opaque terrain painted by \code{LisbonBrush} (mapped woodland selects the
 Forest Floor Material Group, otherwise the per-vertex LandBrush classifier).
 Layer 1 is the transparent water document: a solid map-box slab from the
 $-200$ m seabed to the $y = 0$ surface, occluded naturally by land, plus
-inland water stamped on 8 m tiles.
+lakes stamped on 8 m tiles.
 
 The OSM woodland extract (\fpath{assets/osm/forest/lisbon_forest.geojson}) is
 rasterized into a 100 m \code{ForestMask} and both gates the scene-local
 forest and paints the woodland material. The OSM inland-water extract
 (\fpath{assets/osm/water/lisbon_water.geojson}) is filtered to features above
-1 m DEM height and stamped by \code{InlandWaterStamp} into the transparent
-layer with \code{SimpleBrush(1)}: lakes fill to their highest sampled shore,
-rivers are road-SDF ribbons over a 10 m resampled centreline filled to the
-highest terrain across the ribbon (clamped slope times half width plus a
-longitudinal max window) and stamped as 16 m deep prisms so the march does not
-sample over them. A 28 m radius boost (4 m base plus 24 m extra, overridable
-with \code{VULKAN_OSM_WATER_RADIUS}) keeps narrow water visible at the 125 m
-terrain leaf. The current implementation deliberately does \emph{not} carve
-the opaque terrain for inland water: subtracting the footprint made the
-raymarcher drop the refined region and show the ocean slab through it. Only
-the Alcântara aqueduct trench is cut from the opaque layer, with a box
-subtraction whose floor sits 20 m below the modern ground so the large arch
-opens under the avenue.
+1 m DEM height and split by type. \code{InlandWaterStamp::stampInlandWater}
+now stamps \emph{only lakes/reservoirs} into the transparent layer with
+\code{SimpleBrush(1)}: each lake fills to its highest sampled shore on 8 m
+tiles with a 28 m radius boost (4 m base plus 24 m extra, overridable with
+\code{VULKAN_OSM_WATER_RADIUS}). Rivers/streams are no longer transparent SDF
+ribbons: \code{paintInlandRivers} paints centrelines longer than 500 m into
+the opaque terrain with \code{PaintSignedDistanceOperation} and the new
+\code{RiverPaintBrush} HSV marker \code{(-720, 4, 4)}; it resamples every
+10 m, widens to at least the \code{sceneConfiguration.riverPaint.width}
+(default 48 m, wider OSM width tags win), sweeps paint over the terrain on the
+configured tile (default 8 m), preserves the base terrain material, and
+leaves every stored SDF value bit-identical (no geometry change).
+\fpath{shaders/includes/octree/RiverSurface.glsl} detects the consumed marker
+in solid shading and composites an animated downhill flowing-water overlay
+(advected flow bands/ripples/foam over the existing base terrain + reflection
+path). \code{VULKAN_NO_INLAND_WATER} skips both lake stamping and river
+painting; \code{riverPaint.enabled=false} skips only painting. A 28 m radius
+boost keeps narrow lake water visible at the 125 m terrain leaf. Only the
+Alcântara aqueduct trench is cut from the opaque layer, with a box subtraction
+whose floor sits 20 m below the modern ground so the large arch opens under
+the avenue.
 
 Five named Solid layers are declared in \file{lisbon.vkscene}
 (\code{dynamicLayers} ids 12--16): Cristo Rei, Ponte 25 de Abril, Castelo de
@@ -609,10 +645,13 @@ passes them to \code{SatelliteDistance} with a 112 by 88 km crop at 200 m
 island terrain painted by \code{MadeiraBrush} (mapped woodland selects the
 Forest Floor group); layer 1 is a 400 by 400 km Atlantic slab from $-2000$ m
 to the $y = 0$ surface at 2 km leaves so the ocean reaches the far plane.
-OSM lakes/reservoirs and river/levada centrelines above 1 m DEM height are
-stamped into the transparent layer on 8 m tiles with the same no-opaque-carve
-rule as Lisbon. \code{OsmWaterAreas} also union-fills a 100 m \code{WaterMask}
-from those features for coverage statistics; it is not a forest placement gate.
+OSM lakes/reservoirs above 1 m DEM height are stamped as transparent prisms on
+8 m tiles, while river/stream/levada centrelines above 1 m DEM height are
+painted into the opaque terrain by \code{paintInlandRivers} with
+\code{RiverPaintBrush} and shaded by \code{RiverSurface.glsl} using the same
+\code{sceneConfiguration.riverPaint} block as Lisbon (no geometry carve).
+\code{OsmWaterAreas} also union-fills a 100 m \code{WaterMask} from those
+features for coverage statistics; it is not a forest placement gate.
 The 749 mapped woodland areas (about 160 km$^2$) become a 100 m
 \code{ForestMask} that drives the scene-local forest. The forest's
 authored request is 13,100 trees per family (39,300 instances) on the 32 m
@@ -789,14 +828,17 @@ fixed order so older readers can stop at the tail they know:
   the real SDF until a builder reattaches an asset.
   \item V4 and later: the scene-owned \code{LightCollection} block (typed,
   id/name/flags and type properties).
-  \item V5 and later: the complete \code{SceneEnvironment} document, format
-  version 9, containing authored sky/cloud/atmosphere/water/wind blocks, the
-  nested atmospheric SDF and aurora/moon controls, the \code{initialized}
-  flag and the scene's nested \code{WeatherSystem} state (its own format
-  version 6; V9 stores the climate profile reference/document, day duration,
-  simulation speed, seed and deterministic clock/event state). Legacy
-  environment versions 1--8 decode with prefix-compatible blocks and receive
-  the Mediterranean profile and 24-minute day defaults. The weather document
+  \item V5 and later: the complete \code{SceneEnvironment} document, now format
+  version 10 (format 10 appends the water environment profile fields to
+  \code{WaterSettings}; pre-v10 shorter blocks load into a default
+  Custom/legacy layer via prefix-compatible reads), containing authored
+  sky/cloud/atmosphere/water/wind blocks, the nested atmospheric SDF and
+  aurora/moon controls, the \code{initialized} flag and the scene's nested
+  \code{WeatherSystem} state (its own format version 6; V9 stores the climate
+  profile reference/document, day duration, simulation speed, seed and
+  deterministic clock/event state). Legacy environment versions 1--9 decode
+  with prefix-compatible blocks and receive the Mediterranean profile and
+  24-minute day defaults. The weather document
   is parsed on the content thread and moved into the scene on the main thread
   after the build join, so a live frame never observes a half-replaced
   system.

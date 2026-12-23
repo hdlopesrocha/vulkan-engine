@@ -576,7 +576,7 @@ compactly authored with functions, loops and repetition rather than
 enumerated object lists; the expression core lives in \fpath{src/core/expr/}.
 \fpath{scripts/test_scene_program.sh} (176 checks) covers the expression
 engine and program runner, while \fpath{scripts/test_football_stadium_sdf.sh}
-(168 checks) parses all eight definitions out of the program and covers
+(171 checks) parses all eight definitions out of the program and covers
 validation/compile/CPU evaluation/serializer/JSON round-trips.
 
 Current limitations are bounded and documented: the ImGui brush editor does
@@ -629,7 +629,8 @@ distance range plus tight outline half extents. Set 1 binding 11. \\
 Enum values mirror the GLSL constants. \code{SdfPrimitiveType} has Sphere,
 Box, RoundedBox, Capsule, Cylinder, Cone, Torus, Plane, Flame, Smoke,
 Grass (11, active wind-reactive SDF-repetition patch), TextGlyph (12),
-LeafCluster (13, wind-reactive tree-crown volume) and the retired id 10
+LeafCluster (13, wind-reactive tree-crown volume), PitchGrass (14, dedicated
+football-pitch turf with painted analytic markings) and the retired id 10
 (rock). \code{SdfOpType} has Union, Intersection, Subtraction, SmoothUnion,
 SmoothIntersection, SmoothSubtraction and Interpolation.
 \code{SdfMaterialType} has Surface, Emissive, Volume and Transparent;
@@ -813,6 +814,62 @@ covering \code{params1.x} radians. \code{SdfRenderer::setVegetationScene()},
 \code{hasVegetationContent()} own/query the merged scene; the atomic
 \code{vegetationMarching_} gate enables the SDF march independently of the
 optional fire/smoke master gate.
+
+\subsection{Football-pitch SDF grass (\code{PitchGrass = 14})}
+\label{sec:sdf-pitch-grass}
+
+The dedicated football-pitch turf is \code{SdfPrimitiveType::PitchGrass = 14},
+with CPU authoring/packing/analytic twin \code{SdfPitchGrass} and GPU twin
+\fpath{shaders/includes/sdf/SdfPitchGrass.glsl} included by
+\code{SdfRenderer.frag} after \code{SdfVegetation.glsl}. Its parameters are
+packed into the existing 48-byte \code{SdfDefinition}:
+\code{params0=(halfExtentX,halfExtentZ,maxBladeLength,cellSize)},
+\code{params1.x=maxBladeRadius}, and \code{params1.yzw} bit-packed byte
+records (blades/coverage/min length+width fractions; stripe width/green
+variation/line width/wear; wind lean/gain/LOD near/far). The material reuses
+the unused surface fields: \code{baseColor} light stripe green, \code{emission}
+dark stripe green, \code{density/absorption/scattering} line paint RGB,
+\code{roughness} turf roughness, with \code{turbulence=0}.
+
+\code{SdfPitchGrassConfig}/\code{sceneConfiguration.pitchGrass} defaults
+describe a real \textbf{105 $\times$ 68 m} pitch: \code{bladesPerCell=48} per
+\code{cellSize=0.125 m} (about \textbf{3072 blades/m²}), 25--45 mm blade
+lengths, 3--5 mm root widths, 1.0 coverage, 5.25 m mowing stripes, 0.12 m white
+line paint width, 0.22 line wear, wind lean 0.10/0.025 gain, 25/90 m LOD, 6 mm
+base lift and turf roughness 0.84. Each cell repeats 48 deterministic
+low-discrepancy-rooted curved two-segment tapered SDF blades (capped
+\code{sdfPitchTaper}, finite pointed tip, \code{sdPitchBlade}) unioned with a
+20 mm painted flat turf base slab; cell-plant and neighbour bounds keep sphere
+tracing conservative without arrays. \code{sdfPitchLineMask} evaluates analytic
+markings in pitch-local metres: touchlines, goal lines, halfway line, 9.15 m
+centre circle, centre/penalty spots (0.15 m radius), 16.5 $\times$ 40.32 m
+penalty areas, 5.5 $\times$ 18.32 m six-yard boxes, 11 m penalty spots, 9.15 m
+penalty arcs outside the box and 1 m corner arcs, with a 4 mm soft paint edge
+and deterministic wear. \code{sdfVegPitchGrassColor} shades mowing stripes,
+coarse/fine green variation, root-to-tip gradient, seasonal tint and white
+line paint; the shader mixes a smoother paint sheen for the markings.
+
+Because blades are millimetre-scale, \code{SdfRenderer.frag} gives
+\code{PitchGrass} a primitive-specific hit epsilon tied to the blade radius
+(\code{clamp(radiusMax*0.6,0.0008,0.0018)} instead of the global 1 cm) and
+lowers the sphere-trace step floor to \code{min(minStep,0.0010)} so the global
+fire/smoke minimum step cannot skip the turf. Blades shrink/fade between
+\code{lodNear} and \code{lodFar} and the base slab alone is evaluated beyond
+\code{lodFar}; subtle wind lean uses the shared per-instance vegetation wind
+resolver. \code{SdfPitchGrass::buildScene()} emits one definition/material/
+instance in a tight single-cell container flagged as opaque; disabled configs
+build an empty scene. In the football stadium, the main model no longer emits
+raised white line SDF boxes --- the pitch box is prepared for this painted SDF
+turf --- and \code{MyApp::syncSdfVegetationScene()} builds, merges and uploads
+the pitch scene independently of biome grass samples, gated by the document's
+\code{pitchGrass} block plus \code{settings.sdfVegetation.enabled}, clears it
+on settings/scene/tab resets and logs \code{pitchPatches}. CPU coverage:
+\fpath{tests/football_stadium_pitch_test.cpp}
+(\code{scripts/test_football_stadium_pitch.sh}, \textbf{126 checks, 0
+failures}) plus \fpath{scripts/test_football_stadium_scene.sh} (90 checks) and
+\fpath{scripts/test_football_stadium_sdf.sh} (171 checks). This is CPU/GLSL
+contract coverage; Maximum-mode GPU visual captures remain a separate
+validation step.
 
 \section{Font-to-SDF text}
 

@@ -16,13 +16,14 @@ scene. Application settings/directories are supplied by `.vksettings`
 (`docs/specs/settings-document.md`).
 
 The **built-in scene library lives in [`assets/scenes/`](../../assets/scenes/)**,
-one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
-`main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `desert`,
+one `<scene-type>.vkscene` file per built-in scene (thirty-two files: `empty`,
+`main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `madeira-river-cinematic`, `desert`,
 `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`,
-`visibility-test`, `lighting-test`, `surface-mapping`, `sdf-materials`,
-`realism`, `wall-destruction`, `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
+`visibility-test`, `lighting-test`, `volumetric-sunlight`, `surface-water-weather`,
+`water-environments`, `surface-mapping`, `sdf-materials`, `realism`,
+`wall-destruction`, `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
 `surface-effects-lab`, `procedural-texture-lab`, `football-stadium`,
-`human-character`, `volumetric-sunlight` and `matrix-sphere`). The build stages the directory to
+`human-character`, `human-anatomy-validation`, `tree-lab-validation` and `matrix-sphere`). The build stages the directory to
 `bin/assets/scenes/`.
 
 ## Top-level schema
@@ -105,11 +106,13 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
   explicit `newer than supported (max 1)` error.
 - `sceneType` identifies the document/registry entry and generic component
   recipe interpreted by `SceneDocumentScene` (`empty`, `main`, `open-world`, `dynamic-materials`,
-  `lisbon`, `madeira`, `desert`, `test`, `music`, `pattern-test`,
+  `lisbon`, `madeira`, `madeira-river-cinematic`, `desert`, `test`, `music`, `pattern-test`,
   `blend-test`, `displacement-test`, `visibility-test`, `lighting-test`,
-  `surface-mapping`, `sdf-materials`, `realism`, `wall-destruction`,
+  `volumetric-sunlight`, `surface-water-weather`, `water-environments`, `surface-mapping`,
+  `sdf-materials`, `realism`, `wall-destruction`,
   `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
-  `surface-effects-lab`, `procedural-texture-lab` and `football-stadium`).
+  `surface-effects-lab`, `procedural-texture-lab`, `football-stadium`,
+  `human-character`, `human-anatomy-validation`, `tree-lab-validation` and `matrix-sphere`).
 - `sceneName` is the scene's authored name; `metadata.name` is the document
   name. `worldSize`/`chunkSize` are positive recipe bounds with
   `chunkSize <= worldSize`; `seed` is a decimal string (a non-negative JSON
@@ -126,11 +129,14 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
   `football-stadium.vkscene` sets `modelPrograms: true` and lists nine
   categorized `stadium/*.vkmodel` documents under `sceneConfiguration.models`
   (each with embedded program, required comments, procedural-only materials and
-  impostor metadata) alongside descriptive `pitch`/`stadium`/`seatLayout`
-  metadata and a spring-day `initialEnvironment` block (weather, sky, clouds including
-  coverage, per-tier base heights/thicknesses and `raymarchSteps`/`lightSteps`,
-  atmosphere, wind, sun and disabled snow), and the smaller test scenes store
-  their object layouts.
+  impostor metadata), enables the dedicated pitch through
+  `sceneConfiguration.pitchGrass`, and carries descriptive
+  `pitch`/`stadium`/`seatLayout` metadata plus a spring-day
+  `initialEnvironment` block (weather, sky, clouds including coverage, per-tier
+  base heights/thicknesses and `raymarchSteps`/`lightSteps`, atmosphere, wind,
+  sun and disabled snow). Lisbon and Madeira carry their OSM river-surface
+  configuration in `sceneConfiguration.riverPaint`; the smaller test scenes
+  store their object layouts.
   `SceneInitialEnvironmentApplicator` and `AnimationAppSceneHost::hostReset()`
   apply the weather preset first and then overlay the explicit blocks so
   authored look controls survive weather-driven palette rewrites. The
@@ -151,12 +157,39 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
   `greenVariation`, `lineWidth`, `lineColor`, `lineWear`, `windMaxLean`,
   `windGain`, `lodNear`, `lodFar`, `boundsPadding`, `seed` and
   `turfRoughness`. Defaults describe a real 105 × 68 m pitch with 25-45 mm
-  blades, 3-5 mm width, 48 blades per 0.125 m cell, 12 cm white markings and
-  5.25 m mowing stripes; the resulting `SDF_PRIM_PITCH_GRASS` scene includes a
-  painted flat turf base (flush over the model pitch box) and analytic
-  touch/goal/halfway lines, centre circle/spot, penalty and six-yard boxes,
-  penalty spots/arcs and corner arcs. Missing block leaves the pitch scene
-  disabled and the plain stadium pitch box unchanged.
+  curved two-segment tapered blades, 3-5 mm width, 48 blades per 0.125 m cell
+  (3072 blades/m²), 12 cm white markings and 5.25 m mowing stripes, with wind
+  lean and blade LOD between 25 m and 90 m. The resulting
+  `SDF_PRIM_PITCH_GRASS = 14` primitive (packed into the existing 48 B
+  `SdfDefinition`, CPU twin `SdfPitchGrass`) combines a painted flat turf base
+  (flush over the model pitch box) with analytic markings: touchlines, goal
+  lines, halfway line, 9.15 m centre circle, centre/penalty spots (11 m),
+  16.5 × 40.32 m penalty area, 5.5 × 18.32 m six-yard box, 9.15 m penalty arcs
+  outside the box, 1 m corner arcs, a 4 mm soft paint edge and deterministic
+  wear. `SdfRenderer.frag` ties the hit epsilon and minimum sphere-trace step
+  floor to the blade radius so millimetre blades are not skipped. Missing block
+  leaves the pitch scene disabled and the plain stadium pitch box unchanged.
+- `sceneConfiguration.riverPaint` is an optional object configuring painted
+  OSM rivers on Lisbon and Madeira: `enabled` (default true), `width` (minimum
+  corridor width in metres, default 48; wider OSM `width` tags win), `flowSpeed`
+  (default 2.4 m/s base, slope-scaled), `waterColor` (default
+  `[0.045, 0.095, 0.115]`), `foam`, `wetness` and `tile` (paint lattice in
+  metres, default 8). Rivers longer than 500 m are resampled every 10 m and
+  painted into the opaque terrain with `PaintSignedDistanceOperation` and the
+  `RiverPaintBrush` HSV marker `(-720, 4, 4)`, preserving the underlying
+  terrain material and leaving the SDF geometry bit-identical; solid shading
+  composites the animated downhill `RiverSurface.glsl` overlay. Lakes remain
+  transparent water prisms stamped by `InlandWaterStamp::stampInlandWater`.
+  `VULKAN_NO_INLAND_WATER` skips both lake stamping and river painting.
+- **Texture scale convention.** Every built-in scene except `main` authors
+  `sceneConfiguration.painterScale = 1.0` (one triplanar texture cycle per
+  metre); `SceneDocumentScene` fallback and `SceneProgramScene` default are
+  also `1.0`, and `.vkmodel` operations resolve through the same convention.
+  Main omits the field and keeps its historical `0.01` (100 m cycle) inside
+  `HeightmapIslandTerrain`, `InfiniteTerrainListener` and `GlobalTrees`.
+  The wall-destruction scenes now use `1.0` (paving bricks about 0.167 m);
+  `procedural-biome-text.vkscene` pairs `1.0` with `kLabMappingScale = 0.14`
+  to preserve the authored 20-70 cm graph feature size.
 - `sceneConfiguration.leafCanopies` is an optional array of scene-authored
   SDF leaf-cluster volumes consumed by `SdfVegetationSceneBuilder::buildLeafScene()`
   (used by the brick-text diorama's 90 tree crown entries): each object has
@@ -170,18 +203,22 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-eight files: `empty`,
 - `dynamicLayers` is an array of layer declarations (`id` optional explicit
   stable `Layer::Id` above the reserved default ids 0–2, `name`, `renderer`
   in `solid|water|video`, optional `role` such as `scene-forest`,
-  `landmark`, `plant`, `enabled`, `global`, plus preserved unknown
-  fields). Names must be unique; ids 0..2 are reserved for the default
-  Opaque/Transparent/Video layers created by `LocalScene`. Non-global declarations add
-  the scene-specific layers by stable id/name and are created/updated/removed
-  by `MyApp::ensureDocumentLayers()` (forest layers are kept as the trailing
-  root tail; disabled declarations skip creation or disable an existing layer).
-  Global declarations (Main's forest ids 3–11) document the app-owned
-  `GlobalTrees` layers installed by `installGlobalLayersForTab()` and are
-  skipped by `ensureDocumentLayers()`. Built-ins declare: global forest layers
-  (ids 3–11) for Main, scene-local forest layers for Open
-  World/Dynamic Materials/Lisbon/Madeira, Lisbon landmarks (ids 12–16) before
-  the forest, Desert plants (ids 17–24), and the football stadium's named `Seats` layer (id 25, renderer `solid`, role `seating`, positional index 3 in its built-in tab).
+  `landmark`, `plant`, `tree-validation`, `vegetation`, `enabled`, `global`,
+  plus preserved unknown fields). Names must be unique; ids 0..2 are reserved
+  for the default Opaque/Transparent/Video layers created by `LocalScene`.
+  Non-global declarations add the scene-specific layers by stable id/name and
+  are created/updated/removed by `MyApp::ensureDocumentLayers()` (forest layers
+  are kept as the trailing root tail; disabled declarations skip creation or
+  disable an existing layer). Global declarations (Main's forest ids 3–11)
+  document the app-owned `GlobalTrees` layers installed by
+  `installGlobalLayersForTab()` and are skipped by `ensureDocumentLayers()`.
+  Built-ins declare: global forest layers (ids 3–11) for Main, scene-local
+  forest layers for Open World/Dynamic Materials/Lisbon/Madeira, Lisbon
+  landmarks (ids 12–16) before the forest, Desert plants (ids 17–24), the
+  football stadium's named `Seats` layer (id 25, renderer `solid`, role
+  `seating`, positional index 3 in its built-in tab), Tree Lab validation
+  stages (ids 3–7, roles `tree-validation`), and three additive foreground
+  vegetation layers (ids 12–14) in `madeira-river-cinematic.vkscene`.
 - `objects` is an array of object records with preserved unknown fields. The
   Music scene declares its seven capsules as objects; Lighting Test
   (`sceneConfiguration.objects`), SDF Materials, Realism, Visibility Test,
@@ -219,12 +256,15 @@ dependency check. `exportPortable()` copies the referenced `.vkweather` under
 `directory/assets/weather/<filename>` and rewrites `weatherProfile.path` to
 `assets/weather/<filename>`, preserving profile ID and simulation settings.
 Importing weather never touches geometry, camera, materials, lights or dynamic
-layers. The binary `.scene` bundle version is now V9 (the environment block is
-format 9 and the nested WeatherSystem block format 6, storing the profile
-reference/document, day duration, speed, seed and deterministic clock/event
-state); V1--V8 bundles remain readable, and legacy V5--V8 environments load
-with the Mediterranean profile and 24-minute day defaults while preserving all
-previously stored environment blocks.
+layers. The binary `.scene` bundle version is still V9, and its nested
+`SceneEnvironment` block is now format 10 (format 10 appends the water
+environment profile fields to `WaterSettings`; prefix-compatible reads load
+pre-v10 shorter layers as default Custom/legacy water), with the nested
+WeatherSystem block at format 6 storing the profile reference/document, day
+duration, speed, seed and deterministic clock/event state. V1--V8 bundles
+remain readable, and legacy V5--V8 environments load with the Mediterranean
+profile and 24-minute day defaults while preserving all previously stored
+environment blocks.
 
 ### Presentation, camera and lights
 
@@ -316,7 +356,15 @@ dispatches world scene kinds to the generic components, serves the
 `test-shape`/`procedural-texture-lab` runtime views and otherwise executes the
 authored `objects` list. Scene-forest `dynamicLayers` entries reference their
 authored `.vktree` (`"tree": "assets/trees/<type>.vktree"`) and generated
-`.vkmodel` (`"model": "assets/models/trees/<type>.vkmodel"`). `SceneTab::document()` stores the active
+`.vkmodel` (`"model": "assets/models/trees/<type>.vkmodel"`). Dedicated
+validation/cinematic kinds are still document-driven: `water-environments`
+uses the generic objects plus `WaterEnvironmentsScene` camera presets;
+`tree-lab-validation` loads the selected species' five precomputed stages from
+the library through `TreeLabValidationScene`;
+`human-anatomy-validation` shares the `human-character` builder/controller
+with neutral studio lighting and `sceneConfiguration.anatomyValidation`
+metadata; `madeira-river-cinematic` wraps `MadeiraTerrain` in
+`MadeiraCinematicScene`. `SceneTab::document()` stores the active
 document (including a loaded file's overrides), and `MyApp` creates declared
 dynamic layers generically from it.
 
@@ -373,8 +421,9 @@ Program schema:
   `graphicsPolicy()`/`graphicsPolicyValue()`. `MyApp` applies the recognized
   keys after the headless graphics preset for any program document:
   `droplets`, `windParticles`, `windRaymarch`, `vegetation` (true selects
-  `GrassMode::Sdf` with `vegetationEnabled=false`; false selects `None` and
-  disables `sdfVegetation`), `grassMode` (`"sdf"`/`"bladed"`/`"none"`),
+  `GrassMode::Sdf` with `vegetationEnabled=false`, leaving `sdfVegetation.enabled`
+  to gate document pitch/leaf scenes; false selects `None` and disables
+  `sdfVegetation`), `grassMode` (`"sdf"`/`"bladed"`/`"none"`),
   `displacement` and `tessellation`; explicit env overrides
   (`VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`, `VULKAN_WIND_RAYMARCH`,
   `VULKAN_DISPLACEMENT`, `VULKAN_TESSELLATION`,
@@ -389,8 +438,9 @@ embeds no program: `sceneConfiguration.models` references nine categorized
 `.vkmodel` documents under `assets/models/stadium/` (each has required group
 `comments`, procedural-only materials, an embedded `SceneProgram` block and
 impostor solids). `SceneProgramScene` loads the referenced models sequentially
-into the shared octree root: the main model builds the 105 x 68 m marked pitch
-(including the centre circle), two-tier rounded bowl, facade, acrylic-plated
+into the shared octree root: the main model builds the 105 x 68 m pitch box for
+the painted SDF turf (raised line SDF boxes removed; white markings come from
+`sceneConfiguration.pitchGrass`), two-tier rounded bowl, facade, acrylic-plated
 cantilever roof (base 99 procedural panel profile with `surfaceOpacity = 0.66`
 and panel seam/bump relief), concrete supports/ribs/columns, under-roof lamps,
 aisle stairs and exterior paving; the entrances model carves the main entrance
@@ -400,14 +450,20 @@ staircases and ENTRANCE doors; the seats model emits 6,620 real SDF seats and
 `LayerImpostorAtlas`, 19,922,944 bytes, 15 m near hand-off); the remaining
 models add goals/nets, advertising boards/ribbons, scoreboards/info sign,
 facilities, floodlights/broadcast gantry and deterministic landscaping. The
-main model's `graphicsPolicy` disables droplets, wind debug/particles, generic
-vegetation/grass, true displacement and legacy tessellation while Maximum
-shadows/reflections/refractions/GI/clouds and live procedural shading stay on.
-Scene lights are toned down and focused on the pitch (roof lamps <= 3.2
-intensity/78 m range, tighter attenuation, retained field-focus directional
-lights and reduced sky fill). `SceneInitialEnvironmentApplicator` applies the
-document's spring `initialEnvironment` weather-first then explicit blocks.
-Metrics live under `logs/football-stadium/`; the historical report is
+main model's `graphicsPolicy` disables droplets, wind debug/particles, true
+displacement and legacy tessellation while enabling SDF vegetation
+(`vegetation: true`, `grassMode: "sdf"`) for the pitch and keeping Maximum
+shadows/reflections/refractions/GI/clouds and live procedural shading on.
+`MyApp::syncSdfVegetationScene()` builds, merges and uploads the pitch scene
+independently of biome vegetation samples, gated by the document's
+`sceneConfiguration.pitchGrass` block plus `settings.sdfVegetation.enabled`,
+clears it on settings/scene/tab resets and logs `pitchPatches` in the
+`[sdf-veg]` status line. Scene lights are toned down and focused on the pitch
+(roof lamps <= 3.2 intensity/78 m range, tighter attenuation, retained
+field-focus directional lights and reduced sky fill).
+`SceneInitialEnvironmentApplicator` applies the document's spring
+`initialEnvironment` weather-first then explicit blocks. Metrics live under
+`logs/football-stadium/`; the historical report is
 [`docs/reports/football_stadium_scene.tex`](../../docs/reports/football_stadium_scene.tex).
 
 `VULKAN_SCENE` / `--scene` / the agent `scene.load` command accept both
@@ -465,9 +521,13 @@ objects and programs.
   test-shape and procedural-texture-lab stamp. All built-in scenes except Main
   explicitly author `1.0` (shadowing the `1.0` fallback in
   `SceneDocumentScene`) so one texture cycle spans one metre
-  (`OpenWorldTerrainConfig::kTextureUvScale`); Main omits the field and keeps
+  (`OpenWorldTerrainConfig::kTextureUvScale`), and `.vkmodel` operations resolve
+  with the same 1 m convention; Main omits the field and keeps
   its historical `0.01` (100 m cycle) in `HeightmapIslandTerrain`,
-  `InfiniteTerrainListener` and `GlobalTrees`.
+  `InfiniteTerrainListener` and `GlobalTrees`. The wall-destruction scenes use
+  the real-world `1.0` scale (floor bricks about 0.167 m);
+  `procedural-biome-text.vkscene` pairs `1.0` with `kLabMappingScale = 0.14`
+  to preserve its authored 20-70 cm natural graph feature size.
 - **Terrain/world documents**:
   - **Main** (`heightmap-island`): `terrain`, `waterLevel`,
     `infiniteTerrain`, `testCatalogue`, `fire` drive `HeightmapIslandTerrain`.
@@ -480,10 +540,29 @@ objects and programs.
     range, map root, ocean slab, OSM data paths) live in
     `assets/geo/lisbon.vkgeo` and `assets/geo/madeira.vkgeo`, referenced by
     `sceneConfiguration.georeference`; `sceneConfiguration` only keeps forest
-    budgets and Lisbon `models` placement entries (`.vkmodel` landmark
-    documents with layer name, model type, UTM easting/northing, groundY,
-    yawRadians, seed, fallbackTint and handoffDistance). No georeference fields
-    or model geometry remain in the scene documents or C++ loaders.
+    budgets, the `riverPaint` block (painted OSM river corridors surface-shaded
+    by `RiverSurface.glsl`) and Lisbon `models` placement entries (`.vkmodel`
+    landmark documents with layer name, model type, UTM easting/northing,
+    groundY, yawRadians, seed, fallbackTint and handoffDistance). OSM lakes
+    stay transparent prisms in the water layer; rivers are paint-only material
+    edits on the opaque terrain. No georeference fields or model geometry remain
+    in the scene documents or C++ loaders.
+  - **Madeira River Cinematic** (`madeira-river-cinematic`):
+    `sceneKind: "satellite-dem"` with `sceneConfiguration.madeiraCinematic`
+    (`enabled`, river/segment km, tropical/banana/riparian counts, offsets,
+    seed) wrapping `MadeiraTerrain` in `MadeiraCinematicScene`; adds three
+    foreground vegetation layers (`Madeira Tropical Canopy`, `Madeira Banana
+    Plants`, `Madeira Riverbank Trees`) along the real OSM Ribeira da Janela
+    polyline and GDAL DEM, and a tropical afternoon `initialEnvironment`. The
+    companion 8 s / 30 FPS / 240-frame 1920×1080 project is
+    `assets/animations/madeira_river_cinematic.vkanim`; see
+    `docs/specs/madeira-river-cinematic.md`.
+  - **Water Environments** (`water-environments`): validation scene with 72
+    authored objects across nine environments (sandy beach, rocky coast, calm
+    mountain lake, open ocean, rough sea, river rocks, estuary, sheltered
+    lagoon, waterfall/rapids), nine authored camera views selected by
+    `VULKAN_WATER_ENV_VIEW=0..8` through `WaterEnvironmentsScene`, and
+    suggested `VULKAN_WATER_PROFILE`/`VULKAN_WATER_SUBPROFILE` overrides.
   - **Desert**: `halfExtent`, `minY`, `maxY`, `tileSize`, `rootSize`,
     `rootMinY`, `dune` parameters and `rocks`/`plants` recipes drive
     `DesertBiome`.
@@ -516,8 +595,15 @@ weather/light edits) stays in the binary `.scene` bundle.
 ## Cinematic scene documents
 
 `brick-text-cinematic.vkscene`, `procedural-biome-text.vkscene`,
-`matrix-sphere.vkscene` and the two wall-destruction scenes are built-in
-cinematic scene documents. `wall-destruction.vkscene` hosts the original 4 s
+`matrix-sphere.vkscene`, `madeira-river-cinematic.vkscene` and the two
+wall-destruction scenes are built-in cinematic scene documents.
+`madeira-river-cinematic.vkscene` is the real-world Madeira river shot
+described above; its companion project is built by `MadeiraCinematicProject`
+and selected with `VULKAN_ANIMATION_AUTOTEST=madeira_river` (aliases
+`madeira-river`, `madeira_cinematic`, `madeira-cinematic`). The wall-destruction
+scenes and all other sequences use `OverlayLayer::brandingDefaults()` (single
+looping green-keyed 480 px `branding-banner` video at the bottom-left); only
+the dedicated analytic-validation stills projects deliberately clear overlays. `wall-destruction.vkscene` hosts the original 4 s
 Voronoi SDF wall film (120 frames); `real-brick-wall-destruction.vkscene`
 hosts the independent 12 s individual-brick masonry film (310 bricks, 360
 frames, no Voronoi path). Both author the upgraded warm-key/cool-fill/cool-rim/
@@ -543,19 +629,23 @@ glyphs, shadow maps, topology or GPU state.
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (354
-  checks, 0 failures): built-in library discovery (28 documents, including
-  `volumetric-sunlight`, `matrix-sphere`, `wall-destruction`,
-  `real-brick-wall-destruction` and the `.vkgeo` georeferences),
-  schema/flag/
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (390
+  checks, 0 failures): built-in library discovery (32 documents, including
+  `volumetric-sunlight`, `surface-water-weather`, `water-environments`,
+  `tree-lab-validation`, `human-anatomy-validation`, `madeira-river-cinematic`,
+  `matrix-sphere`, `wall-destruction`, `real-brick-wall-destruction` and the
+  `.vkgeo` georeferences), schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,
   portable/referenced export and asset availability, and the Open World
   terrain configuration codec. Weather document/profile coupling is covered by
-  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (886
+  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (890
   checks) and `tests/climate_simulation_test.cpp` /
-  `scripts/test_climate_simulation.sh` (119 checks).
+  `scripts/test_climate_simulation.sh` (119 checks). Water environment,
+  painted river, stadium pitch, Madeira cinematic, Tree Lab validation and
+  human anatomy validation contracts are covered by their dedicated CPU tests
+  listed in `docs/README.md` and `tests/README.md`.
 - `tests/scene_program_test.cpp` / `scripts/test_scene_program.sh` (176
   checks, 0 failures): expression engine (literals, operators, vectors,
   swizzles, arrays/records, built-in math/hash/noise/quaternion functions,
@@ -569,13 +659,21 @@ glyphs, shadow maps, topology or GPU state.
   categorized stadium `.vkmodel` programs via `BrushEntryJson`, and the generic
   SDF-impostor baker.
 - `tests/football_stadium_scene_test.cpp` /
-  `scripts/test_football_stadium_scene.sh` (88 checks, 0 failures): nine
+  `scripts/test_football_stadium_scene.sh` (90 checks, 0 failures): nine
   categorized `stadium/*.vkmodel` references with no inline scene program,
   required model comments/procedural materials, acrylic roof material,
-  secondary tunnels/stairs, toned lights, `SceneProgramScene` octree population
-  and 7,340,032-node budget, unused-layer clearing, 6,620 real/impostor seats
-  with one shared 19,922,944-byte atlas at 15 m hand-off, far-distance stadium
-  impostor bound to the Opaque layer, and deterministic regeneration.
+  secondary tunnels/stairs, toned lights, `pitchGrass` enablement,
+  `SceneProgramScene` octree population and 7,340,032-node budget,
+  unused-layer clearing, 6,620 real/impostor seats with one shared
+  19,922,944-byte atlas at 15 m hand-off, far-distance stadium impostor bound
+  to the Opaque layer, and deterministic regeneration.
+- `tests/football_stadium_pitch_test.cpp` /
+  `scripts/test_football_stadium_pitch.sh` (126 checks, 0 failures):
+  `sceneConfiguration.pitchGrass` parsing, 105 × 68 m pitch, 48 blades per
+  0.125 m cell (3072 blades/m²), 25-45 mm blade lengths and 3-5 mm widths,
+  48 B definition packing parity, analytic markings/mowing stripes/wear,
+  conservative bounds, scene merge and raised-line-free stadium model
+  alignment.
 - `scripts/test_scene_lights.sh` (419 checks): verifies the built-in light
   presets are loaded from `assets/scenes/*.vkscene` through
   `SceneLightPresets` and retain ownership/isolation/GPU-packing coverage.
@@ -583,17 +681,27 @@ glyphs, shadow maps, topology or GPU state.
   Settings round-trip/validation (including `sdfVegetation` and `grassMode`
   names), Minimal/Maximum profiles, unknown fields, future-version/range/type
   rejection and atomic save/load.
-- `scripts/test_model_documents.sh` (141 checks): 23 categorized `.vkmodel`
+- `scripts/test_model_documents.sh` (142 checks): 23 categorized `.vkmodel`
   documents (5 landmarks + 9 stadium parts + 9 generated tree models),
   required group comments, procedural-only material validation, embedded model
   programs, validation/round-trip/unknown fields, duplicate rejection,
   recursive path discovery and deterministic octree stamping.
-- `scripts/test_tree_documents.sh` (121 checks): nine authored biome
-  `.vktree` assets and referenced `.vkfoliage` documents, handler restoration
-  without running the generator, `.vkmodel` generation and filesystem
-  import/export.
-- `scripts/test_procedural_materials.sh` CPU (2486 checks) includes the
-  `GraphicsSettingsCommand` Minimal/Maximum profile loading contract.
+- `scripts/test_tree_documents.sh` (2071 checks): nine authored biome
+  `.vktree` assets, the 150-entry validation library (`assets/trees/library/`
+  and `assets/models/trees/library/`) and referenced `.vkfoliage` v2
+  documents, handler restoration without running the generator, `.vkmodel`
+  export and filesystem import/export.
+- `scripts/test_procedural_materials.sh` CPU (2534 checks plus the 2056-check
+  displacement contract) includes the `GraphicsSettingsCommand`
+  Minimal/Maximum profile loading contract.
+- `scripts/test_water_environment.sh` (348 checks), `test_river_surface.sh`
+  (152 checks), `test_tree_botanical.sh` (895 checks),
+  `test_tree_botanical_library.sh` (732 checks),
+  `test_human_anatomy.sh` (1253 checks),
+  `test_human_anatomy_validation.sh` (170 checks),
+  `test_human_character.sh` (1702 checks) and
+  `test_madeira_cinematic.sh` (124 checks) cover the remaining document-scene
+  and animation contracts described in `docs/README.md`.
 - `bin/server --scene assets/scenes/<type>.vkscene --export-glb ...` is a
   CPU-only smoke path for builder/layer resolution; the builder logs and
   exported mesh counts are saved under `logs/vkscene/`.

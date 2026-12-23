@@ -21,7 +21,7 @@ Subsystem & Owner / files & Responsibility & Queue / path \\
 Scene & \code{SceneRenderer}, \code{SceneLayerState}, \code{SceneDescriptorLayout} & Layer chunk maps, deferred deletes, publish queues, per-frame UBOs, set 0 descriptors, sub-renderer ownership. & main; async init \\
 Octree / terrain & \code{octree/OctreeRaymarchRenderer} & Node/root table revisions, set 2 descriptors, trace + solid/water shade split, telemetry draw, derive compute, hit records and visibility maps. & solid; derive on solid command buffer \\
 Solid & \code{solid/SolidRenderer} & Per-frame solid colour and D32 depth targets; embeds the shared \code{IndirectRenderer}; exposes target views. & solid \\
-Water & \code{water/WaterRenderer}, \code{DropletRenderer} & Per-layer water parameters; 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
+Water & \code{water/WaterRenderer}, \code{WaterParamsPacking}, \code{DropletRenderer} & Per-layer extended \code{WaterParams} (69 vec4/1104 B, profile/packing); 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
 Sky & \code{sky/SkyRenderer} & Procedural sky, clouds, atmosphere, stars, Moon, selectable aurora, 2048x1024 equirect probe, IFS aurora compute chain. & sky probe/aurora on sky queue; on-screen sky in solid scope \\
 Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere, opt-in ACES filmic tone map. & main command buffer \\
 Scene views & \code{sceneview/SceneViewRenderer} & Per-pane private octree renderer, shared immutable table, per-view UBO/descriptors, private targets and sky composite. & graphics queue; waits sky \\
@@ -29,7 +29,7 @@ Vegetation & \code{vegetation/VegetationRenderer}, \code{ImpostorCapture} & Lega
 Foliage & \code{foliage/FoliageRenderer} & Shared leaf-card templates and instanced card draw inside the solid scope. & solid command buffer \\
 Tree & \code{tree/TreeImpostorRenderer} & Instanced atlas billboards with hand-off distance and wind. & solid command buffer \\
 Video & \code{video/VideoRenderer} & Analytic displaced video shapes into private colour/depth targets; skipped when no shape is active. & main command buffer \\
-SDF & \code{sdf/SdfRenderer} & Generic GPU-driven SDF surface/volume/emissive/transparent renderer; fire, smoke, text and SDF-repetition vegetation consumers. & sdf queue \\
+SDF & \code{sdf/SdfRenderer} & Generic GPU-driven SDF surface/volume/emissive/transparent renderer; fire, smoke, text, SDF-repetition vegetation and dedicated football-pitch turf (\code{PitchGrass=14}) consumers; dynamic SDF body capacity 2048 (also used by human anatomy). & sdf queue \\
 Brush & \code{brush/BrushSdfRenderer} & SDF brush preview into offscreen colour/front-depth targets; parameters shared with solid shader. & brush queue \\
 Debug & \code{debug/DebugCubeRenderer}, \code{DebugSDFRenderer} & Wireframe bounding boxes, SDF sign cubes and octree-explorer overlay. & bbox queue / SDF queue / solid overlay \\
 Wind & \code{wind/WindRenderer}, \code{WindRaymarchRenderer} & GPU particle trails and depth-clipped wind-speed isosurface overlay. & simulation / prep in preRenderPass; draw after composite \\
@@ -584,6 +584,51 @@ and visibility targets before the next frame. The traversal scope clears the
 record to zero so a miss is identified by the flags field, not by uninitialised
 attachment content.
 \end{pitfallbox}
+
+\subsection{Painted rivers, water overhaul, pitch grass and multilayer characters}
+\label{sec:frame-water-pitch-character}
+
+The solid/water shading and SDF passes integrate four recent feature systems
+without adding new frame-pass stages or descriptor bindings:
+
+\begin{itemize}
+  \item \textbf{Painted rivers.} \code{RaymarchShadeBody.glsl} includes
+  \code{RiverSurface.glsl} before the \code{SolidSurface.glsl} branch so both
+  full solid shading and the compact water-only secondary hit loop can apply
+  the overlay. When the \code{RiverPaintBrush} HSV marker \code{(-720,4,4)} is
+  detected, the helper computes a smooth corridor mask, composites the
+  animated downhill flowing-water bands/ripples/foam over the already-sampled
+  terrain material, perturbs the normal, lowers roughness and raises
+  reflection strength for the existing Fresnel/sky path, and the hook consumes/
+  resets the marker tint. No new uniform is added: the helper uses the existing
+  \code{sky.windTime}, scene normal and lighting/reflection path.
+  \item \textbf{Water overhaul hooks.} \code{RaymarchHitAccept.glsl} accepts
+  front-facing vertical water walls only for layer-0 Waterfall flow
+  (\code{profileInfo.z == 3}); horizontal top/bottom water acceptance is
+  unchanged. \code{RaymarchShadeBody.glsl} selects per-layer
+  \code{waterParams} by nearest brush, passes the displaced primary water hit
+  from \code{rmWaterSurfaceDisplaced()} into \code{shadeRaymarchWaterSDF()},
+  calls the roughness/displaced/budget reflection and refraction helpers,
+  uses the caustic-aware 9-argument refraction column, updates the wave/crest/
+  foam state from measured refracted depth before foam evaluation, and adds
+  \code{waterGlitterSpecular()} after the sun specular. The flat SDF plane
+  still owns primary traversal, depth, hit records, budgets and shadows.
+  \item \textbf{Football-pitch SDF grass.} \code{SdfRenderer.frag} evaluates
+  \code{SDF\_PRIM\_PITCH\_GRASS = 14} through \code{SdfPitchGrass.glsl} with
+  a blade-radius-tied hit epsilon and sub-centimetre step floor; its one-cell
+  tight container is merged into the existing generic SDF scene.
+  \code{MyApp::syncSdfVegetationScene()} builds/merges/uploads the pitch scene
+  independent of biome samples (document \code{pitchGrass} block +
+  \code{settings.sdfVegetation.enabled}), clears it on resets and reports
+  \code{pitchPatches} in the \code{[sdf-veg]} log line.
+  \item \textbf{Multilayer human anatomy.} \code{OctreeRaymarchRenderer}'s
+  dynamic SDF body path (\code{DynamicSdfRecord.hpp}, \code{kDynamicSdfMaxBodies
+  = 2048} mirrored in GLSL) adds rounded-box kind 11 and tissue material
+  styles 0--23. \code{HumanCharacterStudioController} filters the multilayer
+  anatomy primitives by visualization mode/layer/region and uploads the
+  selected bodies in the existing dynamic SDF slot; no new pipeline is
+  introduced.
+\end{itemize}
 
 \section{Composite, overlays and presentation}
 \label{sec:frame-composite}
