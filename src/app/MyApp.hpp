@@ -164,6 +164,7 @@
 #include "src/app/controllers/MatrixSphereRuntime.hpp"
 #include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
+#include "src/world/characters/HumanAnatomyValidationProject.hpp"
 #include "src/app/controllers/ProceduralBiomeTextRuntime.hpp"
 #include "src/app/controllers/SdfVegetationSceneBuilder.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
@@ -694,6 +695,14 @@ public:
     MatrixSphereRuntime matrixSphereRuntime_;
     HumanCharacterStudioController humanCharacterController_;
     bool humanCharacterStudioAutoShown_ = false;
+    // Validation-scene pose/mode/camera selection state (document defaults,
+    // VULKAN_HUMAN_ANATOMY_VIEW/POSE/MODE and widget camera changes).
+    std::string humanCharacterAppliedPoseKey_;
+    std::string humanCharacterAppliedModeKey_;
+    std::string humanCharacterAppliedViewKey_;
+    int humanCharacterAppliedCameraIndex_ = -1;
+    bool humanCharacterCameraInitialized_ = false;
+    bool humanCharacterDefaultViewCameraApplied_ = false;
     bool brickTextRuntimeConfigured_ = false;
     bool biomeTextLabStateReady_ = false;
     bool biomeTextLabLogged_ = false;
@@ -3181,6 +3190,11 @@ public:
                        kind == "human_character" ||
                        kind == "human" || kind == "character") {
                 sceneManager_->requestGenerate(scene::kHumanCharacterType, {});
+            } else if (kind == "human-anatomy-validation" ||
+                       kind == "human_anatomy_validation" ||
+                       kind == "human-anatomy" || kind == "human_anatomy") {
+                sceneManager_->requestGenerate(
+                    HumanAnatomyValidationProject::kSceneTypeId, {});
             } else if (kind == "matrix-sphere" || kind == "matrix_sphere" ||
                        kind == "matrix") {
                 sceneManager_->requestGenerate(scene::kMatrixSphereType, {});
@@ -3941,6 +3955,11 @@ public:
         } else if (std::getenv("VULKAN_FOOTBALL_STADIUM_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kFootballStadiumType, {});
             std::cout << "[MyApp::setup] Football Stadium scene selected\n";
+        } else if (std::getenv("VULKAN_HUMAN_ANATOMY_SCENE") != nullptr ||
+                   std::getenv("VULKAN_HUMAN_ANATOMY_VALIDATION_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(
+                HumanAnatomyValidationProject::kSceneTypeId, {});
+            std::cout << "[MyApp::setup] Human Anatomy Validation scene selected\n";
         } else if (std::getenv("VULKAN_HUMAN_CHARACTER_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kHumanCharacterType, {});
             std::cout << "[MyApp::setup] Human Character scene selected\n";
@@ -4044,6 +4063,8 @@ public:
     bool activeSceneIsHumanCharacter() const;
     bool activeSceneIsBiomeText() const;
     void syncCinematicSceneRuntime(float sceneTimeSeconds);
+    void syncHumanCharacterValidationState(const SceneDocument* document);
+    void applyHumanCharacterValidationCamera();
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
     void setLabSceneActive(bool active);
@@ -4402,6 +4423,8 @@ public:
         // after the event queue has been processed.
         if (!deterministicAnimationActive_) applyBenchCameraPath();
         if (animationStudio_) animationStudio_->applyInteractiveState();
+        if (!animationOfflineRenderActive_ && activeSceneIsHumanCharacter())
+            applyHumanCharacterValidationCamera();
         if (!animationOfflineRenderActive_) checkAnimationAutoTest();
         publishAnimationEditorRenderStatus();
 

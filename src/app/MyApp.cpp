@@ -22,6 +22,10 @@
 #include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/characters/HumanWalkAnimation.hpp"
+#include "src/world/characters/HumanAnatomyValidationProject.hpp"
+#include "src/core/character/CharacterAnatomyValidation.hpp"
+#include "src/core/character/CharacterVisualizationMode.hpp"
+#include "src/core/character/PosePreset.hpp"
 #include "src/app/controllers/MadeiraCinematicProject.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
@@ -3891,7 +3895,115 @@ bool MyApp::activeSceneIsMatrixSphere() const {
 bool MyApp::activeSceneIsHumanCharacter() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();
-    return type != nullptr && type->id == scene::kHumanCharacterType;
+    return type != nullptr &&
+           (type->id == scene::kHumanCharacterType ||
+            type->id == HumanAnatomyValidationProject::kSceneTypeId);
+}
+
+void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
+    if (!humanCharacterController_.configured()) return;
+    std::string poseKey;
+    if (const char* env = std::getenv("VULKAN_HUMAN_ANATOMY_POSE");
+        env && *env) {
+        PosePreset parsed;
+        if (posePresetFromKey(env, parsed))
+            poseKey = posePresetKey(parsed);
+    } else if (document) {
+        poseKey = HumanAnatomyValidationProject::poseFromDocument(document);
+    }
+    if (!poseKey.empty() && poseKey != humanCharacterAppliedPoseKey_) {
+        PosePreset preset;
+        if (posePresetFromKey(poseKey.c_str(), preset)) {
+            humanCharacterController_.applyPosePreset(preset);
+            humanCharacterAppliedPoseKey_ = poseKey;
+        }
+    }
+    std::string modeKey;
+    if (const char* env = std::getenv("VULKAN_HUMAN_ANATOMY_MODE");
+        env && *env) {
+        CharacterVisualizationMode mode;
+        if (characterVisualizationModeFromKey(env, mode))
+            modeKey = characterVisualizationModeKey(mode);
+    } else if (document) {
+        modeKey =
+            HumanAnatomyValidationProject::visualizationModeFromDocument(document);
+    }
+    if (!modeKey.empty() && modeKey != humanCharacterAppliedModeKey_) {
+        CharacterVisualizationMode mode;
+        if (characterVisualizationModeFromKey(modeKey.c_str(), mode)) {
+            humanCharacterController_.setVisualizationMode(mode);
+            humanCharacterAppliedModeKey_ = modeKey;
+        }
+    }
+    if (!humanCharacterCameraInitialized_) {
+        std::string viewKey;
+        if (const char* env = std::getenv("VULKAN_HUMAN_ANATOMY_VIEW");
+            env && *env) {
+            viewKey = env;
+        } else if (document) {
+            viewKey =
+                HumanAnatomyValidationProject::defaultViewFromDocument(document);
+        }
+        if (!viewKey.empty())
+            humanCharacterController_.setValidationCamera(viewKey);
+        humanCharacterAppliedCameraIndex_ =
+            humanCharacterController_.validationCameraIndex();
+        humanCharacterCameraInitialized_ = true;
+    }
+}
+
+void MyApp::applyHumanCharacterValidationCamera() {
+    if (!humanCharacterController_.configured()) return;
+    const auto& cameras = humanCharacterController_.validationCameras();
+    if (cameras.empty()) return;
+    std::string viewKey;
+    if (const char* env = std::getenv("VULKAN_HUMAN_ANATOMY_VIEW");
+        env && *env) {
+        viewKey = env;
+    } else if (!humanCharacterDefaultViewCameraApplied_) {
+        const scene::SceneType* activeType =
+            sceneManager_ ? sceneManager_->activeType() : nullptr;
+        if (activeType &&
+            activeType->id == HumanAnatomyValidationProject::kSceneTypeId) {
+            const int index = std::clamp(
+                humanCharacterController_.validationCameraIndex(), 0,
+                static_cast<int>(cameras.size()) - 1);
+            viewKey = cameras[static_cast<size_t>(index)].key;
+        }
+    }
+    if (viewKey.empty()) {
+        const int index = humanCharacterController_.validationCameraIndex();
+        if (index != humanCharacterAppliedCameraIndex_ && index >= 0 &&
+            index < static_cast<int>(cameras.size())) {
+            viewKey = cameras[static_cast<size_t>(index)].key;
+        }
+    }
+    if (viewKey.empty() || viewKey == humanCharacterAppliedViewKey_) return;
+    const CharacterValidationCamera* view = nullptr;
+    for (const CharacterValidationCamera& validationCamera : cameras) {
+        if (validationCamera.key == viewKey) {
+            view = &validationCamera;
+            break;
+        }
+    }
+    if (!view) {
+        humanCharacterAppliedViewKey_ = viewKey;
+        return;
+    }
+    if (!humanCharacterController_.setValidationCamera(viewKey)) return;
+    const glm::quat orientation =
+        HumanAnatomyValidationProject::lookAtOrientation(view->position,
+                                                         view->target);
+    camera.setPose(view->position, orientation);
+    animationFovOverride_ = view->fovDeg;
+    humanCharacterAppliedViewKey_ = viewKey;
+    humanCharacterAppliedCameraIndex_ =
+        humanCharacterController_.validationCameraIndex();
+    humanCharacterDefaultViewCameraApplied_ = true;
+    std::cout << "[HumanCharacter] validation camera key=\"" << view->key
+              << "\" position=(" << view->position.x << ", "
+              << view->position.y << ", " << view->position.z << ") fov="
+              << view->fovDeg << std::endl;
 }
 
 bool MyApp::activeSceneIsBiomeText() const {
@@ -3944,7 +4056,14 @@ void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
         if (!humanCharacterController_.configured() ||
             humanCharacterController_.configuredDocument() != document) {
             humanCharacterController_.configure(document);
+            humanCharacterAppliedPoseKey_.clear();
+            humanCharacterAppliedModeKey_.clear();
+            humanCharacterAppliedViewKey_.clear();
+            humanCharacterAppliedCameraIndex_ = -1;
+            humanCharacterCameraInitialized_ = false;
+            humanCharacterDefaultViewCameraApplied_ = false;
         }
+        syncHumanCharacterValidationState(document);
         humanCharacterController_.update(sceneTimeSeconds);
         if (!humanCharacterStudioAutoShown_ && humanCharacterStudioWidget) {
             humanCharacterStudioAutoShown_ = true;
@@ -5267,6 +5386,8 @@ void MyApp::checkAnimationAutoTest() {
             wantedType = scene::kFootballStadiumType;
         else if (MadeiraCinematicProject::isAutotestMode(mode))
             wantedType = scene::kMadeiraRiverCinematicType;
+        else if (HumanAnatomyValidationProject::isAutotestMode(mode))
+            wantedType = HumanAnatomyValidationProject::kSceneTypeId;
         else if (mode == "human_walk" || mode == "human-walk" ||
                  mode == "human_character_walk" ||
                  mode == "human_character_walk_in_place" ||
@@ -5378,6 +5499,7 @@ void MyApp::startPendingAnimationAutoTest() {
          mode == "human-walk" || mode == "human_character_walk" ||
          mode == "human_walk_in_place" || mode == "human-walk-in-place" ||
          mode == "human_character_walk_in_place" ||
+         HumanAnatomyValidationProject::isAutotestMode(mode) ||
          MadeiraCinematicProject::isAutotestMode(mode))
             ? SettingsDocument::loadActive().animationOutputDirectory()
             : "animation_autotest");
@@ -5643,8 +5765,10 @@ void MyApp::startPendingAnimationAutoTest() {
                   << " duration=" << HumanWalkAnimation::kDurationSeconds
                   << std::endl;
         if (!inPlace && std::getenv("VULKAN_HUMAN_WALK_WRITE_IN_PLACE")) {
+            RenderSettings inPlaceRs = rs;
+            inPlaceRs.videoPath = "human_walk_in_place_4s_banner.mp4";
             AnimationProject inPlaceProject = HumanWalkAnimation::buildProject(
-                scenePath, CharacterGaitParameters{}, true, rs);
+                scenePath, CharacterGaitParameters{}, true, inPlaceRs);
             if (!inPlaceProject.sequences.empty()) {
                 std::string inPlacePath;
                 std::string inPlaceError;
@@ -5657,6 +5781,71 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] human walk startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (HumanAnatomyValidationProject::isAutotestMode(mode)) {
+        const uint32_t viewW = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
+        const uint32_t viewH = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
+        std::string viewKey = envStr("VULKAN_HUMAN_ANATOMY_VIEW", "");
+        if (!viewKey.empty() &&
+            !CharacterAnatomyValidation::findCamera(viewKey.c_str())) {
+            std::cout << "[AnimationStudioTest] unknown anatomy validation view: "
+                      << viewKey << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        RenderSettings rs = HumanAnatomyValidationProject::defaultRenderSettings(
+            outDir);
+        rs.width = viewW;
+        rs.height = viewH;
+        applyPreviewOverride(rs);
+        const std::string scenePath =
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene,
+                HumanAnatomyValidationProject::kSceneFileName);
+        animationStudio_->project() =
+            HumanAnatomyValidationProject::buildProject(scenePath, viewKey, rs);
+        AnimationProject& project = animationStudio_->project();
+        if (project.sequences.empty()) {
+            std::cout << "[AnimationStudioTest] anatomy validation project build failed\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        const std::string projectPath =
+            outDir + "/" + HumanAnatomyValidationProject::kProjectFileName;
+        std::string saveErr;
+        if (!project.saveToFile(projectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] anatomy validation save failed: "
+                      << saveErr << std::endl;
+        }
+        const size_t viewCount = viewKey.empty()
+            ? CharacterAnatomyValidation::cameraViews().size()
+            : 1u;
+        std::cout << "[AnimationStudioTest] saved anatomy validation project: "
+                  << projectPath << " views=" << viewCount
+                  << " view=\"" << (viewKey.empty() ? "all" : viewKey)
+                  << "\" frame=\"" << (std::getenv("VULKAN_ANIMATION_PREVIEW_FRAME")
+                                           ? std::getenv("VULKAN_ANIMATION_PREVIEW_FRAME")
+                                           : "")
+                  << "\" fps=" << HumanAnatomyValidationProject::kFrameRate
+                  << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] anatomy validation startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();
