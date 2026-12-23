@@ -280,7 +280,8 @@ underwater pass and a depth-guided blur in the post composite. That path is
 retired: water shading now writes directly into the solid colour/depth target
 with alpha 1, and there is no water geometry pass. \code{WaterRenderer}
 remains a small parameter service that uploads per-layer \code{WaterParams}
-and the shared \code{WaterRenderUBO}; it creates a zeroed 1x1 dummy colour
+(the former shared \code{WaterRenderUBO} descriptor binding 10 is retired);
+it creates a zeroed 1x1 dummy colour
 view and dummy depth accessors for the composite's historical water inputs,
 and the composite's water-blur branch is disabled when no water layer needs
 it. The LayerRendererType water kind, \code{enableBlur}/blur fields and the

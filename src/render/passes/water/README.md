@@ -1,6 +1,6 @@
 # `src/render/passes/water/`
 
-Water parameters and droplet rendering. Water surfaces are shaded by the octree SDF raymarch, so there is no water geometry pass; `WaterRenderer` is the small service that owns the per-layer `WaterParams` SSBO contents and the `WaterRenderUBO`. `DropletRenderer` draws the simulated droplets as camera-facing billboards whose SDF spheres are ray-marched in the fragment stage.
+Water parameters and droplet rendering. Water surfaces are shaded by the octree SDF raymarch, so there is no water geometry pass; `WaterRenderer` is the small service that owns the per-layer `WaterParams` SSBO contents. `DropletRenderer` draws the simulated droplets as camera-facing billboards whose SDF spheres are ray-marched in the fragment stage.
 
 **API reference:** [API.md](API.md)
 
@@ -8,7 +8,7 @@ Water parameters and droplet rendering. Water surfaces are shaded by the octree 
 
 | File | Purpose |
 |---|---|
-| `WaterRenderer.hpp`, `.cpp` | Per-layer `WaterParams` uploads, music-reactive audio update, `WaterRenderUBO` ownership and a zeroed 1x1 dummy view for the composite's unused water inputs. |
+| `WaterRenderer.hpp`, `.cpp` | Per-layer `WaterParams` uploads, music-reactive audio update and a zeroed 1x1 dummy view for the composite's unused water inputs. |
 | `DropletRenderer.hpp`, `.cpp` | Instanced billboard pass inside the solid scope: droplet state SSBO at set 1 binding 0, sky/environment at binding 1, ray-marched refraction/reflection, depth test on and depth write off. |
 
 ## Notes
@@ -39,7 +39,8 @@ its shading runs in `RaymarchShadeBody.glsl` next to the solid branch:
   bed carries its own shadow.
 
 Per-layer parameters live in the `WaterParams` SSBO (set 0 binding 7); the
-shared `WaterRenderUBO` (binding 10) carries time and the global lobe gates.
-The droplets above are an independent particle effect drawn over this surface.
+former shared `WaterRenderUBO` descriptor binding 10 was removed because no
+shader read it. The droplets above are an independent particle effect drawn
+over this surface.
 
 Rain-driven ripples and lightning specular/reflection on existing water layers are implemented in `shaders/includes/octree/RaymarchShadeBody.glsl` and `RaymarchWaterReflection.glsl` using `waterLayerRainRipple()` / `lightningWaterSpecular()` / `lightningSkyRadiance()` from `shaders/includes/weather/SurfaceWater.glsl` and `Lightning.glsl`.

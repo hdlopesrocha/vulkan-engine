@@ -21,7 +21,7 @@ Subsystem & Owner / files & Responsibility & Queue / path \\
 Scene & \code{SceneRenderer}, \code{SceneLayerState}, \code{SceneDescriptorLayout} & Layer chunk maps, deferred deletes, publish queues, per-frame UBOs, set 0 descriptors, sub-renderer ownership. & main; async init \\
 Octree / terrain & \code{octree/OctreeRaymarchRenderer} & Node/root table revisions, set 2 descriptors, trace + solid/water shade split, telemetry draw, derive compute, hit records and visibility maps. & solid; derive on solid command buffer \\
 Solid & \code{solid/SolidRenderer} & Per-frame solid colour and D32 depth targets; embeds the shared \code{IndirectRenderer}; exposes target views. & solid \\
-Water & \code{water/WaterRenderer}, \code{DropletRenderer} & Per-layer water parameters and water UBO; 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
+Water & \code{water/WaterRenderer}, \code{DropletRenderer} & Per-layer water parameters; 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
 Sky & \code{sky/SkyRenderer} & Procedural sky, clouds, atmosphere, stars, Moon, selectable aurora, 2048x1024 equirect probe, IFS aurora compute chain. & sky probe/aurora on sky queue; on-screen sky in solid scope \\
 Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere, opt-in ACES filmic tone map. & main command buffer \\
 Scene views & \code{sceneview/SceneViewRenderer} & Per-pane private octree renderer, shared immutable table, per-view UBO/descriptors, private targets and sky composite. & graphics queue; waits sky \\
@@ -174,7 +174,7 @@ only for those frames.}
   \draw[sync] (9.7,0.7) -- (9.7,5.7) -- (9.7,7.7) -- (comp.west);
   \node[note,anchor=south,rotate=90] at (9.57,3.9) {registered composite waits};
   \node[note,anchor=west,text width=14.5cm] at (0.0,-0.3)
-    {At frame value \code{v}: optional passes that are skipped signal nothing and register no wait. \code{tlCull@v} is waited by solid, vegetation, SDF, bbox and brush. \\The solid task's previous-frame wait protects the solid targets bound as SSR sources for the current frame.};
+    {At frame value \code{v}: optional passes that are skipped signal nothing and register no wait. \code{tlCull@v} is waited by solid, vegetation, SDF, bbox and brush. \\The solid task's previous-frame wait orders each solid submission after the previous frame's; the former SSR source bindings 19/20 are gone.};
 \end{tikzpicture}%
 }
 \caption{Frame swimlane of producer timelines and pass order. Each producer
@@ -389,12 +389,13 @@ Inside the solid command buffer the order is fixed:
         signal \code{tlSolid@v}.
 \end{enumerate}
 
-The previous-frame \code{tlSolid@(v-1)} wait exists because the scene set
-binds the previous frame's solid colour and depth at set 0 bindings 19/20 as
-SSR sources. A frame's solid target is written into slot \code{frameIdx}; the
-slot's descriptor set points at the other frame's colour/depth, so the wait
-guarantees the source images are complete before the current frame samples
-them without ever sampling the attachment being written.
+The previous-frame \code{tlSolid@(v-1)} wait was originally added because the
+scene set bound the previous frame's solid colour and depth at set 0 bindings
+19/20 as SSR sources. Those bindings and the SSR descriptor cascade are
+removed: no shader samples the previous frame's solid colour/depth, so the
+scene set no longer carries those images. The wait remains in the frame graph
+and still orders each solid submission after the previous frame's solid
+completion (the multi-scene windows path follows the same contract).
 
 For one of the 13 march-telemetry debug modes, the traversal pass is skipped,
 the solid colour+depth scope clears both attachments, the sky is still drawn,
@@ -737,7 +738,8 @@ Several pass-elision and fallback rules are part of the frame contract:
   \item \textbf{Sky and solid waits are intentional.} The sky probe and
         on-screen sky wait on \code{tlAurora@v} only when the IFS aurora
         compute was submitted; the solid task also waits on the previous
-        frame's \code{tlSolid@(v-1)} for SSR sources.
+        frame's \code{tlSolid@(v-1)} (the SSR source bindings that originally
+        motivated it are removed, but the frame-graph ordering remains).
 \end{itemize}
 
 \begin{retiredbox}[Historical raymarch report drift]

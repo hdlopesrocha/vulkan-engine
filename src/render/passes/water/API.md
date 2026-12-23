@@ -6,11 +6,10 @@ Public surface of the water parameter service and the ray-marched droplet billbo
 
 ### `WaterRenderer` (`WaterRenderer.hpp`)
 
-Parameter service for the raymarched water shading: owns per-layer `WaterParams` uploads and the water render UBO; derives from `Renderer`.
+Parameter service for the raymarched water shading: owns per-layer `WaterParams` uploads; derives from `Renderer`.
 - `WaterRenderer()` / `~WaterRenderer()` — constructs/destroys the service (no pass resources).
-- `void init(VulkanApp* app, Buffer& waterParamsBuffer, const std::vector<WaterSettings>& waterParams, uint32_t layerCount)` — stores the scene-owned per-layer params buffer, uploads the supplied layers and creates the `WaterRenderUBO`; also creates the dummy 1x1 view.
-- `void cleanup(VulkanApp* app) override` — releases the dummy view/image and drops the water UBO handle.
-- `Buffer& getWaterRenderUBO()` — water render UBO (set 0 binding 10) bound by `SceneRenderer`.
+- `void init(VulkanApp* app, Buffer& waterParamsBuffer, const std::vector<WaterSettings>& waterParams, uint32_t layerCount)` — stores the scene-owned per-layer params buffer, uploads the supplied layers and creates the dummy 1x1 view.
+- `void cleanup(VulkanApp* app) override` — releases the dummy view/image.
 - `void updateGPUParamsForLayer(uint32_t layer, const WaterSettings& params)` — converts and writes one layer's `WaterParams` into the SSBO; ignored when the layer or buffer is invalid.
 - `void updateMusicAudio(float amplitude, float bass, float mid, float high, float beat, bool enabled)` — writes the music-reactive audio block into every layer for `MUSIC_REACTIVE_WATER`; values are clamped to `[0,1]` and zeroed when disabled.
 - `VkImageView getDummyWaterColorView() const` — zeroed 1x1 color view for the composite's unused water input.
@@ -38,7 +37,7 @@ None declared in this folder.
 
 ## Contracts
 
-- There is no water geometry pass: water is shaded by `OctreeRaymarchRenderer` inside the solid color/depth targets. `WaterRenderer` only feeds the `WaterParams` SSBO (set 0 binding 7) and `WaterRenderUBO` (binding 10).
+- There is no water geometry pass: water is shaded by `OctreeRaymarchRenderer` inside the solid color/depth targets. `WaterRenderer` only feeds the `WaterParams` SSBO (set 0 binding 7); the former shared `WaterRenderUBO` binding 10 is retired.
 - `WaterRenderer::init()` uploads `min(waterParams.size(), layerCount)` layers; `updateGPUParamsForLayer()` is the live-edit path used by the water widget and `updateMusicAudio()` updates all layers in place.
 - `DropletRenderer::draw()` requires an active solid rendering scope after solid geometry, with depth test on and depth write off; set 0 is the shared scene set, set 1 is owned by this renderer (binding 0 droplet state SSBO, binding 1 sky/environment texture), push constant `vec4(particleCount, radiusScale, ior, debugMode)`.
 - The droplet simulation is independent of this pass; `draw()` only presents the state buffer and never advances it.

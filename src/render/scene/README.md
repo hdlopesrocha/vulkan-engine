@@ -11,7 +11,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
 | `RendererUtils.hpp`, `.cpp` | Fullscreen pipeline builder (builds a canonical `GraphicsPipelineDesc`, shares shader modules/layouts and deduplicates through `PipelineManager`), layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport` and `createImage2DWithVma` (kept out of the header so VMA stays out of renderer include fan-out). |
 | `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring, set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`, binding 45 procedural profile table via `setProceduralMaterialBuffer`, binding 46 lab composition table via `setProceduralLabBuffer`, and bindings 47/48 Surface Effects sidecar buffers supplied by `MaterialManager`) and sub-renderer ownership. |
-| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44, procedural profile table 45, lab composition table 46 and Surface Effects sidecar buffers 47/48); optional descriptor-buffer query layout. |
+| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water params, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44, procedural profile table 45, lab composition table 46 and Surface Effects sidecar buffers 47/48); optional descriptor-buffer query layout. Bindings 4, 8, 9, 10, 11, 19 and 20 stay absent. |
 | `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |
 | `SceneQueues.hpp` | Assigns scene roles (vegetation, SDF, bbox, brush, solid, sky) to parallel graphics queues. |
 | `ChunkManager.hpp`, `ChunkState.hpp` | Chunk rebuild state machine (Clean -> Queued -> BuildingCPU -> UploadingGPU -> ReadyToSwap) with coalescing. |
@@ -117,13 +117,12 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 5 | Materials SSBO |
 | 6 | Sky / cloud / atmosphere UBO |
 | 7 | Water parameters SSBO |
-| 10 | Water render UBO (time and lobe gates) |
 | 12, 13 | Roughness and ambient-occlusion texture arrays |
 | 14 | Precomputed seamless material-mixing noise array (R8 `sampler2DArray`) |
 | 15 | `MaterialGroupGpu[]` — level-1 mixers, variations, vegetation density/tint |
 | 16 | `TerrainMixerGpu[]` — level-2 mixers and their group entries |
 | 17 | `MaterialMixRefGpu[]` — per-brush resolution table (direct / group / terrain mix) |
-| 19, 20 | Previous-frame solid HDR color and depth (SSR) |
+| 18 | Explicit Texture Mixer records |
 | 27 | Shared wind-field UBO |
 | 28 | Per-brush image-source table |
 | 29 | Equirectangular all-sky photograph |
@@ -135,26 +134,32 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 47 | `SurfaceEffectStackGpu[]` per-material Surface Effects directory (`MaterialManager`) |
 | 48 | `SurfaceEffectLayerGpu[]` flat Surface Effects layer pool (`MaterialManager`) |
 
-Binding 11 stays a deliberate hole (the retired 360° environment cubemap), which
-is why the mixing tables were appended at 14–17 instead of inserted: every
-existing descriptor-buffer offset and shadow-set comment assumes it. Bindings
-14–17 are written for **every** pipeline at init, with valid fallbacks (the
-texture arrays and the materials buffer) before `MaterialMixManager` is ready,
-and replaced by `updateTextureDescriptorSet()` once the tables exist. Binding 33
-is the aurora density array: its sampled descriptor pins `VK_IMAGE_LAYOUT_GENERAL`
-because the compute resolve pass writes a layer in place each frame and the
-image is never layout-transitioned per frame.
+Bindings 4, 8 and 9 (retired CSM cascades), 10 (retired water render UBO),
+11 (retired 360° environment cubemap) and 19/20 (removed SSR colour/depth
+sources) are deliberate holes, which is why the mixing tables were appended at
+14–18 instead of inserted: every existing descriptor-buffer offset and
+shadow-set comment assumes the numbering. Bindings 14–17 are written for
+**every** pipeline at init, with valid fallbacks (the texture arrays and the
+materials buffer) before `MaterialMixManager` is ready, and replaced by
+`updateTextureDescriptorSet()` once the tables exist. Binding 33 is the aurora
+density array: its sampled descriptor pins `VK_IMAGE_LAYOUT_GENERAL` because the
+compute resolve pass writes a layer in place each frame and the image is never
+layout-transitioned per frame.
 
-Set 0 is written through `VK_EXT_descriptor_buffer` when available (three
-host-visible buffers, one per frame) and falls back to classic descriptor sets
-otherwise. The post-process set uses the same descriptor-buffer path with a
+Set 0 is bound through classic descriptor sets. The Phase-1
+`VK_EXT_descriptor_buffer` query layout and mirror path remain in place behind
+`SceneDescriptorLayout::descriptorBufferBindActive()`, which is false while the
+main set-0 layout stays classic, so no set-0 descriptor buffers are allocated
+or written. The post-process set has its own descriptor-buffer path with a
 per-slot write cache. The required descriptor-indexing features are queried at
 runtime; no update-after-bind binding remains.
 
-`SceneViewRenderer` copies bindings 1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16,
-17, 18, 19, 20, 27 and 28 into each per-window set, so the material-mixing
+`SceneViewRenderer` copies bindings 1, 2, 3, 5, 6, 7, 12, 13, 14, 15, 16, 17,
+18, 27, 28 and 42–48 into each per-window set, so the material-mixing
 tables (including the explicit Texture Mixer records at binding 18) are
 available to any per-window solid draw. Its descriptor pool reserves 32
-storage-buffer descriptors for the three per-window sets. `writeStaticDescriptorsToBuffers()`
+storage-buffer descriptors for the three per-window sets. When the Phase-1
+descriptor-buffer bind path is active, `writeStaticDescriptorsToBuffers()`
 mirrors 14–18 with exact byte ranges (`vkGetDescriptorEXT` forbids
-`VK_WHOLE_SIZE`) and skips a write when the corresponding source is missing.
+`VK_WHOLE_SIZE`) and skips a write when the corresponding source is missing;
+while the bind path is inactive it is a no-op.
