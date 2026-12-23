@@ -16,6 +16,7 @@
 #include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/character/CharacterAnatomyBuilder.hpp"
 #include "src/geometry/character/CharacterGeometryTemplate.hpp"
+#include "src/world/characters/CharacterPropertyChannels.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 
 namespace {
@@ -25,46 +26,8 @@ float clamp01(float v) {
     return std::clamp(v, 0.0f, 1.0f);
 }
 
-std::string compactBoneName(CharacterBoneId bone) {
-    const char* display = characterBoneDisplayName(bone);
-    std::string compact;
-    for (const char* p = display; *p; ++p) {
-        if (*p != ' ' && *p != '_' && *p != '-') compact.push_back(*p);
-    }
-    return compact;
-}
-
 bool boneForPropertySuffix(const std::string& suffix, CharacterBoneId& out) {
-    // Preserve the original explicit names (compact display names already
-    // cover all of them) plus generic "Bone.<stable-key>.Rotation".
-    if (suffix.rfind("Bone.", 0) == 0 &&
-        suffix.size() > 14 &&
-        suffix.compare(suffix.size() - 9, 9, ".Rotation") == 0) {
-        const std::string middle =
-            suffix.substr(5, suffix.size() - 5 - 9);
-        const std::string key = "skeleton." + middle;
-        return characterBoneFromKey(key.c_str(), out);
-    }
-    constexpr const char* kRotationSuffix = ".Rotation";
-    constexpr size_t kSuffixLen = 9;
-    if (suffix.size() <= kSuffixLen ||
-        suffix.compare(suffix.size() - kSuffixLen, kSuffixLen,
-                       kRotationSuffix) != 0)
-        return false;
-    std::string compact;
-    const size_t end = suffix.size() - kSuffixLen;
-    for (size_t i = 0; i < end; ++i) {
-        const char c = suffix[i];
-        if (c != '.' && c != '_' && c != '-') compact.push_back(c);
-    }
-    for (size_t i = 0; i < kCharacterBoneCount; ++i) {
-        const auto bone = static_cast<CharacterBoneId>(i);
-        if (compactBoneName(bone) == compact) {
-            out = bone;
-            return true;
-        }
-    }
-    return false;
+    return CharacterPropertyChannels::boneFromPropertySuffix(suffix, out);
 }
 
 uint64_t facialRegionMask() {

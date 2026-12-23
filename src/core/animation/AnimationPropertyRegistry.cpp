@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "src/core/character/CharacterBoneId.hpp"
+
 AnimationPropertyRegistry::AnimationPropertyRegistry() = default;
 
 void AnimationPropertyRegistry::clear() {
@@ -371,6 +373,29 @@ void AnimationPropertyRegistry::registerBuiltins() {
         characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
     add("Character.LeftToe2Proximal.Rotation", "Left Toe 2 Proximal Rotation",
         characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    // Every remaining articulated skeleton bone gets its stable
+    // Character.<CompactDisplayName>.Rotation channel. This matches
+    // HumanCharacterStudioController::boneForPropertySuffix() and the walk
+    // project's generated key/finger/toe/spine tracks; Root keeps its separate
+    // Character.Root.Rotation channel.
+    auto compactBoneName = [](CharacterBoneId bone) {
+        std::string compact;
+        for (const char* p = characterBoneDisplayName(bone); p && *p; ++p) {
+            if (*p != ' ' && *p != '_' && *p != '-') compact.push_back(*p);
+        }
+        return compact;
+    };
+    for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+        const auto bone = static_cast<CharacterBoneId>(i);
+        if (bone == CharacterBoneId::Root) continue;
+        const std::string id =
+            std::string("Character.") + compactBoneName(bone) + ".Rotation";
+        if (find(id) != nullptr) continue;
+        const std::string display =
+            std::string(characterBoneDisplayName(bone)) + " Rotation";
+        add(id.c_str(), display.c_str(), characterCategory,
+            AnimationValueType::Quat, InterpolationMode::Linear);
+    }
     add("Character.Muscles.BicepsLeft.Activation", "Left Biceps Activation",
         characterCategory, AnimationValueType::Float, InterpolationMode::Linear,
         true, 0.0f, 1.0f);

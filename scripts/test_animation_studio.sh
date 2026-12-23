@@ -43,6 +43,7 @@ CORE_SRCS=(
     src/core/animation/AnimationValue.cpp
     src/core/animation/AnimationModifier.cpp
     src/core/animation/AnimationTrack.cpp
+    src/core/character/CharacterBoneId.cpp
     src/core/animation/AnimationPropertyRegistry.cpp
     src/core/animation/AnimationSequence.cpp
     src/core/animation/OverlayLayer.cpp
@@ -102,6 +103,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/animation_weather_test.cpp \
     src/world/weather/WeatherSystem.cpp \
+    src/world/weather/WaterProfiles.cpp \
     src/world/weather/PrecipitationKind.cpp \
     src/world/weather/PrecipitationSettings.cpp \
     src/world/weather/SurfaceWaterSettings.cpp \
