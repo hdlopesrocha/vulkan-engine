@@ -38,7 +38,6 @@ void VolumetricSunlightRenderer::init(
         const std::array<VkImageView, FRAMES>& depthViews) {
     if (!app) return;
     if (app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
-        app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE ||
         octreeSetLayout == VK_NULL_HANDLE) {
         std::cerr << "[VolumetricSunlightRenderer] required descriptor set "
                      "layouts unavailable; volumetric sunlight disabled."
@@ -133,9 +132,15 @@ void VolumetricSunlightRenderer::createResources(VulkanApp* app) {
 void VolumetricSunlightRenderer::createPipeline(VulkanApp* app) {
     if (!app || setLayout_ == VK_NULL_HANDLE || octreeLayout_ == VK_NULL_HANDLE)
         return;
+    // Set 1 is statically unused by VolumetricSunlight.frag (the shared
+    // RaymarchPrelude brush bindings are unreferenced), so bind the shared
+    // empty layout instead of the brush-params layout.
+    emptySetLayout_ = app->createDescriptorSetLayout(
+        nullptr, 0, 0, nullptr,
+        "VolumetricSunlightRenderer: empty set 1");
     VkDescriptorSetLayout setLayouts[4] = {
         app->getDescriptorSetLayout(),
-        app->getBrushParamsDescriptorSetLayout(),
+        emptySetLayout_,
         octreeLayout_,
         setLayout_};
     for (VkDescriptorSetLayout layout : setLayouts) {
@@ -428,7 +433,7 @@ void VolumetricSunlightRenderer::prepareFrame(
 bool VolumetricSunlightRenderer::recordPass(
         VkCommandBuffer cmd, uint32_t frameIndex, uint32_t solidWidth,
         uint32_t solidHeight, VkDescriptorSet mainSet,
-        VkDescriptorSet brushSet, OctreeRaymarchRenderer& octree) {
+        OctreeRaymarchRenderer& octree) {
     (void)solidWidth;
     (void)solidHeight;
     if (!active_ || cmd == VK_NULL_HANDLE) return false;
@@ -452,9 +457,8 @@ bool VolumetricSunlightRenderer::recordPass(
     const uint32_t fi = frameIndex % FRAMES;
     const SlotTarget& t = targets_[fi];
     if (t.colorImage == VK_NULL_HANDLE || t.depthImage == VK_NULL_HANDLE ||
-        sets_[fi] == VK_NULL_HANDLE || mainSet == VK_NULL_HANDLE ||
-        brushSet == VK_NULL_HANDLE)
-        return fail("missing target, descriptor set, main set or brush set");
+        sets_[fi] == VK_NULL_HANDLE || mainSet == VK_NULL_HANDLE)
+        return fail("missing target, descriptor set or main set");
     VkDescriptorSet octreeSet = octree.octreeDescriptorSet(frameIndex);
     if (octreeSet == VK_NULL_HANDLE) return fail("missing octree set");
     OctreeRaymarchRenderer::PushConstants pc{};
@@ -519,13 +523,23 @@ bool VolumetricSunlightRenderer::recordPass(
     if (cmdState) cmdState->bindGraphicsPipeline(cmd, pipeline_);
     else vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
 
-    VkDescriptorSet bindSets[4] = {mainSet, brushSet, octreeSet, sets_[fi]};
+    // Set 1 is never read by the shader (empty layout), so bind the used
+    // ranges 0 and 2..3 separately and leave set 1 unbound.
+    VkDescriptorSet mainSets[1] = {mainSet};
     if (cmdState) {
-        cmdState->bindGraphicsDescriptorSets(cmd, pipelineLayout_, 0, 4,
-                                             bindSets);
+        cmdState->bindGraphicsDescriptorSets(cmd, pipelineLayout_, 0, 1,
+                                             mainSets);
     } else {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                pipelineLayout_, 0, 4, bindSets, 0, nullptr);
+                                pipelineLayout_, 0, 1, mainSets, 0, nullptr);
+    }
+    VkDescriptorSet tailSets[2] = {octreeSet, sets_[fi]};
+    if (cmdState) {
+        cmdState->bindGraphicsDescriptorSets(cmd, pipelineLayout_, 2, 2,
+                                             tailSets);
+    } else {
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                pipelineLayout_, 2, 2, tailSets, 0, nullptr);
     }
     vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        OctreeRaymarchRenderer::kBasePushSize, &pc);
@@ -586,6 +600,9 @@ void VolumetricSunlightRenderer::cleanup(VulkanApp* app) {
         visibilityDummy_ = {};
     }
     sets_.fill(VK_NULL_HANDLE);
+    if (app && emptySetLayout_ != VK_NULL_HANDLE)
+        app->releaseDescriptorSetLayout(emptySetLayout_);
+    emptySetLayout_ = VK_NULL_HANDLE;
     setLayout_ = VK_NULL_HANDLE;
     octreeLayout_ = VK_NULL_HANDLE;
     descriptorPool_ = VK_NULL_HANDLE;

@@ -69,8 +69,7 @@ public:
     // the slot has no published octree revision.
     bool recordPass(VkCommandBuffer cmd, uint32_t frameIndex,
                     uint32_t solidWidth, uint32_t solidHeight,
-                    VkDescriptorSet mainSet, VkDescriptorSet brushSet,
-                    OctreeRaymarchRenderer& octree);
+                    VkDescriptorSet mainSet, OctreeRaymarchRenderer& octree);
 
     VkImageView outputView(uint32_t frameIndex) const;
     bool isActive() const { return active_; }
@@ -98,6 +97,7 @@ private:
     void destroyPipeline(VulkanApp* app);
 
     TrackedHandle<VkDescriptorSetLayout> setLayout_;
+    TrackedHandle<VkDescriptorSetLayout> emptySetLayout_;
     VkDescriptorSetLayout octreeLayout_ = VK_NULL_HANDLE;
     TrackedHandle<VkDescriptorPool> descriptorPool_;
     std::array<TrackedHandle<VkDescriptorSet>, FRAMES> sets_{};

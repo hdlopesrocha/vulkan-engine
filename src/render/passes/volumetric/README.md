@@ -19,9 +19,12 @@ signal; its linear in-scatter RGB + luminance transmittance is consumed by
 
 ## Behaviour
 
-- Uses sets 0/1/2 of the existing scene/brush/octree pipelines and set 3 for
-  its scene-depth sampler, previous history colour/depth samplers, dummy
-  visibility SSBOs and `VolumetricSunlightUniform`. The octree set layout,
+- Uses scene set 0, octree set 2 and its own set 3 for its scene-depth
+  sampler, previous history colour/depth samplers, dummy visibility SSBOs and
+  `VolumetricSunlightUniform`; set 1 retains a shared empty descriptor-set
+  layout slot because the compiled shader statically references only sets
+  `{0, 2, 3}` (the `RaymarchPrelude` brush bindings are unused), so it is
+  never bound. The octree set layout,
   per-slot descriptors and auxiliary 72-byte push block are supplied by
   `OctreeRaymarchRenderer` so the shared SDF shadow library sees the exact
   published revision and hidden-root mask. Automatic shadow LOD cells snap
