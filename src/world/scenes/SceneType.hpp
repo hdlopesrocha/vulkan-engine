@@ -20,6 +20,8 @@ inline constexpr const char* kOpenWorldType = "open-world";
 inline constexpr const char* kDynamicMaterialsType = "dynamic-materials";
 inline constexpr const char* kLisbonType = "lisbon";
 inline constexpr const char* kMadeiraType = "madeira";
+inline constexpr const char* kMadeiraRiverCinematicType =
+    "madeira-river-cinematic";
 inline constexpr const char* kTestType = "test";
 inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";
@@ -41,6 +43,7 @@ inline constexpr const char* kFootballStadiumType = "football-stadium";
 inline constexpr const char* kHumanCharacterType = "human-character";
 inline constexpr const char* kVolumetricSunlightType = "volumetric-sunlight";
 inline constexpr const char* kMatrixSphereType = "matrix-sphere";
+inline constexpr const char* kWaterEnvironmentsType = "water-environments";
 
 // One registered procedural scene type. A type is a factory + presentation
 // metadata, not a class hierarchy: new scenes are added by registering a

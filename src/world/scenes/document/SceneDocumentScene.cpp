@@ -52,11 +52,14 @@
 #include "src/world/scenes/LoadOptions.hpp"
 #include "src/world/scenes/MusicScene.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/SceneType.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/TestScene.hpp"
 #include "src/world/scenes/components/DesertBiome.hpp"
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
+#include "src/world/scenes/components/WaterEnvironmentsScene.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
+#include "src/world/scenes/components/MadeiraCinematicScene.hpp"
 #include "src/world/scenes/components/MadeiraTerrain.hpp"
 #include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/document/SceneDocumentCamera.hpp"
@@ -165,6 +168,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<OpenWorldTerrain> openWorld;
     std::unique_ptr<LisbonTerrain> lisbon;
     std::unique_ptr<MadeiraTerrain> madeira;
+    std::unique_ptr<MadeiraCinematicScene> madeiraCinematic;
     std::unique_ptr<DesertBiome> desert;
     SceneContentBuilder* activeComponent = nullptr;
 
@@ -176,7 +180,7 @@ struct SceneDocumentScene::Impl {
                          const std::string& kind,
                          std::shared_ptr<const SceneDocument> sharedDoc) {
         if (document == doc && (program || heightmap || openWorld || lisbon ||
-                                madeira || desert))
+                                madeira || madeiraCinematic || desert))
             return;
         document = doc;
         program.reset();
@@ -184,6 +188,7 @@ struct SceneDocumentScene::Impl {
         openWorld.reset();
         lisbon.reset();
         madeira.reset();
+        madeiraCinematic.reset();
         desert.reset();
         activeComponent = nullptr;
         if (!doc) return;
@@ -232,8 +237,16 @@ struct SceneDocumentScene::Impl {
             std::string site;
             documentJsonReadString(doc->sceneConfiguration, "site", site);
             const bool madeiraScene =
-                doc->sceneType == "madeira" || site == "Madeira";
-            if (madeiraScene) {
+                doc->sceneType == "madeira" ||
+                doc->sceneType == scene::kMadeiraRiverCinematicType ||
+                site == "Madeira";
+            if (madeiraScene &&
+                doc->sceneType == scene::kMadeiraRiverCinematicType) {
+                madeiraCinematic = std::make_unique<MadeiraCinematicScene>(
+                    options.foliage, options.treeCache);
+                if (sharedDoc) madeiraCinematic->setSceneDocument(sharedDoc);
+                activeComponent = madeiraCinematic.get();
+            } else if (madeiraScene) {
                 madeira = std::make_unique<MadeiraTerrain>(
                     options.foliage, options.treeCache);
                 if (sharedDoc) madeira->setSceneDocument(sharedDoc);
@@ -1232,6 +1245,10 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
                 return pose;
             }
         }
+    }
+    if (sceneKind == WaterEnvironmentsScene::kSceneKind) {
+        SceneCameraPose pose = WaterEnvironmentsScene::cameraPose(*doc);
+        if (pose.valid) return pose;
     }
     if (sceneKind == "music-capsules") {
         SceneCameraPose pose = poseFromDocument(doc->camera);

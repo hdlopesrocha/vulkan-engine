@@ -1,6 +1,7 @@
 #include "src/world/weather/WeatherSystem.hpp"
 
 #include "src/world/lighting/LightCollection.hpp"
+#include "src/world/weather/WaterProfiles.hpp"
 #include "src/world/weather/detail/WeatherSerialize.hpp"
 
 #include <algorithm>
@@ -778,6 +779,67 @@ void WeatherSystem::applyEnvOverrides() {
     if (const char* v = std::getenv("VULKAN_WATER_CELL"))
         surfaceWater_.cellSize = static_cast<float>(std::atof(v));
     clampSurfaceWaterSettings(surfaceWater_);
+
+    // ── Water environment profile headless overrides ─────────────────────
+    // VULKAN_WATER_PROFILE=<profile name> loads a complete coherent preset on
+    // every water layer; VULKAN_WATER_SUBPROFILE modulates it. Optional
+    // per-field overrides let validation A/B a single control.
+    if (targets_.water && !targets_.water->empty()) {
+        const char* profileEnv = std::getenv("VULKAN_WATER_PROFILE");
+        const char* subEnv = std::getenv("VULKAN_WATER_SUBPROFILE");
+        bool waterChanged = false;
+        if ((profileEnv && *profileEnv) || (subEnv && *subEnv)) {
+            const WaterEnvironmentProfile requestedProfile = profileEnv
+                ? waterEnvironmentProfileFromName(profileEnv)
+                : WaterEnvironmentProfile::Custom;
+            const WaterSubProfile requestedSub = subEnv
+                ? waterSubProfileFromName(subEnv) : WaterSubProfile::Default;
+            for (WaterSettings& water : *targets_.water) {
+                WaterEnvironmentProfile useProfile = (profileEnv && *profileEnv)
+                    ? requestedProfile : water.environmentProfile;
+                WaterProfiles::apply(water, useProfile, requestedSub);
+            }
+            waterChanged = true;
+        }
+        if (const char* v = std::getenv("VULKAN_WATER_SPECTRUM")) {
+            for (WaterSettings& water : *targets_.water)
+                water.waveSpectrumModel = waterWaveSpectrumModelFromName(v);
+            waterChanged = true;
+        }
+        if (const char* v = std::getenv("VULKAN_WATER_COMPONENTS")) {
+            for (WaterSettings& water : *targets_.water) {
+                water.waveComponentCount = std::clamp(
+                    static_cast<int>(std::atoi(v)), 1, 4);
+                if (water.waveSpectrumModel == WaterWaveSpectrumModel::Legacy &&
+                    water.waveComponentCount > 1)
+                    water.waveSpectrumModel = WaterWaveSpectrumModel::Jonswap;
+            }
+            waterChanged = true;
+        }
+        if (const char* v = std::getenv("VULKAN_WATER_WAVE_HEIGHT")) {
+            for (WaterSettings& water : *targets_.water)
+                water.waveAmplitude = static_cast<float>(std::atof(v));
+            waterChanged = true;
+        }
+        if (const char* v = std::getenv("VULKAN_WATER_FLOW_SPEED")) {
+            for (WaterSettings& water : *targets_.water)
+                water.flowSpeed = static_cast<float>(std::atof(v));
+            waterChanged = true;
+        }
+        if (waterChanged) {
+            for (WaterSettings& water : *targets_.water)
+                WaterProfiles::clamp(water);
+            // Keep the weather tint/caustic/reflection base relative to the
+            // loaded profile colours.
+            waterBase_.clear();
+            waterBase_.reserve(targets_.water->size());
+            for (const WaterSettings& water : *targets_.water) {
+                waterBase_.push_back({water.waterColor, water.causticColor,
+                                      water.reflectionStrength});
+            }
+            if (targets_.onWaterChanged) targets_.onWaterChanged();
+        }
+    }
     clampPrecipitationSettings(precipitation_);
     clampPrecipitationSettings(precipitationTarget_);
 

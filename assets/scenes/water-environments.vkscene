@@ -1,0 +1,1916 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Water Environments",
+    "description": "Water rendering overhaul validation scene: nine authored water environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough sea, river rocks, estuary, sheltered lagoon, waterfall/rapids) with camera presets and suggested environment profiles.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-23T00:00:00Z"
+  },
+  "sceneType": "water-environments",
+  "sceneName": "Water Environments",
+  "worldSize": 1024,
+  "chunkSize": 8,
+  "seed": "23",
+  "presentation": {
+    "displayName": "Water Environments",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      -205,
+      26,
+      -140
+    ],
+    "yawDeg": 14.04,
+    "pitchDeg": -14.16,
+    "rollDeg": 0,
+    "farPlane": 1600
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.96,
+        0.88
+      ],
+      "intensity": 1.15,
+      "direction": [
+        -0.42,
+        -0.62,
+        -0.66
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Water Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.72,
+        0.84,
+        1.0
+      ],
+      "intensity": 18.0,
+      "position": [
+        0,
+        120,
+        0
+      ],
+      "attenuation": [
+        1.0,
+        0.02,
+        0.0008
+      ],
+      "range": 600.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "water-environments",
+    "painterScale": 1.0,
+    "rootHalfExtent": 512,
+    "tileSize": 8,
+    "defaultMaterialBrush": 1,
+    "waterProfile": "coastal",
+    "views": [
+      {
+        "name": "sandy-beach",
+        "profile": "coastal",
+        "position": [
+          -205,
+          26,
+          -140
+        ],
+        "yawDeg": 14.04,
+        "pitchDeg": -14.16,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "rocky-coast",
+        "profile": "rocky",
+        "position": [
+          45,
+          30,
+          -145
+        ],
+        "yawDeg": 25.35,
+        "pitchDeg": -15.93,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "calm-mountain-lake",
+        "profile": "calm-lake",
+        "position": [
+          280,
+          45,
+          -130
+        ],
+        "yawDeg": 19.98,
+        "pitchDeg": -21.03,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "open-ocean",
+        "profile": "open-ocean",
+        "position": [
+          -185,
+          24,
+          100
+        ],
+        "yawDeg": 28.81,
+        "pitchDeg": -11.88,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "rough-sea",
+        "profile": "rough-sea",
+        "position": [
+          50,
+          18,
+          95
+        ],
+        "yawDeg": 27.76,
+        "pitchDeg": -9.52,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "river-rocks",
+        "profile": "river",
+        "position": [
+          240,
+          16,
+          95
+        ],
+        "yawDeg": 0.0,
+        "pitchDeg": -10.66,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "estuary",
+        "profile": "estuary",
+        "position": [
+          -205,
+          30,
+          160
+        ],
+        "yawDeg": 160.71,
+        "pitchDeg": -15.81,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "lagoon",
+        "profile": "lagoon",
+        "position": [
+          30,
+          30,
+          135
+        ],
+        "yawDeg": 164.05,
+        "pitchDeg": -15.36,
+        "rollDeg": 0,
+        "farPlane": 1600
+      },
+      {
+        "name": "waterfall-rapids",
+        "profile": "waterfall",
+        "position": [
+          290,
+          25,
+          130
+        ],
+        "yawDeg": 156.5,
+        "pitchDeg": -8.17,
+        "rollDeg": 0,
+        "farPlane": 1600
+      }
+    ],
+    "objects": [
+      {
+        "id": "sandy-beach-slope",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          -240,
+          -3.0,
+          -240
+        ],
+        "halfExtents": [
+          100,
+          3.0,
+          100
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          6
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 1
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "sandy-backland",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -330,
+          0.0,
+          -330
+        ],
+        "max": [
+          -170,
+          12.0,
+          -270
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "sandy-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          -240,
+          -2.0,
+          -240
+        ],
+        "halfExtents": [
+          105,
+          2.0,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "sandy-reef",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -320,
+          0.2,
+          -190
+        ],
+        "halfExtents": [
+          5,
+          3.5,
+          6
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-seabed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -105,
+          -25,
+          -345
+        ],
+        "max": [
+          105,
+          -5,
+          -135
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "rocky-headland",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          75,
+          5,
+          -240
+        ],
+        "halfExtents": [
+          22,
+          14,
+          70
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          -8
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          0,
+          -2.0,
+          -240
+        ],
+        "halfExtents": [
+          105,
+          2.0,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "rocky-stack-0",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -55,
+          1.7999999999999998,
+          -205
+        ],
+        "halfExtents": [
+          9,
+          6,
+          9
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 7,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-stack-1",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -20,
+          2.4,
+          -270
+        ],
+        "halfExtents": [
+          11,
+          8,
+          11
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 7,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-stack-2",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          15,
+          1.5,
+          -225
+        ],
+        "halfExtents": [
+          7,
+          5,
+          7
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 7,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-stack-3",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          42,
+          2.1,
+          -285
+        ],
+        "halfExtents": [
+          10,
+          7,
+          10
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 7,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-stack-4",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -72,
+          1.5,
+          -282
+        ],
+        "halfExtents": [
+          8,
+          5,
+          8
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 7,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rocky-stack-5",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          38,
+          1.2,
+          -195
+        ],
+        "halfExtents": [
+          6,
+          4,
+          6
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 7,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lake-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          155,
+          -26,
+          -325
+        ],
+        "max": [
+          325,
+          -14,
+          -155
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "lake-ridge-west",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          146,
+          10,
+          -240
+        ],
+        "halfExtents": [
+          20,
+          30,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          5
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lake-ridge-east",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          334,
+          11,
+          -240
+        ],
+        "halfExtents": [
+          20,
+          31,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          -4
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lake-ridge-north",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          240,
+          12,
+          -338
+        ],
+        "halfExtents": [
+          105,
+          32,
+          20
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lake-ridge-south",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          240,
+          8,
+          -142
+        ],
+        "halfExtents": [
+          105,
+          26,
+          18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lake-peak",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          310,
+          26,
+          -310
+        ],
+        "halfExtents": [
+          26,
+          22,
+          24
+        ],
+        "noiseAmplitude": 4,
+        "noiseFrequency": 0.05,
+        "rockAmplitude": 5,
+        "rockFrequency": 0.08,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 8,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lake-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          240,
+          -2.0,
+          -240
+        ],
+        "halfExtents": [
+          90,
+          2.0,
+          90
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "lake-island",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          212,
+          0.4,
+          -222
+        ],
+        "halfExtents": [
+          5,
+          3,
+          5
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "ocean-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -345,
+          -50,
+          -105
+        ],
+        "max": [
+          -135,
+          -35,
+          105
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "ocean-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          -240,
+          -2.0,
+          0
+        ],
+        "halfExtents": [
+          105,
+          2.0,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "ocean-island-a",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -310,
+          1.5,
+          65
+        ],
+        "halfExtents": [
+          9,
+          7,
+          10
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 5,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "ocean-island-b",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -175,
+          1.0,
+          50
+        ],
+        "halfExtents": [
+          6,
+          5,
+          7
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "roughsea-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -105,
+          -40,
+          -105
+        ],
+        "max": [
+          105,
+          -30,
+          105
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "roughsea-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          0,
+          -2.0,
+          0
+        ],
+        "halfExtents": [
+          105,
+          2.0,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "roughsea-rock-a",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -35,
+          1.0,
+          20
+        ],
+        "halfExtents": [
+          6,
+          5,
+          6
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 5,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "roughsea-rock-b",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          42,
+          0.6,
+          -35
+        ],
+        "halfExtents": [
+          5,
+          4,
+          5
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "roughsea-pillar",
+        "layer": 0,
+        "shape": "cylinder",
+        "center": [
+          28,
+          2.5,
+          -10
+        ],
+        "radius": 1.3,
+        "height": 5.0,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 2
+      },
+      {
+        "id": "river-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          220,
+          -2.2,
+          -105
+        ],
+        "max": [
+          260,
+          -1.2,
+          105
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-bank-west",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          176,
+          -2,
+          -105
+        ],
+        "max": [
+          228,
+          9,
+          105
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-bank-east",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          252,
+          -2,
+          -105
+        ],
+        "max": [
+          304,
+          9,
+          105
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          240,
+          -1.0,
+          0
+        ],
+        "halfExtents": [
+          36,
+          1.0,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-rock-0",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          236,
+          0.84,
+          -62
+        ],
+        "halfExtents": [
+          3.2,
+          2.4,
+          3.2
+        ],
+        "noiseAmplitude": 0.6,
+        "noiseFrequency": 0.2,
+        "rockAmplitude": 0.8,
+        "rockFrequency": 0.3,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-rock-1",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          246,
+          1.1199999999999999,
+          -28
+        ],
+        "halfExtents": [
+          4.0,
+          3.2,
+          4.0
+        ],
+        "noiseAmplitude": 0.6,
+        "noiseFrequency": 0.2,
+        "rockAmplitude": 0.8,
+        "rockFrequency": 0.3,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-rock-2",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          233,
+          0.7,
+          4
+        ],
+        "halfExtents": [
+          2.6,
+          2.0,
+          2.6
+        ],
+        "noiseAmplitude": 0.6,
+        "noiseFrequency": 0.2,
+        "rockAmplitude": 0.8,
+        "rockFrequency": 0.3,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-rock-3",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          244,
+          0.9799999999999999,
+          36
+        ],
+        "halfExtents": [
+          3.6,
+          2.8,
+          3.6
+        ],
+        "noiseAmplitude": 0.6,
+        "noiseFrequency": 0.2,
+        "rockAmplitude": 0.8,
+        "rockFrequency": 0.3,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "river-rock-4",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          238,
+          0.77,
+          72
+        ],
+        "halfExtents": [
+          2.8,
+          2.2,
+          2.8
+        ],
+        "noiseAmplitude": 0.6,
+        "noiseFrequency": 0.2,
+        "rockAmplitude": 0.8,
+        "rockFrequency": 0.3,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "estuary-river-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -264,
+          -2.0,
+          265
+        ],
+        "max": [
+          -216,
+          -1.0,
+          335
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "estuary-river-bank-w",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -290,
+          -2,
+          265
+        ],
+        "max": [
+          -266,
+          8,
+          335
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "estuary-river-bank-e",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -214,
+          -2,
+          265
+        ],
+        "max": [
+          -190,
+          8,
+          335
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "estuary-bay-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -335,
+          -10,
+          145
+        ],
+        "max": [
+          -145,
+          -4,
+          265
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "estuary-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          -240,
+          -2.0,
+          240
+        ],
+        "halfExtents": [
+          105,
+          2.0,
+          105
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "estuary-sandbar-a",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -246,
+          0.0,
+          256
+        ],
+        "max": [
+          -226,
+          1.5,
+          268
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 1
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "estuary-sandbar-b",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -208,
+          -0.2,
+          236
+        ],
+        "max": [
+          -192,
+          1.0,
+          246
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 1
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "estuary-island",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          -270,
+          0.4,
+          244
+        ],
+        "halfExtents": [
+          5,
+          2.5,
+          5
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -82,
+          -13,
+          158
+        ],
+        "max": [
+          82,
+          -3,
+          322
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "lagoon-ring-west",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -102,
+          2,
+          145
+        ],
+        "max": [
+          -72,
+          18,
+          335
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-ring-east",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          72,
+          2,
+          145
+        ],
+        "max": [
+          102,
+          18,
+          335
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-ring-back",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -102,
+          3,
+          322
+        ],
+        "max": [
+          102,
+          22,
+          342
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-ring-front-w",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -102,
+          1,
+          138
+        ],
+        "max": [
+          -20,
+          12,
+          158
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-ring-front-e",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          20,
+          1,
+          138
+        ],
+        "max": [
+          102,
+          12,
+          158
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          0,
+          -2.0,
+          240
+        ],
+        "halfExtents": [
+          100,
+          2.0,
+          100
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "lagoon-island",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          24,
+          0.3,
+          262
+        ],
+        "halfExtents": [
+          6,
+          3,
+          6
+        ],
+        "noiseAmplitude": 2.5,
+        "noiseFrequency": 0.08,
+        "rockAmplitude": 3.5,
+        "rockFrequency": 0.12,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "lagoon-sandbar",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          -14,
+          0.0,
+          168
+        ],
+        "max": [
+          14,
+          1.0,
+          182
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 1
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-plateau",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          185,
+          0,
+          260
+        ],
+        "max": [
+          295,
+          18,
+          310
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-cliff-face",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          195,
+          0,
+          252
+        ],
+        "max": [
+          285,
+          17,
+          262
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-pool-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          185,
+          -10,
+          170
+        ],
+        "max": [
+          295,
+          0,
+          255
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-pool-bank-w",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          170,
+          -2,
+          170
+        ],
+        "max": [
+          185,
+          8,
+          255
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-pool-bank-e",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          295,
+          -2,
+          170
+        ],
+        "max": [
+          310,
+          8,
+          255
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rapids-bed",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          218,
+          -2.0,
+          125
+        ],
+        "max": [
+          262,
+          -1.0,
+          178
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rapids-bank-w",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          198,
+          -2,
+          125
+        ],
+        "max": [
+          218,
+          6,
+          178
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "rapids-bank-e",
+        "layer": 0,
+        "shape": "box",
+        "min": [
+          262,
+          -2,
+          125
+        ],
+        "max": [
+          282,
+          6,
+          178
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-pool-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          240,
+          -2.0,
+          212
+        ],
+        "halfExtents": [
+          55,
+          2.0,
+          45
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-rapids-water",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          240,
+          -1.6,
+          152
+        ],
+        "halfExtents": [
+          22,
+          1.6,
+          30
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-source-pool",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          240,
+          17.8,
+          285
+        ],
+        "halfExtents": [
+          30,
+          0.5,
+          16
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-sheet",
+        "layer": 1,
+        "shape": "box",
+        "center": [
+          240,
+          3.0,
+          254
+        ],
+        "halfExtents": [
+          14,
+          0.6,
+          18
+        ],
+        "rotationDeg": [
+          -65,
+          0,
+          0
+        ],
+        "brush": {
+          "kind": "normal"
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-rock-0",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          232,
+          0.96,
+          246
+        ],
+        "halfExtents": [
+          4.0,
+          2.4,
+          4.0
+        ],
+        "noiseAmplitude": 0.8,
+        "noiseFrequency": 0.18,
+        "rockAmplitude": 1.0,
+        "rockFrequency": 0.25,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-rock-1",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          252,
+          0.8,
+          238
+        ],
+        "halfExtents": [
+          3.2,
+          2.0,
+          3.2
+        ],
+        "noiseAmplitude": 0.8,
+        "noiseFrequency": 0.18,
+        "rockAmplitude": 1.0,
+        "rockFrequency": 0.25,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-rock-2",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          226,
+          0.6400000000000001,
+          158
+        ],
+        "halfExtents": [
+          2.6,
+          1.6,
+          2.6
+        ],
+        "noiseAmplitude": 0.8,
+        "noiseFrequency": 0.18,
+        "rockAmplitude": 1.0,
+        "rockFrequency": 0.25,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "falls-rock-3",
+        "layer": 0,
+        "shape": "rock",
+        "center": [
+          248,
+          0.5599999999999999,
+          146
+        ],
+        "halfExtents": [
+          2.2,
+          1.4,
+          2.2
+        ],
+        "noiseAmplitude": 0.8,
+        "noiseFrequency": 0.18,
+        "rockAmplitude": 1.0,
+        "rockFrequency": 0.25,
+        "rockSmoothRadius": 1.2,
+        "rockInset": 0.15,
+        "rockCuts": 4,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      }
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {
+    "weather": {
+      "enabled": true,
+      "season": "Summer",
+      "preset": "PartlyCloudy",
+      "timeOfDay": "Afternoon"
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.75,
+      "fbmAmplitude": 10.0,
+      "fbmFrequency": 0.002
+    }
+  },
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "water-environments"
+  ],
+  "dependencyVersions": {}
+}
