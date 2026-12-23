@@ -34,13 +34,39 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/core/io/JsonWriter.cpp \
     tests/procedural_material_test.cpp \
     src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
     src/geometry/procedural/ProceduralTextureDocument.cpp \
+    src/geometry/procedural/ProceduralMaterialRecipeCatalog.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
+
+# CPU contract test for continuous 3D coordinates, true-SDF displacement,
+# conservative Lipschitz bounds/stepping, central-difference normals,
+# categorized per-material GLSL file coverage and CPU microbenchmark.
+DISP_BIN="${TMPDIR:-/tmp}/procedural_displacement_test"
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
+    $(find src/core/settings/document -name '*.cpp' | sort) \
+    src/world/weather/VolumetricSunlightSettings.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/io/JsonWriter.cpp \
+    tests/procedural_displacement_test.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
+    src/geometry/procedural/ProceduralMaterialRecipeCatalog.cpp \
+    -o "$DISP_BIN"
+"$DISP_BIN"
 
 if [ "${PROCEDURAL_SKIP_GPU:-0}" = "1" ]; then
     exit 0
