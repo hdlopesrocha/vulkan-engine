@@ -622,11 +622,27 @@ float rmRejectStep(bool csgField, int material, float nodeSize, float eps) {
 // clamped inside the owning cell so the stencil never mixes neighbour cells.
 #ifndef OCTREE_TRACE_ONLY
 float rmFinalFieldSample(uint id, vec3 p, int material) {
-    SurfaceGeometryResult r = rmEvaluateSurfaceGeometry(
-        id, p, material, false,
-        SURF_GEO_SNOW | SURF_GEO_EFFECTS | SURF_GEO_PROCEDURAL |
-        SURF_GEO_GRAPH | SURF_GEO_PATTERN_CSG | SURF_GEO_DISPLACEMENT);
-    return r.valid ? r.field : 1.0e30;
+    // Direct float-returning canonical final field (base + material
+    // displacement/CSG + geometric effects + dynamic snow shell). Kept free of
+    // the SurfaceGeometryResult struct return so the six-tap shading normal
+    // stays compact enough for RADV's pipeline compiler.
+    const bool applySnow = brushIsValid(material) && snowActive() &&
+                           !rmShadowFieldPass &&
+                           ubo.debugMode != DEBUG_MODE_ORIGINAL_SDF_SURFACE;
+    float snowB = 0.0;
+    if (applySnow) snowB = snowHeightBound();
+    float base, maxDisp, lip, clearance, baseError;
+    bool csg, early;
+    float field = rmBaseFieldExLip(
+        id, p, material, false, applySnow ? snowB : 0.0, 0.0,
+        base, maxDisp, csg, lip, clearance, early, baseError);
+    if (!rmIsFinite(field)) return 1.0e30;
+    if (!applySnow || early) return field;
+    const float tol = max(rmNodeSize(id) * 2.0e-3, 1.0e-4);
+    if (abs(field) > snowB + tol) return field;
+    vec3 baseN = rmNodeNormal(id, p);
+    if (dot(baseN, baseN) <= 1.0e-12) baseN = vec3(0.0, 1.0, 0.0);
+    return snowCombinedField(p, field, baseN);
 }
 #endif
 
