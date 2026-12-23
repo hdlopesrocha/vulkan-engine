@@ -49,7 +49,7 @@ and scene helpers. Include the owning header directly.
 - `SceneCameraPose` (`SceneCameraPose.hpp`): `valid`, `position`,
   `orientation`, `farPlane`; `makeSceneCameraPose(position, yawDeg, pitchDeg,
   rollDeg)`.
-- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`, `kWallDestructionType = "wall-destruction"` and `kRealBrickWallDestructionType = "real-brick-wall-destruction"`),
+- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`, `kWallDestructionType = "wall-destruction"`, `kRealBrickWallDestructionType = "real-brick-wall-destruction"` and `kMadeiraRiverCinematicType = "madeira-river-cinematic"`),
   `makeBuilder(const LoadOptions&)`, `cameraPose(const LoadOptions&)`,
   authoritative `SceneDocument`.
 - `SceneEnvironment` (`SceneEnvironment.hpp`): per-scene sky/cloud/atmosphere/
@@ -63,7 +63,10 @@ and scene helpers. Include the owning header directly.
 ## Components (`components/`)
 
 See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
-`LisbonTerrain`, `MadeiraTerrain` and `DesertBiome`.
+`LisbonTerrain`, `MadeiraTerrain`, `MadeiraCinematicScene` and `DesertBiome`.
+
+- `MadeiraCinematicRiver` (`MadeiraCinematicRiver.hpp`): `kRiverName = "Ribeira da Janela"`; `static resolveDataPath(configured)`, `static loadWorldPolyline(geo, featureName, waterDataPath, outWorldXZ, error)`, `static polylineLength(points)`, `static samplePolyline(points, distanceAlong, outPoint, outTangent)`; projects OSM WGS 84 lon/lat -> UTM 28N -> Madeira scene metres (+X east, +Z south).
+- `SceneDocumentScene` dispatches `sceneType == "madeira-river-cinematic"` under `sceneKind: "satellite-dem"` to `MadeiraCinematicScene` (all other Madeira documents keep `MadeiraTerrain`).
 
 ## Shared helpers
 

@@ -38,6 +38,7 @@ Files:
 | `dynamic-materials.vkscene` | Open World terrain with procedural LandBrush |
 | `lisbon.vkscene` | Lisbon EU-DEM/OSM terrain, landmarks and scene forest |
 | `madeira.vkscene` | Madeira GLO-30 terrain, Atlantic and scene forest |
+| `madeira-river-cinematic.vkscene` | Madeira river cinematic (`sceneType` `madeira-river-cinematic`): same 112 x 88 km GLO-30/UTM 28N georeference and OSM woodland/water, dense nine-layer OSM scene forest, tropical/subtropical Atlantic afternoon `initialEnvironment`, and three additive foreground vegetation layers around the Ribeira da Janela corridor (Madeira Tropical Canopy, Madeira Banana Plants, Madeira Riverbank Trees) built by `MadeiraCinematicScene`. Companion project: `assets/animations/madeira_river_cinematic.vkanim`; see `docs/specs/madeira-river-cinematic.md`. |
 | `desert.vkscene` | Desert dunes, canyon rocks and eight plant layers |
 | `test.vkscene` | Single selected TestShape with per-role materials |
 | `music.vkscene` | Seven music-reactive capsules with explicit object list |
