@@ -254,23 +254,146 @@ void AnimationPropertyRegistry::registerBuiltins() {
         characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
     add("Character.Body.Breathing", "Breathing", characterCategory,
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.LeftShoulder.Abduction", "Left Shoulder Abduction",
+        characterCategory, AnimationValueType::Float, InterpolationMode::Linear,
+        true, -1.5f, 1.5f);
+    add("Character.RightShoulder.Abduction", "Right Shoulder Abduction",
+        characterCategory, AnimationValueType::Float, InterpolationMode::Linear,
+        true, -1.5f, 1.5f);
+    add("Character.Body.Heartbeat", "Heartbeat Amplitude", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.Body.BreathRate", "Breathing Rate (Hz)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.02f, 2.0f);
+    add("Character.Body.PosturalSway", "Postural Sway Amplitude",
+        characterCategory, AnimationValueType::Float, InterpolationMode::Linear,
+        true, 0.0f, 1.0f);
+    add("Character.Body.Fat", "Overall Body Fat", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.Body.SubcutaneousFat", "Subcutaneous Fat", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.Body.VisceralFat", "Visceral Fat", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.Body.MuscleVolume", "Muscle Volume Scale", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.45f, 1.85f);
+    add("Character.Body.Height", "Body Height (m)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 1.35f, 2.15f);
+    add("Character.Body.ShoulderWidth", "Shoulder Width (m)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.28f, 0.58f);
+    add("Character.Body.ChestWidth", "Chest Width (m)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.20f, 0.48f);
+    add("Character.Body.WaistWidth", "Waist Width (m)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.18f, 0.52f);
+    add("Character.Body.HipWidth", "Hip Width (m)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.22f, 0.52f);
+    add("Character.Body.Asymmetry", "Body Asymmetry", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, -1.0f, 1.0f);
     add("Character.Face.Jaw.Open", "Jaw Open", characterCategory,
-        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
-        true, "Reserved facial channel; jaw geometry is a later milestone.");
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
     add("Character.Face.LeftEye.Blink", "Left Eye Blink", characterCategory,
-        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
-        true, "Reserved eye channel; eyelid geometry is a later milestone.");
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
     add("Character.Face.RightEye.Blink", "Right Eye Blink", characterCategory,
-        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
-        true, "Reserved eye channel; eyelid geometry is a later milestone.");
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.Face.Gaze.Yaw", "Gaze Yaw (deg)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, -45.0f, 45.0f);
+    add("Character.Face.Gaze.Pitch", "Gaze Pitch (deg)", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, -35.0f, 35.0f);
+    const char* expressions[] = {"Smile", "Frown", "Surprise", "Anger",
+                                 "Sadness", "Squint", "Speak", "Chew"};
+    for (const char* expression : expressions) {
+        const std::string id = std::string("Character.Face.Expression.") + expression;
+        const std::string display = std::string(expression) + " Expression";
+        add(id.c_str(), display.c_str(), characterCategory,
+            AnimationValueType::Float, InterpolationMode::Linear, true,
+            0.0f, 1.0f);
+    }
+    for (const char* side : {"Left", "Right"}) {
+        const std::string prefix = std::string("Character.") + side + "Hand.";
+        const std::string thumbId = prefix + "ThumbOpposition";
+        add(thumbId.c_str(), (std::string(side) + " Thumb Opposition").c_str(),
+            characterCategory, AnimationValueType::Float,
+            InterpolationMode::Linear, true, 0.0f, 1.0f);
+        const std::string tendonVisibility = prefix + "TendonVisibility";
+        add(tendonVisibility.c_str(),
+            (std::string(side) + " Hand Tendon Visibility").c_str(),
+            characterCategory, AnimationValueType::Float,
+            InterpolationMode::Linear, true, 0.0f, 1.0f);
+        for (const char* gesture : {"Open", "Fist", "Point", "Pinch", "Grip"}) {
+            const std::string id = prefix + "Gesture." + gesture;
+            const std::string display = std::string(side) + " Hand " +
+                gesture + " Weight";
+            add(id.c_str(), display.c_str(), characterCategory,
+                AnimationValueType::Float, InterpolationMode::Linear, true,
+                0.0f, 1.0f);
+        }
+        const std::string toeCurl = std::string("Character.") + side +
+            "Foot.ToeCurl";
+        add(toeCurl.c_str(), (std::string(side) + " Foot Toe Curl").c_str(),
+            characterCategory, AnimationValueType::Float,
+            InterpolationMode::Linear, true, -0.15f, 1.15f);
+        const std::string arch = std::string("Character.") + side + "Foot.Arch";
+        add(arch.c_str(), (std::string(side) + " Foot Arch").c_str(),
+            characterCategory, AnimationValueType::Float,
+            InterpolationMode::Linear, true, 0.0f, 1.0f);
+    }
+    const char* postures[] = {"ForwardHead", "RoundedShoulders", "Kyphosis",
+                              "Lordosis", "PelvicTilt", "KneeValgus",
+                              "FootRotation"};
+    for (const char* posture : postures) {
+        const std::string id = std::string("Character.Posture.") + posture;
+        add(id.c_str(), posture, characterCategory, AnimationValueType::Float,
+            InterpolationMode::Linear, true, -45.0f, 45.0f);
+    }
+    add("Character.Mandible.Rotation", "Mandible Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftClavicle.Rotation", "Left Clavicle Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightClavicle.Rotation", "Right Clavicle Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftScapula.Rotation", "Left Scapula Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightScapula.Rotation", "Right Scapula Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Lumbar1.Rotation", "Lumbar 1 Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Thoracic1.Rotation", "Thoracic 1 Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Cervical1.Rotation", "Cervical 1 Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftThumbProximal.Rotation", "Left Thumb Proximal Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftIndexProximal.Rotation", "Left Index Proximal Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftMiddleProximal.Rotation", "Left Middle Proximal Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightIndexProximal.Rotation", "Right Index Proximal Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftHalluxProximal.Rotation", "Left Hallux Proximal Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftToe2Proximal.Rotation", "Left Toe 2 Proximal Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
     add("Character.Muscles.BicepsLeft.Activation", "Left Biceps Activation",
         characterCategory, AnimationValueType::Float, InterpolationMode::Linear,
-        true, 0.0f, 1.0f, false,
-        "Reserved muscular-system channel; muscle geometry is a later milestone.");
+        true, 0.0f, 1.0f);
     add("Character.Muscles.QuadricepsLeft.Activation",
         "Left Quadriceps Activation", characterCategory,
-        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
-        false, "Reserved muscular-system channel; muscle geometry is a later milestone.");
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    const char* muscleAliases[] = {
+        "BicepsRight", "TricepsLeft", "TricepsRight", "DeltoidLeft",
+        "DeltoidRight", "QuadricepsRight", "HamstringsLeft", "HamstringsRight",
+        "GastrocnemiusLeft", "GastrocnemiusRight", "SoleusLeft", "SoleusRight",
+        "GluteusLeft", "GluteusRight", "RectusAbdominis", "ErectorSpinae",
+        "Trapezius", "LatissimusDorsi", "PectoralisMajor", "Diaphragm",
+        "ThenarLeft", "ThenarRight", "FacialFrontalis",
+        "FacialOrbicularisOculi", "FacialZygomaticus", "FacialMasseter",
+        "FacialOrbicularisOris"};
+    for (const char* alias : muscleAliases) {
+        const std::string id = std::string("Character.Muscles.") + alias +
+                               ".Activation";
+        const std::string display = std::string(alias) + " Activation";
+        add(id.c_str(), display.c_str(), characterCategory,
+            AnimationValueType::Float, InterpolationMode::Linear, true,
+            0.0f, 1.0f);
+    }
 
     // ── Matrix Digital Rain Sphere (logical scene/effect controls) ───────
     const char* matrixCategory = "Matrix Sphere";
