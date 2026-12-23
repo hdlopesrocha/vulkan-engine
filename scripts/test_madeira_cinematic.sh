@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# CPU contract test for the Madeira river cinematic scene/project: scene
+# document validation/library discovery, tropical environment, deterministic
+# 8 s / 30 FPS / 240-frame Animation Studio project, branding banner overlay,
+# real Ribeira da Janela OSM projection, DEM terrain-clearance profile, OSM
+# woodland density around the final valley view and autotest selection /
+# readiness helpers. No Vulkan device, window or app build is required.
+#
+# Usage: scripts/test_madeira_cinematic.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mkdir -p logs/madeira-cinematic
+OUT="${TMPDIR:-/tmp}/madeira_cinematic_test"
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
+CORE_ANIMATION_SRCS=(
+    src/core/io/JsonWriter.cpp
+    src/core/io/GeoJsonValue.cpp
+    src/core/animation/AnimationClock.cpp
+    src/core/animation/AnimationValue.cpp
+    src/core/animation/AnimationModifier.cpp
+    src/core/animation/AnimationTrack.cpp
+    src/core/animation/AnimationPropertyRegistry.cpp
+    src/core/animation/AnimationSequence.cpp
+    src/core/animation/OverlayLayer.cpp
+    src/core/animation/OverlayLayerType.cpp
+    src/core/animation/CameraPresetFactory.cpp
+    src/core/animation/AnimationProject.cpp
+    src/core/animation/AnimationJson.cpp
+    src/core/animation/AnimationCommandStatus.cpp
+    src/core/animation/AnimationRecordingMode.cpp
+    src/core/animation/AnimationExtrapolationMode.cpp
+    src/core/animation/AnimationCommand.cpp
+    src/core/animation/AnimationAsset.cpp
+    src/core/animation/AnimationAssetManifest.cpp
+    src/core/animation/AnimationSceneRecipe.cpp
+    src/core/animation/AnimationSimulationConfig.cpp
+    src/core/animation/AnimationSimulationState.cpp
+    src/core/animation/AnimationSimulationRuntime.cpp
+    src/core/animation/AnimationCommandLog.cpp
+    src/core/animation/AnimationCommandRegistry.cpp
+    src/core/animation/AnimationCpuSceneHost.cpp
+    src/core/animation/AnimationLogicalCheckpoint.cpp
+    src/core/animation/AnimationCommandRuntime.cpp
+    src/core/settings/SdfWallDestructionSettings.cpp
+    src/core/settings/SdfMasonryWallDestructionSettings.cpp
+    src/core/settings/MatrixSphereSettings.cpp
+)
+
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS \
+    "${CORE_ANIMATION_SRCS[@]}" \
+    tests/madeira_cinematic_test.cpp \
+    src/app/controllers/MadeiraCinematicProject.cpp \
+    src/world/scenes/MadeiraCinematicRiver.cpp \
+    src/geometry/geodata/UtmProjection.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/world/scenes/document/SceneDocumentCamera.cpp \
+    src/world/scenes/document/SceneDocumentLight.cpp \
+    src/world/scenes/document/SceneDocumentLayer.cpp \
+    src/world/scenes/document/SceneDocument.cpp \
+    src/world/scenes/document/SceneDocumentLibrary.cpp \
+    src/world/scenes/document/GeoReferenceDocument.cpp \
+    src/world/weather/document/ClimateHemisphere.cpp \
+    src/world/weather/document/DailyCyclePhase.cpp \
+    src/world/weather/document/DailyCycleSample.cpp \
+    src/world/weather/document/MonthlyClimateSample.cpp \
+    src/world/weather/document/WeatherAstronomyConfig.cpp \
+    src/world/weather/document/WeatherAuroraConfig.cpp \
+    src/world/weather/document/WeatherDistribution.cpp \
+    src/world/weather/document/WeatherDocument.cpp \
+    src/world/weather/document/WeatherDocumentLibrary.cpp \
+    src/world/weather/document/WeatherDocumentMetadata.cpp \
+    src/world/weather/document/WeatherEventDefinition.cpp \
+    src/world/weather/document/WeatherEventType.cpp \
+    src/world/weather/document/WeatherProfileReference.cpp \
+    src/world/weather/document/WeatherSeasonPhaseType.cpp \
+    src/world/weather/document/WeatherSeasonalPhase.cpp \
+    src/world/weather/document/WeatherSimulationConfig.cpp \
+    src/world/weather/document/WeatherSimulationProfile.cpp \
+    src/world/weather/document/WeatherStateJson.cpp \
+    src/world/weather/WeatherState.cpp \
+    src/world/weather/WeatherSeason.cpp \
+    src/world/weather/WeatherPreset.cpp \
+    src/world/weather/NightSettings.cpp \
+    src/world/weather/StarSettings.cpp \
+    src/world/weather/MoonSettings.cpp \
+    src/world/weather/AuroraSettings.cpp \
+    src/world/weather/SnowSettings.cpp \
+    src/world/weather/DustSettings.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    -o "$OUT"
+
+"$OUT" | tee logs/madeira-cinematic/cpu_test.log

@@ -57,19 +57,21 @@ void testBuiltins() {
     std::string error;
     check(library.loadBuiltins(&error), "built-in scene document library loads");
     if (!error.empty()) std::fprintf(stderr, "library error: %s\n", error.c_str());
-    check(library.documents().size() == 28,
-          "28 built-in .vkscene documents loaded (" +
+    check(library.documents().size() == 30,
+          "30 built-in .vkscene documents loaded (" +
               std::to_string(library.documents().size()) + ")");
 
     const std::set<std::string> expected = {
         "empty", "main", "open-world", "dynamic-materials", "lisbon",
-        "madeira", "desert", "test", "music", "pattern-test", "blend-test",
+        "madeira", "madeira-river-cinematic", "desert", "test", "music",
+        "pattern-test", "blend-test",
         "displacement-test", "visibility-test", "lighting-test",
         "surface-mapping", "sdf-materials", "realism", "wall-destruction",
         "real-brick-wall-destruction",
         "surface-effects-lab", "procedural-texture-lab",
         "brick-text-cinematic", "procedural-biome-text", "football-stadium",
-        "human-character", "volumetric-sunlight", "matrix-sphere"};
+        "human-character", "volumetric-sunlight", "matrix-sphere",
+        "water-environments"};
     for (const std::string& type : expected) {
         const SceneDocument* document = library.findByType(type);
         check(document != nullptr, "built-in scene document present: " + type);
