@@ -654,7 +654,7 @@ const char* kMainProgram = R"JSON({
   "defaults": {
     "layer": "Opaque",
     "simplifier": 0.05,
-    "painterScale": 0.25,
+    "painterScale": 1.0,
     "sdfBias": 0.25,
     "detailBuckets": [{"max": 2.0, "minSize": 2.0}, {"minSize": 4.0}],
     "thicknessBuckets": [{"min": 0.0, "minSize": 2.0}]

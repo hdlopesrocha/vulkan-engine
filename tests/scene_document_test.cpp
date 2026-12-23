@@ -98,6 +98,23 @@ void testBuiltins() {
               "built-in document content hash stable: " + type);
     }
 
+    bool allBuiltinsRealWorldScale = true;
+    bool mainKeepsLegacyScale = false;
+    for (const SceneDocument& document : library.documents()) {
+        const geojson::Value* painter = document.configMember("painterScale");
+        if (document.sceneType == "main") {
+            mainKeepsLegacyScale = painter == nullptr;
+            continue;
+        }
+        if (!painter || !documentJsonIsFiniteNumber(*painter) ||
+            !nearf(static_cast<float>(painter->number), 1.0f))
+            allBuiltinsRealWorldScale = false;
+    }
+    check(allBuiltinsRealWorldScale,
+          "every built-in scene except main authors sceneConfiguration.painterScale 1.0");
+    check(mainKeepsLegacyScale,
+          "main keeps its implicit historical 0.01 painterScale (100 m cycle)");
+
     const SceneDocument* main = library.findByType("main");
     if (main) {
         check(main->displayName == "Main", "main display name");
@@ -205,6 +222,18 @@ void testBuiltins() {
         check(test->lights.size() == 2, "test studio key + warm fill");
         check(test->objects.empty() && test->configMember("defaultShape"),
               "test document declares default shape config");
+    }
+
+    const SceneDocument* brickText = library.findByType("brick-text-cinematic");
+    if (brickText) {
+        check(brickText->configString("text", "") == "v0.5.1",
+              "brick-text-cinematic authors v0.5.1 brick-sign text");
+    }
+    const SceneDocument* biomeText = library.findByType("procedural-biome-text");
+    if (biomeText) {
+        check(nearf(biomeText->configFloat("mappingScale", 0.0f), 0.14f,
+                    1.0e-5f),
+              "procedural-biome-text scales mappingScale inversely to 0.14");
     }
 
     const SceneDocument* music = library.findByType("music");

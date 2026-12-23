@@ -148,6 +148,8 @@ int main() {
         check(state.viewer.mappingScale == biome_text_layout::kLabMappingScale &&
                   state.viewer.mappingScale <= 16.0f,
               "biome mapping scale fits the sanitizer bound");
+        check(std::fabs(biome_text_layout::kLabMappingScale - 0.14f) < 1.0e-6f,
+              "biome mapping scale is inverse to the real-world 1.0 painter scale");
         check(std::fabs(state.viewer.mappingScale -
                         biome_text_layout::kLabMappingScale) < 1.0e-5f,
               "biome mapping scale matches layout constant");
