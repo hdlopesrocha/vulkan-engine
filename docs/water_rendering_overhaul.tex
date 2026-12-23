@@ -1,0 +1,454 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[design]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Water Rendering Overhaul\\Environment Profiles, Spectral Waves, Shoreline Physics,\\Optics, Foam, Flow and Water Environments}
+\author{Vulkan Engine}
+\date{23 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section*{Status and scope}
+\label{sec:status}
+This document is the pre-implementation architecture contract for the water
+rendering overhaul. It was written and committed before implementation so the
+data model, shader algorithms, GPU layout, UI, validation scene and test
+contract are explicit before code changes begin. Section~\ref{sec:outcome}
+records the implementation outcome, edit ownership and known limitations after
+the work is integrated. The overhaul stays inside the existing architecture:
+the octree SDF raymarcher remains the only water renderer, its split
+water-shading pipeline stays unchanged, the shared \code{WindField},
+\code{SkyUniform} clock (\code{sky.windTime}) and \code{WeatherSystem} remain
+the single environment source, and no second water pass, render target,
+tessellation mesh, screen-space reflection or separate clock is introduced.
+
+\section{Existing implementation audit}
+\label{sec:audit}
+
+\subsection{CPU data and upload path}
+The per-layer CPU block is \code{WaterSettings}
+(\fpath{src/core/types/WaterSettings.hpp}), a trivially copyable POD holding
+legacy optical controls (refraction, transparency, tint, absorption, IOR,
+reflection/specular), legacy tessellation fields, caustic fields, one
+wind-driven Gerstner swell, a shore-wave fade, foam controls, volumetric
+in-scattering and music-reactive audio input handoff. \code{WaterRenderer}
+(\fpath{src/render/passes/water/WaterRenderer.hpp/.cpp}) no longer draws
+geometry: it owns the per-layer \code{WaterParams} SSBO (set 0 binding 7) and
+the \code{WaterRenderUBO} (binding 10), and converts periods to spatial scales
+on upload. The composite water views are a zeroed dummy 1$\times$1 image
+because water hits are shaded inside the octree raymarch and write the solid
+colour/depth targets. \code{WaterWidget}
+(\fpath{src/ui/widgets/weather/components/WaterWidget.cpp}) is the only authoring
+UI. \code{WeatherSystem::write()} multiplies each layer's authored
+\code{waterColor}, \code{causticColor} and \code{reflectionStrength} by
+seasonal/preset ratios relative to a captured base.
+
+\subsection{GPU parameter and shader call graph}
+\code{WaterParams} (\fpath{src/render/gpu/ssbo/WaterParams.hpp}) is 42
+\code{vec4} (672\,B), mirrored by \fpath{shaders/ssbo/WaterParams.glsl} and
+decoded by \code{waterParamsNamed()} in
+\fpath{shaders/types/WaterParamsNamed.glsl}. The water shader call graph is:
+\begin{itemize}
+  \item \code{OctreeRaymarchWaterShade.frag} includes
+        \code{RaymarchWaterSurface.glsl} (which includes \code{Gerstner.glsl},
+        \code{WaterFoam.glsl} and \code{WindField.glsl}) and then
+        \code{RaymarchShadeBody.glsl}.
+  \item Primary traversal accepts only water faces with
+        $|N_y| > 10^{-3}$ (\code{rmHitAllowed} in \code{RaymarchHitAccept.glsl}),
+        so a water volume exposes its top/bottom surface but rejects vertical
+        side walls.
+  \item \code{rmShadeResolvedHit()} uses \code{waterParams[0]} for every water
+        hit, calls \code{rmWaterSurface()}, then
+        \code{shadeRaymarchWaterSDF()}.
+  \item \code{rmWaterSurface()} samples the shared wind field and calls the
+        single-band \code{waterWaveField()} in \code{Gerstner.glsl}, then adds
+        the FBM \code{waterRippleNormal()} perturbation. It returns a normal, a
+        scalar wave height and two crest/slope scalars; the caller offsets the
+        reflection/refraction shading origin upward by
+        $\min(\max(h,0),1)$ but never moves the primary hit or re-intersects a
+        displaced surface.
+  \item \code{shadeRaymarchWaterSDF()} builds the refraction and reflection
+        rays through \code{RaymarchWaterRefraction.glsl} and
+        \code{RaymarchWaterReflection.glsl}, marches solid roots in one shared
+        layered loop, applies the column absorption/tint in
+        \code{rmWaterRefractionApplyColumn()}, composes with a Schlick-style
+        Fresnel/strength mix, applies SDF sun shadow, volumetric in-scatter,
+        lightning specular and the two foam helpers in \code{WaterFoam.glsl}.
+  \item \code{WaterFoam.glsl} implements advected foam noise, a squared
+        shore mask, crest foam gated to the shore mask, contact foam, foam
+        radiance and single-scattering in-scatter.
+  \item \code{AtmosphericSdf.glsl} separately calls \code{waterRippleNormal()}
+        for secondary atmospheric-SDF water without swell/foam/optics.
+\end{itemize}
+
+\subsection{Verified limitations, dead, reserved and disconnected paths}
+The source inspection found these concrete issues:
+\begin{enumerate}
+  \item \textbf{Flat geometric interface.} The SDF water layer is a flat slab
+        (or island water volume). Waves exist only as a shading normal plus a
+        clamped upward origin shift in the shading stage. There is no displaced
+        ray intersection, no visible crest geometry, no geometric normal
+        consistency between the primary hit, reflection and refraction, and no
+        true wave-height silhouette against terrain or objects.
+  \item \textbf{One sine swell.} \code{Gerstner.glsl} sets
+        \code{WAVE_BANDS = 1}; the band arrays have one constant entry.
+        \code{waveComponent2}, \code{waveCurl} (except ripple height),
+        \code{waveZones}, \code{waveShoal} and reserved fields are unused.
+        \code{waveShape.x} (\code{shoreWaveSlope}) is legacy and unused.
+        \code{waveSteepness} and \code{waveCrestSharpness} only affect the
+        single train.
+  \item \textbf{Wrong shore fade packing.} \code{waterGpuPeriodsToScales()}
+        converts \code{waveMask.x} (\code{shoreWaveFade}, a depth in metres) as
+        if it were a period, storing $1/40 = 0.025$. The shader then treats
+        \code{shoreWaveFade} as a depth, so the intended fade over
+        $0.025$\,m is effectively a step; the deep sentinel hides this on most
+        current scenes.
+  \item \textbf{No shoreline physics.} There is no shoaling, refraction by
+        depth gradient, breaking/curling, run-up/backwash/swash or secondary
+        wave system. \code{waterCrestFoam()} hard-gates all crest foam to the
+        shore mask, so open-water whitecaps are impossible even when the
+        \code{foamWhitecap} concept would apply. \code{waterShoreFoamMask()}
+        uses the measured refracted depth, but the wave normal itself is
+        evaluated without depth (\code{rmWaterSurface()} passes the $-1$
+        deep sentinel).
+  \item \textbf{Optics are minimal.} \code{rmWaterRefractionApplyColumn()}
+        applies single-tint Beer--Lambert absorption and one \code{waterColor}
+        mix; there is no depth-dependent shallow/deep colour, turbidity,
+        suspended particles, underwater visibility limit or effective
+        scattering colour beyond the additive volumetric helper.
+  \item \textbf{Dead caustics and glitter.} \code{causticColor},
+        \code{causticIntensity}, \code{causticSoftness} and
+        \code{glitterIntensity} are packed and editable in the widget but are
+        never consumed by any water shader path (only a debug-mode enum name
+        exists). \code{Caustics} is advertised in the UI without a renderer.
+  \item \textbf{Dead tessellation controls.} \code{tessNearDist},
+        \code{tessFarDist}, \code{tessMinLevel}, \code{tessMaxLevel} and
+        \code{tessNoiseInfluence} are packed but the raymarch water path does
+        not tessellate; only raster-era artifacts remain in comments.
+  \item \textbf{Reflection/refraction roughness and quality.} Reflection rays
+        are ideal mirrors with no roughness or distance-stability roughness;
+        reflection and refraction quality controls do not exist. Reflection
+        LOD is hard-coded to camera distance.
+  \item \textbf{No flow environments.} There is no current direction/speed,
+        river/rapids/waterfall/estuary/lagoon behaviour, obstacle turbulence,
+        sediment transport or vertical/steep sheet flow. Only the fallback wave
+        direction points at a shoreline concept.
+  \item \textbf{Rain and weather coupling is partial.}
+        \code{RaymarchShadeBody.glsl} adds
+        \code{waterLayerRainRipple()} only when the surface-water tile system is
+        enabled; there are no profile-scaled rain splashes, no wind-driven
+        whitecap probability, no storm water roughness change and no profile
+        coupling to the shared weather state besides the wind amplitude and
+        weather colour ratios.
+  \item \textbf{Single layer index.} All water hits use
+        \code{waterParams[0]}, while the SSBO supports an array of layers; the
+        widget supports editing multiple layers. (The overhaul keeps layer 0 as
+        the default so existing scenes are unchanged; validation selects the
+        profile on layer 0 through the UI or headless override.)
+  \item \textbf{Waterfall geometry rejected.} Vertical water side faces are
+        rejected by \code{rmHitAllowed()}, so a waterfall cannot be represented
+        by a vertical water slab without a hook; a steeply tilted top face
+        ($|N_y|>10^{-3}$) is accepted and can carry flow-sheet shading.
+  \item \textbf{Serialization is size-exact.} \code{SceneEnvironment} writes
+        \code{WaterSettings} as a size-prefixed block and \code{readBlock()}
+        rejects a mismatched size. Appending fields to \code{WaterSettings}
+        therefore requires an explicit migration path in \code{SceneEnvironment}
+        or old bundles fail to load.
+\end{enumerate}
+
+\section{Proposed architecture}
+\label{sec:architecture}
+
+\subsection{Data model and profiles}
+\proposed{} We keep every existing \code{WaterSettings} field untouched and
+append new fields at the struct tail so old field offsets remain stable. New
+plain-data types (one public type per header):
+\begin{itemize}
+  \item \code{WaterEnvironmentProfile}: \code{Custom}, \code{Coastal},
+        \code{CalmLake}, \code{WindyLake}, \code{OpenOcean}, \code{CalmSea},
+        \code{RoughSea}, \code{StormySea}, \code{River}, \code{MountainStream},
+        \code{Estuary}, \code{Lagoon}, \code{Rapids}, \code{Waterfall}
+        (stable integer ids, display names, case-insensitive parsing).
+  \item \code{WaterSubProfile}: \code{Default}, \code{Calm}, \code{Rocky},
+        \code{Sandy}, \code{Exposed}, \code{Sheltered}, \code{Breeze},
+        \code{Moderate}, \code{Strong}, \code{Mountain}, \code{Reservoir},
+        \code{Mediterranean}, \code{Atlantic}, \code{Inland}, \code{Tropical},
+        \code{Cold}, \code{Northern}, \code{Fast}, \code{Wide},
+        \code{ShallowRocky}, \code{DeepSlow}, \code{Cascade}, \code{Plunge}.
+  \item \code{WaterWaveSpectrumModel}: \code{Legacy},
+        \code{PiersonMoskowitz}, \code{Jonswap}, \code{Phillips}.
+  \item \code{WaterFlowMode}: \code{Still}, \code{River}, \code{Rapids},
+        \code{Waterfall}.
+  \item \code{WaterWaveBand}: POD wave component (wavelength,
+        amplitude weight, phase speed, steepness, direction offset, directional
+        spread, phase, environmental weight).
+\end{itemize}
+New \code{WaterSettings} fields cover:
+\begin{itemize}
+  \item \emph{profiles}: active profile/sub-profile enums;
+  \item \emph{waves}: spectrum model, 1--4 component count, four independent
+        bands, directional spread, cross-swell ratio/angle, wave-group
+        modulation, phase variation, distance LOD distances, wind directional
+        and spread influence;
+  \item \emph{shoreline}: shoaling strength, breaking depth and steepness,
+        run-up height, backwash strength, swash period, refraction strength,
+        secondary-wave irregularity, wet-sand/foam strength;
+  \item \emph{surface detail}: ripple scale/intensity, surface roughness,
+        small-wave detail;
+  \item \emph{foam}: whitecap threshold/strength, breaking strength, shore
+        strength, turbulence strength, spread, splash strength;
+  \item \emph{optics}: shallow colour and depth, scattering colour and scale,
+        turbidity, turbidity colour, suspended particles, underwater
+        visibility, Fresnel $F_0$, reflection/refraction roughness, caustic
+        depth scale and speed;
+  \item \emph{weather response}: rain response, rain splash, wind roughness
+        and wind whitecap response;
+  \item \emph{flow}: flow mode, speed, direction, turbulence, obstacle
+        interaction, sediment, terrain-derived flow toggle, vertical drop;
+  \item \emph{quality}: simulation quality, reflection quality, refraction
+        quality.
+\end{itemize}
+Existing scenes deserialize with \code{Custom}/\code{Default}/\code{Legacy}
+defaults and zero-strength new features (no change to prior appearance).
+\code{SceneEnvironment} format version is bumped and a prefix-compatible
+\code{WaterSettings} reader loads older blocks into a default-initialized
+struct; newer blocks still require an exact match.
+
+\code{WaterProfiles} (\fpath{src/world/weather/WaterProfiles.hpp/.cpp})
+provides \code{applyWaterEnvironmentProfile(WaterSettings\&, profile,
+sub-profile)}, \code{clampWaterSettings()}, profile/sub-profile names and
+coherent presets. Each profile sets \emph{all} relevant fields: wave bands,
+spectrum model, wind response, shoreline physics, optics/turbidity,
+foam/whitecaps, flow, rain/wind response and quality defaults. Sub-profiles
+modulate the base profile (for example tropical sea warm shallow colour and
+high transparency; northern sea grey-green cold water and stronger wind
+roughness; rocky coast stronger obstacle/impact foam; reservoir calmer lake).
+Selecting a profile replaces the full parameter block; every value remains
+independently editable afterwards.
+
+\subsection{GPU parameter layout}
+\proposed{} \code{WaterParams} appends named \code{vec4} blocks (counted and
+pinned by \code{static_assert} size/offset checks in C++ and a parity test):
+profile/flow, wave spectrum/profile, four band pairs, shoreline, surface,
+foam, optics colours/roughnesses/turbidity, weather response and quality.
+Packing moves into a small standalone helper under
+\fpath{src/render/passes/water/} (no Vulkan dependency) so the CPU test can
+verify exact byte offsets against the GLSL struct, period-to-scale conversion
+and round-trip defaults. \code{WaterParamsNamed.glsl} appends decoded named
+fields without moving existing ones; all shader math stays in owned water
+includes.
+
+\subsection{Wave system}
+\proposed{} \code{Gerstner.glsl} gains a spectral path selected by
+\code{waveSpectrumModel} (Legacy keeps the exact old single train and its
+fallback behaviour). In spectral mode the field is a sum of
+$N\le4$ independent analytic Gerstner components with:
+\begin{equation}
+  k_i = \frac{2\pi}{\lambda_i},\qquad
+  \omega_i = k_i c_i \;\text{or}\; \sqrt{g k_i},\qquad
+  \theta_i = k_i\,\mathbf{d}_i\!\cdot\!\mathbf{x}
+             - \omega_i t + \phi_i + \psi_i(\mathbf{x},t).
+\end{equation}
+Each band uses its own direction offset, wavelength, speed, phase, steepness
+and amplitude weight, plus a directional-spread pair (two side lobes rotated
+by $\pm\sigma_i$ with split energy) when spread $>0$. The shared wind speed
+scales amplitude, spread, whitecap probability and roughness through the
+saturating response; the shared wind direction blends with the authored/flow
+direction by the profile's wind-direction influence. An analytic spectral
+weight (Pierson--Moskowitz, JONSWAP peak enhancement or Phillips saturation)
+redistributes energy between bands while the explicit band fields remain
+authoritative at the UI level. Low-frequency wave groups modulate amplitude,
+and a deterministic hash/phase warp breaks sine repetition without any
+independent time source; all phases use \code{sky.windTime}. Analytic
+derivatives produce the height gradient and Gerstner Jacobian exactly; the
+Jacobian determinant also yields the breaking/steepness measure used by foam
+and shoreline physics. Distance LOD fades the higher bands using the
+pixel footprint and the profile's LOD distances, replacing the dead
+tessellation knobs with real SDF-path detail LOD. The existing
+\code{waterWaveField()} signature and \code{WaterWaveField} fields are
+preserved (existing unused fields such as \code{breaking}, \code{steepness},
+\code{foam} are now populated), so existing call sites keep working.
+
+\subsection{Shoreline physics}
+\proposed{} \fpath{shaders/includes/weather/WaterShoreline.glsl} derives a
+local depth state from the measured water-column depth or the supplied
+approximation: deep/intermediate/shallow/breaker/swash zones are continuous
+smoothsteps, never hard bands. Shoaling uses a Green's-law-like growth
+$(h_0/h)^{1/4}$ capped by breaking depth, wave direction bends toward the
+authored shore direction (and an optional depth-gradient vector), breaking
+steepness/Jacobian folds into a curling crest profile and foam/whitewater
+release, and a deterministic swash phase drives run-up, backwash and
+contact foam pulse with secondary waves. Whitecaps use wave steepness,
+wind speed and the profile whitecap threshold offshore, independent of the
+shore mask. All wave consumers (normal/height, foam, optics/caustics,
+reflection/refraction origin) call the same wave/shore field so the surface
+motion is coherent. For SDF hit points the measured refracted column depth is
+the primary depth; before the refraction lobe is traced the shader uses a
+conservative deep estimate, and a documented hook lets the integrator feed the
+measured depth back to the final normal/foam/optics pass. No new per-pixel
+depth ray march is added.
+
+\subsection{Geometry and normals}
+\proposed{} \code{RaymarchWaterSurface.glsl} adds
+\code{rmWaterSurfaceDisplaced()}, which keeps the flat SDF primary traversal
+but re-intersects the analytic displaced surface along the camera ray with a
+bounded Newton/fixed-point solve (3--5 iterations, clamped to the wave
+amplitude, skipped at grazing angles or non-upward normals). It evaluates
+height, Gerstner horizontal displacement and analytic gradient at the solved
+point, builds a consistent geometric normal and ripple detail normal, and
+returns the displaced position used for reflection/refraction origins,
+foam and shading. This produces true visible crests and silhouettes without
+changing octree traversal, budgets, hit records or writing QEF/triangles.
+Refraction starts just below the displaced interface along the interface
+normal; reflection starts just above it. The original
+\code{rmWaterSurface()} wrapper remains available so existing call sites
+compile; exact hook snippets for \code{RaymarchShadeBody.glsl} (calling the
+displaced overload and feeding measured depth to the final optics/foam pass),
+for waterfall steep faces in hit acceptance and for passing layer index
+\code{nearestBrush} are documented in the implementation outcome and shader
+API. Steep waterfall sheets are handled as flow sheets with vertical
+streak flow and splash/foam rather than rotated horizontal swells.
+
+\subsection{Optics, colours and caustics}
+\proposed{} \fpath{shaders/includes/weather/WaterOptics.glsl} provides:
+depth-dependent shallow/deep colour mixing, turbidity/suspended-particle
+scattering mixed into the column, effective Beer--Lambert absorption with a
+visibility clamp, Fresnel $F_0$ and roughness-aware mirror weight,
+distance-stable reflection/refraction roughness (micro-normal jitter computed
+deterministically from the shared clock), sun-lit caustic irradiance from the
+same wave curvature/Jacobian (inverse-Jacobian focusing with softness clamp
+and depth attenuation) and sun glitter. The refracted column applies the
+effective optical column without a second traversal; the reflection helper
+adds roughness and distance stability; caustic/glitter helpers are exposed for
+the integration hook into the bed colour and specular term. Manual
+\code{waterColor}, \code{waterTint}, absorption, transparency, Fresnel power
+and reflection-strength controls retain their meaning.
+
+\subsection{Foam and flow}
+\proposed{} \fpath{shaders/includes/weather/WaterFoam.glsl} gains distinct
+whitecap, breaking/curling, shoreline run-up/backwash, trailing/decay,
+turbulence/rapids/waterfall and obstacle-impact foam masks. All use advected
+2D/3D noise, flow advection, depth and wave fields with irregular edges, are
+modulated by coverage/edge/decay and share the wave/shore state. Flow
+environments in \fpath{shaders/includes/weather/WaterEnvironment.glsl} add a
+current vector (authored direction/speed or terrain-depth-derived), river
+chop, localized rapid/obstacle turbulence, waterfall sheet flow, estuarine
+mixing blends, sediment turbidity and reflective distortion by current. A
+waterfall/steep face uses flow streaks along the downhill/vertical direction
+with splash foam at the pool impact; still water keeps the legacy behaviour.
+
+\subsection{Rain, wind and weather integration}
+\proposed{} \code{WaterEnvironment.glsl} samples the shared
+\code{windSVF()} and \code{sky.precipitationFx.x} (live rain intensity) with
+\code{sky.windTime}. Rain adds deterministic expanding circular ripple
+impulses, micro-chop and splash roughness scaled by profile rain response;
+wind scales amplitude, frequency/spread, whitecaps, storm waves and surface
+roughness; calm weather calms lakes; lightning reflection/sky radiance in
+\code{RaymarchWaterReflection.glsl} is preserved. No independent clock is
+introduced.
+
+\subsection{UI, validation scene and tests}
+\proposed{} \code{WaterWidget} is reorganised into the required sections
+Environment, Waves, Shoreline, Surface Detail, Foam, Optical, Flow and
+Quality/Performance with an Environment Profile and Sub-profile combo that
+applies complete presets, preserves all legacy controls and uploads every
+edit. All controls map to packed GPU parameters.
+\fpath{assets/scenes/water-environments.vkscene} is a built-in validation
+scene (\code{sceneType} \code{water-environments}) with nine authored spatial
+environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough
+sea, river with rocks, estuary, sheltered lagoon, waterfall and rapids) using
+generic document objects, one water layer and nine camera presets selected by
+\code{VULKAN_WATER_ENV_VIEW}. A headless \code{VULKAN_WATER_PROFILE} override
+in \code{WeatherSystem::applyEnvOverrides()} selects a coherent profile for
+captures without touching per-scene code. CPU tests
+(\fpath{tests/water_environment_test.cpp}, extended
+\fpath{tests/weather_water_test.cpp}) check profile defaults and selection,
+sub-profiles, legacy defaults/migration, exact CPU/GPU layout parity,
+wave determinism/amplitude/direction/superposition, depth/shoaling/breaking
+transitions, flow direction, finite analytic normals, foam masks, LOD
+stability and shader source markers. Standalone compilation with
+\code{g++} runs under \fpath{logs/water-overhaul/}. GPU visual validation
+(Maximum graphics mode, all nine views, validation-log grep, screenshot
+comparison of profiles) is documented for the integrating agent because the
+subagent cannot run the app or build.
+
+\section{Performance and Vulkan parity}
+\proposed{} The overhaul keeps three frames in flight, Synchronization2,
+dynamic rendering and the existing descriptor/SSBO binding (set 0 binding 7).
+No descriptor layout change is required. Analytic wave evaluation is
+$O(N)$ per shaded water pixel with $N\le4$ bands and quality-scaled loops;
+distant pixels fade high-frequency bands (analytic anti-aliasing plus
+profile LOD), displaced re-intersection is a bounded 3--5 iteration scalar
+solve with no extra traversal, and reflection/refraction lobe gates and
+step-budget LOD remain intact. Quality fields scale the reflection step
+budget, refraction lobe budget/effective thickness, wave band count and
+detail, and shader loop bounds. Test scripts measure CPU packing/profile
+time and compile standalone; GPU cost is to be recorded by the integrating
+agent under \fpath{logs/water-overhaul/} (per-pass timings with
+\code{VULKAN_BENCH_REPORT=1} and Maximum preset).
+
+\section{Testing plan}
+\proposed{}
+\begin{itemize}
+  \item CPU unit tests for profile enum/name parse, every profile preset
+        coherence (positive wave amplitude, valid bands, finite optics, flow
+        direction for rivers/waterfalls), sub-profile modulation, legacy
+        defaults and migration reader on an old-sized block.
+  \item Layout tests: \code{sizeof}/\code{alignof}/\code{offsetof} of
+        \code{WaterParams}, GLSL field count/order parity and
+        \code{WaterSettings} trivially-copyable/round-trip.
+  \item Wave math reference tests (CPU mirror) for determinism, direction
+        steering, amplitude scaling, superposition, analytic gradient
+        consistency, LOD band fading and normal normalization.
+  \item Shoreline reference tests for monotonic shoaling toward the break
+        point, breaking threshold continuity, run-up/backwash phase, flow
+        direction and foam generation masks.
+  \item Source/contract tests for new shader includes, hooks, scene document
+        markers and widget sections.
+  \item Standalone \code{g++} runs logged under \fpath{logs/water-overhaul/};
+        no concurrent app build or GPU run by this subagent.
+\end{itemize}
+
+\section{Implementation outcome}
+\label{sec:outcome}
+To be completed after implementation with actual files, profiles, tests,
+validation instructions, results and honest limitations.
+
+\end{document}
