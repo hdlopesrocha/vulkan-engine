@@ -44,12 +44,6 @@ void DropletRenderer::init(VulkanApp* vkApp) {
     pcr.offset = 0;
     pcr.size = sizeof(DropletRenderPC);
 
-    const VkDescriptorSetLayout setLayouts[2] = {vkApp->getDescriptorSetLayout(), setLayout_};
-    layout_ = vkApp->createPipelineLayout(
-        setLayouts, 2, &pcr, 1, 0, "DropletRenderer: layout");
-    if (layout_ == VK_NULL_HANDLE)
-        throw std::runtime_error("DropletRenderer: pipeline layout");
-
     VkDescriptorPoolSize ps[2] = {};
     ps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     ps[0].descriptorCount = kSlots;
@@ -122,8 +116,8 @@ void DropletRenderer::init(VulkanApp* vkApp) {
     // The billboard is generated from gl_VertexIndex: no vertex input state.
     auto [pipeline, layout] = vkApp->createGraphicsPipeline(
         {stages[0], stages[1]}, {}, {}, {vkApp->getDescriptorSetLayout(), setLayout_}, &pcr, cfg);
-    (void)layout; // registered by the helper; layout_ above is the owned one
     pipeline_ = pipeline;
+    layout_ = layout;
 }
 
 void DropletRenderer::destroy(VulkanApp* vkApp) {
