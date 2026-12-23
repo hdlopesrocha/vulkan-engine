@@ -40,6 +40,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party/Vulkan-
     src/geometry/procedural/ProceduralSdfGraphCompiler.cpp \
     src/geometry/procedural/ProceduralSdfGraphValidation.cpp \
     src/geometry/procedural/ProceduralSdfGraphGpuPack.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralTextureSourceMetrics.cpp \
