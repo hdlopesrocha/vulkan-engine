@@ -14,7 +14,7 @@ new one rather than silently rewriting history.
 \begin{tikzpicture}[every node/.style={font=\scriptsize},node distance=5mm and 6mm]
   \node[cpu,text width=3.25cm,align=center] (runtime) {\textbf{Runtime}\\[1pt]modern Vulkan 1.3/1.4\\feature-gated API\\sync2, dynamic rendering\\3 frames in flight};
   \node[gpu,text width=3.35cm,align=center,below left=8mm and 0mm of runtime] (field) {\textbf{Authoritative field}\\[1pt]octree SDF terrain/water\\conservative Lipschitz march\\split trace $\rightarrow$ shade};
-  \node[gpu,text width=3.35cm,align=center,below=8mm of runtime] (materials) {\textbf{Materials and mapping}\\[1pt]113 procedural profiles\\SDF graph studio / Lab\\hierarchical mix, 3 mapping modes};
+  \node[gpu,text width=3.35cm,align=center,below=8mm of runtime] (materials) {\textbf{Materials and mapping}\\[1pt]113 base profiles, 161 material files\\SDF graph studio / Lab\\hierarchical mix, 3 mapping modes};
   \node[io,text width=3.35cm,align=center,below right=8mm and 0mm of runtime] (transport) {\textbf{Transport and visibility}\\[1pt]8 B/px visibility map\\opacity accumulation\\unified A--F flags, default D$\mid$E};
   \node[mem,text width=3.5cm,align=center,below=24mm of materials] (world) {\textbf{Worlds and ownership}\\[1pt]scene-owned lights and weather\\scene-local / global forests\\shared cards, memory guard};
   \node[cold,text width=3.5cm,align=center,below=8mm of world] (evidence) {\textbf{Evidence and automation}\\[1pt]CPU mirrors, GPU bounds checks\\validation-clean captures\\agent server, benchmarks, handbook};
@@ -57,7 +57,7 @@ ADR-02 & \statusCurrent & Split octree trace/shade/water pipeline plus a separat
 ADR-03 & \statusCurrent & Ray-marched octree SDF terrain and water are authoritative geometry; rasterization draws cards, effects, debug and the composite; CPU Surface Nets is offline/export only. & \fpath{src/render/passes/octree/}, \fpath{src/geometry/octree/}, \fpath{src/world/scenes/export/BlenderExport}. \\
 ADR-04 & \statusCurrent & Conservative regional Lipschitz bound plus guaranteed clearance drives every sphere-trace step, with cell-boundary clamping and conservative fallback. & \fpath{shaders/includes/octree/RaymarchPrelude.glsl}, \fpath{src/geometry/procedural/ProceduralSdfBounds}. \\
 ADR-05 & \statusCurrent & A trilinear base field carries folded displacement, secondary-SDF CSG and dynamic snow; Minimal keeps the flat base, Maximum enables true displacement/CSG. & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{src/core/settings/Settings}. \\
-ADR-06 & \statusCurrent & Procedural 3D SDF materials for all 113 source packs with 288-byte profiles, geometry-only trace variants, lazy async variants and SPIR-V size guards. & \fpath{shaders/includes/procedural/}, \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{src/core/types/BrushIndex}. \\
+ADR-06 & \statusCurrent & Procedural 3D SDF materials for all 113 source packs (expanded to 14 categories/161 material files/112 recipes) with 288-byte profiles, geometry-only trace variants, lazy async variants and SPIR-V size guards. & \fpath{shaders/includes/procedural/}, \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{src/geometry/procedural/ProceduralMaterialRecipeCatalog.*}, \fpath{src/core/types/BrushIndex}. \\
 ADR-07 & \statusCurrent & A compute-only GPU procedural generator writes the existing five texture arrays, with baked previews/fallback and no CPU texture generation on the live path. & \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{shaders/computation/procedural/}. \\
 ADR-08 & \statusCurrent & A data-driven bounded GPU SDF graph studio and Lab composition table (215{,}776 bytes) compose authored definitions and live edits without octree rebuilds; a CPU compiler validates/DCEs/remaps/compacts graphs for packing. & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{src/geometry/procedural/lab/}, \fpath{src/geometry/procedural/ProceduralSdfGraphCompiler}, \fpath{src/app/controllers/ProceduralTextureLabGpu}. \\
 ADR-09 & \statusCurrent & Two-level hierarchical terrain material mixing (Material Groups and Terrain Group Mixers) drives both shading and vegetation density from authored data. & \fpath{src/geometry/materials/}, \fpath{src/world/vegetation/}, \fpath{src/world/scenes/SceneMaterialGroups}. \\
@@ -68,7 +68,7 @@ ADR-13 & \statusCurrent & Unified pipeline management: canonical descriptions, r
 ADR-14 & \statusCurrent & Every scene owns its light collection, weather system and environment document; tab switches mirror/restore live blocks and never share lights or weather. & \fpath{src/world/scenes/SceneEnvironment}, \fpath{src/world/weather/}, \fpath{src/world/lighting/}. \\
 ADR-15 & \statusCurrent & Per-scene light collections support directional and point lights; Moon physical direction/Moonlight is separated from artistic Moon Illusion disc/halo magnification. & \fpath{src/world/lighting/}, \fpath{weather/Moon*}, \fpath{src/world/scenes/SceneLightPresets}. \\
 ADR-16 & \statusCurrent & The sky renders through a view-independent equirectangular probe cached by input signature; stars/Milky Way/Moon share the physical view direction. & \fpath{src/render/passes/sky/}, \fpath{src/app/MyApp.hpp}. \\
-ADR-17 & \statusCurrent & Water layers are octree roots shaded in the shared raymarch body; compact secondary water hits and explicit lobes replace a raster water pass. & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{src/render/passes/water/}. \\
+ADR-17 & \statusCurrent & Water layers are octree roots shaded in the shared raymarch body with profile/spectral waves, shoreline/optics/foam/flow and displaced re-intersection; compact secondary water hits and explicit lobes replace a raster water pass. & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/includes/weather/Water*.glsl}, \fpath{src/render/passes/water/}. \\
 ADR-18 & \statusCurrent & Live grass placement is the CPU \code{VegetationSampler} over the published raymarch table (feeding both default SDF-repetition grass patches and legacy bladed tufts); the GPU placement compute shader is retained as a reference path, not dispatched. & \fpath{src/app/controllers/VegetationSampler}, \fpath{src/app/controllers/SdfVegetationSceneBuilder}, \fpath{shaders/computation/vegetation/VegetationPlacement.comp}. \\
 ADR-22 & \statusCurrent & Default \code{GrassMode::Sdf}: wind-reactive \code{SDF\_PRIM\_GRASS} patches (four meadow variants, radial flower, broad-leaf plant) and \code{SDF\_PRIM\_LEAF\_CLUSTER} tree crowns render in the generic SDF pass with a per-ray wind cache; legacy bladed tufts and leaf cards remain selectable (\code{Bladed}, \code{sdfLeaves=false}). & \fpath{shaders/includes/sdf/SdfVegetation.glsl}, \fpath{src/app/controllers/SdfVegetationSceneBuilder}, \fpath{src/render/passes/sdf/SdfRenderer}, \fpath{src/core/settings/SdfVegetationSettings.hpp}. \\
 ADR-19 & \statusCurrent & Trees use a shared local-space leaf-card template per model plus a 12$\times$4 impostor atlas per family/generation for near/far hand-off; card bytes scale with models, not trees. & \fpath{src/world/trees/TreeImpostor}, \fpath{src/render/passes/foliage/}, \fpath{src/world/layers/LayerImpostor}. \\
@@ -82,6 +82,13 @@ ADR-26 & \statusCurrent & Adaptive multi-representation SDF compression (recursi
 ADR-27 & \statusCurrent & Exact octree traversal/shading optimizations are a runtime bitmask (default 483) with reference mode 0; split shading depth-rejects cleared misses with pinned viewport depth $[1,1]$, restores $[0,1]$ after each shade draw for later raster passes, while hit depth is clamped one ULP below 1.0; hit-record clears stay; telemetry-only traversal counters; coarse-LOD child skip, budget-refund batched descent and ancestor-stack rebuild are opt-in experimental after photo-diff validation; compact records / temporal caches / alternative hierarchies deferred. & \fpath{shaders/includes/octree/RaymarchPrelude.glsl}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}, \fpath{docs/reports/rendering_optimization_2026-12-19.tex}. \\
 ADR-28 & \statusCurrent & Surface Effects sidecar at bindings 47/48 with page-planned transactional growth, combined-field geometric layers incl. Graph masks/geometry, per-contribution appearance composition, field-safe mapping context and unified Graph request queue. & \fpath{src/geometry/materials/}, \fpath{shaders/includes/surfaceeffects/}, \fpath{shaders/includes/octree/SurfaceEffectField.glsl}, \fpath{src/render/gpu/resources/MaterialManager.cpp}. \\
 ADR-29 & \statusCurrent & Unified procedural surface runtime (SurfaceRuntime, canonical rmEvaluateSurfaceGeometry, Graph runtime in flat/geometry-only modules, CPU Graph compiler) with explicit RADV/Rembrandt compile-budget workarounds (procedural solid-shade compact fallback, water-only Graph appearance skip, single static GI/continuation trace call site). & \fpath{shaders/includes/surface/}, \fpath{shaders/includes/octree/RaymarchCompactTrace.glsl}, \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/includes/surfaceeffects/SurfaceEffectShading.glsl}, \fpath{docs/unified_procedural_surface_evaluation.tex}. \\
+ADR-31 & \statusCurrent & Procedural material library expanded to 14 categorized folders/161 material files/112 recipes with continuous 3D coordinates, true positive/negative multi-scale SDF displacement, conservative Lipschitz bounds and final-field six-tap central-difference normals shared by primary/CSG/shadow/GI/water paths. & \fpath{shaders/includes/procedural/}, \fpath{src/geometry/procedural/}, \fpath{shaders/includes/octree/RaymarchField.glsl}, \fpath{docs/dynamic_materials_true_displacement.tex}. \\
+ADR-32 & \statusCurrent & Water rendering overhaul: 14 environment profiles/23 sub-profiles, four-band spectral Gerstner waves, displaced surface re-intersection, shoreline/optics/foam/flow/weather response, 69-vec4/1104 B WaterParams preserving legacy offsets and SceneEnvironment v10 migration. & \fpath{shaders/includes/weather/Water*.glsl}, \fpath{shaders/includes/octree/RaymarchWater*.glsl}, \fpath{src/world/weather/WaterProfiles.*}, \fpath{docs/water_rendering_overhaul.tex}. \\
+ADR-33 & \statusCurrent & OSM rivers painted into the opaque terrain with paint-only geometry invariant, \code{RiverPaintBrush} HSV marker and animated downhill \code{RiverSurface.glsl} overlay; lakes remain transparent prisms. & \fpath{src/world/scenes/InlandWaterStamp.*}, \fpath{src/world/scenes/RiverSurfaceConfig.*}, \fpath{src/geometry/brushes/brush/RiverPaintBrush.*}, \fpath{shaders/includes/octree/RiverSurface.glsl}. \\
+ADR-34 & \statusCurrent & Dedicated football-pitch SDF grass primitive \code{PitchGrass=14} (105x68 m painted turf + analytic markings, dense curved blades, 48 B packing, radius-tied hit epsilon), built independently of biome vegetation samples. & \fpath{src/geometry/sdf/types/SdfPitchGrass.*}, \fpath{shaders/includes/sdf/SdfPitchGrass.glsl}, \fpath{shaders/renderer/sdf/SdfRenderer.frag}, \fpath{tests/football_stadium_pitch_test.cpp}. \\
+ADR-35 & \statusCurrent & Multilayer human anatomy data/geometry system (133 bones/36 regions/15 layers, grouped multisublayer SDF, incremental deformer, 2048 dynamic bodies), 150-track kinematic walk animation and clean validation stills project/scene. & \fpath{src/core/character/}, \fpath{src/geometry/character/}, \fpath{src/world/characters/}, \fpath{docs/human_anatomy_multilayer.tex}, \fpath{docs/specs/human-anatomy-validation.md}. \\
+ADR-36 & \statusCurrent & Tree Lab botanical library (30 species entries, five non-scalar stages, roots/bark/features/season/flowers/fruits), v2 documents with complete VK model export/LOD metadata, 150-entry committed validation library and wired \code{tree-lab-validation} scene. & \fpath{src/world/trees/}, \fpath{src/world/scenes/components/TreeLabValidationScene.*}, \fpath{assets/trees/library/}, \fpath{docs/tree_lab_botanical_evolution.tex}. \\
+ADR-37 & \statusCurrent & Branding banner default (\code{OverlayLayer::brandingDefaults()}, single 480 px green-keyed looping video) on every sequence/preset with \code{*_banner.mp4} outputs preserving legacy clean MP4s; real-world 1 m texture-scale convention (\code{painterScale=1.0}) for all built-in scenes except Main. & \fpath{src/core/animation/OverlayLayer.*}, \fpath{scripts/render_cinematics.sh}, \fpath{assets/animations/README.md}, \fpath{assets/scenes/README.md}, \fpath{docs/specs/scene-document.md}. \\
 \bottomrule
 \end{longtable}
 
@@ -807,7 +814,7 @@ editors remain future work. \textbf{Evidence:}
 \fpath{src/app/controllers/AgentController.cpp},
 \fpath{src/server/web/src/animation/},
 \fpath{src/server/web/src/components/animation/},
-\fpath{tests/animation_editor_api_test.cpp} (511 checks),
+\fpath{tests/animation_editor_api_test.cpp} (534 checks),
 \fpath{tests/web_animation_graph_test.mjs} (13 tests),
 \fpath{scripts/test_animation_graph_editor.sh},
 \fpath{docs/animation_graph_editor_architecture.tex},
@@ -815,6 +822,182 @@ editors remain future work. \textbf{Evidence:}
 \fpath{docs/specs/animation-graph-editor.md},
 \fpath{logs/animation-graph/}.
 
+
+\paragraph{ADR-31 --- True-displacement procedural material library and shared final-field normals (\statusCurrent).}
+\textbf{Context:} the 113 base procedural profiles were world-anchored, used a
+single signed scalar displacement/CSG shell and separate four-tap tetrahedral
+CSG/displaced normal estimates, and the per-material GLSL lived in flat family
+files. \textbf{Decision:} preserve the 288-byte record layout and 113 base
+indices/caches, reclaim reserved encoding space for continuous world/local
+coordinates (frequency, origin, yaw in \code{lipParams.z}/\code{cellOffset}),
+a 24-bit asymmetric displacement control word (\code{lipParams.w}) and gravel
+lattice offset bit 4, and replace the material library with 14 category
+folders holding 161 material GLSL files (113 base + 48 expanded subtypes), 14
+\code{Category.glsl} dispatchers, 14 \code{Recipe.glsl} builders (189 files)
+and a 112-entry recipe catalogue (48 subtypes + 64 curated existing). Add
+analytic subtype detail bounds, multi-scale positive/negative displacement and
+six-tap central-difference final-field normals over the canonical
+\code{rmEvaluateSurfaceGeometry()} field for primary/CSG/shadow/GI/water solid
+hits, with appearance/emission propagation through \code{MaterialMixSample}.
+\textbf{Consequences:} expanded subtype geometry/GPU validation is partly
+pending and the six-sample normal/step cost is higher than the old tetrahedral
+stencil; the legacy per-material recipe parameters primarily drive generator/
+preview/fallback builds while live base octree variants use the Graph runtime
+plus shared displacement/subtype/appearance injection. \textbf{Evidence:}
+\fpath{src/geometry/procedural/ProceduralMaterialRecipeCatalog.*},
+\fpath{shaders/includes/procedural/}, \fpath{tests/procedural_material_test.cpp}
+(2534 checks), \fpath{tests/procedural_displacement_test.cpp} (2056 checks),
+\fpath{docs/dynamic_materials_true_displacement.tex}, \fpath{logs/integration/procedural_materials.log}.
+
+\paragraph{ADR-32 --- Water profiles, spectral waves, shoreline optics and displaced shading (\statusCurrent).}
+\textbf{Context:} the previous water layer had one flat SDF interface with
+shading-only normals, a legacy single Gerstner train, dead/reserved fields and
+no coherent shoreline/flow/rain response. \textbf{Decision:} add 14 environment
+profiles and 23 sub-profiles with coherent editable presets; extend
+\code{WaterSettings}/\code{WaterParams} to 69 \code{vec4} (1104 B, legacy
+0--41 preserved) and \code{SceneEnvironment} format 10 with prefix migration;
+implement 1--4 band analytic spectral Gerstner waves with PM/JONSWAP/Phillips/
+directional-spread envelopes, analytic Jacobian normals and LOD; compute
+shoreline shoaling/refraction/breaking/curl/run-up/backwash/swash from
+measured refracted depth, optics/turbidity/suspended particles/Beer--Lambert/
+caustics/glitter/roughness Fresnel, foam types (whitecaps/breaking/shore/flow/
+rain) and flow/waterfall/rapids/weather response in binding-free shader
+helpers; add bounded fixed-point displaced-surface re-intersection
+(\code{rmWaterSurfaceDisplaced}) and wire the integration hooks in
+\code{RaymarchShadeBody}/\code{SolidSurface}/\code{RaymarchHitAccept}
+(per-layer params, displaced primary hit, roughness/displaced/budget lobe
+helpers, caustic-aware refraction column, measured-depth wave update before
+foam, sun glitter, vertical waterfall wall acceptance); add the
+\code{water-environments} nine-view validation scene and widget sections.
+\textbf{Consequences:} the flat SDF plane still owns traversal/budgets/hit
+records/shadows while shading moves the hit; compact/water-only hit path uses
+flat deep-field normal and \code{waterParams[0]}; no FFT/hydraulic ocean solve
+and shoreline/flow use authored shore direction and deterministic terrain-slope
+proxy; profile presets are coherent starts, not calibrated measurements.
+\textbf{Evidence:} \fpath{src/world/weather/WaterProfiles.*},
+\fpath{shaders/includes/weather/Water*.glsl}, \fpath{tests/water_environment_test.cpp}
+(348 checks), \fpath{tests/weather_water_test.cpp} (260 checks),
+\fpath{docs/water_rendering_overhaul.tex}, \fpath{logs/water-overhaul/}.
+
+\paragraph{ADR-33 --- Painted OSM rivers over opaque terrain (\statusCurrent).}
+\textbf{Context:} carving or stamping rivers as transparent SDF ribbons through
+the coarse 125--200 m satellite terrain produced marching/refinement problems
+and styling inconsistent with the terrain material. \textbf{Decision:}
+\code{InlandWaterStamp::stampInlandWater} stamps only lakes as transparent
+prisms (\code{SimpleBrush(1)}, 8 m tile); \code{paintInlandRivers} paints OSM
+rivers/streams/levadas longer than 500 m into the opaque terrain with
+\code{PaintSignedDistanceOperation} and \code{RiverPaintBrush}, resampling
+every 10 m, minimum width 48 m, tile 8 m, preserving the base material and
+writing HSV marker \code{(-720,4,4)}; \code{RiverSurfaceConfig} parses
+\code{sceneConfiguration.riverPaint}; \code{RiverSurface.glsl} consumes the
+marker and composites an animated downhill flow/ripple/foam overlay into the
+existing normal/reflection path; \code{VULKAN_NO_INLAND_WATER} skips lakes and
+rivers. \textbf{Consequences:} terrain geometry/field is bit-identical and no
+extra uniform is required; per-scene \code{riverPaint} flow/colour overrides
+are parsed but not yet forwarded to the shader (defaults used). \textbf{Evidence:}
+\fpath{src/world/scenes/InlandWaterStamp.*}, \fpath{src/world/scenes/RiverSurfaceConfig.*},
+\fpath{src/geometry/brushes/brush/RiverPaintBrush.*},
+\fpath{shaders/includes/octree/RiverSurface.glsl}, \fpath{tests/river_surface_test.cpp}
+(152 checks), \fpath{docs/specs/lisbon.md}, \fpath{docs/specs/madeira.md}.
+
+\paragraph{ADR-34 --- Dedicated football-pitch SDF grass (\statusCurrent).}
+\textbf{Context:} a marked 105x68 m stadium pitch needed real mown-blade
+silhouette and crisp markings without raised line SDF boxes, mesh
+tessellation or biome vegetation samples. \textbf{Decision:} add
+\code{SdfPrimitiveType::PitchGrass = 14}, CPU twin \code{SdfPitchGrass} and
+\code{SdfPitchGrass.glsl}; pack parameters in the existing 48 B definition;
+evaluate 48 curved two-segment tapered blades per 0.125 m cell (3072 blades/m²,
+25--45 mm tall, 3--5 mm wide) plus a painted flat turf slab with analytic
+touch/goal/halfway lines, centre circle/spot, penalty/six-yard boxes, penalty
+spots/arcs, corner arcs, 4 mm edges/wear, 5.25 m mowing stripes and wind/LOD;
+tie hit epsilon and the sphere-trace step floor to blade radius in
+\code{SdfRenderer.frag}; enable via \code{sceneConfiguration.pitchGrass} and
+build/merge the pitch scene independently of biome samples in
+\code{MyApp::syncSdfVegetationScene()}. Remove raised stadium line SDFs and
+set the stadium model's \code{graphicsPolicy} to SDF vegetation. \textbf{Consequences:}
+CPU contracts pass (126 pitch / 90 scene / 171 SDF checks); visual Maximum
+captures remain a separate validation step. \textbf{Evidence:}
+\fpath{src/geometry/sdf/types/SdfPitchGrass.*},
+\fpath{shaders/includes/sdf/SdfPitchGrass.glsl}, \fpath{src/app/MyApp.cpp},
+\fpath{assets/scenes/football-stadium.vkscene},
+\fpath{assets/models/stadium/football-stadium.vkmodel},
+\fpath{docs/specs/scene-document.md}.
+
+\paragraph{ADR-35 --- Multilayer kinematic human anatomy and validation stills (\statusCurrent).}
+\textbf{Context:} the initial 18-bone/17-region/30-body human slice could not
+represent individual muscles/tendons/fascia/fat/skin/face/hands/feet, and no
+deterministic inspection workflow existed. \textbf{Decision:} implement the
+multilayer anatomy data model (133 bones, 36 regions, 15 tissue layers, 75
+landmarks, 133 muscles, 46 tendons, 60 fascia structures, regional fat/skin/
+face/hands/feet/posture/proportions/asymmetry/presets/validation cameras) and
+grouped multisublayer SDF builder/incremental deformer (~1498 primitives
+default 1.75 m; rounded-box kind 11, styles 0--23; dynamic SDF capacity 2048);
+use kinematic contraction and rigid skin/fat modulation plus breathing/
+heartbeat/sway (no FEM/soft-body); add the 150-track kinematic walk project
+shared through \code{CharacterPropertyChannels}/registry
+\code{Character.<DisplayName>.Rotation}; add \code{human-anatomy-validation}
+scene + metadata, clean 11-view PNG validation project/autotest and env hooks.
+\textbf{Consequences:} anatomy is a procedural parametric approximation, not a
+sourced anthropometric/cadaveric dataset or soft-tissue physics; dynamic SDF
+loop is linear across bodies; GPU validation stills are documented commands,
+not claimed results here. \textbf{Evidence:} \fpath{src/core/character/},
+\fpath{src/geometry/character/}, \fpath{src/world/characters/},
+\fpath{tests/human_anatomy_test.cpp} (1253 checks),
+\fpath{tests/human_character_test.cpp} (1702 checks),
+\fpath{tests/human_anatomy_validation_test.cpp} (170 checks),
+\fpath{docs/human_anatomy_multilayer.tex},
+\fpath{docs/specs/human-anatomy-validation.md}.
+
+\paragraph{ADR-36 --- Botanical tree library, VK model export and validation scene (\statusCurrent).}
+\textbf{Context:} the species-driven tree framework had ten named species,
+width-only age scaling, branch-only octree stamps and no complete model export
+or visual library. \textbf{Decision:} expand to 30 species entries (27
+botanical + 3 generic; preserved ids 0--12/aliases, European 13--23, Madeira/
+tropical 24--29), add bark/root/botanical/features/season/variation/validator
+profiles and five non-scalar age stages, generate roots/trunk flare/twist/
+buttress/knots/dead/broken/cavities as capsules in the same tree union, add
+foliage shapes/palette/seasons and deterministic flower/fruit proxy volumes,
+make \code{FoliageDocument}/\code{TreeDocument} v2 with v1 migration and
+complete \code{TreeDocument::toModel()} VK model export (materials, capsules,
+proxies, cavity cuts, impostor solids, bounds, \code{extraFields.tree} + four
+LOD summaries/stats/hash), populate the 150-entry validation library
+(30x5, 7 cameras) and wire \code{tree-lab-validation} +
+\code{TreeLabValidationScene}. \textbf{Consequences:} profiles are structured
+botanical approximations (non-uniform trunks by fluted capsules, proxies for
+flowers/fruits); extended leaf morphology is stored/preview/metadata while
+live SDF vegetation uses legacy cluster extents and unchanged card ABI;
+serialized LOD arrays await runtime wiring; library stores full snapshots.
+\textbf{Evidence:} \fpath{src/world/trees/}, \fpath{tests/tree_botanical_library_test.cpp}
+(732 checks), \fpath{tests/tree_botanical_test.cpp} (895 checks),
+\fpath{tests/tree_document_test.cpp} (2071 checks),
+\fpath{scripts/generate_tree_assets.sh},
+\fpath{docs/tree_lab_botanical_evolution.tex}.
+
+\paragraph{ADR-37 --- Branding banner defaults and real-world texture scale (\statusCurrent).}
+\textbf{Context:} exported cinematics had inconsistent overlays/identities and
+the wall-destruction scenes used a 0.85 painter scale from the old 0.01 era,
+while built-in scenes otherwise moved to real-world metric texturing.
+\textbf{Decision:} define \code{OverlayLayer::brandingDefaults()} as the single
+enabled looping green-keyed video layer \code{branding-banner} at
+bottom-left (\code{x=0,y=0,width=0} proportional, \code{height=480},
+similarity 0.60/smoothness 0.20, \code{assets/branding/developed-by-banner.mp4})
+and apply it to every sequence/preset; update all tracked projects to
+\code{*_banner.mp4} video paths (new v0.5.1 brick sign with glyph \code{1},
+64 cells/128 bodies, 2.79 s; v0.5.0 preserved; 8 s/240-frame stadium spring
+and night; 8 s Madeira river; 150-track human walks), preserve old clean MP4s,
+rebuild web dist, and extend \code{render_cinematics.sh} with per-target
+resolution/frames/duration checks. Apply the 1 m texture cycle
+(\code{painterScale=1.0}) to all built-in scenes except Main, scene-program
+defaults and \code{.vkmodel} operations (wall-destruction floor bricks about
+0.167 m); keep \code{kLabMappingScale=0.14} on procedural-biome-text to
+preserve authored feature size. \textbf{Consequences:} clean stills projects
+must explicitly clear overlays; no GPU render results are claimed until the
+scripted Maximum runs complete. \textbf{Evidence:}
+\fpath{src/core/animation/OverlayLayer.*},
+\fpath{scripts/render_cinematics.sh}, \fpath{assets/animations/README.md},
+\fpath{assets/scenes/README.md}, \fpath{docs/specs/scene-document.md},
+\fpath{tests/animation_project_test.cpp} (296 checks),
+\fpath{tests/cinematic_scenes_test.cpp} (51 checks).
 
 \paragraph{Volumetric sunlight: SDF-shadowed post pass instead of fake beams.}
 The volumetric sunlight implementation is a dedicated full-screen pass that

@@ -31,7 +31,7 @@ Module & Owner / lifecycle & Responsibility and bindings \\
 \code{ParticlePhysicsSim} & App-owned droplet controller & Device-local sphere particles with spatial hash, SDF terrain contact against the flattened \code{OctreeGpuNode} region, water-plane contact and Jacobi contact solve. See the water chapter. \\
 \code{ProceduralMaterialGenerator} & App-owned GPU service & Generates the 113 procedural material slices, previews and 64 by 64 thumbnails through shared procedural evaluators; detailed in the procedural materials chapter. \\
 \code{ProceduralSdfGraphValidation} & CPU, called by studio UI/tests & Static validation of an authored procedural SDF graph: bounded node count, earlier-input references, finite parameters, material/scale ranges, output validity, quality score, errors and warnings. \\
-\code{ProceduralSdfValidation.comp} & Test-only compute shader & Numerical check over all 113 profiles that actual central-difference gradients stay within the packed conservative Lipschitz bounds. \\
+\code{ProceduralSdfValidation.comp} & Test-only compute shader & Numerical check over all 113 base profiles that actual central-difference gradients stay within the packed conservative Lipschitz bounds. \\
 \code{SnowValidation.comp} & Test-only compute shader & Numerical check of the snow height gradient and combined snow-shell gradient against the snow Lipschitz bound on a 64 by 64 grid. \\
 \bottomrule
 \end{tabularx}
@@ -499,7 +499,7 @@ completeness, and reports errors, warnings and a quality score; the studio
 catalogue build calls it for all 113 individual definitions. The numerical
 bound check is a test-only GPU compute service:
 \code{ProceduralSdfValidation.comp} launches a 16 by 16 local-size dispatch
-over all 113 profiles and 512 scattered tile-space points, reading 288-byte
+over all 113 base profiles and 512 scattered tile-space points, reading 288-byte
 profile records from binding 0 and writing \code{vec4} result ratios to
 binding 1. For each profile and sample it compares central-difference
 gradients of the combined field, primary solid, accent and SurfaceShift
@@ -609,11 +609,14 @@ Animation Studio widget adds an **Add Wall Destruction** preset and an editable
 SDF Wall Destruction section. \code{VULKAN_ANIMATION_AUTOTEST=wall_destruction}
 renders 120 frames at 30\,FPS (4\,s) in Maximum graphics quality into
 \code{brick_wall_destruction.mp4}; temporal sub-samples never advance physics.
-Its scene now clears branding overlays and authors the improved warm-key /
-cool-fill / cool-rim / floor-bounce / impact-fill rig, low-density volumetric
-ground dust, dark sky and opt-in ACES exposure 0.68; the shared dynamic
-shader adds cavity/edge/contact AO, roughness/Fresnel specular, fracture-edge
-wear highlights and illuminated dust forward scattering.
+Its sequence carries \code{OverlayLayer::brandingDefaults()} (the 480 px
+green-keyed banner) and exports to \code{brick_wall_destruction_banner.mp4},
+and authors the improved warm-key / cool-fill / cool-rim / floor-bounce /
+impact-fill rig, low-density volumetric ground dust, dark sky and opt-in ACES
+exposure 0.68; the shared dynamic shader adds cavity/edge/contact AO,
+roughness/Fresnel specular, fracture-edge wear highlights and illuminated dust
+forward scattering. The scene uses the real-world \code{painterScale} 1.0
+convention (about 0.167 m paving bricks on the floor).
 
 \paragraph{Per-sequence individual-brick masonry destruction.}
 \code{AnimationSequence} also owns a serializable \code{realBrickDestruction}
@@ -651,12 +654,76 @@ and sphere-only source mask, and \code{PostProcessRenderer} adds the
 sphere-sourced lens flare at post bindings 42/43. All effects are pure
 functions of absolute time and camera state (direct seek equals sequential
 playback). \code{VULKAN_ANIMATION_AUTOTEST=matrix_sphere} builds/saves the
-4\,s / 30\,FPS / 1280$\times$720 project \code{matrix\_sphere.vkanim} with
-empty overlays and audio disabled, renders 120 frames in Maximum quality via
-the existing offline path and is verified by
+4\,s / 30\,FPS / 1280$\times$720 project \code{matrix\_sphere.vkanim} with the
+default branding banner overlay and audio disabled, renders 120 frames in
+Maximum quality via the existing offline path to
+\code{matrix_sphere_banner.mp4} (old clean MP4 preserved) and is verified by
 \fpath{scripts/test_matrix_sphere.sh} and
 \fpath{scripts/render_cinematics.sh matrix_sphere}. Full design and validation
 evidence are in \fpath{docs/animation_matrix_sphere.tex}.
+
+\paragraph{Multilayer human anatomy, walking animation and validation.}
+The Human Character Studio has evolved from the initial 17-region/18-bone slice
+into the multilayer anatomy system documented in
+\fpath{docs/human_anatomy_multilayer.tex}: \fpath{src/core/character/} now
+defines 133 stable bones, 36 granular regions, 15 tissue layers, 75 landmarks,
+133 individual muscles, 46 tendons and 60 fascia/aponeurosis/septa/retinacula/
+sheath/capsule/ligament entries, plus regional/visceral/facial fat, skin
+modifiers/wrinkle masks, face/expressions/eyes/eyelids/gaze/jaw, hands/digits/
+nails/tendons/gestures/thumb, feet/arches/toes, posture, proportions,
+asymmetry, muscle activation/overrides, visualization modes, pose presets,
+validation cameras and a persistent profile JSON with legacy migration. The
+1.75 m default profile builds about \textbf{1498 layered primitives}
+(\fpath{src/geometry/character/CharacterAnatomyBuilder.*});
+\code{CharacterGeometryTemplate} evaluates grouped polynomial smooth unions
+within each tissue layer with hard cross-layer boundaries, rounded-box kind 11
+and material styles 0--23. \code{CharacterAnatomyDeformer} caches deformed
+primitives per granular region and performs incremental dirty-region rebuilds
+with pose, volume-scaled muscle contraction, tendon trajectories, breathing,
+heartbeat, postural sway, facial/digit/jaw motion and diagnostics. The dynamic
+SDF body capacity is raised consistently in C++/GLSL to \textbf{2048}; the
+studio widget exposes 17 sections, visualization modes, validation cameras,
+landmarks and joint axes and filters visible primitives by mode/layer/region
+before upload.
+
+\code{HumanWalkAnimation} builds the deterministic 4.0 s / 30 FPS / 120-frame
+walking project with \textbf{150 tracks}: 86 gait-articulated skeleton rotation
+tracks via the shared \code{CharacterPropertyChannels}/registry
+\code{Character.<DisplayName>.Rotation} ids (17 primary trunk/limb bones, 9
+detail vertebrae, 4 clavicle/scapula bones, all 28 finger/thumb and 28 toe
+phalanges), 4 base tracks (root position/rotation, pelvis vertical offset,
+breathing), 36 dynamic anatomy float channels (24 muscle activations,
+toe curl/arch, hand tendon visibility/thumb opposition, heartbeat and small
+deterministic fat-envelope modulation), 9 constant anatomy channels, 3 camera
+tracks, 12 daylight environment tracks and the default branding banner
+overlay. Forward/in-place modes export \code{human_walk_4s_banner.mp4} /
+\code{human_walk_in_place_4s_banner.mp4}. The dedicated
+\code{human-anatomy-validation.vkscene} uses neutral studio lighting and
+\code{sceneConfiguration.anatomyValidation} metadata (11 catalogue views:
+front, back, left, right, three-quarter, top, closeup-face, closeup-hand-left/
+right, closeup-foot-left/right; 14 poses; complete visualization mode).
+\code{HumanAnatomyValidationProject} builds a clean (empty overlay) PNG
+\code{ImageSequence} project with one frame per view (11 frames, or one frame
+for a selected view) and constant camera tracks; the
+\code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation} aliases
+(\code{human-anatomy-validation}, \code{human_anatomy}) request the scene,
+save \code{human_anatomy_validation.vkanim} + \code{manifest.json} +
+\code{frame_000.png}..\code{frame_010.png} into \code{VULKAN_ANIMATION_OUTPUT}
+and exit. Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
+\code{VULKAN_HUMAN_ANATOMY_VALIDATION_SCENE=1}),
+\code{VULKAN_HUMAN_ANATOMY_VIEW}, \code{VULKAN_HUMAN_ANATOMY_POSE},
+\code{VULKAN_HUMAN_ANATOMY_MODE}, \code{VULKAN_ANIMATION_PREVIEW_FRAME} and
+\code{VULKAN_GENERATE_SCENE=human-anatomy-validation}. CPU coverage:
+\fpath{tests/human_anatomy_test.cpp} (\textbf{1253 checks}),
+\fpath{tests/human_character_test.cpp} (\textbf{1702 checks}) and
+\fpath{tests/human_anatomy_validation_test.cpp} (\textbf{170 checks}), all
+zero failures. Honest limits: the anatomy is a procedural parametric
+approximation (not an anthropometric/cadaveric dataset), deformation is
+kinematic contraction/shortening plus rigid skin/fat attachment with
+breathing/sway/modulation (not FEM or soft-body physics), and the dynamic SDF
+loop is linear across visible bodies. Maximum-mode GPU validation stills are
+run by the main validation pass, not claimed here; see
+\fpath{docs/specs/human-anatomy-validation.md} for exact commands.
 
 \label{sec:animation-studio-offline}
 
@@ -712,7 +779,16 @@ legacy \fpath{output/animations/*.vkanim} files are still resolved as a
 fallback, while rendered MP4s/manifests remain under \fpath{output/animations/}.
 Autotest modes save projects to \fpath{assets/animations/} by default
 (\code{VULKAN_ANIMATION_PROJECT_OUTPUT} overrides) while
-\code{VULKAN_ANIMATION_OUTPUT} controls render output. Offline renders validate
+\code{VULKAN_ANIMATION_OUTPUT} controls render output.
+\fpath{scripts/render_cinematics.sh} renders Maximum-quality banner targets
+\code{brick_text}, \code{procedural_biomes}, \code{matrix_sphere}, \code{main},
+\code{human_walk}, \code{human_walk_in_place}, \code{football_stadium_spring},
+\code{football_stadium_night}, \code{wall_destruction}, \code{real_brick_wall},
+\code{madeira_river} and \code{all} (no arguments still selects the four
+original 4 s targets), verifying resolution/frames/duration/codec with
+\code{ffprobe} and writing new \code{*_banner.mp4} files while preserving the
+old clean MP4s; no GPU render results are claimed until the script is run.
+Offline renders validate
 the project and assets, reconstruct the recipe, log and fixed-step simulation
 at exact frame timestamps, and report frame plus command/simulation failure
 context. See \fpath{docs/animation_lab_command_architecture.tex},
@@ -747,10 +823,26 @@ frame. Image and video layers may apply a dominant-channel chroma key
 (\code{chromaKey}, key colour, similarity and smoothness) that turns keyed
 pixels transparent, un-premultiplies partially keyed edges against the key
 colour and suppresses spill, removing green-screen backdrops in final exports.
-Every sequence defaults to the branding overlay \code{brandingDefaults()}: a
-looping 1280$\times$720 green-screen \code{Video} layer
-\code{assets/branding/developed-by-banner.mp4} anchored at the bottom-left
-origin with the green key enabled. The banner itself is a procedurally
+Every sequence defaults to the branding overlay
+\code{OverlayLayer::brandingDefaults()}: a single enabled, looping green-keyed
+\code{Video} layer id \code{branding-banner} at \code{x=0, y=0} with
+\code{width=0} (proportional from the 1280$\times$720 source aspect:
+853.333 px wide at \code{height=480}), \code{videoLoop=true},
+\code{videoStartSeconds=0}, \code{chromaKeySimilarity=0.60},
+\code{chromaKeySmoothness=0.20}, key colour \code{(0,1,0)} and asset
+\code{assets/branding/developed-by-banner.mp4}. It is applied to every
+sequence/preset (the web graph-editor dist was rebuilt accordingly), and all
+11 tracked banner projects carry that layer plus a \code{*_banner.mp4}
+\code{videoPath}: \code{brick_text_v051} (new v0.5.1 sign with glyph \code{1},
+64 cells/128 bodies, finish about 2.79 s; v0.5.0 assets are preserved as
+legacy), \code{procedural_biomes}, \code{matrix_sphere},
+\code{main_grass_forest_4s}, \code{football_stadium_spring_flyby},
+\code{football_stadium_night_flyby}, \code{human_walk_4s},
+\code{human_walk_in_place_4s}, \code{brick_wall_destruction},
+\code{real_brick_wall_destruction} and \code{madeira_river_cinematic}. Old
+clean MP4s remain preserved under \fpath{output/animations/}; new exports use
+the \code{*_banner.mp4} names. The dedicated clean anatomy validation stills
+project is the deliberate exception with empty overlays. The banner itself is a procedurally
 rendered 3D octree/SDF logo (smooth wobbly smooth-union SDF blob as blue frosted
 glass with reflections, a surface-following 3D plasma Voronoi texture and
 camera-view-generated plasma pulse lines, an extra-soft wide laser-carved

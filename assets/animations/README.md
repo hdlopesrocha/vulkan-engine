@@ -9,11 +9,16 @@ relative to the repository root in `scene.path` and mirrors the same
 are never stored in `.vkanim` files; the referenced `.vkscene` document and
 its scene program reconstruct the scene. Every sequence includes the single
 bottom-left 480 px tall green-keyed looping `branding-banner` overlay
-(`assets/branding/developed-by-banner.mp4`; proportional width 853.333 px).
+(`assets/branding/developed-by-banner.mp4`; `x=0, y=0, width=0` proportional
+width 853.333 px at 480 px height, start 0, chroma-key similarity 0.60 /
+smoothness 0.20), and banner projects use new `*_banner.mp4` video paths so
+old clean MP4 exports stay preserved under `output/animations/`. The
+`human_anatomy_validation` stills project is the deliberate clean exception
+with empty overlays.
 
 | Project | Referenced scene document | Rendered video |
 |---|---|---|
-| `brick_text_v051.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=brick_text`; v0.5.1 sign) | `assets/scenes/brick-text-cinematic.vkscene` | `output/animations/brick_text_v051_banner.mp4` |
+| `brick_text_v051.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=brick_text`; v0.5.1 sign with glyph `1`, 64 cells/128 bodies, finish about 2.79 s) | `assets/scenes/brick-text-cinematic.vkscene` | `output/animations/brick_text_v051_banner.mp4` |
 | `brick_text_v050.vkanim` (preserved legacy v0.5.0 asset) | `assets/scenes/brick-text-cinematic.vkscene` | `output/animations/brick_text_v050.mp4` (preserved legacy export) |
 | `procedural_biomes.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=procedural_biomes`) | `assets/scenes/procedural-biome-text.vkscene` | `output/animations/procedural_biomes_banner.mp4` |
 | `main_grass_forest_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=main|main_forest|main_grass_forest|main-forest`) | `assets/scenes/main.vkscene` | `output/animations/main_grass_forest_4s_banner.mp4` (project also copied to `output/animations/main_grass_forest_4s.vkanim`) |
@@ -22,7 +27,7 @@ bottom-left 480 px tall green-keyed looping `branding-banner` overlay
 | `football_stadium_spring_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium`; 8 s main-entrance/tunnel/360°/roof fly-out) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_spring_flyby_banner.mp4` |
 | `football_stadium_night_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium_night`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_night_flyby_banner.mp4` |
 | `madeira_river_cinematic.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=madeira_river\|madeira-river\|madeira_cinematic\|madeira-cinematic`; 8 s aerial -> Ribeira da Janela valley descent with tropical vegetation) | `assets/scenes/madeira-river-cinematic.vkscene` | `output/animations/madeira_river_cinematic_banner.mp4` |
-| `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`, 150 multilayer-anatomy tracks; companion `human_walk_in_place_4s.vkanim`; `VULKAN_ANIMATION_PROJECT_OUTPUT` redirects) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s_banner.mp4` / `human_walk_in_place_4s_banner.mp4` |
+| `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`, 150 multilayer-anatomy tracks: 86 gait-articulated bones incl fingers/toes/vertebrae/clavicles, 24 muscle activations, toe/arch/hand/fat/breath/heartbeat channels, camera/environment, banner; companion `human_walk_in_place_4s.vkanim`; `VULKAN_ANIMATION_PROJECT_OUTPUT` redirects) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s_banner.mp4` / `human_walk_in_place_4s_banner.mp4` |
 | `matrix_sphere.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=matrix_sphere`) | `assets/scenes/matrix-sphere.vkscene` | `output/animations/matrix_sphere_banner.mp4` (project also copied to `output/animations/matrix_sphere.vkanim`) |
 
 Rendered MP4s and render manifests remain under `output/animations/`.
@@ -37,8 +42,13 @@ Banner-overlay exports use new `*_banner.mp4` filenames so existing clean
 default. The separate `human_anatomy_validation` autotest writes clean inspection
 stills (`frame_000.png`..`frame_010.png`), `manifest.json` and
 `human_anatomy_validation.vkanim` into `VULKAN_ANIMATION_OUTPUT` (it does not add a
-tracked project to this directory). `scripts/render_cinematics.sh` (with no arguments) renders the four
-tracked banner MP4s and refreshes their project copies. Set
+tracked project to this directory). `scripts/render_cinematics.sh` supports targets `brick_text`,
+`procedural_biomes`, `matrix_sphere`, `main`, `human_walk`,
+`human_walk_in_place`, `football_stadium_spring`, `football_stadium_night`,
+`wall_destruction`, `real_brick_wall`, `madeira_river` and `all`; with no
+arguments it renders the four original 4 s banner MP4s and refreshes their
+project copies, verifying resolution/frames/duration/codec with `ffprobe` and
+scanning logs for validation errors. Set
 `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to redirect saved projects (for
 example to a scratch log directory). The server and editor APIs still list
 and load legacy `output/animations/*.vkanim` projects as a fallback after

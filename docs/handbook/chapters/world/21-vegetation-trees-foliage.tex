@@ -404,12 +404,37 @@ they are not stamped into the tree octree as leaf volumes.
 representation built from the clusters by \code{SdfVegetationSceneBuilder}).
 
 The species-driven framework keeps the same topology/geometry pipeline while
-separating generation inputs. \fpath{src/world/trees/species/} provides immutable
-profiles for ten named species plus generic broadleaf/conifer/shrub archetypes
-and five age stages; profile application copies trunk/crown/branching/growth/
-thickness/foliage/variation blocks into a per-instance \code{TreeParameters}
-snapshot, with deterministic variation and continuous age interpolation. The
-existing paper and Cork presets remain unchanged, with Cork metadata migrated.
+separating generation inputs. \fpath{src/world/trees/species/} provides
+immutable profiles for \textbf{30 species entries} (27 distinct botanical
+species plus Generic Broadleaf, Generic Conifer and Generic Shrub): historical
+ids 0--12 and aliases are preserved, European species occupy ids 13--23, and
+the Madeira/tropical profiles append ids 24--29 --- Banana Plant
+(\emph{Musa acuminata}), Canary Laurel (\emph{Laurus novocanariensis}), Madeira
+Mahogany (\emph{Persea indica}), Madeira Til (\emph{Ocotea foetens}), Madeira
+Heather (\emph{Erica arborea}) and Madeira Juniper (\emph{Juniperus cedrus}).
+Profile application copies trunk/crown/branching/growth/thickness/foliage/
+variation blocks into a per-instance \code{TreeParameters} snapshot, with
+deterministic variation and continuous age interpolation. The refined profile
+blocks add \code{BarkType}/\code{BarkProfile}, \code{RootArchitecture}/\allowbreak
+\code{RootMode}/\code{RootProfile}, \code{BotanicalProfile},
+\code{BotanicalFeatureProfile}, seasonal appearance and \code{TreeParametersValidator};
+five \textbf{non-scalar} age stages (Sapling, Young, Mature, Old, Ancient)
+change flare, bark rugosity, root exposure/spread/depth, dead/broken branches,
+hollow/cavity/feature scale, branch twist, crown irregularity and foliage age
+shift rather than uniformly scaling one tree. \code{treeSpecimenParameters()}
+provides deterministic seeded specimens (including zero variation intensity).
+The existing paper and Cork presets remain unchanged, with Cork metadata
+migrated.
+
+\code{TreeGenerator} now produces parent-indexed branch skeletons with trunk
+clusters/pseudostems, curvature/twist/asymmetry, flare and irregular cross-
+section ribs, buttress/knot trunk-detail capsules, knots, dead and broken
+stubs and cavities. Root architectures (taproot, heart, lateral, surface,
+buttress and fibrous) and underground-only/visible-only/both modes are
+generated as connected \code{RootNode} trees, exposed through
+\code{TreeHandler::rootSegments()} and packed with branches and trunk details
+into the single \code{TreeGeometry} \code{MultiUnionDistanceFunction} and one
+AABB; legacy presets stay branch-only and deterministic.
 \code{AttractorDistribution} adds blue noise (uniform-grid Poisson-disk
 neighbour checks), uniform random, stratified, clustered, Perlin/fBM density
 and hybrid combinations; position displacement, composable masks and a
@@ -419,18 +444,37 @@ reference), directional, gravitropic, phototropic, competition and hybrid
 weighted direction fields with optional spatial light/wind/moisture/soil/
 available-space environment sampling; branching profiles control branch order,
 frequency, angle, curvature, apical dominance, lateral branching and splitting.
-Foliage adds broadleaf/needle/scale/narrow/compound architectures and terminal/
-branch-order/whorl/along-branch/cluster/crown-surface placement, plus seasonal
-drop/autumn mix and card wind-response scaling without changing the 80-byte
-card or impostor ABI. Generation LOD (Full/Medium/Coarse) reduces skeleton and
-foliage work separately from rendering LOD; \code{treeGenerationConfig()}
-provides a stable explicit-field hash used by the keyed immutable
-\code{BiomeTreeCache}; \code{BuildSettings} can select species/age per family
-layer while the default nine-layer forest keeps its legacy catalogue. The
-\code{TreeWidget} now exposes species/age, crown, distribution, noise/masks,
-growth, branching, foliage, environment, statistics, attractor/cloud preview
-modes and a six-tree comparison laboratory. See
-\fpath{docs/specs/procedural_tree.md} and \fpath{src/world/trees/API.md}.
+
+Foliage adds \code{Compound}, \code{Serrated}, \code{Palmate}, \code{Cordate}
+and \code{Paddle} shapes beyond the broadleaf/needle/scale/narrow
+architectures, with serration/tip/curvature/midrib/vein/compound-leaflet
+parameters, orientation/attachment/overlap controls, inner/outer/sun/shadow
+density weights, multi-tone young/old/sun/shadow/spring/autumn/winter palettes
+and seasonal density rules (spring flushes, summer full canopy, autumn
+colour/drop, winter deciduous leaf loss; evergreens retain foliage).
+\code{FoliageCluster} stores evaluated age/sun/season/shape/colour alongside
+legacy tint/axes/extents, while the 80-byte card and impostor ABI stay
+unchanged. Flowers and fruits are deterministic \code{BotanicalFeature} proxy
+volumes placed on mature specimens (saplings stay vegetative), with species
+types, colours/sizes/densities, seasons, summer immature fruit development,
+mature autumn fruit and persistent winter cones/fruit where appropriate.
+Generation LOD (Full/Medium/Coarse) reduces skeleton and foliage work
+separately from rendering LOD; \code{treeGenerationConfig()} provides a stable
+explicit-field hash used by the keyed immutable \code{BiomeTreeCache};
+\code{BuildSettings} can select species/age per family layer while the default
+nine-layer forest keeps its legacy catalogue. The \code{TreeWidget} adds
+logical sections for Species (30-species selector/botanical info/age/reset),
+Trunk and bark (dimensions, flare/twist/buttress/clustered stems, bark
+type/parameters/colours/material, dead/broken/hollow/cavity/knot damage),
+Roots, Branches and hierarchy, Crown, Foliage (season, morphology, density,
+orientation/tone, palette, bump), Flowers and fruits, Variation and specimens
+(seed/random/intensity/strengths/generate-next) and Export and assets
+(\code{.vktree}, \code{.vkmodel}, five stages, seasonal variants, seeded
+variations, botanical species library) while retaining legacy controls,
+comparison/preview modes, statistics and the six-tree comparison laboratory.
+See \fpath{docs/specs/procedural_tree.md},
+\fpath{docs/tree_lab_botanical_evolution.tex} and
+\fpath{src/world/trees/API.md}.
 
 Each tree's branch segments are converted to one
 \code{TaperedCapsuleDistanceFunction} per segment, collected into
@@ -461,20 +505,73 @@ query local to nearby capsules, and collecting capsules costs about 0.2 ms
 per tree.
 \end{metricbox}
 
+\subsection{Authored documents, VK Model export and validation library}
+
+\code{FoliageDocument} is version 2 (reads v1 with neutral defaults) and
+\code{TreeDocument} is version 2 (reads v1 transparently) with arrays for
+nodes (dead/broken flags), clusters (age/sun/season/shape/colour), roots,
+features, cavities and trunk-detail segments plus a botanical summary block.
+\code{TreeDocument::toModel()} emits a \code{ModelDocument} v1 directly usable
+by the existing loader/stamp interpreter with procedural
+bark/bark\_deep/deadwood/root/exposed-root/leaves/leaves\_autumn/flower/fruit
+materials; branch/deadwood/stub/trunk-detail/root capsule operations; foliage
+and feature ellipsoid proxies; cavity \code{cut} operations; impostor solids
+including root occlusion; conservative bounds enclosing all primitives;
+statistics/memory dimensions; and \code{extraFields.tree} botanical/season/
+root/feature/foliage metadata with \code{lods} (\code{full}, \code{medium},
+\code{coarse}, \code{impostor} thresholds, reduced branch/foliage/feature
+arrays, counts and bounds). LOD generation is deterministic index selection
+preserving primary silhouette structure; runtime continues to use the existing
+branch SDF/card/impostor LOD while the serialized reduced arrays remain
+available for future runtime selection. \code{TreeExportStats} computes
+deterministic counts, memory/GPU estimates, serialized bytes, content hash and
+caller-supplied export/load timings.
+
+\code{TreeValidationCatalog} exposes 30 species $\times$ five stages =
+\textbf{150 deterministic entries} with stable tree types/layer names/paths,
+world heights, seeds, seven camera presets (front, side, three-quarter, trunk
+close-up, foliage close-up, root close-up, crown silhouette) and a manifest.
+The committed library stages 150 \code{.vktree} + 150 \code{.vkfoliage}
+documents under \fpath{assets/trees/library/} (18 MB) and matching 150
+\code{.vkmodel} exports under \fpath{assets/models/trees/library/} (35 MB),
+with manifests at \fpath{assets/trees/library/validation-catalogue.json} and
+\fpath{assets/trees/validation_catalogue.json}. The nine canonical
+\fpath{assets/trees/} documents and \fpath{assets/models/trees/} models were
+regenerated through the pipeline preserving all nine historical identities,
+layer names, families, materials and scene references.
+\fpath{scripts/generate_tree_assets.sh} wraps
+\fpath{tests/tree_asset_generator.cpp} for canonical/library/model generation
+with species/stage/season filters.
+
+\code{assets/scenes/tree-lab-validation.vkscene} is the built-in
+\code{tree-lab-validation} scene. \code{TreeLabValidationScene} reads the
+validation catalogue, loads the selected species' precomputed five stages
+through \code{BiomeTreeCache} onto five dedicated layers (ids 3--7), stamps
+their branch/root/detail SDF skeletons and attaches baked impostor/leaf-card
+assets; it adds a ground slab hidden for root close-ups and resolves the seven
+validation cameras. \code{VULKAN_TREE_VALIDATION_SPECIES},
+\code{VULKAN_TREE_VALIDATION_STAGE}, \code{VULKAN_TREE_VALIDATION_VIEW} and
+\code{VULKAN_TREE_VALIDATION_GROUND=0} select the configuration;
+\code{VULKAN_GENERATE_SCENE=tree-lab-validation} accepts headless generation.
+The Madeira river cinematic dynamically discovers authored Madeira species
+assets by slug/filename keywords (\code{banana-plant}, \code{canary-laurel},
+\code{madeira-mahogany}, \code{madeira-til}, \code{madeira-heather},
+\code{madeira-juniper}) for its tropical foreground layers.
+
 \subsection{Shared model cache and forest placement}
 
 The app-owned \code{BiomeTreeCache} loads the nine authored biome tree models
 from \fpath{assets/trees/*.vktree} (three families times three generations)
 and bakes their impostor atlases once, returning an immutable set of
-\code{BiomeTreeModel} entries. Each \code{.vktree} references a
+\code{BiomeTreeModel} entries. Each \code{.vktree} references a v2
 \fpath{assets/trees/foliage/*.vkfoliage} parameter document, stores the
-authored skeleton/cluster snapshot and references a generated procedural
-\code{.vkmodel} listed by scenes in tree \code{dynamicLayers}; runtime restores
-the \code{TreeHandler} directly without re-running space colonization.
-Generator fallback covers missing assets, species overrides or explicit tree
-overrides. Main, Lisbon, Madeira and Open World then only place instances,
-build per-layer leaf-card templates and stamp the SDF. The Tree Lab
-(\code{TreeWidget}) imports/exports \code{.vktree} (+ \code{.vkfoliage}
+authored skeleton/root/cluster/feature snapshot and references a generated
+procedural \code{.vkmodel} listed by scenes in tree \code{dynamicLayers};
+runtime restores the \code{TreeHandler} directly without re-running space
+colonization. Generator fallback covers missing assets, species overrides or
+explicit tree overrides. Main, Lisbon, Madeira and Open World then only place
+instances, build per-layer leaf-card templates and stamp the SDF. The Tree Lab
+(\code{TreeWidget}) imports/exports \code{.vktree} (+ v2 \code{.vkfoliage}
 sidecar) and exports \code{.vkmodel} models only. The cache is thread-safe with cancellation and its build concurrency
 is bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
 Main layers; Lisbon, Madeira, Open World and Dynamic Materials create
@@ -483,6 +580,25 @@ worlds chapter. Tree catalogue heights are realistic metres
 (\code{treebiome::worldHeight}: cork oak 6/12/18 m, eucalyptus 9/20/34 m, pine
 5/10/16 m young/mature/old) and the forest-LOD octree leaf scales with height
 (\code{clamp(height × 0.05, 0.35, 1.70)} m).
+
+\paragraph{Tree Lab validation limits.} Botanical profiles are structured
+approximations, not physiological simulations: age progression and species
+architecture are deterministic parameter/feature rules; non-uniform trunk
+cross-sections are approximated by fluted/ribbed capsules, and cavities/hollows
+are conservative \code{cut} ellipsoids in exported VK models (the in-memory
+\code{TreeGeometry} capsule union remains the solid skeleton). Flowers/fruits
+are simplified proxy volumes with species colour/type/material metadata.
+Extended leaf morphology/palette/season fields are stored and used in
+generation metadata, previews, foliage documents and VK model metadata; the
+app-owned \code{SdfVegetationSceneBuilder} and shared SDF vegetation shaders
+still consume the legacy cluster/extents fields and leaf atlas, so exact
+leaf-card silhouette/midrib/vein micro-geometry is not introduced and the
+80-byte card ABI is unchanged. Serialized LOD arrays are available for future
+runtime selection but not consumed by the live renderer. The library stores
+full precomputed snapshots (52 MB across 150 trees) and supports documents-only
+mode if a smaller checkout is needed; GPU visual capture of the seven
+validation cameras requires a Maximum-mode run (no GPU capture claim is made by
+the CPU tests).
 
 \code{sceneforest::build()} is the shared placement and stamp entry point. It
 resolves the cached models, calls \code{treeimpostor::findBiomeForests} to
@@ -730,9 +846,10 @@ instances sharing one baked 12$\times$4
 19,922,944 atlas bytes) at \code{impostorDistance = 15 m} (near hand-off)
 through \code{LayerImpostor} / \code{LayerImpostorInstance} and the existing
 \code{TreeImpostorRenderer}; no parallel impostor renderer is introduced.
-CPU coverage lives in \fpath{tests/football_stadium_sdf_test.cpp} (174 checks),
-\fpath{tests/scene_program_test.cpp} (176 checks) and
-\fpath{tests/football_stadium_scene_test.cpp} (86 checks).
+CPU coverage lives in \fpath{tests/football_stadium_sdf_test.cpp} (171 checks),
+\fpath{tests/scene_program_test.cpp} (176 checks),
+\fpath{tests/football_stadium_scene_test.cpp} (90 checks) and
+\fpath{tests/football_stadium_pitch_test.cpp} (126 checks).
 
 \section{Desert plants}
 
