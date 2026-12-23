@@ -457,6 +457,29 @@ void testSceneBoundsAndDeterminism() {
               scene2.containers()[0].flags == container.flags,
           "pitch container is deterministic");
 
+    // Merging with another vegetation/pitch scene rebases defs/mats/
+    // containers and rebuilds the cell/index arrays deterministically.
+    sdf_gpu::SdfScene merged = sdf_gpu::SdfScene::merge(scene, scene);
+    merged.rebuild();
+    check(merged.definitions().size() == 2u &&
+              merged.materials().size() == 2u &&
+              merged.containers().size() == 2u &&
+              merged.instances().size() == 2u &&
+              merged.cells().size() == 2u && merged.indices().size() == 2u,
+          "merged pitch scenes rebase definitions/materials/containers");
+    if (merged.instances().size() == 2u) {
+        check(merged.instances()[0].defIdx == 0u &&
+                  merged.instances()[1].defIdx == 1u &&
+                  merged.instances()[1].matIdx == 1u &&
+                  merged.instances()[1].containerIdx == 1u &&
+                  merged.definitions()[1].prim == SdfPrimitiveType::PitchGrass,
+              "merged pitch instance indices rebase correctly");
+    }
+    check(merged.containers().size() == 2u &&
+              (merged.containers()[0].flags & kSdfContainerFlagsText) != 0u &&
+              (merged.containers()[1].flags & kSdfContainerFlagsText) != 0u,
+          "merged pitch containers preserve opaque no-dither flag");
+
     SdfPitchGrassConfig disabled = cfg;
     disabled.enabled = false;
     const sdf_gpu::SdfScene empty =
