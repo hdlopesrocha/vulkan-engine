@@ -620,6 +620,7 @@ float rmRejectStep(bool csgField, int material, float nodeSize, float eps) {
 // contract. The epsilon is adaptive: it follows the hit screen footprint
 // passed by the caller, is lifted to a cell-relative precision floor, and is
 // clamped inside the owning cell so the stencil never mixes neighbour cells.
+#ifndef OCTREE_TRACE_ONLY
 float rmFinalFieldSample(uint id, vec3 p, int material) {
     SurfaceGeometryResult r = rmEvaluateSurfaceGeometry(
         id, p, material, false,
@@ -627,7 +628,23 @@ float rmFinalFieldSample(uint id, vec3 p, int material) {
         SURF_GEO_GRAPH | SURF_GEO_PATTERN_CSG | SURF_GEO_DISPLACEMENT);
     return r.valid ? r.field : 1.0e30;
 }
+#endif
 
+#ifdef OCTREE_TRACE_ONLY
+// The traversal pass only accepts hits and writes a hit record; the shading
+// pass recomputes the exact final-field normal (see rmResolveHitShading). The
+// six-tap canonical-field stencil is intentionally excluded from this module:
+// besides being dead work before pass 2, RADV's compiler crashes on the
+// trace variant when the canonical evaluator is called six times inside hit
+// acceptance. Keep a cheap trilinear fallback normal here for culling.
+vec3 rmFinalFieldCentralNormal(uint id, vec3 p, int material, float eps,
+                               vec3 fallbackNormal) {
+    vec3 n = fallbackNormal;
+    if (dot(n, n) <= 1.0e-12) n = rmNodeNormal(id, p);
+    if (dot(n, n) <= 1.0e-12) n = vec3(0.0, 1.0, 0.0);
+    return normalize(n);
+}
+#else
 vec3 rmFinalFieldCentralNormal(uint id, vec3 p, int material, float eps,
                                vec3 fallbackNormal) {
     vec3 mn = rmNodeMin(id);
@@ -669,6 +686,7 @@ vec3 rmFinalFieldCentralNormal(uint id, vec3 p, int material, float eps,
     }
     return fb;
 }
+#endif
 
 // Gradient of the combined field for a CSG / geometric-effect hit.
 vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {

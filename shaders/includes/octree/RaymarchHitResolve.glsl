@@ -145,17 +145,23 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // base normal when the ring reconstructed one: the raw per-cell trilinear
     // gradient jumps at every octree cell boundary and visibly facets smooth
     // terrain (the same seams the water path avoids with this same blend).
+    // The traversal pass uses a cheap fallback normal for hit acceptance; the
+    // final-field six-tap central-difference normal is resolved here in the
+    // shading pass so the visible primary/secondary normal is identical for
+    // CSG, scalar displacement, effects and snow.
+    const float finalNormalEps = clamp(
+        rmPixelWorldSize(length(hitPos - ubo.viewPosition)) * 0.5,
+        rmNodeSize(node) * 2.0e-4, rmNodeSize(node) * 0.05);
     if (csg) {
-        // rmHitAllowed already solved the combined-field gradient.
-        h.normal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
+        vec3 fallback = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : baseNormal;
+        h.normal = rmFinalFieldCentralNormal(node, hitPos, material,
+                                             finalNormalEps, fallback);
     } else if (rmFieldDisplacementActive(material)) {
-        // rmHitAllowed already evaluated normal(grad(base - disp)) at this
-        // exact hit (same base normal and epsilon) and used it for the
-        // visibility test. Re-running the final-field central-difference
-        // normal here duplicated that work. Reuse the accepted normal.
-        h.normal = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
+        vec3 fallback = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : baseNormal;
+        h.normal = rmFinalFieldCentralNormal(node, hitPos, material,
+                                             finalNormalEps, fallback);
     } else {
         // Undisplaced solid: use the ring-blended per-cell normals when the
         // ring is active, exactly like raster vertex-normal interpolation.
