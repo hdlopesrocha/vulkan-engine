@@ -22,7 +22,7 @@ bottom-left 480 px tall green-keyed looping `branding-banner` overlay
 | `football_stadium_spring_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium`; 8 s main-entrance/tunnel/360°/roof fly-out) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_spring_flyby_banner.mp4` |
 | `football_stadium_night_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium_night`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_night_flyby_banner.mp4` |
 | `madeira_river_cinematic.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=madeira_river\|madeira-river\|madeira_cinematic\|madeira-cinematic`; 8 s aerial -> Ribeira da Janela valley descent with tropical vegetation) | `assets/scenes/madeira-river-cinematic.vkscene` | `output/animations/madeira_river_cinematic_banner.mp4` |
-| `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`; companion `human_walk_in_place_4s.vkanim`) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s_banner.mp4` / `human_walk_in_place_4s_banner.mp4` |
+| `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`, 150 multilayer-anatomy tracks; companion `human_walk_in_place_4s.vkanim`; `VULKAN_ANIMATION_PROJECT_OUTPUT` redirects) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s_banner.mp4` / `human_walk_in_place_4s_banner.mp4` |
 | `matrix_sphere.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=matrix_sphere`) | `assets/scenes/matrix-sphere.vkscene` | `output/animations/matrix_sphere_banner.mp4` (project also copied to `output/animations/matrix_sphere.vkanim`) |
 
 Rendered MP4s and render manifests remain under `output/animations/`.
@@ -31,10 +31,13 @@ Banner-overlay exports use new `*_banner.mp4` filenames so existing clean
 (`brick_text`, `procedural_biomes`, `matrix_sphere`, `main` / `main_forest` /
 `main_grass_forest` / `main-forest`, `wall_destruction`, `real_brick_wall`,
 `football_stadium`, `football_stadium_night`, `human_walk`,
-`madeira_river` / `madeira-river` / `madeira_cinematic` / `madeira-cinematic`) keep
-`VULKAN_ANIMATION_OUTPUT` as the render output directory (default
-`output/animations`) and save their `.vkanim` projects to this directory by
-default. `scripts/render_cinematics.sh` (with no arguments) renders the four
+`human_walk_in_place`, `madeira_river` / `madeira-river` / `madeira_cinematic` /
+`madeira-cinematic`) keep `VULKAN_ANIMATION_OUTPUT` as the render output directory
+(default `output/animations`) and save their `.vkanim` projects to this directory by
+default. The separate `human_anatomy_validation` autotest writes clean inspection
+stills (`frame_000.png`..`frame_010.png`), `manifest.json` and
+`human_anatomy_validation.vkanim` into `VULKAN_ANIMATION_OUTPUT` (it does not add a
+tracked project to this directory). `scripts/render_cinematics.sh` (with no arguments) renders the four
 tracked banner MP4s and refreshes their project copies. Set
 `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to redirect saved projects (for
 example to a scratch log directory). The server and editor APIs still list

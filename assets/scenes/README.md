@@ -60,13 +60,27 @@ Files:
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |
 | `procedural-texture-lab.vkscene` | Isolated procedural material studio viewer |
 | `matrix-sphere.vkscene` | Isolated-night Matrix Digital Rain Sphere cinematic: one pure analytic SDF sphere, scene-local green point light and logical `sceneConfiguration.matrixSphere` config for translucent emissive shell, deterministic 3D glyph rain, glyph shadows and sphere-sourced lens flare. |
+| `human-character.vkscene` | Human Character Studio walking scene (`human-character`): shared geometry templates, granulated multilayer anatomy (`character.anatomy` explicit average-adult profile), `anatomyValidation` metadata (11 catalogue views, default `three-quarter`, neutral pose, complete mode) and `human-character` controller; companion 4 s walk projects. |
+| `human-anatomy-validation.vkscene` | Dedicated anatomy inspection scene (`human-anatomy-validation`): same human-character builder/controller with neutral studio key/fill/rim/bounce lighting, soft daylight sky, explicit authored anatomy profile and `sceneConfiguration.anatomyValidation` views/pose/mode metadata for `VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation` stills and interactive validation hooks; see `docs/specs/human-anatomy-validation.md`. |
 | `football-stadium.vkscene` | Football Stadium: `sceneConfiguration.models` references nine categorized `stadium/*.vkmodel` documents (main stadium, entrances/tunnels/stairs, seats + impostor, goals, advertising, scoreboards, facilities, floodlights/gantry, landscaping) with `modelPrograms: true`; no inline program. The main model builds the real-size 105 × 68 m pitch box (no raised white line SDFs), two-tier rounded bowl, facade, acrylic-plated cantilever roof and lamps; the entrances model carves the main entrance plus two secondary interior tunnels with staircases; the seats model emits 6,620 real SDF seats and 6,620 impostor instances on the id-25 `Seats` layer (one shared 19,922,944-byte atlas, 15 m hand-off). `sceneConfiguration.pitchGrass` enables the dedicated painted SDF pitch: dense mown curved blades (25-45 mm long, 3-5 mm wide, 48 per 0.125 m cell = 3072 blades/m²) over a painted flat turf base with analytic touchlines/goal lines/halfway line/centre circle+spot/penalty boxes (16.5 × 40.32 m)/six-yard boxes (5.5 × 18.32 m)/penalty spots (11 m)/penalty arcs (9.15 m)/corner arcs (1 m), 5.25 m mowing stripes, green variation, line wear, subtle wind and 25/90 m blade LOD; the main model `graphicsPolicy` sets `vegetation: true` and `grassMode: "sdf"`. Triangle/tessellation/vegetation gates come from the main model program’s `graphicsPolicy`. |
 
 ## Human Character scene
 
 `human-character.vkscene` defines the Human Character Studio scene: a meter-scale
 stone/asphalt ground slab authored as a `.vkscene` object and a `sceneConfiguration.character`
-block (persistent definition id/name/proportions and per-region template keys). The
-articulated humanoid is rendered through the existing octree raymarcher dynamic SDF body
-path by `HumanCharacterStudioController`; the companion walking project is
-`assets/animations/human_walk_4s.vkanim`.
+block (persistent definition id/name/proportions, explicit multilayer `anatomy` profile
+and per-region template keys) plus `sceneConfiguration.anatomyValidation` metadata
+(front/back/left/right/three-quarter/top/face/hands/feet close-up views, default view,
+default standing pose, visualization mode and available demo poses). The articulated
+humanoid is rendered through the existing octree raymarcher dynamic SDF body path by
+`HumanCharacterStudioController`; the companion walking projects are
+`assets/animations/human_walk_4s.vkanim` and `human_walk_in_place_4s.vkanim`, rendered
+to new `*_banner.mp4` outputs.
+
+`human-anatomy-validation.vkscene` is the dedicated validation scene (`sceneType`
+`human-anatomy-validation`, `sceneConfiguration.sceneKind = "human-character"`): neutral
+studio lighting (shadowed key, fill, rim and bounce), soft daylight sky/atmosphere,
+explicit authored anatomy profile, and the same `anatomyValidation` view/pose/mode
+metadata. `VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation` renders clean PNG stills
+(one frame per view) into `VULKAN_ANIMATION_OUTPUT`; see
+`docs/specs/human-anatomy-validation.md`.

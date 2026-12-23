@@ -18,6 +18,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/core/animation/AnimationClock.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/core/animation/AnimationSequence.hpp"
@@ -37,6 +38,7 @@
 #include "src/geometry/character/CharacterGeometryTemplate.hpp"
 #include "src/world/characters/CharacterGait.hpp"
 #include "src/world/characters/CharacterInstance.hpp"
+#include "src/world/characters/CharacterPropertyChannels.hpp"
 #include "src/world/characters/HumanWalkAnimation.hpp"
 
 static int gChecks = 0;
@@ -611,6 +613,61 @@ static void testGait() {
     }
 }
 
+static void testPropertyChannelsAndRegistry() {
+    check(CharacterPropertyChannels::bonePropertyId(
+              CharacterBoneId::LeftShoulder) ==
+              "Character.LeftShoulder.Rotation",
+          "bone property id uses stable compact display name");
+    check(CharacterPropertyChannels::bonePropertyId(
+              CharacterBoneId::LeftIndexProximal) ==
+              "Character.LeftIndexProximal.Rotation",
+          "detail finger property id stable");
+    check(CharacterPropertyChannels::bonePropertyId(
+              CharacterBoneId::LeftToe2Proximal) ==
+              "Character.LeftToe2Proximal.Rotation",
+          "detail toe property id stable");
+    CharacterBoneId parsed = CharacterBoneId::Root;
+    check(CharacterPropertyChannels::boneFromPropertySuffix(
+              "LeftShoulder.Rotation", parsed) &&
+              parsed == CharacterBoneId::LeftShoulder,
+          "compact bone suffix resolves to shoulder");
+    check(CharacterPropertyChannels::boneFromPropertySuffix(
+              "Bone.arm.left.shoulder.Rotation", parsed) &&
+              parsed == CharacterBoneId::LeftShoulder,
+          "generic stable-key bone suffix resolves to shoulder");
+    check(!CharacterPropertyChannels::boneFromPropertySuffix(
+              "NotABone.Rotation", parsed),
+          "unknown bone property suffix rejected");
+    for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+        const auto bone = static_cast<CharacterBoneId>(i);
+        const std::string suffix =
+            CharacterPropertyChannels::bonePropertyId(bone).substr(10);
+        CharacterBoneId roundtrip = CharacterBoneId::Root;
+        check(CharacterPropertyChannels::boneFromPropertySuffix(suffix,
+                                                               roundtrip) &&
+                  roundtrip == bone,
+              "bone property id round-trips for every skeleton bone");
+    }
+    AnimationPropertyRegistry registry;
+    registry.registerBuiltins();
+    for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+        const auto bone = static_cast<CharacterBoneId>(i);
+        const std::string id = CharacterPropertyChannels::bonePropertyId(bone);
+        check(registry.find(id) != nullptr,
+              "registry registers articulated bone channel: " + id);
+    }
+    const char* facialAndMuscle[] = {
+        "Character.Face.Jaw.Open", "Character.Face.LeftEye.Blink",
+        "Character.Face.Gaze.Yaw", "Character.Muscles.BicepsLeft.Activation",
+        "Character.Muscles.DeltoidLeft.Activation",
+        "Character.Body.VisceralFat"};
+    for (const char* id : facialAndMuscle) {
+        const AnimationPropertyDescriptor* descriptor = registry.find(id);
+        check(descriptor != nullptr && descriptor->category == "Character",
+              std::string("Character anatomy property registered: ") + id);
+    }
+}
+
 static void testWalkingProject() {
     CharacterGaitParameters params;
     const AnimationProject project = HumanWalkAnimation::buildProject(
@@ -636,9 +693,23 @@ static void testWalkingProject() {
               seq.renderSettings.frameStart == -1 &&
               seq.renderSettings.frameEnd == -1,
           "walking project renders full 0..119 frame range");
+    check(seq.renderSettings.videoPath == "human_walk_4s_banner.mp4" &&
+              project.renderSettings.videoPath == "human_walk_4s_banner.mp4",
+          "walking project exports the new banner MP4 path");
+    check(seq.overlayLayers.size() == 1 &&
+              seq.overlayLayers[0].id == "branding-banner" &&
+              seq.overlayLayers[0].type == OverlayLayerType::Video &&
+              seq.overlayLayers[0].chromaKey &&
+              seq.overlayLayers[0].height == 480.0f &&
+              seq.overlayLayers[0].videoPath ==
+                  "assets/branding/developed-by-banner.mp4",
+          "walking project keeps the default branding banner overlay");
+    check(seq.tracks.size() == 150,
+          "walking project has 150 tracks (full skeleton + anatomy channels + camera/env)");
 
     const char* requiredTracks[] = {
         "Character.Root.Position",
+        "Character.Root.Rotation",
         "Character.Pelvis.Rotation",
         "Character.Pelvis.VerticalOffset",
         "Character.Spine.Rotation",
@@ -657,7 +728,48 @@ static void testWalkingProject() {
         "Character.RightShoulder.Rotation",
         "Character.RightElbow.Rotation",
         "Character.RightWrist.Rotation",
+        "Character.LeftClavicle.Rotation",
+        "Character.RightClavicle.Rotation",
+        "Character.LeftScapula.Rotation",
+        "Character.RightScapula.Rotation",
+        "Character.Lumbar1.Rotation",
+        "Character.Thoracic1.Rotation",
+        "Character.Cervical1.Rotation",
+        "Character.LeftIndexMiddle.Rotation",
+        "Character.RightLittleDistal.Rotation",
+        "Character.LeftThumbDistal.Rotation",
+        "Character.LeftHalluxDistal.Rotation",
+        "Character.RightToe5Distal.Rotation",
         "Character.Body.Breathing",
+        "Character.Body.Heartbeat",
+        "Character.Body.Fat",
+        "Character.Body.SubcutaneousFat",
+        "Character.Body.VisceralFat",
+        "Character.LeftFoot.ToeCurl",
+        "Character.RightFoot.ToeCurl",
+        "Character.LeftFoot.Arch",
+        "Character.RightFoot.Arch",
+        "Character.LeftHand.TendonVisibility",
+        "Character.RightHand.TendonVisibility",
+        "Character.LeftHand.ThumbOpposition",
+        "Character.RightHand.ThumbOpposition",
+        "Character.Muscles.QuadricepsLeft.Activation",
+        "Character.Muscles.QuadricepsRight.Activation",
+        "Character.Muscles.HamstringsLeft.Activation",
+        "Character.Muscles.GastrocnemiusRight.Activation",
+        "Character.Muscles.SoleusLeft.Activation",
+        "Character.Muscles.GluteusRight.Activation",
+        "Character.Muscles.DeltoidLeft.Activation",
+        "Character.Muscles.BicepsLeft.Activation",
+        "Character.Muscles.TricepsRight.Activation",
+        "Character.Muscles.RectusAbdominis.Activation",
+        "Character.Muscles.ErectorSpinae.Activation",
+        "Character.Muscles.Trapezius.Activation",
+        "Character.Muscles.LatissimusDorsi.Activation",
+        "Character.Muscles.PectoralisMajor.Activation",
+        "Character.Muscles.Diaphragm.Activation",
+        "Character.Muscles.ThenarLeft.Activation",
+        "Character.Muscles.ThenarRight.Activation",
     };
     for (const char* id : requiredTracks) {
         const AnimationTrack* track = seq.findTrack(id);
@@ -671,27 +783,180 @@ static void testWalkingProject() {
                   std::string("track spans 0..4 s: ") + id);
         }
     }
+    const char* constantTracks[] = {
+        "Character.Body.BreathRate", "Character.Body.PosturalSway",
+        "Character.Face.Jaw.Open", "Character.Face.LeftEye.Blink",
+        "Character.Face.RightEye.Blink", "Character.Face.Gaze.Yaw",
+        "Character.Face.Gaze.Pitch", "Character.LeftShoulder.Abduction",
+        "Character.RightShoulder.Abduction"};
+    for (const char* id : constantTracks) {
+        const AnimationTrack* track = seq.findTrack(id);
+        check(track != nullptr && track->keyframes.size() == 2,
+              std::string("constant anatomy track present: ") + id);
+    }
+
     AnimationPropertyRegistry registry;
     registry.registerBuiltins();
+    for (const AnimationTrack& track : seq.tracks) {
+        if (track.propertyId.rfind("Character.", 0) != 0) continue;
+        check(registry.find(track.propertyId) != nullptr,
+              "every Character track is a registered property: " +
+                  track.propertyId);
+        if (track.propertyId.rfind("Character.Root.", 0) == 0) continue;
+        const std::string suffix = track.propertyId.substr(10);
+        if (suffix.size() > 9 &&
+            suffix.compare(suffix.size() - 9, 9, ".Rotation") == 0) {
+            CharacterBoneId bone = CharacterBoneId::Root;
+            check(CharacterPropertyChannels::boneFromPropertySuffix(suffix, bone),
+                  "every Rotation track maps to a controller bone: " +
+                      track.propertyId);
+        }
+    }
     for (const char* id : requiredTracks)
         check(registry.find(id) != nullptr,
               std::string("property registered in Animation Studio: ") + id);
-    check(registry.find("Character.Face.Jaw.Open") != nullptr &&
-              registry.find("Character.Face.LeftEye.Blink") != nullptr &&
-              registry.find("Character.Muscles.BicepsLeft.Activation") != nullptr,
-          "facial and muscle property channels are registered");
-    const char* anatomyChannels[] = {
-        "Character.Body.Heartbeat", "Character.Body.Fat",
-        "Character.Face.Gaze.Yaw", "Character.Face.Expression.Smile",
-        "Character.LeftHand.Gesture.Fist", "Character.RightHand.ThumbOpposition",
-        "Character.Posture.ForwardHead", "Character.LeftFoot.ToeCurl",
-        "Character.Mandible.Rotation", "Character.LeftIndexProximal.Rotation",
-        "Character.Muscles.DeltoidLeft.Activation",
-        "Character.Body.VisceralFat"};
-    for (const char* id : anatomyChannels) {
-        check(registry.find(id) != nullptr,
-              std::string("anatomy property channel registered: ") + id);
+
+    // Every gait-articulated bone is animated by its generated track.
+    const std::vector<CharacterBoneId> gaitBones =
+        HumanWalkAnimation::gaitDrivenBones();
+    check(gaitBones.size() == 86,
+          "CharacterGait articulates 86 skeleton bones in the walk");
+    for (CharacterBoneId bone : gaitBones) {
+        const std::string id = CharacterPropertyChannels::bonePropertyId(bone);
+        const AnimationTrack* track = seq.findTrack(id);
+        check(track != nullptr && track->keyframes.size() == 121,
+              "gait bone track present and sampled: " + id);
     }
+    bool gaitTracksMatch = true;
+    bool gaitTrackBonesVary = true;
+    CharacterSkeleton skeleton;
+    for (int frame : {0, 17, 30, 60, 91, 120}) {
+        const double t = static_cast<double>(frame) / 30.0;
+        SkeletonPose pose;
+        if (!CharacterGait::evaluate(skeleton, params,
+                                     static_cast<float>(t), pose)) {
+            gaitTracksMatch = false;
+            break;
+        }
+        for (CharacterBoneId bone : gaitBones) {
+            const std::string id =
+                CharacterPropertyChannels::bonePropertyId(bone);
+            AnimationValue value;
+            if (!seq.evaluateTrack(id, t, value) ||
+                std::abs(glm::dot(
+                    glm::normalize(value.quat()),
+                    glm::normalize(pose.localRotations[
+                        static_cast<size_t>(bone)]))) < 0.9999f) {
+                gaitTracksMatch = false;
+            }
+        }
+    }
+    for (CharacterBoneId bone : gaitBones) {
+        const std::string id = CharacterPropertyChannels::bonePropertyId(bone);
+        const AnimationTrack* track = seq.findTrack(id);
+        if (!track || track->keyframes.size() < 2) {
+            gaitTrackBonesVary = false;
+            continue;
+        }
+        bool varies = false;
+        const glm::quat first = track->keyframes.front().value.quat();
+        for (const AnimationKeyframe& key : track->keyframes) {
+            if (std::abs(glm::dot(first, key.value.quat())) < 0.99999f) {
+                varies = true;
+                break;
+            }
+        }
+        if (!varies) gaitTrackBonesVary = false;
+    }
+    check(gaitTracksMatch,
+          "generated bone tracks match CharacterGait poses across the cycle");
+    check(gaitTrackBonesVary,
+          "every articulated gait bone track changes over the 4 s cycle");
+
+    // Dynamic anatomy channels change over the 4 s cycle and stay in range.
+    auto channelRange = [&](const char* id, float& minimum, float& maximum) {
+        minimum = 1.0e9f;
+        maximum = -1.0e9f;
+        bool found = false;
+        for (int frame = 0; frame <= 120; ++frame) {
+            AnimationValue value;
+            if (!seq.evaluateTrack(id, static_cast<double>(frame) / 30.0,
+                                   value))
+                continue;
+            found = true;
+            const float v = value.component(0);
+            minimum = std::min(minimum, v);
+            maximum = std::max(maximum, v);
+        }
+        if (!found) {
+            minimum = 0.0f;
+            maximum = 0.0f;
+        }
+        return found;
+    };
+    const char* muscleChannels[] = {
+        "Character.Muscles.QuadricepsLeft.Activation",
+        "Character.Muscles.QuadricepsRight.Activation",
+        "Character.Muscles.HamstringsLeft.Activation",
+        "Character.Muscles.HamstringsRight.Activation",
+        "Character.Muscles.GastrocnemiusLeft.Activation",
+        "Character.Muscles.GastrocnemiusRight.Activation",
+        "Character.Muscles.SoleusLeft.Activation",
+        "Character.Muscles.SoleusRight.Activation",
+        "Character.Muscles.GluteusLeft.Activation",
+        "Character.Muscles.GluteusRight.Activation",
+        "Character.Muscles.DeltoidLeft.Activation",
+        "Character.Muscles.DeltoidRight.Activation",
+        "Character.Muscles.BicepsLeft.Activation",
+        "Character.Muscles.BicepsRight.Activation",
+        "Character.Muscles.TricepsLeft.Activation",
+        "Character.Muscles.TricepsRight.Activation",
+        "Character.Muscles.RectusAbdominis.Activation",
+        "Character.Muscles.ErectorSpinae.Activation",
+        "Character.Muscles.Trapezius.Activation",
+        "Character.Muscles.LatissimusDorsi.Activation",
+        "Character.Muscles.PectoralisMajor.Activation",
+        "Character.Muscles.Diaphragm.Activation",
+        "Character.Muscles.ThenarLeft.Activation",
+        "Character.Muscles.ThenarRight.Activation"};
+    for (const char* id : muscleChannels) {
+        float lo = 0.0f, hi = 0.0f;
+        check(channelRange(id, lo, hi),
+              std::string("muscle activation track present: ") + id);
+        check(lo >= -1.0e-4f && hi <= 1.0001f,
+              std::string("muscle activation stays in [0,1]: ") + id);
+        check(hi - lo > 0.005f,
+              std::string("muscle activation varies over gait: ") + id);
+    }
+    float lo = 0.0f, hi = 0.0f;
+    check(channelRange("Character.Muscles.QuadricepsLeft.Activation", lo, hi) &&
+              hi - lo > 0.15f,
+          "quadriceps activation has a strong gait range");
+    check(channelRange("Character.Muscles.DeltoidLeft.Activation", lo, hi) &&
+              hi - lo > 0.15f,
+          "deltoid activation follows arm swing");
+    check(channelRange("Character.Muscles.Diaphragm.Activation", lo, hi) &&
+              hi - lo > 0.25f,
+          "diaphragm activation follows breathing");
+    check(channelRange("Character.LeftFoot.ToeCurl", lo, hi) &&
+              lo < -0.1f && hi > 0.0f,
+          "left toe curl exercises toe-off extension and swing curl");
+    check(channelRange("Character.RightFoot.ToeCurl", lo, hi) &&
+              lo < -0.1f,
+          "right toe curl exercises opposite-phase toe-off");
+    check(channelRange("Character.LeftFoot.Arch", lo, hi) && hi - lo > 0.08f,
+          "left foot arch modulates across stance");
+    check(channelRange("Character.LeftHand.TendonVisibility", lo, hi) &&
+              hi - lo > 0.05f,
+          "left hand tendon visibility follows finger curl");
+    check(channelRange("Character.RightHand.ThumbOpposition", lo, hi) &&
+              hi - lo > 0.03f,
+          "right thumb opposition follows finger curl");
+    check(channelRange("Character.Body.Fat", lo, hi) && hi - lo > 0.008f &&
+              lo > 0.10f && hi < 0.22f,
+          "body fat soft-tissue envelope modulates subtly");
+    check(channelRange("Character.Body.Heartbeat", lo, hi) && hi - lo > 0.02f,
+          "heartbeat amplitude varies");
 
     std::string error;
     check(project.validate(&error), "walking project validates: " + error);
@@ -711,14 +976,17 @@ static void testWalkingProject() {
               project.sceneReferencePath().find("human-character.vkscene") !=
                   std::string::npos,
           "walking project references human-character.vkscene");
+    bool hasAnatomyFeature = false;
+    for (const std::string& feature : project.sceneRecipe.requiredFeatures)
+        if (feature == "character-anatomy") hasAnatomyFeature = true;
+    check(hasAnatomyFeature,
+          "walking project requests the character-anatomy feature");
 
     // Deterministic track playback: root progresses, finite values, fixed
     // frame timestamps exactly k/30.
     double previousZ = -1.0e9;
     bool rootAdvance = true;
     bool allFinite = true;
-    bool armOpposition = true;
-    int checkedOpposition = 0;
     for (int frame = 0; frame < 120; ++frame) {
         const double t = clock.timeForFrame(frame);
         check(closef(static_cast<float>(t), static_cast<float>(frame) / 30.0f,
@@ -745,25 +1013,67 @@ static void testWalkingProject() {
                 allFinite = false;
             }
         }
-        // Build approximate world positions from local tracks for the arm/leg
-        // check using the authored hip/ankle and shoulder tracks is covered by
-        // CharacterGait tests; here verify root motion and finiteness.
-        if (frame % 10 == 0) ++checkedOpposition;
     }
     check(rootAdvance, "walking playback root progresses monotonically forward");
     check(allFinite, "walking playback produces only finite values");
-    check(checkedOpposition > 0, "sampled walking playback frames");
-    (void)armOpposition;
     check(closef(static_cast<float>(previousZ -
                                     params.startZ - params.speed * (119.0f / 30.0f)),
                  0.0f, 0.05f),
           "render frame 119 root matches speed * t");
+
+    // In-place mode keeps the full joint/anatomy tracks and cycle while root Z
+    // stays fixed; its saved video path is the separate in-place banner MP4.
+    const AnimationProject inPlace = HumanWalkAnimation::buildProject(
+        "assets/scenes/human-character.vkscene", params, true,
+        RenderSettings{});
+    check(!inPlace.sequences.empty(), "in-place project builds");
+    if (!inPlace.sequences.empty()) {
+        const AnimationSequence& inPlaceSeq = inPlace.sequences[0];
+        check(inPlaceSeq.tracks.size() == 150,
+              "in-place project keeps all 150 tracked channels");
+        check(inPlace.renderSettings.videoPath ==
+                  "human_walk_in_place_4s_banner.mp4" &&
+                  inPlaceSeq.renderSettings.videoPath ==
+                      "human_walk_in_place_4s_banner.mp4",
+              "in-place project uses the in-place banner MP4 path");
+        check(inPlaceSeq.overlayLayers.size() == 1 &&
+                  inPlaceSeq.overlayLayers[0].id == "branding-banner",
+              "in-place project keeps branding banner overlay");
+        AnimationValue start, end;
+        check(inPlaceSeq.evaluateTrack("Character.Root.Position", 0.0, start) &&
+                  inPlaceSeq.evaluateTrack("Character.Root.Position", 4.0, end),
+              "in-place root position evaluates");
+        check(closef(start.vec3().z, 0.0f, 1.0e-5f) &&
+                  closef(end.vec3().z, 0.0f, 1.0e-5f),
+              "in-place walk has no forward root translation");
+        for (const char* id : {"Character.LeftHip.Rotation",
+                               "Character.RightHip.Rotation",
+                               "Character.LeftIndexMiddle.Rotation",
+                               "Character.LeftHalluxProximal.Rotation",
+                               "Character.Lumbar1.Rotation",
+                               "Character.Muscles.QuadricepsLeft.Activation",
+                               "Character.Body.Breathing"}) {
+            const AnimationTrack* track = inPlaceSeq.findTrack(id);
+            check(track != nullptr && track->keyframes.size() >= 121,
+                  std::string("in-place channel sampled: ") + id);
+            if (!track) continue;
+            if (track->valueType == AnimationValueType::Quat) {
+                AnimationValue q0, q1;
+                inPlaceSeq.evaluateTrack(id, 0.0, q0);
+                inPlaceSeq.evaluateTrack(id, 4.0, q1);
+                check(std::abs(glm::dot(q0.quat(), q1.quat())) > 0.999f,
+                      std::string("in-place loop pose matches at boundary: ") +
+                          id);
+            }
+        }
+    }
 }
 
 int main() {
     testIdentifiersAndSkeleton();
     testGeometryLibrary();
     testGait();
+    testPropertyChannelsAndRegistry();
     testWalkingProject();
     std::cout << "human_character_test: " << gChecks << " checks, "
               << gFailures << " failures\n";

@@ -1,0 +1,607 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Human Anatomy Validation",
+    "description": "Dedicated anatomy inspection scene for the multilayer human anatomy implementation: neutral studio lighting and daylight sky, a standing human subject with an explicit authored anatomy profile, and metadata for the standard validation camera views (front/back/left/right/three-quarter/top/face/hands/feet close-ups) plus pose/expression/gesture presets.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-23T00:00:00Z"
+  },
+  "sceneType": "human-anatomy-validation",
+  "sceneName": "Human Anatomy Validation",
+  "worldSize": 16,
+  "chunkSize": 2,
+  "seed": "20261223",
+  "presentation": {
+    "displayName": "Human Anatomy Validation",
+    "category": "Characters",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      2.25,
+      1.35,
+      2.3
+    ],
+    "yawDeg": 44.4,
+    "pitchDeg": -7.1,
+    "rollDeg": 0.0,
+    "farPlane": 200.0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Studio Key Neutral",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.98,
+        0.95
+      ],
+      "intensity": 1.45,
+      "direction": [
+        -0.35,
+        -0.82,
+        -0.45
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Studio Fill Neutral",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.85,
+        0.92,
+        1.0
+      ],
+      "intensity": 0.55,
+      "direction": [
+        0.55,
+        -0.35,
+        -0.76
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Studio Rim",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.8,
+        0.9,
+        1.0
+      ],
+      "intensity": 1.6,
+      "position": [
+        -1.8,
+        2.2,
+        -1.7
+      ],
+      "attenuation": [
+        1.0,
+        0.12,
+        0.06
+      ],
+      "range": 9.0
+    },
+    {
+      "type": "point",
+      "name": "Studio Bounce",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.92,
+        0.82
+      ],
+      "intensity": 0.7,
+      "position": [
+        1.4,
+        0.8,
+        2.2
+      ],
+      "attenuation": [
+        1.0,
+        0.18,
+        0.09
+      ],
+      "range": 8.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "human-character",
+    "painterScale": 1.0,
+    "rootHalfExtent": 16,
+    "tileSize": 0.5,
+    "character": {
+      "id": "character.human.base",
+      "name": "Human Anatomy Subject",
+      "ageProfile": "adult",
+      "heightScale": 1.0,
+      "anatomy": {
+        "schemaVersion": 1,
+        "bodyType": "average",
+        "proportions": {
+          "height": 1.75,
+          "shoulderWidth": 0.41,
+          "chestWidth": 0.3,
+          "waistWidth": 0.27,
+          "hipWidth": 0.32,
+          "muscleVolumeScale": 1.0
+        },
+        "fat": {
+          "overallBodyFat": 0.16,
+          "subcutaneous": 1.0,
+          "visceral": 0.25,
+          "facialBuccal": 0.3,
+          "facialMalar": 0.27
+        },
+        "skin": {
+          "epidermisThicknessMm": 0.08,
+          "dermisThicknessMm": 1.4,
+          "elasticity": 0.55,
+          "tension": 0.5,
+          "roughness": 0.45
+        },
+        "muscleTone": 0.5,
+        "restingMuscleActivation": 0.06,
+        "breathingRateHz": 0.25,
+        "breathingAmplitude": 0.6,
+        "heartbeatRateHz": 1.2,
+        "heartbeatAmplitude": 0.15,
+        "posturalSwayAmplitude": 0.25,
+        "microMotionEnabled": true,
+        "visualizationMode": "complete",
+        "visibleLayerMask": 32767
+      },
+      "regions": {
+        "head": {
+          "nameSpace": "human.base",
+          "template": "head",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "neck": {
+          "nameSpace": "human.base",
+          "template": "neck",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "thorax": {
+          "nameSpace": "human.base",
+          "template": "thorax",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "abdomen": {
+          "nameSpace": "human.base",
+          "template": "abdomen",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "pelvis": {
+          "nameSpace": "human.base",
+          "template": "pelvis",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-upper-arm": {
+          "nameSpace": "human.base",
+          "template": "upper-arm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-forearm": {
+          "nameSpace": "human.base",
+          "template": "forearm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-hand": {
+          "nameSpace": "human.base",
+          "template": "hand",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-upper-arm": {
+          "nameSpace": "human.base",
+          "template": "upper-arm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-forearm": {
+          "nameSpace": "human.base",
+          "template": "forearm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-hand": {
+          "nameSpace": "human.base",
+          "template": "hand",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-thigh": {
+          "nameSpace": "human.base",
+          "template": "thigh",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-lower-leg": {
+          "nameSpace": "human.base",
+          "template": "lower-leg",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-foot": {
+          "nameSpace": "human.base",
+          "template": "foot",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-thigh": {
+          "nameSpace": "human.base",
+          "template": "thigh",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-lower-leg": {
+          "nameSpace": "human.base",
+          "template": "lower-leg",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-foot": {
+          "nameSpace": "human.base",
+          "template": "foot",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        }
+      }
+    },
+    "anatomyValidation": {
+      "defaultView": "three-quarter",
+      "pose": "neutral",
+      "visualizationMode": "complete",
+      "availablePoses": [
+        "neutral",
+        "arms-raised",
+        "elbow-flexion",
+        "closed-fist",
+        "open-hand",
+        "squatting",
+        "sitting",
+        "forward-bending",
+        "head-rotation",
+        "smile",
+        "frown",
+        "surprise",
+        "angry",
+        "sadness"
+      ],
+      "views": [
+        {
+          "key": "front",
+          "displayName": "Front",
+          "position": [
+            0.0,
+            1.0,
+            3.2
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "back",
+          "displayName": "Back",
+          "position": [
+            0.0,
+            1.0,
+            -3.2
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "left",
+          "displayName": "Left Side",
+          "position": [
+            3.2,
+            1.0,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "right",
+          "displayName": "Right Side",
+          "position": [
+            -3.2,
+            1.0,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "three-quarter",
+          "displayName": "Three-Quarter",
+          "position": [
+            2.25,
+            1.35,
+            2.3
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 36.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "top",
+          "displayName": "Top",
+          "position": [
+            0.0,
+            3.6,
+            0.01
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "head",
+          "closeUp": false
+        },
+        {
+          "key": "closeup-face",
+          "displayName": "Face Close-Up",
+          "position": [
+            0.22,
+            1.72,
+            0.78
+          ],
+          "target": [
+            0.0,
+            1.71,
+            0.09
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-left",
+          "displayName": "Left Hand Close-Up",
+          "position": [
+            0.72,
+            1.02,
+            0.42
+          ],
+          "target": [
+            0.205,
+            0.9,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-right",
+          "displayName": "Right Hand Close-Up",
+          "position": [
+            -0.72,
+            1.02,
+            0.42
+          ],
+          "target": [
+            -0.205,
+            0.9,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "right-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-left",
+          "displayName": "Left Foot Close-Up",
+          "position": [
+            0.42,
+            0.22,
+            0.62
+          ],
+          "target": [
+            0.09,
+            0.05,
+            0.05
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-right",
+          "displayName": "Right Foot Close-Up",
+          "position": [
+            -0.42,
+            0.22,
+            0.62
+          ],
+          "target": [
+            -0.09,
+            0.05,
+            0.05
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "right-foot",
+          "closeUp": true
+        }
+      ]
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {
+    "weather": {
+      "preset": "PartlyCloudy",
+      "season": "Spring",
+      "timeOfDay": "Noon",
+      "enabled": true
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0
+    },
+    "sky": {
+      "horizonColor": [
+        0.72,
+        0.78,
+        0.84
+      ],
+      "zenithColor": [
+        0.22,
+        0.36,
+        0.58
+      ],
+      "warmth": 0.02,
+      "exponent": 1.0
+    },
+    "clouds": {
+      "enabled": true,
+      "lowCoverage": 0.12,
+      "midCoverage": 0.08,
+      "highCoverage": 0.05,
+      "densityScale": 0.7,
+      "timeScale": 0.15,
+      "windResponse": 0.5,
+      "exposure": 0.55,
+      "shadowStrength": 0.35,
+      "raymarchSteps": 16,
+      "lightSteps": 3
+    },
+    "atmosphere": {
+      "enabled": true,
+      "density": 5e-05,
+      "distanceDensity": 2e-06,
+      "scatteringScale": 0.8,
+      "sunScattering": 0.8,
+      "ambientTinting": 0.25,
+      "color": [
+        0.7,
+        0.74,
+        0.78
+      ]
+    },
+    "sun": {
+      "azimuth": 135.0,
+      "elevation": 52.0,
+      "intensity": 1.0,
+      "color": [
+        1.0,
+        0.98,
+        0.95
+      ]
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.15,
+      "fbmAmplitude": 0.8,
+      "strength": 1.0,
+      "fbmFrequency": 0.004,
+      "fbmSeed": 7.0
+    }
+  },
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "ground",
+      "label": "stone ground slab (top y=0)",
+      "shape": "box",
+      "center": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "halfExtents": [
+        10.0,
+        1.0,
+        10.0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 13
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.05
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "dynamic-sdf",
+    "character",
+    "human-character",
+    "character-anatomy",
+    "human-anatomy-validation"
+  ],
+  "dependencyVersions": {
+    "character-schema": "1"
+  }
+}

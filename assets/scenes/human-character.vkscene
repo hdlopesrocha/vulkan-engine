@@ -4,7 +4,7 @@
   "version": 1,
   "metadata": {
     "name": "Human Character Studio",
-    "description": "Humanoid SDF character standing on a procedural ground slab, with shared geometry templates, articulated skeleton and Animation Studio character properties. The animation project drives the four-second walking demonstration.",
+    "description": "Humanoid SDF character standing on a procedural ground slab, with shared geometry templates, full articulated multilayer anatomy (bones, muscles, tendons, fascia, fat, skin, face, hands, feet) and Animation Studio character properties. The animation project drives the four-second walking demonstration from CharacterGait.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
@@ -109,6 +109,42 @@
       "name": "Human Walker",
       "ageProfile": "adult",
       "heightScale": 1.0,
+      "anatomy": {
+        "schemaVersion": 1,
+        "bodyType": "average",
+        "proportions": {
+          "height": 1.75,
+          "shoulderWidth": 0.41,
+          "chestWidth": 0.3,
+          "waistWidth": 0.27,
+          "hipWidth": 0.32,
+          "muscleVolumeScale": 1.0
+        },
+        "fat": {
+          "overallBodyFat": 0.16,
+          "subcutaneous": 1.0,
+          "visceral": 0.25,
+          "facialBuccal": 0.3,
+          "facialMalar": 0.27
+        },
+        "skin": {
+          "epidermisThicknessMm": 0.08,
+          "dermisThicknessMm": 1.4,
+          "elasticity": 0.55,
+          "tension": 0.5,
+          "roughness": 0.45
+        },
+        "muscleTone": 0.5,
+        "restingMuscleActivation": 0.06,
+        "breathingRateHz": 0.25,
+        "breathingAmplitude": 0.6,
+        "heartbeatRateHz": 1.2,
+        "heartbeatAmplitude": 0.15,
+        "posturalSwayAmplitude": 0.25,
+        "microMotionEnabled": true,
+        "visualizationMode": "complete",
+        "visibleLayerMask": 32767
+      },
       "regions": {
         "head": {
           "nameSpace": "human.base",
@@ -230,6 +266,128 @@
           "visible": true
         }
       }
+    },
+    "anatomyValidation": {
+      "defaultView": "three-quarter",
+      "pose": "neutral",
+      "visualizationMode": "complete",
+      "availablePoses": [
+        "neutral",
+        "arms-raised",
+        "elbow-flexion",
+        "closed-fist",
+        "open-hand",
+        "squatting",
+        "sitting",
+        "forward-bending",
+        "head-rotation",
+        "smile",
+        "frown",
+        "surprise",
+        "angry",
+        "sadness"
+      ],
+      "views": [
+        {
+          "key": "front",
+          "displayName": "Front",
+          "position": [0.0, 1.0, 3.2],
+          "target": [0.0, 0.95, 0.0],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "back",
+          "displayName": "Back",
+          "position": [0.0, 1.0, -3.2],
+          "target": [0.0, 0.95, 0.0],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "left",
+          "displayName": "Left Side",
+          "position": [3.2, 1.0, 0.0],
+          "target": [0.0, 0.95, 0.0],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "right",
+          "displayName": "Right Side",
+          "position": [-3.2, 1.0, 0.0],
+          "target": [0.0, 0.95, 0.0],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "three-quarter",
+          "displayName": "Three-Quarter",
+          "position": [2.25, 1.35, 2.3],
+          "target": [0.0, 0.95, 0.0],
+          "fovDeg": 36.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "top",
+          "displayName": "Top",
+          "position": [0.0, 3.6, 0.01],
+          "target": [0.0, 0.95, 0.0],
+          "fovDeg": 35.0,
+          "focusRegion": "head",
+          "closeUp": false
+        },
+        {
+          "key": "closeup-face",
+          "displayName": "Face Close-Up",
+          "position": [0.22, 1.72, 0.78],
+          "target": [0.0, 1.71, 0.09],
+          "fovDeg": 28.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-left",
+          "displayName": "Left Hand Close-Up",
+          "position": [0.72, 1.02, 0.42],
+          "target": [0.205, 0.9, 0.0],
+          "fovDeg": 28.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-right",
+          "displayName": "Right Hand Close-Up",
+          "position": [-0.72, 1.02, 0.42],
+          "target": [-0.205, 0.9, 0.0],
+          "fovDeg": 28.0,
+          "focusRegion": "right-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-left",
+          "displayName": "Left Foot Close-Up",
+          "position": [0.42, 0.22, 0.62],
+          "target": [0.09, 0.05, 0.05],
+          "fovDeg": 30.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-right",
+          "displayName": "Right Foot Close-Up",
+          "position": [-0.42, 0.22, 0.62],
+          "target": [-0.09, 0.05, 0.05],
+          "fovDeg": 30.0,
+          "focusRegion": "right-foot",
+          "closeUp": true
+        }
+      ]
     }
   },
   "terrainConfiguration": {},

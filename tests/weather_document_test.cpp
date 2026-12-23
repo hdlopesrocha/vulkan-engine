@@ -494,7 +494,7 @@ void testSceneWeatherIntegration() {
     SceneDocumentLibrary scenes;
     std::string error;
     check(scenes.loadBuiltins(&error), "scene document library loads: " + error);
-    check(scenes.documents().size() == 30, "30 built-in scenes loaded");
+    check(scenes.documents().size() == 32, "32 built-in scenes loaded");
     bool allDefaultClimate = true;
     for (const SceneDocument& document : scenes.documents()) {
         if (document.weatherProfile.profileId != "mediterranean" ||
