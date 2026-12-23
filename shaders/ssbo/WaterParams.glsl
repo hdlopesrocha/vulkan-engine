@@ -24,7 +24,7 @@ struct WaterParams {
     vec4 waveToggles;      // x=enableWaves, y=enableFoam, z=enableVolumetric, w=unused
     vec4 waveZones;        // x=deep depth(>=), y=break depth, z=shallow depth, w=unused
     vec4 waveDirection;    // xy=shore direction (unit, world XZ), zw=unused
-    vec4 waveShape;        // reserved (was: zone crest sharpness / shoal gain)
+    vec4 waveShape;        // x=shoreWaveSlope (legacy), y=waveCrestSharpness, zw=unused
     vec4 waveShoal;        // xyz reserved, w=breaker tint band half-width
     vec4 waveComponent1;   // x=crest scale(1/period), y=speed(m/s), z=amplitude, w=unused
     vec4 waveComponent2;   // reserved (was: the second/cross swell train)
@@ -35,7 +35,7 @@ struct WaterParams {
     vec4 waveBreaker;
     vec4 waveCurl;         // reserved (was: breaker lip skew / crest hook)
     vec4 waveWarp;         // xyz reserved, w=shore gradient step(texels)
-    vec4 waveMask;         // x=scale, y=threshold, z=softness, w=time speed
+    vec4 waveMask;         // x=shoreWaveFade depth (m), yzw=unused
     vec4 foamParams;       // x=crest threshold, y=trail phase, z=decay/m, w=color amount
     vec4 foamNoise;        // x=scale, y=time speed, z=noise amount, w=unused
     vec4 foamExtra;        // x=mask floor, y=diffuse floor, z=ambient, w=unused
@@ -57,6 +57,29 @@ struct WaterParams {
     // written per frame by the MusicWidget analysis pipeline.
     vec4 musicAudio1; // x=smoothed audioAmplitude 0..1, y=bassEnergy, z=midEnergy, w=highEnergy
     vec4 musicAudio2; // x=beatIntensity 0..1, y=reactive input enabled 1/0, zw=reserved
+
+    // Water rendering overhaul (appended; mirrors WaterParams.hpp exactly).
+    vec4 profileInfo;    // x=environmentProfile, y=subProfile, z=flowMode, w=simulationQuality
+    vec4 flowParams;     // xy=unit flow direction (world XZ), z=flow speed m/s, w=flow turbulence
+    vec4 flowParams2;    // x=obstacleInteraction, y=sediment, z=verticalDrop, w=deriveFlowFromTerrain 0/1
+    vec4 waveProfile;    // x=waveSpectrumModel, y=waveComponentCount 1..4, z=directional spread rad, w=cross-swell ratio
+    vec4 waveProfile2;   // x=cross-swell angle rad, y=grouping, z=phase variation, w=wave LOD full distance m
+    vec4 waveProfile3;   // x=wave LOD fade distance m, y=wind direction influence, z=wind spread influence, w=authored Wave Height m
+    vec4 waveBandsA[4];  // per band: x=wavelength m, y=amplitude weight, z=speed m/s (<=0 dispersion), w=steepness
+    vec4 waveBandsB[4];  // per band: x=direction offset rad, y=spread rad, z=phase rad, w=environment weight
+    vec4 shoreParams;    // x=shoaling, y=breaking depth m, z=breaking steepness, w=refraction strength
+    vec4 shoreParams2;   // x=run-up height m, y=backwash strength, z=swash period s, w=secondary wave factor
+    vec4 shoreParams3;   // x=wet-sand/foam strength, y=shore foam strength, zw=unused
+    vec4 surfaceParams;  // x=ripple scale, y=ripple intensity, z=surface roughness, w=small wave detail
+    vec4 foamProfile;    // x=whitecap threshold, y=whitecap strength, z=breaking strength, w=turbulence strength
+    vec4 foamProfile2;   // x=spread, y=splash strength, zw=unused
+    vec4 opticsParams;   // x=turbidity, y=suspended particle density, z=underwater visibility (0=off), w=scattering scale
+    vec4 opticsColor;    // rgb=shallow colour, w=shallow->deep depth range (0=off)
+    vec4 opticsScatter;  // rgb=scattering colour, w=Fresnel F0
+    vec4 opticsRoughness;// x=reflection roughness, y=refraction roughness, z=caustic depth scale, w=caustic speed
+    vec4 opticsTurbidityColor; // rgb=turbidity colour, w=unused
+    vec4 weatherResponse; // x=rain response, y=rain splash, z=wind roughness response, w=wind whitecap response
+    vec4 qualityParams;  // x=reflection quality, y=refraction quality, zw=unused
 };
 
 #endif // WATER_PARAMS_GLSL
