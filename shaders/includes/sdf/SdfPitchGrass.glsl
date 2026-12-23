@@ -100,18 +100,54 @@ float sdPitchGrassBase(vec3 p, float halfX, float halfZ) {
     return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
 }
 
+// Capped tapered-segment lower bound (conservative, 1-Lipschitz-safe): unlike
+// the infinite-line sdfVegTaper used by the wild meadow builder, the axis
+// projection is clamped so each blade ends at its authored length with a
+// rounded cap; the cos-slope factor keeps the cone side distance safe.
+float sdfPitchTaper(vec3 p, vec3 a, vec3 b, float r0, float r1) {
+    vec3 ba = b - a;
+    float l2 = dot(ba, ba);
+    if (l2 < 1.0e-12) return length(p - a) - max(r0, r1);
+    vec3 pa = p - a;
+    float t = clamp(dot(pa, ba) / l2, 0.0, 1.0);
+    float radial = length(pa - ba * t);
+    float r = mix(r0, r1, t);
+    float slope = (r1 - r0) * inversesqrt(l2);
+    return (radial - r) * inversesqrt(1.0 + slope * slope);
+}
+
+// Two-segment curved blade rooted at `root`, growing along `up`, bending
+// along horizontal `bend` (|bend| = 1) by curve * h. The blade is a union of
+// two capped tapered round cones with a pointed but finite tip.
+float sdPitchBlade(vec3 p, vec3 root, vec3 up, float h, float radius,
+                   float tipFrac, float curve, vec2 bend) {
+    float hh = max(h, 1.0e-4);
+    vec3 bd = vec3(bend.x, 0.0, bend.y);
+    vec3 mid = root + up * (hh * 0.5) + bd * (curve * hh * 0.35);
+    vec3 tip = root + up * hh + bd * (curve * hh);
+    float r0 = max(radius, 1.0e-5);
+    float r1 = mix(r0, r0 * tipFrac, 0.5);
+    float r2 = max(r0 * tipFrac, 1.0e-5);
+    float d = sdfPitchTaper(p, root, mid, r0, r1);
+    return min(d, sdfPitchTaper(p, mid, tip, r1, r2));
+}
+
 float sdPitchGrassPatch(vec3 p, vec4 p0, vec4 p1, float seed, float time,
                         float lodT, vec2 windDir, float windAmp) {
     PitchGrassParams pr = pitchGrassParams(p0, p1);
     const vec2 halfExtent = vec2(pr.halfX, pr.halfZ);
+    // Plant vertical range: rooted round caps reach slightly below y=0 (the
+    // turf slab covers that) and the pointed tip cap reaches maxH + radius.
+    const float plantTop = pr.maxH + pr.radiusMax;
 
     // Conservative bounding box of slab + blades for points outside the
     // pitch rectangle (never a zero-valued slab at the edge).
     vec2 outsideXZ = max(abs(p.xz) - halfExtent, vec2(0.0));
     if (outsideXZ.x > 0.0 || outsideXZ.y > 0.0) {
-        vec3 bc = vec3(0.0, 0.5 * (pr.maxH - PITCH_GRASS_SLAB_THICKNESS), 0.0);
+        vec3 bc = vec3(0.0,
+                       0.5 * (plantTop - PITCH_GRASS_SLAB_THICKNESS), 0.0);
         vec3 bh = vec3(pr.halfX,
-                       0.5 * (pr.maxH + PITCH_GRASS_SLAB_THICKNESS),
+                       0.5 * (plantTop + PITCH_GRASS_SLAB_THICKNESS),
                        pr.halfZ);
         vec3 qb = abs(p - bc) - bh;
         return length(max(qb, 0.0)) +
@@ -141,15 +177,15 @@ float sdPitchGrassPatch(vec3 p, vec4 p0, vec4 p1, float seed, float time,
     // neighbour plant is at least horizontal edge distance + margin away and
     // vertically outside [0, maxH].
     float edgeDist = min(halfCell.x - abs(q.x), halfCell.y - abs(q.z));
-    float vDist = max(max(-p.y, p.y - pr.maxH), 0.0);
+    float vDist = max(max(-p.y, p.y - plantTop), 0.0);
     float neighbour = length(vec2(max(edgeDist, 0.0) + margin, vDist));
 
     // Current-cell plant envelope box (the cell plant is inscribed in the
-    // cell eroded by `margin`, y in [0, maxH]).
+    // cell eroded by `margin`, y in [0, plantTop]).
     vec3 envHalf = vec3(max(halfCell.x - margin, 0.0001),
-                        0.5 * pr.maxH,
+                        0.5 * plantTop,
                         max(halfCell.y - margin, 0.0001));
-    vec3 envQ = abs(q - vec3(0.0, 0.5 * pr.maxH, 0.0)) - envHalf;
+    vec3 envQ = abs(q - vec3(0.0, 0.5 * plantTop, 0.0)) - envHalf;
     float envD = length(max(envQ, 0.0)) +
                  min(max(envQ.x, max(envQ.y, envQ.z)), 0.0);
     // Skip the blade loop when the sample is clearly outside the cell plant
@@ -209,8 +245,8 @@ float sdPitchGrassPatch(vec3 p, vec4 p0, vec4 p1, float seed, float time,
             float sway = sin(time * 1.7 + fi * 1.3 + rootXZ.x * 17.0);
             curve *= (0.85 + 0.15 * sway) * (0.75 + 0.25 * bladeKeep);
             cellD = min(cellD,
-                        sdfVegBlade(q, root, up, bladeH, radius, tipFrac,
-                                    curve, bendDir));
+                        sdPitchBlade(q, root, up, bladeH, radius, tipFrac,
+                                     curve, bendDir));
         }
     }
     return min(baseD, min(cellD, neighbour));
