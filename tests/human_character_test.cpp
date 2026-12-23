@@ -85,10 +85,16 @@ static void testIdentifiersAndSkeleton() {
               a.cachedHash() != c.cachedHash(),
           "anatomical id deterministic cached hash");
 
-    check(kCharacterBoneCount == 18,
-          "default skeleton defines 18 semantic bones");
-    check(kCharacterRegionCount == 17,
-          "character defines 17 independently editable regions");
+    check(kCharacterLegacyBoneCount == 18 && kCharacterBoneCount >= 100,
+          "default skeleton preserves 18 legacy bones and adds detail bones");
+    check(kCharacterLegacyRegionCount == 17 && kCharacterRegionCount >= 30,
+          "character preserves 17 legacy regions and adds granular regions");
+    check(static_cast<uint32_t>(CharacterBoneId::LeftShoulder) == 6 &&
+              static_cast<uint32_t>(CharacterBoneId::RightAnkle) == 17,
+          "legacy bone enum values remain stable");
+    check(static_cast<uint32_t>(CharacterRegion::Head) == 0 &&
+              static_cast<uint32_t>(CharacterRegion::RightFoot) == 16,
+          "legacy region enum values remain stable");
     bool uniqueBoneKeys = true;
     bool uniqueRegionIds = true;
     for (size_t i = 0; i < kCharacterBoneCount; ++i) {
@@ -228,6 +234,9 @@ static void testGeometryLibrary() {
           "character definition JSON preserves identity");
     check(roundtrip.contentHash() == def.contentHash(),
           "character definition content hash deterministic");
+    check(roundtrip.anatomy.contentHash() == def.anatomy.contentHash() &&
+              def.anatomy.validate(),
+          "character definition carries validated anatomy profile");
 
     CharacterInstance instance;
     check(instance.initialize(def, library, &error),
@@ -670,7 +679,19 @@ static void testWalkingProject() {
     check(registry.find("Character.Face.Jaw.Open") != nullptr &&
               registry.find("Character.Face.LeftEye.Blink") != nullptr &&
               registry.find("Character.Muscles.BicepsLeft.Activation") != nullptr,
-          "facial and reserved muscle property channels are registered");
+          "facial and muscle property channels are registered");
+    const char* anatomyChannels[] = {
+        "Character.Body.Heartbeat", "Character.Body.Fat",
+        "Character.Face.Gaze.Yaw", "Character.Face.Expression.Smile",
+        "Character.LeftHand.Gesture.Fist", "Character.RightHand.ThumbOpposition",
+        "Character.Posture.ForwardHead", "Character.LeftFoot.ToeCurl",
+        "Character.Mandible.Rotation", "Character.LeftIndexProximal.Rotation",
+        "Character.Muscles.DeltoidLeft.Activation",
+        "Character.Body.VisceralFat"};
+    for (const char* id : anatomyChannels) {
+        check(registry.find(id) != nullptr,
+              std::string("anatomy property channel registered: ") + id);
+    }
 
     std::string error;
     check(project.validate(&error), "walking project validates: " + error);

@@ -605,9 +605,75 @@ sections and diagnostics.
 \section{Implementation status}
 \label{sec:status}
 
-This section is updated at the end of the implementation pass with the
-measured CPU-test results, file list and remaining approximations. Before
-implementation it records only the design above; no code was modified before
-this report was committed.
+This section records the state after the implementation pass. The design above
+was committed as the pre-implementation report; the following items are now
+implemented and covered by CPU tests.
+
+\paragraph{Implemented data model.} The stable skeleton has 133 bones
+(original 18 values/keys preserved) with anatomical rest positions, primary
+parent chains unchanged, detail parent chains, joint types/limits and
+independent finger/thumb/toe articulation. Granular regions total 36
+(original 17 preserved). The deterministic catalogues contain 75 landmarks,
+133 individual muscles (bilateral body/limb/intrinsic-hand/face plus
+diaphragm), 46 tendons (including finger flexor/extensor bundles and rotator
+cuff), and 60 fascia/aponeurosis/septa/retinula/sheath/capsule/ligament
+entries. Body type, regional/visceral/facial fat, skin region modifiers and
+deformation-driven wrinkle masks, facial parameters/expressions/eyelids/gaze,
+hands/gestures/thumb/nails/tendons, feet/arch/toes, posture, proportions,
+asymmetry, muscle activation/overrides, visualization modes, pose presets,
+validation cameras and the aggregate JSON profile (with legacy character JSON
+defaulting) are implemented.
+
+\paragraph{Implemented geometry/deformation/rendering.} The geometry
+primitives include RoundedBox, tissue layers, per-primitive blend radii and
+extended material styles 0--23. Grouped polynomial smooth union inside layers
+with hard cross-layer boundaries, layer-local evaluation, conservative bounds
+and normals are implemented in \code{CharacterGeometryTemplate} and
+\code{CharacterAnatomyDeformer}. The default 1.75\,m profile builds 1498
+layered primitives (bone 236, muscle 532, tendon 200, superficial fascia 20,
+deep fascia 84, ligament/capsule 116, subcutaneous fat 28, visceral fat 2,
+epidermis 175, dermis 32, facial fat/cartilage 10, eye 6, teeth/gums 31,
+nails 20, hair/clothing 6); the deformer handles pose, volume-scaled muscle
+contraction, tendon trajectories, breathing/heartbeat/sway, facial
+expressions/eyelids/jaw, digit curls/opposition/toe motion, and exposes
+per-region dirty rebuild diagnostics. Dynamic SDF capacity is raised to 2048
+consistently in C++, GLSL and docs; rounded-box and all tissue styles have
+GLSL SDF/albedo/detail/shading with SSS approximation and micro-detail. The
+studio controller filters primitives by visualization mode, layer and region
+before upload; the widget exposes all requested editor sections over real
+profile/pose state.
+
+\paragraph{CPU test results.} Standalone tests (no GPU/app) were run under
+\fpath{logs/human-anatomy/}:
+\begin{itemize}
+\item \fpath{scripts/test_human_anatomy.sh}:
+  \code{tests/human_anatomy_test.cpp} reports \textbf{1253 checks, 0
+  failures}, covering ids/catalogues, fat preservation of bone/muscle,
+  skin/wrinkle masks, face/eyelid/gaze/jaw/expression geometry, hand
+  gestures/finger independence/thumb/tendons/nails, feet arch/toes/nails,
+  posture/proportions/asymmetry, profile/definition JSON/hash, visualization
+  masks, presets/cameras, layered SDF separation/Lipschitz/rounded boxes,
+  incremental dirty-region rebuilds, breathing, instance/library anatomy
+  integration and extended 4\,s gait.
+\item \fpath{scripts/test_human_character.sh}:
+  \code{tests/human_character_test.cpp} reports \textbf{847 checks, 0
+  failures}, preserving the original geometry/COW/refcount/SDF/gait/walking
+  project contracts plus new registry channels.
+\end{itemize}
+Both scripts compile with zero warnings under \code{-Wall -Wextra}.
+
+\paragraph{Remaining approximations and integration notes.} The anatomy is a
+procedural parametric approximation, not a sourced anthropometric/cadaveric
+dataset or finite-element/soft-tissue physics simulation: muscle contraction
+uses kinematic shortening plus radial volume scaling (tested as approximate
+volume retention), tendons/fascia use kinematic trajectories, wrinkles/pores
+are deterministic procedural masks/shading detail, and facial expressions are
+muscle-group-weighted parameter deformation. The dynamic SDF loop remains
+linear across visible bodies (mode filtering keeps complete mode small; crowd
+scaling needs a future BVH/LOD path). Final scene/autotest/MP4 wiring for new
+validation camera views and extended gait channels belongs to the main
+integration pass; this report and the CPU tests document the anatomy
+subsystem itself. The LaTeX report was compiled with pdflatex and intermediates
+under \fpath{logs/human-anatomy/report/}.
 
 \end{document}
