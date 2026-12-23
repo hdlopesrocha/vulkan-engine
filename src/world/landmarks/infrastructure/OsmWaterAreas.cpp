@@ -19,10 +19,10 @@ using WorldRing = std::vector<glm::vec2>;
 
 constexpr float kMinLakeAreaKm2 = 0.002f;
 constexpr float kMinRiverLengthKm = 0.30f;
-// Typical OSM channel widths in metres. The previous 400/300/350 m defaults
-// existed to keep the WaterMask visible at 125/200 m terrain leaves; the
-// 8 m stamp lattice in InlandWaterStamp now resolves a real channel and adds
-// its visibility radius on top, so the base width stays realistic.
+// Typical OSM channel widths in metres. The mask visibility at the 125/200 m
+// terrain leaves is handled by the 100 m WaterMask raster, the lake radius
+// boost and the painted-river minimum width in InlandWaterStamp/
+// RiverSurfaceConfig, so the extract keeps realistic base channel widths.
 constexpr float kDefaultRiverWidth = 16.0f;
 constexpr float kDefaultStreamWidth = 6.0f;
 constexpr float kDefaultCanalWidth = 5.0f;

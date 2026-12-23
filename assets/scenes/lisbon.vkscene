@@ -4,7 +4,7 @@
   "version": 1,
   "metadata": {
     "name": "Lisbon",
-    "description": "40 x 50 km EU-DEM satellite terrain around Lisbon (UTM 29N, 125 m), Tagus/Atlantic water, OSM woodland and inland water stamps, five landmark layers and scene-local biome forest.",
+    "description": "40 x 50 km EU-DEM satellite terrain around Lisbon (UTM 29N, 125 m), Tagus/Atlantic water, OSM woodland, lake prisms and painted flowing rivers over the terrain surface, five landmark layers and scene-local biome forest.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-21T00:00:00Z"
   },
@@ -60,6 +60,19 @@
     "forest": {
       "enabled": true,
       "treesPerFamily": 13100
+    },
+    "riverPaint": {
+      "enabled": true,
+      "width": 48,
+      "flowSpeed": 2.4,
+      "waterColor": [
+        0.045,
+        0.095,
+        0.115
+      ],
+      "foam": 1.0,
+      "wetness": 1.0,
+      "tile": 8
     },
     "landmarks": [
       "Cristo Rei",

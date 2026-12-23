@@ -18,10 +18,13 @@
 //
 // Water level is the scene DEM at the feature. Polygons and river points at or
 // below `minInlandHeight` are dropped: the sea slabs already cover the coast
-// and the Tagus estuary, and carving a second surface there would duplicate
-// the water. The extracted rings/centrelines are exposed as callbacks so the
-// components can stamp real water SDFs into the TRANSPARENT layer with
-// SimpleBrush(1); the mask remains the fast coverage/statistics view.
+// and the Tagus estuary, and stamping a second surface there would duplicate
+// the water. The extracted rings/centrelines are exposed as callbacks:
+// forEachLake() feeds the transparent lake prisms in
+// src/world/scenes/InlandWaterStamp, while forEachRiver() feeds the opaque
+// terrain river paint (RiverPaintBrush/PaintSignedDistanceOperation) that
+// RiverSurface.glsl shades as flowing procedural water over the terrain
+// surface. The mask remains the fast coverage/statistics view.
 class OsmWaterAreas {
 public:
     struct Stats {

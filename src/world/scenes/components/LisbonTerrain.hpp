@@ -20,6 +20,7 @@
 #include "src/world/landmarks/infrastructure/OsmForestAreas.hpp"
 #include "src/world/landmarks/infrastructure/OsmWaterAreas.hpp"
 #include "src/world/scenes/InlandWaterStamp.hpp"
+#include "src/world/scenes/RiverSurfaceConfig.hpp"
 #include "src/world/scenes/SceneContentBuilder.hpp"
 #include "src/world/landmarks/document/ModelDocument.hpp"
 #include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
@@ -307,6 +308,42 @@ public:
                       << " s" << std::endl;
         }
 
+        // Inland water is split by representation: lakes stay transparent
+        // water prisms, while rivers are painted into the opaque terrain
+        // octree with a reserved HSV marker that RiverSurface.glsl shades as
+        // flowing procedural water over the base terrain texture. No river is
+        // carved or stamped into the water layer.
+        const bool skipInlandWater =
+            std::getenv("VULKAN_NO_INLAND_WATER") != nullptr &&
+            std::getenv("VULKAN_NO_INLAND_WATER")[0] != '0';
+        const RiverSurfaceConfig riverConfig =
+            RiverSurfaceConfig::fromSceneValue(
+                document->configMember("riverPaint"));
+        if (!waterAreas->empty()) {
+            if (skipInlandWater) {
+                std::cout << "\tLisbon.loadScene: inland water stamp skipped "
+                             "(VULKAN_NO_INLAND_WATER)\n";
+            } else if (!riverConfig.enabled) {
+                std::cout << "\tLisbon.loadScene: inland river painting "
+                             "disabled (sceneConfiguration.riverPaint.enabled)\n";
+            } else {
+                const auto riverStart = std::chrono::steady_clock::now();
+                const size_t painted = paintInlandRivers(
+                    *waterAreas, *satellite, opaqueLayer, opaqueUpdateHandler,
+                    opaqueDeleteHandler, terrainBrush, painter, riverConfig,
+                    tileSize, simplifier);
+                std::cout << "\tLisbon.loadScene: " << painted
+                          << " inland rivers painted into opaque terrain (+"
+                          << riverConfig.width << " m min width, "
+                          << std::min(tileSize, riverConfig.tile)
+                          << " m tiles) in "
+                          << std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - riverStart)
+                                 .count()
+                          << " s" << std::endl;
+            }
+        }
+
         if (transparentPtr != nullptr) {
             std::cout << "\tLisbon.loadScene: water" << std::endl;
             Octree &transparentLayer = *transparentPtr;
@@ -337,17 +374,12 @@ public:
                              std::chrono::steady_clock::now() - waterStart).count()
                       << " s" << std::endl;
 
-            // Headless benchmark load-time escape hatch: stamping ~900 OSM
-            // inland water bodies takes several minutes on Lisbon/Madeira and
-            // is CPU-only load time, so deterministic A/B runs can skip it
-            // while keeping the identical default scene for normal use.
-            const bool skipInlandWater =
-                std::getenv("VULKAN_NO_INLAND_WATER") != nullptr &&
-                std::getenv("VULKAN_NO_INLAND_WATER")[0] != '0';
-            if (!waterAreas->empty() && skipInlandWater) {
-                std::cout << "\tLisbon.loadScene: inland water stamp skipped "
-                             "(VULKAN_NO_INLAND_WATER)\n";
-            } else if (!waterAreas->empty()) {
+            // Headless benchmark load-time escape hatch: inland-water
+            // stamping/painting is CPU-only load time, so deterministic A/B
+            // runs can skip it while keeping the identical default scene for
+            // normal use. Only lakes are stamped into the transparent layer;
+            // rivers were painted into the opaque terrain above.
+            if (!waterAreas->empty() && !skipInlandWater) {
                 const auto inlandStart = std::chrono::steady_clock::now();
                 const float radiusBoost = osmWaterRadiusBoost();
                 const size_t stamped = stampInlandWater(
@@ -355,7 +387,7 @@ public:
                     transparentUpdateHandler, transparentDeleteHandler,
                     radiusBoost, tileSize, simplifier);
                 std::cout << "\tLisbon.loadScene: " << stamped
-                          << " inland water bodies stamped (+"
+                          << " inland lakes stamped into water layer (+"
                           << radiusBoost << " m radius) in "
                           << std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - inlandStart)

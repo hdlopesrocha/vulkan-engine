@@ -4,7 +4,7 @@
   "version": 1,
   "metadata": {
     "name": "Madeira",
-    "description": "112 x 88 km Copernicus GLO-30 DEM of Madeira, Desertas and Porto Santo (UTM 28N, 200 m), Atlantic slab, OSM woodland and inland water plus scene-local biome forest.",
+    "description": "112 x 88 km Copernicus GLO-30 DEM of Madeira, Desertas and Porto Santo (UTM 28N, 200 m), Atlantic slab, OSM woodland, lake prisms and painted flowing rivers over the terrain surface plus scene-local biome forest.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-21T00:00:00Z"
   },
@@ -60,6 +60,19 @@
     "forest": {
       "enabled": true,
       "treesPerFamily": 13100
+    },
+    "riverPaint": {
+      "enabled": true,
+      "width": 48,
+      "flowSpeed": 2.4,
+      "waterColor": [
+        0.045,
+        0.095,
+        0.115
+      ],
+      "foam": 1.0,
+      "wetness": 1.0,
+      "tile": 8
     }
   },
   "terrainConfiguration": {},
