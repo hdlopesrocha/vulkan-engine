@@ -17,13 +17,12 @@ Block overview:
 | `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `SkyUniform` | `SkyUniform.hpp` | 1104 B (69 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
-| `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
 | `BrushSdfUBO` | `BrushSdfUBO.hpp` | 352 B (22 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
 | `CaptureUBO` | `CaptureUBO.hpp` | 112 B | capture set 0, binding 0 | `../../shaders/ubo/CaptureUBO.glsl` |
 | `SdfParamsUBO` | `SdfParamsUBO.hpp` | 80 B | set 1, binding 6 | `../../shaders/ubo/SdfParamsUBO.glsl` |
 | `WindField` | `WindField.hpp` | 320 B | set 0, binding 27 | `../../shaders/ubo/WindField.glsl` |
 | `WindTornado` | `WindTornado.hpp` | 64 B | embedded in `WindField` | `../../shaders/ubo/WindField.glsl` |
-| `WindParamsUBO` | `WindParamsUBO.hpp` | 80 B | set 2, binding 0 | `../../shaders/ubo/WindParamsUBO.glsl` |
+| `WindParamsUBO` | `WindParamsUBO.hpp` | 80 B | set 1, binding 0 (blade/depth) or set 2, binding 0 (impostor) | `../../shaders/ubo/WindParamsUBO.glsl` |
 | `WindParticlesUBO` | `WindParticlesUBO.hpp` | 224 B | particle/trail set 0, binding 0 | `../../shaders/ubo/WindParticlesUBO.glsl` |
 | `WindRaymarchUBO` | `WindRaymarchUBO.hpp` | 112 B | raymarch set 0, binding 0 | `../../shaders/ubo/WindRaymarchUBO.glsl` |
 | `VolumetricSunlightUniform` | `VolumetricSunlightUniform.hpp` | 272 B | volumetric set 3, binding 5 | `../../shaders/ubo/VolumetricSunlightUniform.glsl` |
@@ -119,16 +118,6 @@ tree emitter) at `pointLights[pointCount]` when `pointCount < kMaxPointLights`:
 | `brushMode` | `float` @160 (0 overlay, 2 PAINT) |
 | `waterBlurEnabled` | `float` @164 |
 | `vegetationScaled` | `float` @168 |
-
-### `WaterRenderUBO` (32 B)
-
-| Field | Type / offset |
-|---|---|
-| `waterTime` | `float` @0 |
-| `refractionAllowed` | `uint32_t` @4 |
-| `reflectionAllowed` | `uint32_t` @8 |
-| `blurAllowed` | `uint32_t` @12 |
-| `solidDepthIsCurrent` | `uint32_t` @16 |
 
 ### `BrushSdfUBO` (352 B)
 

@@ -599,7 +599,6 @@ Compute set 0 & 4--9 & SSBO (R) & OctreeGpuNode world-SDF tables (WorldSdf.glsl)
 Compute set 0 & 10 & SSBO (R/W) & Compute counters (diagnostics/validation), compute \\
 Compute set 0 & 27 & UBO (R) & Shared WindFieldBlock (WindField.glsl), compute \\
 Octree set 2 & 6 & SSBO (R) & Surface-water params/tiles/cells, fragment shading \\
-Octree set 2 & 7 & SSBO (R) & Impact/ripple sidecar if split (dummy otherwise) \\
 Scene set 0 & 6 & UBO & SkyUniform append: lightning/rain/water scalar fields \\
 \bottomrule
 \end{tabularx}
@@ -921,8 +920,8 @@ compute passes total); params/tile headers upload on the GPU timeline with
 \code{vkCmdUpdateBuffer} and impacts clear with \code{vkCmdFillBuffer}.
 \item \textbf{Shaders and rendering.} \code{SkyUniform} is 1104\,B with eight
 appended \code{vec4} fields (lightning, precipitationFx and four surface-water
-vectors); octree set-2 bindings 6/7 bind the persistent surface-water SSBO and
-impact sidecar with a zeroed dummy when disabled. New
+vectors); octree set-2 binding 6 binds the persistent surface-water SSBO with a
+zeroed dummy when disabled (the former binding-7 impact sidecar was removed). New
 \fpath{shaders/includes/weather/SurfaceWaterCommon.glsl},
 \fpath{SurfaceWater.glsl}, \fpath{Lightning.glsl} and four compute shaders
 under \fpath{shaders/computation/weather/} provide sampling, wetness/puddle

@@ -6375,7 +6375,7 @@ public:
                 // Submit the shading half to the dedicated solid queue. It
                 // waits on this frame's traversal timeline (which transitively
                 // carries cull/aurora/previous-solid ordering) and signals
-                // tlSolid@v for the composite and the next frame's SSR read.
+                // tlSolid@v for the composite and the next frame's solid read.
                 {
                     std::vector<VkSemaphore> shadeWaitSemaphores = {tlSolidTraversal};
                     std::vector<uint64_t> shadeWaitValues = {v};

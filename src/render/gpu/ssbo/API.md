@@ -15,7 +15,7 @@ This folder declares no classes.
 | `SurfaceWaterTile` | `SurfaceWaterGpu.hpp` | 16 B | embedded in main SSBO header region | `SurfaceWaterCommon.glsl` |
 | `SurfaceWaterCell` | `SurfaceWaterGpu.hpp` | 48 B | embedded cell array | `SurfaceWaterCommon.glsl` |
 | `RainParticle` | `SurfaceWaterGpu.hpp` | 32 B | compute set 0 binding 2 | `SurfaceWaterCommon.glsl` |
-| `SurfaceWaterImpact` | `SurfaceWaterGpu.hpp` | 8 B (`uvec2`) | compute set 0 binding 3 / octree set 2 binding 7 | `SurfaceWaterCommon.glsl` |
+| `SurfaceWaterImpact` | `SurfaceWaterGpu.hpp` | 8 B (`uvec2`) | compute set 0 binding 3 | `SurfaceWaterCommon.glsl` |
 | `WaterParams` | `WaterParams.hpp` | 42 x `glm::vec4` = 672 B | set 0, binding 7 | `../../shaders/ssbo/WaterParams.glsl` |
 | `MaterialGroupGpu` | `MaterialGroupGpu.hpp` | 224 B | set 0, binding 15 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TerrainMixerGpu` | `TerrainMixerGpu.hpp` | 176 B | set 0, binding 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |

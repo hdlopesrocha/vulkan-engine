@@ -6,7 +6,7 @@ Bladed-grass and impostor helpers: blade placement/palette, grass shading, impos
 
 No stage entry point. The shared wind block (set 0 binding 27) is declared by [`../weather/WindField.glsl`](../weather/WindField.glsl); include that file for `windSVF()`.
 
-`WindParamsUBO` (`windParams`) is bound separately at set 2 binding 0 by the vegetation/impostor shaders; it is not declared in this folder.
+`WindParamsUBO` (`windParams`) is bound separately at set 1 binding 0 by the blade/depth shaders and at set 2 binding 0 by the impostor shaders; it is not declared in this folder, and the capture variant declares no wind binding.
 
 Include order:
 

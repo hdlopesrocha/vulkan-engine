@@ -13,7 +13,6 @@ Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`sr
 | `SdfParamsUBO.glsl` | Global raymarch/debug parameters (80 B): time, step limits, epsilon, render mode, debug flags, water depth, screen size, impostor distances and SDF LoD bounds. |
 | `CaptureUBO.glsl` | Impostor capture camera block (112 B): view-projection, eye position, light direction and colour; used by `ImpostorCapture.frag`. |
 | `WaterUBO.glsl` | Water composite/frame block (176 B): matrices, view position, brush alpha/mode, screen size, blur toggle and vegetation scale; used by `PostProcessRenderer.frag`. |
-| `WaterRenderUBO.glsl` | Water render flags (32 B, set 0 binding 10): time, refraction/reflection/blur allowed and whether the solid depth is current. |
 | `WindField.glsl` | std140 member mirroring `WindField.hpp` (320 B): three ambient parameter vectors, four Rankine tornadoes and counts; embedded in the binding-27 block by `includes/weather/WindField.glsl`. |
 | `WindParamsUBO.glsl` | Vegetation/impostor wind block (80 B): strength, frequencies, gust, skew, stiffness, flutter, density LOD and camera position. |
 | `WindParticlesUBO.glsl` | Wind-trail block (224 B): view/inverse view-projection, timing, trail duration/interval, colour, spawn range and camera. |
@@ -23,6 +22,6 @@ Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`sr
 ## Notes
 
 - The headers document every component letter and the byte offsets; they are verified against the C++ `static_assert`s. Keep both sides identical when adding a field.
-- `UniformObject`, `SkyUniform` and `WaterRenderUBO` are declared with their bindings in [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl); `WaterUBO` is declared by the post-process shader; the wind blocks are declared by their owning shaders or includes.
-- `CaptureUBO`, `WaterUBO`, `WaterRenderUBO` and the wind blocks are dedicated to a single pass or family, so a shader depends only on the data it reads.
+- `UniformObject` and `SkyUniform` are declared with their bindings in [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl); `WaterUBO` is declared by the post-process shader; the wind blocks are declared by their owning shaders or includes.
+- `CaptureUBO`, `WaterUBO` and the wind blocks are dedicated to a single pass or family, so a shader depends only on the data it reads.
 - `src/render/gpu/ubo/` also contains host-side settings/constant headers (`WindFieldSettings.hpp`, `WindFieldConstants.hpp`, `TornadoSettings.hpp`, `BrushSdfUBO.hpp`) that have no separate GLSL file.

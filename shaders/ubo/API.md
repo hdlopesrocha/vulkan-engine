@@ -10,12 +10,11 @@ No stage entry points or functions. Each file declares one struct; the block dec
 |--------|-----------------|-------------|
 | `UniformObject` | `SolidParamsBlock`, set 0 binding 0 | [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl) as `ubo` |
 | `SkyUniform` | `SkyUBOBlock`, set 0 binding 6 | `SceneBindings.glsl` as `sky` |
-| `WaterRenderUBO` | `WaterRenderBlock`, set 0 binding 10 | `SceneBindings.glsl` as `waterRenderUBO` |
 | `WaterUBO` | `WaterFrameBlock`, set 0 binding 5 | [`../renderer/post/PostProcessRenderer.frag`](../renderer/post/PostProcessRenderer.frag) as `ubo` |
 | `SdfParamsUBO` | `SdfParamsBlock`, set 1 binding 6 | [`../renderer/sdf/SdfRenderer.frag`](../renderer/sdf/SdfRenderer.frag) |
 | `CaptureUBO` | `CaptureUBOBlock`, set 0 binding 0 | [`../renderer/vegetation/ImpostorCapture.frag`](../renderer/vegetation/ImpostorCapture.frag) as `ubo`; consumed through a dynamic-offset descriptor |
 | `WindField` | `WindFieldBlock` member at set 0 binding 27 | [`../includes/weather/WindField.glsl`](../includes/weather/WindField.glsl) as `windField` |
-| `WindParamsUBO` | set 2 binding 0 | vegetation shaders, as `windParams` |
+| `WindParamsUBO` | set 1 binding 0 (blade/depth) or set 2 binding 0 (impostor) | vegetation shaders, as `windParams` |
 | `WindParticlesUBO` | `WindParticlesBlock`, set 0 binding 0 | wind particle/trail shaders, as `wp` |
 | `WindRaymarchUBO` | `WindRaymarchBlock`, set 0 binding 0 | [`../renderer/wind/WindRaymarchRenderer.frag`](../renderer/wind/WindRaymarchRenderer.frag) as `wr` |
 | `VolumetricSunlightUniform` | `VolumetricBlock`, set 3 binding 5 | [`../renderer/volumetric/VolumetricSunlight.frag`](../renderer/volumetric/VolumetricSunlight.frag) as `v` |
@@ -80,10 +79,6 @@ Field groups and offsets, in declaration order:
 
 `mat4 viewProjection` 0, `mat4 invViewProjection` 64, `vec3 viewPosition` 128, `float brushAlpha` 140, `vec2 screenSize` 144, `vec2 invScreenSize` 152, `float brushMode` 160, `float waterBlurEnabled` 164, `float vegetationScaled` 168.
 
-### `WaterRenderUBO` — 32 B, CPU twin `src/render/gpu/ubo/WaterRenderUBO.hpp`
-
-`float waterTime` 0, `uint refractionAllowed` 4, `uint reflectionAllowed` 8, `uint blurAllowed` 12, `uint solidDepthIsCurrent` 16.
-
 ### `WindField` — 320 B, CPU twin `src/render/gpu/ubo/WindField.hpp`
 
 | Type | Fields | Layout |
@@ -115,7 +110,7 @@ Field groups and offsets, in declaration order:
 - Do not repack a block to remove std140 padding: the host upload is a verbatim `memcpy`, and dynamic-offset blocks (for example `CaptureUBO`) must keep a stride that is a multiple of `minUniformBufferOffsetAlignment`.
 - Appended surface-mapping fields: `mappingFlags` (`x` reserved, `y` stats, `z` seed count, `w` chart count), `mappingSeedGridMin`/`mappingSeedGridDim` (grid word offset + dimensions)/`mappingSeedMeta` (data offset + max connections + steps + curvature-aware), `mappingChartGridMin`/`mappingChartGridDim`/`mappingChartMeta` (`x` chart header word offset in the combined data buffer) and `mappingParams` (`x` seed blend width, `y` chart overlap blend, `z` inverse iterations, `w` inverse tolerance); see [`../../vulkan/ubo/API.md`](../../vulkan/ubo/API.md) for the offsets. Both seed and chart tables can be present simultaneously.
 - `CaptureUBO` is only 112 B. The capture vertex stage still declares a `UniformObject` block; only `viewProjection` (offset 0) is in range, and the only other field it reads is dead-branched because capture forces `impostorDistance = 0`. Do not read other `UniformObject` tail fields through the capture descriptor.
-- Wind parameters carry no authored direction: the direction comes from the shared 3D fBm field. `WindField` is embedded in set 0 binding 27; `WindParamsUBO` is a separate set 2 block.
+- Wind parameters carry no authored direction: the direction comes from the shared 3D fBm field. `WindField` is embedded in set 0 binding 27; `WindParamsUBO` is a separate block bound at set 1 (blade/depth) or set 2 (impostor).
 - Related API: [`../types/API.md`](../types/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/API.md`](../includes/API.md).
 
 - `SkyUniform.glsl` tail (offsets 976..1088): `lightningColorFlash`, `lightningDirectionDistance`, `lightningParams`, `precipitationFx`, `surfaceWaterGrid`, `surfaceWaterLayout`, `surfaceWaterVisual`, `surfaceWaterWeather` (matches `src/render/gpu/ubo/SkyUniform.hpp`).

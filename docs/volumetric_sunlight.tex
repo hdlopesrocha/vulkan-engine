@@ -549,9 +549,9 @@ The volumetric pipeline layout uses four descriptor sets:
         (\code{app->getDescriptorSetLayout()}), providing \code{UniformObject}
         (binding~0), materials (5), \code{SkyUniform} (6), textures and the
         shared wind field (27) required by the included SDF and cloud libraries;
-  \item set~1: the existing brush-parameters layout
-        (\code{app->getBrushParamsDescriptorSetLayout()}), required by the
-        shared SDF prelude and brush field evaluation;
+  \item set~1: an empty placeholder descriptor-set layout kept only so the
+        octree and volumetric layouts remain at set indices 2 and 3; no brush
+        layout is bound or required (the pass binds set~0 then sets~2--3);
   \item set~2: the existing octree descriptor layout
         (\code{OctreeRaymarchRenderer::octreeDescriptorSetLayout()}), binding the
         per-frame node table, root table, compressed table and dynamic-SDF

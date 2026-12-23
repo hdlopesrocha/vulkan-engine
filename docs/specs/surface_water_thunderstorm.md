@@ -87,8 +87,8 @@ rises above the old water surface without clearing wetness/ripple fields.
 Compute descriptor layout: binding 0 main SSBO, 1 scratch, 2 rain particles,
 3 impacts, 4..9 world-SDF octree tables (shared `WorldSdf.glsl`), 10 stats,
 binding 27 shared `WindFieldBlock` UBO. Shading binds the persistent main SSBO at
-octree set 2 binding 6 and the impact sidecar at binding 7 (dummy buffer when the
-controller is disabled). The persistent buffer is updated on the GPU timeline
+octree set 2 binding 6 (dummy buffer when the controller is disabled); the former
+impact sidecar at binding 7 was removed. The persistent buffer is updated on the GPU timeline
 with `vkCmdUpdateBuffer` (params + tile headers), impacts are cleared with
 `vkCmdFillBuffer`, and every dependent pass is separated by explicit
 Synchronization2 barriers (transfer -> compute, compute -> compute, compute ->

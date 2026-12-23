@@ -71,8 +71,8 @@ wind-driven Gerstner swell, a shore-wave fade, foam controls, volumetric
 in-scattering and music-reactive audio input handoff. \code{WaterRenderer}
 (\fpath{src/render/passes/water/WaterRenderer.hpp/.cpp}) no longer draws
 geometry: it owns the per-layer \code{WaterParams} SSBO (set 0 binding 7) and
-the \code{WaterRenderUBO} (binding 10), and converts periods to spatial scales
-on upload. The composite water views are a zeroed dummy 1$\times$1 image
+converts periods to spatial scales on upload. The composite water views are a
+zeroed dummy 1$\times$1 image
 because water hits are shaded inside the octree raymarch and write the solid
 colour/depth targets. \code{WaterWidget}
 (\fpath{src/ui/widgets/weather/components/WaterWidget.cpp}) is the only authoring

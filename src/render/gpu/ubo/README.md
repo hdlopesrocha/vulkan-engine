@@ -13,7 +13,6 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `PointLightUniform.hpp` | GPU point-light record (48 B) and `kMaxPointLights = 32`, embedded in `UniformObject`. |
 | `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial, dynamic snow, selectable aurora (`auroraType` @484: IFS compute texture or procedural patterns; 256×256 3-layer IFS array incl. per-frame texture layer `auroraFrame`), repeated atmospheric-SDF parameters (incl. positioning mode, FBM frequency/octaves and the `atmSdfMotion` wind-position/organic-rotation toggles plus surface mode/brush index and the repetition mask fields) procedural ground flying-dust parameters (`dustMode`/`dustShape`/`dustWarp`/`dustMaterial`/`dustColor`/`dustWind`), and the derived Moon appearance/illusion/refraction/halo/Moonlight fields (`moonApparentDirection` @848 through `moonTransmittance` @960; then the thunderstorm/surface-water tail (`lightningColorFlash` @976, `lightningDirectionDistance` @992, `lightningParams` @1008, `precipitationFx` @1024, `surfaceWaterGrid` @1040, `surfaceWaterLayout` @1056, `surfaceWaterVisual` @1072, `surfaceWaterWeather` @1088; 1104 B = 69 x `vec4`, set 0 binding 6); `SkySphere` packs it. |
 | `WaterUBO.hpp` | Post-process composite block (176 B): view data, screen size, brush mode, water blur and vegetation-scale flags. |
-| `WaterRenderUBO.hpp` | Water shading parameters (32 B): time, refraction/reflection/blur gates and depth freshness. |
 | `BrushSdfUBO.hpp` | Per-frame brush SDF description (set 1 binding 0) shared by the brush preview and the solid PAINT/REMOVE test. |
 | `CaptureUBO.hpp` | Impostor-capture camera block (112 B), uploaded into per-view dynamic-offset slots. |
 | `SdfParamsUBO.hpp` | Global generic-SDF raymarch/debug parameters (80 B): render mode, steps, max distance and smoke sample tier. |
@@ -22,7 +21,7 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `WindFieldConstants.hpp` | Max tornado count, descriptor binding (27) and fBm octave cap mirrored into GLSL. |
 | `WindFieldSettings.hpp` | Widget-facing tornado array and wind debug-mode selection. |
 | `TornadoSettings.hpp` | Editable parameters for one tornado, packed into `WindTornado`. |
-| `WindParamsUBO.hpp` | Vegetation/impostor sway parameters (80 B, set 2 binding 0). |
+| `WindParamsUBO.hpp` | Vegetation/impostor sway parameters (80 B, set 1 binding 0 for blade/depth pipelines and set 2 binding 0 for the impostor pipeline). |
 | `WindParticlesUBO.hpp` | Wind-trail particle parameters (224 B), read by both the simulation and the trail draw. |
 | `WindRaymarchUBO.hpp` | Wind-isosurface overlay parameters (112 B): target speed, march distance, steps, opacity. |
 | `MatrixSphereUniform.hpp` | Per-frame Matrix Digital Rain Sphere UBO (672 B std140, own set 0 binding 0): camera/time/viewport, analytic sphere radius/shell/emission/internal/rain/shadow params, six face view-projections; GLSL twin `shaders/ubo/MatrixSphereUniform.glsl`. |

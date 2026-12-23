@@ -930,8 +930,8 @@ rises above it. Params/headers upload on the GPU timeline with
 \code{vkCmdUpdateBuffer}, impacts clear with \code{vkCmdFillBuffer}, and
 Synchronization2 barriers connect transfer, compute passes and fragment shading.
 
-The persistent SSBO binds at octree set 2 binding 6 (impact sidecar at 7;
-zeroed dummy when disabled), while a \code{SkyUniform} tail (1104\,B total)
+The persistent SSBO binds at octree set 2 binding 6 (the former binding-7 impact
+sidecar was removed; zeroed dummy when disabled), while a \code{SkyUniform} tail (1104\,B total)
 carries lightning colour/direction/seed/age, precipitation density/fall
 speed/turbulence/latitude-independent grid and puddle/ripple/wetness visual
 parameters. \fpath{shaders/includes/weather/SurfaceWater.glsl} provides bilinear
