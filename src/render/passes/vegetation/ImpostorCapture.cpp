@@ -678,11 +678,10 @@ void ImpostorCapture::createDescSetLayouts(VulkanApp* app) {
         b.descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         b.descriptorCount = 1;
         b.stageFlags      = VK_SHADER_STAGE_VERTEX_BIT
-                          | VK_SHADER_STAGE_GEOMETRY_BIT
                           | VK_SHADER_STAGE_FRAGMENT_BIT;
         uboDescSetLayout = descAlloc.createLayout(
             &b, 1,
-            VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+            0,
             nullptr,
             "ImpostorCapture: uboDescSetLayout");
     }
@@ -855,7 +854,7 @@ void ImpostorCapture::allocateDescSets(VulkanApp* app) {
     };
     descriptorPool = descAlloc.createPool(
         poolSizesIC, 1, 1,
-        VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT | VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
         "ImpostorCapture: descriptorPool");
 
     VkDescriptorSetLayout layouts[1] = { uboDescSetLayout };
