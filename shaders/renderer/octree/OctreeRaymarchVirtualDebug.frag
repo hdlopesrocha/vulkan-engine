@@ -10,7 +10,6 @@
 #include "../../includes/Locations.glsl"
 
 layout(set = 3, binding = 0) uniform sampler2D hitRecordPosT;
-layout(set = 3, binding = 1) uniform sampler2D hitRecordNormalNode;
 layout(set = 3, binding = 2) uniform sampler2D hitRecordMeta;
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;

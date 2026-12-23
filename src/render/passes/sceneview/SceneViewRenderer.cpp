@@ -118,12 +118,13 @@ void SceneViewRenderer::createMainDescriptorSets(VulkanApp* app) {
         return;
     }
 
-    // Copy the static scene bindings from the application set. Binding 0 and
-    // the SSR sources 19/20 are redirected below.
+    // Copy the static scene bindings from the application set. Binding 0 (the
+    // per-view main UBO) is written below; the removed global bindings 10,
+    // 19 and 20 (water render UBO, SSR colour/depth) are not copied.
     // Include binding 18: the explicit Texture Mixer table used by materials
     // whose brush resolves to a weighted texture blend (e.g. Grass/Sand).
-    const uint32_t copiedBindings[] = {1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16, 17, 18,
-                                       19, 20, 27, 28, 42, 43, 44, 45, 46, 47, 48};
+    const uint32_t copiedBindings[] = {1, 2, 3, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18,
+                                       27, 28, 42, 43, 44, 45, 46, 47, 48};
     VkCopyDescriptorSet copies[FRAMES][std::size(copiedBindings)]{};
     uint32_t copyCount = 0;
     for (uint32_t fi = 0; fi < FRAMES; ++fi) {
@@ -173,20 +174,6 @@ void SceneViewRenderer::refreshSceneBindings(VulkanApp* app) {
                 if (oldPool != VK_NULL_HANDLE)
                     vkDestroyDescriptorPool(dev, oldPool, nullptr);
             });
-    }
-    // SSR bindings follow the new target images.
-    if (width_ > 0 && height_ > 0) {
-        for (uint32_t fi = 0; fi < FRAMES; ++fi) {
-            const uint32_t prev = (fi + FRAMES - 1) % FRAMES;
-            DescriptorWriter writer(app->getDevice());
-            writer.writeImage(mainSets_[fi], 19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                              sampler_, targets_[prev].colorView,
-                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            writer.writeImage(mainSets_[fi], 20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                              sampler_, targets_[prev].depthView,
-                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            writer.flush();
-        }
     }
 }
 
@@ -314,8 +301,8 @@ void SceneViewRenderer::resize(VulkanApp* app, uint32_t width, uint32_t height) 
             t.finalAlloc, t.finalMemory, t.finalView);
     }
 
-    // Seed every target in SHADER_READ_ONLY so the first SSR sample has a valid
-    // layout (contents are irrelevant for the first frame).
+    // Seed every target in SHADER_READ_ONLY so the first frame has a valid
+    // layout before the transitions in record() (contents are irrelevant).
     app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
         for (TargetSet& t : targets_) {
             app->recordTransitionImageLayoutLayer(
@@ -329,19 +316,6 @@ void SceneViewRenderer::resize(VulkanApp* app, uint32_t width, uint32_t height) 
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
         }
     });
-
-    for (uint32_t fi = 0; fi < FRAMES; ++fi) {
-        if (mainSets_[fi] == VK_NULL_HANDLE) continue;
-        const uint32_t prev = (fi + FRAMES - 1) % FRAMES;
-        DescriptorWriter writer(app->getDevice());
-        writer.writeImage(mainSets_[fi], 19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                          sampler_, targets_[prev].colorView,
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        writer.writeImage(mainSets_[fi], 20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                          sampler_, targets_[prev].depthView,
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        writer.flush();
-    }
 }
 
 void SceneViewRenderer::setTable(std::shared_ptr<const OctreeRaymarchTable> table,
@@ -424,7 +398,7 @@ void SceneViewRenderer::record(VkCommandBuffer cmd, VulkanApp* app,
     bool split = false;
     if (raymarchReady && !telemetry) {
         split = raymarch_->recordTraversalPass(
-            cmd, app, fi, width_, height_, t.depthView, mainSets_[fi], brushSet,
+            cmd, app, fi, width_, height_, t.depthView, mainSets_[fi],
             debugMode_);
     }
 
@@ -443,7 +417,7 @@ void SceneViewRenderer::record(VkCommandBuffer cmd, VulkanApp* app,
         raymarch_->drawShading(cmd, app, fi, width_, height_, mainSets_[fi], brushSet);
     } else if (raymarchReady && telemetry) {
         raymarch_->drawTelemetry(cmd, app, fi, width_, height_, mainSets_[fi],
-                                 brushSet, debugMode_);
+                                 debugMode_);
     }
     // If neither path ran (normal split unavailable), the renderer already
     // logged once; leave the cleared colour/depth so the composite fills sky.

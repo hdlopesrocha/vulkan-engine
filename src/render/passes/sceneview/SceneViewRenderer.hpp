@@ -41,7 +41,7 @@ public:
 
     // `sceneLayout` is the application's set-0 layout (SceneDescriptorLayout).
     // The per-view sets are copies of the application's static scene bindings
-    // with only binding 0 (main UBO) and 19/20 (SSR sources) redirected.
+    // with only binding 0 (main UBO) redirected.
     void init(VulkanApp* app, SceneDescriptorLayout* sceneLayout);
 
     // Recreates the per-view targets at `width` x `height`. The caller must

@@ -135,8 +135,8 @@ private:
     uint64_t statDescriptorWrites = 0; // actual bindings written (M6)
 
     // Bumped by ensureCapacity() whenever an input buffer is recreated; the
-    // descriptor path rewrites bindings 0-9 only when it changes (M6).
-    // lastWrittenGeneration starts "impossible" so the first call writes all 12.
+    // descriptor path rewrites bindings 0-9 and 12 only when it changes (M6).
+    // lastWrittenGeneration starts "impossible" so the first call writes them all.
     uint64_t bufferGeneration = 1;
     uint64_t lastWrittenGeneration = ~0ull;
 
@@ -178,6 +178,4 @@ private:
     Buffer bNodeWritten{};
     // vec4 per node (xyz refined position, w valid flag), device-local.
     Buffer bRefinedPos{};
-    // 16 host-visible diagnostic uints; written by OctreeVirtualRefine.comp.
-    Buffer bRefineStats{};
 };

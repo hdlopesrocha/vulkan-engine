@@ -626,26 +626,31 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // Set=2: binding 0 = node table, binding 1 = layer roots, binding 2 =
     // packed compressed scene table (`SdfCompressionTable`), binding 3 =
     // dynamic SDF bodies (DynamicSdfBodyGpu), binding 4 = dynamic SDF
-    // fragment half-space planes, binding 5 = dynamic SDF counts. The node
-    // table is read by the fragment march and written by the payload derive
-    // compute pass, so its stage mask spans both stages; the other bindings are
-    // fragment-only. Every binding is always valid (zero-count/host-visible
-    // buffers for the dynamic scene layer) because all pipeline variants share
-    // this layout.
-    VkDescriptorSetLayoutBinding bindings[8]{};
-    for (uint32_t b = 0; b < 8; ++b) {
+    // fragment half-space planes, binding 5 = dynamic SDF counts, binding 6 =
+    // persistent surface-water SSBO. The node table is read by the fragment
+    // march and written by the payload derive compute pass, so its stage mask
+    // spans both stages; the other bindings are fragment-only. Every binding is
+    // always valid (zero-count/host-visible buffers for the dynamic scene
+    // layer, zeroed dummy for surface water) because all pipeline variants
+    // share this layout.
+    constexpr uint32_t kSet2Bindings = 7;
+    VkDescriptorSetLayoutBinding bindings[kSet2Bindings]{};
+    for (uint32_t b = 0; b < kSet2Bindings; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorCount = 1;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     bindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    setLayout_ = descAlloc.createLayout(bindings, 8, 0, nullptr,
+    setLayout_ = descAlloc.createLayout(bindings, kSet2Bindings, 0, nullptr,
                                         "OctreeRaymarchRenderer: set2 layout");
+    emptySetLayout_ = app->createDescriptorSetLayout(
+        nullptr, 0, 0, nullptr,
+        "OctreeRaymarchRenderer: shared empty set layout");
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSize.descriptorCount = 8u * RAYMARCH_FRAMES;
+    poolSize.descriptorCount = kSet2Bindings * RAYMARCH_FRAMES;
     VkDescriptorPool pool = descAlloc.createPool(
         &poolSize, 1, RAYMARCH_FRAMES, 0, "OctreeRaymarchRenderer: pool");
     descAlloc.allocateSets(pool, setLayout_, RAYMARCH_FRAMES, sets_.data(),
@@ -675,9 +680,9 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                 .flush();
         }
     }
-    // Surface-water bindings 6/7: a zeroed 256-byte dummy keeps every
-    // descriptor valid before the SurfaceWaterController publishes its
-    // persistent SSBO (SkyUniform.layout.w gates all shader reads).
+    // Surface-water binding 6: a zeroed 256-byte dummy keeps the descriptor
+    // valid before the SurfaceWaterController publishes its persistent SSBO
+    // (SkyUniform.layout.w gates all shader reads).
     {
         const uint32_t zeroWords[64] = {};
         try {
@@ -693,9 +698,6 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                 if (sets_[fi] == VK_NULL_HANDLE) continue;
                 DescriptorWriter(app->getDevice())
                     .writeBuffer(sets_[fi], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                 surfaceWaterDummy_.buffer, 0,
-                                 app->getClampedWholeSizeRange(surfaceWaterDummy_.buffer))
-                    .writeBuffer(sets_[fi], 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                  surfaceWaterDummy_.buffer, 0,
                                  app->getClampedWholeSizeRange(surfaceWaterDummy_.buffer))
                     .flush();
@@ -747,9 +749,11 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // ~64 MB at the full cap, so nothing is reserved until a table needs it.
 
     // Fullscreen raymarch pipeline. Set order matches the shader: 0 = main
-    // scene, 1 = brush params (PAINT/REMOVE tint), 2 = octree node table.
+    // scene, 1 = empty for trace/telemetry/water/virtual-trace (brush params
+    // for solid shading), 2 = octree node table.
     if (app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
-        app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE) {
+        app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE ||
+        emptySetLayout_ == VK_NULL_HANDLE) {
         std::cerr << "[OctreeRaymarchRenderer] scene descriptor layouts unavailable; "
                      "SDF raymarch disabled" << std::endl;
         return;
@@ -940,38 +944,30 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                               hitRecordSets_.data(),
                               "OctreeRaymarchRenderer: hit record + visibility set");
 
-        // Experimental SVSO set-3 layout: 0..2 hit-record samplers + 3..6
-        // visibility/cache/statistics storage buffers.
-        constexpr uint32_t kVirtualSet3Bindings = HIT_RECORD_ATTACHMENTS + 4u;
+        // Experimental SVSO set-3 layout: only bindings 3..6 are declared by
+        // OctreeRaymarchVirtualTrace.frag (visibility, visibility stats, shared
+        // cache, SVSO stats); the hit-record samplers 0..2 are unused.
+        constexpr uint32_t kVirtualSet3FirstBinding = HIT_RECORD_ATTACHMENTS;
+        constexpr uint32_t kVirtualSet3Bindings = 4u;
         VkDescriptorSetLayoutBinding virtualBindings[kVirtualSet3Bindings]{};
-        for (uint32_t b = 0; b < HIT_RECORD_ATTACHMENTS; ++b) {
-            virtualBindings[b].binding = b;
-            virtualBindings[b].descriptorCount = 1;
-            virtualBindings[b].descriptorType =
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            virtualBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        for (uint32_t b = HIT_RECORD_ATTACHMENTS; b < kVirtualSet3Bindings; ++b) {
-            virtualBindings[b].binding = b;
-            virtualBindings[b].descriptorCount = 1;
-            virtualBindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            virtualBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        for (uint32_t i = 0; i < kVirtualSet3Bindings; ++i) {
+            virtualBindings[i].binding = kVirtualSet3FirstBinding + i;
+            virtualBindings[i].descriptorCount = 1;
+            virtualBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            virtualBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         }
         virtualHitRecordSetLayout_ = hitAlloc.createLayout(
             virtualBindings, kVirtualSet3Bindings, 0, nullptr,
-            "OctreeRaymarchRenderer: SVSO hit record + cache set layout");
-        VkDescriptorPoolSize virtualPoolSizes[2]{};
-        virtualPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        virtualPoolSizes[0].descriptorCount =
-            HIT_RECORD_ATTACHMENTS * RAYMARCH_FRAMES;
-        virtualPoolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        virtualPoolSizes[1].descriptorCount = 4u * RAYMARCH_FRAMES;
+            "OctreeRaymarchRenderer: SVSO visibility + cache set layout");
+        VkDescriptorPoolSize virtualPoolSizes{};
+        virtualPoolSizes.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        virtualPoolSizes.descriptorCount = 4u * RAYMARCH_FRAMES;
         VkDescriptorPool virtualPool = hitAlloc.createPool(
-            virtualPoolSizes, 2, RAYMARCH_FRAMES, 0,
-            "OctreeRaymarchRenderer: SVSO hit record + cache pool");
+            &virtualPoolSizes, 1, RAYMARCH_FRAMES, 0,
+            "OctreeRaymarchRenderer: SVSO visibility + cache pool");
         hitAlloc.allocateSets(virtualPool, virtualHitRecordSetLayout_,
                               RAYMARCH_FRAMES, virtualRecordSets_.data(),
-                              "OctreeRaymarchRenderer: SVSO hit record + cache set");
+                              "OctreeRaymarchRenderer: SVSO visibility + cache set");
 
         hitRecordSampler_ = app->createSamplerLinearClamp(
             "OctreeRaymarchRenderer: hit record sampler");
@@ -1047,9 +1043,12 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     }
 
     try {
+        // Set 1 keeps its slot for set-2/3 numbering but is statically unused
+        // by trace, telemetry, water-shade and virtual-trace; only solid
+        // shading reads the brush params, so its layout keeps the brush set.
         std::vector<VkDescriptorSetLayout> setLayouts = {
             app->getDescriptorSetLayout(),
-            app->getBrushParamsDescriptorSetLayout(),
+            emptySetLayout_,
             setLayout_,
             hitRecordSetLayout_
         };
@@ -1070,8 +1069,14 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
             }
         }
 
-        // Sharing layout for the two shading pipelines.
-        std::vector<VkDescriptorSetLayout> shadingSetLayouts = setLayouts;
+        // Sharing layout for the two shading pipelines: solid shading keeps
+        // the live brush params at set 1.
+        std::vector<VkDescriptorSetLayout> shadingSetLayouts = {
+            app->getDescriptorSetLayout(),
+            app->getBrushParamsDescriptorSetLayout(),
+            setLayout_,
+            hitRecordSetLayout_
+        };
         {
             shadingLayout_ = app->createPipelineLayout(
                 shadingSetLayouts.data(),
@@ -1083,13 +1088,13 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         }
 
         // Experimental SVSO trace layout: same sets 0/1/2, isolated set 3
-        // (bindings 0..6) and the append-only 104 B push range. Keeping this
+        // (bindings 3..6) and the append-only 104 B push range. Keeping this
         // separate preserves the normal pipeline layout/cache identity.
         if (virtualHitRecordSetLayout_ != VK_NULL_HANDLE &&
             setLayout_ != VK_NULL_HANDLE) {
             std::vector<VkDescriptorSetLayout> virtualSetLayouts = {
                 app->getDescriptorSetLayout(),
-                app->getBrushParamsDescriptorSetLayout(),
+                emptySetLayout_,
                 setLayout_,
                 virtualHitRecordSetLayout_
             };
@@ -1172,8 +1177,8 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                 derivePush.size = 8;
 
                 std::vector<VkDescriptorSetLayout> deriveSetLayouts = {
-                    app->getDescriptorSetLayout(),
-                    app->getBrushParamsDescriptorSetLayout(),
+                    emptySetLayout_,
+                    emptySetLayout_,
                     setLayout_
                 };
                 deriveLayout_ = app->createPipelineLayout(
@@ -1946,21 +1951,16 @@ void OctreeRaymarchRenderer::logSelectedVariantOnce() {
               << std::endl;
 }
 
-void OctreeRaymarchRenderer::setSurfaceWaterBuffers(VkBuffer mainBuffer,
-                                                     VkBuffer sidecar) {
+void OctreeRaymarchRenderer::setSurfaceWaterBuffers(VkBuffer mainBuffer) {
     if (app_ == nullptr || surfaceWaterDummy_.buffer == VK_NULL_HANDLE) return;
     VkBuffer main = mainBuffer != VK_NULL_HANDLE ? mainBuffer
                                                  : surfaceWaterDummy_.buffer;
-    VkBuffer side = sidecar != VK_NULL_HANDLE ? sidecar
-                                              : surfaceWaterDummy_.buffer;
     VkDevice device = app_->getDevice();
     for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
         if (sets_[fi] == VK_NULL_HANDLE) continue;
         DescriptorWriter(device)
             .writeBuffer(sets_[fi], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                          main, 0, app_->getClampedWholeSizeRange(main))
-            .writeBuffer(sets_[fi], 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         side, 0, app_->getClampedWholeSizeRange(side))
             .flush();
     }
 }
@@ -2020,6 +2020,9 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         if (deriveLayout_ != VK_NULL_HANDLE) {
             app->releasePipelineLayout(deriveLayout_);
         }
+        if (emptySetLayout_ != VK_NULL_HANDLE) {
+            app->releaseDescriptorSetLayout(emptySetLayout_);
+        }
     }
     if (!app) {
         if (proceduralAsyncState_) {
@@ -2032,6 +2035,7 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     asyncInstanceId_ = 0;
     derivePipeline_ = VK_NULL_HANDLE;
     deriveLayout_ = VK_NULL_HANDLE;
+    emptySetLayout_ = VK_NULL_HANDLE;
     sets_.fill(VK_NULL_HANDLE);
     slotRevision_.fill(-1);
     app_ = nullptr;
@@ -3513,8 +3517,7 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app,
     // debug pipeline; the pass is skipped until the worker publishes it.
     if (telemetryPipelineAttempted_[variant]) return false;
     if (!app || pipelineLayout_ == VK_NULL_HANDLE ||
-        app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
-        app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE) {
+        app->getDescriptorSetLayout() == VK_NULL_HANDLE) {
         if (!loggedTelemetryUnavailable_) {
             loggedTelemetryUnavailable_ = true;
             std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
@@ -3586,7 +3589,6 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app,
 void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
                                            uint32_t frameIndex, uint32_t width,
                                            uint32_t height, VkDescriptorSet mainSet,
-                                           VkDescriptorSet brushSet,
                                            int debugMode) {
     if (!needsMarchTelemetry(debugMode)) return;
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
@@ -3594,7 +3596,7 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
         sets_[fi] == VK_NULL_HANDLE ||
         slotRevision_[fi] < 0 ||
         static_cast<size_t>(slotRevision_[fi]) >= revisions_.size() ||
-        mainSet == VK_NULL_HANDLE || brushSet == VK_NULL_HANDLE) {
+        mainSet == VK_NULL_HANDLE) {
         return;
     }
     const SharedRevision& rev = revisions_[slotRevision_[fi]];
@@ -3625,8 +3627,7 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
     // color pass (host barriers and the derive dispatch are illegal inside a
     // render scope).
 
-    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
-                                    hitRecordSets_[fi] };
+    VkDescriptorSet bindSets[3] = { mainSet, sets_[fi], hitRecordSets_[fi] };
     uint32_t primaryMask = 0xFFFFFFFFu;
     bool skyClear = false;
     computePrimaryVisibility(rev, primaryMask, skyClear);
@@ -3634,15 +3635,20 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
         rev, width, height, skyClear ? kFlagsPrimarySkyClear : 0u,
         primaryMask);
 
+    // Set 0 is bound separately; set 1 (empty layout) is left unbound and the
+    // used tail binds at firstSet 2 (octree table + hit record/visibility).
     recordFullscreenDraw(cmd, width, height, telemetryPipeline_[telemetryVariant],
-                         pipelineLayout_, 4, bindSets, pc, kBasePushSize);
+                         pipelineLayout_, 0, 1, bindSets, pc, kBasePushSize,
+                         false, 2, 2, &bindSets[1]);
 }
 
 void OctreeRaymarchRenderer::recordFullscreenDraw(
         VkCommandBuffer cmd, uint32_t width, uint32_t height,
-        VkPipeline pipeline, VkPipelineLayout layout, uint32_t setCount,
-        const VkDescriptorSet* sets, const PushConstants& pc,
-        VkDeviceSize pushSize, bool pinDepthToOne) {
+        VkPipeline pipeline, VkPipelineLayout layout,
+        uint32_t firstSet, uint32_t setCount, const VkDescriptorSet* sets,
+        const PushConstants& pc, VkDeviceSize pushSize, bool pinDepthToOne,
+        uint32_t splitFirstSet, uint32_t splitSetCount,
+        const VkDescriptorSet* splitSets) {
     if (cmd == VK_NULL_HANDLE || pipeline == VK_NULL_HANDLE ||
         layout == VK_NULL_HANDLE || setCount == 0 || sets == nullptr)
         return;
@@ -3669,12 +3675,19 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
     scissor.extent = {width, height};
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-    if (cmdState) {
-        cmdState->bindGraphicsDescriptorSets(cmd, layout, 0, setCount, sets);
-    } else {
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                layout, 0, setCount, sets, 0, nullptr);
-    }
+    auto bindRange = [&](uint32_t first, uint32_t count,
+                         const VkDescriptorSet* rangeSets) {
+        if (count == 0 || rangeSets == nullptr) return;
+        if (cmdState) {
+            cmdState->bindGraphicsDescriptorSets(cmd, layout, first, count,
+                                                 rangeSets);
+        } else {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    layout, first, count, rangeSets, 0, nullptr);
+        }
+    };
+    bindRange(firstSet, setCount, sets);
+    bindRange(splitFirstSet, splitSetCount, splitSets);
 
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        static_cast<uint32_t>(pushSize), &pc);
@@ -3978,13 +3991,6 @@ bool OctreeRaymarchRenderer::createHitRecordTargets(VulkanApp* app, uint32_t wid
                               VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                               hitRecordSampler_, hitRecordTargets_[fi][a].view,
                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            if (virtualRecordSets_[fi] != VK_NULL_HANDLE) {
-                writer.writeImage(virtualRecordSets_[fi], a,
-                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                  hitRecordSampler_,
-                                  hitRecordTargets_[fi][a].view,
-                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
         }
         writer.flush();
     }
@@ -4091,10 +4097,9 @@ bool OctreeRaymarchRenderer::splitPathReady(uint32_t fi, uint32_t width,
 bool OctreeRaymarchRenderer::recordTraversalPass(
         VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex, uint32_t width,
         uint32_t height, VkImageView depthView, VkDescriptorSet mainSet,
-        VkDescriptorSet brushSet, int debugMode) {
+        int debugMode) {
     if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0 ||
-        depthView == VK_NULL_HANDLE || mainSet == VK_NULL_HANDLE ||
-        brushSet == VK_NULL_HANDLE)
+        depthView == VK_NULL_HANDLE || mainSet == VK_NULL_HANDLE)
         return false;
 
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
@@ -4257,8 +4262,8 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         vkCmdBeginRendering(cmd, &renderingInfo);
     }
 
-    VkDescriptorSet bindSets[4] = {
-        mainSet, brushSet, sets_[fi],
+    VkDescriptorSet bindSets[3] = {
+        mainSet, sets_[fi],
         useVirtualTrace ? virtualRecordSets_[fi] : hitRecordSets_[fi] };
     uint32_t primaryMask = 0xFFFFFFFFu;
     bool skyClear = false;
@@ -4270,8 +4275,9 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     recordFullscreenDraw(cmd, width, height, tracePipeline,
                          useVirtualTrace ? virtualPipelineLayout_
                                          : pipelineLayout_,
-                         4, bindSets, pc,
-                         useVirtualTrace ? sizeof(PushConstants) : kBasePushSize);
+                         0, 1, bindSets, pc,
+                         useVirtualTrace ? sizeof(PushConstants) : kBasePushSize,
+                         false, 2, 2, &bindSets[1]);
 
     vkCmdEndRendering(cmd);
 
@@ -4518,8 +4524,7 @@ void OctreeRaymarchRenderer::recordShadeDraw(
         uint32_t frameIndex, uint32_t width, uint32_t height,
         VkDescriptorSet mainSet, VkDescriptorSet brushSet) {
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
-    if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0 ||
-        mainSet == VK_NULL_HANDLE || brushSet == VK_NULL_HANDLE)
+    if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0)
         return;
     // Experimental SVSO diagnostic views are displayed once by a tiny
     // passthrough pipeline over the hit record, leaving the normal shading
@@ -4527,21 +4532,22 @@ void OctreeRaymarchRenderer::recordShadeDraw(
     if (isVirtualSdfDebugMode(currentDebugMode_)) {
         if (waterPipeline) return;
         if (shadingLayout_ == VK_NULL_HANDLE ||
-            hitRecordSets_[fi] == VK_NULL_HANDLE ||
-            sets_[fi] == VK_NULL_HANDLE || slotRevision_[fi] < 0 ||
+            hitRecordSets_[fi] == VK_NULL_HANDLE || slotRevision_[fi] < 0 ||
             static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
             return;
         if (!ensureVirtualDebugPipeline(app)) return;
-        VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
-                                        hitRecordSets_[fi] };
+        // The passthrough shader statically reads only set 3; leave sets 0..2
+        // unbound.
         PushConstants pc{};
         pc.viewport = glm::vec4(static_cast<float>(width),
                                 static_cast<float>(height), 0.0f, 0.0f);
         recordFullscreenDraw(cmd, width, height, virtualDebugPipeline_,
-                             shadingLayout_, 4, bindSets, pc, kBasePushSize,
-                             shadeDepthReject_);
+                             shadingLayout_, 3, 1, &hitRecordSets_[fi], pc,
+                             kBasePushSize, shadeDepthReject_);
         return;
     }
+    if (mainSet == VK_NULL_HANDLE) return;
+    if (!waterPipeline && brushSet == VK_NULL_HANDLE) return;
     const uint32_t shadeVariant = activeShadeVariant_;
     const VkPipeline waterPipe =
         shadeVariant < kShaderVariantCount &&
@@ -4556,15 +4562,24 @@ void OctreeRaymarchRenderer::recordShadeDraw(
         static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
         return;
     const SharedRevision& rev = revisions_[slotRevision_[fi]];
-    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
-                                    hitRecordSets_[fi] };
     // Shading rays never use the primary-camera frustum mask; mask all roots.
     const PushConstants pc = buildPushConstants(rev, width, height, 0u,
                                                 0xFFFFFFFFu);
     const VkPipeline pipeline = waterPipeline
         ? waterPipe : shadingPipeline_[shadeVariant];
-    recordFullscreenDraw(cmd, width, height, pipeline, shadingLayout_, 4,
-                         bindSets, pc, kBasePushSize, shadeDepthReject_);
+    if (waterPipeline) {
+        // Water shade statically ignores set 1; bind set 0 and the set 2/3 tail.
+        VkDescriptorSet bindSets[3] = { mainSet, sets_[fi],
+                                        hitRecordSets_[fi] };
+        recordFullscreenDraw(cmd, width, height, pipeline, shadingLayout_, 0, 1,
+                             bindSets, pc, kBasePushSize, shadeDepthReject_,
+                             2, 2, &bindSets[1]);
+    } else {
+        VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
+                                        hitRecordSets_[fi] };
+        recordFullscreenDraw(cmd, width, height, pipeline, shadingLayout_, 0, 4,
+                             bindSets, pc, kBasePushSize, shadeDepthReject_);
+    }
 }
 
 void OctreeRaymarchRenderer::drawSolidShading(
@@ -4577,10 +4592,9 @@ void OctreeRaymarchRenderer::drawSolidShading(
 
 void OctreeRaymarchRenderer::drawWaterShading(
         VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
-        uint32_t width, uint32_t height, VkDescriptorSet mainSet,
-        VkDescriptorSet brushSet) {
+        uint32_t width, uint32_t height, VkDescriptorSet mainSet) {
     recordShadeDraw(true, cmd, app, frameIndex, width, height, mainSet,
-                    brushSet);
+                    VK_NULL_HANDLE);
 }
 
 void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
@@ -4590,5 +4604,5 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     // Virtual-debug views only own the single passthrough draw; recordShadeDraw
     // skips the water call for them.
     drawSolidShading(cmd, app, frameIndex, width, height, mainSet, brushSet);
-    drawWaterShading(cmd, app, frameIndex, width, height, mainSet, brushSet);
+    drawWaterShading(cmd, app, frameIndex, width, height, mainSet);
 }

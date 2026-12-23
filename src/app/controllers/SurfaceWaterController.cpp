@@ -34,7 +34,7 @@ SurfaceWaterController::~SurfaceWaterController() = default;
 
 void SurfaceWaterController::shutdown(VulkanApp* app) {
     if (app) (void)app->deviceWaitIdle();
-    if (boundRenderer_) boundRenderer_->setSurfaceWaterBuffers(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    if (boundRenderer_) boundRenderer_->setSurfaceWaterBuffers(VK_NULL_HANDLE);
     boundRenderer_ = nullptr;
     if (sim_) {
         sim_->destroy(app);
@@ -163,7 +163,7 @@ void SurfaceWaterController::prepare(
     if (shapeChanged && sim_->ready() && boundRenderer_) {
         // Unbind the octree shading descriptors before the SSBOs are recreated.
         (void)app->deviceWaitIdle();
-        boundRenderer_->setSurfaceWaterBuffers(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        boundRenderer_->setSurfaceWaterBuffers(VK_NULL_HANDLE);
     }
     if (octree) boundRenderer_ = octree;
     const bool reconfigured = sim_->configure(poolX, poolZ, tileCells);
@@ -289,7 +289,7 @@ void SurfaceWaterController::prepare(
     // were (re)allocated.
     if (octree != nullptr && boundBufferRevision_ != bufferRevision_) {
         (void)app->deviceWaitIdle();
-        octree->setSurfaceWaterBuffers(sim_->mainBuffer(), sim_->impactsBuffer());
+        octree->setSurfaceWaterBuffers(sim_->mainBuffer());
         boundBufferRevision_ = bufferRevision_;
     }
 

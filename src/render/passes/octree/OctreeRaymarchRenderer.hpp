@@ -357,12 +357,12 @@ public:
     // index in the table is addressable.
     size_t maxNodes() const { return maxNodes_; }
 
-    // Publish the persistent surface-water / GPU-rain SSBO and its optional
-    // impact sidecar on octree set 2 bindings 6/7 for every frame-in-flight
-    // slot. Pass VK_NULL_HANDLE to restore the zeroed dummy binding (feature
-    // disabled). Call when the buffer handle changes while no frame is in
-    // flight (or right after init before the first submit).
-    void setSurfaceWaterBuffers(VkBuffer mainBuffer, VkBuffer sidecar);
+    // Publish the persistent surface-water / GPU-rain SSBO on octree set 2
+    // binding 6 for every frame-in-flight slot. Pass VK_NULL_HANDLE to restore
+    // the zeroed dummy binding (feature disabled). Call when the buffer handle
+    // changes while no frame is in flight (or right after init before the
+    // first submit).
+    void setSurfaceWaterBuffers(VkBuffer mainBuffer);
 
     // Per-frame root visibility bits: bit i silences table root i. The
     // impostor hand-off keeps a static layer's SDF resident in the table (built
@@ -512,8 +512,7 @@ public:
     // frames must use recordTraversalPass() + drawShading().
     void drawTelemetry(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
                        uint32_t width, uint32_t height,
-                       VkDescriptorSet mainSet, VkDescriptorSet brushSet,
-                       int debugMode);
+                       VkDescriptorSet mainSet, int debugMode);
 
     // ── R1 split pair ───────────────────────────────────────────────────────
     // Debug views whose pixels read march-local telemetry (rmDebugIterations /
@@ -535,7 +534,7 @@ public:
     bool recordTraversalPass(VkCommandBuffer cmd, VulkanApp* app,
                              uint32_t frameIndex, uint32_t width, uint32_t height,
                              VkImageView depthView, VkDescriptorSet mainSet,
-                             VkDescriptorSet brushSet, int debugMode);
+                             int debugMode);
 
     // Pass 2: hit record -> final colour. Records only the fullscreen draws
     // into the caller's already-begun solid colour+depth scope; it never
@@ -551,7 +550,7 @@ public:
                           VkDescriptorSet mainSet, VkDescriptorSet brushSet);
     void drawWaterShading(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
                           uint32_t width, uint32_t height,
-                          VkDescriptorSet mainSet, VkDescriptorSet brushSet);
+                          VkDescriptorSet mainSet);
 
     // CPU primary-only root visibility inputs: recomputed once per frame by
     // MyApp from the active camera, displacement and snow state. The renderer
@@ -768,13 +767,20 @@ private:
     bool splitPathReady(uint32_t fi, uint32_t width, uint32_t height,
                         int debugMode) const;
     // Shared draw body for the fullscreen raymarch pipelines: binds the
-    // pipeline, pins the viewport/scissor to the solid extent, binds `setCount`
-    // sets and pushes `pc`.
+    // pipeline, pins the viewport/scissor to the solid extent, binds the
+    // primary descriptor range starting at `firstSet` (`setCount` sets) and an
+    // optional second range (`splitFirstSet`, `splitSetCount`, `splitSets`) so
+    // passes can leave statically unused descriptor sets unbound, then pushes
+    // `pc`.
     void recordFullscreenDraw(VkCommandBuffer cmd, uint32_t width, uint32_t height,
                               VkPipeline pipeline, VkPipelineLayout layout,
-                              uint32_t setCount, const VkDescriptorSet* sets,
+                              uint32_t firstSet, uint32_t setCount,
+                              const VkDescriptorSet* sets,
                               const PushConstants& pc, VkDeviceSize pushSize,
-                              bool pinDepthToOne = false);
+                              bool pinDepthToOne = false,
+                              uint32_t splitFirstSet = 0,
+                              uint32_t splitSetCount = 0,
+                              const VkDescriptorSet* splitSets = nullptr);
     bool ensureVirtualDebugPipeline(VulkanApp* app);
     // Fills every shared push-constant field from one revision and the
     // runtime flags. extraFlags is OR'd over exactOptFlags_ (water caps,
@@ -791,6 +797,10 @@ private:
                          VkDescriptorSet mainSet, VkDescriptorSet brushSet);
 
     VulkanApp* app_ = nullptr;
+    // Shared empty descriptor-set layout used at dead slots 0/1 of deriveLayout_
+    // and slot 1 of pipelineLayout_/virtualPipelineLayout_ so set-2/3 numbering
+    // stays intact without requiring a brush descriptor set.
+    VkDescriptorSetLayout emptySetLayout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, RAYMARCH_FRAMES> sets_{};
     std::vector<SharedRevision> revisions_;
@@ -953,7 +963,7 @@ private:
     std::atomic<bool> virtualTraceRequested_{false};
     std::atomic<bool> virtualTraceReady_{false};
     std::atomic<bool> virtualTraceFailed_{false};
-    // Isolated SVSO layout (set 3 bindings 0..6, 104 B push) so the normal
+    // Isolated SVSO layout (set 3 bindings 3..6, 104 B push) so the normal
     // octree pipeline layouts and pipeline cache entries remain unchanged.
     VkDescriptorSetLayout virtualHitRecordSetLayout_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, RAYMARCH_FRAMES> virtualRecordSets_{};

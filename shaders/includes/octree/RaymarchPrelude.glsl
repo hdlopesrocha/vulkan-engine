@@ -146,11 +146,6 @@ layout(push_constant) uniform OctreeRaymarchPush {
 #include "../../includes/weather/Snow.glsl"
 #include "../../includes/Hsv.glsl"
 
-// Screen-space reflection refinement (set 0, bindings 19/20) required by
-// shadeSolidSurface(); reflections fall back to the procedural sky.
-layout(set = 0, binding = 19) uniform sampler2D ssrColorTex;
-layout(set = 0, binding = 20) uniform sampler2D ssrDepthTex;
-
 // Unified transport policy helpers (pure arithmetic; no march call sites).
 // Included before RayVisibility so rvmTestRay's contribution predicate uses
 // the same epsilon rule as the shading layer chains.

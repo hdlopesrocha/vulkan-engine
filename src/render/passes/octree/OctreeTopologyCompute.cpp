@@ -43,26 +43,6 @@ struct RefinePC {
     uint32_t reserved;
 };
 
-// OctreeVirtualRefine.comp statistics layout.
-enum RefineStatIndex : uint32_t {
-    kRefNodes = 0,
-    kRefRefined = 1,
-    kRefVirtualCells = 2,
-    kRefSdfEvals = 3,
-    kRefIntersections = 4,
-    kRefSelected = 5,
-    kRefMaxDepth = 6,
-    kRefBaseResidual = 7,
-    kRefRefResidual = 8,
-    kRefBaseDist = 9,
-    kRefRefDist = 10,
-    kRefAbsSdf = 11,
-    kRefSkippedAccurate = 12,
-    kRefSkippedUnsupported = 13,
-    kRefOverflow = 14,
-    kRefStatCount = 16,
-};
-
 uint32_t envUInt(const char* name, uint32_t fallback, uint32_t lo, uint32_t hi) {
     const char* v = std::getenv(name);
     if (v == nullptr || *v == '\0') return fallback;
@@ -171,8 +151,8 @@ void OctreeTopologyCompute::init(VulkanApp* vkApp) {
     VkDevice device = vkApp->getDevice();
 
     // 7 node tables + cells + counters + node-written flags + the two pools
-    // + refined positions + refinement diagnostics.
-    constexpr uint32_t kBindingCount = 14;
+    // + refined positions (bindings 0..12).
+    constexpr uint32_t kBindingCount = 13;
     VkDescriptorSetLayoutBinding bindings[kBindingCount] = {};
     for (uint32_t b = 0; b < kBindingCount; ++b) {
         bindings[b].binding = b;
@@ -293,9 +273,9 @@ void OctreeTopologyCompute::initRefinePipeline(VkDevice device, const char* modu
 void OctreeTopologyCompute::ensureCapacity(size_t nodeCount, size_t cellCount) {
     const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     // Any recreated input buffer invalidates the descriptor set: bump the
-    // generation so the next writeDescriptors() rewrites bindings 0-9. When
-    // nothing is recreated (the common case after warm-up) the generation is
-    // unchanged and those bindings keep their already-correct descriptors.
+    // generation so the next writeDescriptors() rewrites bindings 0-9 and 12.
+    // When nothing is recreated (the common case after warm-up) the generation
+    // is unchanged and those bindings keep their already-correct descriptors.
     bool recreated = false;
     if (nodeCount > nodeCap) {
         app->destroyBuffer(bSdf0);
@@ -342,11 +322,6 @@ void OctreeTopologyCompute::ensureCapacity(size_t nodeCount, size_t cellCount) {
         // 9 distinct vertex payloads written. (12 uints keeps the buffer a
         // multiple of the 4-byte fill alignment and leaves headroom.)
         bCounter = app->createBuffer(sizeof(uint32_t) * 12, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host);
-        recreated = true;
-    }
-    if (bRefineStats.buffer == VK_NULL_HANDLE) {
-        bRefineStats = app->createBuffer(sizeof(uint32_t) * kRefStatCount,
-                                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host);
         recreated = true;
     }
     if (recreated) ++bufferGeneration;
@@ -413,10 +388,6 @@ void OctreeTopologyCompute::uploadInput(const OctreeTopologyInput& input) {
     for (size_t i = 0; i < cellCount; ++i) cells[i] = input.cells[i];
     uint32_t* counters = (uint32_t*)bCounter.mappedData;
     for (int i = 0; i < 12; ++i) counters[i] = 0;
-    if (bRefineStats.mappedData != nullptr) {
-        uint32_t* refineStats = (uint32_t*)bRefineStats.mappedData;
-        for (uint32_t i = 0; i < kRefStatCount; ++i) refineStats[i] = 0;
-    }
 }
 
 // Points the descriptor set at the resident target's pools and the per-chunk
@@ -461,7 +432,7 @@ static PoolSpanBinding makePoolSpanBinding(const OctreeTopologyTarget& target,
 }
 
 void OctreeTopologyCompute::writeDescriptors(const OctreeTopologyTarget& target) {
-    constexpr uint32_t kBindingCount = 14;
+    constexpr uint32_t kBindingCount = 13;
     constexpr uint32_t kInputBindingCount = 10; // 0..9: node tables, cells, counters, node flags
     VkDescriptorBufferInfo infos[kBindingCount]{};
     VkWriteDescriptorSet writes[kBindingCount] = {};
@@ -478,7 +449,7 @@ void OctreeTopologyCompute::writeDescriptors(const OctreeTopologyTarget& target)
         w.pBufferInfo = &infos[binding];
     };
 
-    // Bindings 0-9 and 12/13 name buffers that only change when
+    // Bindings 0-9 and 12 name buffers that only change when
     // ensureCapacity() recreates one (bufferGeneration). Write them once per
     // capacity change; on the steady-state path they keep the descriptors
     // from the first call.
@@ -495,12 +466,9 @@ void OctreeTopologyCompute::writeDescriptors(const OctreeTopologyTarget& target)
         for (uint32_t b = 0; b < kInputBindingCount; ++b) {
             addWrite(b, bufs[b], 0, app->getClampedWholeSizeRange(bufs[b]));
         }
-        VkBuffer extra[2] = {bRefinedPos.buffer, bRefineStats.buffer};
-        for (uint32_t i = 0; i < 2; ++i) {
-            const uint32_t b = 12u + i;
-            if (extra[i] == VK_NULL_HANDLE) extra[i] = bCells.buffer;
-            addWrite(b, extra[i], 0, app->getClampedWholeSizeRange(extra[i]));
-        }
+        VkBuffer refined = bRefinedPos.buffer;
+        if (refined == VK_NULL_HANDLE) refined = bCells.buffer;
+        addWrite(12, refined, 0, app->getClampedWholeSizeRange(refined));
         lastWrittenGeneration = bufferGeneration;
     }
 
@@ -1056,25 +1024,10 @@ OctreeTopologyResidentResult OctreeTopologyCompute::computeResident(
         s.vertexOverflow = res.vertexOverflow;
         s.findCellCalls = ((const uint32_t*)bCounter.mappedData)[4];
         s.reuseHits = ((const uint32_t*)bCounter.mappedData)[5];
-        if (bRefineStats.mappedData != nullptr) {
-            const uint32_t* rs = (const uint32_t*)bRefineStats.mappedData;
-            s.refineGpuMs = refineGpuMs;
-            s.refineNodes = rs[kRefNodes];
-            s.refineRefined = rs[kRefRefined];
-            s.refineCells = rs[kRefVirtualCells];
-            s.refineEvals = rs[kRefSdfEvals];
-            s.refineIntersections = rs[kRefIntersections];
-            s.refineSelected = rs[kRefSelected];
-            s.refineMaxDepth = rs[kRefMaxDepth];
-            s.refineSkippedAccurate = rs[kRefSkippedAccurate];
-            s.refineSkippedUnsupported = rs[kRefSkippedUnsupported];
-            s.refineOverflow = rs[kRefOverflow];
-            s.refineBaseResidual = rs[kRefBaseResidual];
-            s.refineRefResidual = rs[kRefRefResidual];
-            s.refineBaseDist = rs[kRefBaseDist];
-            s.refineRefDist = rs[kRefRefDist];
-            s.refineAbsSdf = rs[kRefAbsSdf];
-        }
+        // The legacy refinement statistics readout was removed with the dead
+        // binding 13; refineGpuMs still times the no-op refine dispatch and
+        // the remaining refine counters stay at their zero defaults.
+        s.refineGpuMs = refineGpuMs;
         recordProfile(s);
     }
     return res;

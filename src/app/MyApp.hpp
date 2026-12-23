@@ -6129,9 +6129,9 @@ public:
                         this->sceneRenderer->solidRenderer->getColorView(frameIdx);
                     const VkImageView solidDepthView =
                         this->sceneRenderer->solidRenderer->getDepthView(frameIdx);
-                    // Set=1 brush SDF params: PAINT/REMOVE evaluates the brush
-                    // field at each fragment directly. The split shading pass
-                    // and the telemetry debug pass bind it.
+                    // Set=1 brush SDF params: solid shading evaluates the
+                    // PAINT/REMOVE brush field at each fragment directly. The
+                    // trace, water-shade and telemetry passes ignore set 1.
                     VkDescriptorSet brushParamsSet = this->sceneRenderer->brushRenderer
                         ? this->sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
                         : VK_NULL_HANDLE;
@@ -6163,7 +6163,7 @@ public:
                     if (octreeRenderer && !octreeTelemetry && !matrixActive) {
                         octreeSplit = octreeRenderer->recordTraversalPass(
                             solidCmd, this, frameIdx, solidW, solidH, solidDepthView,
-                            getMainDescriptorSet(), brushParamsSet, settings.debugMode);
+                            getMainDescriptorSet(), settings.debugMode);
                     }
                     if (octreeSplit)
                         profiler_.markBottom(solidCmd, frameIdx, 1);
@@ -6229,15 +6229,14 @@ public:
                         profiler_.markTop(shadeCmd, frameIdx, 6);
                         octreeRenderer->drawWaterShading(
                             shadeCmd, this, frameIdx, solidW, solidH,
-                            getMainDescriptorSet(), brushParamsSet);
+                            getMainDescriptorSet());
                         profiler_.markBottom(shadeCmd, frameIdx, 7);
                         profiler_.markBottom(shadeCmd, frameIdx, 3);
                     } else {
                         if (octreeTelemetry && octreeRenderer) {
                             octreeRenderer->drawTelemetry(
                                 shadeCmd, this, frameIdx, solidW, solidH,
-                                getMainDescriptorSet(), brushParamsSet,
-                                settings.debugMode);
+                                getMainDescriptorSet(), settings.debugMode);
                         }
                         // Telemetry/skip frames: interval 0/1 owns the whole
                         // march (or the skipped terrain draw).
@@ -6367,12 +6366,9 @@ public:
                 // wait publishes the volumetric output too.
                 if (sceneRenderer->volumetricSunlightRenderer &&
                     sceneRenderer->octreeRaymarchRenderer) {
-                    VkDescriptorSet volBrushSet = sceneRenderer->brushRenderer
-                        ? sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
-                        : VK_NULL_HANDLE;
                     sceneRenderer->volumetricSunlightRenderer->recordPass(
                         shadeCmd, frameIdx, solidW, solidH,
-                        getMainDescriptorSet(), volBrushSet,
+                        getMainDescriptorSet(),
                         *sceneRenderer->octreeRaymarchRenderer);
                 }
 
