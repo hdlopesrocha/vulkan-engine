@@ -2,55 +2,23 @@
 #define OCTREE_RAYMARCH_WATER_REFLECTION_GLSL
 
 // ── Octree SDF raymarch: water reflection lobe ─────────────────────────────
-//
-// Owns the reflection half of the raymarched water response: the camera-to-hit
-// distance cap, the always-active reflection step-budget LOD, the mirror ray
-// construction, the reflection gate and the procedural-sky/cloud background
-// used by the miss path and compact water response. The layered SOLID-root
-// march itself stays in RaymarchShadeBody.glsl::shadeRaymarchWaterSDF so the
-// water pipeline keeps one shared rmMarchSolidRoots/rmShadeSolidHit call site
-// (separate lobe call sites duplicate the secondary march + shading graph in
-// SPIR-V and dominated RADV cold compile memory).
+// Owns the reflection half of the raymarched water response: camera-distance
+// caps, reflection step-budget LOD (now profile-quality aware), mirror-ray
+// construction from the wave-displaced interface with deterministic roughness,
+// reflection gate and procedural-sky/cloud/lightning background. The layered
+// SOLID-root march stays in RaymarchShadeBody.glsl so both lobes share one
+// rmMarchSolidRoots/rmShadeSolidHit call site.
+#include "../weather/WaterOptics.glsl"
 
 // Reflection distance cap (T2, opt-in through RM_WATER_DISTANCE_CAPS_FLAG).
-// Past this camera-to-water-hit distance the mirror lobe takes its
-// procedural-sky fallback instead of marching empty sky (see RaymarchShadeBody
-// for the T2 measurement context).
-const float RM_WATER_REFLECTION_MAX_DIST = 900.0;  // metres, camera to water hit
+const float RM_WATER_REFLECTION_MAX_DIST = 900.0;
 
-// ── Reflection march step LOD (T2, default path) ───────────────────────────
-// The distance cap above is all-or-nothing; this LOD is the quality-preserving
-// alternative and is always active: it never removes the reflection lobe, it
-// only bounds how many iterations the mirror march may spend once the water
-// pixel is far from the camera.
-//
-// `nearestT` is the accepted camera-ray distance to this water hit, in metres,
-// so the rule follows the visible water: a near/mid pixel keeps the full
-// RM_SECONDARY_STEPS budget and its march is bit-for-bit the pre-T2 one, while
-// a far pixel ramps down to RM_WATER_REFLECTION_LOD_MIN_STEPS (half). Half is
-// the T2 expected-gain rate (the report's "half reflection" band), and the
-// budget is an iteration ceiling rather than a step-size change, so a mirror
-// ray that lands inside the budget produces the identical hit and colour.
-// Only a ray that would have needed more iterations than the reduced budget
-// falls back to the miss path's procedural sky - which is what far water
-// reflects anyway at these eye heights: a horizontal water plane ~450 m below
-// the Lisbon eye mirrors ~27 deg above the horizon (Madeira, at 2.2 km, is far
-// steeper), i.e. empty sky rather than a silhouette.
-//
-// Refraction and the surface shadow are deliberately NOT derived from this
-// value: the lobe loop passes the budget per lobe, the refracted bed keeps
-// RM_SECONDARY_STEPS (it is the visible surface under the water) and the SDF
-// sun shadow keeps its own LOD-locked budget in solidShadowTrace().
-// Visual gate for the orchestrator: Lisbon and Madeira water screenshots at the
-// default and a close camera; the close reflection must be unchanged.
-const float RM_WATER_REFLECTION_LOD_FULL_DIST = 400.0;  // m, full budget
-const float RM_WATER_REFLECTION_LOD_FAR_DIST = 2000.0;  // m, floor reached
-const int RM_WATER_REFLECTION_LOD_MIN_STEPS = 256;      // floor (= half)
-// RM_WATER_REFLECTION_LOD_FULL_DIST must stay below
-// RM_WATER_REFLECTION_LOD_FAR_DIST.
+// Reflection step-budget distance LOD (always active; quality scales the
+// overall result). Budget is a ceiling on iterations, never a step-size change.
+const float RM_WATER_REFLECTION_LOD_FULL_DIST = 400.0;
+const float RM_WATER_REFLECTION_LOD_FAR_DIST = 2000.0;
+const int RM_WATER_REFLECTION_LOD_MIN_STEPS = 256;
 
-// Step budget for the reflection lobe at one water pixel. A NaN or negative
-// distance is not a proof of distance, so it keeps the full march.
 int rmWaterReflectionBudget(float cameraToHit) {
     if (!(cameraToHit > RM_WATER_REFLECTION_LOD_FULL_DIST))
         return RM_SECONDARY_STEPS;
@@ -59,30 +27,44 @@ int rmWaterReflectionBudget(float cameraToHit) {
     const float k = (cameraToHit - RM_WATER_REFLECTION_LOD_FULL_DIST) /
                     (RM_WATER_REFLECTION_LOD_FAR_DIST -
                      RM_WATER_REFLECTION_LOD_FULL_DIST);
-    // ceil(): a pixel just past the near band keeps the full budget, so the LOD
-    // never shaves a single step exactly at the boundary.
     return clamp(int(ceil(mix(float(RM_SECONDARY_STEPS),
                               float(RM_WATER_REFLECTION_LOD_MIN_STEPS),
                               clamp(k, 0.0, 1.0)))),
                  RM_WATER_REFLECTION_LOD_MIN_STEPS, RM_SECONDARY_STEPS);
 }
 
-// Reflection gate: global + per-layer enable, R4 skip weight and the optional
-// T2 camera-distance cap. The caller still checks contribution rejection.
+// Profile-quality-aware reflection budget. Quality 0 = half budget, 1 = 3/4,
+// 2 = full (same distance ramp as the legacy function).
+int rmWaterReflectionBudget(WaterParamsNamed wp, float cameraToHit) {
+    int base = rmWaterReflectionBudget(cameraToHit);
+    int q = clamp(wp.reflectionQuality, 0, 2);
+    if (q <= 0) return max(base / 2, 64);
+    if (q == 1) return max((base * 3) / 4, 96);
+    return base;
+}
+
 bool rmWaterReflectionEnabled(WaterParamsNamed wp) {
     return wp.enableReflection && ubo.reflectionsEnabled != 0u;
 }
 
 bool rmWaterReflectionTraceAllowed(WaterParamsNamed wp, float reflMix,
                                    bool waterDistanceCaps, float nearestT) {
-    return rmWaterReflectionEnabled(wp) &&
-           reflMix >= max(wp.reflectionSkipWeight, 0.0) &&
-           (!waterDistanceCaps || nearestT <= RM_WATER_REFLECTION_MAX_DIST);
+    if (!rmWaterReflectionEnabled(wp)) return false;
+    if (reflMix < max(wp.reflectionSkipWeight, 0.0)) return false;
+    // Low reflection quality also bounds the reflection lobe distance even
+    // without the opt-in T2 caps (the miss path keeps the sky fallback).
+    if (wp.reflectionQuality <= 0 && nearestT > 450.0) return false;
+    if (wp.reflectionQuality == 1 && nearestT > 1200.0) return false;
+    if (waterDistanceCaps) {
+        // Low reflection quality tightens the distance cap conservatively.
+        float cap = RM_WATER_REFLECTION_MAX_DIST *
+                    (wp.reflectionQuality <= 0 ? 0.6 : 1.0);
+        if (nearestT > cap) return false;
+    }
+    return true;
 }
 
-// Mirror ray from the wave-displaced interface origin. Water is a height
-// field: a microfacet never mirrors below the horizon, and a downward
-// secondary ray would re-hit the lake bed.
+// Legacy mirror ray (ideal mirror from the supplied displaced shade point).
 void rmWaterReflectionRay(vec3 rd, vec3 Nw, vec3 shadePos,
                           out vec3 reflOrigin, out vec3 reflDir) {
     reflOrigin = shadePos + Nw * 0.05;
@@ -92,9 +74,23 @@ void rmWaterReflectionRay(vec3 rd, vec3 Nw, vec3 shadePos,
         : Nw;
 }
 
+// Roughness-stabilised mirror ray: deterministic micro-normal jitter from the
+// profile reflection roughness + distance LOD keeps far reflections stable.
+void rmWaterReflectionRay(WaterParamsNamed wp, vec3 rd, vec3 Nw,
+                          vec3 shadePos, float time, float distance,
+                          out vec3 reflOrigin, out vec3 reflDir) {
+    float rough = waterReflectionRoughness(wp, distance, 0.0);
+    vec3 nr = waterRoughNormal(Nw, shadePos, time, rough);
+    if (dot(nr, rd) > 0.0) nr = Nw;
+    reflOrigin = shadePos + Nw * 0.05;
+    reflDir = normalize(reflect(rd, nr));
+    reflDir = (length(reflDir.xz) > 1e-6 || reflDir.y > 1e-6)
+        ? normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z))
+        : Nw;
+}
+
 // Background radiance behind the reflection lobe (procedural sky + optional
-// clouds). Used for the miss path, transparent-layer tail and compact
-// primary-continuation water response.
+// clouds + lightning). Used for the miss path and compact water response.
 vec3 rmWaterReflectionBackground(vec3 dir, vec3 toSun) {
     vec3 bg = proceduralSkyGradient(dir, sky.horizonColor,
                                     sky.zenithColor, sky.exponent);

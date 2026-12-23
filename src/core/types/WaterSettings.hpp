@@ -241,11 +241,11 @@ struct WaterSettings {
     float shoreBreakingDepth = 2.5f;         // depth where waves start breaking (m)
     float shoreBreakingSteepness = 0.55f;    // breaking steepness threshold
     float shoreRefractionStrength = 0.0f;    // bend toward shore direction [0..1]
-    float shoreRunupHeight = 0.35f;          // swash excursion (m)
-    float shoreBackwashStrength = 0.5f;      // backwash strength [0..1]
+    float shoreRunupHeight = 0.0f;           // swash excursion (m; 0 = legacy)
+    float shoreBackwashStrength = 0.0f;      // backwash strength [0..1]
     float shoreSwashPeriod = 7.0f;           // swash / secondary-wave period (s)
-    float shoreSecondaryWave = 0.25f;        // irregular secondary bore factor
-    float shoreWetSandFoam = 0.5f;           // trailing wet/foam band strength
+    float shoreSecondaryWave = 0.0f;         // irregular secondary bore factor
+    float shoreWetSandFoam = 0.0f;           // trailing wet/foam band strength
 
     // ── Surface detail ────────────────────────────────────────────────────
     float surfaceRippleScale = 1.0f;         // ripple spatial frequency multiplier
