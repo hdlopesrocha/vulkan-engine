@@ -276,7 +276,7 @@ SHADER_FILES := $(filter-out shaders/renderer/octree/OctreeRaymarch.frag,$(shell
 # dormant for historical reference; no pipeline loads it, so `make shaders`
 # does not compile it. The shipped split pair and the telemetry-only debug
 # shader (OctreeRaymarchTelemetry.frag) are auto-discovered normally.
-SHADER_INCLUDES = $(wildcard shaders/includes/*.glsl shaders/includes/*/*.glsl shaders/includes/*/*/*.glsl shaders/ubo/*.glsl shaders/ssbo/*.glsl shaders/types/*.glsl)
+SHADER_INCLUDES = $(wildcard shaders/includes/*.glsl shaders/includes/*/*.glsl shaders/includes/*/*/*.glsl shaders/includes/*/*/*/*.glsl shaders/ubo/*.glsl shaders/ssbo/*.glsl shaders/types/*.glsl)
 # glslc optimization flag for the WATER shader modules: -O runs the SPIR-V
 # optimizer (DCE, constant folding, register-friendly codegen) on the modules
 # whose per-pixel cost matters most. It is deliberately NOT applied to the

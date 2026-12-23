@@ -31,29 +31,18 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
 
 echo
 echo "=== CPU: standalone shader syntax check (water includes) ==="
-# Compile the water shading entry points with glslc. If a concurrently edited
-# procedural-material include is mid-flight, the stubs under
-# logs/water-overhaul/stub only substitute missing leaf material headers so
-# the water include graph itself is still parsed and validated.
+# Compile the water shading entry points with glslc against the real
+# categorized procedural-material library.
 if command -v glslc >/dev/null 2>&1; then
-    STUB="$OUT/stub"
-    if [ ! -f shaders/includes/procedural/materials/Proc3MaterialGround.glsl ]; then
-        mkdir -p "$STUB/materials"
-        for n in Ground Grass Rock Sand Mud Gravel Masonry Tile Wood Bark Metal Coating Organic; do
-            : > "$STUB/materials/Proc3Material${n}.glsl"
-        done
-    fi
-    EXTRA=()
-    if [ -d "$STUB/materials" ]; then EXTRA=(-I"$STUB"); fi
-    glslc --target-env=vulkan1.3 "${EXTRA[@]}" -Ishaders/includes \
+    glslc --target-env=vulkan1.3 -Ishaders/includes \
         shaders/renderer/octree/OctreeRaymarchWaterShade.frag \
         -o "$SHADERS/OctreeRaymarchWaterShade.spv" \
         > "$SHADERS/water_shade.log" 2>&1
-    glslc --target-env=vulkan1.3 "${EXTRA[@]}" -Ishaders/includes \
+    glslc --target-env=vulkan1.3 -Ishaders/includes \
         shaders/renderer/octree/OctreeRaymarchShade.frag \
         -o "$SHADERS/OctreeRaymarchShade.spv" \
         > "$SHADERS/solid_shade.log" 2>&1
-    glslc --target-env=vulkan1.3 "${EXTRA[@]}" -Ishaders/includes \
+    glslc --target-env=vulkan1.3 -Ishaders/includes \
         shaders/renderer/post/PostProcessRenderer.frag \
         -o "$SHADERS/PostProcessRenderer.spv" \
         > "$SHADERS/post.log" 2>&1
