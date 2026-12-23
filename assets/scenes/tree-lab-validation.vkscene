@@ -79,7 +79,7 @@
   "sceneConfiguration": {
     "sceneKind": "tree-lab-validation",
     "painterScale": 1.0,
-    "rootHalfExtent": 128,
+    "rootHalfExtent": 64,
     "validationCatalogue": "assets/trees/library/validation-catalogue.json",
     "treeLibraryRoot": "assets/trees/library",
     "modelLibraryRoot": "assets/models/trees/library",

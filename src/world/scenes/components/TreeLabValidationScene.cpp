@@ -20,6 +20,7 @@
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
+#include "src/world/trees/TreeGeometry.hpp"
 #include "src/world/scenes/BiomeForestBuildSettings.hpp"
 #include "src/world/scenes/BiomeTreeCache.hpp"
 #include "src/world/scenes/BiomeTreeModel.hpp"
@@ -278,9 +279,13 @@ void TreeLabValidationScene::loadScene(
         ground.setMin(glm::vec3(-rootHalf, -rootHalf, -rootHalf));
         ground.setLength(2.0f * rootHalf);
         ground.reset();
-        const float slabHalfThickness = 0.5f;
+        // Thick slab: the top face stays at y=0 but the body must contain
+        // octree sample corners below the surface (a 1 m slab aligned to the
+        // 8 m tile grid can sit entirely between grid samples and read Empty).
+        const float slabHalfThickness = 10.0f;
+        const float slabExtent = rootHalf * 0.98f;
         const Transformation model(
-            glm::vec3(rootHalf, slabHalfThickness, rootHalf),
+            glm::vec3(slabExtent, slabHalfThickness, slabExtent),
             glm::vec3(0.0f, -slabHalfThickness, 0.0f), 0.0f, 0.0f, 0.0f);
         const BoxDistanceFunction box(model, 8.0f);
         const SimpleBrush brush(1);
@@ -331,13 +336,6 @@ void TreeLabValidationScene::loadScene(
         target.setLength(2.0f * rootHalf);
         target.reset();
         const glm::vec3 position = stagePosition(static_cast<int>(stage));
-        const Transformation treeTransform(glm::vec3(1.0f), position,
-                                           0.0f, 0.0f, 0.0f);
-        model->tree->applyToOctree(
-            target, noop, noop, treeTransform,
-            model->trunkMaterial >= 0 ? model->trunkMaterial
-                                      : treeDocument.trunkMaterial,
-            simplifier, settings.treeUvScale);
 
         treeimpostor::Spot spot;
         spot.position = position;
@@ -353,6 +351,30 @@ void TreeLabValidationScene::loadScene(
         impostor->instances = treeimpostor::makeInstances(
             *model->atlas, std::vector<treeimpostor::Spot>{spot},
             model->worldHeight);
+        // Authored .vktree skeleton nodes are stored in canonical model units;
+        // the forest/foreground transform scales them to model.worldHeight via
+        // the same factor makeInstances() computes for the impostor billboard.
+        const float instanceScale = impostor->instances.empty()
+            ? 1.0f : impostor->instances.front().scale;
+        const Transformation treeTransform(glm::vec3(instanceScale), position,
+                                           0.0f, 0.0f, 0.0f);
+        // Authored validation-library documents carry canonical-unit skeletons
+        // with a coarse default meshMinSize; stamp at a world-space validation
+        // resolution so thin branches and roots keep their silhouette instead
+        // of collapsing into coarse voxel blobs.
+        const tree::TreeGeometry geometry =
+            model->tree->buildGeometry(treeTransform);
+        if (geometry.shapeCount() > 0) {
+            const float minSize = std::clamp(
+                treeDocument.worldHeight * 0.04f, 0.25f, 0.65f);
+            const int trunkMaterial =
+                model->trunkMaterial >= 0 ? model->trunkMaterial
+                                          : treeDocument.trunkMaterial;
+            target.apply(AddSignedDistanceOperation(), geometry.sdf(),
+                         SimpleBrush(trunkMaterial),
+                         TriplanarMappingPainter(settings.treeUvScale),
+                         minSize, simplifier, noop, noop);
+        }
 
         auto foliageAsset = std::make_shared<LayerFoliage>();
         foliageAsset->tree = model->tree;
