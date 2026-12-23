@@ -13,6 +13,9 @@
 // layout/push constants, have depth test and depth write disabled, and discard
 // pixels owned by the other path, so their writes are disjoint.
 
+// Shading passes resolve the visible final-field normal once in
+// rmResolveHitShading(); hit-acceptance helpers keep a cheap fallback normal.
+#define OCTREE_SHADING_PASS 1
 #include "../../includes/octree/RaymarchPrelude.glsl"
 #include "../../includes/octree/RaymarchField.glsl"
 #include "../../includes/octree/RaymarchHitRing.glsl"

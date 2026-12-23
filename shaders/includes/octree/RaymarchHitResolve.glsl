@@ -152,12 +152,7 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     const float finalNormalEps = clamp(
         rmPixelWorldSize(length(hitPos - ubo.viewPosition)) * 0.5,
         rmNodeSize(node) * 2.0e-4, rmNodeSize(node) * 0.05);
-    if (csg) {
-        vec3 fallback = (dot(acceptedNormal, acceptedNormal) > 1e-12)
-            ? normalize(acceptedNormal) : baseNormal;
-        h.normal = rmFinalFieldCentralNormal(node, hitPos, material,
-                                             finalNormalEps, fallback);
-    } else if (rmFieldDisplacementActive(material)) {
+    if (csg || rmFieldDisplacementActive(material)) {
         vec3 fallback = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : baseNormal;
         h.normal = rmFinalFieldCentralNormal(node, hitPos, material,

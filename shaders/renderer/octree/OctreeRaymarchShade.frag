@@ -24,6 +24,9 @@
 // The record textures are separate per-frame-in-flight images bound to set 3;
 // sets 0/1/2 are the engine's existing main/brush/octree layouts, unchanged.
 
+// Shading passes resolve the visible final-field normal once in
+// rmResolveHitShading(); hit-acceptance helpers keep a cheap fallback normal.
+#define OCTREE_SHADING_PASS 1
 #include "../../includes/octree/RaymarchPrelude.glsl"
 #include "../../includes/octree/RaymarchField.glsl"
 #include "../../includes/octree/RaymarchHitRing.glsl"

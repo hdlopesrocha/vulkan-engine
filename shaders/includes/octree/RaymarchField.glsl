@@ -663,16 +663,29 @@ vec3 rmFinalFieldCentralNormal(uint id, vec3 p, int material, float eps,
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         const float hs = max(h, 1.0e-6);
-        float fxp = rmFinalFieldSample(id, p + vec3(hs, 0.0, 0.0), material);
-        float fxm = rmFinalFieldSample(id, p - vec3(hs, 0.0, 0.0), material);
-        float fyp = rmFinalFieldSample(id, p + vec3(0.0, hs, 0.0), material);
-        float fym = rmFinalFieldSample(id, p - vec3(0.0, hs, 0.0), material);
-        float fzp = rmFinalFieldSample(id, p + vec3(0.0, 0.0, hs), material);
-        float fzm = rmFinalFieldSample(id, p - vec3(0.0, 0.0, hs), material);
-        if (!rmIsFinite(fxp) || !rmIsFinite(fxm) || !rmIsFinite(fyp) ||
-            !rmIsFinite(fym) || !rmIsFinite(fzp) || !rmIsFinite(fzm))
-            return fb;
-        vec3 grad = vec3(fxp - fxm, fyp - fym, fzp - fzm) / (2.0 * hs);
+        vec3 grad = vec3(0.0);
+        bool samplesValid = true;
+        // One static rmFinalFieldSample call site in a six-iteration loop:
+        // repeated scalar call sites let RADV's NIR inliner duplicate the
+        // canonical evaluator and crash during pipeline creation.
+        for (int i = 0; i < 6; ++i) {
+            const int axis = i >> 1;
+            const float sgn = (i & 1) == 0 ? 1.0 : -1.0;
+            vec3 off = vec3(0.0);
+            if (axis == 0) off.x = sgn * hs;
+            else if (axis == 1) off.y = sgn * hs;
+            else off.z = sgn * hs;
+            const float fi = rmFinalFieldSample(id, p + off, material);
+            if (!rmIsFinite(fi)) {
+                samplesValid = false;
+                break;
+            }
+            if (axis == 0) grad.x += sgn * fi;
+            else if (axis == 1) grad.y += sgn * fi;
+            else grad.z += sgn * fi;
+        }
+        if (!samplesValid) return fb;
+        grad = grad / (2.0 * hs);
         float gl = dot(grad, grad);
         if (rmIsFinite(gl) && gl > 1.0e-14 && !isnan(gl)) {
             return normalize(grad);
@@ -688,10 +701,27 @@ vec3 rmFinalFieldCentralNormal(uint id, vec3 p, int material, float eps,
 }
 #endif
 
+// Hit-acceptance normal. The traversal pass and the ray-march hit tests inside
+// the shading passes only need a stable front/back-facing estimate; the visible
+// final-field central-difference normal is resolved once by
+// rmResolveHitShading(). Keeping this cheap also avoids duplicating the heavy
+// six-tap stencil at every static hit-acceptance call site (RADV cold compile
+// memory/time and a trace-variant compiler crash).
+vec3 rmHitAcceptNormal(uint id, vec3 p, vec3 fallbackNormal) {
+    vec3 n = fallbackNormal;
+    if (dot(n, n) <= 1.0e-12) n = rmNodeNormal(id, p);
+    if (dot(n, n) <= 1.0e-12) n = vec3(0.0, 1.0, 0.0);
+    return normalize(n);
+}
+
 // Gradient of the combined field for a CSG / geometric-effect hit.
 vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {
+#if defined(OCTREE_TRACE_ONLY) || defined(OCTREE_SHADING_PASS)
+    return rmHitAcceptNormal(id, p, rmNodeNormal(id, p));
+#else
     return rmFinalFieldCentralNormal(id, p, material, eps,
                                      rmNodeNormal(id, p));
+#endif
 }
 
 // Secant refinement of a hit accepted inside the (possibly screen-space
@@ -762,7 +792,11 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
         }
     }
     // Final-field central difference over base + scalar displacement + snow.
+#if defined(OCTREE_TRACE_ONLY) || defined(OCTREE_SHADING_PASS)
+    return rmHitAcceptNormal(id, p, baseNormal);
+#else
     return rmFinalFieldCentralNormal(id, p, material, eps, baseNormal);
+#endif
 }
 
 #endif // RAYMARCHFIELD_GLSL
