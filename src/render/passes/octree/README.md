@@ -24,7 +24,7 @@ image.
 
 ## Dynamic SDF scene layer
 
-Set-2 bindings 6/7 carry the persistent sparse surface-water SSBO and its impact sidecar (fragment stage; dummy zeroed buffer bound until `setSurfaceWaterBuffers(main, sidecar)` is called; shader reads are gated by `SkyUniform.surfaceWaterLayout.w`).
+Set-2 binding 6 carries the persistent sparse surface-water SSBO (fragment stage; dummy zeroed buffer bound until `setSurfaceWaterBuffers(main)` is called; shader reads are gated by `SkyUniform.surfaceWaterLayout.w`). The former binding 7 (impact sidecar) was removed because no octree shader declares or reads it.
 
 Set-2 binding 3/4/5 carry a separate dynamic SDF scene layer built from `DynamicSdfRecord.hpp`: binding 3 is an array of `DynamicSdfBodyGpu` (192 B = 12 `vec4`/`uvec4` records: recomputed analytic body transform, world AABB, shape/radius, brick-wall parameters, fragment home centre/carve radius, cylindrical carve centre, cut box, seed/plane range/type), binding 4 is a flat `vec4` half-space plane array (capacity 8192) and binding 5 is a 16 B `DynamicSdfParamsGpu` count record (capacity 512 bodies). Body types include sphere/box/brick wall/brick fragment/chip/dust plus the cinematic rounded boxes `kBrickBlock = 6` and `kMortarBlock = 7` (`shape.x` bevel radius, `shape.yzw` half extents), character organic primitives `kCapsule = 8` (tapered capsule/round cone: `shape.x` radius at local -Y, `shape.y` radius at +Y, `shape.z` half-length), `kEllipsoid = 9` (`shape.xyz` conservative semi-axis radii; `meta.z` selects CharacterMaterialStyle 0 skin/1 shirt/2 pants/3 shoes/4 hair/5 eye) and `kMortarLattice = 10` (individual-brick masonry recessed mortar backing/carve record: `shape.x` bevel, `shape.yzw` half extents; `meta.y`/`meta.z` select carve spheres from the shared plane buffer; no Voronoi data). Three host-visible coherent buffer sets (one per frame in flight) are created in `init()`, bound to every set-2 descriptor and default to zero counts. `setDynamicSdfSimulation(const SdfWallDestructionSimulation*)` + `uploadDynamicSdf(frameIndex)` copy the current simulation snapshot (intact/cut wall, dense projectile sphere, Voronoi fragments, fine dust/chip visual spheres; the simulation floor is skipped because the static octree renders the brick floor) into the current slot after its fence wait; an inactive/disabled simulation uploads zero counts. `setDynamicSdfMasonrySimulation(const SdfMasonryWallSimulation*)` + `uploadDynamicSdf()` upload the individual-brick masonry film: one recessed `kMortarLattice` record with per-detached-brick carve spheres, one compact `kBrickBlock` record per brick (shared geometry, per-brick seed/row/col/detached flag), the projectile sphere and fine dust/chip records. Precedence is override body list > masonry simulation > Voronoi simulation. `setDynamicSdfBodiesOverride(const std::vector<DynamicSdfBodyGpu>*)` supplies a direct authored body list (used by the brick-text cinematic through `BrickTextRuntime` and by the Human Character Studio through `HumanCharacterStudioController`); while non-null it takes precedence over both simulations (an empty list uploads zero counts). `recordTraversalPass()` publishes the host writes with a `HOST_WRITE -> FRAGMENT_SHADER STORAGE_READ` memory barrier before the traversal scope. The renderer never uploads triangle meshes or convex hulls. `SdfWallDestructionSimulation` is queried directly by the renderer only to build these compact records; brick/mortar block records carry conservative world AABBs computed by the runtime.
 
@@ -43,9 +43,10 @@ per-pixel ray-visibility map or statistics buffer.
 
 ## Compressed SDF GPU table
 
-Set-2 layout has three bindings: 0 = node table (fragment + derive compute),
+Set-2 layout has seven bindings: 0 = node table (fragment + derive compute),
 1 = layer roots (fragment), 2 = packed compressed scene table (fragment storage
-buffer, `SdfCompressedGpuTable::serializeWords()`). Binding 2 is always bound
+buffer, `SdfCompressedGpuTable::serializeWords()`), 3/4/5 = dynamic SDF
+bodies/planes/counts and 6 = surface-water SSBO. Binding 2 is always bound
 because the layout is shared with the uncompressed pipeline variants; when no
 compressed table is active it points at a zeroed 64-byte (16-word) header
 dummy, which fails the shader's magic/version/active checks safely.
@@ -105,6 +106,17 @@ only the class state or a call-site contribution weight at or below
 barrier publishes the visibility storage writes in the same pipeline barrier
 that transitions the hit record; no extra pass or global synchronization is
 added.
+
+**Descriptor binding audit.** Trace, telemetry, water-shade and virtual-trace
+shaders declare no live set-1 variables, so their pipeline layouts keep slot 1
+occupied by the shared empty descriptor layout (`app->createDescriptorSetLayout(
+nullptr, 0, ...)`) and their draws bind set 0 separately plus the set 2/3 tail
+at `firstSet=2, setCount=2` instead of binding the brush-params set. Solid
+shading still binds the brush layout at set 1. `deriveLayout_` uses the same
+empty layout at slots 0/1 and binds only set 2. The virtual-debug passthrough
+binds only set 3 (`hitRecordSets_[fi]` at `firstSet=3, setCount=1`). The
+graphics pipelines share one `recordFullscreenDraw()` split-range binder so
+`cmdState` and raw `vkCmdBindDescriptorSets` paths stay identical.
 
 **Cold-compile memory fix (solid/water pipeline split).** The monolithic
 shading fragment was responsible for unbounded RADV compiler memory during a
@@ -227,11 +239,13 @@ supersedes the normal procedural trace (and falls back to the normal trace
 pending gate only if the virtual compile fails), so headless benchmarks wait
 for the requested variant instead of a job that was intentionally skipped.
 
-The SVSO pipeline has an isolated set-3 layout/descriptor sets (normal set 3
-keeps bindings 0–4 and its original layout) adding binding 5 (per-frame-slot
-device-local direct-mapped cache, default 16,384 entries × 40 B × 3 slots =
-1,920 KiB, configurable with `VULKAN_PROCEDURAL_VIRTUAL_CACHE_ENTRIES` clamp
-1024..262144) and binding 6 (host-visible 32-word statistics buffer). Before
+The SVSO pipeline has an isolated set-3 layout/descriptor sets with only the
+four bindings its shader declares: 3 visibility buffer, 4 visibility statistics,
+5 per-frame-slot device-local direct-mapped cache (default 16,384 entries ×
+40 B × 3 slots = 1,920 KiB, configurable with
+`VULKAN_PROCEDURAL_VIRTUAL_CACHE_ENTRIES` clamp 1024..262144) and 6
+host-visible 32-word statistics buffer (normal set 3 keeps bindings 0–4 and its
+original layout). Before
 each SVSO traversal draw the renderer records `vkCmdFillBuffer(cache, 0)`
 followed by a `TRANSFER_WRITE -> FRAGMENT_SHADER` barrier
 (`SHADER_STORAGE_READ|WRITE`); the frame-slot fence wait guarantees the previous
@@ -240,9 +254,9 @@ use finished. The shader publishes entries with CAS/state 0→1→2 plus
 as local misses. Its `virtualPipelineLayout_` pushes the appended 104 B
 `PushConstants` fields; normal layouts continue to push the original 72 B, so
 normal octree pipeline cache entries stay valid. Diagnostic views 138–147 use
-a tiny `OctreeRaymarchVirtualDebug.frag` passthrough pipeline over the same
-normal hit-record descriptors instead of modifying the normal solid/water shade
-modules. With `VULKAN_PROCEDURAL_VIRTUAL_STATS=1` (widget "Detailed performance
+a tiny `OctreeRaymarchVirtualDebug.frag` passthrough pipeline that binds only
+set 3 (`hitRecordSets_[fi]`, reading `hitRecordPosT` and `hitRecordMeta`)
+instead of modifying the normal solid/water shade modules. With `VULKAN_PROCEDURAL_VIRTUAL_STATS=1` (widget "Detailed performance
 statistics") `cleanup()` prints `[SVSO] stats: ...` covering total/exact/virtual
 SDF evaluations, procedural geometry evaluations, node visits/subdivisions,
 pruned outside/inside cells, cache hits/misses/collisions/writes, fallback and

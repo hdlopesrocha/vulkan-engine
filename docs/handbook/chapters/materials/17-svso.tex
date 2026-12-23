@@ -46,7 +46,7 @@ full-screen passthrough that displays the debug colour written by the virtual
 trace without touching normal solid/water shading modules. \\
 \fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.*} & Runtime controls,
 asynchronous pipeline request/fallback, private set-3 layout and descriptor
-sets (bindings 0--6), 104-byte push layout, per-frame-slot cache clear,
+sets (bindings 3--6 only), 104-byte push layout, per-frame-slot cache clear,
 lifetime and optional statistics readback. \\
 \fpath{src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp} & CPU mirror of the 40-byte cache
 entry, state/flag bits, stats count and push flags, \code{static_assert}ed. \\
@@ -407,10 +407,13 @@ changes.}
 \label{tab:svso-controls}
 \end{table}
 
-The SVSO trace pipeline has a private set-3 layout with bindings 0--2 hit
-record samplers, 3--4 visibility buffer/statistics and bindings 5--6
-\code{VsoCacheBuffer} (40-byte entries) and \code{VsoStatsBuffer} (32
-\code{uint} counters). Its push-constant block is append-only: the base 72
+The SVSO trace pipeline has a private set-3 layout declaring only the four
+bindings its shader uses: 3 visibility buffer, 4 visibility statistics, 5
+\code{VsoCacheBuffer} (40-byte entries) and 6 \code{VsoStatsBuffer} (32
+\code{uint} counters); the unused 0--2 hit-record sampler bindings and their
+pool entries are removed. Its pipeline layout keeps slot 1 as the shared empty
+descriptor layout (set 1 is statically unused and left unbound, binding set 0
+plus the set 2/3 tail). Its push-constant block is append-only: the base 72
 bytes stay identical, and offsets 72..100 add \code{virtualFlags} (bit 0
 local, bit 1 shared cache, bit 2 detailed stats), \code{virtualMaxDepth},
 \code{virtualMaxNodes}, \code{virtualMinCellSize}, \code{virtualStrategy},
@@ -454,9 +457,12 @@ not request the heavy procedural shading pipeline.}
 
 The virtual trace writes the diagnostic colour into the position attachment
 and \code{meta.z = 2} (with \code{gl_FragDepth = 0} so hits and misses both
-display) when the debug mode is in 138--147. \code{OctreeRaymarchVirtualDebug.frag}
-checks \code{meta.z >= 1.5}, discards otherwise and copies the colour to the
-solid colour target. An explicit unmatched \code{VULKAN_DEBUG_MODE} override
+display) when the debug mode is in 138--147. The
+\code{OctreeRaymarchVirtualDebug.frag} passthrough binds only set 3
+(\code{hitRecordSets_[fi]} at \code{firstSet=3, setCount=1}), reads the
+position and meta hit-record textures, checks \code{meta.z >= 1.5}, discards
+otherwise and copies the colour to the solid colour target. An explicit
+unmatched \code{VULKAN_DEBUG_MODE} override
 is preserved by \code{ProceduralTextureLabWidget::applyPreviewDebugMode()}, so
 Lab scene activation cannot replace a requested SVSO diagnostic view.
 

@@ -633,7 +633,13 @@ integer bits, plus HSV tint \\
 The host pre-compacts the scan-cell list from cross-edge capacity bounds so
 the shader can size the chunk span before dispatch. The topology service has
 up to eight parallel lanes, each with its own input buffers, descriptor set
-and submission slot; layer worker threads bind to a lane on first use. On an
+and submission slot; layer worker threads bind to a lane on first use. Its
+descriptor layout/pool has 13 storage-buffer bindings, 0--9 for the flattened
+node inputs/cells/counters/node-written flags, 10/11 for the span-bound vertex
+and index pools and 12 for the refined-position buffer; the unused binding 13
+diagnostics buffer was removed together with its host reset/readout (the
+\code{OctreeTopologyCompute} profile's refine counters remain zero defaults
+while \code{refineGpuMs} still times the no-op dispatch). On an
 index or vertex span overflow, the shader still counts every attempted
 triangle and reports the exact required counts without out-of-bounds writes;
 the service releases the span, asks the renderer's target provider for a grown
@@ -716,9 +722,9 @@ which mirrors \code{SDF::eval}, \code{SDF::getPosition} and
 \code{SDF::getNormalFromPosition} with \code{precise} accumulation and spelled
 out builtins so results are bit-identical to the CPU reference rather than
 merely close. \code{OctreeVirtualRefine.comp} is a no-op in the current tree;
-if refinement is ever removed from the service dispatch, its output buffer and
-shader can be deleted together, and the mass point remains the sole vertex
-position rule.
+its dead diagnostics buffer was already removed, and if refinement is ever
+removed from the service dispatch its output buffer (binding 12) and shader can
+be deleted together while the mass point remains the sole vertex position rule.
 
 \begin{pitfallbox}[Mesher overflow and sentinel traps]
 Three failure modes are explicitly handled and must stay handled. First, a

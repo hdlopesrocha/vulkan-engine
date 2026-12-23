@@ -279,21 +279,27 @@ Publication protocol (per frame slot, no waiting):
   and is consumed by the existing solid/water shading pipelines unchanged.
   SVSO diagnostic views use a tiny dedicated `OctreeRaymarchVirtualDebug.frag`
   passthrough pipeline over the same record attachments (meta.z = 2, colour in
-  the position attachment), so the normal solid/water shading modules and their
-  pipeline cache entries remain independent of the experiment.
+  the position attachment), binding only set 3 (`hitRecordSets_[fi]` at
+  `firstSet=3, setCount=1`; it reads `hitRecordPosT` and `hitRecordMeta` and
+  the removed `hitRecordNormalNode` declaration is gone), so the normal
+  solid/water shading modules and their pipeline cache entries remain
+  independent of the experiment.
 - Push constants grow from 72 B to 104 B only in the isolated SVSO pipeline
   layout/module (normal pipeline layouts keep their 72 B range and original set
-  3 layout; the SVSO pipeline has its own set-3 layout and descriptor sets with
-  bindings 0..6, so normal pipeline cache identity is unchanged):
-  `virtualFlags` (bit 0 local, bit 1 shared cache, bit 2 detailed stats),
-  `virtualMaxDepth`, `virtualMaxNodes`, `virtualMinCellSize`,
+  3 layout; the SVSO pipeline has its own set-3 layout and descriptor sets
+  containing only bindings 3..6, so normal pipeline cache identity is
+  unchanged): `virtualFlags` (bit 0 local, bit 1 shared cache, bit 2 detailed
+  stats), `virtualMaxDepth`, `virtualMaxNodes`, `virtualMinCellSize`,
   `virtualStrategy`, `virtualTableRevHi`, `virtualMaterialRevLo`,
   `virtualMaterialRevHi`.
-- The SVSO-specific set-3 layout adds binding 5 (`VsoCacheBuffer`, per-slot
-  storage buffer) and binding 6 (`VsoStatsBuffer`, 32 host-visible `uint`
-  counters) to its private descriptor sets. Existing set-2 layouts, normal set-3
-  bindings and hot shader specialization (`OCTREE_NO_PROCEDURAL_SDF`,
-  `OCTREE_PROCEDURAL_GEOMETRY_ONLY`) are unchanged.
+- The SVSO-specific set-3 layout declares only binding 3 (visibility buffer),
+  binding 4 (visibility stats), binding 5 (`VsoCacheBuffer`, per-slot storage
+  buffer) and binding 6 (`VsoStatsBuffer`, 32 host-visible `uint` counters) in
+  its private descriptor sets; the unused 0..2 hit-record samplers are removed.
+  Its pipeline layout keeps slot 1 as a shared empty descriptor-set layout (set
+  1 is statically unused and left unbound, binding set 0 plus the set 2/3 tail).
+  Existing set-2 layouts, normal set-3 bindings and hot shader specialization
+  (`OCTREE_NO_PROCEDURAL_SDF`, `OCTREE_PROCEDURAL_GEOMETRY_ONLY`) are unchanged.
 - Water roots, snow, legacy height displacement, secondary (non-procedural)
   patterns and non-procedural frames never enter virtual pruning; they continue
   through the existing exact march and transparency/ray-visibility paths.
@@ -343,10 +349,10 @@ in the Settings Debug Mode list and the Procedural Texture Lab:
 
 The debug views use the separate virtual trace pipeline and are full-screen
 (including miss pixels), so coverage over the whole ray can be inspected; a
-tiny `OctreeRaymarchVirtualDebug.frag` passthrough pipeline copies the
-trace-provided colour to the solid colour target instead of running normal
-solid/water shading (and the virtual debug path therefore does not request the
-heavy procedural shading pipeline). An explicit `VULKAN_DEBUG_MODE` override is
+tiny `OctreeRaymarchVirtualDebug.frag` passthrough pipeline binds only set 3
+(`hitRecordSets_[fi]`) and copies the trace-provided colour to the solid
+colour target instead of running normal solid/water shading (and the virtual
+debug path therefore does not request the heavy procedural shading pipeline). An explicit `VULKAN_DEBUG_MODE` override is
 preserved by `ProceduralTextureLabWidget::applyPreviewDebugMode()` so Lab scene
 activation cannot replace a requested SVSO diagnostic view.
 

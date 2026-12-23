@@ -104,6 +104,22 @@ normal and the blend-ring reconstruction.
 The renderer records the split path as two fullscreen dynamic-rendering scopes,
 a derive compute pass before them, and an optional telemetry-only pass.
 
+Descriptor sets follow a four-slot pipeline layout (0 scene, 1 brush-or-empty,
+2 octree table, 3 hit record/visibility). The shared prelude's set-1 brush
+block is statically referenced only by solid shading; trace, telemetry,
+water-shade and virtual-trace pipelines keep slot 1 occupied by a shared empty
+descriptor-set layout and leave it unbound at draw time (binding set 0 plus the
+set 2/3 tail at \code{firstSet=2, setCount=2} through the shared
+\code{recordFullscreenDraw} split-range binder). The set-2 layout has seven
+bindings: 0 node table, 1 layer roots, 2 compressed scene table, 3/4/5 dynamic
+SDF bodies/planes/counts, and 6 the persistent surface-water SSBO (the former
+binding 7 impact sidecar is removed because no shader reads it). The normal
+set-3 layout has bindings 0--4; the isolated SVSO set-3 layout declares only
+bindings 3--6, and the \code{OctreeRaymarchVirtualDebug.frag} passthrough binds
+only set 3 (\code{hitRecordSets_[fi]} at \code{firstSet=3, setCount=1}) and
+reads the position and meta record textures. \code{deriveLayout_} uses the
+shared empty layout at dead slots 0/1 and binds only set 2.
+
 \begin{figure}[htbp]
 \centering
 \resizebox{\linewidth}{!}{%
@@ -713,10 +729,12 @@ Graph-backed appearance layers/masks/source modifiers under
 
 \section{Dynamic SDF scene layer}
 
-The static octree remains the single static-geometry authority, but rigid
-bodies removed from it (the SDF brick wall, the dense projectile sphere,
-Voronoi fragments and fine dust/chip motes) are published through a separate
-dynamic SDF list on set-2 bindings 3/4/5: an array of 192-byte
+Set-2 binding 6 carries the persistent sparse surface-water SSBO (the former
+binding 7 impact sidecar was removed). The static octree remains the single
+static-geometry authority, but rigid bodies removed from it (the SDF brick
+wall, the dense projectile sphere, Voronoi fragments and fine dust/chip motes)
+are published through a separate dynamic SDF list on set-2 bindings 3/4/5: an
+array of 192-byte
 \code{DynamicSdfBodyGpu} records (transform quaternion, world AABB, shape
 parameters, brick-wall settings, fragment home/carve data, cut box, seed/plane
 range/type), a flat \code{vec4} half-space plane array and a count record.
