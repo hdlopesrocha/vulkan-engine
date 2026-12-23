@@ -11,6 +11,8 @@
 #include "src/geometry/materials/MaterialMixLibrary.hpp"
 #include "src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralMaterialRecipeCatalog.hpp"
+#include "src/geometry/procedural/ProceduralCoordinateSpace.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/settings/Settings.hpp"
@@ -78,15 +80,19 @@ void ProceduralMaterialsWidget::render() {
 
     bool changed = false;
     std::vector<ColumnSection> sections;
-    sections.reserve(8);
+    sections.reserve(13);
     sections.push_back({[&]() { drawMaterialSelector(changed); }});
     sections.push_back({[&]() { drawPreview(); }, 390.0f});
+    sections.push_back({[&]() { drawRecipes(changed); }});
     sections.push_back({[&]() { drawMaterialInfo(changed); }});
+    sections.push_back({[&]() { drawCoordinates(changed); }});
     sections.push_back({[&]() { drawColours(changed); }});
     sections.push_back({[&]() { drawComponents(changed); }});
+    sections.push_back({[&]() { drawDisplacement(changed); }});
     sections.push_back({[&]() { drawStructure(changed); }});
     sections.push_back({[&]() { drawImperfections(changed); }});
     sections.push_back({[&]() { drawSurface(changed); }});
+    sections.push_back({[&]() { drawDiagnostics(changed); }});
     sections.push_back({[&]() { drawResolutionAndProfiling(); }});
     const std::vector<float> estimates(sections.size(), 0.0f);
     ImGuiComponents::LayoutSections(sections, sectionHeights_, estimates);
@@ -231,6 +237,166 @@ void ProceduralMaterialsWidget::drawMaterialSelector(bool& changed) {
         changed = true;
     }
     if (!statusMessage.empty()) ImGui::TextDisabled("%s", statusMessage.c_str());
+}
+
+void ProceduralMaterialsWidget::drawRecipes(bool& changed) {
+    ImGuiHelpers::SectionTitle("Material Library / Recipes");
+    ImGuiComponents::ColSeparator();
+    const auto& recipes = proceduralMaterialRecipes();
+    if (recipes.empty()) return;
+    selectedRecipeIndex = std::clamp(selectedRecipeIndex, 0,
+                                     static_cast<int>(recipes.size()) - 1);
+    const ProceduralMaterialRecipe& r = recipes[selectedRecipeIndex];
+    char current[256];
+    std::snprintf(current, sizeof(current), "%s  [%s]%s", r.name.c_str(),
+                  r.category.c_str(), r.newSubtype ? "  (new subtype)" : "");
+    ImGui::SetNextItemWidth(520.0f);
+    if (ImGui::BeginCombo("##proc_recipe", current)) {
+        std::string lastCategory;
+        for (size_t i = 0; i < recipes.size(); ++i) {
+            const ProceduralMaterialRecipe& item = recipes[i];
+            if (item.category != lastCategory) {
+                lastCategory = item.category;
+                ImGui::TextDisabled("-- %s --", lastCategory.c_str());
+            }
+            char label[256];
+            std::snprintf(label, sizeof(label), "%s%s##recipe%zu",
+                          item.name.c_str(),
+                          item.newSubtype ? "  [new]" : "", i);
+            if (ImGui::Selectable(label, static_cast<int>(i) == selectedRecipeIndex))
+                selectedRecipeIndex = static_cast<int>(i);
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled("%s", r.description.c_str());
+    ImGui::TextDisabled("File: %s", r.shaderFile.c_str());
+    ImGui::Checkbox("Apply to selected base profile (retargets subtype)",
+                    &recipeAppliesNewSubtype);
+    ImGui::SameLine();
+    if (ImGui::Button("Apply Recipe")) {
+        ProceduralTextureSettings applied;
+        if (applyProceduralMaterialRecipe(static_cast<uint32_t>(selectedRecipeIndex),
+                                         selectedBase, applied)) {
+            generator->settings(selectedBase) = applied;
+            if (!recipeAppliesNewSubtype) {
+                generator->settings(selectedBase).subtype = applied.subtype;
+            }
+            changed = true;
+            statusMessage = std::string("Applied recipe '") + r.name +
+                            "' to base profile " + std::to_string(selectedBase) + ".";
+        }
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Recipes select a dedicated per-material GLSL file under "
+        "shaders/includes/procedural/materials/<category>/ and apply its "
+        "structural/appearance/displacement parameters to the selected base profile.");
+    if (changed) generator->notifyEdited(selectedBase);
+}
+
+void ProceduralMaterialsWidget::drawCoordinates(bool& changed) {
+    ImGuiHelpers::SectionTitle("Continuous 3D Coordinates");
+    ImGuiComponents::ColSeparator();
+    ProceduralTextureSettings& s = generator->settings(selectedBase);
+    static const char* kSpaces[] = {"World (continuous 3D)", "Local (material frame)"};
+    int space = static_cast<int>(s.coordinateSpace);
+    if (ImGui::Combo("Coordinate Space", &space, kSpaces, 2)) {
+        s.coordinateSpace = static_cast<ProceduralCoordinateSpace>(
+            std::clamp(space, 0, 1));
+        changed = true;
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "World: q = worldPos * worldScale * frequency (seamless 3D, independent "
+        "of UV charts). Local: rigid material frame using origin + yaw.");
+    changed |= ImGuiComponents::SliderFloatField("Coordinate Frequency", &s.coordinateFrequency,
+                                0.05f, 16.0f, "%.2f",
+                                "Global multiplier on the continuous 3D procedural coordinate.");
+    if (ImGui::DragFloat3("Local Origin (m)", &s.coordinateOrigin.x, 0.05f,
+                          -10000.0f, 10000.0f, "%.2f")) changed = true;
+    ImGuiHelpers::SetTooltipIfHovered("Material-local origin for Local coordinate space.");
+    changed |= ImGuiComponents::SliderFloatField("Local Yaw (deg)", &s.coordinateYawDeg,
+                                -180.0f, 180.0f, "%.1f",
+                                "Rotation around +Y for the material-local coordinate frame.");
+    ImGui::TextDisabled("Effective tile q uses lipParams.z (signed frequency) + cellOffset frame;");
+    ImGui::TextDisabled("all procedural materials default to continuous 3D coordinates (no UV tiling).");
+}
+
+void ProceduralMaterialsWidget::drawDisplacement(bool& changed) {
+    ImGuiHelpers::SectionTitle("True SDF Displacement");
+    ImGuiComponents::ColSeparator();
+    ProceduralTextureSettings& s = generator->settings(selectedBase);
+    bool enabled = s.sdfEnabled;
+    if (ImGui::Checkbox("Enable True SDF Displacement", &enabled)) {
+        s.sdfEnabled = enabled;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField("Positive Gain", &s.displacementPositive,
+                                0.0f, 2.0f, "%.2f",
+                                "Outward displacement gain (independent from negative lobes).");
+    changed |= ImGuiComponents::SliderFloatField("Negative Gain", &s.displacementNegative,
+                                0.0f, 2.0f, "%.2f",
+                                "Inward displacement/cavity gain (independent from positive lobes).");
+    changed |= ImGuiComponents::SliderFloatField("Overall Strength", &s.displacementStrength,
+                                0.0f, 1.5f, "%.2f",
+                                "Global multiplier on the signed displacement h(p).");
+    changed |= ImGuiComponents::SliderFloatField("Amplitude / SDF Relief (m)", &s.sdfRelief,
+                                0.0f, 8.0f, "%.2f",
+                                "Physical relief amplitude in metres before controls.");
+    changed |= ImGuiComponents::SliderFloatField("Detail Scale", &s.displacementDetailScale,
+                                0.25f, 3.36f, "%.2f",
+                                "Frequency multiplier for multi-scale displacement detail layers.");
+    changed |= ImGuiComponents::SliderFloatField("Noise Intensity", &s.displacementNoiseIntensity,
+                                0.0f, 1.0f, "%.2f",
+                                "Amplitude of the large/medium/small/fine detail displacement layers.");
+    int scales = static_cast<int>(s.displacementScales);
+    if (ImGuiComponents::SliderIntField("Detail Scales", &scales, 1, 4, "%d",
+            "Number of active multi-scale 3D detail layers (1..4).")) {
+        s.displacementScales = static_cast<uint32_t>(std::clamp(scales, 1, 4));
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField("Blend Influence", &s.displacementInfluence,
+                                0.0f, 1.0f, "%.2f",
+                                "Controls how strongly displacement follows material blend weights (0 = linear, 1 = sharper dominance).");
+    const float reliefM = std::clamp(s.sdfRelief, 0.0f, 8.0f) *
+                          std::clamp(s.relief, 0.0f, 2.0f) *
+                          std::clamp(s.bumpAmplitude, 0.0f, 2.0f);
+    const float maxGain = std::max(s.displacementPositive, s.displacementNegative);
+    const float effective = reliefM * std::clamp(s.displacementStrength, 0.0f, 1.5f) *
+                            (maxGain + s.displacementNoiseIntensity * 0.24f);
+    ImGui::TextDisabled("Amplitude %.3f m | effective max |h| %.3f m | L' <= Ld + Lh conservative", reliefM, effective);
+    ImGui::TextDisabled("h(p) = s * r_asym * relief + s * noiseIntensity * multi-scale(features);");
+    ImGui::TextDisabled("Field F(p) = d(p) - h(p) is used by primary, shadow, AO, reflection, refraction and GI.");
+    if (changed) generator->notifyEdited(selectedBase);
+}
+
+void ProceduralMaterialsWidget::drawDiagnostics(bool& changed) {
+    ImGuiHelpers::SectionTitle("Displacement & Surface Diagnostics");
+    ImGuiComponents::ColSeparator();
+    if (!settings) return;
+    struct Diag { const char* label; int mode; const char* help; };
+    static const Diag diags[] = {
+        {"Original SDF", 51, "Show the original undisplaced octree SDF surface."},
+        {"Displaced SDF Shaded", 0, "Normal shaded displaced surface."},
+        {"Final SDF Normals", 54, "Central-difference normals of the final displaced SDF."},
+        {"Displacement Magnitude", 52, "Signed displacement magnitude (green outward, red inward)."},
+        {"Conservative Bounds", 53, "Checks whether the hit lies inside the conservative bound."},
+        {"Step / Residual", 56, "Displacement conservative stepping diagnostics."},
+        {"Iterations", 55, "Primary march iteration heat map."},
+        {"SDF Components / Weights", 97, "Procedural component weights and material boundaries."},
+        {"SDF Lipschitz", 106, "Declared conservative Lipschitz bounds."},
+        {"Hit LOD", 77, "Octree hit LOD levels."},
+    };
+    for (const Diag& d : diags) {
+        if (ImGui::Button(d.label)) {
+            settings->debugMode = d.mode;
+            changed = true;
+            statusMessage = std::string("Debug view: ") + d.label;
+        }
+        ImGuiHelpers::SetTooltipIfHovered("%s", d.help);
+        ImGui::SameLine();
+    }
+    ImGui::NewLine();
+    ImGui::TextDisabled("Current debug mode: %d (Raymarch widget exposes the full view list)",
+                        settings->debugMode);
 }
 
 void ProceduralMaterialsWidget::drawMaterialInfo(bool& changed) {
@@ -407,6 +573,11 @@ void ProceduralMaterialsWidget::drawSurface(bool& changed) {
                                 "%.2f", "Cavity/junction ambient occlusion depth.");
     changed |= ImGuiComponents::SliderFloatField("Glaze / Polish", &s.glaze, 0.0f, 1.0f,
                                 "%.2f", "Ceramic glaze or polished finish layer.");
+    ImGui::TextDisabled("Appearance channels: albedo, roughness (spatially varying), metallic,");
+    ImGui::TextDisabled("specular/shininess, AO, wet/water response, and accent-colour emission");
+    ImGui::TextDisabled("(lava/crystal). Surface normals come from the displaced SDF; normal maps");
+    ImGui::TextDisabled("only add sub-geometric micro detail. Transparency follows the base material.");
+    ImGui::TextDisabled("Wetness %.2f: puddles lower roughness toward 0.035 and lift AO/reflection.", s.wetness);
 }
 
 void ProceduralMaterialsWidget::drawPreview() {

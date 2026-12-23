@@ -1,4 +1,5 @@
 #include "src/ui/widgets/ProceduralSettingsEditor.hpp"
+#include "src/geometry/procedural/ProceduralCoordinateSpace.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -90,6 +91,58 @@ bool drawProceduralSettingsEditor(ProceduralTextureSettings& s,
                 "Joint colour bleed into faces.");
         sliderF("Accent Amount", &s.accentAmount, 0.0f, 1.0f, "%.2f",
                 "Coverage of accent/moss/rust/glaze.");
+    });
+
+    group("Continuous 3D Coordinates", true, [&] {
+        static const char* spaces[] = {"World (continuous 3D)", "Local (material frame)"};
+        int space = static_cast<int>(s.coordinateSpace);
+        ImGui::PushItemWidth(width);
+        if (ImGui::Combo("Coordinate Space", &space, spaces, 2)) {
+            s.coordinateSpace = static_cast<ProceduralCoordinateSpace>(std::clamp(space, 0, 1));
+            changed = true; any = true;
+        }
+        ImGui::PopItemWidth();
+        sliderF("Coordinate Frequency", &s.coordinateFrequency, 0.05f, 16.0f, "%.2f",
+                "Multiplier on the continuous 3D world/local tile frequency.");
+        ImGui::PushItemWidth(width);
+        if (ImGui::DragFloat3("Local Origin (m)", &s.coordinateOrigin.x, 0.05f,
+                              -10000.0f, 10000.0f, "%.2f")) {
+            changed = true; any = true;
+        }
+        ImGui::PopItemWidth();
+        sliderF("Local Yaw (deg)", &s.coordinateYawDeg, -180.0f, 180.0f, "%.1f",
+                "Rotation around +Y for material-local coordinates.");
+    });
+
+    group("True SDF Displacement", true, [&] {
+        ImGui::PushItemWidth(width);
+        bool enabled = s.sdfEnabled;
+        if (ImGui::Checkbox("Enable True SDF Displacement", &enabled)) {
+            s.sdfEnabled = enabled; changed = true; any = true;
+        }
+        ImGui::PopItemWidth();
+        sliderF("Positive Gain", &s.displacementPositive, 0.0f, 2.0f, "%.2f",
+                "Independent outward displacement gain.");
+        sliderF("Negative Gain", &s.displacementNegative, 0.0f, 2.0f, "%.2f",
+                "Independent inward/cavity displacement gain.");
+        sliderF("Overall Strength", &s.displacementStrength, 0.0f, 1.5f, "%.2f",
+                "Global displacement strength multiplier.");
+        sliderF("Amplitude / SDF Relief (m)", &s.sdfRelief, 0.0f, 8.0f, "%.2f",
+                "Physical relief amplitude in metres.");
+        sliderF("Detail Scale", &s.displacementDetailScale, 0.25f, 3.36f, "%.2f",
+                "Multi-scale detail frequency multiplier.");
+        sliderF("Noise Intensity", &s.displacementNoiseIntensity, 0.0f, 1.0f, "%.2f",
+                "Large/medium/small/fine detail displacement intensity.");
+        int scales = static_cast<int>(s.displacementScales);
+        ImGui::PushItemWidth(width);
+        if (ImGuiComponents::SliderIntField("Detail Scales", &scales, 1, 4, "%d",
+                "Number of active multi-scale detail layers.")) {
+            s.displacementScales = static_cast<uint32_t>(std::clamp(scales, 1, 4));
+            changed = true; any = true;
+        }
+        ImGui::PopItemWidth();
+        sliderF("Blend Influence", &s.displacementInfluence, 0.0f, 1.0f, "%.2f",
+                "How strongly displacement follows material blend weights.");
     });
 
     group("Pattern / Structure", true, [&] {

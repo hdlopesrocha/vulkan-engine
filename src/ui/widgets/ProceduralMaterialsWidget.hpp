@@ -31,12 +31,16 @@ public:
 
 private:
     void drawMaterialSelector(bool& changed);
+    void drawRecipes(bool& changed);
     void drawMaterialInfo(bool& changed);
+    void drawCoordinates(bool& changed);
     void drawColours(bool& changed);
     void drawComponents(bool& changed);
+    void drawDisplacement(bool& changed);
     void drawStructure(bool& changed);
     void drawImperfections(bool& changed);
     void drawSurface(bool& changed);
+    void drawDiagnostics(bool& changed);
     void drawPreview();
     void drawResolutionAndProfiling();
 
@@ -47,6 +51,8 @@ private:
     const MaterialMixLibrary* mixLibrary = nullptr;
 
     uint32_t selectedBase = 0;
+    int selectedRecipeIndex = 0;
+    bool recipeAppliesNewSubtype = true;
     int selectedPreviewTab = 0;
     int previewSlot = -1;
     std::string statusMessage;
