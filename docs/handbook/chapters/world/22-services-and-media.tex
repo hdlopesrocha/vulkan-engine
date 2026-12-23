@@ -468,9 +468,11 @@ for CPU evaluation so the two sides agree.
 \code{ImpostorService} is the thin application service around
 \code{ImpostorCapture} and the vegetation renderer. It implements the
 \code{Service} lifecycle, accepts a source view set for compatibility (the
-procedural grass capture ignores external source images) and binds the
-vegetation renderer before initialization so the capture pipeline can reuse
-its shared wind-parameter layout. \code{captureAll(scale)} records all 60
+procedural grass capture ignores external source images), and keeps the
+vegetation renderer pointer only for \code{rewire()} after the capture fence;
+the capture pipeline itself is self-contained and uses only set~0
+(per-view dynamic \code{CaptureUBO}), with no texture-sampler or wind-params
+set. \code{captureAll(scale)} records all 60
 views (20 Fibonacci directions for each of the 3 billboard types) in one
 asynchronous submit into 60-layer 256-pixel albedo, normal and depth arrays
 with nine mip levels, waits on the returned fence through the application's

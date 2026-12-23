@@ -366,9 +366,10 @@ each of the three billboard types (meadow, lawn, wild) into a 60-layer atlas
 (20 views times 3 types), each layer 256 pixels with nine mip levels for
 albedo and normal and an exact reprojected depth array. The capture records
 all 60 views in one submit from the same procedural blade layout; wind is
-disabled during capture because the capture pipeline has no shared wind
-binding, so the canonical blade hash and geometry match the live shader
-exactly. View selection at runtime uses the same Fibonacci directions and the
+disabled during capture because the capture pipeline binds only set~0
+(per-view dynamic \code{CaptureUBO}) and its \code{VEG\_CAPTURE} vertex
+variant declares no wind-params binding, so the canonical blade hash and
+geometry match the live shader exactly. View selection at runtime uses the same Fibonacci directions and the
 camera-to-tuft direction; the depth pass reconstructs the captured depth and
 writes \code{gl_FragDepth}, so the impostor matches the blade prepass. This
 network is displayed in chapter 8, so its \code{ImpostorCapture} contract is
