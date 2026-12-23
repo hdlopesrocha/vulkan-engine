@@ -60,7 +60,7 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 
 ### Presets (`LabPreset.hpp`)
 - `struct LabPreset { std::string name; ProceduralTextureLabState state; bool builtIn = false; }`
-- `inline constexpr uint32_t kLabPresetVersion = 3` (v3 appends per-entry biome region serialization; v2 still loads with full-plane regions)
+- `inline constexpr uint32_t kLabPresetVersion = 4` (v4 appends per-entry continuous 3D coordinate controls and true-SDF displacement controls — `coordinateSpace`, `coordinateFrequency`, `coordinateOrigin`, `coordinateYawDeg`, `displacementPositive/Negative/Strength/DetailScale/NoiseIntensity/Scales/Influence`; v2 loads with full-plane regions and v3 adds biome regions, both loading default coordinate/displacement controls)
 - `const std::vector<LabPreset>& builtInLabPresets()`
 - `const LabPreset* findBuiltInLabPreset(const std::string& name)`
 - `bool serializeLabPreset(const LabPreset&, std::vector<uint8_t>& out, std::string* error = nullptr)`

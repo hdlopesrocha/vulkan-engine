@@ -49,6 +49,7 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     src/world/weather/WeatherSeason.cpp \
     src/world/weather/WeatherState.cpp \
     src/world/weather/WeatherSystem.cpp \
+    src/world/weather/WaterProfiles.cpp \
     src/world/weather/PrecipitationKind.cpp \
     src/world/weather/PrecipitationSettings.cpp \
     src/world/weather/SurfaceWaterSettings.cpp \

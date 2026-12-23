@@ -25,6 +25,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \

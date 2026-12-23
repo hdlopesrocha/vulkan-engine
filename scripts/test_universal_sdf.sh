@@ -14,6 +14,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
@@ -59,7 +61,10 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
     $(pkg-config --cflags --libs vulkan) -o "$LIP_BIN"
 "$LIP_BIN" bin/shaders/computation/procedural/ProceduralSdfValidation.comp.spv \
     bin/shaders/computation/procedural/SnowValidation.comp.spv | tee "${OUT}/lipschitz_gpu.log"

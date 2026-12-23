@@ -17,7 +17,7 @@ struct LabPreset {
 // v2 appended the per-entry SDF graph document; v3 appends each entry's
 // longitudinal biome region (start/end/intensity/softness). v2 files still
 // load with full-plane default regions.
-inline constexpr uint32_t kLabPresetVersion = 3u;
+inline constexpr uint32_t kLabPresetVersion = 4u;
 
 const std::vector<LabPreset>& builtInLabPresets();
 const LabPreset* findBuiltInLabPreset(const std::string& name);

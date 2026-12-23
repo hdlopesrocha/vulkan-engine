@@ -4,6 +4,7 @@
 // scripts/test_procedural_texture_lab.sh before the headless GPU scene runs.
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include "src/geometry/procedural/ProceduralSdfGraphValidation.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
+#include "src/geometry/procedural/ProceduralDisplacementEncoding.hpp"
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 #include "src/geometry/procedural/ProceduralTextureSourceMetrics.hpp"
 #include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
@@ -360,6 +362,13 @@ int main() {
     state.entries[0].settings.accentFraction = 10.0f;
     state.entries[0].settings.organicBlend = 0.68f;
     state.entries[0].settings.sdfRelief = 1.4f;
+    state.entries[0].settings.displacementPositive = 1.3f;
+    state.entries[0].settings.displacementNegative = 0.6f;
+    state.entries[0].settings.displacementStrength = 0.9f;
+    state.entries[0].settings.displacementDetailScale = 1.5f;
+    state.entries[0].settings.displacementNoiseIntensity = 0.4f;
+    state.entries[0].settings.displacementScales = 3u;
+    state.entries[0].settings.displacementInfluence = 0.6f;
     state.entries[0].settings.sdfEnabled = true;
     state.entries[0].settings.technique = ProceduralCompositionTechnique::Intersection;
     state.entries[0].amount = 0.8f;
@@ -428,18 +437,34 @@ int main() {
     check(packed.mapping.x == 1.0f && close(packed.mapping.y, 1.0f / 1.35f),
           "mapping space and inverse object scale packed");
     float expectedMaxBound = 0.0f;
-    for (uint32_t i = 0; i < packed.header.x; ++i) {
-        const auto& ep = packed.entries[i].params;
-        const float relief = std::clamp(ep.componentB.y, 0.0f, 8.0f) *
-                             std::clamp(ep.shapeD.w, 0.0f, 2.0f) *
-                             std::clamp(ep.shapeB.w, 0.0f, 2.0f);
-        expectedMaxBound = std::max(
-            expectedMaxBound, relief * std::max(ep.lipParams.x, 1.0e-4f));
+    float expectedMaxRelief = 0.0f;
+    {
+        const std::vector<uint32_t> active = labActiveEntryIndices(state);
+        for (size_t i = 0; i < active.size() && i < packed.header.x; ++i) {
+            const ProceduralTextureSettings& settings =
+                state.entries[active[i]].settings;
+            const float relief =
+                std::clamp(settings.sdfRelief, 0.0f, 8.0f) *
+                std::clamp(settings.relief, 0.0f, 2.0f) *
+                std::clamp(settings.bumpAmplitude, 0.0f, 2.0f);
+            const float gain = std::max(settings.displacementPositive,
+                                        settings.displacementNegative);
+            const float detailMax =
+                settings.displacementNoiseIntensity * 0.24f * 0.8f;
+            const float effectiveRelief =
+                relief * std::clamp(settings.displacementStrength, 0.0f, 1.5f) *
+                (std::max(gain, 0.0f) + detailMax);
+            expectedMaxRelief = std::max(expectedMaxRelief, effectiveRelief);
+            expectedMaxBound = std::max(
+                expectedMaxBound,
+                effectiveRelief *
+                    std::max(packed.entries[i].params.lipParams.x, 1.0e-4f));
+        }
     }
-    check(expectedMaxBound > 0.0f &&
+    check(expectedMaxRelief > 0.0f &&
               close(packed.mapping.z, expectedMaxBound, 1.0e-4f),
           "composed geometry relief*Lq bound packed");
-    check(close(packed.mapping.w, 1.4f * 1.15f * 1.3f, 1.0e-4f),
+    check(close(packed.mapping.w, expectedMaxRelief, 1.0e-4f),
           "max live SDF relief packed");
     // Entry 0 has amount 0.8 vs 0.2 -> normalized 0.8 and 0.2 (active order).
     const ProceduralLabEntryGpu* e0 = &packed.entries[0];

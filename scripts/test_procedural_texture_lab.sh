@@ -28,6 +28,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralCompositionTechnique.cpp \
     src/geometry/procedural/ProceduralSdfNodeOp.cpp \
     src/geometry/procedural/ProceduralSdfGraph.cpp \
+    src/geometry/procedural/ProceduralSdfGraphCompiler.cpp \
     src/geometry/procedural/ProceduralSdfGraphValidation.cpp \
     src/geometry/procedural/ProceduralSdfGraphGpuPack.cpp \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
@@ -36,6 +37,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralTextureStudioCatalog.cpp \
     src/geometry/procedural/ProceduralTextureQualityTier.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \

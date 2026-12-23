@@ -6,6 +6,7 @@
 #include <fstream>
 #include <random>
 
+#include "src/geometry/procedural/ProceduralCoordinateSpace.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 #include "src/geometry/procedural/lab/LabCompositionMath.hpp"
@@ -88,10 +89,22 @@ void writeSettings(std::vector<uint8_t>& out, const ProceduralTextureSettings& s
     writePod(out, s.sdfRelief);
     writePod(out, static_cast<uint8_t>(s.sdfEnabled ? 1u : 0u));
     writePod(out, static_cast<uint32_t>(s.technique));
+    // v4: continuous 3D coordinate + true SDF displacement controls.
+    writePod(out, static_cast<uint32_t>(s.coordinateSpace));
+    writePod(out, s.coordinateFrequency);
+    writeVec3(out, s.coordinateOrigin);
+    writePod(out, s.coordinateYawDeg);
+    writePod(out, s.displacementPositive);
+    writePod(out, s.displacementNegative);
+    writePod(out, s.displacementStrength);
+    writePod(out, s.displacementDetailScale);
+    writePod(out, s.displacementNoiseIntensity);
+    writePod(out, s.displacementScales);
+    writePod(out, s.displacementInfluence);
 }
 
 bool readSettings(const uint8_t* data, size_t size, size_t& offset,
-                  ProceduralTextureSettings& s) {
+                  ProceduralTextureSettings& s, uint32_t version) {
     uint8_t enabled = 0;
     uint32_t technique = 0;
     bool ok = readPod(data, size, offset, s.subtype) &&
@@ -144,6 +157,35 @@ bool readSettings(const uint8_t* data, size_t size, size_t& offset,
     if (technique >= kProceduralCompositionTechniqueCount) return false;
     s.sdfEnabled = enabled != 0u;
     s.technique = static_cast<ProceduralCompositionTechnique>(technique);
+    if (version >= 4u) {
+        uint32_t coordinateSpace = 0;
+        if (!readPod(data, size, offset, coordinateSpace) ||
+            !readPod(data, size, offset, s.coordinateFrequency) ||
+            !readVec3(data, size, offset, s.coordinateOrigin) ||
+            !readPod(data, size, offset, s.coordinateYawDeg) ||
+            !readPod(data, size, offset, s.displacementPositive) ||
+            !readPod(data, size, offset, s.displacementNegative) ||
+            !readPod(data, size, offset, s.displacementStrength) ||
+            !readPod(data, size, offset, s.displacementDetailScale) ||
+            !readPod(data, size, offset, s.displacementNoiseIntensity) ||
+            !readPod(data, size, offset, s.displacementScales) ||
+            !readPod(data, size, offset, s.displacementInfluence))
+            return false;
+        if (coordinateSpace >= kProceduralCoordinateSpaceCount)
+            return false;
+        s.coordinateSpace =
+            static_cast<ProceduralCoordinateSpace>(coordinateSpace);
+        s.coordinateFrequency = std::clamp(s.coordinateFrequency, 0.05f, 32.0f);
+        s.displacementPositive = std::clamp(s.displacementPositive, 0.0f, 2.0f);
+        s.displacementNegative = std::clamp(s.displacementNegative, 0.0f, 2.0f);
+        s.displacementStrength = std::clamp(s.displacementStrength, 0.0f, 1.5f);
+        s.displacementDetailScale =
+            std::clamp(s.displacementDetailScale, 0.25f, 3.36f);
+        s.displacementNoiseIntensity =
+            std::clamp(s.displacementNoiseIntensity, 0.0f, 1.0f);
+        s.displacementScales = std::clamp(s.displacementScales, 1u, 4u);
+        s.displacementInfluence = std::clamp(s.displacementInfluence, 0.0f, 1.0f);
+    }
     return true;
 }
 
@@ -428,7 +470,7 @@ bool deserializeLabPreset(const uint8_t* data, size_t size, LabPreset& out,
     size_t offset = sizeof(kLabPresetMagic);
     uint32_t version = 0;
     if (!readPod(data, size, offset, version)) return fail("truncated version");
-    if (version != kLabPresetVersion && version != 2u)
+    if (version < 2u || version > kLabPresetVersion)
         return fail("unsupported preset version");
 
     LabPreset loaded;
@@ -505,7 +547,7 @@ bool deserializeLabPreset(const uint8_t* data, size_t size, LabPreset& out,
              !readPod(data, size, offset, e.regionIntensity) ||
              !readPod(data, size, offset, e.regionSoftness)))
             return fail("truncated biome region block");
-        if (!readSettings(data, size, offset, e.settings) ||
+        if (!readSettings(data, size, offset, e.settings, version) ||
             !readGraph(data, size, offset, e.graph) ||
             !readPod(data, size, offset, graphEdited) ||
             !readPod(data, size, offset, graphEnabled))
