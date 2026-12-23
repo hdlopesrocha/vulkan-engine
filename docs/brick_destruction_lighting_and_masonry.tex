@@ -156,12 +156,18 @@ preset, dark blue sky horizon/zenith $(0.26,0.32,0.42)/(0.02,0.04,0.1)$, low
 cloud cover/exposure, dimmed atmosphere density $0.0004$, and a subtle
 procedural ground-dust slab with density 0.012, height 0.75\,m, brightness
 0.2, 10 steps and 9\,m reach). Both documents set
-\code{sceneConfiguration.painterScale = 0.85} for the procedural
+\code{sceneConfiguration.painterScale = 1.0} for the procedural
 \code{Pavement_Brick_001} floor (profile 57 has six brick cells per texture
-tile), yielding $1/(0.85\times6)\approx0.196\,$m real-size paving bricks
-instead of the 0.01 default that stretched one brick cell across $\sim$16.7\,m. Both sequences clear their default
-\code{overlayLayers} so the branding video/logo overlay no longer covers the
-destruction visuals.
+tile), following the engine-wide real-world convention of one texture cycle per
+metre and yielding $1/(1.0\times6)\approx0.167\,$m real-size paving bricks
+instead of the 0.01 default that stretched one brick cell across $\sim$16.7\,m.
+Both sequences use the default branding overlay
+(\code{OverlayLayer::brandingDefaults()}: bottom-left green-keyed
+\fpath{assets/branding/developed-by-banner.mp4}, 480\,px high with proportional
+width) and export their branded renders to new
+\fpath{output/animations/brick_wall_destruction_banner.mp4} and
+\fpath{output/animations/real_brick_wall_destruction_banner.mp4} files while
+the earlier clean MP4s remain untouched.
 
 \begin{table}[htbp]
 \centering\small
@@ -444,7 +450,7 @@ Animation Studio integration:
   randomSeed, sphereRadius, sphereSpeed, dustIntensity, debrisAmount), merged
   as overrides by the controller's sync path.
 \item \code{AnimationStudioController::addRealBrickWallDestructionSequence()}
-  creates the 12\,s / 30\,FPS sequence with cleared overlays and editable
+  creates the 12\,s / 30\,FPS sequence with the default branding banner and editable
   camera position/target/FOV keys at 0/2/5/8/12\,s (intact wall 0--2\,s,
   approach/impact 2--3\,s, detach 3--5\,s, collapse 5--8\,s, secondary
   collisions/debris 8--10\,s, settling 10--12\,s). The ImGui widget provides
@@ -459,7 +465,7 @@ Animation Studio integration:
   per-sequence project (1920$\times$1080 default; test runner overrides to
   320$\times$180), loads \fpath{real-brick-wall-destruction.vkscene}, renders
   360 frames at 30\,FPS in Maximum quality and encodes
-  \code{real_brick_wall_destruction.mp4}; \code{VULKAN_ANIMATION_RESUME=1}
+  \code{real_brick_wall_destruction_banner.mp4}; \code{VULKAN_ANIMATION_RESUME=1}
   skips completed frames from a matching interrupted-render manifest in the
   same output directory. The generic web graph-editor adapter was updated with
   \code{defaultRealBrickDestruction()} and an independent enable toggle and
