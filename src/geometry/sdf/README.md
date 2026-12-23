@@ -21,7 +21,7 @@ negative inside the solid.
 
 ## Notes
 
-- Runtime frames evaluate the GPU SDF scene in `shaders/renderer/sdf/`, while the octree build evaluates these CPU fields corner by corner. The GPU scene includes the wind-reactive SDF-repetition vegetation primitives (`Grass = 11`, `LeafCluster = 13`, evaluated by `shaders/includes/sdf/SdfVegetation.glsl` and built by `src/app/controllers/SdfVegetationSceneBuilder`), text glyphs and fire/smoke effects.
+- Runtime frames evaluate the GPU SDF scene in `shaders/renderer/sdf/`, while the octree build evaluates these CPU fields corner by corner. The GPU scene includes the wind-reactive SDF-repetition vegetation primitives (`Grass = 11`, `LeafCluster = 13`, evaluated by `shaders/includes/sdf/SdfVegetation.glsl` and built by `src/app/controllers/SdfVegetationSceneBuilder`), the dedicated football-pitch turf (`PitchGrass = 14`, dense mown SDF blades + painted flat turf with analytic markings from `SdfPitchGrass`/`shaders/includes/sdf/SdfPitchGrass.glsl`), text glyphs and fire/smoke effects.
 - The `sdf/types` records are uploaded verbatim and have GLSL twins in `shaders/types/`; sizes and offsets are pinned with `static_assert`.
 - Effect and operation wrappers reference their operands; the caller must keep them alive for the lifetime of the wrapper.
 - Infinite heightfields are clipped by composing `IntersectedDistanceFunction` with a finite shape, and the octree caches one column sample per (x, z).

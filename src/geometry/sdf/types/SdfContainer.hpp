@@ -26,10 +26,10 @@ struct SdfContainer {
     uint32_t resY = 8u;                    // offset 32
     uint32_t resZ = 8u;                    // offset 36
     uint32_t cellStart = 0u;               // offset 40  global cell-buffer start
-    // Per-container shader hint. Text containers are opaque, tightly bounded
-    // glyphs: the smoke march-start dither must not be applied to them (it can
-    // skip the whole thin glyph), while fire/smoke keep their volumetric
-    // dither. 0 = no hint.
+    // Per-container shader hint. Text and football-pitch turf containers are
+    // opaque, tightly bounded geometry: the smoke march-start dither must not
+    // be applied to them (it can skip a whole thin glyph or blade), while
+    // fire/smoke keep their volumetric dither. 0 = no hint.
     uint32_t flags = 0u;                   // offset 44
 };
 static_assert(sizeof(SdfContainer) == 48, "SdfContainer must be 48 bytes");
@@ -41,5 +41,7 @@ static_assert(offsetof(SdfContainer, resZ) == 36, "resZ offset");
 static_assert(offsetof(SdfContainer, cellStart) == 40, "cellStart offset");
 static_assert(offsetof(SdfContainer, flags) == 44, "flags offset");
 
-// SdfContainer::flags bits.
+// SdfContainer::flags bits. Bit 0 is the opaque tight-container no-dither hint
+// (historically named for text glyphs; PitchGrass containers use it too and
+// the GLSL side exposes the same bit as SDF_CONTAINER_TEXT).
 inline constexpr uint32_t kSdfContainerFlagsText = 1u;

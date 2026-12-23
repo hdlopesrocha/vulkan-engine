@@ -14,6 +14,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/core/io/DocumentJson.hpp"
+#include "src/geometry/sdf/types/SdfPitchGrass.hpp"
 #include "src/world/scenes/Scene.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/trees/LayerFoliage.hpp"
@@ -550,6 +551,19 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildScene(
     if (grass.containers().empty()) return leaves;
     if (leaves.containers().empty()) return grass;
     return sdf_gpu::SdfScene::merge(grass, leaves);
+}
+
+sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildFootballPitchScene(
+        const SceneDocument* document) {
+    if (document == nullptr) return sdf_gpu::SdfScene{};
+    const SdfPitchGrassConfig config =
+        SdfPitchGrass::configFromConfiguration(document->sceneConfiguration);
+    return SdfPitchGrass::buildScene(config, config.surfaceY);
+}
+
+sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildFootballPitchScene(
+        const SdfPitchGrassConfig& config, float surfaceY) {
+    return SdfPitchGrass::buildScene(config, surfaceY);
 }
 
 } // namespace app

@@ -60,6 +60,7 @@ layout(location = VARY_BRUSHPATCH) flat in int fragContainerIndex;
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
 #include "../../includes/sdf/SdfVegetation.glsl"
+#include "../../includes/sdf/SdfPitchGrass.glsl"
 
 layout(std430, set = 1, binding = 0) readonly buffer SdfInstanceBuffer {
     SdfInstance sdfInstances[];
@@ -205,12 +206,21 @@ void sdfResolveVegetationWind(SdfInstance inst, SdfDefinition def, float time,
                               out vec2 windDirL, out float windAmp) {
     windDirL = vec2(0.0);
     windAmp = 0.0;
-    if (def.prim != SDF_PRIM_GRASS && def.prim != SDF_PRIM_LEAF_CLUSTER) return;
+    if (def.prim != SDF_PRIM_GRASS && def.prim != SDF_PRIM_LEAF_CLUSTER &&
+        def.prim != SDF_PRIM_PITCH_GRASS) return;
     vec3 w = windSVF(inst.position, time);
     vec2 w2 = vec2(w.x, w.z);
     float speed = length(w2);
-    float maxLean = clamp(def.params1.x, 0.0, 1.2);
-    float gain = max(def.params1.y, 0.0);
+    float maxLean;
+    float gain;
+    if (def.prim == SDF_PRIM_PITCH_GRASS) {
+        sdfPitchGrassWind(def.params1, maxLean, gain);
+    } else {
+        maxLean = def.params1.x;
+        gain = def.params1.y;
+    }
+    maxLean = clamp(maxLean, 0.0, 1.2);
+    gain = max(gain, 0.0);
     windAmp = min(speed * gain, maxLean);
     if (speed > 1e-4) {
         mat3 R = sdfEulerMat(inst.rotation);
@@ -256,6 +266,10 @@ float sdfEvalInstance(vec3 wpos, SdfInstance inst, SdfDefinition def,
     if (def.prim == SDF_PRIM_LEAF_CLUSTER) {
         return sdLeafCluster(q, def.params0, def.params1, inst.seed, time,
                              lodT, ds, grassWindL, grassWindAmp) * ds;
+    }
+    if (def.prim == SDF_PRIM_PITCH_GRASS) {
+        return sdPitchGrassPatch(q, def.params0, def.params1, inst.seed,
+                                 time, lodT, grassWindL, grassWindAmp) * ds;
     }
     // Optional repeat before primitive eval (SDF_DEFORM_REPEAT): period from
     // params1.xyz.
@@ -748,7 +762,8 @@ void main() {
             if (sdfProf) atomicAdd(sdfCounters[3], 1u);
             vec2 wl = vec2(0.0);
             float wa = 0.0;
-            if (dd.prim == SDF_PRIM_GRASS || dd.prim == SDF_PRIM_LEAF_CLUSTER) {
+            if (dd.prim == SDF_PRIM_GRASS || dd.prim == SDF_PRIM_LEAF_CLUSTER ||
+                dd.prim == SDF_PRIM_PITCH_GRASS) {
                 bool windHit = false;
                 for (int c = 0; c < 4; ++c) {
                     if (vegWindIdx[c] == ii) {
@@ -807,12 +822,22 @@ void main() {
         // fire/smoke volumes) even while the generic renderer runs in Volume
         // mode for the active scene.
         bool textSolid = (bestDef.prim == SDF_PRIM_TEXT_GLYPH);
+        bool pitchSolid = (bestDef.prim == SDF_PRIM_PITCH_GRASS);
         bool vegSolid = (bestDef.prim == SDF_PRIM_GRASS ||
-                         bestDef.prim == SDF_PRIM_LEAF_CLUSTER);
-        if (dBest < eps && (renderMode == 0u || renderMode == 3u || smokeSolid ||
-                            textSolid || vegSolid)) {
+                         bestDef.prim == SDF_PRIM_LEAF_CLUSTER || pitchSolid);
+        // The pitch turf has millimetre-scale blades; the global fire/smoke
+        // epsilon (1 cm) would inflate/skip them. Use a primitive-specific
+        // hit threshold tied to the blade radius.
+        float hitEps = pitchSolid
+            ? min(eps, clamp(max(bestDef.params1.x, 0.0005) * 0.6,
+                             0.0008, 0.0018))
+            : eps;
+        if (dBest < hitEps && (renderMode == 0u || renderMode == 3u || smokeSolid ||
+                               textSolid || vegSolid)) {
             if (sdfProf) atomicAdd(sdfCounters[4], 1u);
-            float e = max(eps * 2.0, 0.004);
+            float e = pitchSolid
+                ? max(hitEps * 0.75, 0.0007)
+                : max(eps * 2.0, 0.004);
             // H7: tiered normal reconstruction on the C3 distance uniforms
             // (sdfLodNear <= 0 disables the tier: always tetrahedral).
             float lodNearH7 = (sdfParams.sdfLodNear > 0.0) ? sdfParams.sdfLodNear : 1e5;
@@ -826,7 +851,12 @@ void main() {
                 float dLocalShade;
                 vec3 qLocalShade = sdfWorldToLocal(p, bestInst, dLocalShade);
                 vec3 baseCol;
-                if (bestDef.prim == SDF_PRIM_GRASS) {
+                float paintMix = 0.0;
+                if (pitchSolid) {
+                    baseCol = sdfVegPitchGrassColor(
+                        qLocalShade, bestDef, bestInst, bestMat,
+                        ubo.foliageTint, ubo.foliageTintStrength, paintMix);
+                } else if (bestDef.prim == SDF_PRIM_GRASS) {
                     baseCol = sdfVegGrassColor(qLocalShade, bestDef, bestInst,
                                                bestMat, ubo.foliageTint,
                                                ubo.foliageTintStrength);
@@ -844,8 +874,31 @@ void main() {
                 }
                 float back = max(dot(-L, nn), 0.0);
                 vec3 lightC = max(ubo.lightColor, vec3(0.0));
-                vec3 lit = baseCol * (0.24 + 0.86 * ndl + 0.16 * back) * lightC
-                         + baseCol * 0.14;
+                vec3 lit;
+                if (pitchSolid) {
+                    // Turf / painted-line response: roughness-aware Blinn
+                    // lobe blended toward a slightly smoother paint sheen,
+                    // soft back-scatter and ambient so night/overcast light
+                    // still reads the field.
+                    vec3 V = -rd;
+                    vec3 H = L + V;
+                    float hl = length(H);
+                    float rough = clamp(bestMat.roughness, 0.05, 1.0);
+                    rough = mix(rough, 0.55, clamp(paintMix, 0.0, 1.0));
+                    float specPower = mix(6.0, 96.0, 1.0 - rough);
+                    float ndh = (hl > 1e-4)
+                        ? max(dot(nn, H / hl), 0.0) : 0.0;
+                    float spec = pow(ndh, specPower) *
+                                 (0.04 + 0.22 * (1.0 - rough));
+                    float fres = pow(1.0 - max(dot(nn, V), 0.0), 3.0);
+                    lit = baseCol * (0.20 + 0.90 * ndl + 0.18 * back) * lightC
+                        + baseCol * 0.14
+                        + lightC * (spec * mix(0.35, 0.75, paintMix) +
+                                    fres * 0.04) * (0.4 + 0.6 * ndl);
+                } else {
+                    lit = baseCol * (0.24 + 0.86 * ndl + 0.16 * back) * lightC
+                        + baseCol * 0.14;
+                }
                 hitColor = lit;
                 alpha = 1.0;
             } else {
@@ -863,9 +916,9 @@ void main() {
         // is inside a (possibly deformed) primitive. The fire branch uses it
         // for the interior step bound; smoke keeps its own step law.
         bool insideField = (dBest < 0.0);
-        if (dBest < eps) {
+        if (dBest < hitEps) {
             // Volume/emissive modes treat the interior as dense (no hard surface).
-            dBest = eps;
+            dBest = hitEps;
         }
 
         // Scale-aware volumetric stepping (fire path): the SDF distance
@@ -1057,6 +1110,10 @@ void main() {
             // sample that has not reached the hit epsilon must keep
             // sphere-tracing instead of falling into the fire density path.
             dt = clamp(dBest * safety, minStep, maxStep);
+        } else if (pitchSolid) {
+            // Millimetre turf blades: allow sub-centimetre steps near the
+            // field so the global 5 cm fire/smoke minStep cannot skip them.
+            dt = clamp(dBest * safety, min(minStep, 0.0010), maxStep);
         } else {
         if (dBest < eps) {
             // Volume/emissive modes treat the interior as dense (no hard surface).

@@ -365,6 +365,47 @@
       "runOff": 9,
       "topY": 0.1
     },
+    "pitchGrass": {
+      "enabled": true,
+      "length": 105,
+      "width": 68,
+      "runOff": 9,
+      "surfaceY": 0.1,
+      "baseLift": 0.006,
+      "bladeLengthMin": 0.025,
+      "bladeLengthMax": 0.045,
+      "bladeWidthMin": 0.003,
+      "bladeWidthMax": 0.005,
+      "bladesPerCell": 48,
+      "cellSize": 0.125,
+      "coverage": 1.0,
+      "mowingStripeWidth": 5.25,
+      "stripeColorLight": [
+        0.15,
+        0.32,
+        0.085
+      ],
+      "stripeColorDark": [
+        0.105,
+        0.24,
+        0.06
+      ],
+      "greenVariation": 0.12,
+      "lineWidth": 0.12,
+      "lineColor": [
+        0.88,
+        0.87,
+        0.82
+      ],
+      "lineWear": 0.22,
+      "windMaxLean": 0.1,
+      "windGain": 0.025,
+      "lodNear": 25,
+      "lodFar": 90,
+      "boundsPadding": 0.05,
+      "seed": 20261221,
+      "turfRoughness": 0.84
+    },
     "stadium": {
       "innerCornerRadius": 18,
       "lowerRows": 8,
@@ -398,6 +439,7 @@
     "deterministicSeed": "20261221",
     "features": [
       "pitch-markings",
+      "sdf-pitch-grass-painted-markings",
       "connected-rounded-bowl",
       "terraced-stands",
       "individual-seats",

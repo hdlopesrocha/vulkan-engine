@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "src/core/settings/SdfVegetationSettings.hpp"
+#include "src/geometry/sdf/types/SdfPitchGrassConfig.hpp"
 #include "src/geometry/sdf/types/SdfScene.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 
@@ -36,6 +37,17 @@ public:
         const Scene* scene,
         const SceneDocument* document,
         const SdfVegetationSettings& settings);
+
+    // Dedicated football-pitch SDF grass (dense mown blades + painted turf
+    // base with analytic football markings) from
+    // sceneConfiguration.pitchGrass. Independent of biome samples/raymarch
+    // table readiness and of SdfVegetationSettings: when enabled, the
+    // returned scene can be merged into the vegetation scene uploaded through
+    // SdfRenderer::setVegetationScene() (see README for the MyApp wiring).
+    static sdf_gpu::SdfScene buildFootballPitchScene(
+        const SceneDocument* document);
+    static sdf_gpu::SdfScene buildFootballPitchScene(
+        const SdfPitchGrassConfig& config, float surfaceY);
 };
 
 } // namespace app

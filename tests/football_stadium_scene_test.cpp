@@ -157,10 +157,24 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
                     bases.push_back(base);
                 const std::string programText =
                     documentJsonString(model.program);
-                if (model.modelType == "football-stadium")
-                    check(programText.find("torus") != std::string::npos &&
-                              programText.find("centre") == std::string::npos,
-                          "main stadium program includes the centre circle torus");
+                if (model.modelType == "football-stadium") {
+                    check(programText.find("lineX") == std::string::npos &&
+                              programText.find("lineZ") == std::string::npos &&
+                              programText.find("torus") == std::string::npos &&
+                              programText.find("pitchHalfX") != std::string::npos,
+                          "main stadium program keeps the pitch box and has no raised white line SDF geometry");
+                    const geojson::Value* policy = program.graphicsPolicy();
+                    std::string grassMode;
+                    bool vegetation = false;
+                    check(policy &&
+                              documentJsonReadString(*policy, "grassMode",
+                                                     grassMode) &&
+                              grassMode == "sdf" &&
+                              documentJsonReadBool(*policy, "vegetation",
+                                                   vegetation) &&
+                              vegetation,
+                          "stadium graphicsPolicy enables SDF grass");
+                }
                 if (model.modelType == "stadium-entrances")
                     check(programText.find("secondary-exit-tunnel") !=
                                   std::string::npos &&
@@ -235,6 +249,12 @@ void testDocumentAndRegistrySurface(const SceneDocument* document) {
               std::fabs(length - 105.0) < 1.0e-4 &&
               std::fabs(width - 68.0) < 1.0e-4,
           "pitch configuration is 105 x 68 m");
+    const geojson::Value* pitchGrass = document->configObject("pitchGrass");
+    bool pitchGrassEnabled = false;
+    check(pitchGrass &&
+              documentJsonReadBool(*pitchGrass, "enabled", pitchGrassEnabled) &&
+              pitchGrassEnabled,
+          "sceneConfiguration.pitchGrass enables the painted SDF pitch");
     const geojson::Value* brushes =
         document->configMember("compositeBrushes");
     check(brushes && brushes->isArray() && brushes->array.size() == 8u,
