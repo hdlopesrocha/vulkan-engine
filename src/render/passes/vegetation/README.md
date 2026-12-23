@@ -20,7 +20,8 @@ Legacy/selectable bladed-grass rendering. `VegetationRenderer` builds a per-chun
 - `createRenderTargets()` initializes the recreated color/depth targets with one dynamic-rendering clear (transparent color, depth 1.0). The composite samples these targets even when the vegetation task is skipped (empty/disabled layer); without the clear a fresh depth allocation reads as 0 and falsely occludes the video layer after a swapchain resize.
 - Shaders: `../../../shaders/renderer/vegetation/` and compute `../../../shaders/computation/vegetation/`.
 - `WindField` (`../../ubo/WindField.hpp`) is owned here and bound on set 0 binding 27 for every wind consumer. `init()` no longer activates a default tornado: all four tornado slots start inactive and the shared field begins with the ambient fBm wind only (realistic m/s speeds); funnels are opt-in from the Wind widget. `VegetationRenderer.vert` scales absolute wind sway/drag by `clamp(billboardScale/10, 0.05, 2.0)` because the wind strength is authored for 10 m reference tufts, so diorama-scale tufts (e.g. the 0.7–0.9 m cinematic billboard scales) do not bend metres or several times their height.
-- `ImpostorCapture` uses a single-set pipeline layout (set 0: dynamic per-view `CaptureUBO`). Its `VEG_CAPTURE` vertex variant and `ImpostorCapture.frag` declare only set 0 — no legacy texture-sampler set (set 1) and no wind-params set (set 2); wind is compiled out of the capture path and `windEnabled` is 0.
+- `ImpostorCapture` uses a single-set pipeline layout (set 0: dynamic per-view `CaptureUBO`). Its `VEG_CAPTURE` vertex variant and `ImpostorCapture.frag` declare only set 0 — no legacy texture-sampler set and no wind-params set; wind is compiled out of the capture path and `windEnabled` is 0. Its UBO descriptor layout/pool are plain write-once resources (no `UPDATE_AFTER_BIND`; pool kept freeable for teardown).
+- Blade/depth pipeline layout is `{set 0 global, set 1 wind params}`; the single-pass impostor color layout is `{set 0 global, set 1 impostor (albedo/normal/depth/inverse-VP), set 2 wind params}`. There is no legacy billboard texture descriptor set or reallocation listener, and the never-bound impostor depth pipeline has been removed (the impostor fragment writes `gl_FragDepth` directly).
 - Design note for the material/vegetation coupling: [`docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).
 
 ## Placement and LOD
@@ -47,8 +48,8 @@ Legacy/selectable bladed-grass rendering. `VegetationRenderer` builds a per-chun
   tint).
 - Beyond `impostorDistance`, bladed tufts are replaced by impostor quads from a
   **20-view Fibonacci grid for each of 3 billboard types** (60 atlas layers).
-  The color pass samples albedo/normal and reconstructs the captured depth; the
-  impostor depth pass writes `gl_FragDepth` so the far LOD matches the blade
-  prepass.
+  The single-pass impostor color pipeline samples albedo/normal/depth and writes
+  `gl_FragDepth` from the reconstructed surface point so the far LOD matches the
+  blade prepass.
 - Culling and compaction run in the shared `IndirectRenderer.comp` dispatch,
   alongside the terrain, SDF-debug and bounding-box streams.

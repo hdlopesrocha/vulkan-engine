@@ -355,9 +355,13 @@ slots start inactive in \code{VegetationRenderer::init()} (ambient fBm wind
 only; funnels are opt-in from the Wind widget). Instance records carry the
 terrain material as a flat integer, and generated chunks carry a baked height
 scale auxiliary buffer. Far tufts beyond \code{impostorDistance} are replaced by
-camera-facing impostor quads rendered through the impostor vertex/fragment
-twins and depth prepass; those quads sample the captured albedo, normal and
-depth arrays and reconstruct the captured surface depth.
+camera-facing impostor quads rendered through a single-pass impostor
+vertex/fragment pipeline that writes \code{gl_FragDepth}; those quads sample
+the captured albedo, normal and depth arrays and reconstruct the captured
+surface depth. The blade/depth pipeline layout binds set~0 (scene/global) and
+set~1 (wind params); the impostor pipeline binds set~0 (global), set~1
+(albedo/normal/depth/inverse-VP) and set~2 (wind params). No legacy billboard
+texture descriptor set exists.
 
 \subsection{Far grass impostors}
 
@@ -370,8 +374,9 @@ disabled during capture because the capture pipeline binds only set~0
 (per-view dynamic \code{CaptureUBO}) and its \code{VEG\_CAPTURE} vertex
 variant declares no wind-params binding, so the canonical blade hash and
 geometry match the live shader exactly. View selection at runtime uses the same Fibonacci directions and the
-camera-to-tuft direction; the depth pass reconstructs the captured depth and
-writes \code{gl_FragDepth}, so the impostor matches the blade prepass. This
+camera-to-tuft direction; the single-pass impostor fragment reconstructs the
+captured depth and writes \code{gl_FragDepth}, so the impostor matches the
+blade prepass. This
 network is displayed in chapter 8, so its \code{ImpostorCapture} contract is
 summarized under the services chapter; the important invariant is that the
 procedural blade hash, palette and depth reconstruction are shared between

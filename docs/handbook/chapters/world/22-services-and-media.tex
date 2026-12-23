@@ -478,8 +478,10 @@ asynchronous submit into 60-layer 256-pixel albedo, normal and depth arrays
 with nine mip levels, waits on the returned fence through the application's
 deferred-fence queue, and then calls \code{rewire()} to hand the captured
 albedo, normal and depth arrays, their sampler and the per-layer inverse
-view-projection buffer to \code{VegetationRenderer::setImpostorData()}.
-Before that fence, the renderer must not sample the arrays. The service also
+view-projection buffer to \code{VegetationRenderer::setImpostorData()}; the
+depth array and inverse-VP buffer are required because the impostor fragment
+shader unconditionally uses all four set~1 bindings. Before that fence, the
+renderer must not sample the arrays. The service also
 exposes view directions, \code{closestView()} for runtime view selection,
 ImGui descriptor sets for the colour/normal/depth previews, and descriptor
 invalidation/recreation hooks for texture-array reallocations. The capture
