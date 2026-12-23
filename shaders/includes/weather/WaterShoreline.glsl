@@ -69,8 +69,11 @@ WaterShoreState waterShoreState(WaterParamsNamed wp, float depth,
     float strength = clamp(wp.shoreShoalingStrength, 0.0, 1.0);
     // Shoaling influence: 0 in deep water, 1 inside the breaking zone.
     s.shoaling = strength * (1.0 - smoothstep(breakD * 2.5, max(wp.shoreWaveFade, breakD * 4.0), d));
-    // Green's-law-like growth (h0/h)^(1/4), bounded; legacy strength 0 => 1.
-    float rawGain = clamp(pow(breakD / max(d, breakD * 0.18), 0.25), 0.65, 2.6);
+    // Green's-law-like growth (h_deep/h)^(1/4), bounded; deep water stays
+    // ~1 (no artificial attenuation), shoaling rises monotonically toward
+    // the break depth. Legacy strength 0 => 1.
+    float deepRef = max(wp.shoreWaveFade, breakD * 4.0);
+    float rawGain = clamp(pow(deepRef / max(d, breakD * 0.18), 0.25), 0.85, 3.0);
     s.shoalGain = mix(1.0, rawGain, s.shoaling);
 
     // Breaking steepness combines the Jacobian/crest-facing slope with depth.
