@@ -31,1200 +31,1200 @@
       "timestamp": 0,
       "filename": "frame_000000.png",
       "status": "complete",
-      "renderSeconds": 0.004301416,
-      "readbackSeconds": 0.6214592449978227,
-      "encodeSeconds": 0.2934823840041645,
-      "bytes": 2660053
+      "renderSeconds": 0.003213964,
+      "readbackSeconds": 0.6134159510038444,
+      "encodeSeconds": 0.425397332997818,
+      "bytes": 3632235
     },
     {
       "frame": 1,
       "timestamp": 0.03333333333333333,
       "filename": "frame_000001.png",
       "status": "complete",
-      "renderSeconds": 0.00443219,
-      "readbackSeconds": 0.48930220599868335,
-      "encodeSeconds": 0.313387108995812,
-      "bytes": 2665576
+      "renderSeconds": 0.00305153,
+      "readbackSeconds": 0.5009705970005598,
+      "encodeSeconds": 0.42888670499814907,
+      "bytes": 3641660
     },
     {
       "frame": 2,
       "timestamp": 0.06666666666666667,
       "filename": "frame_000002.png",
       "status": "complete",
-      "renderSeconds": 0.003386871,
-      "readbackSeconds": 0.4917256010012352,
-      "encodeSeconds": 0.3220825960015645,
-      "bytes": 2674103
+      "renderSeconds": 0.004090554,
+      "readbackSeconds": 0.4896693269984098,
+      "encodeSeconds": 0.41759269300382584,
+      "bytes": 3647700
     },
     {
       "frame": 3,
       "timestamp": 0.1,
       "filename": "frame_000003.png",
       "status": "complete",
-      "renderSeconds": 0.002916379,
-      "readbackSeconds": 0.6704878890013788,
-      "encodeSeconds": 0.32300930700148456,
-      "bytes": 2677268
+      "renderSeconds": 0.002862046,
+      "readbackSeconds": 0.6626982639936614,
+      "encodeSeconds": 0.4389734590004082,
+      "bytes": 3652902
     },
     {
       "frame": 4,
       "timestamp": 0.13333333333333333,
       "filename": "frame_000004.png",
       "status": "complete",
-      "renderSeconds": 0.002673367,
-      "readbackSeconds": 0.6598296369993477,
-      "encodeSeconds": 0.3324422860023333,
-      "bytes": 2685727
+      "renderSeconds": 0.003011666,
+      "readbackSeconds": 0.6490310720037087,
+      "encodeSeconds": 0.4092527100001462,
+      "bytes": 3658881
     },
     {
       "frame": 5,
       "timestamp": 0.16666666666666666,
       "filename": "frame_000005.png",
       "status": "complete",
-      "renderSeconds": 0.002776718,
-      "readbackSeconds": 0.6557467140009976,
-      "encodeSeconds": 0.33221240299462806,
-      "bytes": 2692481
+      "renderSeconds": 0.00247947,
+      "readbackSeconds": 0.6467830600013258,
+      "encodeSeconds": 0.41159456999594113,
+      "bytes": 3664946
     },
     {
       "frame": 6,
       "timestamp": 0.2,
       "filename": "frame_000006.png",
       "status": "complete",
-      "renderSeconds": 0.00228866,
-      "readbackSeconds": 0.6576069419970736,
-      "encodeSeconds": 0.3079407920013182,
-      "bytes": 2699759
+      "renderSeconds": 0.003058856,
+      "readbackSeconds": 0.7156387880022521,
+      "encodeSeconds": 0.39629946199420374,
+      "bytes": 3672195
     },
     {
       "frame": 7,
       "timestamp": 0.23333333333333334,
       "filename": "frame_000007.png",
       "status": "complete",
-      "renderSeconds": 0.003119082,
-      "readbackSeconds": 0.6512569900005474,
-      "encodeSeconds": 0.31520433200057596,
-      "bytes": 2710739
+      "renderSeconds": 0.002816322,
+      "readbackSeconds": 0.6308202529980917,
+      "encodeSeconds": 0.4079956560017308,
+      "bytes": 3680632
     },
     {
       "frame": 8,
       "timestamp": 0.26666666666666666,
       "filename": "frame_000008.png",
       "status": "complete",
-      "renderSeconds": 0.002795915,
-      "readbackSeconds": 0.6460265109999455,
-      "encodeSeconds": 0.2980610689992318,
-      "bytes": 2718148
+      "renderSeconds": 0.002472038,
+      "readbackSeconds": 0.6556855570015614,
+      "encodeSeconds": 0.44520407000527484,
+      "bytes": 3687464
     },
     {
       "frame": 9,
       "timestamp": 0.3,
       "filename": "frame_000009.png",
       "status": "complete",
-      "renderSeconds": 0.002732041,
-      "readbackSeconds": 0.6982863520024694,
-      "encodeSeconds": 0.2993255180044798,
-      "bytes": 2724885
+      "renderSeconds": 0.003045341,
+      "readbackSeconds": 0.7012563680036692,
+      "encodeSeconds": 0.4226388430033694,
+      "bytes": 3694178
     },
     {
       "frame": 10,
       "timestamp": 0.3333333333333333,
       "filename": "frame_000010.png",
       "status": "complete",
-      "renderSeconds": 0.00291668,
-      "readbackSeconds": 0.6564805719972355,
-      "encodeSeconds": 0.3010607969990815,
-      "bytes": 2735276
+      "renderSeconds": 0.00256897,
+      "readbackSeconds": 0.6492473730031634,
+      "encodeSeconds": 0.34503736199985724,
+      "bytes": 3700668
     },
     {
       "frame": 11,
       "timestamp": 0.36666666666666664,
       "filename": "frame_000011.png",
       "status": "complete",
-      "renderSeconds": 0.002590106,
-      "readbackSeconds": 0.6543984509989969,
-      "encodeSeconds": 0.3008230010018451,
-      "bytes": 2746388
+      "renderSeconds": 0.002267155,
+      "readbackSeconds": 0.5793503080058144,
+      "encodeSeconds": 0.36018020899791736,
+      "bytes": 3709101
     },
     {
       "frame": 12,
       "timestamp": 0.4,
       "filename": "frame_000012.png",
       "status": "complete",
-      "renderSeconds": 0.003034859,
-      "readbackSeconds": 0.6552482480037725,
-      "encodeSeconds": 0.3056336800000281,
-      "bytes": 2750971
+      "renderSeconds": 0.003087222,
+      "readbackSeconds": 0.7115660569979809,
+      "encodeSeconds": 0.33178675600356655,
+      "bytes": 3715894
     },
     {
       "frame": 13,
       "timestamp": 0.43333333333333335,
       "filename": "frame_000013.png",
       "status": "complete",
-      "renderSeconds": 0.002807428,
-      "readbackSeconds": 0.7102360389981186,
-      "encodeSeconds": 0.30885365199355874,
-      "bytes": 2767715
+      "renderSeconds": 0.002697201,
+      "readbackSeconds": 0.7595078029989963,
+      "encodeSeconds": 0.42295664900302654,
+      "bytes": 3727631
     },
     {
       "frame": 14,
       "timestamp": 0.4666666666666667,
       "filename": "frame_000014.png",
       "status": "complete",
-      "renderSeconds": 0.003338258,
-      "readbackSeconds": 0.7158884560049046,
-      "encodeSeconds": 0.3064811130025191,
-      "bytes": 2773200
+      "renderSeconds": 0.002481448,
+      "readbackSeconds": 0.715342966002936,
+      "encodeSeconds": 0.35189424399868585,
+      "bytes": 3738989
     },
     {
       "frame": 15,
       "timestamp": 0.5,
       "filename": "frame_000015.png",
       "status": "complete",
-      "renderSeconds": 0.00321089,
-      "readbackSeconds": 0.7168903700003284,
-      "encodeSeconds": 0.3078243019990623,
-      "bytes": 2785279
+      "renderSeconds": 0.002832947,
+      "readbackSeconds": 0.713047554003424,
+      "encodeSeconds": 0.3405952349930885,
+      "bytes": 3743672
     },
     {
       "frame": 16,
       "timestamp": 0.5333333333333333,
       "filename": "frame_000016.png",
       "status": "complete",
-      "renderSeconds": 0.003268111,
-      "readbackSeconds": 0.7538288080031634,
-      "encodeSeconds": 0.30268441299995175,
-      "bytes": 2796136
+      "renderSeconds": 0.004146748,
+      "readbackSeconds": 0.7024100740018184,
+      "encodeSeconds": 0.32996447999903467,
+      "bytes": 3751263
     },
     {
       "frame": 17,
       "timestamp": 0.5666666666666667,
       "filename": "frame_000017.png",
       "status": "complete",
-      "renderSeconds": 0.003227272,
-      "readbackSeconds": 0.7155826599991997,
-      "encodeSeconds": 0.3078464840000379,
-      "bytes": 2805419
+      "renderSeconds": 0.0022742,
+      "readbackSeconds": 0.7221906679988024,
+      "encodeSeconds": 0.3369696279987693,
+      "bytes": 3759409
     },
     {
       "frame": 18,
       "timestamp": 0.6,
       "filename": "frame_000018.png",
       "status": "complete",
-      "renderSeconds": 0.003029528,
-      "readbackSeconds": 0.7200555910021649,
-      "encodeSeconds": 0.3054085469993879,
-      "bytes": 2816805
+      "renderSeconds": 0.002554576,
+      "readbackSeconds": 0.7217890339961741,
+      "encodeSeconds": 0.33027069099625805,
+      "bytes": 3767142
     },
     {
       "frame": 19,
       "timestamp": 0.6333333333333333,
       "filename": "frame_000019.png",
       "status": "complete",
-      "renderSeconds": 0.002817417,
-      "readbackSeconds": 0.7171976340032415,
-      "encodeSeconds": 0.3872194400028093,
-      "bytes": 2828215
+      "renderSeconds": 0.002834371,
+      "readbackSeconds": 0.7172223630041117,
+      "encodeSeconds": 0.32323639100650325,
+      "bytes": 3777018
     },
     {
       "frame": 20,
       "timestamp": 0.6666666666666666,
       "filename": "frame_000020.png",
       "status": "complete",
-      "renderSeconds": 0.003194318,
-      "readbackSeconds": 0.7627198910049628,
-      "encodeSeconds": 0.3318993729990325,
-      "bytes": 2836042
+      "renderSeconds": 0.003072137,
+      "readbackSeconds": 0.7180412660018192,
+      "encodeSeconds": 0.3213664959985181,
+      "bytes": 3787088
     },
     {
       "frame": 21,
       "timestamp": 0.7,
       "filename": "frame_000021.png",
       "status": "complete",
-      "renderSeconds": 0.003227704,
-      "readbackSeconds": 0.7323087659970042,
-      "encodeSeconds": 0.3122004990000278,
-      "bytes": 2850617
+      "renderSeconds": 0.002670876,
+      "readbackSeconds": 0.7263237340011983,
+      "encodeSeconds": 0.31687218000297435,
+      "bytes": 3796965
     },
     {
       "frame": 22,
       "timestamp": 0.7333333333333333,
       "filename": "frame_000022.png",
       "status": "complete",
-      "renderSeconds": 0.003146907,
-      "readbackSeconds": 0.7504148510051891,
-      "encodeSeconds": 0.3101510970009258,
-      "bytes": 2862310
+      "renderSeconds": 0.003264929,
+      "readbackSeconds": 0.7367001849997905,
+      "encodeSeconds": 0.35970482300035655,
+      "bytes": 3802417
     },
     {
       "frame": 23,
       "timestamp": 0.7666666666666666,
       "filename": "frame_000023.png",
       "status": "complete",
-      "renderSeconds": 0.003450897,
-      "readbackSeconds": 0.7288573690020712,
-      "encodeSeconds": 0.30187034999835305,
-      "bytes": 2873384
+      "renderSeconds": 0.003109959,
+      "readbackSeconds": 0.7382852129958337,
+      "encodeSeconds": 0.3341913289987133,
+      "bytes": 3810862
     },
     {
       "frame": 24,
       "timestamp": 0.8,
       "filename": "frame_000024.png",
       "status": "complete",
-      "renderSeconds": 0.00263835,
-      "readbackSeconds": 0.79270283599908,
-      "encodeSeconds": 0.32150151100358926,
-      "bytes": 2880973
+      "renderSeconds": 0.003243159,
+      "readbackSeconds": 0.7170018260003417,
+      "encodeSeconds": 0.3241353710036492,
+      "bytes": 3820989
     },
     {
       "frame": 25,
       "timestamp": 0.8333333333333334,
       "filename": "frame_000025.png",
       "status": "complete",
-      "renderSeconds": 0.00329277,
-      "readbackSeconds": 0.7933175880025374,
-      "encodeSeconds": 0.3005669090052834,
-      "bytes": 2890248
+      "renderSeconds": 0.003289657,
+      "readbackSeconds": 0.7343434110007365,
+      "encodeSeconds": 0.3491160000048694,
+      "bytes": 3824645
     },
     {
       "frame": 26,
       "timestamp": 0.8666666666666667,
       "filename": "frame_000026.png",
       "status": "complete",
-      "renderSeconds": 0.002539438,
-      "readbackSeconds": 0.7867318179996801,
-      "encodeSeconds": 0.30188936900231056,
-      "bytes": 2895529
+      "renderSeconds": 0.002958296,
+      "readbackSeconds": 0.7553857669990975,
+      "encodeSeconds": 0.33439201099827187,
+      "bytes": 3822531
     },
     {
       "frame": 27,
       "timestamp": 0.9,
       "filename": "frame_000027.png",
       "status": "complete",
-      "renderSeconds": 0.002711251,
-      "readbackSeconds": 0.7399554419971537,
-      "encodeSeconds": 0.30899382200004766,
-      "bytes": 2902458
+      "renderSeconds": 0.003259612,
+      "readbackSeconds": 0.7159953609952936,
+      "encodeSeconds": 0.332400345003407,
+      "bytes": 3819487
     },
     {
       "frame": 28,
       "timestamp": 0.9333333333333333,
       "filename": "frame_000028.png",
       "status": "complete",
-      "renderSeconds": 0.00276206,
-      "readbackSeconds": 0.7772473330041976,
-      "encodeSeconds": 0.30459355500352103,
-      "bytes": 2921972
+      "renderSeconds": 0.002807905,
+      "readbackSeconds": 0.7374048879937618,
+      "encodeSeconds": 0.3242535940007656,
+      "bytes": 3818112
     },
     {
       "frame": 29,
       "timestamp": 0.9666666666666667,
       "filename": "frame_000029.png",
       "status": "complete",
-      "renderSeconds": 0.003157467,
-      "readbackSeconds": 0.7357283789970097,
-      "encodeSeconds": 0.3059209060011199,
-      "bytes": 2939165
+      "renderSeconds": 0.002749486,
+      "readbackSeconds": 0.7415387739965809,
+      "encodeSeconds": 0.3363663330019335,
+      "bytes": 3826001
     },
     {
       "frame": 30,
       "timestamp": 1,
       "filename": "frame_000030.png",
       "status": "complete",
-      "renderSeconds": 0.002420998,
-      "readbackSeconds": 0.7702080009985366,
-      "encodeSeconds": 0.30657841500215,
-      "bytes": 2952147
+      "renderSeconds": 0.00284706,
+      "readbackSeconds": 0.7444784750041435,
+      "encodeSeconds": 0.34995247700135224,
+      "bytes": 3825624
     },
     {
       "frame": 31,
       "timestamp": 1.0333333333333332,
       "filename": "frame_000031.png",
       "status": "complete",
-      "renderSeconds": 0.002782019,
-      "readbackSeconds": 0.73004512800253,
-      "encodeSeconds": 0.3247701139989658,
-      "bytes": 2959805
+      "renderSeconds": 0.002332255,
+      "readbackSeconds": 0.7071106129951659,
+      "encodeSeconds": 0.32436398600111715,
+      "bytes": 3821857
     },
     {
       "frame": 32,
       "timestamp": 1.0666666666666667,
       "filename": "frame_000032.png",
       "status": "complete",
-      "renderSeconds": 0.002792199,
-      "readbackSeconds": 0.7197163810051279,
-      "encodeSeconds": 0.3042896810002276,
-      "bytes": 2963522
+      "renderSeconds": 0.002553981,
+      "readbackSeconds": 0.7146914459954132,
+      "encodeSeconds": 0.32728752800176153,
+      "bytes": 3825125
     },
     {
       "frame": 33,
       "timestamp": 1.1,
       "filename": "frame_000033.png",
       "status": "complete",
-      "renderSeconds": 0.002692746,
-      "readbackSeconds": 0.7143523310005548,
-      "encodeSeconds": 0.33148809900012566,
-      "bytes": 2971297
+      "renderSeconds": 0.002867229,
+      "readbackSeconds": 0.6606814390033833,
+      "encodeSeconds": 0.3304445969988592,
+      "bytes": 3822411
     },
     {
       "frame": 34,
       "timestamp": 1.1333333333333333,
       "filename": "frame_000034.png",
       "status": "complete",
-      "renderSeconds": 0.002804493,
-      "readbackSeconds": 0.7449907100017299,
-      "encodeSeconds": 0.3125335580043611,
-      "bytes": 2974263
+      "renderSeconds": 0.003613018,
+      "readbackSeconds": 0.6969747660041321,
+      "encodeSeconds": 0.3373005719986395,
+      "bytes": 3814774
     },
     {
       "frame": 35,
       "timestamp": 1.1666666666666667,
       "filename": "frame_000035.png",
       "status": "complete",
-      "renderSeconds": 0.002908675,
-      "readbackSeconds": 0.6908424629946239,
-      "encodeSeconds": 0.3189050959990709,
-      "bytes": 2982117
+      "renderSeconds": 0.002381057,
+      "readbackSeconds": 0.7444823840050958,
+      "encodeSeconds": 0.3246085029968526,
+      "bytes": 3817595
     },
     {
       "frame": 36,
       "timestamp": 1.2,
       "filename": "frame_000036.png",
       "status": "complete",
-      "renderSeconds": 0.002850342,
-      "readbackSeconds": 0.6759001319951494,
-      "encodeSeconds": 0.3201912669974263,
-      "bytes": 2995879
+      "renderSeconds": 0.002898157,
+      "readbackSeconds": 0.6849623839952983,
+      "encodeSeconds": 0.33883182600402506,
+      "bytes": 3816265
     },
     {
       "frame": 37,
       "timestamp": 1.2333333333333334,
       "filename": "frame_000037.png",
       "status": "complete",
-      "renderSeconds": 0.002725359,
-      "readbackSeconds": 0.6703941439991468,
-      "encodeSeconds": 0.30979363200458465,
-      "bytes": 3013854
+      "renderSeconds": 0.003222657,
+      "readbackSeconds": 0.6750285140005872,
+      "encodeSeconds": 0.32945044400548795,
+      "bytes": 3820077
     },
     {
       "frame": 38,
       "timestamp": 1.2666666666666666,
       "filename": "frame_000038.png",
       "status": "complete",
-      "renderSeconds": 0.003219188,
-      "readbackSeconds": 0.7075993600010406,
-      "encodeSeconds": 0.31502141099917935,
-      "bytes": 3027846
+      "renderSeconds": 0.00266972,
+      "readbackSeconds": 0.6685596670067753,
+      "encodeSeconds": 0.34151218999613775,
+      "bytes": 3826642
     },
     {
       "frame": 39,
       "timestamp": 1.3,
       "filename": "frame_000039.png",
       "status": "complete",
-      "renderSeconds": 0.002862235,
-      "readbackSeconds": 0.6559179749965551,
-      "encodeSeconds": 0.31800804199883714,
-      "bytes": 3035380
+      "renderSeconds": 0.002736496,
+      "readbackSeconds": 0.6514054940053029,
+      "encodeSeconds": 0.3419871419973788,
+      "bytes": 3826040
     },
     {
       "frame": 40,
       "timestamp": 1.3333333333333333,
       "filename": "frame_000040.png",
       "status": "complete",
-      "renderSeconds": 0.002660173,
-      "readbackSeconds": 0.6487893689991324,
-      "encodeSeconds": 0.33631704899744364,
-      "bytes": 3042299
+      "renderSeconds": 0.003417604,
+      "readbackSeconds": 0.6551970560030895,
+      "encodeSeconds": 0.3356005100067705,
+      "bytes": 3817789
     },
     {
       "frame": 41,
       "timestamp": 1.3666666666666667,
       "filename": "frame_000041.png",
       "status": "complete",
-      "renderSeconds": 0.002717935,
-      "readbackSeconds": 0.685794746997999,
-      "encodeSeconds": 0.3214362529979553,
-      "bytes": 3057521
+      "renderSeconds": 0.002975915,
+      "readbackSeconds": 0.6589070240006549,
+      "encodeSeconds": 0.3352088969986653,
+      "bytes": 3822432
     },
     {
       "frame": 42,
       "timestamp": 1.4,
       "filename": "frame_000042.png",
       "status": "complete",
-      "renderSeconds": 0.003246621,
-      "readbackSeconds": 0.6513552350006648,
-      "encodeSeconds": 0.31724511200445704,
-      "bytes": 3066655
+      "renderSeconds": 0.003216478,
+      "readbackSeconds": 0.6584582069990574,
+      "encodeSeconds": 0.3349979449994862,
+      "bytes": 3813469
     },
     {
       "frame": 43,
       "timestamp": 1.4333333333333333,
       "filename": "frame_000043.png",
       "status": "complete",
-      "renderSeconds": 0.002844911,
-      "readbackSeconds": 0.6662543390048086,
-      "encodeSeconds": 0.3141484359948663,
-      "bytes": 3068697
+      "renderSeconds": 0.002780961,
+      "readbackSeconds": 0.63842875300179,
+      "encodeSeconds": 0.3334086069953628,
+      "bytes": 3814700
     },
     {
       "frame": 44,
       "timestamp": 1.4666666666666666,
       "filename": "frame_000044.png",
       "status": "complete",
-      "renderSeconds": 0.002633291,
-      "readbackSeconds": 0.6348182739966433,
-      "encodeSeconds": 0.31570539200038183,
-      "bytes": 3085125
+      "renderSeconds": 0.002979834,
+      "readbackSeconds": 0.6398162620025687,
+      "encodeSeconds": 0.3703993029994308,
+      "bytes": 3820476
     },
     {
       "frame": 45,
       "timestamp": 1.5,
       "filename": "frame_000045.png",
       "status": "complete",
-      "renderSeconds": 0.00279296,
-      "readbackSeconds": 0.6622960729946499,
-      "encodeSeconds": 0.3232505889973254,
-      "bytes": 3089510
+      "renderSeconds": 0.002707213,
+      "readbackSeconds": 0.649215010998887,
+      "encodeSeconds": 0.333952232998854,
+      "bytes": 3827241
     },
     {
       "frame": 46,
       "timestamp": 1.5333333333333332,
       "filename": "frame_000046.png",
       "status": "complete",
-      "renderSeconds": 0.002851554,
-      "readbackSeconds": 0.653687361998891,
-      "encodeSeconds": 0.3169584919960471,
-      "bytes": 3100779
+      "renderSeconds": 0.003329531,
+      "readbackSeconds": 0.6420748379969154,
+      "encodeSeconds": 0.3597877830034122,
+      "bytes": 3840545
     },
     {
       "frame": 47,
       "timestamp": 1.5666666666666667,
       "filename": "frame_000047.png",
       "status": "complete",
-      "renderSeconds": 0.002864269,
-      "readbackSeconds": 0.6494776699983049,
-      "encodeSeconds": 0.32005155800288776,
-      "bytes": 3111968
+      "renderSeconds": 0.002752028,
+      "readbackSeconds": 0.6404101970038028,
+      "encodeSeconds": 0.3305559880027431,
+      "bytes": 3850922
     },
     {
       "frame": 48,
       "timestamp": 1.6,
       "filename": "frame_000048.png",
       "status": "complete",
-      "renderSeconds": 0.002937772,
-      "readbackSeconds": 0.6426035550030065,
-      "encodeSeconds": 0.35740055299538653,
-      "bytes": 3119994
+      "renderSeconds": 0.002621262,
+      "readbackSeconds": 0.6383101200044621,
+      "encodeSeconds": 0.3540669620051631,
+      "bytes": 3857269
     },
     {
       "frame": 49,
       "timestamp": 1.6333333333333333,
       "filename": "frame_000049.png",
       "status": "complete",
-      "renderSeconds": 0.002621839,
-      "readbackSeconds": 0.6548708620030084,
-      "encodeSeconds": 0.3229618649929762,
-      "bytes": 3121458
+      "renderSeconds": 0.002770372,
+      "readbackSeconds": 0.6050229579996085,
+      "encodeSeconds": 0.33229521700559417,
+      "bytes": 3857086
     },
     {
       "frame": 50,
       "timestamp": 1.6666666666666667,
       "filename": "frame_000050.png",
       "status": "complete",
-      "renderSeconds": 0.002418835,
-      "readbackSeconds": 0.616364383000473,
-      "encodeSeconds": 0.3156291949999286,
-      "bytes": 3130322
+      "renderSeconds": 0.002834594,
+      "readbackSeconds": 0.6336827140039532,
+      "encodeSeconds": 0.37166668400459457,
+      "bytes": 3861729
     },
     {
       "frame": 51,
       "timestamp": 1.7,
       "filename": "frame_000051.png",
       "status": "complete",
-      "renderSeconds": 0.00298296,
-      "readbackSeconds": 0.645624520999263,
-      "encodeSeconds": 0.3224733640017803,
-      "bytes": 3139510
+      "renderSeconds": 0.003092959,
+      "readbackSeconds": 0.6382009020016994,
+      "encodeSeconds": 0.3324314150013379,
+      "bytes": 3868949
     },
     {
       "frame": 52,
       "timestamp": 1.7333333333333334,
       "filename": "frame_000052.png",
       "status": "complete",
-      "renderSeconds": 0.002670343,
-      "readbackSeconds": 0.6412268950007274,
-      "encodeSeconds": 0.3172840140032349,
-      "bytes": 3146206
+      "renderSeconds": 0.002711904,
+      "readbackSeconds": 0.6218026610004017,
+      "encodeSeconds": 0.44891728299990064,
+      "bytes": 3873495
     },
     {
       "frame": 53,
       "timestamp": 1.7666666666666666,
       "filename": "frame_000053.png",
       "status": "complete",
-      "renderSeconds": 0.002738665,
-      "readbackSeconds": 0.6229917079981533,
-      "encodeSeconds": 0.3321372279970092,
-      "bytes": 3154969
+      "renderSeconds": 0.002733756,
+      "readbackSeconds": 0.6225155959982658,
+      "encodeSeconds": 0.3743078580009751,
+      "bytes": 3878393
     },
     {
       "frame": 54,
       "timestamp": 1.8,
       "filename": "frame_000054.png",
       "status": "complete",
-      "renderSeconds": 0.002543316,
-      "readbackSeconds": 0.6878984160066466,
-      "encodeSeconds": 0.3532861630010302,
-      "bytes": 3160037
+      "renderSeconds": 0.002369732,
+      "readbackSeconds": 0.6262229460044182,
+      "encodeSeconds": 0.3540445750040817,
+      "bytes": 3885500
     },
     {
       "frame": 55,
       "timestamp": 1.8333333333333333,
       "filename": "frame_000055.png",
       "status": "complete",
-      "renderSeconds": 0.002899738,
-      "readbackSeconds": 0.6179506580010639,
-      "encodeSeconds": 0.3209090229938738,
-      "bytes": 3163945
+      "renderSeconds": 0.003114201,
+      "readbackSeconds": 0.5924685140053043,
+      "encodeSeconds": 0.3690086930000689,
+      "bytes": 3888641
     },
     {
       "frame": 56,
       "timestamp": 1.8666666666666667,
       "filename": "frame_000056.png",
       "status": "complete",
-      "renderSeconds": 0.002867556,
-      "readbackSeconds": 0.6834895139982109,
-      "encodeSeconds": 0.33543616400129395,
-      "bytes": 3169689
+      "renderSeconds": 0.002780234,
+      "readbackSeconds": 0.592800588994578,
+      "encodeSeconds": 0.3605525899984059,
+      "bytes": 3894608
     },
     {
       "frame": 57,
       "timestamp": 1.9,
       "filename": "frame_000057.png",
       "status": "complete",
-      "renderSeconds": 0.002974895,
-      "readbackSeconds": 0.6357706310009235,
-      "encodeSeconds": 0.324256908003008,
-      "bytes": 3170747
+      "renderSeconds": 0.002813377,
+      "readbackSeconds": 0.6014013910025824,
+      "encodeSeconds": 0.3204212650016416,
+      "bytes": 3897031
     },
     {
       "frame": 58,
       "timestamp": 1.9333333333333333,
       "filename": "frame_000058.png",
       "status": "complete",
-      "renderSeconds": 0.002846075,
-      "readbackSeconds": 0.6245210220004083,
-      "encodeSeconds": 0.32249199700163445,
-      "bytes": 3173297
+      "renderSeconds": 0.002522391,
+      "readbackSeconds": 0.6801034130039625,
+      "encodeSeconds": 0.36787919200287433,
+      "bytes": 3902767
     },
     {
       "frame": 59,
       "timestamp": 1.9666666666666666,
       "filename": "frame_000059.png",
       "status": "complete",
-      "renderSeconds": 0.003153952,
-      "readbackSeconds": 0.6689784320042236,
-      "encodeSeconds": 0.3164755809993949,
-      "bytes": 3173902
+      "renderSeconds": 0.002855707,
+      "readbackSeconds": 0.6313570519996574,
+      "encodeSeconds": 0.3736572600028012,
+      "bytes": 3906189
     },
     {
       "frame": 60,
       "timestamp": 2,
       "filename": "frame_000060.png",
       "status": "complete",
-      "renderSeconds": 0.002452941,
-      "readbackSeconds": 0.619146124998224,
-      "encodeSeconds": 0.3295354549991316,
-      "bytes": 3180414
+      "renderSeconds": 0.003013383,
+      "readbackSeconds": 0.6341149439977016,
+      "encodeSeconds": 0.4057716099996469,
+      "bytes": 3912770
     },
     {
       "frame": 61,
       "timestamp": 2.033333333333333,
       "filename": "frame_000061.png",
       "status": "complete",
-      "renderSeconds": 0.004278955,
-      "readbackSeconds": 0.6324164990001009,
-      "encodeSeconds": 0.3205672420008341,
-      "bytes": 3184861
+      "renderSeconds": 0.003290485,
+      "readbackSeconds": 0.5880534199968679,
+      "encodeSeconds": 0.33392609000293305,
+      "bytes": 3916714
     },
     {
       "frame": 62,
       "timestamp": 2.0666666666666664,
       "filename": "frame_000062.png",
       "status": "complete",
-      "renderSeconds": 0.002854331,
-      "readbackSeconds": 0.6326659110054607,
-      "encodeSeconds": 0.3159922140039271,
-      "bytes": 3190117
+      "renderSeconds": 0.003065813,
+      "readbackSeconds": 0.6372408440001891,
+      "encodeSeconds": 0.351154461997794,
+      "bytes": 3924674
     },
     {
       "frame": 63,
       "timestamp": 2.1,
       "filename": "frame_000063.png",
       "status": "complete",
-      "renderSeconds": 0.002801558,
-      "readbackSeconds": 0.6411845830007223,
-      "encodeSeconds": 0.3221491599979345,
-      "bytes": 3201832
+      "renderSeconds": 0.002622971,
+      "readbackSeconds": 0.6322609159979038,
+      "encodeSeconds": 0.3432572110032197,
+      "bytes": 3936412
     },
     {
       "frame": 64,
       "timestamp": 2.1333333333333333,
       "filename": "frame_000064.png",
       "status": "complete",
-      "renderSeconds": 0.00292633,
-      "readbackSeconds": 0.6305173050059238,
-      "encodeSeconds": 0.3225649189989781,
-      "bytes": 3204256
+      "renderSeconds": 0.002609816,
+      "readbackSeconds": 0.6348525950015755,
+      "encodeSeconds": 0.35757156199542806,
+      "bytes": 3939370
     },
     {
       "frame": 65,
       "timestamp": 2.1666666666666665,
       "filename": "frame_000065.png",
       "status": "complete",
-      "renderSeconds": 0.002705081,
-      "readbackSeconds": 0.6371551569973235,
-      "encodeSeconds": 0.32270523499755654,
-      "bytes": 3214737
+      "renderSeconds": 0.003170561,
+      "readbackSeconds": 0.6234553059985046,
+      "encodeSeconds": 0.4596497050006292,
+      "bytes": 3952018
     },
     {
       "frame": 66,
       "timestamp": 2.2,
       "filename": "frame_000066.png",
       "status": "complete",
-      "renderSeconds": 0.003475265,
-      "readbackSeconds": 0.6347798319984577,
-      "encodeSeconds": 0.3350063580001006,
-      "bytes": 3219844
+      "renderSeconds": 0.00289335,
+      "readbackSeconds": 0.635004495998146,
+      "encodeSeconds": 0.3665220569964731,
+      "bytes": 3957065
     },
     {
       "frame": 67,
       "timestamp": 2.2333333333333334,
       "filename": "frame_000067.png",
       "status": "complete",
-      "renderSeconds": 0.002753574,
-      "readbackSeconds": 0.6376327190009761,
-      "encodeSeconds": 0.3214949829998659,
-      "bytes": 3225421
+      "renderSeconds": 0.003113685,
+      "readbackSeconds": 0.6128209340022295,
+      "encodeSeconds": 0.3286467729994911,
+      "bytes": 3962573
     },
     {
       "frame": 68,
       "timestamp": 2.2666666666666666,
       "filename": "frame_000068.png",
       "status": "complete",
-      "renderSeconds": 0.003121168,
-      "readbackSeconds": 0.6333270269969944,
-      "encodeSeconds": 0.3216792349994648,
-      "bytes": 3232041
+      "renderSeconds": 0.002524657,
+      "readbackSeconds": 0.6225555080018239,
+      "encodeSeconds": 0.33325094699830515,
+      "bytes": 3966329
     },
     {
       "frame": 69,
       "timestamp": 2.3,
       "filename": "frame_000069.png",
       "status": "complete",
-      "renderSeconds": 0.003502028,
-      "readbackSeconds": 0.6332442139973864,
-      "encodeSeconds": 0.33135153300099773,
-      "bytes": 3242994
+      "renderSeconds": 0.003271042,
+      "readbackSeconds": 0.6553760280003189,
+      "encodeSeconds": 0.390192956001556,
+      "bytes": 3975655
     },
     {
       "frame": 70,
       "timestamp": 2.3333333333333335,
       "filename": "frame_000070.png",
       "status": "complete",
-      "renderSeconds": 0.003298132,
-      "readbackSeconds": 0.6254211050036247,
-      "encodeSeconds": 0.3302738850034075,
-      "bytes": 3250164
+      "renderSeconds": 0.002768938,
+      "readbackSeconds": 0.6307680360041559,
+      "encodeSeconds": 0.6420243800021126,
+      "bytes": 3982901
     },
     {
       "frame": 71,
       "timestamp": 2.3666666666666667,
       "filename": "frame_000071.png",
       "status": "complete",
-      "renderSeconds": 0.002540772,
-      "readbackSeconds": 0.62985214299988,
-      "encodeSeconds": 0.33060849900357425,
-      "bytes": 3253187
+      "renderSeconds": 0.002700479,
+      "readbackSeconds": 0.6251984420014196,
+      "encodeSeconds": 0.3748889109992888,
+      "bytes": 3983624
     },
     {
       "frame": 72,
       "timestamp": 2.4,
       "filename": "frame_000072.png",
       "status": "complete",
-      "renderSeconds": 0.003517488,
-      "readbackSeconds": 0.632697213004576,
-      "encodeSeconds": 0.3171626820039819,
-      "bytes": 3256495
+      "renderSeconds": 0.002647189,
+      "readbackSeconds": 0.6366508119972423,
+      "encodeSeconds": 0.5124939879970043,
+      "bytes": 3992738
     },
     {
       "frame": 73,
       "timestamp": 2.433333333333333,
       "filename": "frame_000073.png",
       "status": "complete",
-      "renderSeconds": 0.002782531,
-      "readbackSeconds": 0.6565478179982165,
-      "encodeSeconds": 0.3269843509988277,
-      "bytes": 3266244
+      "renderSeconds": 0.002569804,
+      "readbackSeconds": 0.5299472010010504,
+      "encodeSeconds": 0.3545150889985962,
+      "bytes": 3999158
     },
     {
       "frame": 74,
       "timestamp": 2.466666666666667,
       "filename": "frame_000074.png",
       "status": "complete",
-      "renderSeconds": 0.002440047,
-      "readbackSeconds": 0.6256765689977328,
-      "encodeSeconds": 0.3219974829989951,
-      "bytes": 3272718
+      "renderSeconds": 0.002815968,
+      "readbackSeconds": 0.6150782429976971,
+      "encodeSeconds": 0.36385656799393473,
+      "bytes": 4007288
     },
     {
       "frame": 75,
       "timestamp": 2.5,
       "filename": "frame_000075.png",
       "status": "complete",
-      "renderSeconds": 0.002754648,
-      "readbackSeconds": 0.6178138709947234,
-      "encodeSeconds": 0.3270968970027752,
-      "bytes": 3277216
+      "renderSeconds": 0.003351886,
+      "readbackSeconds": 0.6211353160033468,
+      "encodeSeconds": 0.3558039969939273,
+      "bytes": 4013118
     },
     {
       "frame": 76,
       "timestamp": 2.533333333333333,
       "filename": "frame_000076.png",
       "status": "complete",
-      "renderSeconds": 0.003210302,
-      "readbackSeconds": 0.6277677410034812,
-      "encodeSeconds": 0.3245378720021108,
-      "bytes": 3280907
+      "renderSeconds": 0.002580886,
+      "readbackSeconds": 0.6136452020000434,
+      "encodeSeconds": 0.403439645000617,
+      "bytes": 4019466
     },
     {
       "frame": 77,
       "timestamp": 2.5666666666666664,
       "filename": "frame_000077.png",
       "status": "complete",
-      "renderSeconds": 0.002672648,
-      "readbackSeconds": 0.6299464170006104,
-      "encodeSeconds": 0.3299422760028392,
-      "bytes": 3289725
+      "renderSeconds": 0.002787435,
+      "readbackSeconds": 0.5986286480037961,
+      "encodeSeconds": 0.35664375900523737,
+      "bytes": 4027308
     },
     {
       "frame": 78,
       "timestamp": 2.6,
       "filename": "frame_000078.png",
       "status": "complete",
-      "renderSeconds": 0.002654433,
-      "readbackSeconds": 0.6607898479996948,
-      "encodeSeconds": 0.321697655999742,
-      "bytes": 3295000
+      "renderSeconds": 0.002923872,
+      "readbackSeconds": 0.6162984969996614,
+      "encodeSeconds": 0.3812789080038783,
+      "bytes": 4032874
     },
     {
       "frame": 79,
       "timestamp": 2.6333333333333333,
       "filename": "frame_000079.png",
       "status": "complete",
-      "renderSeconds": 0.002821928,
-      "readbackSeconds": 0.6562378989983699,
-      "encodeSeconds": 0.3218074020041968,
-      "bytes": 3301708
+      "renderSeconds": 0.002416037,
+      "readbackSeconds": 0.6230882579984609,
+      "encodeSeconds": 0.3770023429970024,
+      "bytes": 4041410
     },
     {
       "frame": 80,
       "timestamp": 2.6666666666666665,
       "filename": "frame_000080.png",
       "status": "complete",
-      "renderSeconds": 0.003168421,
-      "readbackSeconds": 0.6195647040003678,
-      "encodeSeconds": 0.32169633000012254,
-      "bytes": 3310793
+      "renderSeconds": 0.003144368,
+      "readbackSeconds": 0.6718619389939704,
+      "encodeSeconds": 0.3651550549984677,
+      "bytes": 4052768
     },
     {
       "frame": 81,
       "timestamp": 2.7,
       "filename": "frame_000081.png",
       "status": "complete",
-      "renderSeconds": 0.003302902,
-      "readbackSeconds": 0.6256731699977536,
-      "encodeSeconds": 0.32430352400115225,
-      "bytes": 3311517
+      "renderSeconds": 0.002608901,
+      "readbackSeconds": 0.6218652789975749,
+      "encodeSeconds": 0.3528270210008486,
+      "bytes": 4057996
     },
     {
       "frame": 82,
       "timestamp": 2.7333333333333334,
       "filename": "frame_000082.png",
       "status": "complete",
-      "renderSeconds": 0.00321421,
-      "readbackSeconds": 0.6227044629995362,
-      "encodeSeconds": 0.33091394099756144,
-      "bytes": 3320489
+      "renderSeconds": 0.003192799,
+      "readbackSeconds": 0.619464830000652,
+      "encodeSeconds": 0.37588638899615034,
+      "bytes": 4069246
     },
     {
       "frame": 83,
       "timestamp": 2.7666666666666666,
       "filename": "frame_000083.png",
       "status": "complete",
-      "renderSeconds": 0.003086131,
-      "readbackSeconds": 0.6586313430016162,
-      "encodeSeconds": 0.33463101999950595,
-      "bytes": 3327148
+      "renderSeconds": 0.003110445,
+      "readbackSeconds": 0.6176944489998277,
+      "encodeSeconds": 0.4013111629974446,
+      "bytes": 4075433
     },
     {
       "frame": 84,
       "timestamp": 2.8,
       "filename": "frame_000084.png",
       "status": "complete",
-      "renderSeconds": 0.003800668,
-      "readbackSeconds": 0.6245139989987365,
-      "encodeSeconds": 0.33242753599915886,
-      "bytes": 3332662
+      "renderSeconds": 0.003208319,
+      "readbackSeconds": 0.601699840000947,
+      "encodeSeconds": 0.38279498599877115,
+      "bytes": 4077379
     },
     {
       "frame": 85,
       "timestamp": 2.8333333333333335,
       "filename": "frame_000085.png",
       "status": "complete",
-      "renderSeconds": 0.003129716,
-      "readbackSeconds": 0.6564563040010398,
-      "encodeSeconds": 0.3279438059980748,
-      "bytes": 3340194
+      "renderSeconds": 0.002659877,
+      "readbackSeconds": 0.6245966179994866,
+      "encodeSeconds": 0.3994653469999321,
+      "bytes": 4090524
     },
     {
       "frame": 86,
       "timestamp": 2.8666666666666667,
       "filename": "frame_000086.png",
       "status": "complete",
-      "renderSeconds": 0.002826057,
-      "readbackSeconds": 0.6616768169988063,
-      "encodeSeconds": 0.3354095209942898,
-      "bytes": 3349101
+      "renderSeconds": 0.002712206,
+      "readbackSeconds": 0.6642126699953224,
+      "encodeSeconds": 0.4019726600017748,
+      "bytes": 4097454
     },
     {
       "frame": 87,
       "timestamp": 2.9,
       "filename": "frame_000087.png",
       "status": "complete",
-      "renderSeconds": 0.002918426,
-      "readbackSeconds": 0.6247183149971534,
-      "encodeSeconds": 0.3317887070006691,
-      "bytes": 3356260
+      "renderSeconds": 0.002694052,
+      "readbackSeconds": 0.6218696089999867,
+      "encodeSeconds": 0.40870515500137117,
+      "bytes": 4100555
     },
     {
       "frame": 88,
       "timestamp": 2.933333333333333,
       "filename": "frame_000088.png",
       "status": "complete",
-      "renderSeconds": 0.003320036,
-      "readbackSeconds": 0.6181062260002363,
-      "encodeSeconds": 0.3650537499997881,
-      "bytes": 3362211
+      "renderSeconds": 0.002780877,
+      "readbackSeconds": 0.6082696040029987,
+      "encodeSeconds": 0.36080889200093225,
+      "bytes": 4112430
     },
     {
       "frame": 89,
       "timestamp": 2.966666666666667,
       "filename": "frame_000089.png",
       "status": "complete",
-      "renderSeconds": 0.002840915,
-      "readbackSeconds": 0.623170824997942,
-      "encodeSeconds": 0.32804754999961006,
-      "bytes": 3372162
+      "renderSeconds": 0.002876185,
+      "readbackSeconds": 0.6359647540011792,
+      "encodeSeconds": 0.5339571650038124,
+      "bytes": 4118215
     },
     {
       "frame": 90,
       "timestamp": 3,
       "filename": "frame_000090.png",
       "status": "complete",
-      "renderSeconds": 0.002493511,
-      "readbackSeconds": 0.6237345339977765,
-      "encodeSeconds": 0.3357930909987772,
-      "bytes": 3375143
+      "renderSeconds": 0.002587212,
+      "readbackSeconds": 0.6254342009997345,
+      "encodeSeconds": 0.4676271159987664,
+      "bytes": 4126257
     },
     {
       "frame": 91,
       "timestamp": 3.033333333333333,
       "filename": "frame_000091.png",
       "status": "complete",
-      "renderSeconds": 0.00295153,
-      "readbackSeconds": 0.666877638999722,
-      "encodeSeconds": 0.32991983199462993,
-      "bytes": 3383821
+      "renderSeconds": 0.00271874,
+      "readbackSeconds": 0.6296850670041749,
+      "encodeSeconds": 0.40483803099778015,
+      "bytes": 4129716
     },
     {
       "frame": 92,
       "timestamp": 3.0666666666666664,
       "filename": "frame_000092.png",
       "status": "complete",
-      "renderSeconds": 0.002670184,
-      "readbackSeconds": 0.6718403590057278,
-      "encodeSeconds": 0.3360259499968379,
-      "bytes": 3393487
+      "renderSeconds": 0.003751555,
+      "readbackSeconds": 0.6284983389996341,
+      "encodeSeconds": 0.42800672800512984,
+      "bytes": 4141527
     },
     {
       "frame": 93,
       "timestamp": 3.1,
       "filename": "frame_000093.png",
       "status": "complete",
-      "renderSeconds": 0.002856997,
-      "readbackSeconds": 0.6612327629991341,
-      "encodeSeconds": 0.3370767829983379,
-      "bytes": 3401743
+      "renderSeconds": 0.002536978,
+      "readbackSeconds": 0.6272316419999697,
+      "encodeSeconds": 0.45797183599643176,
+      "bytes": 4151644
     },
     {
       "frame": 94,
       "timestamp": 3.1333333333333333,
       "filename": "frame_000094.png",
       "status": "complete",
-      "renderSeconds": 0.002625758,
-      "readbackSeconds": 0.6602851800053031,
-      "encodeSeconds": 0.33048852600040846,
-      "bytes": 3407451
+      "renderSeconds": 0.002693284,
+      "readbackSeconds": 0.6214689909975277,
+      "encodeSeconds": 0.4329822610015981,
+      "bytes": 4155928
     },
     {
       "frame": 95,
       "timestamp": 3.1666666666666665,
       "filename": "frame_000095.png",
       "status": "complete",
-      "renderSeconds": 0.003656469,
-      "readbackSeconds": 0.615882814003271,
-      "encodeSeconds": 0.3386220399988815,
-      "bytes": 3413389
+      "renderSeconds": 0.002737567,
+      "readbackSeconds": 0.6153687719997833,
+      "encodeSeconds": 0.44648966300155735,
+      "bytes": 4160508
     },
     {
       "frame": 96,
       "timestamp": 3.2,
       "filename": "frame_000096.png",
       "status": "complete",
-      "renderSeconds": 0.002699691,
-      "readbackSeconds": 0.6212121479984489,
-      "encodeSeconds": 0.33794035999744665,
-      "bytes": 3421841
+      "renderSeconds": 0.002419157,
+      "readbackSeconds": 0.6248617700039176,
+      "encodeSeconds": 0.43229670200526016,
+      "bytes": 4168843
     },
     {
       "frame": 97,
       "timestamp": 3.2333333333333334,
       "filename": "frame_000097.png",
       "status": "complete",
-      "renderSeconds": 0.002871805,
-      "readbackSeconds": 0.6547696120032924,
-      "encodeSeconds": 0.3386147429991979,
-      "bytes": 3428001
+      "renderSeconds": 0.002727077,
+      "readbackSeconds": 0.6247822279983666,
+      "encodeSeconds": 0.46039313900109846,
+      "bytes": 4175296
     },
     {
       "frame": 98,
       "timestamp": 3.2666666666666666,
       "filename": "frame_000098.png",
       "status": "complete",
-      "renderSeconds": 0.003010255,
-      "readbackSeconds": 0.6178796509993845,
-      "encodeSeconds": 0.3553664290011511,
-      "bytes": 3437003
+      "renderSeconds": 0.002897339,
+      "readbackSeconds": 0.624436493999383,
+      "encodeSeconds": 0.5114228949969402,
+      "bytes": 4186487
     },
     {
       "frame": 99,
       "timestamp": 3.3,
       "filename": "frame_000099.png",
       "status": "complete",
-      "renderSeconds": 0.003238037,
-      "readbackSeconds": 0.6214629829992191,
-      "encodeSeconds": 0.3566758849992766,
-      "bytes": 3443470
+      "renderSeconds": 0.003142661,
+      "readbackSeconds": 0.645882149998215,
+      "encodeSeconds": 0.46803265400376404,
+      "bytes": 4191613
     },
     {
       "frame": 100,
       "timestamp": 3.3333333333333335,
       "filename": "frame_000100.png",
       "status": "complete",
-      "renderSeconds": 0.003706906,
-      "readbackSeconds": 0.6569925080038956,
-      "encodeSeconds": 0.32604364700091537,
-      "bytes": 3452688
+      "renderSeconds": 0.003012667,
+      "readbackSeconds": 0.6857626519995392,
+      "encodeSeconds": 0.4259863740007859,
+      "bytes": 4196533
     },
     {
       "frame": 101,
       "timestamp": 3.3666666666666667,
       "filename": "frame_000101.png",
       "status": "complete",
-      "renderSeconds": 0.002495074,
-      "readbackSeconds": 0.6182616400037659,
-      "encodeSeconds": 0.33822274500562344,
-      "bytes": 3459586
+      "renderSeconds": 0.003670797,
+      "readbackSeconds": 0.6422666329963249,
+      "encodeSeconds": 0.45762801399541786,
+      "bytes": 4207756
     },
     {
       "frame": 102,
       "timestamp": 3.4,
       "filename": "frame_000102.png",
       "status": "complete",
-      "renderSeconds": 0.00258017,
-      "readbackSeconds": 0.6211165790009545,
-      "encodeSeconds": 0.36277617000450846,
-      "bytes": 3467207
+      "renderSeconds": 0.003557203,
+      "readbackSeconds": 0.6406964160050848,
+      "encodeSeconds": 0.4409122680008295,
+      "bytes": 4215395
     },
     {
       "frame": 103,
       "timestamp": 3.433333333333333,
       "filename": "frame_000103.png",
       "status": "complete",
-      "renderSeconds": 0.002772593,
-      "readbackSeconds": 0.6217504169981112,
-      "encodeSeconds": 0.35989458699623356,
-      "bytes": 3471908
+      "renderSeconds": 0.003307072,
+      "readbackSeconds": 0.6257507979971706,
+      "encodeSeconds": 0.4304505589971086,
+      "bytes": 4220751
     },
     {
       "frame": 104,
       "timestamp": 3.466666666666667,
       "filename": "frame_000104.png",
       "status": "complete",
-      "renderSeconds": 0.002955047,
-      "readbackSeconds": 0.6201355570010492,
-      "encodeSeconds": 0.36337830599950394,
-      "bytes": 3480026
+      "renderSeconds": 0.002661667,
+      "readbackSeconds": 0.6205707499975688,
+      "encodeSeconds": 0.46412950700323563,
+      "bytes": 4230909
     },
     {
       "frame": 105,
       "timestamp": 3.5,
       "filename": "frame_000105.png",
       "status": "complete",
-      "renderSeconds": 0.003196716,
-      "readbackSeconds": 0.619593340998108,
-      "encodeSeconds": 0.3733371649941546,
-      "bytes": 3487628
+      "renderSeconds": 0.002839572,
+      "readbackSeconds": 0.6229459210007917,
+      "encodeSeconds": 0.4386407199999667,
+      "bytes": 4235777
     },
     {
       "frame": 106,
       "timestamp": 3.533333333333333,
       "filename": "frame_000106.png",
       "status": "complete",
-      "renderSeconds": 0.002902986,
-      "readbackSeconds": 0.6159407260056469,
-      "encodeSeconds": 0.3789075539971236,
-      "bytes": 3494592
+      "renderSeconds": 0.002881352,
+      "readbackSeconds": 0.6173888460034505,
+      "encodeSeconds": 0.45153342899720883,
+      "bytes": 4243278
     },
     {
       "frame": 107,
       "timestamp": 3.5666666666666664,
       "filename": "frame_000107.png",
       "status": "complete",
-      "renderSeconds": 0.003459257,
-      "readbackSeconds": 0.6155247130009229,
-      "encodeSeconds": 0.38889992899930803,
-      "bytes": 3501788
+      "renderSeconds": 0.002771695,
+      "readbackSeconds": 0.6205092679956579,
+      "encodeSeconds": 0.5042389749942231,
+      "bytes": 4251088
     },
     {
       "frame": 108,
       "timestamp": 3.6,
       "filename": "frame_000108.png",
       "status": "complete",
-      "renderSeconds": 0.002790678,
-      "readbackSeconds": 0.6192049449964543,
-      "encodeSeconds": 0.3801517469983082,
-      "bytes": 3508451
+      "renderSeconds": 0.002808124,
+      "readbackSeconds": 0.6268245960018248,
+      "encodeSeconds": 0.47587800799374236,
+      "bytes": 4256709
     },
     {
       "frame": 109,
       "timestamp": 3.6333333333333333,
       "filename": "frame_000109.png",
       "status": "complete",
-      "renderSeconds": 0.003289086,
-      "readbackSeconds": 0.6173166649969062,
-      "encodeSeconds": 0.3868713780029793,
-      "bytes": 3514837
+      "renderSeconds": 0.002661879,
+      "readbackSeconds": 0.6152376840036595,
+      "encodeSeconds": 0.4612332359974971,
+      "bytes": 4263334
     },
     {
       "frame": 110,
       "timestamp": 3.6666666666666665,
       "filename": "frame_000110.png",
       "status": "complete",
-      "renderSeconds": 0.003619007,
-      "readbackSeconds": 0.6229032569972333,
-      "encodeSeconds": 0.38119411800289527,
-      "bytes": 3521418
+      "renderSeconds": 0.002861425,
+      "readbackSeconds": 0.6212066630032496,
+      "encodeSeconds": 0.46539878500334453,
+      "bytes": 4271798
     },
     {
       "frame": 111,
       "timestamp": 3.6999999999999997,
       "filename": "frame_000111.png",
       "status": "complete",
-      "renderSeconds": 0.002870904,
-      "readbackSeconds": 0.6164590620028321,
-      "encodeSeconds": 0.38621221399807837,
-      "bytes": 3527835
+      "renderSeconds": 0.002370971,
+      "readbackSeconds": 0.6216360450052889,
+      "encodeSeconds": 0.4998276099940995,
+      "bytes": 4279168
     },
     {
       "frame": 112,
       "timestamp": 3.7333333333333334,
       "filename": "frame_000112.png",
       "status": "complete",
-      "renderSeconds": 0.002563056,
-      "readbackSeconds": 0.6151280739941285,
-      "encodeSeconds": 0.341556204999506,
-      "bytes": 3535930
+      "renderSeconds": 0.003783175,
+      "readbackSeconds": 0.6135712139948737,
+      "encodeSeconds": 0.4841474030035897,
+      "bytes": 4287176
     },
     {
       "frame": 113,
       "timestamp": 3.7666666666666666,
       "filename": "frame_000113.png",
       "status": "complete",
-      "renderSeconds": 0.003209672,
-      "readbackSeconds": 0.6577314079986536,
-      "encodeSeconds": 0.3338970059994608,
-      "bytes": 3541988
+      "renderSeconds": 0.003128681,
+      "readbackSeconds": 0.6594236489981995,
+      "encodeSeconds": 0.5053754699983983,
+      "bytes": 4293950
     },
     {
       "frame": 114,
       "timestamp": 3.8,
       "filename": "frame_000114.png",
       "status": "complete",
-      "renderSeconds": 0.00297151,
-      "readbackSeconds": 0.6232348350022221,
-      "encodeSeconds": 0.3482407699993928,
-      "bytes": 3546324
+      "renderSeconds": 0.002965092,
+      "readbackSeconds": 0.6593000319990097,
+      "encodeSeconds": 0.5527919170053792,
+      "bytes": 4300424
     },
     {
       "frame": 115,
       "timestamp": 3.8333333333333335,
       "filename": "frame_000115.png",
       "status": "complete",
-      "renderSeconds": 0.002761932,
-      "readbackSeconds": 0.6478340639951057,
-      "encodeSeconds": 0.374410695003462,
-      "bytes": 3555977
+      "renderSeconds": 0.002713187,
+      "readbackSeconds": 0.6222834339932888,
+      "encodeSeconds": 0.5051996699985466,
+      "bytes": 4309319
     },
     {
       "frame": 116,
       "timestamp": 3.8666666666666667,
       "filename": "frame_000116.png",
       "status": "complete",
-      "renderSeconds": 0.002771932,
-      "readbackSeconds": 0.603400136998971,
-      "encodeSeconds": 0.35931030999927316,
-      "bytes": 3561255
+      "renderSeconds": 0.003429088,
+      "readbackSeconds": 0.6249026870063972,
+      "encodeSeconds": 0.5180285360038397,
+      "bytes": 4313840
     },
     {
       "frame": 117,
       "timestamp": 3.9,
       "filename": "frame_000117.png",
       "status": "complete",
-      "renderSeconds": 0.002508972,
-      "readbackSeconds": 0.610294067999348,
-      "encodeSeconds": 0.32115442800568417,
-      "bytes": 3568766
+      "renderSeconds": 0.002814058,
+      "readbackSeconds": 0.6290752010027063,
+      "encodeSeconds": 0.4465391490011825,
+      "bytes": 4322655
     },
     {
       "frame": 118,
       "timestamp": 3.933333333333333,
       "filename": "frame_000118.png",
       "status": "complete",
-      "renderSeconds": 0.002280117,
-      "readbackSeconds": 0.6040361530031078,
-      "encodeSeconds": 0.3230082400041283,
-      "bytes": 3574344
+      "renderSeconds": 0.003295026,
+      "readbackSeconds": 0.6274152859987225,
+      "encodeSeconds": 0.40024736300256336,
+      "bytes": 4326432
     },
     {
       "frame": 119,
       "timestamp": 3.966666666666667,
       "filename": "frame_000119.png",
       "status": "complete",
-      "renderSeconds": 0.002960108,
-      "readbackSeconds": 0.5580006840027636,
-      "encodeSeconds": 0.32197710999753326,
-      "bytes": 3578129
+      "renderSeconds": 0.003380328,
+      "readbackSeconds": 0.6204589789995225,
+      "encodeSeconds": 0.37609012000029907,
+      "bytes": 4334567
     }
   ]
 }
