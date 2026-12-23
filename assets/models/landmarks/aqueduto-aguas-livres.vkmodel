@@ -40,7 +40,7 @@
     ],
     "rootLength": 512,
     "simplifier": 0.05,
-    "defaultPainterScale": 0.25,
+    "defaultPainterScale": 1.0,
     "defaultTile": 1.0
   },
   "materials": {
@@ -123,7 +123,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -148,7 +148,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -173,7 +173,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -198,7 +198,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -223,7 +223,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -248,7 +248,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -273,7 +273,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -298,7 +298,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -323,7 +323,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -348,7 +348,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -373,7 +373,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -398,7 +398,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -423,7 +423,7 @@
       },
       "material": "mat_0_0",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -448,7 +448,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -473,7 +473,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -523,7 +523,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -573,7 +573,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -623,7 +623,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -673,7 +673,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -723,7 +723,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -773,7 +773,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -823,7 +823,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -873,7 +873,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -923,7 +923,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -973,7 +973,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1023,7 +1023,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1073,7 +1073,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1123,7 +1123,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1173,7 +1173,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1223,7 +1223,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1273,7 +1273,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1323,7 +1323,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1373,7 +1373,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1398,7 +1398,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -1423,7 +1423,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1448,7 +1448,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1473,7 +1473,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1498,7 +1498,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1523,7 +1523,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1548,7 +1548,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1573,7 +1573,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1598,7 +1598,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1623,7 +1623,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1648,7 +1648,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1673,7 +1673,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1698,7 +1698,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1723,7 +1723,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1748,7 +1748,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1773,7 +1773,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1798,7 +1798,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1823,7 +1823,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1848,7 +1848,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1873,7 +1873,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1898,7 +1898,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1923,7 +1923,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1948,7 +1948,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1973,7 +1973,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -1998,7 +1998,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2023,7 +2023,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2048,7 +2048,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2073,7 +2073,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2098,7 +2098,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2123,7 +2123,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2148,7 +2148,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2173,7 +2173,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2198,7 +2198,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2223,7 +2223,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2248,7 +2248,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2273,7 +2273,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2298,7 +2298,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2323,7 +2323,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2348,7 +2348,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2373,7 +2373,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2398,7 +2398,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2423,7 +2423,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2448,7 +2448,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2473,7 +2473,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2498,7 +2498,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2523,7 +2523,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2548,7 +2548,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2573,7 +2573,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2598,7 +2598,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2623,7 +2623,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2648,7 +2648,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2673,7 +2673,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2698,7 +2698,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2723,7 +2723,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2748,7 +2748,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2773,7 +2773,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2798,7 +2798,7 @@
       },
       "material": "mat_0_2",
       "tile": 1.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2823,7 +2823,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2848,7 +2848,7 @@
       },
       "material": "mat_0_2",
       "tile": 2.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2873,7 +2873,7 @@
       },
       "material": "mat_0_2",
       "tile": 2.5,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2898,7 +2898,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2923,7 +2923,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2948,7 +2948,7 @@
       },
       "material": "mat_0_0",
       "tile": 2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -2973,7 +2973,7 @@
       },
       "material": "mat_0_3",
       "tile": 1.2,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -2998,7 +2998,7 @@
       },
       "material": "mat_0_1",
       "tile": 1.2,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3023,7 +3023,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.9,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3048,7 +3048,7 @@
       },
       "material": "mat_0_4",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3073,7 +3073,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.8,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -3098,7 +3098,7 @@
       },
       "material": "mat_0_1",
       "tile": 0.7,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3135,7 +3135,7 @@
       },
       "material": "mat_0_5",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3160,7 +3160,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.9,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3185,7 +3185,7 @@
       },
       "material": "mat_0_4",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3210,7 +3210,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.8,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -3235,7 +3235,7 @@
       },
       "material": "mat_0_1",
       "tile": 0.7,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3272,7 +3272,7 @@
       },
       "material": "mat_0_5",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3297,7 +3297,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.9,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3322,7 +3322,7 @@
       },
       "material": "mat_0_4",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3347,7 +3347,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.8,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -3372,7 +3372,7 @@
       },
       "material": "mat_0_1",
       "tile": 0.7,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3409,7 +3409,7 @@
       },
       "material": "mat_0_5",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3434,7 +3434,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.9,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3459,7 +3459,7 @@
       },
       "material": "mat_0_4",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3484,7 +3484,7 @@
       },
       "material": "mat_0_3",
       "tile": 0.8,
-      "painterScale": 0.34
+      "painterScale": 1.0
     },
     {
       "op": "cut",
@@ -3509,7 +3509,7 @@
       },
       "material": "mat_0_1",
       "tile": 0.7,
-      "painterScale": 0.22
+      "painterScale": 1.0
     },
     {
       "op": "add",
@@ -3546,7 +3546,7 @@
       },
       "material": "mat_0_5",
       "tile": 0.8,
-      "painterScale": 0.55
+      "painterScale": 1.0
     }
   ],
   "impostor": {

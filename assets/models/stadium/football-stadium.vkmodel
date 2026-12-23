@@ -29,7 +29,7 @@
     ],
     "rootLength": 380,
     "simplifier": 0.05,
-    "defaultPainterScale": 0.25,
+    "defaultPainterScale": 1.0,
     "defaultTile": 1.0
   },
   "materials": {
@@ -361,7 +361,7 @@
     "defaults": {
       "layer": "Opaque",
       "simplifier": 0.035,
-      "painterScale": 0.25,
+      "painterScale": 1.0,
       "sdfBias": 0.25,
       "tile": 1.0,
       "detailBuckets": [
