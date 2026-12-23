@@ -340,6 +340,73 @@ Types/constants (GLSL std430 mirror of `src/render/passes/octree/DynamicSdfRecor
 - `RM_DYN_MORTAR_LATTICE = 10u`: recessed rounded-box mortar backing SDF carved by per-detached-brick spheres from `rmDynPlanes[meta.y..meta.y+meta.z]`.
 - `RaymarchDynamicShade.glsl`: `vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material, vec3 rd)` — dynamic surface shading with scene UBO lights, dynamic SDF shadows (`solidShadowTraceRange` + `rmDynamicOccluded` via `rmDynamicShadowSkipBody`; chip/dust do not cast), analytic cavity/edge/floor-contact AO, warm floor bounce, roughness/Fresnel-driven Blinn specular, exposed fracture/edge wear highlights, grazing rim response, fired-clay brick/limestone mortar grain for types 6/7/10 plus wall/fragment colour, Henyey-Greenstein forward scattering for illuminated dust, metallic sphere secondary reflection with procedural-sky fallback and chip/dust treatment.
 
+### Painted river surface (`RiverSurface.glsl`)
+
+`RiverSurface.glsl` is a pure (no bindings/uniforms) helper included after the noise include guard and before `SolidSurface.glsl` in `RaymarchShadeBody.glsl`. It composites a continuous 3D procedural flowing-water texture over the base terrain material sampled by the solid shader. Rivers are painted by `RiverPaintBrush` (`src/geometry/brushes/brush/RiverPaintBrush.*`), which preserves the underlying woodland/`LAND_BRUSH_INDEX` material and writes the reserved marker HSV `(0, 4, 4)`; valid authored HSV uses S/V in `[0, 1]` and never triggers the marker.
+
+Constants: `RIVER_SURFACE_HSV_MARKER = (0, 4, 4)` (mirror of `RiverPaintBrush::markerHsv()`), `RIVER_SURFACE_HSV_VALID_MAX = 1.0`, `RIVER_SURFACE_DEFAULT_WATER_COLOR = (0.045, 0.095, 0.115)`, `RIVER_SURFACE_DEFAULT_FLOW_SPEED = 2.4` (m/s base), `RIVER_SURFACE_DEFAULT_FOAM = 1.0`, `RIVER_SURFACE_DEFAULT_WETNESS = 1.0`, `RIVER_SURFACE_FALLBACK_BRIGHTNESS = 0.08`, `RIVER_SURFACE_FALLBACK_FLOW = (0, 1)`, `RIVER_SURFACE_MAX_SLOPE = 4.0`, flow-speed factors `0.65..1.75` over `smoothstep(0.02, 0.70, slope)`. CPU mirrors: `src/world/scenes/RiverSurfaceConfig.hpp/.cpp` (`downhillDirection`, `slopeSteepness`, `flowSpeedForSlope`, `fromSceneValue`/`toSceneValue`).
+
+- `bool riverSurfaceMarkerPresent(vec3 hsv)` — true when HSV has any marker contamination (`x > 360` or `y/z > 1`), including interpolated border vertices; the hook consumes the marker and resets HSV to neutral.
+- `float riverSurfaceHsvMask(vec3 hsv)` — smooth 0..1 corridor mask from `max(hsv.y, hsv.z)` (`0` for neutral/valid HSV, `1` for `(0,4,4)`), giving soft wet edges across an octree-cell boundary.
+- `vec2 riverSurfaceDownhill(vec3 geomN)` — normalized `geomN.xz` (downhill for a heightfield: normal ∝ `(-dH/dx, 1, -dH/dz)`); flat/degenerate normals fall back to normalized `(0, 1)`.
+- `float riverSurfaceSlope(vec3 geomN)` — `clamp(length(geomN.xz) / max(abs(geomN.y), 1e-3), 0, 4)` (tan slope).
+- `float riverSurfaceFlowSpeed(vec3 geomN, float baseFlowSpeed)` — base speed times `mix(0.65, 1.75, smoothstep(0.02, 0.70, slope))`.
+- `float riverSurfaceHeightSample(vec3 p, vec2 flowDir, float advance, out float band, out float ripple, out float sparkle)` — world-space anisotropic 3D Perlin/fBm layers (band/ripple/sparkle) advected downstream by `advance = time * flowSpeed`; stretched along flow and spatially meandered, no UV tiling or seams.
+- `RiverSurfaceResult riverSurfaceShade(vec3 baseAlbedo, vec3 baseNormal, vec3 geomNormal, vec3 pos, vec3 viewDir, float baseRoughness, float baseReflectionStrength, float timeSeconds, float markerMask, vec3 waterColor, float baseFlowSpeed, float foamStrength, float wetnessStrength)` — returns `{albedo, normal, roughness, reflectionStrength, specularStrength, wetness, foam}`. Preserves base texture detail in absorbed shallow water/wet margins, adds meandering flow bands/ripple sparkle/foam on steep reaches, perturbs the water normal from the finite-difference ripple gradient, lowers roughness with spatial variation and raises reflection strength for the existing Fresnel mirror path.
+- `RiverSurfaceResult riverSurfaceShadeDefault(vec3 baseAlbedo, vec3 baseNormal, vec3 geomNormal, vec3 pos, vec3 viewDir, float baseRoughness, float baseReflectionStrength, float timeSeconds, float markerMask)` — same using the CPU-mirrored default configuration values.
+
+No new uniform is required: the hook passes the existing `sky.windTime` clock and `ubo.viewPosition - pos`. Scene `sceneConfiguration.riverPaint.{enabled,width,tile}` drive CPU painting; `flowSpeed/waterColor/foam/wetness` are parsed/validated on the CPU and currently match the shader defaults — wiring per-scene shader overrides would require forwarding those values into the full `riverSurfaceShade(...)` overload through a future UBO extension (the minimal hook below uses `riverSurfaceShadeDefault`).
+
+Required integration hook (main-owned shaders, applied after the procedural-materials changes):
+
+1. In `shaders/includes/octree/RaymarchShadeBody.glsl`, immediately before `#include "../solid/SolidSurface.glsl"`:
+```glsl
+#include "RiverSurface.glsl"
+```
+2. In `shaders/includes/solid/SolidSurface.glsl`, after the dynamic surface-water/wet-material block and before `// ── Scene-owned lighting ──`:
+```glsl
+    // Painted river surface overlay (RiverPaintBrush HSV marker).
+    if (riverSurfaceMarkerPresent(hsvColor)) {
+        const float riverMask = riverSurfaceHsvMask(hsvColor);
+        const RiverSurfaceResult river = riverSurfaceShadeDefault(
+            albedoColor, worldNormal, geomN, fragPosWorld,
+            normalize(ubo.viewPosition - fragPosWorld),
+            roughnessValue,
+            clamp(c0.reflectionStrength * w.x + c1.reflectionStrength * w.y +
+                  c2.reflectionStrength * w.z, 0.0, 1.0),
+            sky.windTime, riverMask);
+        albedoColor = river.albedo;
+        worldNormal = river.normal;
+        roughnessValue = river.roughness;
+        c0.reflectionStrength = c1.reflectionStrength = c2.reflectionStrength =
+            river.reflectionStrength;
+        c0.specularParams.x = max(c0.specularParams.x, river.specularStrength);
+        c1.specularParams.x = max(c1.specularParams.x, river.specularStrength);
+        c2.specularParams.x = max(c2.specularParams.x, river.specularStrength);
+        hsvColor = vec3(0.0, 0.5, 0.5); // consume the marker tint
+    }
+```
+3. In `shaders/includes/octree/RaymarchShadeBody.glsl` compact water-only `rmShadeSolidHit`, after `vec4 blendedSpec = ...;` and before `float aoBlend = ...;`:
+```glsl
+    if (riverSurfaceMarkerPresent(h.blend.hsv)) {
+        const float riverMask = riverSurfaceHsvMask(h.blend.hsv);
+        const RiverSurfaceResult river = riverSurfaceShadeDefault(
+            albedoColor, worldNormal, geomN, pos,
+            normalize(ubo.viewPosition - pos), roughnessValue,
+            clamp(c0.reflectionStrength * w.x + c1.reflectionStrength * w.y +
+                  c2.reflectionStrength * w.z, 0.0, 1.0),
+            sky.windTime, riverMask);
+        albedoColor = river.albedo;
+        worldNormal = river.normal;
+        roughnessValue = river.roughness;
+        blendedSpec.x = max(blendedSpec.x, river.specularStrength);
+        c0.reflectionStrength = c1.reflectionStrength = c2.reflectionStrength =
+            river.reflectionStrength;
+        h.blend.hsv = vec3(0.0, 0.5, 0.5); // consume the marker tint
+    }
+```
+The hook runs before direct lighting, GI publication (`fragIndirectAlbedo`/`fragIndirectNormal`), specular and environment reflection, so shadows, lighting, GI and reflections use the updated albedo/normal/roughness/reflection strength.
+
 ### HSV neutral check
 - `RaymarchShadeBody.glsl` applies brush HSV tints when `hsvColor != (0, 0.5, 0.5)` (hue/saturation/value differ from neutral), matching `SolidSurface.glsl`; hue-zero saturation/value tints (concrete, grass, white paint, metal) are no longer skipped.
 
