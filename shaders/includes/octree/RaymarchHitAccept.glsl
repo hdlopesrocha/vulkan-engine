@@ -46,15 +46,15 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
         // to face the ray later, so accepting the front crossing preserves
         // closed solids.
         normal = rmCsgNormal(node, p, material, normalEps);
-        if (snowActive()) normal = snowAdjustNormal(p, baseNormal, normal);
+        // rmCsgNormal samples the final field including snow when active.
         return frontCrossing || dot(normalize(normal), rd) < 0.0;
     }
     normal = rmDisplacedNormal(node, material, p, baseNormal, normalEps,
                                displacement);
     if (snowActive()) {
-        const float terrainDisplacement = displacement;
-        normal = snowAdjustNormal(p, baseNormal, normal);
-        displacement = terrainDisplacement + snowHeight(p, baseNormal);
+        // The central normal already includes the snow shell; keep the
+        // terrain+snow depth only for displacement telemetry.
+        displacement += snowHeight(p, baseNormal);
     }
     return dot(normalize(normal), rd) < 0.0;
 }

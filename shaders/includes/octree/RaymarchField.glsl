@@ -196,23 +196,28 @@ float rmBaseFieldExLipMaterial(uint id, vec3 p, int material, bool waterRoot,
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         if (d.procedural) {
             vec2 uvS = rmNodes[id].hsv1.xy;
-            matBand = max(d.maxAbs, 1.0e-4);
             int last = max(int(proceduralMaterialParams.length()) - 1, 0);
             int profileBase = clamp(brushBaseIndex(material), 0, last);
-            const uint ppSeed = proceduralMaterialParams[profileBase].header.w;
-            const float Lq = max(proceduralMaterialParams[profileBase].lipParams.x, 1.0e-4);
-            invLq = proceduralMaterialParams[profileBase].lipParams.y > 0.0
-                        ? proceduralMaterialParams[profileBase].lipParams.y
-                        : 1.0 / Lq;
-            const float ws = proc3WorldScale(uvS, 1.0);
-            tileWorld = 1.0 / max(ws, 1.0e-6);
-            const int technique = clamp(
-                int(proceduralMaterialParams[profileBase].componentB.z + 0.5), 0, 2);
-            geomShift = technique == PROC3_TECH_SURFACE_SHIFT;
-            const float Lshift =
-                geomShift ? (1.65f * abs(matBand) * Lq / max(tileWorld, 1.0e-6))
-                      : 0.0;
-            Lmat = geomShift ? (LB + Lshift) : max(LB, 1.0);
+            const ProceduralTextureParamsGpu pp = proceduralMaterialParams[profileBase];
+            const uint ppSeed = pp.header.w;
+            const float Lq = max(pp.lipParams.x, 1.0e-4);
+            invLq = 1.0 / Lq;
+            const float wsBase = proc3WorldScale(uvS, 1.0);
+            const float wsEff = proc3CoordinateWorldScaleField(
+                pp.lipParams.z, wsBase);
+            tileWorld = 1.0 / max(wsEff, 1.0e-6);
+            // Graph-backed profiles and explicit SurfaceShift recipes use the
+            // scalar d(p)-h(p) path; legacy family Union/Intersection recipes
+            // keep the shell CSG with bounded scalar detail on top.
+            geomShift = proc3BrushIsSurfaceShift(material);
+            const float effMax = max(
+                proc3BrushDisplacementMaxAbs(material, uvS, 1.0), 1.0e-4);
+            matBand = effMax;
+            const float Lshift = geomShift
+                ? proc3BrushShiftLipschitzWorld(material, uvS, 1.0) : 0.0;
+            const float Ldetail = geomShift ? 0.0
+                : proc3BrushDetailLipschitzWorld(material, uvS, 1.0);
+            Lmat = geomShift ? (LB + Lshift) : (max(LB, 1.0) + Ldetail);
             outerBand = matBand + extraBand + baseError;
             maxDisp = matBand;
             geomSeed = ppSeed;
@@ -295,8 +300,14 @@ float rmBaseFieldExLipMaterial(uint id, vec3 p, int material, bool waterRoot,
         vec2 uvS = rmNodes[id].hsv1.xy;
         float shiftWorld;
         float rawSd;
+        int lastBase = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int profileBase = clamp(brushBaseIndex(material), 0, lastBase);
+        const float rawRelief = proc3IsLabBrush(material)
+            ? proc3BrushReliefMeters(material)
+            : proc3TableReliefMeters(profileBase);
         procProceduralBrushGeometry(material, geomSeed, p, uvS, 1.0,
-                                    matBand, geomShift, false, shiftWorld, rawSd);
+                                    rawRelief, geomShift, false, shiftWorld,
+                                    rawSd);
         if (geomShift) {
             float f = base - shiftWorld;
             lip = Lmat;
@@ -306,10 +317,19 @@ float rmBaseFieldExLipMaterial(uint id, vec3 p, int material, bool waterRoot,
         }
         csgField = true;
         float materialSdf = rawSd * max(tileWorld, 1.0e-6) * invLq;
-        float R = matBand;
+        float R = rawRelief;
         float shell = abs(base) - R;
         float addSolid = min(base, max(materialSdf, shell));
         float carved = max(addSolid, min(materialSdf, R - abs(base)));
+        // Multi-scale asymmetric detail applied to the final CSG field:
+        // F(p) = F_csg(p) - h_detail(p), bounded by the Lmat detail term.
+        if (!proc3IsLabBrush(material) && R > 1.0e-6) {
+            const ProceduralTextureParamsGpu pp =
+                proceduralMaterialParams[profileBase];
+            const float wsBase = proc3WorldScale(uvS, 1.0);
+            const vec3 q = proc3CoordinateTransform(pp, p, wsBase);
+            carved -= proc3DetailDisplacementMeters(pp, q, R, pp.header.w);
+        }
         lip = Lmat;
         clearance = max(abs(carved) - baseError, 0.0);
         return carved;
@@ -393,14 +413,15 @@ float rmClampToMaterialCell(int material, uint node, vec3 p, vec3 rd,
             proceduralMaterialParams[base].componentB.w > 0.5 &&
             proc3TableReliefMeters(base) > 1.0e-6) {
             vec2 uvS = rmNodes[node].hsv1.xy;
-            float ws = proc3WorldScale(uvS, 1.0);
-            const vec4 cellParams = proceduralMaterialParams[base].cellParams;
-            const vec3 cellOffset = proceduralMaterialParams[base].cellOffset.xyz;
+            const float ws = proc3WorldScale(uvS, 1.0);
+            const ProceduralTextureParamsGpu pprof =
+                proceduralMaterialParams[base];
+            const vec4 cellParams = pprof.cellParams;
+            const vec3 q = proc3CoordinateTransform(pprof, p, ws);
+            const vec3 dq = proc3CoordinateDirection(pprof, rd, ws);
             cellDist = proc3CellBoundaryDistanceFields(
-                cellParams.xyz, int(cellParams.w + 0.5), cellOffset,
-                proceduralMaterialParams[base].shapeB.y,
-                proceduralMaterialParams[base].header.w,
-                p * ws, rd * ws);
+                cellParams.xyz, int(cellParams.w + 0.5), vec3(0.0),
+                pprof.shapeB.y, pprof.header.w, q, dq);
         }
     } else
 #endif
@@ -592,43 +613,67 @@ float rmRejectStep(bool csgField, int material, float nodeSize, float eps) {
     return max(eps, feature * 0.125);
 }
 
-// Gradient of the combined field for a CSG secondary hit. The primary normal
-// (trilinear gradient) is not valid once min/max selects the secondary field,
-// so use a regular-tetrahedron finite difference of rmFieldEx itself. The
-// stencil is clamped to half the owning cell to avoid mixing neighbour cells.
-vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {
-    const vec3 kTetra[4] = vec3[4](
-        vec3( 0.57735026919,  0.57735026919,  0.57735026919),
-        vec3( 0.57735026919, -0.57735026919, -0.57735026919),
-        vec3(-0.57735026919,  0.57735026919, -0.57735026919),
-        vec3(-0.57735026919, -0.57735026919,  0.57735026919)
-    );
+// ── Final-field central-difference normal ─────────────────────────────────
+// Samples the canonical final displaced field (original trilinear geometry +
+// material displacement/CSG/detail + geometric effects + snow) so primary,
+// shadow, AO, water/reflection/refraction and indirect hits share one normal
+// contract. The epsilon is adaptive: it follows the hit screen footprint
+// passed by the caller, is lifted to a cell-relative precision floor, and is
+// clamped inside the owning cell so the stencil never mixes neighbour cells.
+float rmFinalFieldSample(uint id, vec3 p, int material) {
+    SurfaceGeometryResult r = rmEvaluateSurfaceGeometry(
+        id, p, material, false,
+        SURF_GEO_SNOW | SURF_GEO_EFFECTS | SURF_GEO_PROCEDURAL |
+        SURF_GEO_GRAPH | SURF_GEO_PATTERN_CSG | SURF_GEO_DISPLACEMENT);
+    return r.valid ? r.field : 1.0e30;
+}
 
+vec3 rmFinalFieldCentralNormal(uint id, vec3 p, int material, float eps,
+                               vec3 fallbackNormal) {
     vec3 mn = rmNodeMin(id);
     vec3 cellMax = mn + vec3(rmNodeSize(id));
     vec3 dFace = min(p - mn, cellMax - p);
     float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
-    float h = max(min(eps, faceDist * 0.5), 1.0e-6);
+    const float cellSize = max(rmNodeSize(id), 1.0e-5);
+    const float precFloor = max(1.0e-5 * max(1.0, length(p)), 1.0e-6);
+    const float preferred = max(eps, cellSize * 2.0e-4);
+    const float faceLimit = max(faceDist * 0.45, 1.0e-6);
+    float h = clamp(preferred, precFloor, faceLimit);
+    vec3 fb = fallbackNormal;
+    if (dot(fb, fb) <= 1.0e-12) fb = rmNodeNormal(id, p);
+    if (dot(fb, fb) <= 1.0e-12) fb = vec3(0.0, 1.0, 0.0);
+    fb = normalize(fb);
 
-    vec3 grad = vec3(0.0);
-    float f0 = 0.0;
-    for (int i = 0; i < 5; ++i) {
-        float b, m;
-        bool c;
-        const int ti = max(i - 1, 0);
-        const vec3 sampleP = p + kTetra[ti] * ((i == 0) ? 0.0 : h);
-        float fi = rmBaseFieldEx(id, sampleP, material, false, b, m, c);
-        if (i == 0) {
-            if (!rmIsFinite(fi)) return rmNodeNormal(id, p);
-            f0 = fi;
-        } else if (rmIsFinite(fi)) {
-            grad += (fi - f0) * kTetra[ti];
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const float hs = max(h, 1.0e-6);
+        float fxp = rmFinalFieldSample(id, p + vec3(hs, 0.0, 0.0), material);
+        float fxm = rmFinalFieldSample(id, p - vec3(hs, 0.0, 0.0), material);
+        float fyp = rmFinalFieldSample(id, p + vec3(0.0, hs, 0.0), material);
+        float fym = rmFinalFieldSample(id, p - vec3(0.0, hs, 0.0), material);
+        float fzp = rmFinalFieldSample(id, p + vec3(0.0, 0.0, hs), material);
+        float fzm = rmFinalFieldSample(id, p - vec3(0.0, 0.0, hs), material);
+        if (!rmIsFinite(fxp) || !rmIsFinite(fxm) || !rmIsFinite(fyp) ||
+            !rmIsFinite(fym) || !rmIsFinite(fzp) || !rmIsFinite(fzm))
+            return fb;
+        vec3 grad = vec3(fxp - fxm, fyp - fym, fzp - fzm) / (2.0 * hs);
+        float gl = dot(grad, grad);
+        if (rmIsFinite(gl) && gl > 1.0e-14 && !isnan(gl)) {
+            return normalize(grad);
+        }
+        // Degenerate (near-zero gradient or precision cancellation): retry
+        // once with a wider cell-clamped stencil before falling back.
+        if (attempt == 0) {
+            h = min(max(hs * 4.0, precFloor * 4.0), faceLimit);
+            if (h <= hs * 1.01) break;
         }
     }
-    grad *= 3.0 / (4.0 * h);
-    float gl = dot(grad, grad);
-    if (!(gl > 1.0e-12) || isnan(gl) || isinf(gl)) return rmNodeNormal(id, p);
-    return normalize(grad);
+    return fb;
+}
+
+// Gradient of the combined field for a CSG / geometric-effect hit.
+vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {
+    return rmFinalFieldCentralNormal(id, p, material, eps,
+                                     rmNodeNormal(id, p));
 }
 
 // Secant refinement of a hit accepted inside the (possibly screen-space
@@ -671,8 +716,12 @@ float rmTessLevel(uint id, int material, vec3 p) {
 vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
                        float eps, out float dispAtHit) {
     dispAtHit = 0.0;
-    if (!brushIsValid(material) || !rmDisplacementActive(material)) return baseNormal;
-    // CSG secondary hits use the combined-field gradient instead.
+    const bool dispActive = brushIsValid(material) &&
+                            rmDisplacementActive(material);
+    const bool snowOn = snowActive();
+    if (!dispActive && !snowOn) return baseNormal;
+    // CSG secondary hit normals are resolved by rmCsgNormal; this entry point
+    // is for scalar displacement/snow hits.
     if (rmSecondaryCsgActive(material)
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         || rmProceduralCsgActive(material)
@@ -680,53 +729,22 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
         )
         return baseNormal;
 
-    RmDisplacement d = rmDisplacementParams(material);
-    if (!d.enabled) return baseNormal;
-    MaterialMappingNamed m = materialMappingNamed(materials[brushBaseIndex(material)]);
-    int texType = int(rmNodes[id].hsv0.w + 0.5);
-    vec2 uvScale = rmNodes[id].hsv1.xy;
-    float dispLod = rmFieldDisplacementLod;
-
-    const vec3 kTetra[4] = vec3[4](
-        vec3( 0.57735026919,  0.57735026919,  0.57735026919),
-        vec3( 0.57735026919, -0.57735026919, -0.57735026919),
-        vec3(-0.57735026919,  0.57735026919, -0.57735026919),
-        vec3(-0.57735026919, -0.57735026919,  0.57735026919)
-    );
-
-    // Keep the tetra stencil inside the owning cell when the hit is close to a
-    // shared face: the trilinear polynomial is defined outside, but its
-    // gradient is not the neighbour's, and mixing cells would create a normal
-    // seam exactly at the boundary.
-    vec3 mn = rmNodeMin(id);
-    vec3 cellMax = mn + vec3(rmNodeSize(id));
-    vec3 dFace = min(p - mn, cellMax - p);
-    float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
-    float h = max(min(eps, faceDist * 0.5), 1e-6);
-    // The four tetrahedron vertices are centered on p (sum e_i = 0), so
-    // (3/(4h)) * sum_i f(p + h e_i) e_i is already the exact linear gradient;
-    // the previous center sample cancelled out of the sum and only served
-    // dispAtHit. Sample the four vertices directly and report their average
-    // as the scalar displacement for debug telemetry.
-    float dispSum = 0.0;
-    vec3 gradDisp = vec3(0.0);
-    for (int i = 0; i < 4; ++i) {
-        vec3 q = p + kTetra[i] * h;
-        // Recompute the base normal at the sample so the triplanar weights
-        // follow the real surface orientation instead of freezing the hit
-        // basis (the field itself does the same during the march).
-        vec3 nq = rmNodeNormal(id, q);
-        float fi = rmDisplacementValue(d, m, material, texType, uvScale, q, nq, dispLod);
-        dispSum += fi;
-        gradDisp += fi * kTetra[i];
+    const bool debugDisp = ubo.debugMode == DEBUG_MODE_DISPLACEMENT_MAGNITUDE ||
+                           ubo.debugMode == DEBUG_MODE_DISPLACEMENT_BOUNDS;
+    if (debugDisp && dispActive) {
+        RmDisplacement d = rmDisplacementParams(material);
+        if (d.enabled) {
+            MaterialMappingNamed m =
+                materialMappingNamed(materials[brushBaseIndex(material)]);
+            int texType = int(rmNodes[id].hsv0.w + 0.5);
+            vec2 uvScale = rmNodes[id].hsv1.xy;
+            dispAtHit = rmDisplacementValue(d, m, material, texType, uvScale,
+                                            p, baseNormal, rmFieldDisplacementLod);
+            if (snowOn) dispAtHit += snowHeight(p, baseNormal);
+        }
     }
-    dispAtHit = dispSum * 0.25;
-    gradDisp *= 3.0 / (4.0 * h);
-
-    vec3 g = baseNormal - gradDisp;
-    float gl = dot(g, g);
-    if (!(gl > 1e-12) || isnan(gl) || isinf(gl)) return baseNormal;
-    return normalize(g);
+    // Final-field central difference over base + scalar displacement + snow.
+    return rmFinalFieldCentralNormal(id, p, material, eps, baseNormal);
 }
 
 #endif // RAYMARCHFIELD_GLSL

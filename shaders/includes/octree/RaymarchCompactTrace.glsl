@@ -94,27 +94,37 @@ float rmIndirectGeoField(uint node, int material, vec3 p,
 }
 
 vec3 rmIndirectGeoNormal(uint node, int material, vec3 p, float eps) {
-    const vec3 kTetra[4] = vec3[4](
-        vec3( 0.57735026919,  0.57735026919,  0.57735026919),
-        vec3( 0.57735026919, -0.57735026919, -0.57735026919),
-        vec3(-0.57735026919,  0.57735026919, -0.57735026919),
-        vec3(-0.57735026919, -0.57735026919,  0.57735026919));
     const vec3 mn = rmNodeMin(node);
     const vec3 cellMax = mn + vec3(rmNodeSize(node));
     const vec3 dFace = min(p - mn, cellMax - p);
     const float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
-    const float h = max(min(eps, faceDist * 0.5), 1.0e-6);
-    vec3 grad = vec3(0.0);
-    for (int i = 0; i < 4; ++i) {
+    const float cellSize = max(rmNodeSize(node), 1.0e-5);
+    const float precFloor = max(1.0e-5 * max(1.0, length(p)), 1.0e-6);
+    const float faceLimit = max(faceDist * 0.45, 1.0e-6);
+    float h = clamp(max(eps, cellSize * 2.0e-4), precFloor, faceLimit);
+    vec3 fb = rmNodeNormal(node, p);
+    if (dot(fb, fb) <= 1.0e-12) fb = vec3(0.0, 1.0, 0.0);
+    fb = normalize(fb);
+    vec3 sampleField[6];
+    for (int i = 0; i < 6; ++i) {
+        vec3 o = vec3(0.0);
+        if (i == 0) o = vec3(h, 0.0, 0.0);
+        else if (i == 1) o = vec3(-h, 0.0, 0.0);
+        else if (i == 2) o = vec3(0.0, h, 0.0);
+        else if (i == 3) o = vec3(0.0, -h, 0.0);
+        else if (i == 4) o = vec3(0.0, 0.0, h);
+        else o = vec3(0.0, 0.0, -h);
         float lipDummy, clearDummy;
-        const float fi = rmIndirectGeoField(node, material,
-                                            p + kTetra[i] * h,
-                                            lipDummy, clearDummy);
-        if (rmIsFinite(fi)) grad += fi * kTetra[i];
+        float fi = rmIndirectGeoField(node, material, p + o,
+                                      lipDummy, clearDummy);
+        if (!rmIsFinite(fi)) return fb;
+        sampleField[i] = vec3(fi);
     }
-    grad *= 3.0 / (4.0 * h);
+    vec3 grad = vec3(sampleField[0].x - sampleField[1].x,
+                     sampleField[2].x - sampleField[3].x,
+                     sampleField[4].x - sampleField[5].x) / (2.0 * h);
     const float gl = dot(grad, grad);
-    if (!(gl > 1.0e-12) || isnan(gl) || isinf(gl)) return rmNodeNormal(node, p);
+    if (!(gl > 1.0e-14) || isnan(gl) || isinf(gl)) return fb;
     return normalize(grad);
 }
 

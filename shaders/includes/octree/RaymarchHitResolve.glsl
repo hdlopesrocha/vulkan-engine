@@ -152,8 +152,8 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     } else if (rmFieldDisplacementActive(material)) {
         // rmHitAllowed already evaluated normal(grad(base - disp)) at this
         // exact hit (same base normal and epsilon) and used it for the
-        // visibility test. Re-running the four-tap displacement gradient here
-        // duplicated that work. Reuse the accepted normal.
+        // visibility test. Re-running the final-field central-difference
+        // normal here duplicated that work. Reuse the accepted normal.
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
             ? normalize(acceptedNormal) : baseNormal;
     } else {

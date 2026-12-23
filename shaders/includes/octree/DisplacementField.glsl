@@ -176,6 +176,10 @@ RmDisplacement rmDisplacementParams(int material) {
             if (ubo.displacementEnabled != 0u) {
                 float reliefM = proc3BrushReliefMeters(material);
                 if (reliefM > 1.0e-6) {
+                    // Effective bound includes asymmetric gains, strength and
+                    // multi-scale detail; reliefM remains the raw amplitude.
+                    float effM = max(reliefM, proc3BrushDisplacementMaxAbs(
+                        material, vec2(1.0), 1.0));
                     d.enabled = true;
                     d.procedural = true;
                     d.material = material;
@@ -183,8 +187,8 @@ RmDisplacement rmDisplacementParams(int material) {
                     d.frequency = 1.0;
                     d.offset = 0.0;
                     d.strength = 1.0;
-                    d.bounds = reliefM;
-                    d.maxAbs = reliefM;
+                    d.bounds = effM;
+                    d.maxAbs = effM;
                     d.textureIndex = -1;
                     d.pattern = 0;
                     d.operation = RM_SECONDARY_DISPLACE;
@@ -203,6 +207,8 @@ RmDisplacement rmDisplacementParams(int material) {
             if (ubo.displacementEnabled != 0u) {
                 float reliefM = proc3TableReliefMeters(base);
                 if (reliefM > 1.0e-6) {
+                    float effM = max(reliefM, proc3BrushDisplacementMaxAbs(
+                        material, vec2(1.0), 1.0));
                     d.enabled = true;
                     d.procedural = true;
                     d.material = material;
@@ -210,8 +216,8 @@ RmDisplacement rmDisplacementParams(int material) {
                     d.frequency = 1.0;
                     d.offset = 0.0;
                     d.strength = 1.0;
-                    d.bounds = reliefM;
-                    d.maxAbs = reliefM;
+                    d.bounds = effM;
+                    d.maxAbs = effM;
                     d.textureIndex = -1;
                     d.pattern = 0;
                     d.operation = RM_SECONDARY_DISPLACE;
@@ -453,7 +459,7 @@ float rmDisplacementBoundForMaterial(int material) {
     if (proc3IsLabBrush(material)) {
         if (ubo.displacementEnabled == 0u || !proc3BrushEnabled(material))
             return geoBound;
-        const float relief = proc3BrushReliefMeters(material);
+        const float relief = proc3BrushDisplacementMaxAbs(material, vec2(1.0), 1.0);
         return (relief > 1.0e-6 ? relief : 0.0) + geoBound;
     }
     if (brushIsProcedural(material)) {
@@ -464,7 +470,7 @@ float rmDisplacementBoundForMaterial(int material) {
             // the legacy/pattern fallback; disabled or zero-relief procedural
             // materials therefore have no displacement on either path.
             if (ubo.displacementEnabled == 0u) return geoBound;
-            const float relief = proc3TableReliefMeters(base);
+            const float relief = proc3BrushDisplacementMaxAbs(material, vec2(1.0), 1.0);
             return (relief > 1.0e-6 ? relief : 0.0) + geoBound;
         }
         // componentB.w <= 0.5 falls through to material mapping/legacy/pattern
@@ -1587,13 +1593,15 @@ float rmDisplacementValue(RmDisplacement d, MaterialMappingNamed m, int material
         procProceduralBrushGeometry(material, ppSeed, p, uvScale, 1.0,
                                     abs(d.amplitude), true, false, shiftWorld,
                                     rawSd);
-        return clamp(shiftWorld, -d.amplitude, d.amplitude);
+        float shiftBound = max(d.bounds, abs(d.amplitude));
+        return clamp(shiftWorld, -shiftBound, shiftBound);
 #else
         // True 3D SDF procedural field: q = worldPos * worldUVScale. The
         // evaluator returns signed relief in [-1,1]; multiply by the physical
         // metre amplitude and clamp to the conservative material bound.
         float relief = proc3DisplacementMeters(material, p, uvScale, 1.0);
-        return clamp(relief, -d.amplitude, d.amplitude);
+        float shiftBound = max(d.bounds, abs(d.amplitude));
+        return clamp(relief, -shiftBound, shiftBound);
 #endif
     }
 #endif
@@ -1637,10 +1645,20 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
     }
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (d.procedural) {
-        // The 3D field repeats over one world tile (1 / uvScale); its cells,
-        // wall thickness and shell relief set the smallest resolved feature.
-        // This is the declared band limit for the conservative CSG step.
-        float tile = 1.0 / max(max(abs(uvScale.x), abs(uvScale.y)), 1.0e-6);
+        // The 3D field repeats over one world tile (1 / uvScale), shortened
+        // by the profile coordinate frequency; cells, wall thickness and
+        // shell relief set the smallest resolved feature.
+        const float baseWs = 0.5 * (abs(uvScale.x) + abs(uvScale.y));
+        float freq = 1.0;
+        if (proc3IsLabBrush(d.material)) {
+            if (procLabActiveCount() > 0)
+                freq = proc3CoordinateFrequency(proceduralLab.entries[0].params);
+        } else {
+            int lastP = max(int(proceduralMaterialParams.length()) - 1, 0);
+            int baseP = clamp(brushBaseIndex(d.material), 0, lastP);
+            freq = proc3CoordinateFrequency(proceduralMaterialParams[baseP]);
+        }
+        const float tile = 1.0 / max(baseWs * freq, 1.0e-6);
         float cells = max(proc3BrushParams(d.material).shapeA.x, 2.0);
         if (proc3IsLabBrush(d.material)) {
             const int lc = procLabActiveCount();
