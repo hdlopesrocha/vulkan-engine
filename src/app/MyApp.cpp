@@ -22,6 +22,7 @@
 #include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/characters/HumanWalkAnimation.hpp"
+#include "src/app/controllers/MadeiraCinematicProject.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
@@ -2321,6 +2322,42 @@ void MyApp::ensureDesertPlantLayers(Scene& scene) {
             }
         }
     }
+}
+
+bool MyApp::sceneForestAssetsReady() const {
+    if (!world) return true;
+    const Scene& scene = world->activeScene();
+    const auto* local = dynamic_cast<const LocalScene*>(&scene);
+    if (!local) return true;
+    // VULKAN_TREE_SYNC_FOREST builds the scene forest inside loadScene() before
+    // contentReady; even an all-empty synchronous forest is already settled.
+    if (std::getenv("VULKAN_TREE_SYNC_FOREST") != nullptr) return true;
+    bool anyForestLayer = false;
+    bool allAttached = true;
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            const char* name = treebiome::layerName(
+                static_cast<treebiome::Family>(family), generation);
+            const Layer* layer = nullptr;
+            for (size_t i = 0; i < local->layerCount(); ++i) {
+                const Layer* candidate = local->layerAt(i);
+                if (candidate && candidate->name() == name) {
+                    layer = candidate;
+                    break;
+                }
+            }
+            if (!layer) continue;
+            anyForestLayer = true;
+            if (!layer->foliage() && !layer->impostor()) {
+                allAttached = false;
+                break;
+            }
+        }
+        if (!allAttached) break;
+    }
+    return MadeiraCinematicProject::sceneForestSettled(
+        anyForestLayer, allAttached, local->sceneForestRevision());
 }
 
 bool MyApp::sceneTestShapePicker(const scene::SceneTab& tab) const {
@@ -5228,6 +5265,8 @@ void MyApp::checkAnimationAutoTest() {
         else if (mode == "football_stadium" || mode == "football-stadium" ||
                  mode == "football_stadium_night" || mode == "football-stadium-night")
             wantedType = scene::kFootballStadiumType;
+        else if (MadeiraCinematicProject::isAutotestMode(mode))
+            wantedType = scene::kMadeiraRiverCinematicType;
         else if (mode == "human_walk" || mode == "human-walk" ||
                  mode == "human_character_walk" ||
                  mode == "human_character_walk_in_place" ||
@@ -5266,9 +5305,15 @@ void MyApp::checkAnimationAutoTest() {
             useRemote || !globalTrees_ ||
             (!globalTrees_->building() &&
              (!globalTrees_->complete() || globalTrees_->published()));
+        // Scene-local forests (Madeira/Lisbon) stamp off-thread and attach
+        // their per-layer foliage/impostor assets through LocalScene's late
+        // binding; an offline cinematic must wait for the settled forest
+        // before recording frames.
+        const bool sceneForestAssetsReadyNow =
+            useRemote || sceneForestAssetsReady();
         if (sceneContentReady() && !sceneContentLoading() && raymarchReady &&
             proceduralPipelinesReady && samplesReady && sdfGrassReady &&
-            sdfLeafReady && globalTreesReady) {
+            sdfLeafReady && globalTreesReady && sceneForestAssetsReadyNow) {
             // Require consecutive ready frames so the first post-content frame
             // has a chance to request and adopt the live procedural shader
             // variant before the offline render starts.
@@ -5332,7 +5377,8 @@ void MyApp::startPendingAnimationAutoTest() {
          mode == "football-stadium-night" || mode == "human_walk" ||
          mode == "human-walk" || mode == "human_character_walk" ||
          mode == "human_walk_in_place" || mode == "human-walk-in-place" ||
-         mode == "human_character_walk_in_place")
+         mode == "human_character_walk_in_place" ||
+         MadeiraCinematicProject::isAutotestMode(mode))
             ? SettingsDocument::loadActive().animationOutputDirectory()
             : "animation_autotest");
     if (mode == "encode") {
@@ -6516,6 +6562,72 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] matrix_sphere startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (MadeiraCinematicProject::isAutotestMode(mode)) {
+        const scene::SceneType* type =
+            sceneTypes_.find(scene::kMadeiraRiverCinematicType);
+        if (!type || !type->document) {
+            std::cout << "[AnimationStudioTest] madeira scene document missing "
+                         "from registry (expected "
+                      << MadeiraCinematicProject::kSceneFileName << ")\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        const uint32_t madeiraW = static_cast<uint32_t>(std::max(
+            16, envInt("VULKAN_ANIMATION_WIDTH",
+                       MadeiraCinematicProject::kDefaultWidth)));
+        const uint32_t madeiraH = static_cast<uint32_t>(std::max(
+            16, envInt("VULKAN_ANIMATION_HEIGHT",
+                       MadeiraCinematicProject::kDefaultHeight)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            MadeiraCinematicProject::kVideoFileName, outDir, madeiraW,
+            madeiraH);
+        applyPreviewOverride(rs);
+        const std::string scenePath = SettingsDocument::loadActive()
+            .documentPath(SettingsDocumentKind::Scene,
+                          MadeiraCinematicProject::kSceneFileName);
+        AnimationProject built = MadeiraCinematicProject::buildProject(
+            scenePath, type->document.get(), rs);
+        if (built.sequences.empty()) {
+            std::cout << "[AnimationStudioTest] madeira project build failed\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        animationStudio_->project() = std::move(built);
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string projectPath;
+        if (!saveAnimationAutoTestProject(
+                animationStudio_->project(),
+                MadeiraCinematicProject::kProjectFileName, &projectPath,
+                &saveErr)) {
+            std::cout << "[AnimationStudioTest] madeira save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved recipe project: "
+                  << projectPath
+                  << " frames=" << MadeiraCinematicProject::kFrameCount
+                  << " fps=" << MadeiraCinematicProject::kFrameRate
+                  << " duration=" << MadeiraCinematicProject::kDurationSeconds
+                  << " scene=" << scenePath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] madeira_river startRender "
+                         "failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

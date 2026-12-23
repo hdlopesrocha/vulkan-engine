@@ -4074,6 +4074,11 @@ public:
     bool sceneContentBusy() const {
         return sceneManager_ && sceneManager_->contentBusy();
     }
+    // True once every canonical scene-forest layer of the active scene has
+    // its late-bound foliage/impostor assets attached, or the scene has no
+    // scene-local forest. Used by headless animation autotests to wait for
+    // Madeira/Lisbon's asynchronous forest drain before recording.
+    bool sceneForestAssetsReady() const;
     // Start the scene server if settings.serveScene is set and it is not
     // running. Called before tessellation dispatch so the server sees every
     // chunk event of a fresh content build.
