@@ -21,7 +21,7 @@
 // Descriptor sets:
 //   set 0: scene layout (UniformObject binding 0, SkyUniform binding 6,
 //          materials/textures/wind field for the shared include libraries)
-//   set 1: brush parameters (shared prelude requirement)
+//   set 1: empty placeholder layout, left unbound (no shader reads set 1)
 //   set 2: octree node/root/compressed/dynamic-SDF tables
 //   set 3: binding 0 scene depth sampler, binding 1 previous colour history,
 //          binding 2 previous history depth, binding 3/4 visibility dummy

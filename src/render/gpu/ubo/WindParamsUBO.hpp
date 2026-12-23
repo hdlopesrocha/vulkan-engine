@@ -6,8 +6,9 @@
 
 // Canonical src/world/vegetation/impostor wind parameters UBO (std140, 80 B). Single
 // definition shared with the GLSL twin shaders/ubo/WindParamsUBO.glsl — same
-// names, fields and offsets; bound at set=2 binding=0 and uploaded verbatim
-// (write-on-change memcpy) by VegetationRenderer.
+// names, fields and offsets; bound at set 1 binding 0 (blade/depth) or set 2
+// binding 0 (impostor) and uploaded verbatim (write-on-change memcpy) by
+// VegetationRenderer.
 //
 // The shared-field direction was removed: the wind velocity is the 3D fBm
 // field and the per-blade sway direction is extracted from that field at each
