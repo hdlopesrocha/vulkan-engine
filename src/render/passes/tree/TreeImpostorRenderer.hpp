@@ -55,8 +55,10 @@ public:
     // stay listed so a widget can preview a family that is currently culled.
     std::vector<Layer::Id> treeLayers() const;
     bool hasTreeImpostor(Layer::Id layer) const;
-    // Descriptor set (combined image sampler) wrapping the layer's atlas, for
-    // ImGui::Image/ImDrawList::AddImageQuad. VK_NULL_HANDLE when absent.
+    // Dedicated ImGui backend descriptor set (its 1-binding SAMPLED_IMAGE
+    // layout) wrapping the layer's albedo atlas, for ImGui::Image or
+    // ImDrawList::AddImageQuad. Separate from the renderer's two-binding
+    // render descriptor set. VK_NULL_HANDLE when absent.
     VkDescriptorSet getAtlasImGuiDescSet(Layer::Id layer) const;
     // Optional display-name source used by the inspection API; when unset,
     // layerLabel() falls back to "Tree layer <id>".
@@ -97,7 +99,10 @@ private:
         // Shared by both atlas images (explicit LOD 0 for the shading data).
         VkSampler sampler = VK_NULL_HANDLE;
         VkDescriptorPool descPool = VK_NULL_HANDLE;
+        // Two-binding render set (albedo + shading atlas) used by draw().
         VkDescriptorSet descSet = VK_NULL_HANDLE;
+        // Separate backend-owned ImGui set wrapping only the albedo atlas.
+        VkDescriptorSet imguiDescSet = VK_NULL_HANDLE;
         bool enabled = true;
         // Render gate off + Impostor on: the billboard owns every distance,
         // including the near range where the SDF root is normally revealed.

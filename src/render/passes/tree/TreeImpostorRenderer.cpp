@@ -14,6 +14,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include <backends/imgui_impl_vulkan.h>
+
 namespace {
 struct ImpostorVertex {
     glm::vec2 position;
@@ -387,7 +389,7 @@ bool TreeImpostorRenderer::ensureAsset(
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     poolSize.descriptorCount = 2;
     DescriptorAllocator alloc{app->getDevice(), app};
-    asset.descPool = alloc.createPool(&poolSize, 1, 2, 0,
+    asset.descPool = alloc.createPool(&poolSize, 1, 1, 0,
                                       "TreeImpostorRenderer: descriptor pool");
     asset.descSet = alloc.allocateSet(asset.descPool, descSetLayout_,
                                       "TreeImpostorRenderer: descriptor set");
@@ -399,6 +401,16 @@ bool TreeImpostorRenderer::ensureAsset(
                     asset.sampler, asset.normalView,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         .flush();
+    if (asset.descSet == VK_NULL_HANDLE) return false;
+
+    // ImGui's backend owns its own 1-binding SAMPLED_IMAGE layout, so the
+    // two-binding render descriptor set cannot be passed to ImGui. Register the
+    // colour atlas view through the backend; the caller destroys the asset on
+    // failure, which removes this set through destroyAsset().
+    asset.imguiDescSet = static_cast<VkDescriptorSet>(
+        ImGui_ImplVulkan_AddTexture(asset.sampler, asset.view,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+    if (asset.imguiDescSet == VK_NULL_HANDLE) return false;
     const double atlasMiB =
         static_cast<double>(uploadBytes) / (1024.0 * 1024.0);
     const double shadingMiB =
@@ -411,7 +423,7 @@ bool TreeImpostorRenderer::ensureAsset(
               << LayerImpostor::kNormalAtlasWidth << "x"
               << LayerImpostor::kNormalAtlasHeight << " ("
               << shadingMiB << " MiB)\n";
-    return asset.descSet != VK_NULL_HANDLE;
+    return true;
 }
 
 void TreeImpostorRenderer::destroyAsset(VulkanApp* app, Asset& asset) {
@@ -421,6 +433,12 @@ void TreeImpostorRenderer::destroyAsset(VulkanApp* app, Asset& asset) {
     }
     VkDevice device = app->getDevice();
     if (asset.instances.buffer != VK_NULL_HANDLE) app->destroyBuffer(asset.instances);
+    // The ImGui set lives in the backend's pool and must be released while the
+    // backend is alive, before its atlas view/image and the render pool go away.
+    if (asset.imguiDescSet != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(asset.imguiDescSet);
+        asset.imguiDescSet = VK_NULL_HANDLE;
+    }
     if (asset.descPool != VK_NULL_HANDLE) {
         app->resources.removeDescriptorPool(asset.descPool);
         vkDestroyDescriptorPool(device, asset.descPool, nullptr);
@@ -535,7 +553,7 @@ bool TreeImpostorRenderer::hasTreeImpostor(Layer::Id layer) const {
 
 VkDescriptorSet TreeImpostorRenderer::getAtlasImGuiDescSet(Layer::Id layer) const {
     for (const Asset& asset : assets_) {
-        if (asset.layer == layer) return asset.descSet;
+        if (asset.layer == layer) return asset.imguiDescSet;
     }
     return VK_NULL_HANDLE;
 }
