@@ -58,6 +58,9 @@ void GlobalTrees::start(const Settings &settings) {
 
     sceneforest::BuildSettings parameters =
         sceneforest::makeBuildSettings(settings.foliage);
+    // Main keeps the historical 100 m texture cycle for the app-global forest;
+    // other scenes use the real-world 1 m cycle default.
+    parameters.treeUvScale = glm::vec2(0.01f);
     // The app-global forest has no loader camera: it is built once for Main
     // before/independently of the tab's content and only Main (and Open World,
     // which uses the same map) adopts it. Order the units from the map origin,

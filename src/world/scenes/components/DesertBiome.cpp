@@ -187,9 +187,10 @@ void DesertBiome::loadScene(
                                       mapBox.getCenter(), 0.0f, 0.0f, 0.0f);
         BoxDistanceFunction mapClip(mapModel, tileSize);
         IntersectedDistanceFunction terrain(heightField, mapClip);
+        // Real-world texture scale: one triplanar texture cycle per metre.
         opaqueLayer.apply(AddSignedDistanceOperation(), terrain, SimpleBrush(8),
-                          TriplanarMappingPainter(), tileSize, simplifier,
-                          opaqueUpdate, opaqueDelete);
+                          TriplanarMappingPainter(glm::vec2(1.0f)),
+                          tileSize, simplifier, opaqueUpdate, opaqueDelete);
         std::cout << "\tDesert.loadScene: dune terrain stamped in "
                   << std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - start)
@@ -258,7 +259,8 @@ void DesertBiome::loadScene(
                                         tileSize * 0.3f, 12, 0.20f,
                                         rockModel, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), rock,
-                              SimpleBrush(rockMaterial), TriplanarMappingPainter(),
+                              SimpleBrush(rockMaterial),
+                              TriplanarMappingPainter(glm::vec2(1.0f)),
                               tileSize, simplifier, opaqueUpdate, opaqueDelete);
             DesertRock info;
             info.center = center;
@@ -447,7 +449,7 @@ void DesertBiome::loadScene(
                     glm::degrees(inst.yaw), 0.0f, 0.0f);
                 model.tree->applyToOctree(
                     layer, noop, remove, modelTransform, info.materialIndex,
-                    simplifier);
+                    simplifier, glm::vec2(1.0f));
                 foliageAsset->transforms.push_back(modelTransform);
             }
             impostors_[slot] = std::move(impostor);

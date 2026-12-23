@@ -110,7 +110,8 @@ public:
             transparentDeleteHandler = deleteHandlers[1];
 
         const Simplifier simplifier(0.05f);
-        const TriplanarMappingPainter painter;
+        // Real-world texture scale: one triplanar texture cycle per metre.
+        const TriplanarMappingPainter painter(glm::vec2(1.0f));
 
         const SceneDocument* document = sceneDocument();
         if (!document) {
@@ -419,6 +420,7 @@ private:
 
         sceneforest::BuildSettings settings =
             sceneforest::makeBuildSettings(forestFoliage_);
+        settings.treeUvScale = glm::vec2(1.0f);
         // The mapped woodland covers the whole island, not a few grass
         // shelves, so the scene forest gets a much denser default budget than
         // the shared one: 13,100 per family = 39,300 instances on the 32 m

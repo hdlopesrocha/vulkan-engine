@@ -128,7 +128,9 @@ bool InfiniteTerrainListener::applyPending() {
     IntersectedDistanceFunction terrain(heightMapFunction_, sphere);
 
     LandBrush landBrush;
-    TriplanarMappingPainter painter;
+    // Main's infinite terrain extension keeps the historical 100 m texture
+    // cycle (uvScale 0.01); other scenes use the real-world 1 m cycle.
+    TriplanarMappingPainter painter(glm::vec2(0.01f));
 
     // Add only: a union with the existing tree. This is what guarantees that
     // previously stamped terrain, props, islands and brush edits are kept.

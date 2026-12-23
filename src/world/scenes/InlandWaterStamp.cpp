@@ -51,7 +51,8 @@ size_t stampInlandWater(const OsmWaterAreas& water,
                         float terrainTileSize,
                         const Simplifier& simplifier) {
     const SimpleBrush waterBrush(1);
-    const TriplanarMappingPainter painter;
+    // Real-world texture scale: one triplanar texture cycle per metre.
+    const TriplanarMappingPainter painter(glm::vec2(1.0f));
     const AddSignedDistanceOperation add;
     // The scene's terrain leaf is an upper bound only, so a scene built with
     // finer terrain keeps that detail.
