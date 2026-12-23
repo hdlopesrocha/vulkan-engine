@@ -1,0 +1,613 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\impl}{\textcolor{green!45!black}{\textbf{[implemented]}}}
+\newcommand{\approxm}{\textcolor{orange!65!black}{\textbf{[approximation]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[planned]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Advanced Realistic Human Anatomy\\[0.35em]
+\large Multilayer SDF Architecture, Deformation and Editor Specification}
+\author{Vulkan Engine}
+\date{23 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Purpose and scope}
+\label{sec:purpose}
+
+This report specifies the second, anatomically structured stage of the Human
+Character Studio. The earlier report
+\fpath{docs/human_character_studio.tex} established the vertical slice:
+stable identifiers, a minimal 18-bone skeleton, shared capsule/ellipsoid
+templates, a linear dynamic-SDF upload path and a four-second gait player.
+That slice was a neutral stylised mannequin. The goal of this stage is a
+complete, anatomically structured, multilayer human representation with
+distinct bones, muscles, tendons, fascia, ligaments, fat compartments, skin,
+face, eyes, hands, feet, nails, teeth and hair/clothing, together with
+believable deformation, breathing, postures, facial expressions, hand
+gestures, editor sections and visualization modes.
+
+The implementation remains purely SDF-based and continues to use the existing
+octree raymarcher's analytic dynamic-body path. It does not introduce a second
+renderer, a triangle mesh pipeline or a serialized octree state. The whole
+anatomy is authored in Vulkan-free CPU data structures
+(\fpath{src/core/character/}, \fpath{src/geometry/character/},
+\fpath{src/world/characters/}) so it can be tested without a GPU.
+
+\paragraph{Honest positioning.}
+The result is an \emph{anatomically structured procedural approximation}.
+Bone shapes, muscle bellies, tendon trajectories and fat pads are built from
+explicit anatomical dimensions, origins, insertions, fibre directions and
+layer boundaries rather than from a small set of generic blobs. Deformation
+uses kinematic attachments, volume-preserving radial scaling and pose-driven
+contact rules. It is \emph{not} a validated finite-element or muscle--tendon
+physics simulation, not clinical anatomy and not anthropometric survey data.
+Every approximation and constraint is called out in
+Section~\ref{sec:limitations}.
+
+\section{Multilayer representation}
+\label{sec:layers}
+
+\subsection{Tissue layers}
+
+Every primitive carries a stable \code{AnatomicalLayer}. Layers are evaluated
+as distinct SDF subfields; smooth blending is allowed \emph{inside} a layer,
+while interfaces between layers remain hard boundaries. This prevents skin,
+fat and muscle from melting into one smooth blob and lets cutaway modes expose
+real internal structure.
+
+\begin{longtable}{@{}l p{0.56\linewidth} l@{}}
+\toprule
+Layer & Anatomical content & Default complete visibility \\
+\midrule
+\endhead
+\code{Bone} & Cranium, mandible, vertebrae, ribs, sternum, pelvis, scapulae,
+clavicles, long bones with epiphyses, carpals/tarsals, metacarpals,
+metatarsals, phalanges. & hidden \\
+\code{Muscle} & Individual fusiform/multi-profile bellies following origin
+and insertion across joints. & hidden \\
+\code{Tendon} & Dense fibrous cords and sheets transmitting muscle force
+around joints, retinacula-assisted paths, finger/toe tendons. & hidden \\
+\code{FasciaSuperficial} & Loose superficial fascia beneath skin, continuous
+with subcutaneous fat envelopes. & hidden \\
+\code{FasciaDeep} & Deep investing fascia, fascia lata, thoracolumbar fascia,
+rectus sheath, palmar/plantar aponeuroses, intermuscular septa. & hidden \\
+\code{LigamentCapsule} & Joint capsules and selected ligaments (ACL/PCL/MCL/
+LCL, ankle lateral/medial, digital ligaments). & hidden \\
+\code{SubcutaneousFat} & Regional subcutaneous fat pads: facial, neck, chest,
+back, breast, abdominal pane, flank, hip, gluteal, thigh, arm, calf and
+peri-articular pads. & hidden \\
+\code{VisceralFat} & Omental/mesenteric and retroperitoneal intra-abdominal
+fat volume; influences abdominal silhouette but never scales muscle or bone. &
+hidden \\
+\code{SkinEpidermis} & Outer skin surface with crevices around nails, eyelids,
+lips, ears and between digits. & visible \\
+\code{SkinDermis} & Dermal/subdermal backing layer, wrinkle folds and skin
+thickness support; reveals vascular/connective tint in cutaway. & visible \\
+\code{FacialFatCartilage} & Buccal and malar fat pads, nasal/auricular
+cartilage, eyelid tarsal plates. & hidden \\
+\code{Eye} & Sclera, iris, pupil and corneal over-surface per eye. & visible \\
+\code{TeethGums} & Upper/lower dental arches, individual incisor/canine/
+premolar/molar blocks, gingiva and tongue. & visible in facial/mouth mode \\
+\code{Nails} & Fingernails and toenails plus nail beds. & visible \\
+\code{HairClothing} & Hair mass and optional shirt/pants/shoes legacy
+coverage; complete mode may render basic coverage while inspection modes
+strip it. & visible \\
+\bottomrule
+\end{longtable}
+
+\subsection{Granular anatomical regions}
+
+The original 17 \code{CharacterRegion} ids and their order are preserved for
+asset and animation compatibility. Granular regions are appended:
+\code{Face}, \code{LeftEye}, \code{RightEye}, \code{LeftEar}, \code{RightEar},
+\code{Mouth}, \code{Nose}, ten hand-digit regions
+(\code{LeftThumb} \ldots\ \code{RightLittleFinger}) and
+\code{LeftFootToes}/\code{RightFootToes}. Each maps to an owning bone and has
+an independent visibility bit. Legacy \code{.vkscene} documents that author
+only the original 17 regions load with default templates for the appended
+regions; legacy shared template keys remain unchanged and the library still
+contains the original 11 shared human templates.
+
+\subsection{Primitive layer and styles}
+
+\code{CharacterPrimitive} gains an anatomical layer, owning bone, owning
+region, per-primitive smooth blend radius and rounded-box bevel radius. The
+existing \code{TaperedCapsule} (0), \code{Ellipsoid} (1) and \code{Sphere} (2)
+kinds are preserved and \code{RoundedBox} (3) is appended. Material styles
+0--5 (skin, shirt, pants, shoes, hair, eye) are preserved; new styles cover
+bone, skeletal muscle, tendon, fascia, ligament, subcutaneous fat, visceral
+fat, teeth, gums, nail, cartilage, eye sclera/iris/pupil, epidermis/dermis,
+mucosa and tongue. Styles drive GPU shading only; selection and blending are
+driven by the separate \code{AnatomicalLayer}.
+
+\section{SDF composition and correctness}
+\label{sec:sdf}
+
+\subsection{Grouped smooth union with hard layer boundaries}
+
+For a point $p$ and layer $L$, the field is
+\begin{equation}
+  d_L(p) = \operatorname*{smin}_{\substack{i:\,\text{layer}_i=L\\\text{in fixed order}}}
+          \bigl(d_i(p),\, k_i\bigr),
+\end{equation}
+where $d_i$ is a conservative primitive distance and $k_i$ is the
+primitive's blend radius. Smooth minimum is the cubic polynomial
+\begin{equation}
+  \operatorname{smin}(a,b,k) = \operatorname{mix}(b,a,h)
+      - k\,h(1-h),\quad
+  h=\operatorname{clamp}\!\left(\tfrac{1}{2}+\tfrac{b-a}{2k},0,1\right),
+\end{equation}
+with $k=0$ reducing to $\min(a,b)$. The combined multilayer field is
+\begin{equation}
+  d(p) = \min_L d_L(p).
+\end{equation}
+This is deliberately \emph{not} one global smooth union: a muscle belly
+touching a bone or skin padding touching a muscle stays distinct, while
+adjacent muscle bellies, rib segments or skin patches within the same layer
+blend organically. Layer-masked evaluation simply removes layers from the
+final minimum, and a debug normal returns the layer of the active minimum.
+
+\subsection{Conservative distance, Lipschitz bounds and steps}
+
+Rounded boxes use the exact rounded-box SDF
+$\| \max(q,0)\| + \min(\max(q_x,q_y,q_z),0) - r$ in local coordinates;
+tapered capsules use the exact round-cone distance; ellipsoids use the
+conservative lower bound $(k-1)\min(r)$ with $k=\|q/r\|$; spheres are exact.
+Each primitive evaluation is conservative and has gradient magnitude at most
+one in its local frame. The polynomial smooth minimum has derivative weights
+$h$ and $1-h$ in $[0,1]$ summing to one, so it is 1-Lipschitz whenever its
+operands are; the minimum across layers is likewise 1-Lipschitz. Thus a
+positive field value is a safe lower bound on the distance to the zero set,
+and the existing conservative step
+\begin{equation}
+  \Delta t = \frac{\max(0,\,|d|-\epsilon)}{\Lambda},\qquad \Lambda\ge 1
+\end{equation}
+remains valid. Conservative AABBs are expanded by primitive bounds and the
+typed blend radii; the GPU march keeps its safety factor. Normals are
+computed by finite differences of the same grouped field (CPU) or tetrahedral
+gradient of the GPU SDF, so they match the rendered surface and smooth-blend
+creases.
+
+\subsection{Local implicit surfaces and surface constraints}
+
+Anatomical details that are awkward as isolated primitives are expressed as
+\emph{local implicit shaping} inside the placement routine: facial cartilage
+and eyelid geometry are positioned against the eye/sphere and skull surfaces;
+teeth are constrained inside the dental arch ellipse and behind the lips;
+nails are projected onto the dorsal distal-phalanx surface; fat pads are
+offset along regional surface normals without scaling underlying muscles or
+bones. These are analytic surface constraints evaluated in the builder, not
+global implicit blends, which keeps the evaluator simple and
+incremental-region friendly.
+
+\section{Expanded skeleton and anatomy catalogues}
+\label{sec:skeleton}
+
+\subsection{Bones, hierarchy and local frames}
+
+The original 18 \code{CharacterBoneId} values (0--17) and all existing
+animation property keys are unchanged. New stable ids append the axial and
+appendicular detail:
+\begin{itemize}
+\item axial: \code{Skull}, \code{Mandible}, \code{Sacrum}, cervical,
+thoracic and lumbar vertebral segments, upper/lower rib segments per side,
+\code{Sternum};
+\item shoulder girdle and arm: clavicles, scapulae, humerus, radius, ulna per
+side;
+\item hand: carpal block, five metacarpals, two thumb phalanges and three
+phalanges for each of the four fingers per side;
+\item leg: femur, patella, tibia, fibula, tarsal block, five metatarsals,
+hallux proximal/distal and three phalanges for toes 2--5 per side.
+\end{itemize}
+Existing primary joints keep their hierarchy so old poses, IK and gait behave
+identically. Detail bones are attached as child chains with anatomical rest
+world positions for a 1.75\,m standing human (Y up, +Z anterior, +X left),
+sensible joint types (hinge for phalanges, condyloid/saddle for carpals,
+metacarpophalangeal joints and ankle, gliding for sternum/ribs/patella,
+vertebral for spinal segments), and Euler local-frame limits. Each bone
+exposes rest translation, optional rest rotation and joint constraint; the
+default rest rotation is identity so existing evaluation is bit-compatible.
+
+\subsection{Landmarks, muscles, tendons and fascia catalogues}
+
+\code{AnatomicalLandmarkCatalogue} lists stable landmark keys (clavicle,
+sternum, ribs, scapula, elbow, wrist, knuckles, patella, ankle, hip, plus
+muscle insertion/tendon points) with owning bone, local position and layer.
+Landmark world positions are obtained from the current skeleton pose for
+editor overlays and validation.
+
+\code{MuscleDefinition} stores stable id, display name, region, layer, origin
+and insertion bones with local attachment points, a rest-space trajectory,
+per-sample belly cross-section profile (fusiform, strap, convergent,
+pennate-like or multi-belly variants rather than one ellipsoid), fibre
+direction, nominal volume, depth layer, contraction/stretch/relaxation
+parameters and activation response. The default catalogue covers the major
+superficial and deep body muscles bilaterally: pectoralis major/minor,
+deltoid anterior/lateral/posterior, biceps brachii, brachialis, triceps
+long/lateral/medial heads, forearm flexors/extensors, brachioradialis,
+trapezius, latissimus dorsi, rhomboids, serratus anterior, erector spinae,
+rectus abdominis, external/internal obliques and transversus abdominis,
+gluteus maximus/medius/minimus, tensor fasciae latae, the four quadriceps
+heads, three hamstring muscles, adductors, sartorius, gracilis, tibialis
+anterior/posterior, medial/lateral gastrocnemius, soleus, peroneus, intrinsic
+hand thenar/hypothenar/interossei/lumbricals, diaphragm, and the facial
+muscles frontalis, temporalis, orbicularis oculi, zygomaticus major/minor,
+risorius, buccinator, masseter, orbicularis oris, mentalis, depressor anguli
+oris, nasalis and platysma.
+
+\code{TendonDefinition} stores origin/insertion bones and local points, a
+multi-point trajectory that wraps joints, nominal radius, tension behaviour
+and related muscle. The catalogue includes Achilles, biceps, triceps,
+patellar/quadriceps, wrist flexor/extensor bundles, finger flexor/extensor
+tendons, rotator-cuff tendons (supraspinatus, infraspinatus, subscapularis,
+teres minor, biceps long head) and plantar aponeurosis attachment tendons.
+
+\code{FasciaDefinition} covers superficial and deep fascia (fascia lata,
+thoracolumbar fascia, rectus sheath, palmar/plantar aponeurosis),
+intermuscular septa, tendon sheaths, flexor/extensor retinacula, joint
+capsules and selected ligaments (ACL/PCL/MCL/LCL, ankle lateral and medial
+ligaments, digital ligaments), each with a rest trajectory, thickness, width,
+stiffness descriptor and layer.
+
+\section{Deformation and biomechanics}
+\label{sec:deformation}
+
+\subsection{Muscle architecture and volume-preserving contraction}
+
+For a muscle path of $n$ samples at rest points $P_j$, each sample is
+transformed from rest to pose by blending the rigid transforms of its origin
+and insertion bones with parameter $t_j\in[0,1]$ along the path. Pose changes
+the endpoint distance, and activation $a\in[0,1]$ drives contractile
+shortening $s=1-c\,a$ where $c$ is the muscle's contraction range. The
+longitudinal scale $\lambda$ (posing stretch combined with activation) is
+paired with radial scale
+\begin{equation}
+  r = \lambda^{-1/2}\bigl(1 + b\,a\,\sin(\pi t_j)\bigr),
+\end{equation}
+which preserves approximate cross-section volume and adds fusiform mid-belly
+bulging. Relaxation reduces tone within the relax limit. Tendons follow the
+same blended path, but their radius thins as tension increases; finger/toe
+tendon paths are regenerated through the articulating phalanges. Activation is
+supplied by \code{MuscleActivationState} or derived from joint flexion when a
+muscle has no explicit activation, then blended with pose. This captures
+believable shortening, bulging and tendon tautness but not force--length
+electromyography or tissue viscoelasticity; see
+Section~\ref{sec:limitations}.
+
+\subsection{Fat, skin sliding and wrinkles}
+
+Fat is independent of body scale. \code{FatDistribution} exposes overall body
+fat plus separate subcutaneous, visceral, facial/buccal, facial/malar, neck,
+chest, back, abdominal, flank, hip, gluteal, thigh, arm, calf and
+peri-articular controls, body-type presets (very lean, athletic, muscular,
+average, overweight, obese, naturally broad/narrow) and left/right
+asymmetry. Regional thickness functions add pads along the skin envelope and
+change limb/trunk radii or rounded-box dimensions; they never modify bone or
+muscle primitive arrays. Visceral fat only expands the abdominal contour.
+
+Skin carries thickness (epidermis/dermis), elasticity, tension, roughness,
+pore, wrinkle, subsurface-scattering, oiliness and melanin parameters with
+per-region multipliers for face, palms, soles, lips, eyelids, joints and
+other regions. Wrinkle masks are deterministic functions of joint flexion
+(compression side creases), facial expression weights (crow's feet, forehead
+lines, nasolabial folds, lip creases), fat folds and postural strain, not
+uniform random noise. Skin primitives on a limb receive small pose-driven
+sliding offsets relative to underlying bone/muscle/fat so the surface does
+not rigidly float at joints; joint transition primitives overlap with blend
+radii to avoid cracks. GPU shading adds pore/wrinkle microdetail, SSS and
+Fresnel/sheen per tissue style.
+
+\subsection{Breathing, heartbeat and postural micro-motion}
+
+The profile exposes breathing rate/amplitude, heartbeat rate/amplitude and
+postural sway amplitude. The builder expands thoracic and abdominal envelopes
+and lifts shoulders subtly with the breathing phase; heartbeat adds a small
+chest wall pulse; postural sway adds bounded low-frequency trunk/head offsets.
+The walking controller supplies a deterministic breathing track and time so
+all motion is repeatable. These are bounded kinematic approximations, not
+respiratory or cardiovascular simulation.
+
+\section{Face, hands and feet}
+\label{sec:extremities}
+
+\subsection{Facial anatomy and expressions}
+
+\code{FacialParameters} controls eye size, spacing, socket depth, iris and
+pupil size, gaze, eyelid openness and independent blinks, brow shape, nose
+bridge/tip/wings/nostrils/cartilage, upper/lower lip thickness, philtrum,
+mouth width and opening, jaw width/chin/cheek/ear and buccal/malar fat pads.
+Anatomically meaningful expression group weights cover frontalis,
+temporalis, orbicularis oculi, zygomaticus major/minor, risorius, buccinator,
+masseter, orbicularis oris, mentalis, depressor anguli oris, nasalis and
+platysma, with presets for smile, frown, surprise, anger, sadness, blink
+left/right, squint, speak and chew. The builder constructs sclera/iris/pupil
+spheres, upper and lower eyelids that meet when blink reaches one (no gap or
+eyeball intersection in closed state), brows, nasal bridge/wings/tip with
+cartilage, lips with mouth opening, ears, dental arches with individual teeth
+and gums, tongue, and facial muscle bellies. Expression weights move the
+corresponding surface groups (brow raise, corner elevation/depression, lip
+rounding/spreading, jaw opening) while the mandible joint rotates within
+limits. This is a parametric facial rig, not a learned facial action coding
+system.
+
+\subsection{Hands}
+
+\code{HandParameters} defines palm width/length/thickness, thenar and
+hypothenar volumes, per-digit length, thickness, proximal/middle/distal curl,
+spread, thumb opposition/rotation, tendon visibility, nail and nail-bed
+dimensions and palm/finger crease depth. Gestures (open, fist, relaxed, point,
+pinch, grip) set coherent digit parameters; each digit remains independently
+editable. Builder output includes a shaped palm, thenar/hypothenar muscle
+masses, multi-segment fingers following the finger phalanges, joints, dorsal
+tendons whose radius follows tendon visibility, distal phalange nail plates
+and nail beds, and crease lines represented as periodic radius indentation on
+the skin field. Curl and opposition are applied as local rotations to the
+effective skeleton pose in the deformer, so finger bones, skin, nails and
+tendons stay consistent.
+
+\subsection{Feet}
+
+\code{FootParameters} exposes length, width, medial arch height, heel
+width/projection, per-toe length, curl and spread, and ankle alignment.
+Builder output includes heel, instep/arch, metatarsal pad, individual toes
+following the toe bones with nails, plantar fat pad, and plantar fascia. Toe
+curls and arch changes deform the mesh-free field while keeping the sole
+planted near the ground in stance. The walking gait drives heel strike,
+stance roll, toe-off plantarflexion and toe extension. Foot ligaments are in
+the fascia/ligament catalogue.
+
+\section{Posture, proportions, asymmetry and presets}
+\label{sec:posture}
+
+\code{PostureParameters} models neutral stance, forward head, rounded
+shoulders, thoracic kyphosis, lumbar lordosis, anterior/posterior pelvic
+tilt, knee valgus/varus and foot rotation. Converted to bounded local
+rotations and offsets on the existing Spine/Chest/Neck/Head/shoulder/hip/
+knee/ankle joints, then clamped by the skeleton constraints. The conversion
+is a kinematic posture approximation with muscle activation implications, not
+a balance or ground-reaction-force solve.
+
+\code{BodyProportions} stores height, shoulder width, chest/waist/hip widths,
+arm/leg length proportions, body-type configuration and asymmetry controls
+(shoulder height, limb length, muscle volume, facial asymmetry, symmetry
+editing mode). Trunk dimensions and appendicular geometry read these values
+directly; asymmetric multipliers apply to the appropriate side. Skin and fat
+thickness stay semantically separate from underlying muscle and bone.
+
+The pose/demo preset catalogue provides neutral, arms raised, elbow flexion,
+closed fist, open hand, squatting, sitting, forward bending, head rotation
+and facial expression presets. Presets mutate actual skeleton pose, hand
+parameters, facial expression weights and muscle activation state, and are
+therefore suitable for automated tests and editor preview buttons.
+
+\section{GPU implementation and octree integration}
+\label{sec:gpu}
+
+\subsection{Dynamic SDF path}
+
+The character is still rendered by the existing octree SDF raymarcher's
+dynamic analytic body path (set 2 bindings 3/4/5). No new renderer or octree
+is created. \code{DynamicSdfBodyGpu} stays a 192-byte 12-vector record.
+Character bodies use kinds \code{kCapsule} (8), \code{kEllipsoid} (9) and new
+\code{kRoundedBox} (11); \code{meta.y} holds the granular region index,
+\code{meta.z} the extended \code{CharacterMaterialStyle}, and \code{meta.x} a
+stable seed. Bounds stored in the record are conservative world AABBs for
+primary, shadow, GI and reflection queries. The global dynamic body capacity
+is raised consistently in C++ and GLSL from 512 to 2048 so rich muscle,
+skeleton and facial modes fit; wall/masonry budgets are unaffected in
+semantics and only share the larger fixed buffer allocation.
+
+\subsection{Shading}
+
+\code{RaymarchDynamicShade.glsl} adds material models for every new style:
+bone (porous ivory), striated muscle (directional fibres, red subsurface
+scatter), tendon/fascia/ligament (pale fibrous, semi-gloss), subcutaneous fat
+(lobulated yellow with soft scatter), visceral fat (darker wet yellow),
+skin (epidermal pores/wrinkle microdetail, Fresnel sheen, oiliness and
+wrapped-diffuse SSS approximation), teeth (glossy enamel), gums/mucosa/tongue
+(wet pink), nails (translucent glossy), cartilage (smooth bluish), and eye
+sclera/iris/pupil with a glossy corneal response. Existing legacy styles are
+preserved. Tissue AO and fine detail remain analytic and deterministic; no
+extra GPU textures or per-character octree payload are introduced.
+
+\subsection{Visualization modes}
+
+\code{CharacterVisualizationMode} enumerates Complete, Skeleton, Muscles,
+Tendons, Fascia, Fat, Skin, Facial, Hand, Foot, SDF, SDF normals, Octree, LOD
+and Joint deformation. Each mode maps to a layer bitmask; the controller
+filters deformed primitives by mode, per-layer toggles and granular region
+visibility before uploading, which keeps ``complete'' uploads small (skin,
+eyes, teeth/lips, nails, hair) while dedicated modes expose internal layers.
+SDF/normal/octree/LOD views keep the same raymarched geometry and switch
+editor/debug overlays or shading emphasis rather than building a separate
+mesh path.
+
+\section{Performance and incremental updates}
+\label{sec:performance}
+
+The CPU anatomy is built once into per-region primitive caches. The deformer
+tracks a profile version, per-region dirty bits and per-region version
+counters. Editing a nose, eye or lip parameter marks only the affected
+granular facial regions dirty; changing hand parameters marks the hand/digit
+regions; changing a muscle marks that muscle's region and dependent skin/fat
+padding; fat/skin edits mark the body regions whose silhouettes they affect.
+Unrelated regions are not rebuilt, and diagnostics report how many and which
+regions were rebuilt in the last update, total primitives, layer counts,
+dynamic bodies uploaded and CPU milliseconds. Pose changes deform the body
+kinematically through the cached builder, and time-driven breathing/heartbeat
+only updates torso/shoulder region sets unless all regions are requested.
+
+GPU cost is controlled by uploading only the active visualization mode's
+primitives, conservative AABB rejection in primary/shadow/GI queries, and
+keeping record size fixed. The linear dynamic-body loop is acceptable for a
+single studio character at the chosen capacity, but it is still linear in
+visible primitives; a future dynamic BVH remains the scalability path.
+
+\section{Security, persistence and editor integration}
+\label{sec:editor}
+
+\code{CharacterAnatomyProfile} is a validated aggregate containing
+proportions, fat, skin, face, left/right hands and feet, posture, muscle
+volume, micro-motion parameters, visualization mode and layer mask. It
+serializes deterministically into the existing character definition JSON
+under a new \code{anatomy} object, hashes into the definition content hash,
+validates ranges and defaults every missing field so older character JSON
+still loads. Runtime GPU indices, dirty bits and deformed primitive caches
+are transient and never persisted.
+
+\code{HumanCharacterStudioController} owns the library/instance/deformer,
+applies stable \code{Character.*} Animation Studio channels (existing bone
+rotations plus facial expressions, gaze, blinks, jaw, gestures, thumb
+opposition, breathing, heartbeat, posture, body/fat and representative muscle
+activations), exposes preset application, validation cameras, landmarks and
+joint axis data, and publishes the filtered dynamic snapshot. The widget is
+reorganised into non-tabbed sections (Overview, Visualization Modes, Body,
+Skeleton, Joint, Muscle, Tendon/Fascia, Fat, Skin, Face, Ear/Nose, Hand, Foot,
+Pose/Expression Presets, Anatomy Explorer, Validation Cameras, Diagnostics)
+whose controls mutate the actual profile or pose and trigger the relevant
+dirty-region rebuild. Validation camera views define front, back, left,
+right, three-quarter, top, face, hand and foot close-ups and can be used by
+the main application's document/autotest wiring.
+
+\section{Validation and testing}
+\label{sec:validation}
+
+All validation is CPU-only under \fpath{logs/human-anatomy/}; GPU renders
+remain owned by the main integration pass. Tests cover:
+\begin{itemize}
+\item stable bone/region ids, key round-trips, backward compatibility of the
+first 18 bones and 17 regions, joint limits and independent finger
+articulation;
+\item catalogue completeness and uniqueness for landmarks, muscles, tendons,
+fascia/ligaments; muscle origin/insertion/fibre/volume-preserving
+contraction behaviour; tendon endpoint connectivity and joint-wrapping
+trajectories;
+\item fat distribution regional thickness, body-type presets, asymmetry and
+non-scaling of muscle/bone geometry; skin region parameters and
+deformation-driven wrinkle masks;
+\item facial parameters, expressions, eyelid--eye contact, jaw opening, eyes
+and teeth; hand proportions, gestures, individual finger articulation, thumb
+opposition, nails and tendons; foot arch/toe anatomy and ligaments;
+\item posture conversion within skeletal limits, landmarks, asymmetry and
+body-type presets;
+\item multilayer SDF evaluation: layer-distance separation, no cross-layer
+smooth blending, conservative steps and normals, rounded boxes;
+\item deformation continuity/preservation at joints, breathing, visualization
+mode filtering, incremental dirty-region rebuild diagnostics and version
+counters;
+\item 4\,s gait extension including new spine/finger/toe bones, muscle
+activation diagnostics and existing planting/IK/no-penetration contracts;
+\item profile/definition JSON deterministic round-trip and hash.
+\end{itemize}
+Tests will initially validate bounding, existence, monotonicity and
+conservation-style properties rather than ground-truth anatomy.
+
+\section{Limitations and non-goals}
+\label{sec:limitations}
+
+\begin{itemize}
+\item \textbf{Anatomical accuracy}: dimensions, origin/insertion coordinates,
+muscle volumes and layer thicknesses are plausible procedural values for a
+1.75\,m adult, not a published anthropometric or cadaveric dataset. Clinical
+or demographic accuracy would require a versioned, sourced anatomical
+reference dataset.
+\item \textbf{No tissue physics}: contraction uses kinematic shortening plus
+radial volume scaling; tendons use tension-thinned trajectories; fat and skin
+follow parametric offsets. There is no muscle force solve, finite-element
+soft-tissue simulation, collision/self-contact solve, cloth simulation or
+fluid/perfusion model. Therefore no claim of physically accurate
+biomechanics is made.
+\item \textbf{Surface detail}: pore, wrinkle, fibre and fold detail are
+procedural shading/field approximations. Micro-wrinkles are not individually
+geometric at all scales, and smooth unions between adjacent primitives can
+slightly soften small forms.
+\item \textbf{Facial rig}: expressions are posed group weights on parametric
+geometry, not blendshapes scanned from humans; speech/chew are cyclic
+approximations rather than articulatory simulation.
+\item \textbf{GPU cost}: dynamic bodies remain linearly scanned; the raised
+capacity and mode filtering keep the studio character usable but a future
+BVH/LOD GPU path is needed for crowds.
+\item \textbf{Integration}: scene/autotest/MP4 wiring of the new validation
+views and extended gait tracks is completed by the main integration pass;
+this report and the CPU tests document the anatomy subsystem itself.
+\end{itemize}
+
+\section{Implementation file map}
+\label{sec:filemap}
+
+\begin{itemize}
+\item Core (\fpath{src/core/character/}): expanded bone/region enums and
+skeleton, \code{AnatomicalLayer}, \code{AnatomicalLandmark} catalogue,
+\code{MuscleDefinition}/\code{MuscleCatalogue},
+\code{TendonDefinition}/\code{TendonCatalogue},
+\code{FasciaDefinition}/\code{FasciaCatalogue}, \code{FatDistribution},
+\code{BodyTypePreset}, \code{SkinParameters}/\code{SkinRegionModifiers},
+\code{FacialParameters}/\code{FacialExpression}, \code{HandParameters}/
+\code{FingerParameters}/\code{HandGesture}, \code{FootParameters},
+\code{PostureParameters}, \code{BodyProportions}, \code{MuscleActivationState},
+\code{CharacterVisualizationMode}, \code{PosePreset}/\code{PosePresetCatalogue},
+\code{CharacterAnatomyProfile}, validation camera data, and definition JSON.
+\item Geometry (\fpath{src/geometry/character/}): extended primitive kind/
+style/layer fields and grouped SDF evaluation, \code{CharacterAnatomyBuilder}
+(procedural layered bones/muscles/tendons/fascia/fat/skin/face/hands/feet),
+\code{CharacterAnatomyDeformer} (pose, activation, breathing, facial, digit,
+posture deformation and per-region incremental rebuild diagnostics), library
+anatomy template helper and conservative evaluation.
+\item Runtime (\fpath{src/world/characters/}): \code{CharacterInstance}
+anatomy profile/deformer integration, extended \code{CharacterGait} and
+\code{GaitSample} with toes/fingers/spine segments and muscle activation
+diagnostics.
+\item Rendering (\fpath{src/render/passes/octree/},
+\fpath{shaders/includes/octree/}): 2048-body capacity, rounded-box record
+kind, extended tissue styles and shading.
+\item Application/UI (\fpath{src/app/controllers/},
+\fpath{src/ui/widgets/}): controller profile editing, visualization filtering,
+preset/validation/landmark APIs and extended animation channels; widget
+sections and diagnostics.
+\end{itemize}
+
+\section{Implementation status}
+\label{sec:status}
+
+This section is updated at the end of the implementation pass with the
+measured CPU-test results, file list and remaining approximations. Before
+implementation it records only the design above; no code was modified before
+this report was committed.
+
+\end{document}
