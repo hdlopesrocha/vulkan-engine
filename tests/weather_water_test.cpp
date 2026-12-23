@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "src/render/gpu/ssbo/SurfaceWaterGpu.hpp"
+#include "src/render/gpu/ssbo/WaterParams.hpp"
 #include "src/world/lighting/LightCollection.hpp"
 #include "src/world/scenes/SceneEnvironment.hpp"
 #include "src/world/weather/LightningRuntime.hpp"
@@ -397,6 +398,26 @@ void testSurfaceWaterReferenceSolver() {
           "accumulation adds a bounded depth increment per step");
 }
 
+void testWaterOverhaulContract() {
+    // Water rendering overhaul defaults stay backward-compatible and the
+    // appended GPU layout keeps all legacy offsets stable.
+    WaterSettings w;
+    check(w.environmentProfile == WaterEnvironmentProfile::Custom,
+          "water overhaul default profile Custom");
+    check(w.waveSpectrumModel == WaterWaveSpectrumModel::Legacy &&
+              w.waveComponentCount == 1, "water overhaul default legacy waves");
+    check(w.shoreShoalingStrength == 0.0f && w.foamWhitecapStrength == 0.0f &&
+              w.flowMode == WaterFlowMode::Still,
+          "water overhaul new dynamics inert by default");
+    check(kWaterEnvironmentProfileCount == 14u,
+          "water overhaul 14 environment profiles");
+    check(sizeof(WaterParams) == 69 * sizeof(glm::vec4),
+          "WaterParams 69 vec4 overhaul layout");
+    check(offsetof(WaterParams, musicAudio1) == 40 * sizeof(glm::vec4) &&
+              offsetof(WaterParams, profileInfo) == 42 * sizeof(glm::vec4),
+          "WaterParams legacy audio offset preserved");
+}
+
 void testSourceAndShaderContract() {
     const char* requiredSources[] = {
         "shaders/computation/weather/SurfaceWaterGround.comp",
@@ -479,6 +500,7 @@ int main() {
     testWeatherSystemSerializationRoundTrip();
     testGpuRecordContract();
     testSurfaceWaterReferenceSolver();
+    testWaterOverhaulContract();
     testSourceAndShaderContract();
     std::printf("weather water test: %d checks, %d failure(s)\n",
                 gChecks, gFailures);
