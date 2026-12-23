@@ -34,7 +34,7 @@ live in `src/app/scenes/`.
 | `document/` | `.vkscene` format/library plus the generic `SceneDocumentScene` builder (authored object interpreter, specialized view components, world component adapters). |
 | `program/` | Data-driven `.vkscene` scene program compiler/runner (`SceneProgram`, `SceneProgramScene`). |
 | `components/` | Generic terrain/biome components (`HeightmapIslandTerrain`, `OpenWorldTerrain`, `LisbonTerrain`, `MadeiraTerrain`, `DesertBiome`) driven by document configuration. |
-| `TestObjectCatalog.hpp`, `TestShapeMaterials.hpp/.cpp`, `TestScene.hpp` | Shared test-shape geometry catalogue, per-role material catalogue and camera helper used by the generic `test-shape` view. |
+| `TestObjectCatalog.hpp`, `TestShapeMaterials.hpp/.cpp`, `TestScene.hpp` | Shared test-shape geometry catalogue, per-role material catalogue and camera helper used by the generic `test-shape` view. Catalogue stamps use `painterScale` (default `1.0`, real-world 1 m triplanar cycle); Main's `HeightmapIslandTerrain` overrides it to `0.01` (historical 100 m cycle) and the generic Test/Lab views read `sceneConfiguration.painterScale`. |
 | `MusicScene.hpp/.cpp` | Music-scene descriptor/camera fallback; capsule instances are `.vkscene` objects. |
 | `ProceduralBiomeTextLayout.hpp` | Shared layout constants for the biome-text cinematic runtime. |
 | `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. `BiomeTreeCache` prefers authored `.vktree` assets (`TreeDocumentLibrary`) for the nine canonical units and restores their authored skeleton directly instead of running space colonization; generator fallback covers missing assets/species/overrides. |
@@ -59,6 +59,11 @@ Every built-in scene is a `.vkscene` file:
 - world scenes author terrain/water/forest/rock/plant/model placements and
   runtime recipes in `sceneConfiguration`; satellite-DEM scenes reference
   `.vkmodel` landmark documents from `sceneConfiguration.models`;
+- every built-in scene except Main explicitly authors
+  `sceneConfiguration.painterScale = 1.0` (real-world one texture cycle per
+  metre, matching `OpenWorldTerrainConfig::kTextureUvScale`); Main keeps its
+  historical `0.01` (100 m cycle) implicit in `HeightmapIslandTerrain`,
+  `InfiniteTerrainListener`, `GlobalTrees` and its inherited test catalogue;
 - `test` and `procedural-texture-lab` are dynamic runtime views selected by
   the document `sceneKind` and the tab's `TestShape`/`LabViewerSettings`.
 

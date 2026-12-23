@@ -22,7 +22,7 @@ brush catalog).
   the program are left usable; all others have root set to
   `SpaceType::Empty` + `DISCARD_BRUSH_INDEX`. A runtime expression may target a
   layer not visible to the static scan; it is reset on first use.
-- `defaults`: `{layer?: "Opaque", simplifier?: 0.035, painterScale?: 0.25,
+- `defaults`: `{layer?: "Opaque", simplifier?: 0.035, painterScale?: 1.0,
   sdfBias?: 0.25, tile?: 1.0, material?: name, detailBuckets?: [...],
   thicknessBuckets?: [...]}`. The default detail and thickness buckets are the
   historical Football Stadium resolver defaults now embedded in the document's
@@ -30,8 +30,11 @@ brush catalog).
   7 thickness buckets from 7.0 m/8.0 m to 0.0 m/0.05 m). Detail buckets accept
   `{max, minSize}` (`max` optional only on the last bucket) or flat
   `[threshold, minSize]` pairs. Thickness buckets accept `{min|minThickness,
-  minSize}` records or flat `[min, minSize]` pairs. `painterScale` and `tile`
-  must be positive; all numeric defaults are finite.
+  minSize}` records or flat `[min, minSize]` pairs. `painterScale` defaults to
+  `1.0`, the real-world one-triplanar-texture-cycle-per-metre convention
+  (`OpenWorldTerrainConfig::kTextureUvScale`), and is also read from the
+  stadium model programs' `defaults.painterScale`; `painterScale` and `tile`
+  must be positive and all numeric defaults are finite.
 - `limits`: optional overrides `{maxParseDepth, maxParseNodes, maxEvalDepth,
   maxEvalSteps, maxCallDepth, maxArrayLength, maxLoopIterations, maxStamps,
   maxInstances}`. Expression limits default to 128 parse depth, 16384 parse

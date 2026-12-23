@@ -9,3 +9,12 @@ All components implement `SceneContentBuilder` and are owned by
 - `LisbonTerrain`: constructor `(foliage::FoliageSettings, shared_ptr<BiomeTreeCache>)`; `setSceneLayers()`, `loadScene()` (reads all crop/model placement from the document; stamps landmarks via `ModelDocument::stamp()`), `layerImpostors()`, `layerFoliage()`, `cameraPose()`, `takePendingSceneForest()`.
 - `MadeiraTerrain`: same interface as `LisbonTerrain`; reads crop/ocean/directory parameters from the document.
 - `DesertBiome`: constants `kHalfExtent`, `kMinY`, `kMaxY`, `kTileSize`, `kRootSize`, `kRootMinY`, `kDefaultPlantsPerLayer`, `kPlantLayerCount`; constructor `(foliage::FoliageSettings, shared_ptr<PlantCache>)`; `setSceneLayers()`, `loadScene()`, `layerImpostors()`, `layerFoliage()`, `cameraPose()`.
+
+Real-world texture scale: `OpenWorldTerrain`, `LisbonTerrain`, `MadeiraTerrain`,
+`DesertBiome` and `InlandWaterStamp` construct their `TriplanarMappingPainter`
+(and tree `uvScale`) with `glm::vec2(1.0f)` — one texture cycle per metre,
+matching `OpenWorldTerrainConfig::kTextureUvScale`. `HeightmapIslandTerrain`
+(catalogue and terrain) and `InfiniteTerrainListener` keep Main's historical
+`glm::vec2(0.01f)` (100 m cycle) exception. `BiomeForestBuildSettings` defaults
+`treeUvScale` to `1.0`; `GlobalTrees` overrides it to `0.01` for Main while
+Open World, Lisbon and Madeira pass/use `1.0`.

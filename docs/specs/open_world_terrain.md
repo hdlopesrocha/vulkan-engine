@@ -85,8 +85,8 @@ Per-tab ownership and build flow:
 
 ## Real-world texture coordinates (1 m cycle)
 
-Open World texture coordinates use real-world metre units rather than the
-historical 0.01 painter scale (100 m cycle) used by other scenes:
+All built-in scenes except Main now use real-world metre texture units; Main
+keeps the historical 0.01 painter scale (100 m cycle) as an explicit exception:
 
 - `OpenWorldTerrainConfig::kTextureCycleMeters = 1.0f` and `kTextureUvScale =
   1.0f / kTextureCycleMeters = 1.0f` (mirrored by `OpenWorldTerrain` aliases).
@@ -97,12 +97,16 @@ historical 0.01 painter scale (100 m cycle) used by other scenes:
   coordinate `q = worldPos * uvScale` likewise use a 1 m tile/period.
 - The scene-local forest build sets `sceneforest::BuildSettings::treeUvScale =
   glm::vec2(kTextureUvScale)`; `BiomeForestBuilder` forwards it through
-  `TreeHandler::applyToOctree(..., glm::vec2 uvScale)`, whose default
-  `glm::vec2(0.01f)` preserves the 100 m cycle for every other scene. Tree
-  branch SDF nodes therefore also carry 1 m texture coordinates in Open World.
-- The snow overlay and other scenes' default mapping are unchanged (the snow
-  shader keeps its own fixed scale; `TriplanarMappingPainter` still defaults to
-  0.01 unless a scene overrides it).
+  `TreeHandler::applyToOctree(..., glm::vec2 uvScale)`. Tree branch SDF nodes
+  therefore also carry 1 m texture coordinates in Open World; Lisbon and
+  Madeira pass the same `1.0` scale, while Main's `GlobalTrees` explicitly
+  overrides `treeUvScale` to `0.01` for its historical 100 m cycle.
+- `LisbonTerrain`, `MadeiraTerrain`, `DesertBiome`, `InlandWaterStamp`,
+  generic `SceneDocumentScene` objects/views and `ModelDocument::stamp` use the
+  same `1.0` scale; `TriplanarMappingPainter` itself still defaults to `0.01`
+  for legacy callers, and Main's `HeightmapIslandTerrain`,
+  `InfiniteTerrainListener` and inherited catalogue stamp explicitly at `0.01`.
+- The snow overlay keeps its own fixed shader scale.
 
 ## Scene-specific UI and safe regeneration
 

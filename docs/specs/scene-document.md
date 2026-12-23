@@ -320,7 +320,8 @@ Program schema:
 - `root`: `{min, length}` required; every octree is reset to this root cube
   and unused layers are cleared to `Empty`/`DISCARD_BRUSH_INDEX` before steps
   run.
-- `defaults`: default layer `Opaque`, `simplifier`, `painterScale`, `sdfBias`,
+- `defaults`: default layer `Opaque`, `simplifier`, `painterScale` (default
+  `1.0`, real-world one triplanar texture cycle per metre), `sdfBias`,
   `tile`, optional default material, `detailBuckets` and `thicknessBuckets`
   (each accepts record or `[threshold, minSize]` pairs; the default buckets
   are the historical Football Stadium resolver values).
@@ -443,7 +444,14 @@ objects and programs.
   `operation` (`add|cut|delete|paint`), `tileSize`/`tile`, `simplifier`,
   `rotationDeg` `[yaw,pitch,roll]`, `center`/`min`/`max`, and brush forms
   `brush {kind: simple|procedural|alpha|normal|pattern|lab|slot|testDefault}`
-  or `materialSlot`/`materialBase`/`pattern`.
+  or `materialSlot`/`materialBase`/`pattern`. `sceneConfiguration.painterScale`
+  is the per-vertex triplanar UV scale applied to every generic object,
+  test-shape and procedural-texture-lab stamp. All built-in scenes except Main
+  explicitly author `1.0` (shadowing the `1.0` fallback in
+  `SceneDocumentScene`) so one texture cycle spans one metre
+  (`OpenWorldTerrainConfig::kTextureUvScale`); Main omits the field and keeps
+  its historical `0.01` (100 m cycle) in `HeightmapIslandTerrain`,
+  `InfiniteTerrainListener` and `GlobalTrees`.
 - **Terrain/world documents**:
   - **Main** (`heightmap-island`): `terrain`, `waterLevel`,
     `infiniteTerrain`, `testCatalogue`, `fire` drive `HeightmapIslandTerrain`.
@@ -499,10 +507,14 @@ hosts the independent 12 s individual-brick masonry film (310 bricks, 360
 frames, no Voronoi path). Both author the upgraded warm-key/cool-fill/cool-rim/
 floor-bounce/impact-fill light rig, Clear/Summer/Afternoon sky/clouds,
 low-density ground dust slab, dimmed atmosphere and `cinematicToneMapping`
-exposure 0.68; both set `sceneConfiguration.painterScale = 0.85` so the
-procedural `Pavement_Brick_001` floor renders ~0.2 m real-size paving bricks
-instead of stretched multi-metre cells. See
-`docs/brick_destruction_lighting_and_masonry.tex`. `matrix-sphere.vkscene`
+exposure 0.68; both set `sceneConfiguration.painterScale = 1.0` (the
+real-world 1 m texture cycle) so the procedural `Pavement_Brick_001` floor
+renders ~0.167 m six-cell paving bricks instead of stretched multi-metre
+cells. `procedural-biome-text.vkscene` pairs its `1.0` painter scale with
+`kLabMappingScale = 0.14` (inverse of the previous 0.01/14 tuning) so the
+word keeps its 20-70 cm natural graph feature scale, and
+`brick-text-cinematic.vkscene` authors `sceneConfiguration.text = "v0.5.1"`.
+See `docs/brick_destruction_lighting_and_masonry.tex`. `matrix-sphere.vkscene`
 declares one pure sphere object, a scene-local green point light and the
 logical `sceneConfiguration.matrixSphere` block consumed by
 `MatrixSphereRuntime` (`sphereRadius`, shell transparency/emission/colour/rim/
@@ -515,7 +527,7 @@ glyphs, shadow maps, topology or GPU state.
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (350
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (354
   checks, 0 failures): built-in library discovery (28 documents, including
   `volumetric-sunlight`, `matrix-sphere`, `wall-destruction`,
   `real-brick-wall-destruction` and the `.vkgeo` georeferences),

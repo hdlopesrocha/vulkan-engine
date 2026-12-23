@@ -74,6 +74,10 @@ See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
   `materialBaseHsv()`, `error()`, `succeeded()`).
 - `TestObjectCatalog` (`TestObjectCatalog.hpp`): shared single-shape/catalogue
   SDF stamping, material role overrides, text/tree/named shape catalogue.
+  `float painterScale = 1.0f` / `setPainterScale(float)` control the
+  triplanar UV scale (default `1.0` real-world 1 m cycle; Main's
+  `HeightmapIslandTerrain` sets `0.01` for its historical 100 m cycle);
+  `applySelectedShape` uses the same scale for its generated-tree stamp.
 - `TestShapeMaterials` (`TestShapeMaterials.hpp`): `kNoTestMaterialOverride`,
   `TestShapeMaterialRole`, `testShapeMaterialRoleCount()`,
   `testShapeMaterialRole()`.
@@ -92,6 +96,15 @@ See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
 - `GlobalTrees` (`GlobalTrees.hpp`), `BiomeForestBuilder`/`BiomeForestAssets`/
   `BiomeForestBuildSettings`/`BiomeTreeCache`/`PlantCache`: shared forest and
   plant model caches/builders and late-binding drain assets.
+  `BiomeForestBuildSettings::treeUvScale` defaults to `glm::vec2(1.0f)`
+  (real-world 1 m cycle); `GlobalTrees` overrides Main's app-global forest to
+  `0.01` and Open World/Lisbon/Madeira use `1.0`.
+
+Real-world texture convention: all built-in scenes except Main use
+`sceneConfiguration.painterScale = 1.0` and loader/component uvScale `1.0`
+(`OpenWorldTerrainConfig::kTextureUvScale`, one texture cycle per metre). Main
+keeps its historical `0.01` (100 m cycle) in `HeightmapIslandTerrain`,
+`InfiniteTerrainListener`, `GlobalTrees` and its inherited `TestObjectCatalog`.
 - `InlandWaterStamp` (`InlandWaterStamp.hpp`): OSM lake/river SDF stamping.
 - `SceneMaterialGroups`, `SceneVegetationRules`: material/vegetation
   classification helpers.

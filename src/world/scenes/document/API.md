@@ -14,6 +14,12 @@ builder. Include the owning header directly.
 - `IEventHandler* eventHandler() override`; `void rebindEventHandlers(...) override`; `Octree* eventLayerOctree() const override`; `bool hasPendingEvents() const override`; `std::vector<size_t> processPendingEvents() override`; `std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest() override`.
 - `const std::string& error() const`.
 
+Generic object, `test-shape` and `procedural-texture-lab` stamping uses
+`sceneConfiguration.painterScale` as the triplanar UV scale, with a `1.0`
+fallback (real-world one texture cycle per metre). Every built-in scene except
+Main authors `1.0`; Main keeps its historical `0.01` (100 m cycle) in
+`HeightmapIslandTerrain`/`InfiniteTerrainListener`/`GlobalTrees`.
+
 Object records in `objects` support `shape` = `box`, `sphere`/`ellipsoid`
 (radius or radii), `capsule`, `taperedCapsule` (radiusA/radiusB), `cylinder`
 (halfExtents scale or radius/height), `torus` (radius scale + normalizedRadii/
