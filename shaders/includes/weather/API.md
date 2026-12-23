@@ -440,8 +440,31 @@ stays IFS-only; `auroraFrame`/`skyAuroraTex` are unused by types 1..4).
 
 ### `Gerstner.glsl`
 
-- `WaterWaveField waterWaveField(vec3 xyz, float time, float depth, float amp, vec2 waveDirIn, WaterParamsNamed wp, bool withFoam, int octBudget, vec2 dPosdx, vec2 dPosdy)` — one wind-driven Gerstner swell: height, analytic gradient, horizontal displacement and shore-swell profile. Early-outs with a zero field when `!wp.enableWaves`, `amp <= 0` or `octBudget <= 0`.
-- `vec3 waterRippleNormal(vec3 normal, vec3 baseN, vec3 basePos, vec2 waveDir, float time, WaterParamsNamed wp, float detail)` — fBm normal perturbation for the fragment stage, built in the tangent frame of the undisplaced base normal.
+- `WaterWaveField waterWaveField(vec3 xyz, float time, float depth, float amp, vec2 waveDirIn, WaterParamsNamed wp, bool withFoam, int octBudget, vec2 dPosdx, vec2 dPosdy)` — legacy single Gerstner train when `wp.waveSpectrumModel == 0` (bit-compatible, corrected shore fade metres) or the multi-band spectral sum (up to `min(wp.waveComponentCount, 4, octBudget)` bands with wavelength/amp weight/speed/steepness/direction offset/spread/phase/weight, spectral envelope model, spread side lobes, wave-group envelope, deterministic phase warp with analytic gradient, cross-swell, shoaling/refraction/breaking). Populates `height`, analytic `grad` (J^-T gParam), `disp`, `swell`/`swellSlope` (dominant crest/curl), `breaking`, `steepness`, and (with `withFoam`) `foam`/`contact` probability. Early-outs zero when `!wp.enableWaves`, `amp <= 0` or `octBudget <= 0`.
+- `float waterSpectrumBandWeight(int model, float wavelength, float peakWavelength)` — analytic PM/JONSWAP/Phillips envelope weight.
+- `vec3 waterRippleNormal(vec3 normal, vec3 baseN, vec3 basePos, vec2 waveDir, float time, WaterParamsNamed wp, float detail)` — FBM + finest spectral-band normal perturbation in the tangent frame of the undisplaced base normal; scales with `surfaceRippleScale`, `surfaceRippleIntensity`, `smallWaveDetail` and quality-scaled octaves.
+
+### `WaterShoreline.glsl` (new)
+
+- `WaterShoreState waterShoreState(WaterParamsNamed wp, float depth, vec2 waveDir, float crest, float slope, float time, vec3 p)` — depth (measured or `<0` deep sentinel), shoaling influence, bounded Green's-law-like `shoalGain`, continuous breaking/surf zone, deterministic swash phase with spatial hash variation, run-up/backwash weights and shore direction.
+- `vec2 waterShoreRefractDir(WaterParamsNamed wp, vec2 waveDirIn, float shoaling01)` / `(..., vec2 depthGrad)` — blend wave propagation toward the authored shore direction (or supplied depth gradient).
+- `float waterShoreHeightScale(WaterShoreState s, WaterParamsNamed wp)`, `float waterBreakingCurl(float crest, float slope, float breaking)`, `float waterShoreRunupOffset(WaterShoreState s, WaterParamsNamed wp)`.
+
+### `WaterOptics.glsl` (new)
+
+- `vec3 waterEffectiveExtinction(WaterParamsNamed wp)`, `float waterColumnDepthFade(...)`, `vec3 waterColumnTransmittance(...)`, `vec3 waterColumnShade(WaterParamsNamed wp, vec3 bedColor, float thickness, float tintShoreFade)` — turbidity/suspended-particle absorption + visibility-limited column with depth-dependent shallow/deep/sediment colour (legacy parity when new fields are zero).
+- `float waterFresnelReflectance(WaterParamsNamed wp, vec3 N, vec3 V, float roughness, float distance)`, `float waterReflectionMix(WaterParamsNamed wp, vec3 N, vec3 V, float roughness, float distance)` — F0 Schlick Fresnel + roughness/distance stability, preserving `fresnelPower`/`reflectionStrength`/`uniformReflection`.
+- `float waterReflectionRoughness(WaterParamsNamed wp, float distance, float windSpeed)`, `float waterRefractionRoughness(...)`, `vec3 waterRoughNormal(vec3 N, vec3 p, float time, float roughness)` — deterministic micro-normal roughness/LOD.
+- `float waterCausticFocus(WaterParamsNamed wp, vec3 p, float time, float depth)`, `vec3 waterCausticIrradiance(WaterParamsNamed wp, vec3 p, float time, float depth, vec3 sunColor)` — inverse-Jacobian wave-curvature focusing with softness clamp, depth scale, shared clock, transmittance.
+- `vec3 waterGlitterSpecular(WaterParamsNamed wp, vec3 Nw, vec3 V, vec3 toSun, vec3 p, float time, vec3 sunColor, float detail)` — deterministic micro-facet sun glitter in `glitterIntensity`.
+
+### `WaterEnvironment.glsl` (new)
+
+Requires `SceneBindings.glsl` (`sky`) and `WindField.glsl` (`windSVF`) included/available (water prelude provides them). `struct WaterEnvironment` fields: `windSpeed`, `windNorm`, `windDir`, `rain`, `storm`, `waveAmpScale`, `roughness`, `whitecapBoost`, `waveDir`, `flowDir`, `flowSpeed`, `flowMix`.
+- `WaterEnvironment waterEnvironmentSample(WaterParamsNamed wp, vec3 p, float time)` — shared wind/rain/storm response, wind-vs-authored wave direction, flow/terrain-derived current.
+- `vec2 waterRainRippleGradient(WaterParamsNamed wp, vec3 p, float time)` — deterministic expanding rain rings + chop scaled by `rainResponse` and live `sky.precipitationFx.x`.
+- `vec2 waterFlowChopGradient(WaterParamsNamed wp, vec3 p, vec3 N, float time, WaterEnvironment env)` — river/rapids longitudinal chop + localized turbulence + waterfall steep-sheet streaks.
+- `float waterFlowSheetFoam(WaterParamsNamed wp, vec3 p, vec3 N, float time, WaterEnvironment env)` — steep waterfall/rapids whitewater.
 
 ### `Foliage.glsl`
 
@@ -478,8 +501,10 @@ layer still owns the procedural depth field.
 
 - `float waterFoamNoise(vec3 p, float time, WaterParamsNamed wp)` — advected two-octave `perlin2()` breakup noise in [0,1] at `foamNoisePeriodScale` and `foamNoiseSpeed`.
 - `float waterShoreFoamMask(float depth, WaterParamsNamed wp)` — shared near-shore depth mask: returns 0 for unavailable depth (`depth < 0`), otherwise a squared falloff over the edge-derived `foamContactWidth` band (`waterline -> bandEdge`). Reused by both crest and contact foam so the calibrated width/edge controls the whole near-shore foam belt.
-- `float waterCrestFoam(float crest, float slope, vec3 p, float time, float depth, WaterParamsNamed wp)` — near-shore breaking-crest whitewater from the normalized Gerstner profile/slope (`crest`, `slope`), threshold/edge/coverage/trail/decay/noise fields and `foamColorAmount`; multiplied by `waterShoreFoamMask(depth, wp)` so whitecaps and the mask floor only appear near the shore (zero when refracted depth is unavailable). `foamNoiseAmount * 2.8` opens advected lace holes (0 solid, 1 fully broken) and the trail is gated by the crest so calm troughs stay clean.
-- `float waterContactFoam(float depth, float crest, vec3 p, float time, WaterParamsNamed wp)` — shoreline contact foam using the shared squared `waterShoreFoamMask` falloff, pulsed by the crest between `foamContactFloor` and 1 and broken by foam noise; returns 0 when `depth < 0` (refraction lobe unavailable) to avoid an extra depth march.
+- `float waterWhitecapFoam(float crest, float slope, float depth, vec3 p, float time, WaterParamsNamed wp)` — open-water wind whitecaps from `foamWhitecapThreshold`/`foamWhitecapStrength`/`windWhitecapResponse`/`foamSpread`.
+- `float waterCrestFoam(float crest, float slope, vec3 p, float time, float depth, WaterParamsNamed wp)` — legacy near-shore crest foam plus profile whitecap, breaking/curling whitewater (`WaterShoreState.breaking`), flow/turbulence/obstacle foam and rain splash; honors edge/coverage/trail/decay/noise/colour-amount.
+- `float waterContactFoam(float depth, float crest, vec3 p, float time, WaterParamsNamed wp)` — legacy crest-pulsed shoreline line or (when swash fields are enabled) depth-shifted run-up/backwash band + wet-sand trailing foam; returns 0 when `depth < 0`.
+- `float waterFlowSheetFoam`/flow foam is consumed inside `waterCrestFoam` via `flowMode`/`flowTurbulence`/`flowObstacleInteraction`/`foamTurbulenceStrength`/`foamSplashStrength`.
 - `vec3 waterFoamRadiance(WaterParamsNamed wp, vec3 sunColor, float sunVisibility)` — white foam diffuse + ambient floor from `foamColor`, `foamDiffuseFloor` and `foamAmbient`.
 - `float waterVolumetricPhase(float cosTheta, float g)` — normalised Henyey-Greenstein phase.
 - `vec3 waterVolumetricInscatter(WaterParamsNamed wp, vec3 viewDir, vec3 sunDir, float depth, vec3 sunColor)` — single-scattering water-column in-scatter using `volumetricStrength`, `volumetricDensity`, `volumetricPhaseG`, `volumetricColor`; folded into the refracted side before Fresnel composition.
@@ -491,7 +516,7 @@ layer still owns the procedural depth field.
 |------|---------------------|----------|
 | `WindTornado` | `vec4 a` baseX/baseZ/groundY/radius; `vec4 b` height/strength/direction/phase; `vec4 c` delta_time/active/wander radius/wander speed; `vec4 d` driftVelX/driftVelZ/swing amplitude/swing frequency | From [`../../ubo/WindField.glsl`](../../ubo/WindField.glsl); std140, 64 B stride. |
 | `WindField` | `ambientA`, `ambientB`, `ambientC`, `tornadoes[4]`, `counts` | Canonical block at set 0 binding 27; 320 B. |
-| `WaterWaveField` | `float height`, `vec3 grad` (y = 0), `float foam`, `float contact`, `float calmMask`, `float swell`, `float swellSlope`, `float breaking`, `float steepness`, `vec2 disp` | Returned by `waterWaveField()`, declared in [`../../types/WaterWaveField.glsl`](../../types/WaterWaveField.glsl). `foam`/`contact` are 0 from this train; `breaking`/`steepness` are unused diagnostics. |
+| `WaterWaveField` | `float height`, `vec3 grad` (y = 0), `float foam`, `float contact`, `float calmMask`, `float swell`, `float swellSlope`, `float breaking`, `float steepness`, `vec2 disp` | Returned by `waterWaveField()` (struct definition unchanged for compatibility). Overhaul populates `breaking`, `steepness`, `foam` and `contact`; `swell` carries the breaking-curled dominant crest. |
 
 Shared constants:
 
@@ -512,7 +537,7 @@ Shared constants:
 | `AURORA_LAYERS` | `3` | aurora texture array layers (frames in flight) |
 | `AURORA_MAX_ITERATIONS` | `48` | chaos-game hard loop bound |
 | `AURORA_CHAINS` | `4` | coincident chaos-game sample chains per bin |
-| `WAVE_BANDS` | `1` | number of Gerstner bands |
+| `WAVE_BANDS` / `WAVE_MAX_BANDS` | `1` / `4` | legacy compatibility constant / maximum spectral band slots (active count = `wp.waveComponentCount` clamped to 1..4 and detail budget) |
 | `WAVE_BAND_K`, `WAVE_BAND_AMP`, `WAVE_BAND_STEEP`, `WAVE_BAND_PHASE` | single-band arrays | per-band wavenumber, amplitude, steepness and phase offset |
 
 ## Contracts

@@ -169,3 +169,68 @@ large terrain region can cost a frame); shallow water uses a single 2D column
 per cell without vertical stratification; thunder requires an audio device and
 is disabled in deterministic offline renders; the active window boundary is an
 explicit outflow boundary condition.
+
+
+## Water rendering overhaul (2026)
+
+The water-layer (SDF octree) rendering path was overhauled without changing
+the sparse surface-water simulation above:
+- **Profiles**: `WaterEnvironmentProfile` (Custom, Coastal, Calm Lake, Windy
+  Lake, Open Ocean, Calm Sea, Rough Sea, Stormy Sea, River, Mountain Stream,
+  Estuary, Lagoon, Rapids, Waterfall) plus `WaterSubProfile` characteristics and
+  `WaterProfiles::apply/clamp` in `src/world/weather/WaterProfiles.*`. Existing
+  scene bundles load with v10 `SceneEnvironment` prefix migration into
+  Custom/legacy defaults; new fields are inert by default.
+- **Waves**: `Gerstner.glsl` keeps the legacy single-train path and adds a
+  4-band analytic spectral Gerstner system (wavelength/amplitude weight/speed/
+  steepness/direction offset/spread/phase/environment weight per band,
+  Pierson-Moskowitz/JONSWAP/Phillips envelope weighting, spread side lobes,
+  wave groups, deterministic phase warp, cross-swell, shoaling/refraction/
+  breaking) sharing the `sky.windTime` clock and `windSVF()` field.
+- **Shoreline**: `WaterShoreline.glsl` derives continuous deep/intermediate/
+  shallow/surf/swash zones from measured refracted water-column depth (or the
+  deep sentinel): Green's-law-like shoaling, direction refraction, breaking
+  curl, secondary waves, run-up/backwash and wet-sand foam.
+- **Surface geometry**: `RaymarchWaterSurface.glsl` adds bounded analytic
+  displaced-surface ray re-intersection (`rmWaterSurfaceDisplaced`), returning
+  displaced position + geometric/ripple normal, and steep waterfall sheet flow
+  handling, without changing octree traversal or writing QEF/triangle meshes.
+  `RmWaterSurface` now carries `breaking`, `foam`, `flowFoam`, `disp`.
+- **Optics/foam/flow**: `WaterOptics.glsl` adds turbidity/suspended-particle
+  extinction, visibility-limited Beer-Lambert, depth shallow/deep/sediment
+  colour, F0 Fresnel, roughness/distance-LOD micro-normals, inverse-Jacobian
+  caustics and deterministic glitter. `WaterFoam.glsl` adds offshore whitecaps,
+  breaking whitewater, run-up/backwash contact and trailing wet-sand foam,
+  localized flow/obstacle/waterfall foam and rain splash. `WaterEnvironment.glsl`
+  samples shared wind + live `sky.precipitationFx.x` rain and adds deterministic
+  rain ripple rings/chop, river/rapids longitudinal chop and waterfall sheet
+  streaks; `WaterFlowMode` covers Still/River/Rapids/Waterfall and estuary/lagoon
+  blend smoothly through wave/current/sediment fields.
+- **GPU data**: `WaterParams` grows to 69 `vec4` (1104 B) with appended
+  profile/flow/quality, wave profile + four band pairs, shoreline, surface,
+  foam, optics and weather-response blocks; `WaterParamsPacking` extracts the
+  packing/conversion from `WaterRenderer` and fixes `shoreWaveFade` being
+  inverted as a period (it stays in metres). Legacy field offsets 0..41 and the
+  music audio slots are unchanged.
+- **UI**: `WaterWidget` adds Environment Profile/Sub-Profile selectors (loads
+  full presets, editable afterwards, Reset to Profile) and sections
+  Environment, Waves, Shoreline, Surface Detail, Foam, Optical, Flow, Weather
+  Response and Quality/Performance. The former dead tessellation controls now
+  drive SDF water detail LOD; simulation/reflection/refraction quality drive
+  band/detail/step budgets and refraction thickness.
+- **Validation scene/overrides**: `assets/scenes/water-environments.vkscene`
+  (`sceneType`/`sceneKind` `water-environments`) contains nine authored
+  environments and nine camera presets (`VULKAN_WATER_ENV_VIEW=0..8` or name);
+  `WeatherSystem::applyEnvOverrides()` applies headless
+  `VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`,
+  `VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT` and
+  `VULKAN_WATER_FLOW_SPEED` to every water layer.
+- **Hooks and tests**: exact integration hook snippets for
+  `RaymarchShadeBody.glsl`/`RaymarchHitAccept.glsl` (displaced surface +
+  per-layer water params, roughness reflection/refraction rays and quality
+  budgets, caustic bed overload, measured-depth foam update, glitter, optional
+  vertical waterfall faces) live in `shaders/includes/octree/API.md` and
+  `docs/water_rendering_overhaul.tex`. `tests/water_environment_test.cpp` /
+  `scripts/test_water_environment.sh` cover profiles, migration, layout/packing,
+  wave/shore/flow/foam/LOD reference checks and source/scene contracts; GPU
+  captures remain for the integrating Maximum-mode validation run.

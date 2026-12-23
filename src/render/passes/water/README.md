@@ -18,6 +18,25 @@ Water parameters and droplet rendering. Water surfaces are shaded by the octree 
 - Shaders: `../../../shaders/renderer/water/DropletRenderer.vert` and `.frag`.
 - Simulation, collision reuse and tuning are documented in `../../../docs/specs/water_droplets.md`.
 
+## Water rendering overhaul (2026)
+
+The water path now consumes environment profiles (14 presets + 23 sub-profile
+characteristics in `src/world/weather/WaterProfiles.*`), a 4-band analytic
+spectral Gerstner field with cross-swell/wave groups/phase variation,
+depth-driven shoreline shoaling/refraction/breaking/run-up/backwash, distinct
+whitecap/breaking/shore/turbulence/rain-splash foam, depth/turbidity optics
+with caustics/glitter/roughness helpers, flow environments (river, rapids,
+waterfall sheet flow, estuary/lagoon blending), shared wind/rain coupling and
+profile-aware reflection/refraction quality. Wave LOD reuses the former dead
+tessellation fields as SDF-path detail LOD. `WaterWidget` exposes Environment
+Profile + Sub-Profile selectors and organized Environment/Waves/Shoreline/
+Surface Detail/Foam/Optical/Flow/Weather Response/Quality sections. Exact
+integration hook snippets for `RaymarchShadeBody.glsl`/`RaymarchHitAccept.glsl`
+(displaced-surface re-intersection, measured-depth surface update, caustic bed
+column, roughness reflection ray + budget, glitter specular, per-water-layer
+brush index, optionally accepting steep waterfall faces) are documented in
+`shaders/includes/octree/API.md` and `docs/water_rendering_overhaul.tex`.
+
 ## Water shading in the raymarch
 
 Water is a terrain layer in the octree pass, not a separate geometry pass, so

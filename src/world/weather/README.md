@@ -31,6 +31,7 @@ the active scene through the live mirror.
 | `SnowSettings.hpp/.cpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
 | `PrecipitationKind.hpp/.cpp` | Eight-value precipitation condition selector (No rain..Severe thunderstorm), display names and case-insensitive parser; legacy `Preset` stays unchanged. |
 | `PrecipitationSettings.hpp/.cpp` | Live precipitation/thunderstorm parameter block, per-condition baselines, clamping, smooth interpolation and exponential approach; includes thunder audio enable/volume. |
+| `WaterProfiles.hpp/.cpp` | `WaterProfiles` preset/clamp service for the water rendering overhaul: `apply(WaterSettings&, WaterEnvironmentProfile, WaterSubProfile)`, `clamp(WaterSettings&)`, `summary(...)`. Loads complete coherent water presets (spectral wave bands, shoreline physics, optics/turbidity, foam, flow, rain/wind response, quality) with sub-profile modulation; `Custom/Default` preserves authored values. Used by `WaterWidget` and headless `VULKAN_WATER_PROFILE` overrides. |
 | `SurfaceWaterSettings.hpp/.cpp` | Live sparse surface-water simulation/shading tuning block (accumulation/evaporation/drainage/retention/runoff/flow resistance, puddle/ripple/wetness response, grid/pool shape) and clamping/approach. |
 | `LightningRuntime.hpp` | Deterministic strike record, bounded delayed thunder-event queue (`distance/343` delay) and RNG/counter state owned live by `WeatherSystem`. |
 | `DustSettings.hpp/.cpp` | Procedural ground flying-dust block: master enable, extinction density, coverage, layer height/base altitude, 3D noise scale/octaves/turbulence/domain warp, wind response/speed, raymarch steps/max distance, brightness and albedo colour; `lerpDust()`. |
@@ -303,7 +304,7 @@ palettes) and `DustStorm`/`Sandstorm` events, or enabled explicitly in the Dust
 tab / `VULKAN_DUST=1`.
 
 ## Headless selection
-`WeatherSystem::applyEnvOverrides()` reads `VULKAN_SEASON`, `VULKAN_WEATHER`
+`WeatherSystem::applyEnvOverrides()` also reads water-overhaul overrides (`VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`, `VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT`, `VULKAN_WATER_FLOW_SPEED`) which apply/clamp profiles on every water layer, refresh the weather water base and call `onWaterChanged`. It reads `VULKAN_SEASON`, `VULKAN_WEATHER`
 and `VULKAN_TIME` to select a look at boot, plus `VULKAN_SNOW`,
 `VULKAN_SNOW_AMOUNT`, `VULKAN_SNOW_TEMP`, `VULKAN_SNOW_HEIGHT`,
 `VULKAN_AURORA`, `VULKAN_AURORA_INTENSITY`, `VULKAN_AURORA_TYPE`,

@@ -49,6 +49,7 @@ Files:
 | `lighting-test.vkscene` | Ground plus six solids with six authored lights |
 | `volumetric-sunlight.vkscene` | Validation scene for shadow-aware volumetric sunlight: indoor room with window opening plus block-building cluster |
 | `surface-water-weather.vkscene` | Thunderstorm / surface-water validation scene: flat base, shallow inclined slab, steep slope, carved concave bowl, V-valley drainage channel, multiple material slots and reflective props across multiple chunks/LODs. |
+| `water-environments.vkscene` | Water rendering overhaul validation scene (`water-environments`): nine authored environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough sea, river with rocks, estuary, sheltered lagoon, waterfall and rapids) with nine camera presets (`VULKAN_WATER_ENV_VIEW=0..8`, named views) and suggested profiles rendered via `VULKAN_WATER_PROFILE`/UI. |
 | `surface-mapping.vkscene` | Five mapping test objects sharing one material |
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |

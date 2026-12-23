@@ -506,3 +506,13 @@ void updateWeatherEffects(float deltaTime);
 ```
 `update()` calls `updateWeatherEffects()`; save/load format 7 appends both
 precipitation blocks, surface-water settings, lightning runtime and effect clocks.
+
+## Water rendering overhaul profiles (new)
+
+### `WaterProfiles` (`WaterProfiles.hpp`)
+
+- `static void apply(WaterSettings& settings, WaterEnvironmentProfile profile, WaterSubProfile subProfile = WaterSubProfile::Default)` — loads the complete coherent preset (waves, shoreline, surface detail, foam, optics, flow, weather response, quality) and applies sub-profile modulation. `Custom` + `Default` preserves existing values (clamps only) for backward compatibility.
+- `static void clamp(WaterSettings& settings)` — clamps every legacy and overhaul field into shader-supported ranges (bands 1..4, wavelengths >0, steepness ≤0.92, quality 0..3/0..2, finite colours/flow directions).
+- `static const char* summary(WaterEnvironmentProfile profile)` — one-line display summary used by the widget.
+
+`WeatherSystem::applyEnvOverrides()` applies these headless overrides: `VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`, `VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT`, `VULKAN_WATER_FLOW_SPEED`; profile application refreshes `waterBase_` (seasonal tint relative to profile colours) and invokes `onWaterChanged`.

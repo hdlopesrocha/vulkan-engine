@@ -168,3 +168,7 @@ authored ID/path and refuses to overwrite built-in library filenames.
 ## `weather_ui::drawPrecipitationTab(Context& ctx)`
 
 Draws the Precipitation & Thunderstorm Weather section (see `WeatherPage::Precipitation`): condition selector, automatic/manual controls (`setPrecipitationKind`, `setAutomaticPrecipitation`, `setPrecipitationIntensityOverride`), all rain/storm/lightning/thunder and surface-water/grid sliders bound to the live `PrecipitationSettings` and `SurfaceWaterSettings` blocks, plus lightning runtime counters.
+
+## WaterWidget overhaul (water rendering)
+
+`WaterWidget` (`components/WaterWidget.hpp/.cpp`) keeps constructor `(WaterRenderer*, std::vector<WaterSettings>*)`, `render()` and `renderContent()`. It adds a `selectedWaveBand` editor index and Environment Profile/Sub-Profile combos backed by `WaterProfiles::apply`, plus sections Environment, Waves, Shoreline, Surface Detail, Foam, Optical, Flow, Weather Response and Quality/Performance. All controls edit live `WaterSettings` fields and call `WaterRenderer::updateGPUParamsForLayer` after `WaterProfiles::clamp`.

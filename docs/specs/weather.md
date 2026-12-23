@@ -826,3 +826,19 @@ are edited in the dedicated Volumetric Lighting panel (or headless
 ## Thunderstorms, lightning and dynamic surface water (2026 extension)
 
 `WeatherSystem` also owns live `weather::PrecipitationSettings`, `weather::SurfaceWaterSettings` and a deterministic `weather::LightningRuntime` (format v7 serialization; v5/v6 readable). `PrecipitationKind` adds eight conditions while the legacy `Preset`/`.vkweather` contract stays compatible. Continuous fields approach their condition/climate targets exponentially; manual selection holds until automatic weather is restored. Lightning strikes are deterministic (seed/RNG, multi-pulse envelope) and enqueue a bounded speed-of-sound-delayed thunder queue consumed by `MyApp` for `MusicWidget::playOneShot()` (`assets/weather/thunder.wav`). The sparse world-space surface-water GPU simulation, slope-aware retention/flux model, octree set-2 binding 6, SkyUniform tail and shader integration are specified in [`surface_water_thunderstorm.md`](surface_water_thunderstorm.md).
+
+
+## Water rendering overhaul (water section)
+
+`WeatherSystem::applyEnvOverrides()` (water-related overrides only) reads
+`VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`,
+`VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT` and
+`VULKAN_WATER_FLOW_SPEED`, applying/clamping `WaterProfiles` to every water
+layer, refreshing the seasonal water-tint base and calling `onWaterChanged`.
+`SceneEnvironment` block format is now **version 10** (appended water profile
+fields in `WaterSettings`); older v1..v9 documents decode prefix-compatibly into
+default-initialized Custom/legacy water layers. Water-layer profiles, spectral
+waves, shoreline physics, optics, foam, flow environments, the validation scene
+and the headless water overrides are specified in
+[`surface_water_thunderstorm.md`](surface_water_thunderstorm.md#water-rendering-overhaul-2026)
+and `docs/water_rendering_overhaul.tex`.

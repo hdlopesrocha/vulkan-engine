@@ -19,6 +19,12 @@ Parameter service for the raymarched water shading: owns per-layer `WaterParams`
 - `void setWaterGeomDepthLayout(uint32_t, VkImageLayout)` — no-op kept for signature compatibility.
 - `void createRenderTargets(VulkanApp*, uint32_t, uint32_t)` / `void destroyRenderTargets(VulkanApp*)` — no-ops; there is no water offscreen target pair.
 
+### `WaterParamsPacking` (`WaterParamsPacking.hpp`)
+
+Vulkan-free CPU packing helper used by `WaterRenderer::updateGPUParamsForLayer` and standalone tests.
+- `static WaterParams pack(const WaterSettings& settings)` — packs one layer into the 69-`vec4` (1104 B) `WaterParams` record (legacy + profile/flow/quality, 4 spectral band pairs, shoreline, surface, foam, optics, weather response).
+- `static void convertPeriodsToScales(WaterParams& gpu)` — converts authored periods to shader spatial scales exactly once (`params2.y`, `waveComponent1.x`, `waveComponent2.x`, `foamNoise.x`); keeps `waveMask.x` (`shoreWaveFade`) in metres (fixing the legacy inversion bug).
+
 ### `DropletRenderer` (`DropletRenderer.hpp`)
 
 Ray-marched water-droplet billboards drawn inside the solid color pass; not a `Renderer` subclass.

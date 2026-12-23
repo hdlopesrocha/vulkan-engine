@@ -20,3 +20,5 @@ matching `OpenWorldTerrainConfig::kTextureUvScale`. `HeightmapIslandTerrain`
 `glm::vec2(0.01f)` (100 m cycle) exception. `BiomeForestBuildSettings` defaults
 `treeUvScale` to `1.0`; `GlobalTrees` overrides it to `0.01` for Main while
 Open World, Lisbon and Madeira pass/use `1.0`.
+
+- `WaterEnvironmentsScene` (`WaterEnvironmentsScene.hpp`): constants `kSceneKind = "water-environments"`, `kViewCount = 9`; `static SceneCameraPose cameraPose(const SceneDocument& document)` returns the authored `views[VULKAN_WATER_ENV_VIEW]` pose (numeric index or view name; default index 0) for the water overhaul validation scene. No custom geometry loader: the scene uses generic document objects and one water layer.

@@ -16,7 +16,7 @@ This folder declares no classes.
 | `SurfaceWaterCell` | `SurfaceWaterGpu.hpp` | 48 B | embedded cell array | `SurfaceWaterCommon.glsl` |
 | `RainParticle` | `SurfaceWaterGpu.hpp` | 32 B | compute set 0 binding 2 | `SurfaceWaterCommon.glsl` |
 | `SurfaceWaterImpact` | `SurfaceWaterGpu.hpp` | 8 B (`uvec2`) | compute set 0 binding 3 | `SurfaceWaterCommon.glsl` |
-| `WaterParams` | `WaterParams.hpp` | 42 x `glm::vec4` = 672 B | set 0, binding 7 | `../../shaders/ssbo/WaterParams.glsl` |
+| `WaterParams` | `WaterParams.hpp` | 69 x `glm::vec4` = 1104 B | set 0, binding 7 | `../../shaders/ssbo/WaterParams.glsl` |
 | `MaterialGroupGpu` | `MaterialGroupGpu.hpp` | 224 B | set 0, binding 15 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TerrainMixerGpu` | `TerrainMixerGpu.hpp` | 176 B | set 0, binding 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `MaterialMixRefGpu` | `MaterialMixRefGpu.hpp` | 16 B | set 0, binding 17 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
@@ -101,9 +101,9 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 
 `static_assert` pins the size to 320 bytes and every listed offset. Shaders decode the struct through the split named views (`MaterialMappingNamed`, `MaterialSurfaceNamed`, `MaterialDisplacementNamed`, `MaterialPatternNamed`, `MaterialVideoBumpNamed` under `shaders/types/`). The four `videoBump*` blocks are edited by the Video Textures widget; the shader clamps them to the widget ranges.
 
-### `WaterParams` (672 B)
+### `WaterParams` (1104 B)
 
-42 x `glm::vec4`; `sizeof(WaterParams)` is the SSBO array stride. Offsets are 16-byte indices into the array.
+69 x `glm::vec4`; `sizeof(WaterParams)` is the SSBO array stride. Legacy offsets 0..41 are unchanged; the overhaul appends `profileInfo` @672, `flowParams` @688, `flowParams2` @704, `waveProfile` @720, `waveProfile2` @736, `waveProfile3` @752, `waveBandsA[4]` @768..816, `waveBandsB[4]` @832..880, `shoreParams` @896, `shoreParams2` @912, `shoreParams3` @928, `surfaceParams` @944, `foamProfile` @960, `foamProfile2` @976, `opticsParams` @992, `opticsColor` @1008, `opticsScatter` @1024, `opticsRoughness` @1040, `opticsTurbidityColor` @1056, `weatherResponse` @1072 and `qualityParams` @1088.
 
 | Fields (offset) | Contents |
 |---|---|
@@ -119,7 +119,7 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `regionShoreColor` @544; `regionShallowColor` @560; `regionBreakerColor` @576; `regionShoalColor` @592; `regionDeepColor` @608; `regionTintParams` @624 | `regionShoreColor.rgb` is the single water colour; the other four region colours are reserved; `regionTintParams.y` is the tint shore fade depth (m). |
 | `musicAudio1` @640; `musicAudio2` @656 | `musicAudio1 = audioAmplitude, bassEnergy, midEnergy, highEnergy`; `musicAudio2 = beatIntensity, musicReactive enabled, reserved, reserved`. |
 
-`static_assert` pins the size to `42 * sizeof(glm::vec4)` and the two music offsets. Shaders read the struct through `WaterParamsNamed` (`shaders/types/WaterParamsNamed.glsl`).
+`static_assert` pins the size to `69 * sizeof(glm::vec4)`, `alignof(WaterParams) == alignof(glm::vec4)`, the two music offsets and every appended block offset. Overhaul blocks: `profileInfo = (environmentProfile, subProfile, flowMode, simulationQuality)`; `flowParams = (dirX, dirZ, speed, turbulence)`; `flowParams2 = (obstacleInteraction, sediment, verticalDrop, deriveFlow)`; `waveProfile = (spectrumModel, componentCount, directionalSpread, crossSwellRatio)`; `waveProfile2 = (crossSwellAngleRad, grouping, phaseVariation, waveLodDistance)`; `waveProfile3 = (waveLodFade, windDirectionInfluence, windSpreadInfluence, authoredWaveHeightM)`; `waveBandsA[i] = (wavelength, amplitudeWeight, speed, steepness)`; `waveBandsB[i] = (directionOffsetRad, spread, phase, weight)`; `shoreParams = (shoaling, breakingDepth, breakingSteepness, refractionStrength)`; `shoreParams2 = (runup, backwash, swashPeriod, secondaryWave)`; `shoreParams3 = (wetSandFoam, shoreFoamStrength, 0, 0)`; `surfaceParams = (rippleScale, rippleIntensity, roughness, smallWaveDetail)`; `foamProfile = (whitecapThreshold, whitecapStrength, breakingStrength, turbulenceStrength)`; `foamProfile2 = (spread, splashStrength, 0, 0)`; `opticsParams = (turbidity, suspendedParticleDensity, underwaterVisibility, scatteringScale)`; `opticsColor = (shallowColor.rgb, shallowColorDepth)`; `opticsScatter = (scatteringColor.rgb, fresnelF0)`; `opticsRoughness = (reflectionRoughness, refractionRoughness, causticDepthScale, causticSpeed)`; `opticsTurbidityColor = (turbidityColor.rgb, 0)`; `weatherResponse = (rainResponse, rainSplashStrength, windRoughnessResponse, windWhitecapResponse)`; `qualityParams = (reflectionQuality, refractionQuality, 0, 0)`. `waveMask.x` is now kept in metres (`shoreWaveFade`); `WaterParamsPacking` converts periods exactly once at upload. Shaders read the struct through `WaterParamsNamed` (`shaders/types/WaterParamsNamed.glsl`).
 
 ### Material-mixing records (bindings 15–17)
 
