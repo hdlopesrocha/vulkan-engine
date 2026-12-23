@@ -3,7 +3,6 @@
 #include "src/render/scene/DescriptorAllocator.hpp"
 #include "src/render/scene/DescriptorWriter.hpp"
 #include "src/render/scene/RendererUtils.hpp"
-#include "src/render/passes/vegetation/VegetationRenderer.hpp"
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/core/math/geometry/Vertex.hpp"
 #include "src/core/io/FileReader.hpp"
@@ -33,15 +32,8 @@ void ImpostorCapture::generateFibonacciDirs() {
 
 // ─────────────────────────────────────────── Public API ─────────────────────
 
-void ImpostorCapture::init(VulkanApp* app, VegetationRenderer* vegRenderer) {
+void ImpostorCapture::init(VulkanApp* app) {
     if (!app || initDone) return;
-    if (!vegRenderer ||
-        vegRenderer->getWindParamsDescSetLayout() == VK_NULL_HANDLE ||
-        vegRenderer->getWindParamsDescSet() == VK_NULL_HANDLE) {
-        fprintf(stderr, "[ImpostorCapture] init: vegetation renderer wind params not ready, capture disabled\n");
-        return;
-    }
-    sharedVegRenderer = vegRenderer;
 
     generateFibonacciDirs();
 
@@ -107,10 +99,6 @@ void ImpostorCapture::cleanup(VulkanApp* app) {
     if (uboDescSetLayout != VK_NULL_HANDLE) {
         app->releaseDescriptorSetLayout(uboDescSetLayout);
         uboDescSetLayout = VK_NULL_HANDLE;
-    }
-    if (texDescSetLayout != VK_NULL_HANDLE) {
-        app->releaseDescriptorSetLayout(texDescSetLayout);
-        texDescSetLayout = VK_NULL_HANDLE;
     }
 
     if (depthView   != VK_NULL_HANDLE) { app->resources.removeImageView(depthView);   vkDestroyImageView(device, depthView, nullptr); }
@@ -286,10 +274,10 @@ void ImpostorCapture::generateMipmaps(VkCommandBuffer cb, VkImage image, VkForma
 void ImpostorCapture::recordCaptureViews(VkCommandBuffer cb, VulkanApp* app,
                                          uint32_t layerBase, uint32_t viewCount,
                                          uint32_t firstInstance, const CapturePC& pc) {
-    // Defensive: ensure descriptor sets are allocated before recording
+    // Defensive: ensure the descriptor set is allocated before recording
     // anything (loop-invariant, so check once up front instead of per view).
-    if (uboDescSet == VK_NULL_HANDLE || texDescSet == VK_NULL_HANDLE || viewCount == 0) {
-        std::cerr << "[ImpostorCapture] descriptor sets not ready, skipping capture for these views." << std::endl;
+    if (uboDescSet == VK_NULL_HANDLE || viewCount == 0) {
+        std::cerr << "[ImpostorCapture] descriptor set not ready, skipping capture for these views." << std::endl;
         return;
     }
 
@@ -396,11 +384,11 @@ void ImpostorCapture::recordCaptureViews(VkCommandBuffer cb, VulkanApp* app,
         vkCmdBeginRendering(cb, &renderingInfo);
 
         const uint32_t dynOffset = static_cast<uint32_t>(viewIdx * uboStride);
-        VkDescriptorSet sets[3] = { uboDescSet, texDescSet, sharedVegRenderer->getWindParamsDescSet() };
+        VkDescriptorSet sets[1] = { uboDescSet };
         if (cmdState) cmdState->bindGraphicsDescriptorSets(cb,
-                                capturePipelineLayout, 0, 3, sets, 1, &dynOffset);
+                                capturePipelineLayout, 0, 1, sets, 1, &dynOffset);
         else vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                capturePipelineLayout, 0, 3, sets, 1, &dynOffset);
+                                capturePipelineLayout, 0, 1, sets, 1, &dynOffset);
 
         vkCmdDrawIndexed(cb, captureIdxCount, NUM_INSTANCES, 0, 0, firstInstance);
 
@@ -699,21 +687,6 @@ void ImpostorCapture::createDescSetLayouts(VulkanApp* app) {
             "ImpostorCapture: uboDescSetLayout");
     }
 
-    // Set 1: three combined image samplers (albedo, normal, opacity arrays).
-    {
-        VkDescriptorSetLayoutBinding bindings[3]{};
-        for (uint32_t i = 0; i < 3; ++i) {
-            bindings[i].binding         = i;
-            bindings[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            bindings[i].descriptorCount = 1;
-            bindings[i].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        texDescSetLayout = descAlloc.createLayout(
-            bindings, 3,
-            VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-            nullptr,
-            "ImpostorCapture: texDescSetLayout");
-    }
 }
 
 void ImpostorCapture::createPipeline(VulkanApp* app) {
@@ -773,9 +746,7 @@ void ImpostorCapture::createPipeline(VulkanApp* app) {
     cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
     cfg.blendEnable = false;
 
-    std::vector<VkDescriptorSetLayout> layouts = {
-        uboDescSetLayout, texDescSetLayout,
-        sharedVegRenderer->getWindParamsDescSetLayout()};
+    std::vector<VkDescriptorSetLayout> layouts = { uboDescSetLayout };
     auto pipelineAndLayout = app->createGraphicsPipeline(
         {stages[0], stages[1]},
         std::vector<VkVertexInputBindingDescription>{bindingDescs[0],
@@ -880,29 +851,23 @@ void ImpostorCapture::allocateDescSets(VulkanApp* app) {
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
     VkDescriptorPoolSize poolSizesIC[] = {
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3}
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}
     };
     descriptorPool = descAlloc.createPool(
-        poolSizesIC, 2, 2,
+        poolSizesIC, 1, 1,
         VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT | VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
         "ImpostorCapture: descriptorPool");
 
-    VkDescriptorSetLayout layouts[2] = { uboDescSetLayout, texDescSetLayout };
-    VkDescriptorSet sets[2];
-    descAlloc.allocateSets(descriptorPool, 2, layouts, sets);
+    VkDescriptorSetLayout layouts[1] = { uboDescSetLayout };
+    VkDescriptorSet sets[1];
+    descAlloc.allocateSets(descriptorPool, 1, layouts, sets);
     uboDescSet = sets[0];
-    texDescSet = sets[1];
 
     // Write UBO descriptor (DYNAMIC: range = one slot, offset supplied per-draw).
     DescriptorWriter(app->getDevice())
         .writeBuffer(uboDescSet, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
                      uboBuffer, 0, sizeof(CaptureUBO))
         .flush();
-    // Texture descriptor is written by createImGuiDescSetsForType() when a
-    // capture publishes; the capture path is procedural and needs no source
-    // texture views.
-    // Set=2 wind params descriptor is shared with the VegetationRenderer.
 }
 
 void ImpostorCapture::createImGuiDescSetsForType(VulkanApp* app, uint32_t billboardType) {

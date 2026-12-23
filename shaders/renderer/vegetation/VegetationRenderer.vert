@@ -1,7 +1,9 @@
 #version 450
 
 #include "../../ubo/UniformObject.glsl"
+#ifndef VEG_CAPTURE
 #include "../../ubo/WindParamsUBO.glsl"
+#endif
 
 // Bladed grass vertex shader — one triangle per blade, 8 blades per tuft.
 // Replaces the old 6-plane billboard expansion. Base mesh (24 verts) encodes:
@@ -44,10 +46,12 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
     UniformObject ubo;
 };
 
+#ifndef VEG_CAPTURE
 // Canonical wind params block (set=2 binding=0)
 layout(std140, set = 2, binding = 0) uniform WindParamsBlock {
     WindParamsUBO windParams;
 };
+#endif
 
 layout(push_constant) uniform PushConstants {
     float billboardScale;
@@ -61,7 +65,19 @@ layout(push_constant) uniform PushConstants {
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
 #endif
+#ifndef VEG_CAPTURE
 #include "../../includes/vegetation/VegetationCommon.glsl"
+#else
+// Capture has no set=2 wind params binding, so VegetationCommon.glsl cannot
+// be included (densityFactorForDistance reads windParams, and wind is
+// compiled out above). The capture path only needs rotateY (from
+// NormalTilt.glsl) and vegetationHeightScale, mirrored here verbatim.
+#include "../../includes/vegetation/NormalTilt.glsl"
+float vegetationHeightScale(vec2 worldXZ) {
+    float n = perlin2(worldXZ * 0.008);
+    return 0.6 + 0.8 * (n * 0.5 + 0.5);
+}
+#endif
 #include "../../includes/vegetation/BladeGrass.glsl"
 
 // Wind response of one blade vertex (height-weighted).
@@ -78,10 +94,13 @@ layout(push_constant) uniform PushConstants {
 //    reads as a swirl instead of a uniform lean.
 //
 // The direction comes from the shared 3D fBm field at this blade — there is
-// no authored direction. The impostor capture path has no shared-field
-// binding (its set 0 is UBO-only) and runs with wind disabled, so its fixed +X
-// fallback never produces displacement.
+// no authored direction. The impostor capture path has no shared-field or
+// wind-params descriptor binding (its only set is set 0) and runs with wind
+// disabled, so it compiles to no displacement.
 vec3 applyWindSkew(vec3 basePos, vec3 right, float heightFactor) {
+#ifdef VEG_CAPTURE
+    return vec3(0.0);
+#else
     if (windEnabled < 0.5) return vec3(0.0);
 
     vec2 windXZ = vec2(0.0);
@@ -144,6 +163,7 @@ vec3 applyWindSkew(vec3 basePos, vec3 right, float heightFactor) {
     vec3 skewOffset = right * (skew * bendWeight + twist);
     vec3 vertical = vec3(0.0, (abs(flutter) + lift) * bendWeight, 0.0);
     return (horizontal + sharedWind + skewOffset + vertical) * bendWeight;
+#endif
 }
 
 void main() {

@@ -6,11 +6,10 @@ ImpostorService::ImpostorService() {}
 
 void ImpostorService::init(VulkanApp* app) {
     vulkanApp = app;
-    // The vegetation renderer (set via setVegetationRenderer before init)
-    // supplies the shared set=2 wind params descriptor set/layout used by
-    // the capture pipeline, instead of ImpostorCapture allocating a
-    // duplicate wind params UBO + descriptor set.
-    capture.init(app, vegRenderer);
+    // The vegetation renderer pointer set via setVegetationRenderer is only
+    // needed for rewire() after capture completes; the capture pipeline is
+    // self-contained (set 0 CaptureUBO only).
+    capture.init(app);
 }
 
 void ImpostorService::cleanup() {

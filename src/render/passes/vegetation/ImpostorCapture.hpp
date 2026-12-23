@@ -11,7 +11,6 @@
 #include "src/render/gpu/ubo/CaptureUBO.hpp"
 
 class VulkanApp;
-class VegetationRenderer;
 
 // Captures vegetation billboard impostor views from a Fibonacci sphere grid.
 // 20 evenly-distributed camera positions orbit the billboard at capture time
@@ -34,10 +33,8 @@ public:
     static constexpr uint32_t kCaptureMips = 9; // 256 -> 1
 
     // Allocate all GPU resources (call once after VulkanApp is ready).
-    // The vegetation renderer supplies the shared set=2 wind params descriptor
-    // set/layout used by the capture pipeline (see finding: duplicate wind
-    // params descriptor trio was created here before).
-    void init(VulkanApp* app, VegetationRenderer* vegRenderer = nullptr);
+    // The capture pipeline uses a single set (set 0: per-view CaptureUBO).
+    void init(VulkanApp* app);
 
     // Destroy all GPU resources.
     void cleanup(VulkanApp* app) override;
@@ -115,11 +112,10 @@ private:
     VkDeviceMemory depthMemory = VK_NULL_HANDLE;
     VkImageView    depthView   = VK_NULL_HANDLE;
 
-    // Pipeline (vegetation vert/geom/frag with simple 2-set layout).
+    // Pipeline (vegetation vert/frag with a single-set layout).
     TrackedHandle<VkPipeline> capturePipeline;
     TrackedHandle<VkPipelineLayout> capturePipelineLayout;
     TrackedHandle<VkDescriptorSetLayout> uboDescSetLayout;
-    TrackedHandle<VkDescriptorSetLayout> texDescSetLayout;
 
     // Per-view camera UBO (dynamic-offset uniform buffer, NUM_VIEWS slots);
     // canonical layout in src/render/gpu/ubo/CaptureUBO.hpp.
@@ -131,11 +127,6 @@ private:
     // alignment requirement, so this must NOT be reduced to sizeof(CaptureUBO).
     VkDeviceSize   uboStride = 256;  // aligned to minUniformBufferOffsetAlignment
 
-    // Shared set=2 wind params descriptor set + layout, owned by the
-    // VegetationRenderer (wind is disabled during capture, so the set is only
-    // bound for pipeline compatibility — its content is never read).
-    VegetationRenderer* sharedVegRenderer = nullptr;
-
     // Minimal vertex + instance buffers: 24-corner base mesh plus one vec4
     // instance slot per billboard type (draws select via firstInstance).
     VkBuffer       captureVertBuf = VK_NULL_HANDLE;
@@ -144,13 +135,12 @@ private:
     VkBuffer       captureIdxBuf = VK_NULL_HANDLE;
     uint32_t       captureIdxCount = 0;
 
-    // Descriptor pool + two descriptor sets (UBO dynamic + texture samplers).
+    // Descriptor pool + one descriptor set (dynamic per-view camera UBO).
     TrackedHandle<VkDescriptorPool> descriptorPool;
     TrackedHandle<VkDescriptorSet> uboDescSet;
-    TrackedHandle<VkDescriptorSet> texDescSet;
 
     // Push constants (16 bytes) — matches the vegetation shader layout.
-    // Wind parameters are in the WindParamsUBO at set=2.
+    // windEnabled stays 0: the capture shaders have no wind params binding.
     struct CapturePC {
         float     billboardScale;
         float     windEnabled;      // 0 = disabled during capture

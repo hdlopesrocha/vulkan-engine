@@ -331,12 +331,6 @@ public:
     // static/per-frame main sets (contents stream via memcpy afterwards).
     Buffer getWindFieldBuffer() const { return windFieldBuffer; }
 
-    // Shared set=2 wind params resources. Other consumers of the vegetation
-    // shader family (e.g. ImpostorCapture) bind the same layout + descriptor
-    // set instead of duplicating them.
-    VkDescriptorSetLayout getWindParamsDescSetLayout() const { return windParamsDescSetLayout; }
-    VkDescriptorSet getWindParamsDescSet() const { return windParamsDescSet; }
-
 private:
     
     TrackedHandle<VkPipeline> vegetationPipeline;

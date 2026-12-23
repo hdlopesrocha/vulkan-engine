@@ -24,8 +24,8 @@ layout(std140, set = 0, binding = 0) uniform CaptureUBOBlock {
     CaptureUBO ubo;
 };
 
-// Legacy billboard texture set (set=1) retained in the pipeline layout for
-// compatibility but intentionally undeclared: capture is fully procedural.
+// The capture pipeline binds only set 0; no legacy texture or wind descriptor
+// set is declared (capture is fully procedural and wind is disabled).
 
 layout(push_constant) uniform PushConstants {
     float billboardScale;

@@ -36,7 +36,6 @@ Per-chunk legacy/selectable bladed-grass instance renderer with its own offscree
 - `void updateWindParamsUBO(const glm::vec3& cameraPos)` — update the per-frame wind params UBO before any wind-consuming draw.
 - `void updateWindFieldUBO()` — packs and uploads the shared wind-field UBO (set 0 binding 27) with write-on-change caching.
 - `Buffer getWindFieldBuffer() const` — scene-owned shared wind-field buffer for binding into the main sets.
-- `VkDescriptorSetLayout getWindParamsDescSetLayout() const` / `VkDescriptorSet getWindParamsDescSet() const` — shared set=2 wind params resources reused by `ImpostorCapture`.
 - `void setWindTime(float timeSeconds)` — sets the per-frame clock and runs `updateWindFieldUBO()`.
 - `WindSettings& getWindSettings()` / `const WindSettings& getWindSettings() const` — blade/wind tuning accessors.
 - `WindFieldSettings& getWindFieldSettings()` / `const WindFieldSettings& getWindFieldSettings() const` — shared wind-field tuning accessors.
@@ -59,7 +58,7 @@ Public constants: `static constexpr uint32_t VEG_FRAMES = VulkanApp::MAX_FRAMES_
 
 Captures 20 Fibonacci viewpoints for each of 3 billboard types into 60-layer albedo, normal and depth arrays; derives from `Renderer`.
 - `static constexpr uint32_t NUM_VIEWS = 20`, `NUM_BILLBOARD_TYPES = 3`, `TOTAL_LAYERS = NUM_BILLBOARD_TYPES * NUM_VIEWS`, `TEX_SIZE = 256`, `NUM_INSTANCES = 1`, `kCaptureMips = 9`.
-- `void init(VulkanApp* app, VegetationRenderer* vegRenderer = nullptr)` — allocates capture images, depth, pipelines, UBOs and descriptor sets; reuses the vegetation renderer's shared set=2 wind layout when supplied.
+- `void init(VulkanApp* app)` — allocates capture images, depth, the single-set pipeline (set 0 dynamic per-view `CaptureUBO`), UBOs and its descriptor pool/set. The capture path has no texture-sampler set and no wind-params set (`windEnabled` stays 0; the `VEG_CAPTURE` shader variant declares no set=2 binding).
 - `void cleanup(VulkanApp* app) override` — destroys all capture resources.
 - `VkFence captureAllAsync(VulkanApp* app, VkImageView albedoView, VkImageView normalView, VkImageView opacityView, VkSampler sampler, float billboardScale)` — stages all types and issues one submit for all 60 views; the returned fence signals when every layer is in `VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL`.
 - `bool isReady() const` — true once at least one billboard type has been captured.
