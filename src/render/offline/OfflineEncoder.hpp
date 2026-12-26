@@ -29,6 +29,8 @@ public:
     struct Config {
         RenderSettings settings;
         std::string projectName;
+        std::string sequenceName;
+        int sequenceIndex = -1;
         std::string sceneIdentity;
         uint64_t projectHash = 0;
         uint64_t settingsHash = 0;
@@ -45,6 +47,11 @@ public:
         double timelineStartSeconds = 0.0;
         // 2D overlay layers composited over each final output frame.
         std::vector<OverlayLayer> overlayLayers;
+        // Pre-validated resume manifest supplied by the controller (invalid or
+        // missing frames already demoted to Pending). When absent the encoder
+        // loads and validates the manifest itself via ExportRecovery.
+        bool hasResumeManifest = false;
+        RenderManifest resumeManifest;
     };
 
     struct Stats {
@@ -76,6 +83,11 @@ public:
 
     OfflineEncoder(const OfflineEncoder&) = delete;
     OfflineEncoder& operator=(const OfflineEncoder&) = delete;
+
+    // Builds the manifest identity described by a config (project/sequence/
+    // scene hashes, resolution, format, mode, frame rate, temporal settings,
+    // quality preset and frame range).
+    static RenderManifest buildIdentity(const Config& config);
 
     // Starts the worker thread and opens/loads the manifest or streaming MP4.
     bool start(const Config& config, std::string* error);

@@ -5409,9 +5409,18 @@ void MyApp::checkAnimationAutoTest() {
         const char* mode = std::getenv("VULKAN_ANIMATION_AUTOTEST");
         if (mode && *mode) {
             animationAutoTestEnabled_ = true;
-            const std::string m(mode);
             if (const char* c = std::getenv("VULKAN_ANIMATION_CANCEL_AFTER"))
                 animationAutoTestCancelAfter_ = std::atoi(c);
+            if (const char* c = std::getenv("VULKAN_ANIMATION_CANCEL_SEQUENCE"))
+                animationAutoTestCancelSequence_ = std::atoi(c);
+            if (const char* c = std::getenv("VULKAN_ANIMATION_SIMULATE_ESC"))
+                animationAutoTestSimulateEsc_ = std::atoi(c) != 0;
+            if (const char* c = std::getenv("VULKAN_ANIMATION_ENCODE_CANCEL_AFTER")) {
+                animationAutoTestEncodeCancelAfter_ = std::atoi(c);
+                if (animationStudio_)
+                    animationStudio_->setEncodeCancelAfterFramesForTest(
+                        animationAutoTestEncodeCancelAfter_);
+            }
         }
     }
     if (!animationAutoTestEnabled_) return;
@@ -5500,10 +5509,27 @@ void MyApp::checkAnimationAutoTest() {
     }
     if (animationAutoTestStarted_ && animationAutoTestCancelAfter_ >= 0 &&
         !animationAutoTestCancelDone_ && diag.renderActive &&
+        (animationAutoTestCancelSequence_ < 0 ||
+         diag.sequenceIndex == animationAutoTestCancelSequence_) &&
         static_cast<int>(diag.submittedFrames) >= animationAutoTestCancelAfter_) {
         animationAutoTestCancelDone_ = true;
+        if (animationAutoTestSimulateEsc_) {
+            std::cout << "[AnimationStudioTest] simulating ESC key after "
+                      << diag.submittedFrames << " submitted frames\n";
+            animationStudio_->simulateEscapeKeyForTest(true);
+            return;
+        }
         std::cout << "[AnimationStudioTest] cancelling after "
                   << diag.submittedFrames << " submitted frames\n";
+        animationStudio_->cancelRender();
+        return;
+    }
+    if (animationAutoTestStarted_ && animationAutoTestEncodeCancelAfter_ >= 0 &&
+        !animationAutoTestEncodeCancelDone_ && diag.mp4Encoding &&
+        diag.mp4Progress >= animationAutoTestEncodeCancelAfter_) {
+        animationAutoTestEncodeCancelDone_ = true;
+        std::cout << "[AnimationStudioTest] cancelling MP4 encode after "
+                  << diag.mp4Progress << " encoded frames\n";
         animationStudio_->cancelRender();
         return;
     }
@@ -5527,6 +5553,8 @@ void MyApp::startPendingAnimationAutoTest() {
     const char* modeEnv = std::getenv("VULKAN_ANIMATION_AUTOTEST");
     const std::string mode = modeEnv ? modeEnv : "png";
     animationAutoTestPendingStart_ = false;
+    if (animationAutoTestEncodeCancelAfter_ >= 0)
+        animationStudio_->setEncodeCancelAfterFramesForTest(animationAutoTestEncodeCancelAfter_);
     auto envInt = [](const char* name, int fallback) {
         const char* v = std::getenv(name);
         return v && *v ? std::atoi(v) : fallback;
@@ -5534,6 +5562,23 @@ void MyApp::startPendingAnimationAutoTest() {
     auto envStr = [](const char* name, const std::string& fallback) {
         const char* v = std::getenv(name);
         return std::string(v && *v ? v : fallback.c_str());
+    };
+    auto logResumeInfo = [&]() {
+        const AnimationExportResumeInfo info = animationStudio_->exportResumeInfo();
+        std::cout << "[AnimationStudioTest] resume detected=" << (info.detected ? 1 : 0)
+                  << " recoverable=" << (info.recoverable ? 1 : 0)
+                  << " complete=" << (info.complete ? 1 : 0)
+                  << " mismatch=" << (info.identityMismatch ? 1 : 0)
+                  << " corrupt=" << (info.manifestCorrupt ? 1 : 0)
+                  << " stage=" << static_cast<int>(info.stage)
+                  << " completed=" << info.completedFrames
+                  << " remaining=" << info.remainingFrames
+                  << " total=" << info.totalFrames
+                  << " firstMissing=" << info.firstMissingFrame
+                  << " invalid=" << info.invalidFrameCount
+                  << " animation=\"" << info.animationName << "\""
+                  << " sequence=\"" << info.sequenceName << "\""
+                  << std::endl;
     };
     const int frames = std::max(1, envInt("VULKAN_ANIMATION_FRAMES", 3));
     const int start = std::max(0, envInt("VULKAN_ANIMATION_START", 0));
@@ -5556,6 +5601,46 @@ void MyApp::startPendingAnimationAutoTest() {
          MadeiraCinematicProject::isAutotestMode(mode))
             ? SettingsDocument::loadActive().animationOutputDirectory()
             : "animation_autotest");
+    // Restart-acceptance runs reuse the exact project document saved by the
+    // first process (a user reopening the same .vkanim), instead of rebuilding
+    // live editor tracks from scene state that can drift slightly.
+    if (envInt("VULKAN_ANIMATION_LOAD_PROJECT", 0) != 0 &&
+        mode != "encode" && mode != "vkanim" &&
+        std::filesystem::exists(outDir + "/animation_project.anim.json")) {
+        std::string loadError;
+        if (animationStudio_->loadProject(outDir + "/animation_project.anim.json",
+                                          &loadError)) {
+            animationStudio_->configureClockForActiveSequence();
+            animationStudio_->clock().setFrame(0);
+            animationAutoTestStarted_ = true;
+            animationAutoTestPendingStart_ = false;
+            logResumeInfo();
+            const std::string action = envStr("VULKAN_ANIMATION_ACTION", "start");
+            bool ok = false;
+            std::string actionError;
+            if (mode == "sequences") {
+                ok = animationStudio_->startRenderAllSequences(true);
+                actionError = animationStudio_->lastErrorMessage();
+            } else if (action == "restart") {
+                ok = animationStudio_->startRestartExport(&actionError);
+            } else if (action == "resume") {
+                ok = animationStudio_->startResumeExport(&actionError);
+            } else {
+                ok = animationStudio_->startRender();
+                actionError = animationStudio_->lastErrorMessage();
+            }
+            if (!ok) {
+                std::cout << "[AnimationStudioTest] startRender failed: "
+                          << (actionError.empty()
+                                  ? animationStudio_->lastErrorMessage()
+                                  : actionError)
+                          << std::endl;
+                animationAutoTestEnabled_ = false;
+                requestClose();
+            }
+            return;
+        }
+    }
     if (mode == "encode") {
         std::string loadError;
         if (!animationStudio_->loadProject(outDir + "/animation_project.anim.json", &loadError)) {
@@ -5565,6 +5650,7 @@ void MyApp::startPendingAnimationAutoTest() {
             return;
         }
         animationAutoTestStarted_ = true;
+        logResumeInfo();
         if (!animationStudio_->startEncodeCompletedSequence()) {
             std::cout << "[AnimationStudioTest] startEncodeCompletedSequence failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
@@ -5605,8 +5691,9 @@ void MyApp::startPendingAnimationAutoTest() {
         base.frameRangeAll = true;
         base.frameStart = -1;
         base.frameEnd = -1;
-        base.resume = false;
-        base.overwriteExisting = true;
+        const bool sequenceResume = envInt("VULKAN_ANIMATION_RESUME", 0) != 0;
+        base.resume = sequenceResume;
+        base.overwriteExisting = !sequenceResume;
         base.qualityPreset = RenderQualityPreset::Custom;
         base.overrideRaycastPixelSize = -1;
         base.overrideSdfMaxSteps = -1;
@@ -5635,6 +5722,7 @@ void MyApp::startPendingAnimationAutoTest() {
         project.saveToFile(outDir + "/animation_project.anim.json", &saveErr);
         animationAutoTestStarted_ = true;
         animationAutoTestPendingStart_ = false;
+        logResumeInfo();
         if (!animationStudio_->startRenderAllSequences(true)) {
             std::cout << "[AnimationStudioTest] startRenderAllSequences failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
@@ -5696,6 +5784,7 @@ void MyApp::startPendingAnimationAutoTest() {
         animationStudio_->clock().setFrame(0);
         animationAutoTestStarted_ = true;
         animationAutoTestPendingStart_ = false;
+        logResumeInfo();
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] vkanim startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
@@ -7882,6 +7971,7 @@ void MyApp::startPendingAnimationAutoTest() {
     rs.frameStart = start;
     rs.frameEnd = start + frames - 1;
     rs.resume = true;
+    rs.overwriteExisting = envInt("VULKAN_ANIMATION_OVERWRITE", 0) != 0;
     rs.encoderQueueCapacity = std::max(1, envInt("VULKAN_ANIMATION_QUEUE", 2));
     rs.readbackRingSize = std::clamp(envInt("VULKAN_ANIMATION_RING", 2), 1, 3);
     rs.motionBlur = mode == "motion";
@@ -7985,9 +8075,22 @@ void MyApp::startPendingAnimationAutoTest() {
     animationStudio_->project().saveToFile(outDir + "/animation_project.anim.json", &saveErr);
     animationAutoTestStarted_ = true;
     animationAutoTestPendingStart_ = false;
-    if (!animationStudio_->startRender()) {
+    logResumeInfo();
+    const std::string action = envStr("VULKAN_ANIMATION_ACTION", "start");
+    bool startOk = false;
+    std::string actionError;
+    if (action == "restart") {
+        startOk = animationStudio_->startRestartExport(&actionError);
+    } else if (action == "resume") {
+        startOk = animationStudio_->startResumeExport(&actionError);
+    } else {
+        startOk = animationStudio_->startRender();
+        actionError = animationStudio_->lastErrorMessage();
+    }
+    if (!startOk) {
         std::cout << "[AnimationStudioTest] startRender failed: "
-                  << animationStudio_->lastErrorMessage() << std::endl;
+                  << (actionError.empty() ? animationStudio_->lastErrorMessage() : actionError)
+                  << std::endl;
         animationAutoTestEnabled_ = false;
         requestClose();
     }
@@ -8047,10 +8150,31 @@ bool MyApp::renderOfflineFrame() {
         !animationAutoTestCancelDone_) {
         const auto diag = animationStudio_->diagnostics();
         if (diag.renderActive &&
+            (animationAutoTestCancelSequence_ < 0 ||
+             diag.sequenceIndex == animationAutoTestCancelSequence_) &&
             static_cast<int>(diag.submittedFrames) >= animationAutoTestCancelAfter_) {
             animationAutoTestCancelDone_ = true;
+            if (animationAutoTestSimulateEsc_) {
+                std::cout << "[AnimationStudioTest] simulating ESC key after "
+                          << diag.submittedFrames << " submitted frames\n";
+                animationStudio_->simulateEscapeKeyForTest(true);
+                return true;
+            }
             std::cout << "[AnimationStudioTest] cancelling after "
                       << diag.submittedFrames << " submitted frames\n";
+            animationStudio_->cancelRender();
+            publishAnimationEditorRenderStatus();
+            return true;
+        }
+    }
+    if (animationAutoTestEnabled_ && animationAutoTestEncodeCancelAfter_ >= 0 &&
+        !animationAutoTestEncodeCancelDone_) {
+        const auto diag = animationStudio_->diagnostics();
+        if (diag.mp4Encoding &&
+            diag.mp4Progress >= animationAutoTestEncodeCancelAfter_) {
+            animationAutoTestEncodeCancelDone_ = true;
+            std::cout << "[AnimationStudioTest] cancelling MP4 encode after "
+                      << diag.mp4Progress << " encoded frames\n";
             animationStudio_->cancelRender();
             publishAnimationEditorRenderStatus();
             return true;

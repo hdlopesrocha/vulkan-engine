@@ -657,9 +657,13 @@ public:
     bool animationAutoTestStarted_ = false;
     bool animationAutoTestPendingStart_ = false;
     bool animationAutoTestCancelDone_ = false;
+    bool animationAutoTestEncodeCancelDone_ = false;
     bool animationAutoTestWallSceneRequested_ = false;
+    bool animationAutoTestSimulateEsc_ = false;
     int animationAutoTestReadyFrames_ = 0;
     int animationAutoTestCancelAfter_ = -1;
+    int animationAutoTestCancelSequence_ = -1;
+    int animationAutoTestEncodeCancelAfter_ = -1;
     FilePicker scenePicker_{"Scene File Picker", settingsDocumentKindExtension(SettingsDocumentKind::Scene)};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
     char blenderExportBuf_[512] = "octree.blend";

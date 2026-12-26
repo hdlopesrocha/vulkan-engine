@@ -10,6 +10,7 @@
 #include <cctype>
 
 #include "src/render/offline/AudioClipDecoder.hpp"
+#include "src/render/offline/ExportRecovery.hpp"
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -280,6 +281,8 @@ struct Mp4Encoder::Impl {
     };
 
     Config config;
+    std::string finalOutputPath;
+    std::string writingPath;
     AVFormatContext* format = nullptr;
     AVCodecContext* videoCodec = nullptr;
     AVStream* videoStream = nullptr;
@@ -292,8 +295,15 @@ struct Mp4Encoder::Impl {
     int videoFramesWritten = 0;
     bool headerWritten = false;
     bool finished = false;
+    bool finalized = false;
 
-    ~Impl() { cleanup(); }
+    ~Impl() {
+        cleanup();
+        if (!finalized && !writingPath.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(writingPath, ec);
+        }
+    }
 
     void cleanup() {
         for (StoredPacket& p : packets) {
@@ -503,6 +513,11 @@ bool Mp4Encoder::begin(const Config& config, std::string* error) {
     }
     auto impl = std::make_unique<Impl>();
     impl->config = config;
+    impl->finalOutputPath = config.outputPath;
+    // Encode into a sibling temp container and atomically replace the final
+    // path only after the trailer is written, so interrupted/failed encodes
+    // never leave a partial MP4 or destroy a previous completed export.
+    impl->writingPath = config.outputPath + ".tmp.mp4";
     impl->videoFramesWritten = 0;
     impl->nextVideoPts = 0;
 
@@ -515,9 +530,11 @@ bool Mp4Encoder::begin(const Config& config, std::string* error) {
     try {
         std::filesystem::path outPath(config.outputPath);
         if (outPath.has_parent_path()) std::filesystem::create_directories(outPath.parent_path());
+        std::error_code ec;
+        std::filesystem::remove(impl->writingPath, ec);
     } catch (...) {
     }
-    int r = avformat_alloc_output_context2(&impl->format, nullptr, "mp4", config.outputPath.c_str());
+    int r = avformat_alloc_output_context2(&impl->format, nullptr, "mp4", impl->writingPath.c_str());
     if (r < 0 || !impl->format) {
         if (error) *error = "cannot create MP4 output context: " + ffError(r);
         return false;
@@ -618,7 +635,7 @@ bool Mp4Encoder::begin(const Config& config, std::string* error) {
     }
 
     if (!(impl->format->oformat->flags & AVFMT_NOFILE)) {
-        r = avio_open(&impl->format->pb, config.outputPath.c_str(), AVIO_FLAG_WRITE);
+        r = avio_open(&impl->format->pb, impl->writingPath.c_str(), AVIO_FLAG_WRITE);
         if (r < 0) {
             if (error) *error = "cannot open MP4 output file: " + ffError(r);
             return false;
@@ -733,19 +750,22 @@ bool Mp4Encoder::finish(std::string* error) {
     }
     im.finished = true;
     im.cleanup();
+    std::string finalizeError;
+    if (!ExportRecovery::finalizeAtomicFile(im.writingPath, im.finalOutputPath,
+                                            &finalizeError)) {
+        if (error) *error = finalizeError;
+        return false;
+    }
+    im.finalized = true;
     impl_.reset();
     return true;
 }
 
 void Mp4Encoder::abort() {
     if (!impl_) return;
-    const Config cfg = impl_->config;
+    // Impl's destructor closes the container and removes the temporary output;
+    // any previously completed final MP4 is preserved untouched.
     impl_.reset();
-    // Remove partial output so a failed/cancelled run never leaves a corrupt
-    // file that looks complete.
-    std::error_code ec;
-    if (!cfg.outputPath.empty() && std::filesystem::exists(cfg.outputPath, ec))
-        std::filesystem::remove(cfg.outputPath, ec);
 }
 
 bool Mp4Encoder::encodeImageFiles(const Config& config,

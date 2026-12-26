@@ -25,6 +25,7 @@
 #include "src/commands/animation/AnimationCommandFactory.hpp"
 #include "src/geometry/sdf/composition/BrushEntryJson.hpp"
 #include "src/render/offline/AudioClipDecoder.hpp"
+#include "src/render/offline/ExportRecovery.hpp"
 #include "src/render/offline/Mp4Encoder.hpp"
 #include "src/render/passes/sdf/SdfRenderer.hpp"
 #include "src/render/passes/sky/SkyRenderer.hpp"
@@ -662,7 +663,10 @@ void AnimationStudioController::pollBackgroundJobs() {
         err = encodeError_;
     }
     if (renderState_ == RenderState::Mp4Stage2) {
-        if (ok) {
+        const bool completedOk = ok && !encodeThreadCancel_.load();
+        if (completedOk) {
+            if (!activePlan_.manifestPath.empty())
+                setManifestMp4Complete(activePlan_.manifestPath, true);
             statusMessage_ = "MP4 encoding complete";
             std::cout << "[AnimationStudio] MP4 encoding complete\n";
             const std::string statsVideoPath = !lastVideoPath_.empty()
@@ -680,16 +684,20 @@ void AnimationStudioController::pollBackgroundJobs() {
             }
             encodeThreadFiles_.clear();
         } else if (encodeThreadCancel_.load()) {
-            statusMessage_ = "MP4 encoding cancelled";
-            std::cout << "[AnimationStudio] MP4 encoding cancelled\n";
+            statusMessage_ = "MP4 encoding cancelled (image sequence preserved for re-encoding)";
+            std::cout << "[AnimationStudio] MP4 encoding cancelled (image sequence preserved)\n";
+            encodeThreadFiles_.clear();
         } else {
             renderError_ = err.empty() ? "MP4 encoding failed" : err;
-            statusMessage_ = "MP4 encoding failed: " + renderError_;
+            statusMessage_ = "MP4 encoding failed: " + renderError_ +
+                " (image sequence preserved for re-encoding)";
             failedOutputFrames_++;
             std::cerr << "[AnimationStudio] " << statusMessage_ << "\n";
+            encodeThreadFiles_.clear();
         }
         renderState_ = RenderState::Idle;
-        if (ok && !encodeThreadCancel_.load()) {
+        invalidateResumeCache();
+        if (completedOk) {
             continueBatchRenderIfIdle();
         } else {
             batchRenderActive_ = false;
@@ -2558,6 +2566,13 @@ OfflineEncoder::Config AnimationStudioController::buildEncoderConfig(const Rende
     c.settings.width = plan.settings.width;
     c.settings.height = plan.settings.height;
     c.projectName = project_.name;
+    c.sequenceIndex = plan.sequenceIndex;
+    if (plan.sequenceIndex >= 0 &&
+        plan.sequenceIndex < static_cast<int>(project_.sequences.size())) {
+        c.sequenceName = project_.sequences[static_cast<size_t>(plan.sequenceIndex)].name;
+    } else {
+        c.sequenceName = project_.activeSequence().name;
+    }
     c.sceneIdentity = project_.sceneTitle + "|" + project_.scenePath;
     c.projectHash = project_.contentHash();
     c.settingsHash = computeRenderSettingsHash(plan.settings);
@@ -2588,6 +2603,19 @@ OfflineEncoder::Config AnimationStudioController::buildEncoderConfig(const Rende
         c.timelineStartSeconds += project_.sequenceStartTime(plan.sequenceIndex);
     }
     return c;
+}
+
+RenderManifest AnimationStudioController::buildRenderManifestIdentity(const RenderPlan& plan) const {
+    return OfflineEncoder::buildIdentity(buildEncoderConfig(plan));
+}
+
+RenderSettings AnimationStudioController::activeRenderSettings() const {
+    RenderSettings settings = project_.activeSequence().renderSettings;
+    if (project_.renderSettings.width != 0 && settings.width == 0) settings.width = project_.renderSettings.width;
+    if (project_.renderSettings.height != 0 && settings.height == 0) settings.height = project_.renderSettings.height;
+    if (settings.width == 0) settings.width = 1280;
+    if (settings.height == 0) settings.height = 720;
+    return settings;
 }
 
 RenderSettings AnimationStudioController::sequenceMp4Settings(int sequenceIndex,
@@ -2642,12 +2670,305 @@ bool AnimationStudioController::startRender() {
     }
     if (previewEnabled_) setPreviewEnabled(false);
     syncProjectSceneIdentity();
-    RenderSettings settings = project_.activeSequence().renderSettings;
-    if (project_.renderSettings.width != 0 && settings.width == 0) settings.width = project_.renderSettings.width;
-    if (project_.renderSettings.height != 0 && settings.height == 0) settings.height = project_.renderSettings.height;
-    if (settings.width == 0) settings.width = 1280;
-    if (settings.height == 0) settings.height = 720;
-    return startRenderPlan(-1, settings);
+    return startRenderPlan(-1, activeRenderSettings());
+}
+
+void AnimationStudioController::invalidateResumeCache() const {
+    resumeCacheKey_.clear();
+    resumeCacheValid_ = false;
+    resumeCacheInfo_ = AnimationExportResumeInfo{};
+}
+
+bool AnimationStudioController::selectResumeTarget(int& sequenceIndex,
+                                                   RenderSettings& settings,
+                                                   RenderPlan& plan,
+                                                   RenderManifest& identity,
+                                                   ExportRecovery::Report* reportOut) const {
+    // Prefer the combined/startRender export, then the active sequence's
+    // standalone MP4 export (its own slug directory), so an interrupted
+    // per-sequence render is detected by the same UI panel.
+    {
+        RenderSettings candidate = activeRenderSettings();
+        RenderPlan candidatePlan = buildRenderPlan(candidate, -1);
+        if (!(candidatePlan.settings.outputMode == OutputMode::Mp4 &&
+              candidatePlan.settings.streamingEncode)) {
+            const RenderManifest candidateIdentity = buildRenderManifestIdentity(candidatePlan);
+            ExportRecovery::Report report = ExportRecovery::analyze(
+                candidatePlan.manifestPath, candidatePlan.outputDirectory,
+                candidateIdentity, true);
+            if (report.manifestExists) {
+                sequenceIndex = -1;
+                settings = candidate;
+                plan = candidatePlan;
+                identity = candidateIdentity;
+                if (reportOut) *reportOut = std::move(report);
+                return true;
+            }
+        }
+    }
+    const int activeIndex = project_.activeSequenceIndex;
+    if (activeIndex >= 0 && activeIndex < static_cast<int>(project_.sequences.size())) {
+        RenderSettings candidate = sequenceMp4Settings(activeIndex, true);
+        RenderPlan candidatePlan = buildRenderPlan(candidate, activeIndex);
+        const RenderManifest candidateIdentity = buildRenderManifestIdentity(candidatePlan);
+        ExportRecovery::Report report = ExportRecovery::analyze(
+            candidatePlan.manifestPath, candidatePlan.outputDirectory,
+            candidateIdentity, true);
+        if (report.manifestExists) {
+            sequenceIndex = activeIndex;
+            settings = candidate;
+            plan = candidatePlan;
+            identity = candidateIdentity;
+            if (reportOut) *reportOut = std::move(report);
+            return true;
+        }
+    }
+    return false;
+}
+
+AnimationExportResumeInfo AnimationStudioController::exportResumeInfo() {
+    if (renderState_ != RenderState::Idle || offlineSessionActive_ ||
+        encodeThreadRunning_.load()) {
+        return AnimationExportResumeInfo{};
+    }
+    syncProjectSceneIdentity();
+    std::error_code ec;
+    auto statKey = [&](const std::string& path) -> std::string {
+        ec.clear();
+        if (!std::filesystem::exists(path, ec)) return "0:0";
+        const auto size = std::filesystem::file_size(path, ec);
+        ec.clear();
+        const auto mtime = std::filesystem::last_write_time(path, ec);
+        const auto ticks = ec ? decltype(mtime.time_since_epoch().count())(0)
+                              : mtime.time_since_epoch().count();
+        return std::to_string(static_cast<long long>(size)) + ":" +
+               std::to_string(static_cast<long long>(ticks));
+    };
+    // Build a cheap cache key over both candidate export configurations and
+    // their manifest file stats before scanning/validating any frame file.
+    const RenderPlan defaultPlan = buildRenderPlan(activeRenderSettings(), -1);
+    const RenderManifest defaultIdentity = buildRenderManifestIdentity(defaultPlan);
+    std::string cacheKey =
+        std::to_string(defaultIdentity.projectHash) + "|" +
+        std::to_string(defaultIdentity.settingsHash) + "|" +
+        std::to_string(defaultIdentity.sceneVersion) + "|" +
+        defaultIdentity.projectName + "|" + defaultIdentity.sequenceName + "|" +
+        std::to_string(defaultIdentity.sequenceIndex) + "|" +
+        defaultIdentity.outputMode + "|" + defaultIdentity.videoPath + "|" +
+        defaultPlan.manifestPath + "|" + statKey(defaultPlan.manifestPath) + "|" +
+        statKey(defaultPlan.manifestPath + ".tmp");
+    const int activeIndex = project_.activeSequenceIndex;
+    if (activeIndex >= 0 && activeIndex < static_cast<int>(project_.sequences.size())) {
+        const RenderPlan seqPlan = buildRenderPlan(sequenceMp4Settings(activeIndex, true), activeIndex);
+        const RenderManifest seqIdentity = buildRenderManifestIdentity(seqPlan);
+        cacheKey += "||" + std::to_string(seqIdentity.projectHash) + "|" +
+            std::to_string(seqIdentity.settingsHash) + "|" +
+            seqIdentity.sequenceName + "|" + seqPlan.manifestPath + "|" +
+            statKey(seqPlan.manifestPath) + "|" +
+            statKey(seqPlan.manifestPath + ".tmp");
+    }
+    if (resumeCacheValid_ && resumeCacheKey_ == cacheKey)
+        return resumeCacheInfo_;
+
+    int selectedSequence = -1;
+    RenderSettings selectedSettings;
+    RenderPlan plan;
+    RenderManifest identity;
+    ExportRecovery::Report report;
+    const bool selected = selectResumeTarget(selectedSequence, selectedSettings,
+                                             plan, identity, &report);
+    if (!selected) {
+        plan = defaultPlan;
+        identity = defaultIdentity;
+        report = ExportRecovery::Report{};
+        report.totalFrames = plan.totalFrames;
+    }
+    AnimationExportResumeInfo info;
+    info.outputDirectory = plan.outputDirectory;
+    info.manifestPath = plan.manifestPath;
+    info.videoPath = plan.videoPath;
+    info.animationName = project_.name;
+    info.sequenceName = identity.sequenceName;
+    info.sequenceIndex = plan.sequenceIndex;
+    info.startFrame = plan.startFrame;
+    info.endFrame = plan.endFrame;
+    info.totalFrames = plan.totalFrames;
+    info.width = plan.settings.width;
+    info.height = plan.settings.height;
+    info.frameRateNumerator = project_.frameRateNumerator;
+    info.frameRateDenominator = project_.frameRateDenominator;
+    info.outputFormat = imageFormatName(plan.settings.imageFormat);
+    info.outputMode = outputModeName(plan.settings.outputMode);
+    info.qualityPreset = renderQualityPresetName(plan.settings.qualityPreset);
+    info.temporalSamples = plan.effectiveSamples;
+    info.motionBlur = plan.settings.motionBlur;
+    info.shutterAngleDeg = plan.settings.shutterAngleDeg;
+    info.manifestPath = plan.manifestPath;
+    info.outputDirectory = plan.outputDirectory;
+    info.videoPath = !report.manifest.videoPath.empty() &&
+                             report.manifestValid
+                         ? report.manifest.videoPath : plan.videoPath;
+    info.manifestCorrupt = report.manifestExists && !report.manifestValid;
+    if (report.manifestValid || report.manifestExists) {
+        if (!report.manifest.projectName.empty())
+            info.animationName = report.manifest.projectName;
+        if (!report.manifest.sequenceName.empty())
+            info.sequenceName = report.manifest.sequenceName;
+        if (report.manifest.width != 0) info.width = report.manifest.width;
+        if (report.manifest.height != 0) info.height = report.manifest.height;
+        if (!report.manifest.outputFormat.empty()) info.outputFormat = report.manifest.outputFormat;
+        if (!report.manifest.outputMode.empty()) info.outputMode = report.manifest.outputMode;
+        if (!report.manifest.qualityPreset.empty()) info.qualityPreset = report.manifest.qualityPreset;
+        if (report.manifest.frameRateNumerator > 0) {
+            info.frameRateNumerator = report.manifest.frameRateNumerator;
+            info.frameRateDenominator = report.manifest.frameRateDenominator;
+        }
+        if (report.manifest.temporalSamples > 0) info.temporalSamples = report.manifest.temporalSamples;
+        info.motionBlur = report.manifest.motionBlur;
+        info.shutterAngleDeg = report.manifest.shutterAngleDeg;
+        if (report.manifest.endFrame >= report.manifest.startFrame) {
+            info.startFrame = report.manifest.startFrame;
+            info.endFrame = report.manifest.endFrame;
+            info.totalFrames = report.manifest.endFrame - report.manifest.startFrame + 1;
+        }
+        info.mp4EncodingComplete = report.manifest.mp4EncodingComplete;
+    }
+    auto storeCache = [&]() {
+        resumeCacheKey_ = cacheKey;
+        resumeCacheValid_ = true;
+        resumeCacheInfo_ = info;
+    };
+    if (!report.manifestExists) {
+        storeCache();
+        return info;
+    }
+    info.detected = true;
+    info.identityMismatch = report.manifestValid && !report.identityMatches;
+    info.mismatchReason = report.mismatchReason;
+    if (!report.manifestValid) {
+        info.statusText = "Export manifest is unreadable: " + report.loadError;
+        storeCache();
+        return info;
+    }
+    if (info.identityMismatch) {
+        info.completedFrames = report.completedFrames;
+        info.remainingFrames = report.remainingFrames;
+        info.firstMissingFrame = report.firstMissingFrame;
+        info.missingFrameCount = static_cast<int>(report.missingFrames.size());
+        info.statusText = "Previous export does not match current animation/render settings: " +
+            report.mismatchReason;
+        storeCache();
+        return info;
+    }
+    info.totalFrames = report.totalFrames > 0 ? report.totalFrames : plan.totalFrames;
+    info.completedFrames = report.completedFrames;
+    info.remainingFrames = report.remainingFrames;
+    info.firstMissingFrame = report.firstMissingFrame;
+    info.missingFrameCount = static_cast<int>(report.missingFrames.size());
+    info.invalidFrameCount = static_cast<int>(report.invalidFrames.size());
+    info.mp4EncodingComplete = report.mp4EncodingComplete;
+    info.complete = report.complete;
+    info.recoverable = report.recoverable;
+    switch (report.stage) {
+        case ExportRecovery::Stage::RenderFrames:
+            info.stage = AnimationExportStage::RenderFrames;
+            info.statusText = "Interrupted render is recoverable (" +
+                std::to_string(info.completedFrames) + "/" +
+                std::to_string(info.totalFrames) + " frames valid" +
+                (info.invalidFrameCount > 0
+                     ? ", " + std::to_string(info.invalidFrameCount) + " invalid"
+                     : std::string()) + ")";
+            break;
+        case ExportRecovery::Stage::EncodeMp4:
+            info.stage = AnimationExportStage::EncodeMp4;
+            info.statusText = "Image sequence complete; MP4 encoding can resume without re-rendering";
+            break;
+        case ExportRecovery::Stage::None:
+            info.stage = AnimationExportStage::None;
+            info.statusText = report.complete ? "Previous export is complete" : "No work remaining";
+            break;
+    }
+    storeCache();
+    return info;
+}
+
+bool AnimationStudioController::startResumeExport(std::string* error) {
+    auto fail = [&](const std::string& message) {
+        renderError_ = message;
+        statusMessage_ = message;
+        if (error) *error = message;
+        return false;
+    };
+    if (!app_) return fail("Application is not initialized");
+    if (renderState_ != RenderState::Idle || offlineSessionActive_ || encodeThreadRunning_.load())
+        return fail("A render or MP4 encode is already active");
+    const AnimationExportResumeInfo info = exportResumeInfo();
+    if (!info.detected) return fail("No interrupted export was found");
+    if (info.manifestCorrupt) return fail(info.statusText);
+    if (info.identityMismatch)
+        return fail("Previous export cannot be resumed: " + info.mismatchReason +
+                    ". Choose Restart Export to render a fresh export.");
+    if (info.complete) {
+        statusMessage_ = "Export is already complete";
+        return true;
+    }
+    if (!info.recoverable) return fail("No resumable export progress was found");
+    syncProjectSceneIdentity();
+    int sequenceIndex = -1;
+    RenderSettings settings;
+    RenderPlan plan;
+    RenderManifest identity;
+    if (!selectResumeTarget(sequenceIndex, settings, plan, identity)) {
+        sequenceIndex = -1;
+        settings = activeRenderSettings();
+    }
+    settings.resume = true;
+    settings.overwriteExisting = false;
+    if (!startRenderPlan(sequenceIndex, settings)) {
+        if (error) *error = renderError_;
+        return false;
+    }
+    return true;
+}
+
+bool AnimationStudioController::startRestartExport(std::string* error) {
+    auto fail = [&](const std::string& message) {
+        renderError_ = message;
+        statusMessage_ = message;
+        if (error) *error = message;
+        return false;
+    };
+    if (!app_) return fail("Application is not initialized");
+    if (renderState_ != RenderState::Idle || offlineSessionActive_ || encodeThreadRunning_.load())
+        return fail("A render or MP4 encode is already active");
+    syncProjectSceneIdentity();
+    int sequenceIndex = -1;
+    RenderSettings settings;
+    RenderPlan plan;
+    RenderManifest identity;
+    if (!selectResumeTarget(sequenceIndex, settings, plan, identity)) {
+        sequenceIndex = -1;
+        settings = activeRenderSettings();
+        plan = buildRenderPlan(settings, -1);
+    }
+    RenderManifest stored;
+    std::string loadError;
+    const bool hasManifest = stored.loadFromFile(plan.manifestPath, &loadError);
+    std::string discardError;
+    const int removed = ExportRecovery::discardProgress(
+        plan.manifestPath, plan.outputDirectory, plan.videoPath,
+        hasManifest ? &stored : nullptr, &discardError);
+    if (!discardError.empty() && error) *error = discardError;
+    std::cout << "[AnimationStudio] restarting export from beginning: removed="
+              << removed << " output=" << plan.outputDirectory << std::endl;
+    settings.resume = false;
+    settings.overwriteExisting = true;
+    invalidateResumeCache();
+    if (!startRenderPlan(sequenceIndex, settings)) {
+        if (error) *error = renderError_;
+        return false;
+    }
+    return true;
 }
 
 bool AnimationStudioController::startRenderSequence(int sequenceIndex, bool forceMp4) {
@@ -2700,18 +3021,29 @@ bool AnimationStudioController::startRenderAllSequences(bool forceMp4) {
 }
 
 void AnimationStudioController::continueBatchRenderIfIdle() {
-    if (!batchRenderActive_ || !app_) return;
-    if (renderState_ != RenderState::Idle || offlineSessionActive_) return;
-    if (batchSequenceQueue_.empty()) {
-        batchRenderActive_ = false;
-        statusMessage_ = "All sequence renders complete";
+    for (;;) {
+        if (!batchRenderActive_ || !app_) return;
+        if (renderState_ != RenderState::Idle || offlineSessionActive_) return;
+        if (batchSequenceQueue_.empty()) {
+            batchRenderActive_ = false;
+            statusMessage_ = "All sequence renders complete";
+            return;
+        }
+        const int sequenceIndex = batchSequenceQueue_.front();
+        batchSequenceQueue_.erase(batchSequenceQueue_.begin());
+        if (!startRenderSequence(sequenceIndex, batchForceMp4_)) {
+            batchRenderActive_ = false;
+            batchSequenceQueue_.clear();
+            return;
+        }
+        // A sequence whose manifest already records complete valid frames and
+        // a finished MP4 (or a complete image sequence) returns immediately in
+        // Idle; skip it and continue with the next queued sequence.
+        if (renderState_ == RenderState::Idle && !offlineSessionActive_ &&
+            !mp4Encoding() && encodeThreadRunning_.load() == false) {
+            continue;
+        }
         return;
-    }
-    const int sequenceIndex = batchSequenceQueue_.front();
-    batchSequenceQueue_.erase(batchSequenceQueue_.begin());
-    if (!startRenderSequence(sequenceIndex, batchForceMp4_)) {
-        batchRenderActive_ = false;
-        batchSequenceQueue_.clear();
     }
 }
 
@@ -2765,12 +3097,112 @@ bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSetting
     }
 
     syncProjectSceneIdentity();
+    const RenderManifest identity = buildRenderManifestIdentity(plan);
+    const bool resumableManifest = plan.settings.outputMode != OutputMode::Mp4 ||
+                                    !plan.settings.streamingEncode;
+    ExportRecovery::Report recovery;
+    bool useResumeManifest = false;
+    if (resumableManifest) {
+        recovery = ExportRecovery::analyze(plan.manifestPath, plan.outputDirectory,
+                                           identity, true);
+        if (recovery.manifestExists && !recovery.manifestValid &&
+            plan.settings.resume && !plan.settings.overwriteExisting) {
+            renderError_ = "Previous export manifest is unreadable (" +
+                recovery.loadError + "). Choose Restart Export to render a fresh export.";
+            statusMessage_ = renderError_;
+            return false;
+        }
+        if (recovery.manifestExists && recovery.manifestValid &&
+            !recovery.identityMatches && plan.settings.resume &&
+            !plan.settings.overwriteExisting) {
+            renderError_ = "Previous export does not match the current animation/render settings (" +
+                recovery.mismatchReason +
+                "). Completed frames cannot be reused; choose Restart Export to render a fresh export.";
+            statusMessage_ = renderError_;
+            return false;
+        }
+        if (recovery.manifestExists && recovery.manifestValid &&
+            recovery.identityMatches && plan.settings.resume &&
+            !plan.settings.overwriteExisting) {
+            useResumeManifest = true;
+            lastOutputDirectory_ = plan.outputDirectory;
+            lastManifestPath_ = plan.manifestPath;
+            lastVideoPath_ = plan.videoPath;
+            lastEncodedFrames_ = 0;
+            lastManifestCompleted_ = static_cast<uint64_t>(recovery.completedFrames);
+            lastQueueCapacity_ = 0;
+            lastConversionSeconds_ = 0.0;
+            failedOutputFrames_ = 0;
+            renderError_.clear();
+            activePlan_ = plan;
+            if (recovery.complete) {
+                // All frames valid (and MP4 finalized when requested): reuse
+                // the existing export without starting a GPU session or
+                // re-encoding the video.
+                skippedOutputFrames_ = static_cast<uint64_t>(plan.totalFrames);
+                completedOutputFrames_ = static_cast<uint64_t>(plan.totalFrames);
+                renderCancelRequested_ = false;
+                renderState_ = RenderState::Idle;
+                statusMessage_ = "Export already complete (valid completed frames reused)";
+                std::cout << "[AnimationStudio] export already complete: completed="
+                          << recovery.completedFrames << "/" << plan.totalFrames
+                          << " output=" << plan.outputDirectory << std::endl;
+                return true;
+            }
+            if (recovery.stage == ExportRecovery::Stage::EncodeMp4 &&
+                plan.settings.outputMode == OutputMode::Mp4 &&
+                !plan.settings.streamingEncode) {
+                // Persist the sanitized/recovered manifest (e.g. when a valid
+                // .tmp manifest was recovered) before stage 2 updates its
+                // mp4EncodingComplete flag.
+                std::string saveError;
+                if (!recovery.manifest.saveToFile(plan.manifestPath, &saveError)) {
+                    renderError_ = "cannot save recovered manifest: " + saveError;
+                    statusMessage_ = "Render failed: " + renderError_;
+                    return false;
+                }
+                std::string listError;
+                const std::vector<std::string> files = collectSequenceFiles(
+                    recovery.manifest, plan.startFrame, plan.endFrame, &listError);
+                if (files.empty()) {
+                    renderError_ = listError.empty()
+                        ? "completed image sequence is incomplete" : listError;
+                    statusMessage_ = "Render failed: " + renderError_;
+                    return false;
+                }
+                renderCancelRequested_ = false;
+                submittedOutputFrames_ = 0;
+                skippedOutputFrames_ = static_cast<uint64_t>(plan.totalFrames);
+                completedOutputFrames_ = static_cast<uint64_t>(plan.totalFrames);
+                nextExportOrdinal_ = 0;
+                nextSampleIndex_ = 0;
+                baseSimOrdinal_ = -1;
+                resetCrossfadeState();
+                renderStartTime_ = std::chrono::steady_clock::now();
+                double timelineStart = static_cast<double>(plan.startFrame) * plan.frameDurationSeconds;
+                if (plan.sequenceIndex >= 0 &&
+                    plan.sequenceIndex < static_cast<int>(project_.sequences.size()))
+                    timelineStart += project_.sequenceStartTime(plan.sequenceIndex);
+                std::cout << "[AnimationStudio] reusing completed image sequence: frames="
+                          << plan.totalFrames << " output=" << plan.outputDirectory
+                          << " (MP4 re-encode only, no frames rendered)" << std::endl;
+                launchStage2Encode(plan.settings, files, timelineStart);
+                return true;
+            }
+            std::cout << "[AnimationStudio] resuming export: valid="
+                      << recovery.completedFrames << "/" << plan.totalFrames
+                      << " remaining=" << recovery.remainingFrames
+                      << " firstMissing=" << recovery.firstMissingFrame
+                      << " invalid=" << recovery.invalidFrames.size() << std::endl;
+        }
+    }
     // Interactive rendering may still have a frame in flight when a batch
     // advances directly from MP4 encoding to the next sequence. Drain it
     // before building droplet/physics descriptors or rebuilding runtime state.
     app_->deviceWaitIdle();
     renderError_.clear();
     renderCancelRequested_ = false;
+    testEscapeHeld_ = false;
     failedOutputFrames_ = 0;
     submittedOutputFrames_ = 0;
     skippedOutputFrames_ = 0;
@@ -2781,13 +3213,21 @@ bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSetting
     resetCrossfadeState();
     activePlan_ = plan;
     lastEncodedFrames_ = 0;
-    lastManifestCompleted_ = 0;
+    lastManifestCompleted_ = useResumeManifest
+        ? static_cast<uint64_t>(recovery.completedFrames) : 0;
     lastQueueCapacity_ = 0;
     lastConversionSeconds_ = 0.0;
     lastOutputDirectory_ = plan.outputDirectory;
     lastManifestPath_ = plan.manifestPath;
     lastVideoPath_ = plan.videoPath;
-    statusMessage_ = "Starting offline render...";
+    if (resumableManifest && !useResumeManifest) {
+        ExportRecovery::removeStaleTempFiles(plan.outputDirectory, plan.manifestPath,
+                                             plan.videoPath);
+    }
+    statusMessage_ = useResumeManifest
+        ? "Resuming offline render (" + std::to_string(recovery.completedFrames) + "/" +
+          std::to_string(plan.totalFrames) + " frames reused)..."
+        : "Starting offline render...";
 
     renderSnapshot_ = std::make_unique<AnimationEngineSnapshot>();
     renderSnapshot_->capture(*app_);
@@ -2851,15 +3291,19 @@ bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSetting
         return false;
     }
     encoder_ = std::make_unique<OfflineEncoder>();
-    const OfflineEncoder::Config ecfg = buildEncoderConfig(plan);
+    OfflineEncoder::Config ecfg = buildEncoderConfig(plan);
+    if (useResumeManifest) {
+        ecfg.hasResumeManifest = true;
+        ecfg.resumeManifest = recovery.manifest;
+    }
     if (!encoder_->start(ecfg, &err)) {
         failRender(err.empty() ? "encoder start failed" : err);
         return false;
     }
     initialManifest_ = encoder_->manifestSnapshot();
-    initialManifestValid_ = plan.settings.outputMode != OutputMode::Mp4 || !plan.settings.streamingEncode;
-    skipCompletedFrames_ = initialManifestValid_ &&
-        (plan.settings.resume || plan.settings.cacheEnabled);
+    initialManifestValid_ = resumableManifest;
+    skipCompletedFrames_ = useResumeManifest;
+    invalidateResumeCache();
 
     renderState_ = RenderState::Rendering;
     renderStartTime_ = std::chrono::steady_clock::now();
@@ -3063,7 +3507,7 @@ bool AnimationStudioController::submitOfflineSamplePass(
     }
     const uint32_t slot = static_cast<uint32_t>(app_->getCurrentFrame());
     auto cancelCheck = [this]() {
-        return renderCancelRequested_ || !app_ || !app_->window ||
+        return renderCancelRequested_ || testEscapeHeld_ || !app_ || !app_->window ||
                glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
     };
     if (!capture_->acquireSlot(app_, slot, cancelCheck, error)) {
@@ -3225,7 +3669,7 @@ void AnimationStudioController::pollCaptureIntoEncoder() {
     while (capture_->pollCompleted(app_, frame)) {
         std::string err;
         auto cancelCheck = [this]() {
-            return renderCancelRequested_ || !app_ || !app_->window ||
+            return renderCancelRequested_ || testEscapeHeld_ || !app_ || !app_->window ||
                    glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
         };
         if (!submitCompletedFrameToEncoder(frame, cancelCheck, &err)) {
@@ -3327,6 +3771,7 @@ void AnimationStudioController::failRender(const std::string& error) {
     renderCancelRequested_ = false;
     batchRenderActive_ = false;
     batchSequenceQueue_.clear();
+    invalidateResumeCache();
 }
 
 void AnimationStudioController::writeMp4ExportStats(const std::string& videoPath) {
@@ -3452,6 +3897,23 @@ void AnimationStudioController::writeMp4ExportStats(const std::string& videoPath
               << statsPath.string() << "\n";
 }
 
+bool AnimationStudioController::setManifestMp4Complete(const std::string& manifestPath,
+                                                       bool complete) {
+    if (manifestPath.empty()) return false;
+    RenderManifest manifest;
+    std::string err;
+    if (!manifest.loadFromFile(manifestPath, &err)) {
+        std::cerr << "[AnimationStudio] cannot update MP4 manifest state: " << err << "\n";
+        return false;
+    }
+    manifest.mp4EncodingComplete = complete;
+    if (!manifest.saveToFile(manifestPath, &err)) {
+        std::cerr << "[AnimationStudio] cannot save MP4 manifest state: " << err << "\n";
+        return false;
+    }
+    return true;
+}
+
 void AnimationStudioController::launchStage2Encode(const RenderSettings& settings,
                                                    const std::vector<std::string>& files,
                                                    double timelineStartSeconds) {
@@ -3459,6 +3921,8 @@ void AnimationStudioController::launchStage2Encode(const RenderSettings& setting
         if (encodeThreadRunning_.load()) return;
         encodeThread_.join();
     }
+    if (!activePlan_.manifestPath.empty())
+        setManifestMp4Complete(activePlan_.manifestPath, false);
     Mp4Encoder::Config cfg;
     cfg.outputPath = lastVideoPath_.empty()
         ? resolvePath(lastOutputDirectory_, settings.videoPath)
@@ -3495,7 +3959,11 @@ void AnimationStudioController::launchStage2Encode(const RenderSettings& setting
         std::string err;
         const bool ok = Mp4Encoder::encodeImageFiles(
             cfg, files,
-            [this](int done, int /*total*/) { encodeProgress_.store(done); },
+            [this](int done, int /*total*/) {
+                encodeProgress_.store(done);
+                if (encodeCancelAfterFrames_ > 0 && done >= encodeCancelAfterFrames_)
+                    encodeThreadCancel_.store(true);
+            },
             [this]() { return encodeThreadCancel_.load(); },
             &err);
         encodeThreadOk_.store(ok);
@@ -3509,7 +3977,7 @@ void AnimationStudioController::launchStage2Encode(const RenderSettings& setting
 
 bool AnimationStudioController::startEncodeCompletedSequence() {
     if (!app_) return false;
-    if (renderState_ != RenderState::Idle) {
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
         renderError_ = "Another render/encode is active";
         statusMessage_ = renderError_;
         return false;
@@ -3520,9 +3988,7 @@ bool AnimationStudioController::startEncodeCompletedSequence() {
         return false;
     }
     syncProjectSceneIdentity();
-    RenderSettings settings = project_.activeSequence().renderSettings;
-    if (settings.width == 0) settings.width = 1280;
-    if (settings.height == 0) settings.height = 720;
+    const RenderSettings settings = activeRenderSettings();
     RenderPlan plan = buildRenderPlan(settings);
     activePlan_ = plan;
     lastEncodedFrames_ = 0;
@@ -3532,44 +3998,53 @@ bool AnimationStudioController::startEncodeCompletedSequence() {
     lastOutputDirectory_ = plan.outputDirectory;
     lastManifestPath_ = plan.manifestPath;
     lastVideoPath_ = plan.videoPath;
-    RenderManifest manifest;
+    const RenderManifest identity = buildRenderManifestIdentity(plan);
+    const ExportRecovery::Report report = ExportRecovery::analyze(
+        plan.manifestPath, plan.outputDirectory, identity, true, false);
+    if (!report.manifestExists) {
+        renderError_ = "Cannot load completed manifest: " + plan.manifestPath;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (!report.manifestValid) {
+        renderError_ = "Cannot load completed manifest: " + report.loadError;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (!report.identityMatches) {
+        renderError_ = "Completed image sequence does not match current project/render settings: " +
+            report.mismatchReason;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (report.remainingFrames > 0) {
+        renderError_ = "Completed image sequence is missing " +
+            std::to_string(report.remainingFrames) +
+            " frame(s)" +
+            (report.firstMissingFrame >= 0
+                 ? " (first missing frame " + std::to_string(report.firstMissingFrame) + ")"
+                 : std::string());
+        statusMessage_ = renderError_;
+        return false;
+    }
+    {
+        std::string saveError;
+        if (!report.manifest.saveToFile(plan.manifestPath, &saveError)) {
+            renderError_ = "Cannot update manifest: " + saveError;
+            statusMessage_ = renderError_;
+            return false;
+        }
+    }
     std::string err;
-    if (!manifest.loadFromFile(plan.manifestPath, &err)) {
-        renderError_ = "Cannot load completed manifest: " + err;
-        statusMessage_ = renderError_;
-        return false;
-    }
-    const RenderManifest identity = buildEncoderConfig(plan).settingsHash == 0
-        ? RenderManifest{} : [&]() {
-            RenderManifest m;
-            m.projectHash = project_.contentHash();
-            m.settingsHash = computeRenderSettingsHash(plan.settings);
-            m.sceneVersion = project_.sceneContentVersion;
-            m.width = plan.settings.width;
-            m.height = plan.settings.height;
-            m.outputFormat = imageFormatName(plan.settings.imageFormat);
-            m.frameRateNumerator = project_.frameRateNumerator;
-            m.frameRateDenominator = project_.frameRateDenominator;
-            m.temporalSamples = plan.effectiveSamples;
-            m.motionBlur = plan.settings.motionBlur;
-            m.shutterAngleDeg = plan.settings.shutterAngleDeg;
-            m.startFrame = plan.startFrame;
-            m.endFrame = plan.endFrame;
-            m.qualityPreset = renderQualityPresetName(plan.settings.qualityPreset);
-            return m;
-        }();
-    if (!manifest.sameIdentity(identity)) {
-        renderError_ = "Completed image sequence does not match current project/render settings";
-        statusMessage_ = renderError_;
-        return false;
-    }
-    const std::vector<std::string> files = collectSequenceFiles(manifest, plan.startFrame, plan.endFrame, &err);
+    const std::vector<std::string> files = collectSequenceFiles(
+        report.manifest, plan.startFrame, plan.endFrame, &err);
     if (files.empty()) {
-        renderError_ = err.empty() ? "No completed frames found" : err;
+        renderError_ = "No completed frames found";
         statusMessage_ = renderError_;
         return false;
     }
     renderError_.clear();
+    lastManifestCompleted_ = static_cast<uint64_t>(report.completedFrames);
     launchStage2Encode(plan.settings, files,
         static_cast<double>(plan.startFrame) * plan.frameDurationSeconds);
     return true;
@@ -3588,6 +4063,7 @@ void AnimationStudioController::cancelRender() {
     }
     if (!offlineSessionActive_ && renderState_ == RenderState::Idle) return;
     renderCancelRequested_ = true;
+    testEscapeHeld_ = false;
     std::cout << "[AnimationStudio] cancelling offline render\n";
     // Cancellation finishes encoding the frames already submitted/read back
     // (so completed work is preserved in the resumable manifest) and does not
@@ -3654,7 +4130,9 @@ void AnimationStudioController::cancelRender() {
     resetCrossfadeState();
     renderState_ = RenderState::Idle;
     renderCancelRequested_ = false;
+    testEscapeHeld_ = false;
     nextSampleIndex_ = 0;
+    invalidateResumeCache();
     statusMessage_ = "Render cancelled";
     std::cout << "[AnimationStudio] render cancelled (completed frames remain resumable in manifest; completed="
               << lastManifestCompleted_ << ")\n";
@@ -3701,8 +4179,9 @@ bool AnimationStudioController::driveOfflineFrame() {
         cancelRender();
         return true;
     }
-    if (app_->window &&
-        glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+    if (testEscapeHeld_ ||
+        (app_->window &&
+         glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS)) {
         cancelRender();
         return true;
     }
@@ -3977,6 +4456,8 @@ AnimationStudioController::Diagnostics AnimationStudioController::diagnostics() 
     d.totalFrames = activePlan_.totalFrames;
     d.exportStartFrame = activePlan_.startFrame;
     d.exportEndFrame = activePlan_.endFrame;
+    d.sequenceIndex = activePlan_.sequenceIndex;
+    d.batchActive = batchRenderActive_;
     d.width = activePlan_.settings.width;
     d.height = activePlan_.settings.height;
     d.frameRateNumerator = project_.frameRateNumerator;

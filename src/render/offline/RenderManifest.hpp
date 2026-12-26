@@ -25,12 +25,16 @@ public:
         double readbackSeconds = 0.0;
         double encodeSeconds = 0.0;
         uint64_t bytes = 0;
+        // FNV-1a over the final image file bytes (0 = not recorded, legacy v1).
+        uint64_t checksum = 0;
         std::string error;
     };
 
-    static constexpr int kVersion = 1;
+    static constexpr int kVersion = 2;
 
     std::string projectName;
+    std::string sequenceName;
+    int sequenceIndex = -1;
     std::string sceneIdentity;
     uint64_t projectHash = 0;
     uint64_t settingsHash = 0;
@@ -40,6 +44,8 @@ public:
     uint32_t width = 0;
     uint32_t height = 0;
     std::string outputFormat = "png";
+    std::string outputMode = "image_sequence";
+    bool streamingEncode = false;
     std::string colorSpace = "sRGB (Rec.709 primaries, sRGB transfer)";
     std::string qualityPreset = "standard";
     int temporalSamples = 1;
@@ -47,6 +53,10 @@ public:
     float shutterAngleDeg = 180.0f;
     int startFrame = 0;
     int endFrame = -1;
+    // Two-stage MP4 export state: true only after the video was atomically
+    // finalized and validated. The image sequence stays authoritative.
+    bool mp4EncodingComplete = false;
+    std::string videoPath;
     std::vector<Entry> entries;
 
     Entry* find(int frameIndex);
@@ -56,10 +66,11 @@ public:
     bool isComplete(int frameIndex) const;
     int completedCount() const;
     int failedCount() const;
+    std::vector<int> missingFrames() const;
 
     void markComplete(int frameIndex, double renderSeconds,
                       double readbackSeconds, double encodeSeconds,
-                      uint64_t bytes);
+                      uint64_t bytes, uint64_t checksum = 0);
     void markFailed(int frameIndex, const std::string& error);
 
     // True when the identity fields that invalidate cached frames match.

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "src/core/animation/AnimationClock.hpp"
+#include "src/core/animation/AnimationExportResumeInfo.hpp"
 #include "src/core/animation/AnimationStudioDiagnostics.hpp"
 #include "src/core/animation/AnimationStudioRenderState.hpp"
 #include "src/core/animation/AnimationCommandRuntime.hpp"
@@ -20,6 +21,7 @@
 #include "src/geometry/sdf/types/SdfEffectConfig.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/app/controllers/AnimationEngineSnapshot.hpp"
+#include "src/render/offline/ExportRecovery.hpp"
 #include "src/render/offline/OfflineEncoder.hpp"
 #include "src/render/offline/OfflineFrameCapture.hpp"
 #include "src/render/offline/RenderManifest.hpp"
@@ -129,6 +131,17 @@ public:
     bool batchRenderActive() const { return batchRenderActive_; }
     void cancelRender();
     bool startEncodeCompletedSequence();
+    // Resumable export API (UI -> controller): detect a previous incomplete
+    // export from its manifest, resume from the first missing/invalid frame
+    // (or re-encode MP4 when only encoding remains), or discard progress and
+    // start fresh after explicit confirmation.
+    AnimationExportResumeInfo exportResumeInfo() override;
+    bool startResumeExport(std::string* error = nullptr) override;
+    bool startRestartExport(std::string* error = nullptr) override;
+    // Headless acceptance hooks (ESC-cancel path and deterministic MP4 encode
+    // interruption) — no effect during normal interactive runs.
+    void simulateEscapeKeyForTest(bool pressed) { testEscapeHeld_ = pressed; }
+    void setEncodeCancelAfterFramesForTest(int frames) { encodeCancelAfterFrames_ = frames; }
     // Animation Studio effect presets (bullet/smoke cloud and particle physics)
     // create editable sequences with camera/effect tracks and MP4 output settings.
     bool addBulletAnimationSequence(std::string* error = nullptr);
@@ -188,6 +201,7 @@ private:
     static void applyMatrixSphereOverrides(MatrixSphereSettings& settings,
         const std::unordered_map<std::string, AnimationValue>& values);
     RenderSettings sequenceMp4Settings(int sequenceIndex, bool forceMp4) const;
+    RenderSettings activeRenderSettings() const;
     bool startRenderPlan(int sequenceIndex, RenderSettings settings);
     void continueBatchRenderIfIdle();
     void applyCameraValue(const std::unordered_map<std::string, AnimationValue>& values);
@@ -199,6 +213,12 @@ private:
                                int sequenceIndex = -1) const;
     OfflineEncoder::Config buildEncoderConfig(const RenderPlan& plan) const;
     uint64_t computeRenderSettingsHash(const RenderSettings& settings) const;
+    RenderManifest buildRenderManifestIdentity(const RenderPlan& plan) const;
+    bool selectResumeTarget(int& sequenceIndex, RenderSettings& settings,
+                            RenderPlan& plan, RenderManifest& identity,
+                            ExportRecovery::Report* report = nullptr) const;
+    bool setManifestMp4Complete(const std::string& manifestPath, bool complete);
+    void invalidateResumeCache() const;
     bool prepareOutputFrame(int outputFrameIndex, double baseTime);
     bool submitNextSample(const RenderPlan& plan, int outputFrameIndex,
                           double baseTime, int sampleIndex);
@@ -305,6 +325,12 @@ private:
     std::string lastOutputDirectory_;
     std::string lastManifestPath_;
     std::string lastVideoPath_;
+    // Resume detection cache (manifest path + mtime/size + project identity).
+    mutable std::string resumeCacheKey_;
+    mutable bool resumeCacheValid_ = false;
+    mutable AnimationExportResumeInfo resumeCacheInfo_;
+    bool testEscapeHeld_ = false;
+    int encodeCancelAfterFrames_ = 0;
     uint64_t submittedOutputFrames_ = 0;
     uint64_t skippedOutputFrames_ = 0;
     uint64_t completedOutputFrames_ = 0;

@@ -11,6 +11,7 @@
 #include <stb/stb_image.h>
 #include <stb/stb_image_write.h>
 
+#include "src/render/offline/ExportRecovery.hpp"
 #include "src/render/offline/Mp4Encoder.hpp"
 #include "src/render/offline/OverlayCompositor.hpp"
 
@@ -224,6 +225,34 @@ struct OfflineEncoder::Mp4StreamState {
 OfflineEncoder::OfflineEncoder() = default;
 OfflineEncoder::~OfflineEncoder() { cancel(); }
 
+RenderManifest OfflineEncoder::buildIdentity(const Config& config) {
+    const RenderSettings& rs = config.settings;
+    RenderManifest identity;
+    identity.projectName = config.projectName;
+    identity.sequenceName = config.sequenceName;
+    identity.sequenceIndex = config.sequenceIndex;
+    identity.sceneIdentity = config.sceneIdentity;
+    identity.projectHash = config.projectHash;
+    identity.settingsHash = config.settingsHash;
+    identity.sceneVersion = config.sceneVersion;
+    identity.frameRateNumerator = config.frameRateNumerator;
+    identity.frameRateDenominator = config.frameRateDenominator;
+    identity.width = rs.width;
+    identity.height = rs.height;
+    identity.outputFormat = imageFormatName(rs.imageFormat);
+    identity.outputMode = outputModeName(rs.outputMode);
+    identity.streamingEncode = rs.streamingEncode;
+    identity.colorSpace = config.colorSpaceDescription;
+    identity.qualityPreset = renderQualityPresetName(rs.qualityPreset);
+    identity.temporalSamples = std::max(1, rs.temporalSamples);
+    identity.motionBlur = rs.motionBlur;
+    identity.shutterAngleDeg = rs.shutterAngleDeg;
+    identity.startFrame = config.startFrame;
+    identity.endFrame = config.endFrame;
+    identity.videoPath = rs.videoPath;
+    return identity;
+}
+
 bool OfflineEncoder::start(const Config& config, std::string* error) {
     cancel();
     config_ = config;
@@ -285,40 +314,57 @@ bool OfflineEncoder::start(const Config& config, std::string* error) {
             if (error) *error = std::string("cannot create output directory: ") + e.what();
             return false;
         }
-        RenderManifest identity;
-        identity.projectName = config_.projectName;
-        identity.sceneIdentity = config_.sceneIdentity;
-        identity.projectHash = config_.projectHash;
-        identity.settingsHash = config_.settingsHash;
-        identity.sceneVersion = config_.sceneVersion;
-        identity.frameRateNumerator = config_.frameRateNumerator;
-        identity.frameRateDenominator = config_.frameRateDenominator;
-        identity.width = rs.width;
-        identity.height = rs.height;
-        identity.outputFormat = imageFormatName(rs.imageFormat);
-        identity.colorSpace = config_.colorSpaceDescription;
-        identity.qualityPreset = renderQualityPresetName(rs.qualityPreset);
-        identity.temporalSamples = std::max(1, rs.temporalSamples);
-        identity.motionBlur = rs.motionBlur;
-        identity.shutterAngleDeg = rs.shutterAngleDeg;
-        identity.startFrame = config_.startFrame;
-        identity.endFrame = config_.endFrame;
+        const RenderManifest identity = buildIdentity(config_);
         manifest_ = identity;
         std::string manifestPath = config_.manifestPath;
         if (manifestPath.empty())
             manifestPath = (std::filesystem::path(config_.sequenceDirectory) /
                             rs.manifestPath).string();
         config_.manifestPath = manifestPath;
-        RenderManifest existing;
-        std::string loadError;
-        if (rs.resume && !rs.overwriteExisting && !manifestPath.empty() &&
-            existing.loadFromFile(manifestPath, &loadError) &&
-            existing.sameIdentity(identity)) {
-            manifest_ = existing;
-            manifest_.projectName = identity.projectName;
-            manifest_.sceneIdentity = identity.sceneIdentity;
-            manifest_.colorSpace = identity.colorSpace;
+        if (rs.resume && !rs.overwriteExisting && !manifestPath.empty()) {
+            if (config_.hasResumeManifest &&
+                config_.resumeManifest.sameIdentity(identity)) {
+                manifest_ = config_.resumeManifest;
+                manifest_.projectName = identity.projectName;
+                manifest_.sceneIdentity = identity.sceneIdentity;
+                manifest_.colorSpace = identity.colorSpace;
+                manifest_.outputMode = identity.outputMode;
+                manifest_.streamingEncode = identity.streamingEncode;
+                manifest_.videoPath = identity.videoPath;
+                manifest_.sequenceName = identity.sequenceName;
+                manifest_.sequenceIndex = identity.sequenceIndex;
+                manifest_.mp4EncodingComplete = false;
+            } else {
+                const ExportRecovery::Report report =
+                    ExportRecovery::analyze(manifestPath, config_.sequenceDirectory,
+                                            identity, true);
+                if (report.manifestValid && report.identityMatches) {
+                    manifest_ = report.manifest;
+                    manifest_.projectName = identity.projectName;
+                    manifest_.sceneIdentity = identity.sceneIdentity;
+                    manifest_.colorSpace = identity.colorSpace;
+                    manifest_.outputMode = identity.outputMode;
+                    manifest_.streamingEncode = identity.streamingEncode;
+                    manifest_.videoPath = identity.videoPath;
+                    manifest_.sequenceName = identity.sequenceName;
+                    manifest_.sequenceIndex = identity.sequenceIndex;
+                    manifest_.mp4EncodingComplete = false;
+                }
+            }
         }
+        // Establish/refresh the atomic manifest marker before any frame is
+        // rendered so a crash at frame 0 is still detectable as an incomplete
+        // export and never leaves a stale manifest from another configuration.
+        if (!manifestPath.empty()) {
+            std::string saveError;
+            if (!manifest_.saveToFile(manifestPath, &saveError)) {
+                if (error) *error = saveError;
+                overlayCompositor_.reset();
+                return false;
+            }
+        }
+        ExportRecovery::removeStaleTempFiles(config_.sequenceDirectory,
+                                             manifestPath, rs.videoPath);
     }
 
     {
@@ -399,11 +445,22 @@ bool OfflineEncoder::finish(std::string* error) {
         stats_.queueOccupancy = 0;
     }
     updateStatsFromManifest();
+    auto saveManifest = [&]() -> bool {
+        if (config_.manifestPath.empty() || stats_.streamingMp4) return true;
+        std::lock_guard<std::mutex> lk(manifestMutex_);
+        std::string e;
+        if (!manifest_.saveToFile(config_.manifestPath, &e)) {
+            if (error) *error = e;
+            return false;
+        }
+        return true;
+    };
     if (!lastError_.empty()) {
         if (mp4Stream_ && mp4Stream_->open) {
             mp4Stream_->encoder.abort();
             mp4Stream_->open = false;
         }
+        saveManifest();
         if (error) *error = lastError_;
         return false;
     }
@@ -411,20 +468,13 @@ bool OfflineEncoder::finish(std::string* error) {
         std::string e;
         if (!mp4Stream_->encoder.finish(&e)) {
             latchError(e);
+            saveManifest();
             if (error) *error = e;
             return false;
         }
         mp4Stream_->open = false;
     }
-    if (!config_.manifestPath.empty() && !stats_.streamingMp4) {
-        std::lock_guard<std::mutex> lk(manifestMutex_);
-        std::string e;
-        if (!manifest_.saveToFile(config_.manifestPath, &e)) {
-            if (error) *error = e;
-            return false;
-        }
-    }
-    return true;
+    return saveManifest();
 }
 
 void OfflineEncoder::cancel() {
@@ -455,6 +505,13 @@ void OfflineEncoder::cancel() {
     if (mp4Stream_) {
         if (mp4Stream_->open) mp4Stream_->encoder.abort();
         mp4Stream_.reset();
+    }
+    // Preserve every frame that was already marked complete before a
+    // failure/cancellation tore the worker down.
+    if (!config_.manifestPath.empty() && !stats_.streamingMp4) {
+        std::lock_guard<std::mutex> lk(manifestMutex_);
+        std::string e;
+        manifest_.saveToFile(config_.manifestPath, &e);
     }
 }
 
@@ -638,16 +695,24 @@ bool OfflineEncoder::emitOutputFrame(uint32_t outputFrameIndex, double timestamp
         if (!writeOk) writeError = "PNG encoding failed for " + finalPath.string();
     }
     if (writeOk) {
-        std::error_code ec;
-        std::filesystem::rename(tempPath, finalPath, ec);
-        if (ec) {
+        writeOk = ExportRecovery::finalizeAtomicFile(tempPath, finalPath.string(), &writeError);
+    }
+    uint64_t bytes = 0;
+    uint64_t checksum = 0;
+    if (writeOk) {
+        // Never mark a frame complete before the finalized file is readable and
+        // structurally valid; record its byte size and checksum for later
+        // automatic resume validation.
+        std::string validateError;
+        writeOk = ExportRecovery::validateImageFile(
+            finalPath.string(), imageFormatName(rs.imageFormat),
+            rs.width, rs.height, 0, 0, &bytes, &checksum, &validateError);
+        if (!writeOk) {
+            writeError = validateError.empty()
+                ? "image validation failed for " + finalPath.string()
+                : validateError;
+            std::error_code ec;
             std::filesystem::remove(finalPath, ec);
-            ec.clear();
-            std::filesystem::rename(tempPath, finalPath, ec);
-        }
-        if (ec) {
-            writeOk = false;
-            writeError = "atomic image rename failed: " + ec.message();
         }
     }
     if (!writeOk) {
@@ -659,11 +724,6 @@ bool OfflineEncoder::emitOutputFrame(uint32_t outputFrameIndex, double timestamp
         error = writeError;
         return false;
     }
-    uint64_t bytes = 0;
-    {
-        std::error_code ec;
-        bytes = std::filesystem::file_size(finalPath, ec);
-    }
     const double encodeSeconds = nowSeconds() - encodeStart;
     {
         std::lock_guard<std::mutex> lk(manifestMutex_);
@@ -674,6 +734,7 @@ bool OfflineEncoder::emitOutputFrame(uint32_t outputFrameIndex, double timestamp
         entry.readbackSeconds = readbackSeconds;
         entry.encodeSeconds = encodeSeconds;
         entry.bytes = bytes;
+        entry.checksum = checksum;
         entry.error.clear();
         if (!config_.manifestPath.empty()) {
             std::string saveError;

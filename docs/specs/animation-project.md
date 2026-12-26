@@ -76,6 +76,23 @@ default (`VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` redirects them) while
    shutter angle, frame range, output/manifest/video paths, queue/ring/resume/
    cache and encoder options; validated with the rest of the project.
 
+## Resumable exports
+
+Non-streaming exports maintain an atomic `manifest.json` v2 beside the
+persistent `frame_XXXXXX.png/.exr` image sequence (and two-stage MP4), recording
+project/sequence/scene/settings identity, resolution, frame rate, format/mode,
+quality/temporal settings, frame range, per-frame byte counts/checksums, missing
+frames and MP4 completion. Starting an export validates the manifest identity
+and every frame file individually, reuses valid completed frames, resumes at
+the first missing/corrupt frame, re-encodes the MP4 without re-rendering when
+only encoding remains, and refuses mismatched identities with an explanation.
+The Animation Studio shows a recoverable-export panel with Resume Export and
+confirmed Restart Export; cancellation/crash/power loss preserve committed
+frames and manifest, batch exports skip completed sequences and resume the
+interrupted one, and deterministic pre-roll reconstructs physics/temporal
+state for skipped frames. Full contract, file locations, MP4 recovery and test
+coverage are in [animation-export-resume.md](animation-export-resume.md).
+
 ## Per-sequence SDF wall destruction
 
 Each `AnimationSequence` owns a serializable `wallDestruction` object (`SdfWallDestructionSettings`: `enabled`; `wall` width/height/thickness/brickWidth/brickHeight/mortar/mortarRecess/brickDensity/mortarDensity/irregularity/seed; `sphere` radius/density/startPosition/initialVelocity/initialAngularVelocity; `fracture` seedCount/resolution/randomSeed/irregularity/materialAwareStrength/affectedWidth/affectedHeight/impactImpulseFraction; `physics` gravity/simulationFrequency/solverIterations/substeps/restitution/staticFriction/dynamicFriction/contactTolerance/sleepingLinearThreshold/sleepingAngularThreshold/sleepTime/continuousCollision; `visual` fragmentDetail/dustIntensity/secondaryDebris/shadowQuality/dustEnabled/debrisEnabled/shadowsEnabled). It is serialized in `writeSequence`/`readSequence`, validated by `AnimationProject::validate`, and included in `contentHash()` through the serialized document. `AnimationPropertyRegistry::registerBuiltins()` exposes `SDF Destruction` `destruction.*` tracks (enabled, gravity, solverIterations, restitution, staticFriction, dynamicFriction, seedCount, randomSeed, impactFraction, affectedWidth, affectedHeight, dustIntensity, debrisAmount, sphereRadius, sphereSpeed); the controller merges those evaluated values over the sequence settings when syncing the live simulation. `addWallDestructionSequence()` creates a 4 s sequence with enabled defaults and camera push-in tracks, and the Animation Studio widget provides the **Add Wall Destruction** preset plus an editable SDF Wall Destruction section. `VULKAN_ANIMATION_AUTOTEST=wall_destruction` creates a 30 FPS / 4.0 s project (120 frames), requests the dedicated `wall-destruction` scene, includes the default green-keyed branding banner overlay, saves `assets/animations/brick_wall_destruction.vkanim` by default (`VULKAN_ANIMATION_PROJECT_OUTPUT` overrides the project directory) with `scene.path` pointing at `assets/scenes/wall-destruction.vkscene`, and renders `brick_wall_destruction_banner.mp4` (default under `VULKAN_ANIMATION_OUTPUT`, `output/animations`) in the active (Maximum) graphics quality without overriding `VULKAN_GRAPHICS_QUALITY`; physics is fixed 120 Hz and timeline temporal sub-samples do not advance physics. Its scene authors the improved cinematic light rig (shadow-casting warm key, cool fill, cool rim, warm floor bounce, impact fill), low-density volumetric ground dust and opt-in ACES filmic tone mapping; dynamic brick/fragment shading adds cavity/edge AO, floor-contact darkening, roughness/Fresnel specular, exposed-fracture highlights, illuminated dust scattering and updated ray-marched fragment shadows. `AnimationSequence` also owns `realBrickDestruction` (`SdfMasonryWallDestructionSettings`: `enabled`; `wall` width/height/thickness/brickLength/brickHeight/brickDepth/mortar/mortarRecess/brickDensity/mortarDensity/irregularity/seed; `sphere` radius/density/startPosition/initialVelocity/initialAngularVelocity; `structure` mortarStrength/directImpactRadius/damageRadius/crackSpeed/supportDelay/neighborLoad/bondFailureLoad/impactImpulse/randomSeed; `physics` gravity/simulationFrequency/solverIterations/substeps/restitution/staticFriction/dynamicFriction/contactTolerance/sleeping thresholds/sleepTime/continuousCollision; `visual` dustIntensity/secondaryDebris/dustEnabled/debrisEnabled/shadowsEnabled), serialized under `"realBrickDestruction"`, validated and included in `contentHash()`. `Real Brick Destruction` `masonry.*` tracks (enabled, gravity, solverIterations, restitution, static/dynamic friction, mortarStrength, directImpactRadius, damageRadius, crackSpeed, supportDelay, neighborLoad, bondFailureLoad, randomSeed, sphereRadius, sphereSpeed, dustIntensity, debrisAmount) merge over sequence settings. `addRealBrickWallDestructionSequence()` creates a 12 s / 30 FPS sequence with the default branding banner overlay and editable camera position/target/FOV keys (0/2/5/8/12 s), and the widget provides the **Add Real Brick Wall** preset plus a dedicated editor section. `VULKAN_ANIMATION_AUTOTEST=real_brick_wall` builds/saves `assets/animations/real_brick_wall_destruction.vkanim` referencing `assets/scenes/real-brick-wall-destruction.vkscene` and renders 360 frames / 12 s in Maximum quality to `real_brick_wall_destruction_banner.mp4` (set `VULKAN_ANIMATION_RESUME=1` with the same output directory to skip completed frames from an interrupted render's `manifest.json`); the individual-brick simulation is documented in `docs/brick_destruction_lighting_and_masonry.tex` and the owning folder README/API docs.
@@ -261,10 +278,13 @@ copies under `output/animations/` and inspection frames under
 - `animation_clock_test`, `animation_project_test` (292 checks, including
   video-banner overlay defaults/chroma-key validation/round-trip/hash,
   canonical `.vkscene` scene-reference/sourceScene sync and `assets/animations`
-  project paths), `animation_offline_test` (existing contracts preserved) and
-  `animation_overlay_test` (36 checks with FFmpeg, 20 without: green-keyed
-  animated video banner, chroma-key removal/spill suppression, 4 s loop wrap,
-  logo/text compositing, opacity blending and layer ordering);
+  project paths), `animation_offline_test` (173 checks: manifest v2 identity/
+  checksums, missing/corrupt/truncated frame recovery, temp-manifest recovery,
+  mismatch explanation, MP4-only re-encode classification, stale-temp cleanup
+  and restart discard) and `animation_overlay_test` (36 checks with FFmpeg, 20
+  without: green-keyed animated video banner, chroma-key removal/spill
+  suppression, 4 s loop wrap, logo/text compositing, opacity blending and
+  layer ordering);
 - `animation_command_test` (367 checks): command serialization/validation/
   registry/migration, log ordering/dependencies, runtime lifecycle/once-only/
   seek/undo/redo/failure/recording/bridge idempotency/seeds, complete brush
@@ -274,11 +294,14 @@ copies under `output/animations/` and inspection frames under
   sampling, CommandManager bridge;
 - `animation_weather_test` (15 checks): `WeatherSystem` fixed-step transition
   determinism, slicing independence and seeded simulation channels;
-- with `--gpu` in Maximum graphics mode: existing PNG/EXR/MP4/crossfade/motion/
-  resume tests plus a default-Main assertion that smoke/bullet/droplets stay off,
-  the `sequences` acceptance mode creating Bullet Animation + Particle Physics
-  preset sequences and batch-rendering distinct local-timeline MP4s, and the
-  `vkanim` acceptance mode loading a `.vkanim` recipe/command project into a
-  clean process, rebuilding, rendering a 3-frame H.264 MP4 twice and comparing
-  decoded frames within tolerance, with logs/captures under
-  `logs/animation-studio/`.
+- with `--gpu` in Maximum graphics mode: PNG/EXR/MP4/crossfade/motion/resume
+  tests plus ESC cancellation, new-process restart resume, missing/corrupted
+  frame recovery, identity mismatch + confirmed fresh restart, interrupted MP4
+  encode + MP4-only re-encode, batch interruption/resume skipping completed
+  sequences, deterministic temporal/particle/crossfade resume comparisons, a
+  default-Main assertion that smoke/bullet/droplets stay off, the `sequences`
+  acceptance mode creating Bullet Animation + Particle Physics preset sequences
+  and batch-rendering distinct local-timeline MP4s, and the `vkanim` acceptance
+  mode loading a `.vkanim` recipe/command project into a clean process,
+  rebuilding, rendering a 3-frame H.264 MP4 twice and comparing decoded frames
+  within tolerance, with logs/captures under `logs/animation-studio/`.

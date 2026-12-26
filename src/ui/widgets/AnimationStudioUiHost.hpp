@@ -9,6 +9,7 @@
 
 #include "src/core/animation/AnimationClock.hpp"
 #include "src/core/animation/AnimationCommand.hpp"
+#include "src/core/animation/AnimationExportResumeInfo.hpp"
 #include "src/core/animation/AnimationRecordingMode.hpp"
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
@@ -75,6 +76,9 @@ public:
     virtual bool startRenderAllSequences(bool forceMp4 = true) = 0;
     virtual void cancelRender() = 0;
     virtual bool startEncodeCompletedSequence() = 0;
+    virtual AnimationExportResumeInfo exportResumeInfo() = 0;
+    virtual bool startResumeExport(std::string* error = nullptr) = 0;
+    virtual bool startRestartExport(std::string* error = nullptr) = 0;
     virtual bool addBulletAnimationSequence(std::string* error = nullptr) = 0;
     virtual bool addParticlePhysicsSequence(std::string* error = nullptr) = 0;
     virtual bool addWallDestructionSequence(std::string* error = nullptr) = 0;

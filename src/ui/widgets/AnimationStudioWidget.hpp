@@ -119,4 +119,5 @@ private:
 
     std::string localStatus_;
     bool localStatusError_ = false;
+    bool openRestartConfirm_ = false;
 };

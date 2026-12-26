@@ -862,10 +862,42 @@ while the octree nodes retract around it; layers can be added
 reordered, hidden, cleared or reset per animation in the Animation Studio
 **2D Overlays (Image / Video / Text)** panel. Older projects without
 \code{overlayLayers} receive the branding defaults on load, while an explicit
-empty array remains empty. The manifest
-serialises identity hashes as exact decimal strings so resume/frame-cache
-reuse is invalidated by project, scene, settings, resolution, frame rate,
-temporal or range changes. PNG frames preserve the captured sRGB bytes; EXR
+empty array remains empty. The v2 render manifest
+(\code{RenderManifest}) serialises project/sequence/scene identity hashes,
+render settings hash, resolution, format/mode, rational frame rate, quality,
+temporal sampling, frame range and video path as exact decimal strings, plus
+one entry per frame with status/timestamps/byte size/FNV-1a checksum and a
+computed missing-frame list and two-stage \code{mp4EncodingComplete} flag.
+Manifests are written to a sibling temp file, fsynced, atomically renamed and
+the parent directory fsynced; frame images and MP4 output use the same atomic
+finalization (MP4 encodes to \code{video.tmp.mp4} and is renamed only after
+the trailer is written). Before a frame is marked complete, the encoder
+validates its PNG chunk structure or EXR header/scanline table and records its
+size and checksum. On a new export \code{ExportRecovery::analyze()} loads the
+manifest (falling back to a valid \code{manifest.json.tmp} after an interrupted
+manifest write), compares the full identity (refusing mismatches with the
+changed-field explanation instead of mixing incompatible frames), and validates
+every frame in range individually --- gaps, missing files, size mismatches,
+truncated/corrupt containers and checksum mismatches are demoted to pending
+while all valid frames are reused. The remaining work is classified as
+\code{RenderFrames}, \code{EncodeMp4} (complete valid image sequence with
+missing/incomplete MP4: only stage 2 encodes, without re-rendering or a GPU
+capture session) or complete. The Animation Studio Render Progress panel shows
+a recoverable-export card with animation/sequence name, progress/completed/
+remaining/first-missing/invalid counts, previous resolution/settings/frame range
+and paths, offering **Resume Export** (continue at the first missing frame in
+the existing directory, or MP4-only re-encode) and **Restart Export** (explicit
+confirmation modal that discards manifest-listed frames/manifest/partial video
+and starts fresh). Cancellation/ESC stops scheduling new frames, drains GPU
+fences/readbacks and the encoder queue, saves the manifest atomically, restores
+the interactive renderer and preserves all committed frames; stale temp files
+are removed on the next start. Resumed exports still visit every output ordinal
+in order, stepping the deterministic command runtime, fixed-step simulation,
+weather/wind/water, particle/destruction runtimes and temporal/crossfade sample
+logic on skipped frames so resumed physics and motion blur match uninterrupted
+renders. Batch exports skip sequences whose manifest records complete valid
+frames and a finalized MP4 while resuming the interrupted sequence and the
+remaining queue. PNG frames preserve the captured sRGB bytes; EXR
 writes valid uncompressed A/B/G/R half-float scanlines (linearised display
 values from the 8-bit sRGB targets, linear alpha) with header attributes,
 offset table and scanline blocks validated. Two-stage MP4 export accepts both
@@ -874,7 +906,9 @@ FFmpeg. MP4 export uses the same optional FFmpeg libav detection
 (+ \code{libswresample}) for H.264/H.265 yuv420p BT.709 video and optional AAC
 stereo 48\,kHz audio mixed from timeline clips on the animation clock, in
 either two-stage (render sequence then encode) or streaming mode. Cancellation
-flushes already-submitted frames so the manifest stays resumable. Every
+flushes already-submitted frames so the manifest stays resumable; see
+\fpath{docs/specs/animation-export-resume.md} for the complete file layout and
+recovery contract. Every
 completed MP4 encode also writes a JSON sidecar next to the video
 (\code{<video basename>.json}, format \code{vulkan-mp4-stats} v1): video
 path/codec/resolution/frame rate/quality, render and encode timings with mean

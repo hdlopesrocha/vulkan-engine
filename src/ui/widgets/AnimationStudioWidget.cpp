@@ -2311,6 +2311,112 @@ void AnimationStudioWidget::renderRenderSection() {
     }
     ImGui::EndDisabled();
 
+    const AnimationExportResumeInfo resume = controller_->exportResumeInfo();
+    if (resume.detected &&
+        (resume.recoverable || resume.identityMismatch || resume.manifestCorrupt)) {
+        ImGui::SeparatorText("Interrupted Export");
+        if (resume.recoverable) {
+            const float resumeProgress = resume.totalFrames > 0
+                ? static_cast<float>(resume.completedFrames) / resume.totalFrames : 0.0f;
+            ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.5f, 1.0f),
+                "Recoverable export detected: %s / %s",
+                resume.animationName.c_str(),
+                resume.sequenceName.empty() ? "(combined timeline)" : resume.sequenceName.c_str());
+            char overlay[96];
+            std::snprintf(overlay, sizeof(overlay), "%d / %d frames valid",
+                          resume.completedFrames, resume.totalFrames);
+            ImGui::ProgressBar(resumeProgress, ImVec2(-1.0f, 0.0f), overlay);
+            ImGui::Text("Completed: %d  Remaining: %d%s%d",
+                        resume.completedFrames, resume.remainingFrames,
+                        resume.firstMissingFrame >= 0 ? "  First missing: " : "",
+                        resume.firstMissingFrame >= 0 ? resume.firstMissingFrame : 0);
+            if (resume.invalidFrameCount > 0)
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
+                    "Invalid/missing frame files detected: %d (will be re-rendered)",
+                    resume.invalidFrameCount);
+            ImGui::Text("Previous export: %ux%u @ %lld/%lld FPS  format=%s  mode=%s",
+                        resume.width, resume.height,
+                        static_cast<long long>(resume.frameRateNumerator),
+                        static_cast<long long>(resume.frameRateDenominator),
+                        resume.outputFormat.c_str(), resume.outputMode.c_str());
+            ImGui::Text("Quality: %s  temporal samples=%d  motion blur=%s  shutter=%.1f deg",
+                        resume.qualityPreset.c_str(), resume.temporalSamples,
+                        resume.motionBlur ? "on" : "off", resume.shutterAngleDeg);
+            ImGui::Text("Frame range: %d..%d  Next stage: %s",
+                        resume.startFrame, resume.endFrame,
+                        resume.stage == AnimationExportStage::EncodeMp4
+                            ? "Encode MP4 (no re-render)" : "Render remaining frames");
+            ImGui::TextDisabled("Output: %s", resume.outputDirectory.c_str());
+            ImGui::TextDisabled("Manifest: %s", resume.manifestPath.c_str());
+            if (!resume.videoPath.empty())
+                ImGui::TextDisabled("Video: %s", resume.videoPath.c_str());
+            ImGui::TextDisabled("%s", resume.statusText.c_str());
+            ImGui::BeginDisabled(d.renderActive || d.mp4Encoding || d.offlineSessionActive);
+            if (ImGui::Button("Resume Export##interrupted")) {
+                std::string err;
+                if (!controller_->startResumeExport(&err)) {
+                    localStatus_ = err.empty() ? "Failed to resume export" : err;
+                    localStatusError_ = true;
+                } else {
+                    localStatus_ = "Resumed interrupted export";
+                    localStatusError_ = false;
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Restart Export##interrupted")) {
+                openRestartConfirm_ = true;
+            }
+            ImGui::EndDisabled();
+        } else {
+            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f),
+                "%s", resume.identityMismatch
+                    ? "Previous export does not match the current animation/render settings"
+                    : "Previous export manifest is unreadable");
+            if (!resume.mismatchReason.empty())
+                ImGui::TextWrapped("Mismatch: %s", resume.mismatchReason.c_str());
+            if (!resume.statusText.empty())
+                ImGui::TextWrapped("%s", resume.statusText.c_str());
+            if (resume.detected) {
+                ImGui::Text("Previous: %s / %s  %ux%u  %d/%d frames",
+                            resume.animationName.c_str(),
+                            resume.sequenceName.empty() ? "(combined timeline)" : resume.sequenceName.c_str(),
+                            resume.width, resume.height,
+                            resume.completedFrames, resume.totalFrames);
+                ImGui::TextDisabled("Output: %s", resume.outputDirectory.c_str());
+            }
+            ImGui::BeginDisabled(d.renderActive || d.mp4Encoding || d.offlineSessionActive);
+            if (ImGui::Button("Restart Export (Fresh)##mismatch")) {
+                openRestartConfirm_ = true;
+            }
+            ImGui::EndDisabled();
+        }
+        if (openRestartConfirm_) {
+            ImGui::OpenPopup("Confirm Restart Export##dialog");
+            openRestartConfirm_ = false;
+        }
+        if (ImGui::BeginPopupModal("Confirm Restart Export##dialog", nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped("Discard the previous export progress and render from frame 0?");
+            ImGui::TextDisabled("Completed frame images, manifest and partial video for this export will be removed.");
+            ImGui::BeginDisabled(d.renderActive || d.mp4Encoding || d.offlineSessionActive);
+            if (ImGui::Button("Confirm Restart##dialog")) {
+                std::string err;
+                if (!controller_->startRestartExport(&err)) {
+                    localStatus_ = err.empty() ? "Failed to restart export" : err;
+                    localStatusError_ = true;
+                } else {
+                    localStatus_ = "Restarted export from the beginning";
+                    localStatusError_ = false;
+                }
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel##dialog")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+
     float progress = 0.0f;
     if (d.mp4Encoding && d.mp4Total > 0) progress = static_cast<float>(d.mp4Progress) / d.mp4Total;
     else if (d.totalFrames > 0) {

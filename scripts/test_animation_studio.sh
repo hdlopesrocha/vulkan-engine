@@ -154,6 +154,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/animation_offline_test.cpp \
     src/render/offline/RenderManifest.cpp \
+    src/render/offline/ExportRecovery.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/GeoJsonValue.cpp \
     -o "$OUT_DIR/animation_offline_test"
@@ -294,10 +295,12 @@ import json, sys
 m = json.load(open(sys.argv[1]))
 assert m["completedFrames"] == 3, m
 assert m["frameRate"]["numerator"] == 30 and m["frameRate"]["denominator"] == 1, m
+assert m["outputMode"] == "image_sequence" and m["missingFrames"] == [], m
 assert all(e["status"] == "complete" and e["frame"] == i for i, e in enumerate(m["frames"])), m
+assert all(e["bytes"] > 0 and e["checksum"] != "0" for e in m["frames"]), m
 ts = [e["timestamp"] for e in m["frames"]]
 assert abs(ts[0] - 0.0) < 1e-12 and abs(ts[1] - 1/30) < 1e-12, ts
-print("ok: PNG manifest (3 frames, 30 FPS, exact timestamps)")
+print("ok: PNG manifest (3 frames, 30 FPS, exact timestamps, checksums)")
 PYCHECK
 
 echo
@@ -600,7 +603,7 @@ if [ ! -s "$RESUME_DIR/manifest.json" ]; then
     echo "FAIL: cancelled render left no resumable manifest" >&2; exit 1
 fi
 run_autotest "$RESUME_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=png \
-    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_OUTPUT="$RESUME_DIR"
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$RESUME_DIR"
 grep -q "skipped=[1-9]" "$RESUME_DIR/run2_resume.log" || {
     echo "FAIL: resumed render did not skip completed frames" >&2; exit 1
 }
@@ -610,6 +613,212 @@ m = json.load(open(sys.argv[1]))
 assert m["completedFrames"] == 3, m
 assert sorted(e["frame"] for e in m["frames"]) == [0, 1, 2], m
 print("ok: resume skipped completed frames and finished all 3")
+PYCHECK
+
+echo
+echo "=== GPU: ESC cancellation + resume ==="
+ESC_DIR="${LOG_DIR}/gpu_resume_esc"
+rm -rf "$ESC_DIR"; mkdir -p "$ESC_DIR"
+run_autotest "$ESC_DIR/run1_cancel.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_CANCEL_AFTER=2 \
+    VULKAN_ANIMATION_SIMULATE_ESC=1 VULKAN_ANIMATION_OUTPUT="$ESC_DIR"
+grep -q "simulating ESC key" "$ESC_DIR/run1_cancel.log" || { echo "FAIL: ESC cancellation was not simulated" >&2; exit 1; }
+grep -q "render cancelled" "$ESC_DIR/run1_cancel.log" || { echo "FAIL: ESC did not cancel render" >&2; exit 1; }
+[ -s "$ESC_DIR/manifest.json" ] || { echo "FAIL: ESC cancel left no manifest" >&2; exit 1; }
+run_autotest "$ESC_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$ESC_DIR"
+grep -q "skipped=[1-9]" "$ESC_DIR/run2_resume.log" || {
+    echo "FAIL: ESC-resumed render did not skip completed frames" >&2; exit 1;
+}
+grep -q "resume detected=1 recoverable=1" "$ESC_DIR/run2_resume.log" || {
+    echo "FAIL: ESC-resumed render did not detect recoverable export" >&2; exit 1;
+}
+python3 - "$ESC_DIR" "$PNG_DIR" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1]); ref = Path(sys.argv[2])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 3 and m["missingFrames"] == [], m
+out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                               str(d / "frame_000002.png"), str(ref / "frame_000002.png")], text=True)
+vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+assert float(vals["mean"]) <= 0.05, out
+print("ok: ESC cancel preserved manifest; resume matched uninterrupted frame 2")
+PYCHECK
+
+echo
+echo "=== GPU: missing frame recovery (individual frame validation) ==="
+MISSING_DIR="${LOG_DIR}/gpu_resume_missing"
+rm -rf "$MISSING_DIR"; mkdir -p "$MISSING_DIR"
+run_autotest "$MISSING_DIR/run1.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_OUTPUT="$MISSING_DIR"
+rm -f "$MISSING_DIR/frame_000001.png"
+run_autotest "$MISSING_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$MISSING_DIR"
+grep -qE "resume detected=1 .*recoverable=1 .*stage=1 completed=2 remaining=1 total=3 firstMissing=1" \
+    "$MISSING_DIR/run2_resume.log" || {
+    echo "FAIL: missing frame 1 was not identified individually" >&2; exit 1;
+}
+grep -q "skipped=2" "$MISSING_DIR/run2_resume.log" || {
+    echo "FAIL: missing-frame resume did not skip the 2 valid frames" >&2; exit 1;
+}
+python3 - "$MISSING_DIR" "$PNG_DIR" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1]); ref = Path(sys.argv[2])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 3 and sorted(e["frame"] for e in m["frames"]) == [0, 1, 2], m
+out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                               str(d / "frame_000001.png"), str(ref / "frame_000001.png")], text=True)
+vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+assert float(vals["mean"]) <= 0.05, out
+print("ok: missing middle frame re-rendered, other frames reused, output matches")
+PYCHECK
+
+echo
+echo "=== GPU: corrupted frame recovery (checksum validation) ==="
+CORRUPT_DIR="${LOG_DIR}/gpu_resume_corrupt"
+rm -rf "$CORRUPT_DIR"; mkdir -p "$CORRUPT_DIR"
+run_autotest "$CORRUPT_DIR/run1.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_OUTPUT="$CORRUPT_DIR"
+python3 - "$CORRUPT_DIR/frame_000001.png" <<'PYCORRUPT'
+import sys
+path = sys.argv[1]
+data = bytearray(open(path, "rb").read())
+data[len(data) // 2] ^= 0x5A
+open(path, "wb").write(data)
+PYCORRUPT
+run_autotest "$CORRUPT_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$CORRUPT_DIR"
+grep -qE "resume detected=1 .*recoverable=1 .*stage=1 completed=2 remaining=1 total=3 firstMissing=1 invalid=1" \
+    "$CORRUPT_DIR/run2_resume.log" || {
+    echo "FAIL: corrupted frame 1 was not detected by validation" >&2; exit 1;
+}
+grep -q "skipped=2" "$CORRUPT_DIR/run2_resume.log" || {
+    echo "FAIL: corrupt-frame resume did not skip valid frames" >&2; exit 1;
+}
+python3 - "$CORRUPT_DIR" "$PNG_DIR" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1]); ref = Path(sys.argv[2])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 3 and m["frames"][1]["status"] == "complete", m
+out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                               str(d / "frame_000001.png"), str(ref / "frame_000001.png")], text=True)
+vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+assert float(vals["mean"]) <= 0.05, out
+print("ok: corrupted frame 1 rejected by checksum and re-rendered")
+PYCHECK
+
+echo
+echo "=== GPU: manifest identity mismatch blocks silent resume; restart renders fresh ==="
+MISMATCH_DIR="${LOG_DIR}/gpu_resume_mismatch"
+rm -rf "$MISMATCH_DIR"; mkdir -p "$MISMATCH_DIR"
+run_autotest "$MISMATCH_DIR/run1.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_OUTPUT="$MISMATCH_DIR"
+(cd "$RUN_CWD" && common_env VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=2 VULKAN_ANIMATION_OUTPUT="$MISMATCH_DIR" \
+    timeout 900 "$APP_ABS" > "$MISMATCH_DIR/run2_mismatch.log" 2>&1)
+if grep -nE 'Validation Error|VUID-|DEVICE_LOST|device lost' "$MISMATCH_DIR/run2_mismatch.log" >/dev/null; then
+    echo "FAIL: validation error in mismatch run" >&2; exit 1
+fi
+grep -qE "resume detected=1 .*recoverable=0 .*mismatch=1" "$MISMATCH_DIR/run2_mismatch.log" || {
+    echo "FAIL: identity mismatch not reported in resume info" >&2; exit 1;
+}
+grep -q "does not match" "$MISMATCH_DIR/run2_mismatch.log" || {
+    echo "FAIL: identity mismatch was not explained" >&2; exit 1;
+}
+grep -q "Restart Export" "$MISMATCH_DIR/run2_mismatch.log" || {
+    echo "FAIL: mismatch did not offer fresh export" >&2; exit 1;
+}
+[ -s "$MISMATCH_DIR/frame_000002.png" ] || { echo "FAIL: mismatch run deleted old frames" >&2; exit 1; }
+run_autotest "$MISMATCH_DIR/run3_restart.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=2 VULKAN_ANIMATION_ACTION=restart \
+    VULKAN_ANIMATION_OUTPUT="$MISMATCH_DIR"
+grep -q "restarting export from beginning" "$MISMATCH_DIR/run3_restart.log" || {
+    echo "FAIL: restart action did not discard progress" >&2; exit 1;
+}
+python3 - "$MISMATCH_DIR" <<'PYCHECK'
+import json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 2 and sorted(e["frame"] for e in m["frames"]) == [0, 1], m
+assert not (d / "frame_000002.png").exists(), "restart left old frame_000002.png"
+print("ok: mismatch refused reuse; confirmed restart discarded old progress and re-rendered")
+PYCHECK
+
+echo
+echo "=== GPU: MP4 encode interruption + MP4-only re-encode without re-rendering ==="
+MP4RES_REF="${LOG_DIR}/gpu_mp4_resume_ref"
+rm -rf "$MP4RES_REF"; mkdir -p "$MP4RES_REF"
+run_autotest "$MP4RES_REF/run.log" VULKAN_ANIMATION_AUTOTEST=mp4 \
+    VULKAN_ANIMATION_FRAMES=4 VULKAN_ANIMATION_OUTPUT="$MP4RES_REF"
+MP4RES_DIR="${LOG_DIR}/gpu_mp4_resume"
+rm -rf "$MP4RES_DIR"; mkdir -p "$MP4RES_DIR"
+run_autotest "$MP4RES_DIR/run1_cancel.log" VULKAN_ANIMATION_AUTOTEST=mp4 \
+    VULKAN_ANIMATION_FRAMES=4 VULKAN_ANIMATION_ENCODE_CANCEL_AFTER=2 \
+    VULKAN_ANIMATION_OUTPUT="$MP4RES_DIR"
+grep -q "MP4 encoding cancelled" "$MP4RES_DIR/run1_cancel.log" || {
+    echo "FAIL: MP4 encode interruption was not logged" >&2; exit 1;
+}
+if [ -e "$MP4RES_DIR/autotest.mp4" ] || [ -e "$MP4RES_DIR/autotest.mp4.tmp.mp4" ]; then
+    echo "FAIL: interrupted MP4 encode left final or temp video output" >&2; exit 1;
+fi
+for f in frame_000000.png frame_000001.png frame_000002.png frame_000003.png manifest.json; do
+    [ -s "$MP4RES_DIR/$f" ] || { echo "FAIL: interrupted MP4 encode lost $f" >&2; exit 1; }
+done
+python3 - "$MP4RES_DIR/manifest.json" <<'PYCHECK'
+import json, sys
+m = json.load(open(sys.argv[1]))
+assert m["completedFrames"] == 4 and m["mp4EncodingComplete"] is False, m
+assert m["remainingFrames"] == 0, m
+print("ok: interrupted MP4 encode preserved 4-frame image sequence and resumable manifest")
+PYCHECK
+sha256sum "$MP4RES_DIR"/frame_0000*.png > "$MP4RES_DIR/frames_before.sha256"
+run_autotest "$MP4RES_DIR/run2_encode.log" VULKAN_ANIMATION_AUTOTEST=mp4 \
+    VULKAN_ANIMATION_FRAMES=4 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$MP4RES_DIR"
+grep -qE "resume detected=1 .*recoverable=1 .*stage=2 completed=4 remaining=0" \
+    "$MP4RES_DIR/run2_encode.log" || {
+    echo "FAIL: completed sequence was not classified as MP4-only re-encode" >&2; exit 1;
+}
+grep -q "reusing completed image sequence" "$MP4RES_DIR/run2_encode.log" || {
+    echo "FAIL: MP4 re-encode did not reuse completed image sequence" >&2; exit 1;
+}
+if grep -q "offline render start" "$MP4RES_DIR/run2_encode.log"; then
+    echo "FAIL: MP4-only re-encode rendered animation frames again" >&2; exit 1;
+fi
+sha256sum -c "$MP4RES_DIR/frames_before.sha256" >/dev/null
+[ -s "$MP4RES_DIR/autotest.mp4" ] || { echo "FAIL: re-encoded MP4 missing" >&2; exit 1; }
+[ ! -e "$MP4RES_DIR/autotest.mp4.tmp.mp4" ] || { echo "FAIL: re-encode left temp MP4" >&2; exit 1; }
+python3 - "$MP4RES_DIR/manifest.json" <<'PYCHECK'
+import json, sys
+m = json.load(open(sys.argv[1]))
+assert m["completedFrames"] == 4 and m["mp4EncodingComplete"] is True, m
+print("ok: MP4 manifest marked complete after re-encode")
+PYCHECK
+ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames -of json \
+    "$MP4RES_DIR/autotest.mp4" > "$MP4RES_DIR/probe.json"
+ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames -of json \
+    "$MP4RES_REF/autotest.mp4" > "$MP4RES_REF/probe.json"
+python3 - "$MP4RES_DIR" "$MP4RES_REF" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1]); ref = Path(sys.argv[2])
+for root in (d, ref):
+    streams = json.load(open(root / "probe.json"))["streams"]
+    v = [s for s in streams if s["codec_type"] == "video"][0]
+    assert v["codec_name"] == "h264" and v["width"] == 320 and v["height"] == 180, v
+    assert v["r_frame_rate"] == "30/1" and int(v["nb_frames"]) == 4, v
+# The re-encoded MP4 was produced from the preserved frames; those frames must
+# match the uninterrupted reference render pixel-for-pixel within tolerance.
+for frame in range(4):
+    name = f"frame_{frame:06d}.png"
+    out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                                   str(d / name), str(ref / name)], text=True)
+    vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+    assert float(vals["mean"]) <= 0.05, (frame, out)
+print("ok: re-encoded MP4 has 4 frames and preserved frames match uninterrupted reference")
 PYCHECK
 
 echo
@@ -644,6 +853,128 @@ for name, frames in (("bullet_probe.json", 3), ("particle_probe.json", 5)):
     assert v["codec_name"] == "h264" and v["width"] == 320 and v["height"] == 180, v
     assert v["r_frame_rate"] == "30/1" and int(v["nb_frames"]) == frames, (name, v)
 print("ok: distinct per-sequence MP4s use local durations (3 and 5 frames at 30 fps)")
+PYCHECK
+
+echo
+echo "=== GPU: batch sequence interruption + resume (preserve completed sequences/physics frames) ==="
+BATCH_DIR="${LOG_DIR}/gpu_sequences_resume"
+rm -rf "$BATCH_DIR"; mkdir -p "$BATCH_DIR"
+run_autotest "$BATCH_DIR/run1_cancel.log" VULKAN_ANIMATION_AUTOTEST=sequences \
+    VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_RESUME=1 \
+    VULKAN_ANIMATION_CANCEL_SEQUENCE=1 VULKAN_ANIMATION_CANCEL_AFTER=2 \
+    VULKAN_ANIMATION_OUTPUT="$BATCH_DIR"
+[ -s "$BATCH_DIR/bullet_animation/bullet_animation.mp4" ] || {
+    echo "FAIL: completed first sequence MP4 not preserved after batch cancellation" >&2; exit 1;
+}
+if [ -e "$BATCH_DIR/particle_physics/particle_physics.mp4" ]; then
+    echo "FAIL: interrupted second sequence unexpectedly produced final MP4" >&2; exit 1;
+fi
+[ -s "$BATCH_DIR/particle_physics/manifest.json" ] || {
+    echo "FAIL: interrupted sequence left no resumable manifest" >&2; exit 1;
+}
+python3 - "$BATCH_DIR" <<'PYCHECK'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+bt = json.load(open(root / "bullet_animation/manifest.json"))
+assert bt["completedFrames"] == 3 and bt["mp4EncodingComplete"] is True, bt
+pt = json.load(open(root / "particle_physics/manifest.json"))
+assert 1 <= pt["completedFrames"] < 5, pt
+assert pt["mp4EncodingComplete"] is False, pt
+assert (root / "particle_physics/frame_000000.png").stat().st_size > 0
+print("ok: batch cancel preserved sequence 0 and partial sequence 1 frames/manifest")
+PYCHECK
+sha256sum "$BATCH_DIR/bullet_animation/bullet_animation.mp4" > "$BATCH_DIR/bullet_before.sha256"
+run_autotest "$BATCH_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=sequences \
+    VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_RESUME=1 VULKAN_ANIMATION_LOAD_PROJECT=1 \
+    VULKAN_ANIMATION_OUTPUT="$BATCH_DIR"
+grep -q "resuming export:" "$BATCH_DIR/run2_resume.log" || {
+    echo "FAIL: batch resume did not resume the interrupted sequence" >&2; exit 1;
+}
+if grep -q "offline render start:.*sequence=0" "$BATCH_DIR/run2_resume.log"; then
+    echo "FAIL: batch resume re-rendered the already completed sequence 0" >&2; exit 1;
+fi
+if grep -q "MP4 encode start:.*bullet_animation.mp4" "$BATCH_DIR/run2_resume.log"; then
+    echo "FAIL: batch resume re-encoded the already completed sequence 0 MP4" >&2; exit 1;
+fi
+sha256sum -c "$BATCH_DIR/bullet_before.sha256" >/dev/null
+[ -s "$BATCH_DIR/particle_physics/particle_physics.mp4" ] || {
+    echo "FAIL: resumed batch did not finish sequence 1 MP4" >&2; exit 1;
+}
+python3 - "$BATCH_DIR" "$SEQ_DIR" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+res = Path(sys.argv[1]); ref = Path(sys.argv[2])
+for slug, frames in (("bullet_animation", 3), ("particle_physics", 5)):
+    m = json.load(open(res / slug / "manifest.json"))
+    assert m["completedFrames"] == frames and m["mp4EncodingComplete"] is True, (slug, m)
+    assert m["missingFrames"] == [], (slug, m)
+# Resumed particle-physics sequence frames must match the uninterrupted reference.
+for frame in range(5):
+    name = f"frame_{frame:06d}.png"
+    out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                                   str(res / "particle_physics" / name),
+                                   str(ref / "particle_physics" / name)], text=True)
+    vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+    assert float(vals["mean"]) <= 0.05, (frame, out)
+print("ok: batch resume preserved completed sequence 0 and deterministically matched physics sequence 1")
+PYCHECK
+
+echo
+echo "=== GPU: deterministic temporal sampling after resume ==="
+MOTION_RESUME_REF="${LOG_DIR}/gpu_motion_resume_ref"
+MOTION_RESUME_DIR="${LOG_DIR}/gpu_motion_resume"
+rm -rf "$MOTION_RESUME_REF" "$MOTION_RESUME_DIR"; mkdir -p "$MOTION_RESUME_REF" "$MOTION_RESUME_DIR"
+run_autotest "$MOTION_RESUME_REF/run.log" VULKAN_ANIMATION_AUTOTEST=motion \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_SAMPLES=4 VULKAN_ANIMATION_OUTPUT="$MOTION_RESUME_REF"
+run_autotest "$MOTION_RESUME_DIR/run1_cancel.log" VULKAN_ANIMATION_AUTOTEST=motion \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_SAMPLES=4 VULKAN_ANIMATION_CANCEL_AFTER=2 \
+    VULKAN_ANIMATION_OUTPUT="$MOTION_RESUME_DIR"
+run_autotest "$MOTION_RESUME_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=motion \
+    VULKAN_ANIMATION_FRAMES=3 VULKAN_ANIMATION_SAMPLES=4 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$MOTION_RESUME_DIR"
+grep -q "skipped=[1-9]" "$MOTION_RESUME_DIR/run2_resume.log" || {
+    echo "FAIL: motion-blur resume did not skip completed frames" >&2; exit 1;
+}
+python3 - "$MOTION_RESUME_DIR" "$MOTION_RESUME_REF" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1]); ref = Path(sys.argv[2])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 3 and m["temporalSamples"] == 4 and m["motionBlur"] is True, m
+for frame in range(3):
+    name = f"frame_{frame:06d}.png"
+    out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                                   str(d / name), str(ref / name)], text=True)
+    vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+    assert float(vals["mean"]) <= 0.05, (frame, out)
+print("ok: resumed 4-sample temporal accumulation matches uninterrupted reference")
+PYCHECK
+
+echo
+echo "=== GPU: deterministic crossfade sequence after resume ==="
+XFADE_RESUME_DIR="${LOG_DIR}/gpu_crossfade_resume"
+rm -rf "$XFADE_RESUME_DIR"; mkdir -p "$XFADE_RESUME_DIR"
+run_autotest "$XFADE_RESUME_DIR/run1_cancel.log" VULKAN_ANIMATION_AUTOTEST=crossfade \
+    VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_CANCEL_AFTER=4 \
+    VULKAN_ANIMATION_OUTPUT="$XFADE_RESUME_DIR"
+run_autotest "$XFADE_RESUME_DIR/run2_resume.log" VULKAN_ANIMATION_AUTOTEST=crossfade \
+    VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_LOAD_PROJECT=1 VULKAN_ANIMATION_OUTPUT="$XFADE_RESUME_DIR"
+grep -q "skipped=[1-9]" "$XFADE_RESUME_DIR/run2_resume.log" || {
+    echo "FAIL: crossfade resume did not skip completed frames" >&2; exit 1;
+}
+python3 - "$XFADE_RESUME_DIR" "$XFADE_DIR" <<'PYCHECK'
+import json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1]); ref = Path(sys.argv[2])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 9 and m["missingFrames"] == [], m
+for frame in range(9):
+    name = f"frame_{frame:06d}.png"
+    out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                                   str(d / name), str(ref / name)], text=True)
+    vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+    assert float(vals["mean"]) <= 0.05, (frame, out)
+print("ok: resumed crossfade dissolve matches uninterrupted reference for all 9 frames")
 PYCHECK
 
 echo

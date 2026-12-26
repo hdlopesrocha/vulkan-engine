@@ -19,6 +19,8 @@ struct AnimationStudioDiagnostics {
     int totalFrames = 0;
     int exportStartFrame = 0;
     int exportEndFrame = -1;
+    int sequenceIndex = -1;
+    bool batchActive = false;
     uint32_t width = 0;
     uint32_t height = 0;
     int64_t frameRateNumerator = 30;
