@@ -39,6 +39,13 @@ struct LinearRouteRequest {
     float moistureWeight = 0.35f;
     float elevationWeight = 0.4f;
     float corridorWeight = 0.15f;
+    // Phase 5 hydrology soft penalties (active when the field has hydrology):
+    // avoid wetlands/flood-prone ground/channels where practical; crossing is
+    // still allowed for future bridge/culvert planning.
+    float wetlandWeight = 1.5f;
+    float floodWeight = 1.2f;
+    float waterProximityWeight = 0.8f;
+    float channelCrossingWeight = 0.9f;
 
     // Post-path control-point simplification/smoothing.
     int smoothingPasses = 2;

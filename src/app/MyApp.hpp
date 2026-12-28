@@ -5242,11 +5242,26 @@ public:
             proceduralMaterials_->hasActiveSdfMaterials();
         bool anyMaterialDisplacement = false;
         float maxMaterialDisplacementBound = 0.0f;
-        size_t materialLoopIndex = 0;
-        for (const MaterialProperties& m : materials) {
+        // Only materials actually referenced by the published raymarch table
+        // may activate the global displacement path or enlarge its conservative
+        // bound. The material table also contains app-global catalogue/test
+        // slots (for example the secondary-SDF pattern materials); counting
+        // those unused slots turned the displacement master on for scenes such
+        // as Open World and activated legacy 8--32 m tessellation displacement
+        // on terrain materials, producing raymarch holes.
+        std::vector<std::uint8_t> activeMaterialMask(materials.size(), 0u);
+        for (int32_t rawBrush : raymarchTable_.activeBrushIndices) {
+            if (!isValidBrush(rawBrush)) continue;
+            const int base = brushBaseIndex(rawBrush);
+            if (base >= 0 && static_cast<size_t>(base) < activeMaterialMask.size())
+                activeMaterialMask[static_cast<size_t>(base)] = 1u;
+        }
+        for (size_t materialLoopIndex = 0;
+             materialLoopIndex < materials.size(); ++materialLoopIndex) {
+            if (!activeMaterialMask[materialLoopIndex]) continue;
+            const MaterialProperties& m = materials[materialLoopIndex];
             const float surfaceGeoBound =
                 surfaceEffectStore.stack(materialLoopIndex).effectiveGeometryBound();
-            ++materialLoopIndex;
             const bool pattern = m.displacementPattern > 0;
             const float amplitude = pattern ? m.displacementPatternDisplacement
                                             : m.displacementAmplitude;

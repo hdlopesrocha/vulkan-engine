@@ -40,6 +40,14 @@ struct VegetationDensitySample {
     float waterProximity = 0.0f;
     float heightAboveWaterMeters = 0.0f;
     float slope = 0.0f;
+    // Phase 5 hydrology inputs retained for diagnostics (zero when no
+    // hydrology field is attached to the environmental field).
+    float hydrologyMoisture = 0.0f;
+    float wetlandSuitability = 0.0f;
+    float floodSusceptibility = 0.0f;
+    float waterDistanceMeters = 0.0f;
+    float channelExposure = 0.0f;
+    bool hydrologyActive = false;
     int profileIndex = -1;
     VegetationLayer layer = VegetationLayer::Grass;
     bool enabled = false;

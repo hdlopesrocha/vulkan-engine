@@ -11,6 +11,7 @@
 
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
@@ -83,6 +84,17 @@ public:
         return linearFeatureNetwork_;
     }
 
+    // Read-only applied hydrology field for diagnostics/debug-map preview.
+    void setHydrologyField(std::shared_ptr<const HydrologyField> field) {
+        if (hydrologyField_.get() != field.get()) {
+            hydrologyField_ = std::move(field);
+            hydrologyDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const HydrologyField>& hydrologyField() const {
+        return hydrologyField_;
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
@@ -90,9 +102,11 @@ private:
     void drawEnvironmentFieldControls(bool& changed);
     void drawVegetationDensityControls(bool& changed);
     void drawLinearFeatureControls(bool& changed);
+    void drawHydrologyControls(bool& changed);
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
     void refreshLinearDebugMap();
+    void refreshHydrologyDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -123,6 +137,15 @@ private:
     float routeGridStep_ = 64.0f;
     float routeHardMaxSlope_ = 0.45f;
     std::string routeStatus_;
+
+    std::shared_ptr<const HydrologyField> hydrologyField_;
+    int hydrologyDebugChannel_ = 0;
+    int hydrologyDebugResolution_ = 48;
+    std::vector<std::uint32_t> hydrologyDebugMap_;
+    const HydrologyField* hydrologyDebugField_ = nullptr;
+    int hydrologyDebugChannelLast_ = -1;
+    bool hydrologyDebugMapDirty_ = true;
+    std::string hydrologyTraceStatus_;
 
     int vegetationDebugChannel_ = 0;
     int vegetationDebugProfile_ = 0;

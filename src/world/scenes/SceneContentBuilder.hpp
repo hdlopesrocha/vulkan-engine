@@ -14,6 +14,7 @@
 class EnvironmentalField;
 class VegetationDensityField;
 class LinearFeatureNetwork;
+class HydrologyField;
 class IEventHandler;
 class SceneDocument;
 
@@ -109,6 +110,12 @@ public:
     // Null when disabled or unsupported by the scene type.
     virtual std::shared_ptr<const LinearFeatureNetwork>
     linearFeatureNetwork() const {
+        return {};
+    }
+
+    // Optional scene-local Phase 5 terrain-aware hydrology field. Null when
+    // disabled or unsupported by the scene type.
+    virtual std::shared_ptr<const HydrologyField> hydrologyField() const {
         return {};
     }
 

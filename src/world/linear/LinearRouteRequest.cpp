@@ -40,6 +40,12 @@ void LinearRouteRequest::sanitize() {
     moistureWeight = clampFinite(moistureWeight, 0.35f, 0.0f, 20.0f);
     elevationWeight = clampFinite(elevationWeight, 0.4f, 0.0f, 20.0f);
     corridorWeight = clampFinite(corridorWeight, 0.15f, 0.0f, 20.0f);
+    wetlandWeight = clampFinite(wetlandWeight, 1.5f, 0.0f, 20.0f);
+    floodWeight = clampFinite(floodWeight, 1.2f, 0.0f, 20.0f);
+    waterProximityWeight =
+        clampFinite(waterProximityWeight, 0.8f, 0.0f, 20.0f);
+    channelCrossingWeight =
+        clampFinite(channelCrossingWeight, 0.9f, 0.0f, 20.0f);
     smoothingPasses = std::clamp(smoothingPasses, 0, 8);
     simplifyToleranceMeters =
         clampFinite(simplifyToleranceMeters, 48.0f, 0.25f, 1024.0f);

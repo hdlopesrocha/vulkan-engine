@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "src/core/math/Perlin2D.hpp"
+#include "src/world/hydrology/HydrologyField.hpp"
 
 namespace {
 
@@ -137,6 +138,19 @@ EnvironmentalField::EnvironmentalField(
         cache_.resize(static_cast<std::size_t>(config_.cacheCapacity));
 }
 
+void EnvironmentalField::attachHydrologyField(
+    std::shared_ptr<const HydrologyField> field) {
+    std::lock_guard<std::mutex> lock(cacheMutex_);
+    hydrology_ = std::move(field);
+    for (CacheEntry& entry : cache_) {
+        entry.state = 0u;
+        entry.sample = EnvironmentFieldSample{};
+    }
+    cacheCount_ = 0u;
+    cacheHits_ = 0u;
+    cacheMisses_ = 0u;
+}
+
 bool EnvironmentalField::sample(float x, float z,
                                 EnvironmentFieldSample& out) const {
     return sample(x, z, EnvironmentProperty::All, out);
@@ -177,7 +191,22 @@ bool EnvironmentalField::sample(float x, float z,
         !finiteFloat(computed.geologicalFormation.regionalInfluence) ||
         !finiteFloat(computed.geologicalFormation.ridgeInfluence) ||
         !finiteFloat(computed.geologicalFormation.valleyInfluence) ||
-        !finiteFloat(computed.geologicalFormation.erosionInfluence)) {
+        !finiteFloat(computed.geologicalFormation.erosionInfluence) ||
+        !finiteFloat(computed.hydrology.elevationMeters) ||
+        !finiteFloat(computed.hydrology.slope) ||
+        !finiteFloat(computed.hydrology.flowAccumulation) ||
+        !finiteFloat(computed.hydrology.channelInitiationPotential) ||
+        !finiteFloat(computed.hydrology.riverWidthMeters) ||
+        !finiteFloat(computed.hydrology.relativeFlowStrength) ||
+        !finiteFloat(computed.hydrology.runoffPotential) ||
+        !finiteFloat(computed.hydrology.waterDistanceMeters) ||
+        !finiteFloat(computed.hydrology.waterProximity) ||
+        !finiteFloat(computed.hydrology.hydrologyMoisture) ||
+        !finiteFloat(computed.hydrology.wetlandSuitability) ||
+        !finiteFloat(computed.hydrology.floodSusceptibility) ||
+        !finiteFloat(computed.hydrology.drainageDensity) ||
+        !finiteFloat(computed.hydrology.erosionPotential) ||
+        !finiteFloat(computed.hydrology.sedimentPotential)) {
         return false;
     }
     computed.properties = implemented;
@@ -230,6 +259,21 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
                                EnvironmentProperty::RefinementLevel);
     const bool needFormation = needFormationClass || needFormationStructure ||
         needGeologicalLayer || needGeologicalOrientation || needRefinementLevel;
+    const bool needHydrology =
+        hasEnvironmentProperty(properties, EnvironmentProperty::FlowDirection) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::FlowAccumulation) ||
+        hasEnvironmentProperty(properties, EnvironmentProperty::Watershed) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::ChannelPotential) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::WaterProximity) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::HydrologyMoisture) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::FloodWetland) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::ErosionPotential);
 
     const bool needDerivedGeometry = needSlope || needOrientation ||
         needCurvature || needRidgeValley || needGeology || needRockExposure ||
@@ -452,6 +496,15 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
         out.moisture = clamp01(
             0.18f + 0.35f * waterProximity + 0.18f * valleyScore +
             0.17f * soilCoverage - 0.22f * slopeDry + 0.08f * moistureNoise);
+    }
+
+    if (needHydrology) {
+        HydrologySample hydrologySample;
+        if (hydrology_ && hydrology_->valid() &&
+            hydrology_->sample(x, z, hydrologySample)) {
+            out.hydrology = hydrologySample;
+            out.hydrologyAvailable = true;
+        }
     }
 
     return true;

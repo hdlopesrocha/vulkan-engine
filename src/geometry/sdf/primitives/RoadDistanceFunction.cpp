@@ -20,6 +20,7 @@ RoadDistanceFunction::RoadDistanceFunction(RoadSpline* spline, float width, floa
     , m_sphereRadius(sphereRadius)
     , sphere(getSphere(model, bias))
 {
+    m_sphere = sphere;
     const int numSamples = 32;
     glm::vec3 aabbMin(std::numeric_limits<float>::max());
     glm::vec3 aabbMax(std::numeric_limits<float>::lowest());
@@ -82,7 +83,12 @@ BoundingSphere RoadDistanceFunction::getSphere(const Transformation &model, floa
 }
 
 ContainmentType RoadDistanceFunction::check(const BoundingCube &cube) const {
-    return sphere.test(cube);
+    // The bounding sphere is only a conservative acceleration bound around
+    // the spline ribbon, not the ribbon solid itself; never report the cube as
+    // fully contained (that would over-fill/over-refine composite unions).
+    return sphere.test(cube) == ContainmentType::Disjoint
+               ? ContainmentType::Disjoint
+               : ContainmentType::Intersects;
 }
 
 bool RoadDistanceFunction::isContained(const BoundingCube &cube) const {

@@ -93,6 +93,7 @@ void OpenWorldTerrainSettings::sanitize() {
     environment.sanitize();
     vegetationDensity.sanitize();
     linearFeatures.sanitize();
+    hydrology.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -391,6 +392,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         linear && linear->isObject()) {
         linearFeatures.fromJson(*linear);
     }
+    if (const geojson::Value* hydro = node.find("hydrology");
+        hydro && hydro->isObject()) {
+        hydrology.fromJson(*hydro);
+    }
     sanitize();
 }
 
@@ -411,5 +416,6 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
                           vegetationDensity.toJson());
     documentJsonSetMember(root, "linearFeatures",
                           linearFeatures.toJson());
+    documentJsonSetMember(root, "hydrology", hydrology.toJson());
     return root;
 }

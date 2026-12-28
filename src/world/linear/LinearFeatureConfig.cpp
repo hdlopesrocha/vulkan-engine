@@ -297,6 +297,10 @@ geojson::Value requestToJson(const LinearRouteRequest& request) {
     setNumber(out, "moistureWeight", request.moistureWeight);
     setNumber(out, "elevationWeight", request.elevationWeight);
     setNumber(out, "corridorWeight", request.corridorWeight);
+    setNumber(out, "wetlandWeight", request.wetlandWeight);
+    setNumber(out, "floodWeight", request.floodWeight);
+    setNumber(out, "waterProximityWeight", request.waterProximityWeight);
+    setNumber(out, "channelCrossingWeight", request.channelCrossingWeight);
     setNumber(out, "smoothingPasses", request.smoothingPasses);
     setNumber(out, "simplifyToleranceMeters",
               request.simplifyToleranceMeters);
@@ -338,6 +342,10 @@ void requestFromJson(const geojson::Value& node,
     readFloat(node, "moistureWeight", request.moistureWeight);
     readFloat(node, "elevationWeight", request.elevationWeight);
     readFloat(node, "corridorWeight", request.corridorWeight);
+    readFloat(node, "wetlandWeight", request.wetlandWeight);
+    readFloat(node, "floodWeight", request.floodWeight);
+    readFloat(node, "waterProximityWeight", request.waterProximityWeight);
+    readFloat(node, "channelCrossingWeight", request.channelCrossingWeight);
     readInt(node, "smoothingPasses", request.smoothingPasses);
     readFloat(node, "simplifyToleranceMeters",
               request.simplifyToleranceMeters);

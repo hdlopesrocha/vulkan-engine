@@ -8,6 +8,7 @@
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/environment/GeologicalFormationSample.hpp"
 #include "src/world/environment/SoilClass.hpp"
+#include "src/world/hydrology/HydrologySample.hpp"
 
 // Value sampled at one world XZ position. Units:
 //   elevationMeters           world metres (same value as HeightFunction)
@@ -44,6 +45,10 @@ struct EnvironmentFieldSample {
     // Phase 2 formation metadata: neutral/Unknown when formation is disabled
     // or its properties were not requested.
     GeologicalFormationSample geologicalFormation;
+    // Phase 5 hydrology-derived sample (neutral defaults when no hydrology
+    // field is attached to the EnvironmentalField).
+    HydrologySample hydrology;
+    bool hydrologyAvailable = false;
     EnvironmentProperty properties = EnvironmentProperty::None;
 
     bool operator==(const EnvironmentFieldSample&) const = default;

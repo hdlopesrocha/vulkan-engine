@@ -5,6 +5,7 @@
 #include "src/world/terrain/FibonacciTerrainParameters.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 #include "src/world/terrain/OpenWorldTerrainAlgorithm.hpp"
+#include "src/world/hydrology/HydrologyConfig.hpp"
 #include "src/world/linear/LinearFeatureConfig.hpp"
 #include "src/world/vegetation/VegetationDensityConfig.hpp"
 
@@ -25,6 +26,10 @@ struct OpenWorldTerrainSettings {
     // Optional Phase 4 terrain-aware roads/paths linear features. Disabled by
     // default so existing terrain/SDF/vegetation behavior is unchanged.
     LinearFeatureConfig linearFeatures;
+    // Optional Phase 5 terrain-aware hydrology (watersheds, rivers, lakes,
+    // wetlands). Disabled by default so existing water/SDF/vegetation behavior
+    // is unchanged.
+    HydrologyConfig hydrology;
 
     OpenWorldTerrainSettings();
 

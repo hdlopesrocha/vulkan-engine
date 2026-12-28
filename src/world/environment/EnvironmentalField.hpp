@@ -19,6 +19,8 @@
 // derives slope/normal/curvature/geological/soil/moisture properties. It does
 // not mutate terrain, does not touch the SDF octree and is safe to share
 // read-only; the optional exact-point cache is mutex-protected.
+class HydrologyField;
+
 class EnvironmentalField {
 public:
     EnvironmentalField();
@@ -40,6 +42,13 @@ public:
         const {
         return formation_;
     }
+    const std::shared_ptr<const HydrologyField>& hydrologyField() const {
+        return hydrology_;
+    }
+    // Attaches an already-baked hydrology field for Phase 5 query channels and
+    // invalidates cached samples so subsequent requests include hydrology.
+    // Call before sharing the field across consumers; null detaches hydrology.
+    void attachHydrologyField(std::shared_ptr<const HydrologyField> field);
 
     // Samples all implemented properties.
     bool sample(float x, float z, EnvironmentFieldSample& out) const;
@@ -82,6 +91,7 @@ private:
 
     std::shared_ptr<const HeightFunction> heightFunction_;
     std::shared_ptr<const GeologicalFormation> formation_;
+    std::shared_ptr<const HydrologyField> hydrology_;
     BoundingBox bounds_;
     EnvironmentFieldConfig config_;
     float waterLevelMeters_ = 0.0f;

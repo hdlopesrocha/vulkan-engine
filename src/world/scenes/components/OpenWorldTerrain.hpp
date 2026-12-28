@@ -33,6 +33,8 @@
 #include "src/geometry/sdf/primitives/RoadDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/RoadSpline.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/hydrology/HydrologyField.hpp"
+#include "src/world/hydrology/HydrologyWaterStamp.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/linear/RoadModifiedTerrainSurface.hpp"
@@ -140,6 +142,10 @@ public:
     std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface() const {
         return roadSurface_;
     }
+    // Optional Phase 5 terrain-aware hydrology field. Null when disabled.
+    std::shared_ptr<const HydrologyField> hydrologyField() const override {
+        return hydrologyField_;
+    }
 
     // Builds the scene-local vegetation density field from the already-built
     // environmental field. Returns null when disabled or inputs are invalid.
@@ -185,7 +191,7 @@ public:
     // geological formation are disabled. Optionally shares the formation
     // evaluator owned by a GeologicalTerrainSurface so terrain and field
     // expose identical formation metadata.
-    static std::shared_ptr<const EnvironmentalField> createEnvironmentField(
+    static std::shared_ptr<EnvironmentalField> createMutableEnvironmentField(
         const EnvironmentFieldConfig& config,
         const std::shared_ptr<const HeightFunction>& surface,
         const BoundingBox& mapBox,
@@ -200,6 +206,33 @@ public:
         sanitized.sanitize();
         return std::make_shared<EnvironmentalField>(
             surface, mapBox, sanitized, waterLevelMeters, geologicalFormation);
+    }
+
+    static std::shared_ptr<const EnvironmentalField> createEnvironmentField(
+        const EnvironmentFieldConfig& config,
+        const std::shared_ptr<const HeightFunction>& surface,
+        const BoundingBox& mapBox,
+        float waterLevelMeters,
+        const std::shared_ptr<const GeologicalFormation>& geologicalFormation
+            = {},
+        bool forceBuild = false) {
+        return createMutableEnvironmentField(
+            config, surface, mapBox, waterLevelMeters, geologicalFormation,
+            forceBuild);
+    }
+
+    static std::shared_ptr<const HydrologyField> createHydrologyField(
+        const HydrologyConfig& config,
+        const std::shared_ptr<const HeightFunction>& surface,
+        const EnvironmentalField& environmentField, const BoundingBox& mapBox,
+        float waterLevelMeters) {
+        HydrologyConfig sanitized = config;
+        sanitized.sanitize();
+        if (!sanitized.enabled || !surface || !environmentField.valid())
+            return {};
+        auto field = std::make_shared<HydrologyField>(
+            surface, &environmentField, mapBox, waterLevelMeters, sanitized);
+        return field->valid() ? field : nullptr;
     }
 
     ~OpenWorldTerrain() override {
@@ -408,13 +441,20 @@ public:
                 routeFieldConfig.sanitize();
                 if (routeFieldConfig.cacheCapacity == 0u)
                     routeFieldConfig.cacheCapacity = 2048u;
-                auto routeField = createEnvironmentField(
+                auto routeField = createMutableEnvironmentField(
                     routeFieldConfig, heightSurface, mapBox,
                     selectedWaterLevel,
                     geologicalSurface_ ? geologicalSurface_->formation()
                                        : nullptr,
                     true);
                 if (routeField && routeField->valid()) {
+                    if (settings.hydrology.enabled) {
+                        auto routeHydrology = createHydrologyField(
+                            settings.hydrology, heightSurface, *routeField,
+                            mapBox, selectedWaterLevel);
+                        if (routeHydrology)
+                            routeField->attachHydrologyField(routeHydrology);
+                    }
                     resolvedFeatures = LinearRoutePlanner::resolveRequests(
                         *routeField, linearConfig, resolvedFeatures);
                 } else {
@@ -477,19 +517,70 @@ public:
         // give it a small exact-point cache for repeated spatial queries.
         EnvironmentFieldConfig fieldConfig = settings.environment;
         if ((settings.vegetationDensity.enabled ||
-             settings.linearFeatures.enabled) &&
+             settings.linearFeatures.enabled || settings.hydrology.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
             fieldConfig.cacheCapacity = 8192u;
         }
-        environmentField_ = createEnvironmentField(
+        environmentField_.reset();
+        hydrologyField_.reset();
+        auto mutableEnvironment = createMutableEnvironmentField(
             fieldConfig, heightSurface, mapBox, selectedWaterLevel,
             geologicalSurface_ ? geologicalSurface_->formation() : nullptr,
             settings.vegetationDensity.enabled ||
-                settings.linearFeatures.enabled);
+                settings.linearFeatures.enabled ||
+                settings.hydrology.enabled);
+        if (mutableEnvironment && mutableEnvironment->valid() &&
+            settings.hydrology.enabled) {
+            HydrologyConfig hydroConfig = settings.hydrology;
+            hydroConfig.sanitize();
+            const auto hydroStart = std::chrono::steady_clock::now();
+            auto hydrology = createHydrologyField(
+                hydroConfig, heightSurface, *mutableEnvironment, mapBox,
+                selectedWaterLevel);
+            const double hydroMs =
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - hydroStart)
+                    .count();
+            if (hydrology) {
+                mutableEnvironment->attachHydrologyField(hydrology);
+                hydrologyField_ = hydrology;
+                std::cout << "\tOpenWorld.loadScene: hydrology ("
+                          << hydrology->cellCount() << " cells, "
+                          << hydrology->cellStepMeters() << " m, "
+                          << hydrology->channelCellCount() << " channel cells, "
+                          << hydrology->rivers().size() << " river segments, "
+                          << hydrology->lakes().size() << " lakes, "
+                          << hydrology->closedBasinCellCount()
+                          << " closed-basin cells, "
+                          << hydrology->memoryBytes() << " B, " << hydroMs
+                          << " ms)" << std::endl;
+                if (linearFeatureNetwork_ &&
+                    linearFeatureNetwork_->valid()) {
+                    const HydrologyRoadImpact impact =
+                        hydrology->analyzeLinearFeatures(
+                            *linearFeatureNetwork_);
+                    std::cout << "\tOpenWorld.loadScene: hydrology road "
+                                 "interaction (channelCrossings="
+                              << impact.channelCrossings
+                              << ", lakeCrossings=" << impact.lakeCrossings
+                              << ", floodProneLength="
+                              << impact.floodProneLengthMeters
+                              << " m, wetlandLength="
+                              << impact.wetlandLengthMeters << " m, "
+                              << impact.totalLengthMeters
+                              << " m sampled)" << std::endl;
+                }
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: hydrology field "
+                             "unavailable; continuing without it" << std::endl;
+            }
+        }
+        environmentField_ = mutableEnvironment;
         if (settings.environment.enabled ||
             settings.environment.formation.enabled ||
             settings.vegetationDensity.enabled ||
-            settings.linearFeatures.enabled) {
+            settings.linearFeatures.enabled ||
+            settings.hydrology.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -500,6 +591,7 @@ public:
                       << (settings.environment.formation.enabled
                               ? ", formation=on"
                               : "")
+                      << (hydrologyField_ ? ", hydrology=on" : "")
                       << ")" << std::endl;
         }
 
@@ -591,6 +683,26 @@ public:
                           << linearFeatureNetwork_->config().paintTileMeters
                           << " m paint tile)" << std::endl;
             }
+
+            // Paint generated drainage-derived rivers into the existing
+            // opaque terrain RiverSurface marker path (SDF unchanged).
+            if (hydrologyField_ && hydrologyField_->valid() &&
+                hydrologyField_->config().paintRivers &&
+                !hydrologyField_->rivers().empty()) {
+                const auto riverStart = std::chrono::steady_clock::now();
+                const std::size_t painted = paintHydrologyRivers(
+                    *hydrologyField_, *terrainBrush, painter, opaqueLayer,
+                    opaqueUpdateHandler, opaqueDeleteHandler,
+                    static_cast<float>(kTileSize), simplifier);
+                const double riverMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - riverStart)
+                        .count();
+                std::cout << "\tOpenWorld.loadScene: " << painted
+                          << " hydrology river ribbons painted into opaque "
+                             "terrain in "
+                          << riverMs << " ms" << std::endl;
+            }
         }
 
         bool stampWaterLayer = true;
@@ -625,6 +737,23 @@ public:
                        static_cast<float>(kTileSize),
                        transparentUpdateHandler, transparentDeleteHandler,
                        waterMarginTiles, waterTileMultiplier);
+            if (hydrologyField_ && hydrologyField_->valid() &&
+                hydrologyField_->config().stampLakes &&
+                !hydrologyField_->lakes().empty()) {
+                const auto lakeStart = std::chrono::steady_clock::now();
+                const std::size_t stamped = stampHydrologyLakes(
+                    *hydrologyField_, transparentLayer,
+                    transparentUpdateHandler, transparentDeleteHandler,
+                    static_cast<float>(kTileSize), simplifier);
+                const double lakeMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - lakeStart)
+                        .count();
+                std::cout << "\tOpenWorld.loadScene: " << stamped
+                          << " hydrology lakes stamped into transparent water "
+                             "layer in "
+                          << lakeMs << " ms" << std::endl;
+            }
         }
 
         buildForest(heightSurface, mapBox, octrees);
@@ -814,6 +943,7 @@ private:
     std::shared_ptr<const EnvironmentalField> environmentField_;
     std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork_;
+    std::shared_ptr<const HydrologyField> hydrologyField_;
     std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface_;
     std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};

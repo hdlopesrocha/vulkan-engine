@@ -1939,6 +1939,451 @@ void OpenWorldTerrainWidget::drawLinearFeatureControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::refreshHydrologyDebugMap() {
+    hydrologyDebugMap_.clear();
+    hydrologyDebugField_ = hydrologyField_.get();
+    hydrologyDebugChannelLast_ = hydrologyDebugChannel_;
+    hydrologyDebugMapDirty_ = false;
+    if (!hydrologyField_ || !hydrologyField_->valid()) return;
+    const BoundingBox& bounds = hydrologyField_->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(hydrologyDebugResolution_, 8, 96);
+    hydrologyDebugMap_.assign(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(24, 24, 24));
+    const float mapHeight = std::max(mx.y - mn.y, 1.0f);
+    const float step = hydrologyField_->cellStepMeters();
+    static const std::uint32_t kFlowColors[9] = {
+        packRgb(236, 196, 96),  packRgb(220, 156, 76),
+        packRgb(200, 110, 72),  packRgb(176, 96, 132),
+        packRgb(106, 126, 210), packRgb(80, 170, 190),
+        packRgb(86, 196, 132),  packRgb(160, 210, 96),
+        packRgb(32, 36, 48)};
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            HydrologySample sample;
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            if (hydrologyField_->sample(x, z, sample) && sample.valid) {
+                switch (hydrologyDebugChannel_) {
+                    case 0:
+                        rgb = heatColor(
+                            std::clamp((sample.elevationMeters - mn.y) /
+                                           mapHeight,
+                                       0.0f, 1.0f));
+                        break;
+                    case 1: {
+                        const int dir = static_cast<int>(sample.flowDirection);
+                        rgb = kFlowColors[std::clamp(dir, 0, 8)];
+                        break;
+                    }
+                    case 2:
+                        rgb = heatColor(sample.relativeFlowStrength);
+                        break;
+                    case 3: {
+                        const std::uint32_t h = mixDemoHash(
+                            sample.drainageBasinId ^
+                            (sample.watershedId * 2654435761u));
+                        rgb = sample.watershedId == 0u
+                                  ? packRgb(24, 24, 24)
+                                  : packRgb(
+                                        static_cast<std::uint8_t>(
+                                            48u + (h & 0xbfu)),
+                                        static_cast<std::uint8_t>(
+                                            48u + ((h >> 8u) & 0xbfu)),
+                                        static_cast<std::uint8_t>(
+                                            48u + ((h >> 16u) & 0xbfu)));
+                        break;
+                    }
+                    case 4: {
+                        HydrologySample east, south;
+                        hydrologyField_->sample(x + step, z, east);
+                        hydrologyField_->sample(x, z + step, south);
+                        const bool boundary =
+                            (east.valid &&
+                             east.watershedId != sample.watershedId) ||
+                            (south.valid &&
+                             south.watershedId != sample.watershedId);
+                        rgb = boundary ? packRgb(250, 226, 120)
+                                       : packRgb(28, 32, 38);
+                        break;
+                    }
+                    case 5:
+                        rgb = heatColor(sample.channelInitiationPotential);
+                        break;
+                    case 6:
+                        if (sample.lake)
+                            rgb = packRgb(44, 132, 214);
+                        else if (sample.channelMember)
+                            rgb = packRgb(96, 220, 244);
+                        else
+                            rgb = heatColor(std::clamp(
+                                (sample.elevationMeters - mn.y) / mapHeight *
+                                    0.35f,
+                                0.0f, 1.0f));
+                        break;
+                    case 7: {
+                        const float maxW = std::max(
+                            hydrologyField_->config().maxRiverWidthMeters,
+                            1.0f);
+                        rgb = sample.channelMember
+                                  ? heatColor(std::clamp(
+                                        sample.riverWidthMeters / maxW,
+                                        0.0f, 1.0f))
+                                  : packRgb(22, 26, 30);
+                        break;
+                    }
+                    case 8:
+                        if (sample.lake)
+                            rgb = packRgb(40, 118, 204);
+                        else if (sample.closedBasin)
+                            rgb = packRgb(118, 64, 148);
+                        else
+                            rgb = packRgb(28, 34, 38);
+                        break;
+                    case 9:
+                        rgb = heatColor(sample.wetlandSuitability);
+                        break;
+                    case 10:
+                        rgb = heatColor(sample.hydrologyMoisture);
+                        break;
+                    case 11:
+                        rgb = heatColor(sample.floodSusceptibility);
+                        break;
+                    case 12:
+                        rgb = heatColor(sample.runoffPotential);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            hydrologyDebugMap_[static_cast<std::size_t>(row) *
+                                    static_cast<std::size_t>(resolution) +
+                                static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawHydrologyControls(bool& changed) {
+    HydrologyConfig& hydro = draft_.hydrology;
+    if (ImGui::CollapsingHeader("Terrain-Aware Hydrology (Phase 5)",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "Deterministic terrain-derived hydrology built on the shared "
+            "EnvironmentalField and geological formation fields. Computes "
+            "priority-flood drainage, D8/MFD flow, contributing area, "
+            "watershed/basin ids, river networks, depression lakes and "
+            "wetland/flood/moisture/erosion influence fields. Existing water "
+            "rendering paints rivers and stamps lake prisms; no fluid "
+            "simulation or terrain carving is performed.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Hydrology", &hydro.enabled,
+            "Build the scene-local hydrology field after terrain/formation "
+            "and before vegetation/water placement (default off).");
+        if (!hydro.enabled) return;
+        changed |= ImGuiComponents::SliderFloatField(
+            "Hydrology Grid Step (m)", &hydro.resolutionMeters, 8.0f, 128.0f,
+            "%.0f m",
+            "Drainage sampling resolution; coarser is faster, finer refines "
+            "channels and lake shorelines.");
+        static const char* kFlowAlgorithms[] = {"D8", "MFD"};
+        int flowAlgo = static_cast<int>(hydro.flowAlgorithm);
+        if (flowAlgo < 0 || flowAlgo > 1) flowAlgo = 0;
+        if (ImGuiComponents::ComboField(
+                "Flow Direction Algorithm", &flowAlgo, kFlowAlgorithms, 2,
+                "D8 routes full accumulation to the steepest neighbour; MFD "
+                "splits accumulation over downhill neighbours by slope^p.")) {
+            hydro.flowAlgorithm =
+                static_cast<HydrologyFlowAlgorithm>(flowAlgo);
+            changed = true;
+        }
+        if (hydro.flowAlgorithm == HydrologyFlowAlgorithm::Mfd) {
+            changed |= ImGuiComponents::SliderFloatField(
+                "MFD Flow Exponent", &hydro.flowExponent, 1.0f, 12.0f,
+                "%.1f", "Partition exponent p in weight = slope^p.");
+        }
+        static const char* kDepressionModes[] = {
+            "Preserve Basins (Lakes)", "Fill Only", "Raw Sinks"};
+        int depressionMode = static_cast<int>(hydro.depressionMode);
+        if (depressionMode < 0 || depressionMode > 2) depressionMode = 0;
+        if (ImGuiComponents::ComboField(
+                "Depression Handling", &depressionMode, kDepressionModes, 3,
+                "Preserve Basins uses priority-flood routing and keeps natural "
+                "depressions as explicit lakes/wetlands; Fill Only routes "
+                "without lake bodies; Raw Sinks uses original terrain and "
+                "reports terminal closed basins.")) {
+            hydro.depressionMode =
+                static_cast<HydrologyDepressionMode>(depressionMode);
+            changed = true;
+        }
+        changed |= ImGuiComponents::SliderFloatField(
+            "Min Channel Area (m2)",
+            &hydro.minChannelContributingAreaMeters2, 1000.0f, 5000000.0f,
+            "%.0f",
+            "Minimum contributing area for main stream/channel initiation.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Headwater Threshold", &hydro.headwaterThreshold, 0.01f, 1.0f,
+            "%.2f",
+            "Fraction of min channel area where steep/concave headwaters may "
+            "initiate.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "River Width Scale", &hydro.riverWidthScale, 0.1f, 5.0f, "%.2f",
+            "Overall multiplier on the drainage-area width law.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "River Width Growth", &hydro.riverWidthGrowth, 0.05f, 1.5f,
+            "%.2f", "Exponent of contributing-area width growth.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Headwater Width (m)", &hydro.headwaterWidthMeters, 0.5f, 32.0f,
+            "%.1f m", "Width scale at the channel initiation area.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Min River Width (m)", &hydro.minRiverWidthMeters, 0.5f, 32.0f,
+            "%.1f m", "Minimum width used by the width law.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Max River Width (m)", &hydro.maxRiverWidthMeters, 5.0f, 256.0f,
+            "%.1f m", "Maximum width clamp.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Confluence Widening", &hydro.confluenceWidening, 0.0f, 1.5f,
+            "%.2f", "Local multiplicative widening near confluences.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Lake Sensitivity", &hydro.lakeSensitivity, 0.0f, 1.0f, "%.2f",
+            "Higher values lower minimum depression depth/area thresholds.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wetland Sensitivity", &hydro.wetlandSensitivity, 0.0f, 1.0f,
+            "%.2f", "Scales continuous wetland suitability.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Moisture Influence Distance (m)",
+            &hydro.moistureInfluenceDistance, 20.0f, 1000.0f, "%.0f m",
+            "Exponential falloff distance for water proximity/moisture.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Geological Influence", &hydro.geologicalInfluenceStrength, 0.0f,
+            1.0f, "%.2f",
+            "Strength of geology/soil/hardness modulation of runoff, channel "
+            "initiation, erosion and wetland fields.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Erosion Influence Strength", &hydro.erosionInfluenceStrength,
+            0.0f, 1.0f, "%.2f",
+            "Strength of deterministic erosion/sediment influence fields "
+            "(fields only; terrain is not modified).");
+        changed |= ImGuiComponents::CheckboxField(
+            "Paint Generated Rivers", &hydro.paintRivers,
+            "Paint drainage-derived channels into opaque terrain using the "
+            "existing RiverPaintBrush/RiverSurface marker path.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Stamp Generated Lakes", &hydro.stampLakes,
+            "Stamp explicit depression lakes into the existing transparent "
+            "water layer as static prisms at mapped water surfaces.");
+        if (hydro.stampLakes) {
+            int maxLakes = static_cast<int>(hydro.maxRenderedLakes);
+            if (ImGuiComponents::SliderIntField(
+                    "Max Rendered Lakes", &maxLakes, 0, 64, "%d",
+                    "Maximum largest lakes stamped into the water layer.")) {
+                hydro.maxRenderedLakes =
+                    static_cast<std::uint32_t>(std::max(0, maxLakes));
+                changed = true;
+            }
+        }
+        if (hydro.paintRivers) {
+            int maxSegments = static_cast<int>(hydro.maxPaintedRiverSegments);
+            if (ImGuiComponents::SliderIntField(
+                    "Max Painted River Segments", &maxSegments, 0, 512, "%d",
+                    "Maximum river segments painted as opaque overlays.")) {
+                hydro.maxPaintedRiverSegments =
+                    static_cast<std::uint32_t>(std::max(0, maxSegments));
+                changed = true;
+            }
+        }
+        ImGui::Separator();
+        ImGui::TextWrapped("Hydrology diagnostics and debug preview");
+        static const char* kChannels[] = {
+            "Elevation", "Flow Direction", "Flow Accumulation",
+            "Drainage Basin IDs", "Watershed Boundaries",
+            "Channel Initiation Potential", "River Network", "River Width",
+            "Lake Depressions & Shorelines", "Wetland Suitability",
+            "Moisture Influence", "Flood Susceptibility",
+            "Geological Influence on Drainage"};
+        int channel = hydrologyDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "Hydrology Debug Channel", &channel, kChannels, 13,
+                "Select the diagnostic hydrology map.")) {
+            hydrologyDebugChannel_ = channel;
+            hydrologyDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::SliderIntField(
+                "Hydrology Debug Map Resolution", &hydrologyDebugResolution_,
+                16, 96, "%d", "CPU debug-map pixels per side.")) {
+            hydrologyDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh Hydrology Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample the applied hydrology field.")) {
+            hydrologyDebugMapDirty_ = true;
+        }
+        if (!hydrologyField_ || !hydrologyField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied hydrology field. Enable hydrology and press "
+                "Apply / Regenerate Terrain.");
+        } else {
+            if (hydrologyDebugMapDirty_ ||
+                hydrologyDebugField_ != hydrologyField_.get() ||
+                hydrologyDebugChannelLast_ != hydrologyDebugChannel_) {
+                refreshHydrologyDebugMap();
+            }
+            if (!hydrologyDebugMap_.empty()) {
+                const int resolution =
+                    std::clamp(hydrologyDebugResolution_, 16, 96);
+                const float mapSize = 224.0f;
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const float cell = mapSize / static_cast<float>(resolution);
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb =
+                            hydrologyDebugMap_[
+                                static_cast<std::size_t>(row) *
+                                    static_cast<std::size_t>(resolution) +
+                                static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                const BoundingBox& bounds = hydrologyField_->bounds();
+                const glm::vec3 mn = bounds.getMin();
+                const glm::vec3 mx = bounds.getMax();
+                auto mapPoint = [&](const glm::vec2& p) {
+                    return ImVec2(
+                        origin.x + (p.x - mn.x) / (mx.x - mn.x) * mapSize,
+                        origin.y + (p.y - mn.z) / (mx.z - mn.z) * mapSize);
+                };
+                if (hydrologyDebugChannel_ == 6 ||
+                    hydrologyDebugChannel_ == 7) {
+                    for (const HydrologyRiverSegment& segment :
+                         hydrologyField_->rivers()) {
+                        if (segment.points.size() < 2) continue;
+                        ImVec2 prev = mapPoint(segment.points.front().position);
+                        for (std::size_t i = 1; i < segment.points.size();
+                             ++i) {
+                            const ImVec2 cur =
+                                mapPoint(segment.points[i].position);
+                            draw->AddLine(
+                                prev, cur,
+                                hydrologyDebugChannel_ == 7
+                                    ? IM_COL32(255, 224, 120, 230)
+                                    : IM_COL32(124, 232, 255, 235),
+                                1.5f);
+                            prev = cur;
+                        }
+                    }
+                }
+                if (hydrologyDebugChannel_ == 8) {
+                    for (const HydrologyLake& lake :
+                         hydrologyField_->lakes()) {
+                        if (lake.shoreline.size() < 2) continue;
+                        for (std::size_t i = 0; i < lake.shoreline.size();
+                             ++i) {
+                            const ImVec2 a = mapPoint(lake.shoreline[i]);
+                            const ImVec2 b = mapPoint(
+                                lake.shoreline[(i + 1) %
+                                               lake.shoreline.size()]);
+                            draw->AddLine(a, b,
+                                          IM_COL32(180, 224, 255, 220), 1.5f);
+                        }
+                    }
+                }
+                draw->AddRect(origin,
+                              ImVec2(origin.x + mapSize,
+                                     origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::TextDisabled(
+                    "Map %dx%d: columns X min->max, rows Z min->max. Basin "
+                    "colors hash stable ids; watershed boundaries draw where "
+                    "neighbouring watershed ids differ; river/lake overlays "
+                    "draw explicit network centerlines/shorelines.",
+                    resolution, resolution);
+            }
+            HydrologySample sample;
+            if (hydrologyField_->sample(debugSampleXZ_[0], debugSampleXZ_[1],
+                                        sample) &&
+                sample.valid) {
+                ImGui::Separator();
+                ImGui::Text(
+                    "Flow: %s  Accumulation: %.0f m2  Slope: %.3f",
+                    hydrologyFlowDirectionName(sample.flowDirection),
+                    sample.flowAccumulation, sample.slope);
+                ImGui::Text(
+                    "Watershed: %u  Basin: %u  Receiving river: %u",
+                    sample.watershedId, sample.drainageBasinId,
+                    sample.receivingRiverId);
+                ImGui::Text(
+                    "Channel: %s  Order: %u  Segment: %u  Width: %.1f m",
+                    hydrologyChannelClassName(sample.channelClass),
+                    static_cast<unsigned>(sample.strahlerOrder),
+                    sample.channelSegmentId, sample.riverWidthMeters);
+                ImGui::Text(
+                    "Lake: %u  Wetness: %s  Closed basin: %s",
+                    sample.lakeId,
+                    hydrologyWetnessClassName(sample.wetnessClass),
+                    sample.closedBasin ? "yes" : "no");
+                ImGui::Text(
+                    "Water dist: %.1f m  Prox: %.2f  Moisture: %.2f",
+                    sample.waterDistanceMeters, sample.waterProximity,
+                    sample.hydrologyMoisture);
+                ImGui::Text(
+                    "Wetland: %.2f  Flood: %.2f  Runoff: %.2f",
+                    sample.wetlandSuitability, sample.floodSusceptibility,
+                    sample.runoffPotential);
+                ImGui::Text(
+                    "Erosion: %.2f  Sediment: %.2f  Drainage density: %.2f",
+                    sample.erosionPotential, sample.sedimentPotential,
+                    sample.drainageDensity);
+                if (ImGuiComponents::ButtonField(
+                        "Trace Drainage From Sample", ImVec2(0.0f, 0.0f),
+                        "Trace downstream to an outlet/sink and count "
+                        "dominant-graph upstream cells.")) {
+                    std::vector<glm::vec2> downstream;
+                    bool reachedBoundary = false;
+                    hydrologyField_->traceDownstream(
+                        debugSampleXZ_[0], debugSampleXZ_[1], 4096,
+                        downstream, &reachedBoundary);
+                    std::vector<glm::vec2> upstream;
+                    hydrologyField_->traceUpstream(
+                        debugSampleXZ_[0], debugSampleXZ_[1], 4096, upstream);
+                    hydrologyTraceStatus_ =
+                        "Downstream steps: " +
+                        std::to_string(downstream.size()) +
+                        (downstream.empty()
+                             ? ""
+                             : " end=(" +
+                                   std::to_string(downstream.back().x) +
+                                   "," +
+                                   std::to_string(downstream.back().y) + ")") +
+                        (reachedBoundary ? " [outlet/boundary]"
+                                         : " [stopped]") +
+                        "; upstream cells: " +
+                        std::to_string(upstream.size());
+                }
+                if (!hydrologyTraceStatus_.empty())
+                    ImGui::TextDisabled("%s", hydrologyTraceStatus_.c_str());
+            }
+        }
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -1985,6 +2430,8 @@ void OpenWorldTerrainWidget::render() {
     drawVegetationDensityControls(changed);
     ImGui::Separator();
     drawLinearFeatureControls(changed);
+    ImGui::Separator();
+    drawHydrologyControls(changed);
 
     if (changed) {
         draft_.sanitize();

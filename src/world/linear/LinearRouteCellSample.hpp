@@ -17,4 +17,12 @@ struct LinearRouteCellSample {
     float valleyScore = 0.0f;
     float moisture = 0.0f;
     float formationInfluence = 0.0f;
+    // Phase 5 hydrology diagnostics/penalties (zero when unavailable).
+    bool hydrologyAvailable = false;
+    bool channelMember = false;
+    bool lake = false;
+    float flowAccumulation = 0.0f;
+    float waterProximity = 0.0f;
+    float wetlandSuitability = 0.0f;
+    float floodSusceptibility = 0.0f;
 };

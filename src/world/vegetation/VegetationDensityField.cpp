@@ -77,7 +77,15 @@ constexpr EnvironmentProperty kDensityFieldProperties =
     EnvironmentProperty::RockHardness | EnvironmentProperty::SoilClass |
     EnvironmentProperty::SoilDepth | EnvironmentProperty::Moisture |
     EnvironmentProperty::FormationClass |
-    EnvironmentProperty::FormationStructure;
+    EnvironmentProperty::FormationStructure |
+    EnvironmentProperty::FlowDirection |
+    EnvironmentProperty::FlowAccumulation |
+    EnvironmentProperty::Watershed |
+    EnvironmentProperty::ChannelPotential |
+    EnvironmentProperty::WaterProximity |
+    EnvironmentProperty::HydrologyMoisture |
+    EnvironmentProperty::FloodWetland |
+    EnvironmentProperty::ErosionPotential;
 
 } // namespace
 
@@ -205,16 +213,43 @@ void VegetationDensityField::computeProfile(
         fieldSample.elevationMeters - field_->waterLevelMeters();
     const float alluvialScale =
         std::max(3.0f * field_->config().alluvialBandMeters, 1.0f);
-    const float waterProximity =
+    float waterProximity =
         heightAboveWater <= 0.0f
             ? 1.0f
             : std::exp(-heightAboveWater / alluvialScale);
+    float moistureValue = fieldSample.moisture;
+    const bool hydrologyActive = fieldSample.hydrologyAvailable;
+    float hydropMoisture = 0.0f;
+    float wetlandSuitability = 0.0f;
+    float floodSusceptibility = 0.0f;
+    float waterDistanceMeters = 0.0f;
+    float channelExposure = 0.0f;
+    float channelSuppression = 1.0f;
+    if (hydrologyActive) {
+        hydropMoisture = clamp01(fieldSample.hydrology.hydrologyMoisture);
+        wetlandSuitability =
+            clamp01(fieldSample.hydrology.wetlandSuitability);
+        floodSusceptibility =
+            clamp01(fieldSample.hydrology.floodSusceptibility);
+        waterDistanceMeters =
+            std::max(0.0f, fieldSample.hydrology.waterDistanceMeters);
+        waterProximity = std::max(
+            waterProximity, clamp01(fieldSample.hydrology.waterProximity));
+        moistureValue = clamp01(std::max(
+            moistureValue, 0.45f * moistureValue + 0.55f * hydropMoisture));
+        const bool lakeOrOcean =
+            fieldSample.hydrology.lake || fieldSample.hydrology.ocean;
+        channelExposure =
+            (fieldSample.hydrology.channelMember && !lakeOrOcean) ? 1.0f : 0.0f;
+        channelSuppression =
+            lakeOrOcean ? 0.0f : (channelExposure > 0.5f ? 0.05f : 1.0f);
+    }
     const float elevation = elevationRamp(heightAboveWater, profile);
     const float slope =
         bandBell(fieldSample.slope, profile.preferredSlope,
                  profile.slopeTolerance);
     const float moisture =
-        bandBell(fieldSample.moisture, profile.moisturePreference,
+        bandBell(moistureValue, profile.moisturePreference,
                  profile.moistureTolerance) *
         bandBell(waterProximity, profile.waterProximityPreference,
                  profile.waterProximityTolerance);
@@ -282,8 +317,23 @@ void VegetationDensityField::computeProfile(
     const float environmentalCore = environmentalProduct > 0.0f
         ? std::pow(environmentalProduct, 1.0f / 7.0f)
         : 0.0f;
-    const float environmentalSuit =
+    float environmentalSuit =
         mixValue(1.0f, environmentalCore, config_.environmentalInfluence);
+    if (hydrologyActive) {
+        const float wetlandAffinity =
+            clamp01((profile.moisturePreference - 0.50f) / 0.50f) *
+            clamp01((profile.waterProximityPreference - 0.50f) / 0.50f);
+        // Non-negative riparian/wetland affinity boost: wet ground near
+        // channels/lakes favors moisture/water-loving profiles without
+        // penalizing dry upland sites. Exposed channel/open-water suppression
+        // is applied separately through channelSuppression.
+        const float hydrologyBoost =
+            1.0f + wetlandAffinity *
+                       clamp01(0.45f * wetlandSuitability +
+                               0.15f * hydropMoisture);
+        environmentalSuit =
+            clamp01(environmentalSuit * hydrologyBoost);
+    }
     const float geologicalProduct =
         geoClassWeight * formationWeight * hardness;
     const float geologicalCore = geologicalProduct > 0.0f
@@ -314,7 +364,8 @@ void VegetationDensityField::computeProfile(
     }
     const float intrinsic = enabled
         ? std::clamp(profile.baseDensity * environmentalSuit *
-                         geologicalSuit * config_.globalDensity * layerScale,
+                         geologicalSuit * config_.globalDensity * layerScale *
+                         channelSuppression,
                      0.0f, profile.maxDensity)
         : 0.0f;
     const float density = enabled
@@ -344,6 +395,12 @@ void VegetationDensityField::computeProfile(
     out.waterProximity = waterProximity;
     out.heightAboveWaterMeters = heightAboveWater;
     out.slope = fieldSample.slope;
+    out.hydrologyMoisture = hydropMoisture;
+    out.wetlandSuitability = wetlandSuitability;
+    out.floodSusceptibility = floodSusceptibility;
+    out.waterDistanceMeters = waterDistanceMeters;
+    out.channelExposure = channelExposure;
+    out.hydrologyActive = hydrologyActive;
 }
 
 bool VegetationDensityField::sampleProfile(

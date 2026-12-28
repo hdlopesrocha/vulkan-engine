@@ -15,7 +15,14 @@ constexpr EnvironmentProperty kRouteMask =
     EnvironmentProperty::RidgeValley | EnvironmentProperty::GeologicalClass |
     EnvironmentProperty::RockExposure | EnvironmentProperty::RockHardness |
     EnvironmentProperty::FormationClass |
-    EnvironmentProperty::FormationStructure | EnvironmentProperty::Moisture;
+    EnvironmentProperty::FormationStructure | EnvironmentProperty::Moisture |
+    EnvironmentProperty::FlowDirection |
+    EnvironmentProperty::FlowAccumulation |
+    EnvironmentProperty::Watershed | EnvironmentProperty::ChannelPotential |
+    EnvironmentProperty::WaterProximity |
+    EnvironmentProperty::HydrologyMoisture |
+    EnvironmentProperty::FloodWetland |
+    EnvironmentProperty::ErosionPotential;
 
 float clamp01(float value) { return std::clamp(value, 0.0f, 1.0f); }
 
@@ -128,6 +135,15 @@ bool LinearRoutePlanner::evaluateCell(const EnvironmentalField& field,
     out.moisture = sample.moisture;
     out.formationInfluence =
         sample.geologicalFormation.formationInfluence;
+    out.hydrologyAvailable = sample.hydrologyAvailable;
+    if (sample.hydrologyAvailable) {
+        out.channelMember = sample.hydrology.channelMember;
+        out.lake = sample.hydrology.lake;
+        out.flowAccumulation = sample.hydrology.flowAccumulation;
+        out.waterProximity = sample.hydrology.waterProximity;
+        out.wetlandSuitability = sample.hydrology.wetlandSuitability;
+        out.floodSusceptibility = sample.hydrology.floodSusceptibility;
+    }
     out.slopeBlocked = sample.slope > request.hardMaxSlope;
     out.waterBlocked =
         sample.elevationMeters <=
@@ -151,6 +167,14 @@ bool LinearRoutePlanner::evaluateCell(const EnvironmentalField& field,
     cost += request.moistureWeight *
             smoothstep(0.55f, 0.92f, sample.moisture);
     cost += 0.30f * clamp01(sample.rockHardness * 0.5f);
+    if (sample.hydrologyAvailable) {
+        cost += request.wetlandWeight * sample.hydrology.wetlandSuitability;
+        cost += request.floodWeight * sample.hydrology.floodSusceptibility;
+        cost += request.waterProximityWeight * sample.hydrology.waterProximity;
+        if (sample.hydrology.channelMember || sample.hydrology.lake) {
+            cost += request.channelCrossingWeight;
+        }
+    }
     out.cost = std::max(cost, 0.10f);
     return std::isfinite(out.cost);
 }
