@@ -11,6 +11,7 @@
 #include "src/world/scenes/SceneCameraPose.hpp"
 #include "src/geometry/octree/Octree.hpp"
 
+class EnvironmentalField;
 class IEventHandler;
 class SceneDocument;
 
@@ -86,6 +87,14 @@ public:
     // thread before the background build starts; an explicit VULKAN_CAMERA
     // override takes precedence.
     virtual SceneCameraPose cameraPose() const { return {}; }
+
+    // Optional scene-local CPU environmental field built from the loader's
+    // terrain. Null when the scene type does not provide one or the option is
+    // disabled. Borrowed as immutable shared state by UI/diagnostics/future
+    // consumers; the loader owns its lifetime.
+    virtual std::shared_ptr<const EnvironmentalField> environmentField() const {
+        return {};
+    }
 
     // Optional persistent event listener owned by this loader (for example
     // the infinite-terrain camera listener). The loader is kept alive by the

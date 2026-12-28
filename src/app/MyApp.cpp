@@ -5377,10 +5377,13 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
     openWorldTerrainWidget->setSceneActive(openWorld);
     if (!openWorld) {
         lastOpenWorldWidgetTab_ = nullptr;
+        openWorldTerrainWidget->setEnvironmentField(nullptr);
         return;
     }
     scene::SceneTab* tab = activeSceneTab();
     if (!tab) return;
+    openWorldTerrainWidget->setEnvironmentField(
+        tab->builder() ? tab->builder()->environmentField() : nullptr);
     const bool tabChanged = tab != lastOpenWorldWidgetTab_;
     if (tabChanged) {
         lastOpenWorldWidgetTab_ = tab;

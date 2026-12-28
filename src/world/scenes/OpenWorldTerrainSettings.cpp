@@ -90,6 +90,7 @@ void OpenWorldTerrainSettings::sanitize() {
     classicFbm.ridgeSeed = finiteOr(classicFbm.ridgeSeed, 7.0f);
 
     fibonacci = fibonacci.validated();
+    environment.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -376,6 +377,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         fib && fib->isObject()) {
         readFibonacci(*fib, fibonacci);
     }
+    if (const geojson::Value* env = node.find("environmentField");
+        env && env->isObject()) {
+        environment.fromJson(*env);
+    }
     sanitize();
 }
 
@@ -391,5 +396,6 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     fib.type = geojson::Value::Type::Object;
     writeFibonacci(fibonacci, fib);
     documentJsonSetMember(root, "fibonacci", std::move(fib));
+    documentJsonSetMember(root, "environmentField", environment.toJson());
     return root;
 }

@@ -8,6 +8,9 @@
 
 #include "src/ui/widgets/components/InputHelpers.hpp"
 #include "src/ui/widgets/components/WindowGuard.hpp"
+#include "src/world/environment/EnvironmentFieldSample.hpp"
+#include "src/world/environment/GeologicalClass.hpp"
+#include "src/world/environment/SoilClass.hpp"
 
 namespace {
 
@@ -364,6 +367,134 @@ void OpenWorldTerrainWidget::drawFibonacciControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::drawEnvironmentFieldControls(bool& changed) {
+    EnvironmentFieldConfig& env = draft_.environment;
+    if (ImGui::CollapsingHeader("Environmental Field (CPU foundation)",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "Deterministic CPU environmental sampling attached to the selected "
+            "Classic fBM or Fibonacci terrain. Phase 1 samples existing terrain "
+            "heights only; it does not modify terrain geometry, SDF, materials "
+            "or rendering defaults.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Environmental Field", &env.enabled,
+            "Build a read-only scene-local EnvironmentalField after terrain "
+            "generation (default off; no visual/terrain regression).");
+        int seedValue = static_cast<int>(env.seed & 0x7fffffffu);
+        if (ImGuiComponents::InputIntField(
+                "Field Seed", &seedValue, 1, 1000,
+                "Deterministic seed for strata/lithology, hardness, soil and "
+                "moisture variation.")) {
+            env.seed = static_cast<std::uint32_t>(
+                static_cast<std::uint32_t>(seedValue) & 0x7fffffffu);
+            changed = true;
+        }
+        changed |= ImGuiComponents::SliderFloatField(
+            "Sample Step (m)", &env.sampleStepMeters, 4.0f, 64.0f, "%.0f m",
+            "Central finite-difference step for slope, normal and curvature. "
+            "16 m matches the Open World terrain column grid.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Exposed Rock n.y", &env.exposedRockNormalY, 0.50f, 0.96f,
+            "%.2f", "Upward normal Y below this is classified as exposed rock.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Soil n.y", &env.soilNormalY, 0.55f, 0.995f, "%.3f",
+            "Slopes below this normal Y are sedimentary/rock; above can carry "
+            "soil/sand/alluvium.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Max Soil Depth (m)", &env.maxSoilDepthMeters, 0.2f, 8.0f,
+            "%.2f m", "Upper bound of the deterministic soil-depth heuristic.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Sand Band (m)", &env.sandBandMeters, 0.0f, 40.0f, "%.1f m",
+            "Low flat terrain within this height above the water level is "
+            "classified as sand unless a more specific lowland class applies.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Gravel Band (m)", &env.gravelBandMeters, 0.0f, 20.0f, "%.1f m",
+            "Coarse low-band terrain threshold above the water level.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Alluvial Band (m)", &env.alluvialBandMeters, 0.0f, 60.0f,
+            "%.1f m", "Low-lying concave/flat alluvial classification band.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Curvature Ref (1/m)", &env.curvatureReferencePerMeter, 0.0001f,
+            0.02f, "%.4f",
+            "Curvature normalization for ridge/valley scores.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Bedding Dip (deg)", &env.beddingDipDegrees, -80.0f, 80.0f,
+            "%.1f deg", "Analytic bedding tilt for deterministic strata layers.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Bedding Azimuth (deg)", &env.beddingAzimuthDegrees, -180.0f,
+            180.0f, "%.1f deg", "Dip direction azimuth from +X toward +Z.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Strata Thickness (m)", &env.strataThicknessMeters, 2.0f,
+            128.0f, "%.1f m",
+            "Nominal bedding thickness; lithology/hardness vary per layer.");
+        int cacheEntries = static_cast<int>(
+            std::min<std::uint32_t>(env.cacheCapacity, 4096u));
+        if (ImGuiComponents::SliderIntField(
+                "Exact-Point Cache Entries", &cacheEntries, 0, 4096, "%d",
+                "Optional fixed-size exact-point sample cache (0 disables). "
+                "Never changes results; invalidated per region.")) {
+            env.cacheCapacity = static_cast<std::uint32_t>(cacheEntries);
+            changed = true;
+        }
+        const float waterLevel = draft_.algorithm ==
+                OpenWorldTerrainAlgorithm::FibonacciCurves
+            ? draft_.fibonacci.waterLevel
+            : draft_.classicFbm.waterLevel;
+        ImGui::TextDisabled(
+            "Water level follows the selected terrain generator (%.2f m).",
+            waterLevel);
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Diagnostic sample (read-only)");
+        ImGuiComponents::DragFloat2Field(
+            "Sample X/Z (m)", debugSampleXZ_, 16.0f, -4096.0f, 4096.0f,
+            "%.1f m", "World X/Z position sampled from the applied field.");
+        if (!environmentField_ || !environmentField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied environmental field. Enable it and press Apply / "
+                "Regenerate Terrain to build the CPU field.");
+        } else {
+            EnvironmentFieldSample sample;
+            if (environmentField_->sample(
+                    debugSampleXZ_[0], debugSampleXZ_[1], sample)) {
+                ImGui::Text("Elevation: %.2f m   Slope: %.3f",
+                            sample.elevationMeters, sample.slope);
+                ImGui::Text("Curvature: %.5f 1/m   Ridge/Valley: %.2f / %.2f",
+                            sample.curvaturePerMeter, sample.ridgeScore,
+                            sample.valleyScore);
+                ImGui::Text("Normal: (%.3f, %.3f, %.3f)  Aspect: %.1f deg",
+                            sample.normal.x, sample.normal.y, sample.normal.z,
+                            sample.aspectRadians * 180.0f /
+                                std::numbers::pi_v<float>);
+                ImGui::Text("Geology: %s (%s)   Exposure: %.2f",
+                            geologicalClassName(sample.geologicalClass),
+                            geologicalMaterialKey(sample.geologicalClass),
+                            sample.rockExposure);
+                ImGui::Text("Lithology: %u   Hardness: %.2f",
+                            static_cast<unsigned>(sample.lithologyId),
+                            sample.rockHardness);
+                ImGui::Text("Soil: %s   Depth: %.2f m",
+                            soilClassName(sample.soilClass),
+                            sample.soilDepthMeters);
+                ImGui::Text("Moisture (static baseline): %.2f",
+                            sample.moisture);
+                ImGui::TextDisabled(
+                    "Cache: %zu/%zu entries, %llu hits, %llu misses",
+                    environmentField_->cacheEntryCount(),
+                    environmentField_->cacheCapacity(),
+                    static_cast<unsigned long long>(
+                        environmentField_->cacheHits()),
+                    static_cast<unsigned long long>(
+                        environmentField_->cacheMisses()));
+            } else {
+                ImGui::TextDisabled(
+                    "Sample position is invalid or terrain height is "
+                    "unavailable.");
+            }
+        }
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -401,6 +532,9 @@ void OpenWorldTerrainWidget::render() {
             "recursive curve branching. Independent of Classic fBM.");
         drawFibonacciControls(changed);
     }
+
+    ImGui::Separator();
+    drawEnvironmentFieldControls(changed);
 
     if (changed) {
         draft_.sanitize();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/core/io/GeoJsonValue.hpp"
+#include "src/world/environment/EnvironmentFieldConfig.hpp"
 #include "src/world/terrain/FibonacciTerrainParameters.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 #include "src/world/terrain/OpenWorldTerrainAlgorithm.hpp"
@@ -10,21 +11,23 @@
 // OpenWorldTerrainConfig::terrainParameters() and FibonacciCurves from
 // OpenWorldTerrainConfig::fibonacciParameters(), so Classic fBM remains the
 // default and existing Open World terrain is unchanged. Editing one algorithm
-// block never modifies the other block.
+// block or the environment field block never modifies the others.
 struct OpenWorldTerrainSettings {
     OpenWorldTerrainAlgorithm algorithm = OpenWorldTerrainAlgorithm::ClassicFbm;
     OpenWorldSurface::Parameters classicFbm;
     FibonacciTerrainParameters fibonacci;
+    EnvironmentFieldConfig environment;
 
     OpenWorldTerrainSettings();
 
-    // Clamps/repairs non-finite or out-of-range values in both blocks without
+    // Clamps/repairs non-finite or out-of-range values in all blocks without
     // altering valid defaults. FibonacciCurves is validated independently.
     void sanitize();
 
     // `.vkscene` terrainConfiguration JSON codec. Read applies any present
     // fields over the current defaults, then sanitizes; Write emits both
-    // independent algorithm blocks deterministically.
+    // independent algorithm blocks and the optional environment field block
+    // deterministically.
     void readConfiguration(const geojson::Value& node);
     geojson::Value writeConfiguration() const;
 };

@@ -1,9 +1,12 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 
 #include "src/ui/widgets/Widget.hpp"
+#include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 
 // Open World-only terrain generation panel. Owns a local draft of the active
@@ -33,13 +36,26 @@ public:
     const OpenWorldTerrainSettings& applied() const { return applied_; }
     bool dirty() const { return dirty_; }
 
+    // Read-only environmental field built by the active Open World scene, if
+    // enabled. Used for the compact diagnostic readout; never mutated by UI.
+    void setEnvironmentField(
+        std::shared_ptr<const EnvironmentalField> field) {
+        environmentField_ = std::move(field);
+    }
+    const std::shared_ptr<const EnvironmentalField>& environmentField() const {
+        return environmentField_;
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
+    void drawEnvironmentFieldControls(bool& changed);
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
     OpenWorldTerrainSettings applied_;
+    std::shared_ptr<const EnvironmentalField> environmentField_;
+    float debugSampleXZ_[2] = {0.0f, 0.0f};
     bool sceneActive_ = false;
     bool busy_ = false;
     bool dirty_ = false;

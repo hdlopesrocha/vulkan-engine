@@ -26,6 +26,7 @@
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/operations/IntersectedDistanceFunction.hpp"
+#include "src/world/environment/EnvironmentalField.hpp"
 
 // Shared brushes / texture projection used by the procedural components.
 #include "src/core/settings/FoliageSettings.hpp"
@@ -101,6 +102,27 @@ public:
     }
     const OpenWorldTerrainSettings& terrainSettings() const {
         return terrainSettings_;
+    }
+
+    // Shared read-only environmental field snapshot built for this scene's
+    // selected terrain when OpenWorldTerrainSettings::environment.enabled is
+    // true. Null otherwise. Sampling never mutates the terrain or its SDF.
+    std::shared_ptr<const EnvironmentalField> environmentField() const override {
+        return environmentField_;
+    }
+
+    // Builds the scene-local environmental field over an existing selected
+    // terrain height surface. Returns null when config.enabled is false.
+    static std::shared_ptr<const EnvironmentalField> createEnvironmentField(
+        const EnvironmentFieldConfig& config,
+        const std::shared_ptr<const HeightFunction>& surface,
+        const BoundingBox& mapBox,
+        float waterLevelMeters) {
+        if (!config.enabled || !surface) return {};
+        EnvironmentFieldConfig sanitized = config;
+        sanitized.sanitize();
+        return std::make_shared<EnvironmentalField>(
+            surface, mapBox, sanitized, waterLevelMeters);
     }
 
     ~OpenWorldTerrain() override {
@@ -260,6 +282,24 @@ public:
             heightSurface = surface;
             distanceSurface = surface;
         }
+        const float selectedWaterLevel = fibonacci
+            ? settings.fibonacci.waterLevel
+            : settings.classicFbm.waterLevel;
+
+        // Build the optional CPU environmental field before mutating live
+        // octree layers. It wraps the same selected height surface used by
+        // terrain, water and forest; no second terrain sampler or SDF change.
+        environmentField_ = createEnvironmentField(
+            settings.environment, heightSurface, mapBox, selectedWaterLevel);
+        if (settings.environment.enabled) {
+            std::cout << "\tOpenWorld.loadScene: environmental field ("
+                      << (environmentField_ && environmentField_->valid()
+                              ? "CPU-side, deterministic, read-only"
+                              : "unavailable")
+                      << ", seed=" << settings.environment.seed
+                      << ", step=" << settings.environment.sampleStepMeters
+                      << " m)" << std::endl;
+        }
 
         // Align terrain, water and the scene-local forest on one 8,192 m root
         // cube so the GPU rung gate and raymarch descent share a root lattice.
@@ -334,10 +374,7 @@ public:
             transparentLayer.setLength(kMapRootSize);
             transparentLayer.reset();
 
-            const float waterLevel = fibonacci
-                ? settings.fibonacci.waterLevel
-                : settings.classicFbm.waterLevel;
-            stampWater(transparentLayer, mapBox, waterLevel,
+            stampWater(transparentLayer, mapBox, selectedWaterLevel,
                        static_cast<float>(kTileSize),
                        transparentUpdateHandler, transparentDeleteHandler,
                        waterMarginTiles, waterTileMultiplier);
@@ -445,6 +482,7 @@ private:
 
     int terrainBrushIndex_ = -1;
     OpenWorldTerrainSettings terrainSettings_;
+    std::shared_ptr<const EnvironmentalField> environmentField_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
     std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;
