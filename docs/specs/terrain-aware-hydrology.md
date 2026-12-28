@@ -66,9 +66,16 @@ Implemented:
   hydrology channels, paints no generated rivers/lakes and leaves existing
   terrain/SDF/materials/water/vegetation/route behavior unchanged.
 
+Phase 8 optionally supplies `HydrologyRunoffInput` (normalized rainfall runoff,
+snowmelt runoff and soil moisture) from `ClimateField`; `HydrologyField` may
+consume that grid to modulate existing runoff/channel/erosion influence fields
+without changing the hydrology algorithm or adding feedback. With no input
+grid the Phase 5 behavior is exact.
+
 Explicitly excluded: any full fluid/Navier-Stokes or live hydraulic simulation,
 groundwater/well/aquifer modelling, full climate/precipitation/seasonal or
-weather-coupled water simulation, full hydraulic erosion/sediment transport or
+weather-coupled water simulation (Phase 8 provides a static deterministic runoff
+input only), full hydraulic erosion/sediment transport or
 terrain modification, dynamic flooding/storm surge, ocean/tide/ planetary
 models, traffic, complete bridge/culvert/engineering design, and any replacement
 water/terrain/octree/vegetation renderer. Hydrology is static terrain-derived

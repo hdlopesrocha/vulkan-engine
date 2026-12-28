@@ -306,3 +306,18 @@ simulation profile.
   fade/seed/manual override, per-scene WeatherSystem isolation, WeatherSystem
   profile/simulation save-load version 6, legacy weather v5 and environment v8
   migration, current environment v9 round-trip.
+
+
+## Relationship to Phase 8 spatial climate
+
+`.vkweather` documents remain the temporal/seasonal weather look and
+climatology simulation layer. The Phase 8 `ClimateField`
+(`climate-weather-seasonal-systems.md`) is an independent optional Open World
+spatial terrain-derived climate overlay (temperature/orographic precipitation/
+rain shadow/wind/snow/moisture) with six procedural presets and nine mapped
+weather states. `MyApp::syncActiveClimate()` applies an Open World climate
+config once per applied field to the active `WeatherSystem` (existing preset,
+season, precipitation kind/intensity and scalar cloud/wind/temperature
+overrides) while preserving the `.vkweather` document/Weather widget for
+manual weather editing; the climate shading tail is packed into `SkyUniform`
+(1168 B total including the four appended climate vec4s).

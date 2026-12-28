@@ -1,0 +1,670 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Climate, Weather and Seasonal Landscape Systems\\
+\large Phase 8 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Climate, Weather and Seasonal Landscape Systems: Phase 8 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{Task type:} production implementation of a deterministic,
+scene-local spatial climate, weather and seasonal landscape system for the
+Open World over both Classic fBM and Fibonacci Curves terrain algorithms, with
+environmental, hydrology, vegetation, weather and material-renderer
+integration.\par
+{\small
+\noindent\textbf{Prerequisite verification:} the latest repository state and
+live implementations were inspected. Present and verified:
+\fpath{docs/reports/geological_environmental_fields.tex},
+\fpath{docs/reports/geological_environmental_fields_implementation.tex},
+\fpath{docs/reports/geological_terrain_formation.tex},
+\fpath{docs/reports/vegetation_density_fields.tex},
+\fpath{docs/reports/terrain_aware_linear_features.tex} and
+\fpath{docs/reports/terrain_aware_hydrology.tex}, together with the actual
+\code{EnvironmentalField}, \code{GeologicalFormation}, vegetation-density,
+linear-feature and hydrology modules and the existing weather, water,
+material-mixer, LandBrush, procedural SDF, surface-mapping and Surface Effects
+systems.\par
+\noindent\textbf{Missing dependencies (documented, not fabricated):}
+\fpath{docs/reports/landscape_evolution_erosion.tex} and its implementation do
+not exist, and \fpath{docs/reports/geological_material_formation.tex}
+(Phase 7) does not exist. The repository contains only static erosion-
+influence proxies in geological/hydrology fields. Phase 8 therefore implements
+only independently valid work and does not invent erosion simulation or
+geological-material classification/stratification interfaces.\par
+}
+\noindent\textbf{Physical-simulation boundary:} the climate model is a
+deterministic spatial approximation for landscape appearance and environmental
+behaviour. It is not a meteorological forecast, atmospheric fluid simulation,
+climate-change model, groundwater model, ecosystem growth simulation or
+physical snow/ice solver. All values below distinguish implemented procedural
+approximations from measured evidence and future work.\par
+\noindent\textbf{Documentation scope:} documentation changes are confined to
+\fpath{docs/} (this report, the new specification, indexes, cross-spec updates,
+the handbook section/figure and the decision register); source-folder
+\code{README.md}/\code{API.md} files were not edited, matching the Phase 1--5
+convention.
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture audit}
+
+\subsection{Terrain, environmental and geological fields}
+The Open World scene is built by \code{OpenWorldTerrain}, which selects Classic
+IQ fBM (\code{OpenWorldSurface}) or Fibonacci Curves
+(\code{FibonacciTerrainSurface}) over an 8192\,m map, optionally wraps the
+selected surface in the Phase 2 \code{GeologicalTerrainSurface}, and optionally
+wraps it again in the Phase 4 \code{RoadModifiedTerrainSurface}. The shared
+\code{EnvironmentalField} owns selective property masks (bits 0--24 before
+this phase), a mutex-protected exact-point cache, geological formation metadata
+and an attached Phase 5 \code{HydrologyField}. Phase 2 formation provides
+procedural strata/lithology/hardness and static erosion/weathering influence
+values; Phase 5 hydrology provides a static erosion/sediment \emph{influence}
+field and an optional road/vegetation interface, but neither is a landscape
+evolution erosion simulation. The missing Phase 6 report/module leaves no
+erosion depth, deposition history or material exposure model to consume, so
+Phase 8 uses only existing height, slope, orientation, water-level/hydrology
+proximity and weather/season state.
+
+\subsection{Weather, sky, water and precipitation}
+\code{src/world/weather/} already provides a scene-owned \code{WeatherSystem}
+driving the active scene's light, \code{SkySettings}, \code{CloudSettings},
+\code{AtmosphereSettings}, water layers, shared vector-fBm wind,
+\code{SnowSettings}, \code{DustSettings}, GPU precipitation/thunderstorm, sparse
+GPU surface water and wetness. \code{WeatherSystem} blends season/time/preset
+changes over \code{transitionSeconds}; \code{WeatherDocument} (\code{.vkweather},
+19 built-in profiles) supplies monthly/daily climatology, seasonal phases,
+weather distributions and astronomy, while \code{WeatherSimulation}
+deterministically advances a scene-local clock and weather schedule. Phase 8
+does not add a second weather renderer: it adds a spatial climate model and
+uses the existing WeatherSystem's presets, precipitation kinds, transitions,
+fog/visibility, wind/cloud/water/snow/foliage blocks and dynamic surface water.
+
+\subsection{Material architecture}
+The existing material architecture was audited and reused unchanged for
+composition and evaluation:
+\begin{itemize}
+  \item \code{LandBrush} plus the shared 2D/3D textures and hierarchical
+  material mixing (\code{MaterialMixLibrary}, \\
+  \code{MaterialGroupGpu}, \code{TerrainMixerGpu}, \code{TextureMixerGpu},
+  \code{MaterialMixSample.glsl}) produce per-corner albedo, opacity, normal,
+  roughness, AO, metallic, emissive, mapping and procedural-water/wet
+  responses. No new material system, mixer or texture evaluation path is
+  created.
+  \item Procedural SDF materials (\code{ProceduralSdfGraphMaterial},
+  \code{ProceduralTextureParamsGpu}, the 161-file category material library)
+  and the Dynamic Materials scene remain intact; their wet-film/puddle
+  responses feed the same shading fields.
+  \item Surface mapping (Triplanar, SDF Surface-Following and Smoothed
+  Geodesic Splines via \code{SurfaceMappingManager}) and SDF Surface Effects
+  (bindings 47/48) are untouched.
+  \item Dynamic ground snow is already a procedural, Lipschitz-bounded SDF
+  shell on top of the terrain (\code{SnowSettings}, \code{Snow.glsl}) using
+  the authored snow material (material index 9) and \code{solid/octree}
+  shading; the raymarch includes it in the combined field and conservative
+  bounds. This is the correct extension point for spatial snow.
+  \item Solid shading already has an environmental wetness response
+  (albedo darkening, roughness reduction, reflection boost) driven by
+  procedural wetness and dynamic surface water; this is the correct extension
+  point for temporary climate wetness while preserving geological material
+  identity.
+\end{itemize}
+No replacement material renderer, procedural texture generator, geodesic
+mapping rewrite, high-resolution texture library or neural generator is added.
+Phase 7 (geological material classification/stratification) is absent, so
+Phase 8 does not claim new differentiated geological materials; climate only
+adds temporary surface conditions (snow cover and wetness) on top of existing
+materials.
+
+\subsection{Hydrology, vegetation, roads and Open World settings}
+Phase 5 \code{HydrologyField} bakes a world-space grid, routes depressions with
+priority flood (without modifying heights), computes D8/MFD accumulation,
+watershed ids, river/lake records and runoff/erosion influence fields. Its
+constructor builds \code{runoff_} from soil/geology heuristics and exposes
+\code{runoffPotential} in \code{HydrologySample}. That made it the natural
+consumer for a climate-derived runoff input grid, without duplicating hydrology.
+Phase 3 \code{VegetationDensityField} evaluates data-driven
+\code{VegetationProfile}s against the shared \code{EnvironmentalField}
+(including hydrology) and feeds tree/grass/SDF placement; \code{MyApp} passes
+a scene-local density field to the forest builder and the existing renderer
+uses it without a second placement pipeline. Phase 4 \code{LinearFeatureNetwork}
+and road surface wrapping consume the same environmental field; Phase 8 does
+not modify road planning because no road/climate interaction was requested.
+\code{OpenWorldTerrainSettings} already stores independent sanitized
+environment/formation/vegetation/linear-feature/hydrology blocks and serializes
+them under \code{terrainConfiguration}; Phase 8 follows the same pattern with
+a \code{climate} block and existing deferred Open World rebuild.
+
+\subsection{Previously implemented phases}
+Implemented phases actually present in source: Phase 1 environmental field,
+Phase 2 geological terrain formation, Phase 3 vegetation density fields,
+Phase 4 terrain-aware linear features and Phase 5 terrain-aware hydrology.
+Not implemented: Phase 6 landscape evolution/erosion and Phase 7 geological
+material formation.
+
+\section{Implemented climate model}
+
+Phase 8 adds a one-public-type-per-header module under
+\fpath{src/world/climate/}:
+\code{ClimateSeason}, \code{ClimatePreset}, \code{ClimateWeatherState},
+\code{ClimateWeatherModifiers}, \code{ClimateConfig}, \code{ClimateQueryState},
+\code{ClimateSample}, \code{ClimateRenderSettings} and \code{ClimateField}.
+\code{ClimateField} bakes terrain-dependent spatial structure once on a regular
+world-space grid and evaluates dynamic season/weather state analytically in
+O(1) queries without rebaking.
+
+The model derives spatially varying:
+\begin{itemize}
+  \item mean and current air temperature (base sea-level reference, signed
+  latitude, seasonal amplitude/phase, elevation lapse, aspect solar warmth,
+  configured and weather temperature offsets);
+  \item precipitation potential (mm/year), current precipitation intensity
+  (mm/hour proxy) and relative precipitation factor;
+  \item orographic windward enhancement, leeward rain shadow and elevation
+  precipitation gradient;
+  \item relative humidity, moisture availability, soil moisture and surface
+  wetness;
+  \item wind direction, terrain-dependent wind exposure/shelter, speed and
+  deterministic gust;
+  \item orientation/season solar exposure;
+  \item snow probability, snowline elevation, snow accumulation depth, snow
+  coverage, melt rate and freezing fraction;
+  \item normalized rainfall runoff, snowmelt runoff and soil moisture for
+  hydrology, and seasonal vegetation response.
+\end{itemize}
+All outputs are finite bounded procedural values or physical-unit
+approximations (degrees Celsius, mm/year, m/s, metres). The field samples the
+height function of record only during bake; queries outside the map clamp to
+finite boundary values; non-finite inputs are rejected.
+
+Integration points added: \code{OpenWorldTerrainSettings::climate}
+(\code{terrainConfiguration.climate}), \code{SceneContentBuilder::climateField()},
+\code{OpenWorldTerrain} load/log integration, \code{OpenWorldTerrainWidget}
+controls and 10-channel cached debug preview, \code{MyApp} climate runtime
+bridge to \code{WeatherSystem}/sky, \code{EnvironmentProperty} bits 25--31 and
+\code{ClimateSample} in \code{EnvironmentFieldSample} with
+\code{EnvironmentalField::attachClimateField()}, optional
+\code{HydrologyRunoffInput} into \code{HydrologyField}, climate/seasonal
+responses in \code{VegetationDensityField}, a compact extended
+\code{SkyUniform} climate tail, and animation of existing snow/wetness shading.
+Disabled by default, the feature builds no field, adds no overrides and leaves
+existing behavior exact.
+
+\section{Mathematical models and assumptions}
+
+\subsection{Grid, interpolation and deterministic noise}
+The grid uses \code{step = resolutionMeters} and
+\code{cols = max(2, ceil(width/step)+1)},
+\code{rows = max(2, ceil(depth/step)+1)} nodes with node positions
+\code{min + (col,row)*step}. Terrain heights \(H_{i,j}\) are sampled once, then
+slope and normal are central differences. Query positions use bilinear
+interpolation of continuous height/slope/normal/windward/rain-shadow/wind-
+exposure/water-proximity arrays; normals are renormalized. Deterministic gust
+variation uses a local smoothly interpolated 64-bit hash value noise seeded by
+\code{ClimateConfig::seed} at world-space frequencies \(0.011\ \mathrm{m}^{-1}\)
+(no per-sample random stream dependency).
+
+\subsection{Temperature and seasons}
+Let \(p\in[0,4)\) be the continuous season position (Spring 0, Summer 1,
+Autumn 2, Winter 3). For signed latitude \(\phi\),
+\[
+s_\phi = \begin{cases}+1 & \phi \ge 0\\ -1 & \phi < 0\end{cases},\qquad
+\Delta T_{\mathrm{season}}(p)=s_\phi A_T\cos\!\left((p-1)\frac{\pi}{2}\right)
+\]
+with amplitude \(A_T=\code{seasonalTemperatureAmplitudeC}\). The zonal
+sea/reference temperature is
+\[
+T_{\mathrm{sea}} = T_0 + \Delta T_{\mathrm{offset}} + \Delta T_{\mathrm{season}}
++ \Delta T_{\mathrm{weather}} + \Delta T_{\mathrm{query}},
+\]
+and local temperature is
+\[
+T(H,p) = T_{\mathrm{sea}} - \Gamma\frac{H-H_{\mathrm{water}}}{1000}
++ 6\,\code{solarExposureStrength}\,(S - S_{\mathrm{zonal}})
+\]
+where \(\Gamma\) is lapse in \(^\circ\)C/km and \(S\) is orientation solar
+exposure (zonal reference \(S_{\mathrm{zonal}}\) removes flat-ground ambiguity).
+\code{meanTemperatureC} excludes the seasonal and weather cycle; the sample's
+\code{seasonalTemperatureOffsetC} carries the seasonal+weather offset.
+Solar declination uses \(\delta=23.44^\circ\sin(2\pi(d-80)/365)\), season
+midpoints (Spring 80, Summer 172, Autumn 266, Winter 355) and three weighted
+morning/noon/afternoon sun directions; \(S\) is a bounded cosine exposure.
+\code{solarExposureStrength} additionally scales aspect temperature/melt. This
+is a procedural astronomical approximation, not an ephemeris or measured
+solar-radiation model.
+
+\subsection{Precipitation, moisture, humidity and wind}
+Windward and rain-shadow factors are baked from five upwind transects along
+\(\hat w=(\sin\theta,\cos\theta)\) (0 = +Z, 90 = +X) at fractions
+\(\{0.04,0.09,0.16,0.25,0.36\}\) of map extent:
+\[
+\begin{aligned}
+\text{ascent} &= \frac{1}{S_H}\sum_k c_k\,(H-\bar H_{\mathrm{up},k}),\\
+\text{windward} &= \mathrm{clamp}(0.5+0.85\,\text{ascent},0,1),\\
+\text{rainShadow} &= \mathrm{smoothstep}(0.06,0.80,\Delta H_{\max}/S_H)\cdot
+\mathrm{smoothstep}(0,0.35,-\text{ascent}),
+\end{aligned}
+\]
+with relief scale \(S_H=\max(0.30(\max H-\min H),40)\) and weights
+\((0.30,0.25,0.20,0.15,0.10)\). Precip factor:
+\[
+\begin{aligned}
+O &= 1 + 0.9\,G_{\mathrm{oro}}\,\mathrm{clamp}(2(\text{windward}-0.5),0,1),\\
+R &= \mathrm{clamp}(1 - 0.8\,G_{\mathrm{shadow}}\,\text{rainShadow},0.10,1),\\
+E &= \mathrm{clamp}(1+G_{\mathrm{elev}}\max(0,H-H_{\mathrm{water}})/1000,0.2,4),\\
+P_{\mathrm{annual}} &= P_0\,I_{\mathrm{precip}}\,I_{\mathrm{query}}\,O\,R\,E\,
+(1 - s_\phi a_{\mathrm{seas}}\cos((p-1)\pi/2)).
+\end{aligned}
+\]
+Current precipitation intensity (mm/hour proxy) is
+\(P_{\mathrm{annual}}/8760\cdot 8\cdot M_{\mathrm{precip,weather}}\), where
+weather state multipliers are listed in Section 7. Moisture blends regional
+moisture, precipitation-derived humidity, height/hydrology water proximity,
+weather wetness, cloud cover, evaporation (temperature, solar, cloud) and
+slope drainage; relative humidity, soil moisture and surface wetness are
+bounded continuous functions of those terms. Wind speed uses
+\[
+v = v_0\,M_{\mathrm{wind,weather}}\,
+\mathrm{mix}\!\left(1,\,0.35+0.65\,E_w,\,G_{\mathrm{shelter}}\right),
+\]
+with \(E_w\in[0.05,1]\) baked from surrounding relief and windward/rain-shadow
+factors, plus deterministic gust \(v_g=v(1+G_{\mathrm{gust}}(0.25+0.75 n(x,z)))\).
+
+\section{Orographic precipitation approach}
+
+Rather than a global atmospheric circulation solver, Phase 8 uses an efficient
+deterministic terrain-aware transect filter during grid bake. On a flat map,
+\(\text{ascent}\approx 0\), \(\text{windward}\approx 0.5\) and rain shadow is 0,
+so precipitation reduces to regional/elevation/seasonal scaling. An isolated
+mountain with wind blowing toward +X has higher terrain than its upwind samples
+on the west slope, increasing \code{windwardFactor} and precipitation; on the
+east/leeward slope the upwind samples include the mountain height, reducing
+ascent and increasing \code{rainShadow}, suppressing precipitation. Reversing
+\code{prevailingWindDirectionDeg} swaps both sides. An elongated mountain range
+perpendicular to the wind produces the same wet-windward/dry-leeward contrast
+across the ridge. A deep valley/basin has surrounding higher terrain reducing
+wind exposure and wind speed. Precipitation increases with elevation through
+\code{elevationPrecipitationGain}; \code{orographicStrength} and
+\code{rainShadowStrength} independently control windward enhancement and
+leeward suppression. Five samples per cell at map-extent fractions are
+O(cells) with no runtime iteration or feedback; the approach smooths features
+smaller than the grid and cannot model valley-channeled winds or rain-shadow
+spillover explicitly (limitations).
+
+\section{Snow accumulation and melting}
+
+Snow state is evaluated analytically from temperature, elevation, orientation,
+slope, solar exposure, wind exposure, precipitation and weather/season query:
+\begin{itemize}
+  \item temperature already includes linear lapse and aspect solar warmth;
+  \item cold probability is \(1-\mathrm{smoothstep}(-1^\circ\mathrm C,2^\circ\mathrm C,T)\),
+  freezing fraction \(1-\mathrm{smoothstep}(-2^\circ\mathrm C,2^\circ\mathrm C,T)\);
+  \item snowline elevation is \(H_{\mathrm{water}} +
+  (T_{\mathrm{sea}}/\max(\Gamma,0.1))\cdot 1000 + \text{snowlineOffset}\),
+  so positive offsets raise the snowline and winter lowers it;
+  \item slope retention uses \(\mathrm{smoothstep}(0.30,0.62,n_y)\) (steep
+  faces hold less snow);
+  \item wind redistribution uses \(\mathrm{clamp}(1.15-0.35 E_w,0.55,1.15)\)
+  (exposed ridges are scoured, sheltered depressions retain more);
+  \item solar/orientation reduces retention by \(1-0.35\,\code{solarMelt}\);
+  \item melt rate combines configured/query snowMelt, temperature-dependent
+  melt factor, solar exposure and cloud cover; accumulation and coverage
+  reduce with melt fraction;
+  \item weather state modulates accumulation (e.g.\ Snow 1.55x, Rain/Storm
+  lower) and temperature; hydrology receives normalized snowmelt runoff.
+\end{itemize}
+This is an equilibrium/procedural surface model, not a multilayer snowpack,
+thermal conduction, avalanche or multi-season accumulation history. Visual
+snow reuses the existing dynamic snow SDF shell. The climate shader block
+sets a zonal sea/reference snow temperature derived from the same climate config
+and season/weather query, plus snowline offset, accumulation/melt scales and
+wind/solar strengths. \code{Snow.glsl} multiplies snow presence/height by a
+bounded spatial factor and expands \code{snowHeightBound()} and the Lipschitz
+bound conservatively for the accumulation scale and normal-dependent spatial
+factor; the raymarch/shadow SDF remains safe and no cached terrain geometry is
+modified.
+
+\section{Seasonal landscape integration}
+
+Four seasons are continuous via \code{ClimateConfig::seasonPosition()} and
+\code{ClimateQueryState::seasonPosition}; a transition slider/platform blends
+adjacent seasons without abrupt discontinuities (verified by tests near 0.1/0.2
+and winter/spring wrap). Seasonal changes affect:
+\begin{itemize}
+  \item \textbf{Temperature/precipitation/moisture/solar/snowline/snow} through
+  the climate model; \code{ClimateRenderSettings} recomputes shading means
+  from the same query.
+  \item \textbf{Existing weather look}: \code{MyApp} maps the applied climate
+  season/config to \code{WeatherSystem} season/seasonScroll, weather preset,
+  precipitation kind/intensity and scalar cloud/wind/temperature overrides;
+  the existing WeatherSystem blends over \code{weatherTransitionSeconds}.
+  This updates existing sky/light/fog/cloud/water/wind/dynamic-snow/foliage
+  palettes without adding a second weather system.
+  \item \textbf{Vegetation density/appearance}: climate/seasonal suitability,
+  snow suppression and grass vs woody seasonal factors flow through
+  \code{VegetationDensityField}; existing species profiles carry temperature/
+  precipitation/wind/snow preferences. Seasonal foliage tint continues through
+  the existing \code{WeatherSystem::foliageTint} and \code{Foliage.glsl}
+  pipeline for grass blades/impostors, solid foliage materials and tree
+  impostors. The phase does not simulate growth, mortality or succession.
+  \item \textbf{Surface appearance}: existing snow material blending and wet
+  material response darken/gloss wet surfaces and blend snow; underlying
+  geological/material composition and material weights are unchanged.
+\end{itemize}
+
+\section{Weather architecture}
+
+Nine configurable weather states map deterministically onto existing systems:
+Clear, Cloudy, Overcast, Rain, Heavy Rain, Fog, Snow, Windy and Storm.
+\code{ClimateWeatherModifiers} defines multipliers/offsets for precipitation,
+cloud coverage, wind, visibility, snow, immediate wetness and temperature:
+Clear (precip 0.05, cloud -0.28, wind 0.70, visibility 1.0, snow 0.90,
+wetness 0.05, temp +1.0), Rain (1.0, +0.44, 1.35, 0.65, 0.55, 0.78, -2),
+Heavy Rain (1.85, +0.58, 1.65, 0.42, 0.30, 1.0, -3), Fog (0.10, +0.24,
+0.35, 0.14, 1.0, 0.62, -1), Snow (0.85, +0.48, 1.15, 0.48, 1.55, 0.42, -5),
+Windy (0.08, -0.05, 2.05, 0.88, 0.85, 0.20, -1), Storm (2.10, +0.62, 2.35,
+0.30, 0.50, 1.0, -3.5), Cloudy/Overcast interpolate between clear and rain.
+The Open World bridge sets \code{WeatherSystem}'s existing preset,
+\code{PrecipitationKind}, precipitation intensity override, transition time,
+cloud coverage, wind amplitude scale and temperature offset; \code{Fog} uses
+the existing preset visibility/fog reduction, \code{Storm} uses the existing
+thunderstorm/lightning/rain systems, \code{Rain}/heavy rain increase wetness
+and surface-water rainfall, \code{Snow} enables snow accumulation, and Windy/
+Storm increase wind. Weather changes are reproducible from deterministic
+config/seed and existing WeatherSystem transitions; no per-frame global weather
+simulation or new particle/lightning system is added. The full Weather widget
+and \code{.vkweather} climate profiles remain available; climate applies its
+initial override once per applied Open World field so user weather edits after
+that are not continuously overwritten.
+
+\section{Hydrology, vegetation and material integration}
+
+\paragraph{Hydrology.} \code{ClimateField::buildHydrologyRunoffInput()}
+samples the hydrology cell grid and writes normalized rain runoff, snowmelt
+runoff and soil moisture arrays (\code{HydrologyRunoffInput}). When
+\code{OpenWorldTerrain} builds \code{HydrologyField} with both systems enabled,
+it passes this grid; hydrology computes
+\[
+c = \mathrm{clamp}(0.65\,R_{\mathrm{rain}} + 0.35\,R_{\mathrm{melt}},0,1),
+\]
+\[
+r' = \mathrm{clamp}\!\left(r_{\mathrm{base}}(0.45+0.55c) + 0.35c +
+0.10\,S_{\mathrm{soil}},0,1\right), \qquad
+r_{\mathrm{final}} = \mathrm{mix}(r_{\mathrm{base}},r',G_{\mathrm{hyd}}).
+\]
+The result feeds existing channel initiation, relative discharge, erosion/
+sediment influence and logs. There is no feedback from hydrology back into
+climate during a build and no duplicate hydrology system. Pre-road routes also
+receive a pre-road climate/hydrology input when both are enabled. Recalculation
+is explicit via the Open World rebuild path.
+
+\paragraph{Vegetation.} \code{EnvironmentProperty} bits 25--31
+(\code{Temperature}, \code{Precipitation}, \code{ClimateMoisture}, \code{Wind},
+\code{SolarExposure}, \code{Snow}, \code{RainShadow}) are sampled from the
+attached \code{ClimateField} with zero extra terrain height calls. The
+\code{EnvironmentFieldSample} nests \code{ClimateSample climate} and
+\code{climateAvailable}; attaching clears cache and detaching restores neutral
+defaults. \code{VegetationProfile} gains temperature/precipitation/wind/
+snow/climate-influence fields; built-in profiles encode species differences
+(e.g.\ lichen cold/dry/windy tolerant, wetland moisture-loving and snow-
+sensitive, pine cold/snow tolerant). \code{VegetationDensityField} combines
+temperature, precipitation, climate-moisture and wind-exposure bell factors by
+geometric mean, applies a snow suppression and layer-specific seasonal factor
+to environmental suitability, and exposes all inputs/aspects as diagnostics in
+\code{VegetationDensitySample}. Existing placement, tree/grass render/LOD/
+impostor and Phase 3 spatial-variation behavior remain the pipeline.
+
+\paragraph{Materials.} Existing material composition (LandBrush, mixes,
+procedural graphs, mapping, Surface Effects) is unchanged. Climate adds a
+compact shading overlay and dynamic-snow modulation:
+\code{ClimateRenderSettings} is computed from a 9x9 query grid (mean
+temperature, snowline, snow cover, rain shadow, precipitation, wetness,
+humidity, moisture, cloud; unit wind vector; sun direction; scales) and packed
+into four appended \code{SkyUniform} vec4 fields (total 1168\,B, 73 vec4s,
+still binding 6): \code{climateSnow}, \code{climateAtmosphere},
+\code{climateSnowMelt}, \code{climateSolar}. \code{Snow.glsl} computes a
+bounded spatial factor from base normal, wind direction, sun direction,
+rain-shadow/orographic scales and melt scale; it adjusts snow presence and
+height and expands conservative bounds/Lipschitz terms accordingly.
+\code{SolidSurface.glsl} adds climate ambient wetness through the same wet
+material response (darkening, roughness reduction, reflection boost) while
+leaving material weights and geological composition untouched. A wet rock or
+snow-covered soil remains the same geological material with changed temporary
+surface appearance. No new binding, texture, SSBO, material mixer or renderer
+is introduced.
+
+\section{CPU/GPU responsibilities}
+
+\paragraph{CPU (bake and integration).}
+\code{ClimateField} grid bake, terrain/upwind/surround sampling, windward/
+rain-shadow/wind-exposure/water-proximity arrays; O(1) \code{ClimateSample}
+queries for season/weather/overrides; hydrology runoff grid; vegetation
+climate diagnostics; climate preset/config codec and UI previews; debug maps;
+weather mapping and \code{ClimateRenderSettings} aggregation; \code{MyApp}
+weather preset/precipitation/wind/cloud/snow overrides; hydrology and
+vegetation integration. All CPU work is scene-local, deterministic and
+world-space. No per-frame climate grid regeneration runs; season/weather
+queries and one \code{renderSettings()} aggregate per frame are O(1)/bounded
+CPU work.
+
+\paragraph{GPU (rendering).}
+The GPU only receives compact scalar/vector climate context through the
+existing per-frame sky UBO, updated by \code{SkySphere::fillSkyUniform} and
+uploaded as before (triple-buffered, no new synchronization). \code{Snow.glsl}
+and \code{SolidSurface.glsl} evaluate bounded analytic modulation per shaded
+fragment/raymarch hit and inside existing snow SDF bounds; no climate texture,
+climate SSBO, compute pass, extra barrier or new descriptor set binding is
+added. Dynamic snow remains part of the existing procedural SDF/shading
+pipeline, distinct from cached terrain geometry; no terrain edits or octree
+modifications occur. GPU shader compile/cache cost increases with the modified
+snow/solid shader SPIR-V; steady-state GPU frame time was not separately A/B
+profiled in this environment and is not claimed as measured (see limitations).
+
+\section{Memory and performance measurements}
+
+On the reference host (AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3,
+\code{-O2}, 28 December 2026; times host-dependent, fresh
+\fpath{logs/climate-weather-seasonal/measurement/climate_benchmark.json}):
+
+\begin{center}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+Grid (m) & Cells & Bake (ms) & Memory (B) \\
+\midrule
+16 & 16,641 & 2.02 & 599,508 \\
+32 & 4,225 & 0.52 & 152,532 \\
+64 & 1,089 & 0.15 & 39,636 \\
+128 & 289 & 0.05 & 10,836 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Synthetic map 2048$\times$2048\,m rolling terrain at 32\,m: sample query
+205.7\,ns; season/weather query without rebake 208.7\,ns; render-settings 9x9
+aggregate query 16.39\,$\mu$s; runoff grid (33x33) 0.21\,ms. Grid storage
+is nine CPU float arrays plus the field object, 36\,B per cell; no GPU
+climate texture/SSBO (0\,B GPU climate memory). A 9x9 \code{ClimateField}
+debug map at 384$\times$384 pixels took ~47\,ms CPU for both Open World maps.
+
+Hydrology input overhead on 1024\,m rolling terrain at 32\,m: no-climate
+hydrology 0.719\,ms vs climate-input 0.711\,ms (run-to-run noise level; the
+climate grid work is external to the hydrology algorithm); average sampled
+\code{runoffPotential} changed from 0.728 to 0.553, confirming the input is
+active. Vegetation profile query overhead: 721\,ns without climate vs 953\,ns
+with climate (+232\,ns/profile query) including climate suitability/diagnostics.
+
+Open World 8.192\,km at 64\,m: Classic fBM surface 605.4\,ms, climate bake
+2.42\,ms; Fibonacci surface 163.7\,ms, climate bake 2.24\,ms; both 16,641
+cells / 599,508\,B, deterministic repeat true. Classic vs Fibonacci mean
+temperature $-9.22/-9.81^\circ$C, mean precipitation 1,306/1,669\,mm/year,
+mean rain shadow 0.277/0.398, mean snowline $-1,735$\,m (Alpine winter config
+with sea-level base below 0\,$^\circ$C in this benchmark); sample query
+208/212\,ns, seasonal query 219/223\,ns, runoff grid 3.47/3.50\,ms. Peak
+benchmark RSS 9,496\,KiB. Runtime integrated configs (formation-free, forest/
+hydrology/climate; see runtime logs) record actual field/vegetation/hydrology
+build times separately from the CPU-only benchmark; the accepted measurements
+are the JSON/log values in the task folder, not estimates.
+
+\section{Tests and validation}
+
+\code{scripts/test_climate_field.sh} passes
+\fpath{tests/climate_field_test.cpp} with 157 checks (0 failures), covering:
+\begin{itemize}
+  \item config defaults/sanitize/enum parsing/JSON round-trip, all six presets,
+  OpenWorldTerrainSettings terrainConfiguration climate round-trip, legacy
+  missing-block disabled default and scene-local independence;
+  \item disabled parity/detached neutral samples, EnvironmentalField climate
+  bit mask/attach/cache invalidation/zero extra height calls/selective mask,
+  detach restoration;
+  \item deterministic rebuild, query-order independence, seed-dependent
+  reproducible gusts, chunk-seam continuity, negative (\code{-10,000,-8,000}\,m)
+  and large (\code{120,000,160,000}\,m) translated-terrain frames, out-of-map finite
+  clamping and non-finite input rejection;
+  \item flat terrain, isolated mountain, mountain range, deep valley, sheltered
+  basin and coastal-like synthetic fixtures; elevation lapse, config/query
+  temperature offset, spring/summer/autumn/winter ordering, continuous
+  seasonal transitions/wrap, southern hemisphere flip;
+  \item orographic windward/leeward/rain shadow differences and wind reversal,
+  elevation precipitation gain, strength controls; wind direction/override/
+  shelter/exposure/gust; weather modifier ordering and deterministic seeds;
+  \item solar orientation (south vs north slope), snowline seasonal variation/
+  offset/consistency, cold/warm snow accumulation/melt, slope and orientation
+  retention, coastal moisture and weather wetness;
+  \item climate runoff grid finite/normalized/rain-active/clear-vs-rain/
+  invalid/disabled, near-melting snowmelt runoff input, hydrology field response
+  and deterministic rebuild, snowmelt-input acceptance;
+  \item vegetation climate diagnostics/suitability/seasonal factors, warm vs
+  cold total density, wetland vs lichen species response, profile catalog
+  compatibility; climate render settings finite/normalized/sun unit length/
+  seasonal change/disabled gate; missing-dependency boundary documented.
+\end{itemize}
+Existing regression suites are re-run together with this phase; results are
+recorded in the task summary. \code{scripts/generate_climate_maps.sh} wrote 10
+debug maps per generator under
+\fpath{logs/climate-weather-seasonal/debug-maps/} plus summaries.
+Maximum-mode runtime validation scene copies and logs/screenshots are stored
+under \fpath{logs/climate-weather-seasonal/runtime/}; the enabled runs exercise
+climate+vegetation+hydrology integration and the disabled runs verify parity,
+with validation-log checks in the final task evidence. The implementation
+builds with \code{make -j8 debug} and zero compiler warnings; shaders compile
+with glslc and pass \code{spirv-val}. No claim of physical meteorological
+accuracy is made for these numerical tests: they validate deterministic
+behaviour, bounds, integration and fixture properties.
+
+\section{Known limitations}
+
+\begin{itemize}
+  \item Procedural approximations only: no real meteorology/data assimilation,
+  Navier--Stokes atmosphere, cloud microphysics, climate change, groundwater,
+  ocean/tides, soil chemistry, growth/mortality/succession or calibrated water
+  balance. Weather/climate values are deterministic heuristics for landscape
+  behaviour and appearance.
+  \item Missing Phase 6 landscape evolution/erosion and Phase 7 geological
+  material formation reports and implementations; only static erosion/material
+  proxies from existing phases are used. No erosion/exposure history or
+  geological material classification/stratification system was implemented.
+  \item 2D grid + analytic vertical atmosphere; no vertical layers, self-shadow
+  ray tracing, moisture advection solver, temporal snow accumulation history or
+  groundwater. Five upwind transects per cell at map-extent fractions smooth
+  fine ridges/valley channeling and do not model lee-side spillover.
+  \item Weather mapping uses existing presets/precipitation kinds/scalar
+  overrides; after the one-time Open World config application, the Weather
+  widget and \code{.vkweather} simulation remain authoritative for manual editing.
+  No live dynamic runoff/snowmelt feedback loop into hydrology or erosion.
+  \item Shader integration uses compact scalar climate context + local surface
+  normal, not a GPU-resident spatial climate grid; CPU field richness is
+  approximated visually for snow/wetness. Rain-shadow/windward shading factor
+  is local-normal based, while the full transect rain shadow remains CPU/query/
+  debug/vegetation/hydrology data. Visual snowline uses climate zonal
+  temperature via SkyUniform but snow enable/height/slope thresholds still come
+  from the SnowSettings palette/preset. No GPU A/B frame-time measurement was
+  performed; the Radeon 680M target remains to be profiled in-engine.
+  \item Snow equilibrium is not a multilayer snowpack; visual snow is the
+  existing procedural SDF shell with conservative climate modulation, not
+  cached terrain geometry. Vegetation response is heuristic suitability/
+  seasonal density + existing global foliage tint; no phenology/leaf geometry/
+  growth simulation. No incremental climate grid update; terrain/config changes
+  rebake the field. \code{ClimateRenderSettings} 9x9 aggregation costs ~16\,$\mu$s
+  per call and is evaluated per frame by the current bridge.
+\end{itemize}
+
+\section{Future development opportunities}
+
+\begin{enumerate}
+  \item Restore/implement Phase 6 landscape evolution and erosion (world-space
+  deterministic erosion/sediment/terrain-change model with report/tests), then
+  Phase 7 geological material formation/stratification consuming real exposure
+  and deposition history and feeding existing material mix/surface properties.
+  \item Add a compact quantized GPU climate field or baked material/snow masks
+  only if Radeon 680M profiling shows local-normal shading is insufficient;
+  preserve the existing bindless/texture conventions and measure memory/GPU
+  cost against the current scalar SkyUniform tail.
+  \item Extend \code{.vkweather} documents with optional spatial-climate
+  overrides/seasonal moisture/snow parameters instead of duplicating weather
+  simulation; align visual \code{SnowSettings} thresholds/reference altitude
+  with climate queries more directly and add GPU A/B snow/wetness validation.
+  \item Add live yet explicit, bounded deterministic snowmelt/rainfall
+  accumulation time stepping feeding hydrology/surface water (avoiding
+  uncontrolled climate-hydrology-erosion feedback), and evaluate chunk-local
+  climate incremental updates / LOD-aware detail only after measuring the
+  current full-rebake cost on the target hardware.
+  \item Add richer seasonal species phenology (deciduous leaf-on/off density/
+  impostor variants) through existing vegetation/LOD/impostor architecture and
+  add per-species regional climate profiles grounded in existing
+  \code{VegetationProfile} data, without building a full ecosystem simulator.
+\end{enumerate}
+
+\end{document}

@@ -101,6 +101,7 @@ ADR-43 & \statusCurrent & Full-body anatomical integration and biomechanics: coh
 ADR-49 & \statusCurrent & Optional Phase 4 terrain-aware linear features: world-space variable-width Hermite curves/frames, constrained vertical profile layers, bounded deterministic A* route suitability over the existing environmental field, one conservative \code{RoadModifiedTerrainSurface} final grid/SDF, existing-material paint via \code{PaintSignedDistanceOperation} and \code{RoadPaintBrush}, curved natural-edge vegetation clearance through existing density/tree/grass paths, scene-local controls/debug maps and spatially limited incremental network/grid updates; disabled by default with no new GPU resource or renderer. & \fpath{src/world/linear/}, \fpath{src/world/scenes/components/OpenWorldTerrain.hpp}, \fpath{src/world/terrain/TerrainColumnGrid.*}, \fpath{src/ui/widgets/OpenWorldTerrainWidget.*}, \fpath{docs/specs/terrain-aware-linear-features.md}, \fpath{docs/reports/terrain_aware_linear_features.tex}. \\
 ADR-50 & \statusCurrent & Optional Phase 5 terrain-aware hydrology: deterministic CPU world-space grid, priority-flood/raw-sink depression routing, D8/MFD accumulation, stable watershed/lake/river ids, channel initiation/widths/confluences, explicit lakes/wetlands/moisture/flood/erosion influence fields, existing-water PaintSignedDistanceOperation/RiverPaintBrush and transparent-prism reuse, road route penalties/diagnostics and vegetation riparian/channel coupling; disabled by default, no new GPU renderer/shader. & \fpath{src/world/hydrology/}, \fpath{src/world/scenes/components/OpenWorldTerrain.hpp}, \fpath{src/ui/widgets/OpenWorldTerrainWidget.*}, \fpath{docs/specs/terrain-aware-hydrology.md}, \fpath{docs/reports/terrain_aware_hydrology.tex}. \\
 ADR-51 & \statusCurrent & Only materials referenced by the published raymarch table may activate the global displacement master or enlarge its conservative bound; unused app-global secondary-SDF pattern catalogue slots no longer enable legacy tessellation texture displacement on active terrain mapping materials (fixes Maximum-mode Open World raymarch land holes; unrelated to SDF compression). & \fpath{src/app/MyApp.hpp}, \fpath{shaders/includes/octree/DisplacementField.glsl}. \\
+ADR-52 & \statusCurrent & Optional Phase 8 spatial climate/weather/seasonal layer: deterministic scene-local world-space \code{ClimateField} baked from terrain (temperature/latitude/season/lapse/solar, five-transect orographic precipitation/rain shadow/wind shelter/gust, moisture/humidity/wetness, snowline/accumulation/melt), nine weather states mapped onto existing WeatherSystem presets/precipitation/overrides, EnvironmentalField bits 25..31 + ClimateSample/attach zero-height sampling, optional hydrology runoff/snowmelt input grid, vegetation climate/seasonal suitability, compact 1168 B SkyUniform climate tail driving bounded existing Snow/SolidSurface modulation; default-off, no new renderer/binding/texture. Missing Phase 6 erosion and Phase 7 geological materials documented, not fabricated. & \fpath{src/world/climate/}, \fpath{src/world/environment/EnvironmentalField.*}, \fpath{src/world/hydrology/HydrologyField.*}, \fpath{src/world/scenes/components/OpenWorldTerrain.hpp}, \fpath{src/ui/widgets/OpenWorldTerrainWidget.*}, \fpath{shaders/includes/weather/Snow.glsl}, \fpath{shaders/includes/solid/SolidSurface.glsl}, \fpath{docs/specs/climate-weather-seasonal-systems.md}, \fpath{docs/reports/climate_weather_seasonal_systems.tex}. \\
 \bottomrule
 \end{longtable}
 
@@ -1366,6 +1367,59 @@ still displace; compression remains off by default and unchanged. Evidence:
 \fpath{src/app/MyApp.hpp},
 \fpath{shaders/includes/octree/DisplacementField.glsl},
 \fpath{logs/terrain-aware-hydrology/runtime/}.
+
+\paragraph{ADR-52 --- Optional Phase 8 spatial climate, weather and seasonal landscape systems (\statusCurrent).}
+\textbf{Context:} Open World had terrain/environmental/geological fields,
+hydrology, vegetation density, existing scene-local \code{WeatherSystem}/\code{.vkweather}
+weather look and simulation, dynamic snow SDF and wet-material shading, but no
+spatially varying climate model (temperature/precipitation/rain shadow/wind/
+snowline/moisture/solar), no seasonal climate response in environmental/
+vegetation/hydrology consumers, and no climate controls in the Open World
+widget. Prerequisite verification further found Phase 6 landscape evolution/
+erosion and Phase 7 geological material formation absent. \textbf{Decision:}
+add a default-disabled CPU \code{ClimateField} under \fpath{src/world/climate/} with
+config/codec, deterministic world-space bake (terrain heights/slope/normals,
+5 upwind transects for windward/rain-shadow, wind exposure, height/hydrology
+water proximity) and O(1) no-rebake season/weather override queries covering
+temperature, precipitation, rain shadow, wind/gust, moisture/humidity/wetness,
+orientation solar exposure, snowline/snow accumulation/melt, runoff and
+seasonal vegetation response. Attach it to \code{EnvironmentalField} via bits
+25..31 + \code{ClimateSample}/\code{climateAvailable} and \code{attachClimateField()} (cache
+clear, zero extra terrain height calls). Feed optional
+\code{HydrologyRunoffInput} (rain/snowmelt/soil moisture) into existing
+\code{HydrologyField} runoff without duplicating hydrology or adding feedback; add
+species climate preferences/seasonal density factors to existing
+\code{VegetationDensityField}; map nine weather states and season onto existing
+\code{WeatherSystem} presets/precipitation/overrides via \code{WeatherClimateOverrides};
+publish compact \code{ClimateRenderSettings} through four appended SkyUniform vec4s
+(1168 B total, binding 6 unchanged) overriding snow zonal temperature/
+reference altitude and modulating existing \code{Snow.glsl} (bounded spatial
+factor, expanded conservative Lipschitz/depth bounds) and \code{SolidSurface.glsl}
+wet-material response (existing material weights/composition unchanged). Open
+World load order builds pre-road/final climate and final hydrology runoff
+input, logs counts/means/memory; widget exposes presets/controls, 10-channel
+cached CPU debug preview/readout; \code{MyApp::syncActiveClimate()} applies config
+to active WeatherSystem once per applied field and updates sky settings per
+frame. No new renderer, shader binding, texture, SSBO or GPU climate field is
+added; no missing Phase 6/7 interface is invented. \textbf{Consequences:}
+deterministic procedural approximation only (not meteorological/fluid/
+groundwater/climate-change/ecosystem simulation); snow remains the existing
+procedural SDF shell with equilibrium climate query, not cached terrain
+geometry; spatial shader effects use compact scalar context/local normal while
+full transect/moisture/runoff fields are CPU-side; one 9x9 renderSettings
+aggregate runs per frame (~16\,$\mu$s); no GPU A/B profile was performed and no
+incremental climate grid rebuild exists. Dedicated suite passes 157 checks;
+both-generator 10-map fixtures and benchmark JSON are under
+\fpath{logs/climate-weather-seasonal/}; \code{make -j8 debug} is warning-free and
+shaders compile/validate. \textbf{Evidence:}
+\fpath{docs/specs/climate-weather-seasonal-systems.md},
+\fpath{docs/reports/climate_weather_seasonal_systems.tex},
+\fpath{src/world/climate/},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.*},
+\fpath{tests/climate_field_test.cpp},
+\fpath{tests/climate_benchmark.cpp},
+\fpath{logs/climate-weather-seasonal/}.
 
 \section{Retired and rejected approaches}
 

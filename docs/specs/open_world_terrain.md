@@ -62,17 +62,19 @@ terrain-aware hydrology. Default
 construction chooses Classic fBM and initializes both terrain blocks from
 `OpenWorldTerrainConfig`. Editing one block never changes the others;
 `sanitize()` clamps/repairs invalid values, including the environment/formation,
-vegetation density and linear feature blocks. The `.vkscene`
+vegetation density, linear feature and climate blocks. The `.vkscene`
 `terrainConfiguration` codec reads optional `environmentField` (with optional
-`geologicalFormation` nested object), `vegetationDensity`, `linearFeatures` and
-`hydrology` objects and writes them deterministically; documents without them
+`geologicalFormation` nested object), `vegetationDensity`, `linearFeatures`,
+`hydrology` and `climate` objects and writes them deterministically; documents without them
 keep the disabled defaults. The vegetation density contract is
 [`vegetation-density-fields.md`](vegetation-density-fields.md); the Phase 4
 linear feature contract, curve/profile/route/terrain-grid/material/clearance
 rules and open-load order are
 [`terrain-aware-linear-features.md`](terrain-aware-linear-features.md); the
 Phase 5 hydrology contract is
-[`terrain-aware-hydrology.md`](terrain-aware-hydrology.md).
+[`terrain-aware-hydrology.md`](terrain-aware-hydrology.md); the Phase 8
+climate/weather/seasonal contract is
+[`climate-weather-seasonal-systems.md`](climate-weather-seasonal-systems.md).
 
 Per-tab ownership and build flow:
 
@@ -106,19 +108,22 @@ Per-tab ownership and build flow:
    selected/final surface, map box and selected generator water level through
    `OpenWorldTerrain::createEnvironmentField()` when `environment.enabled`,
    `formation.enabled`, `vegetationDensity.enabled`,
-   `linearFeatures.enabled` or `hydrology.enabled` is active (sharing the
-   formation evaluator, auto-building for vegetation/linear features/hydrology
-   even when the standalone field is off, and adding an 8192-entry exact-point
-   cache if the caller left capacity at zero); it is exposed by
-   `SceneContentBuilder::environmentField()` and the field itself never mutates
-   terrain/SDF. When `hydrology.enabled` is true, a pre-road hydrology field is
-   attached to the route-resolution field when requests exist, and after the
-   final road-modified surface a final hydrology field is baked from the final
-   surface, attached to the final environmental field (cache cleared), logged
-   with counts/memory/road interaction and exposed by
-   `SceneContentBuilder::hydrologyField()`; generated river markers are painted
-   into the opaque terrain after road paint and generated lake prisms are
-   stamped into the transparent water layer after the sea slab. When
+   `linearFeatures.enabled`, `hydrology.enabled` or `climate.enabled` is active
+   (sharing the formation evaluator, auto-building for vegetation/linear
+   features/hydrology/climate even when the standalone field is off, and adding
+   an 8192-entry exact-point cache if the caller left capacity at zero); it is
+   exposed by `SceneContentBuilder::environmentField()` and the field itself
+   never mutates terrain/SDF. When `climate.enabled` is true, a pre-road
+   `ClimateField` is built with the route-resolution field (and pre-road
+   hydrology runoff input when hydrology is enabled); after the final
+   road-modified surface a final climate field is baked, optionally rebuilt
+   with final hydrology water proximity, attached to the final environmental
+   field (cache cleared) and exposed by `SceneContentBuilder::climateField()`.
+   When `hydrology.enabled` is true, pre-road/final hydrology fields are baked
+   and attached as before and receive the optional climate runoff grid
+   (`rainRunoff`/`snowmeltRunoff`/`soilMoisture`); generated river markers are
+   painted into the opaque terrain after road paint and generated lake prisms
+   are stamped into the transparent water layer after the sea slab. When
    `vegetationDensity.enabled` is true,
    `OpenWorldTerrain::createVegetationDensityField()` constructs the shared
    `VegetationDensityField` evaluated from that same field and exposes it via
@@ -216,13 +221,25 @@ channel contributing area, headwater threshold, river width scale/growth/
 headwater/min/max/confluence widening, lake/wetland sensitivity, moisture
 distance, geological/erosion influence, river-paint/lake-stamp toggles and
 budgets, 13-mode cached CPU debug preview with explicit river centerline/lake
-shoreline overlays, world X/Z readout and downstream/upstream trace status) and
-a read-only diagnostic sample readout at an entered world X/Z
-plus a cached CPU geological debug-map preview (formation class,
-regional/ridge/valley/erosion influence, layer distribution, refinement band);
-the applied field, vegetation density field, linear-feature network and
-hydrology field pointers are passed on the main thread by
-`MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+shoreline overlays, world X/Z readout and downstream/upstream trace status), a
+**Climate, Weather and Seasonal Landscape (Phase 8)** section (enabled, six
+procedural presets, season + continuous transition, nine weather states +
+transition seconds, temperature offset, precipitation intensity, prevailing
+wind direction/intensity, cloud coverage, snow accumulation/melting,
+deterministic weather seed, latitude/base temperature/seasonal amplitude/lapse,
+annual precipitation/orographic/rain-shadow/elevation-gain strengths, regional
+moisture/humidity, wind shelter/gust, solar strength, snowline offset,
+hydrology influence, 10-channel cached CPU debug preview with world X/Z sample
+readout and applied field summary), and a read-only diagnostic sample readout
+at an entered world X/Z plus a cached CPU geological debug-map preview
+(formation class, regional/ridge/valley/erosion influence, layer distribution,
+refinement band); the applied field, vegetation density field, linear-feature
+network, hydrology field and climate field pointers are passed on the main
+thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+`MyApp::syncActiveClimate()` applies the active Open World climate config once
+per applied field to the active scene WeatherSystem (existing presets/
+precipitation/transition/cloud/wind/temperature overrides) and publishes
+compact `ClimateRenderSettings` to the sky renderer each frame.
 The scene-local `vegetationDensity.lodDistanceMeters` is used by
 `MyApp::effectiveVegetationLodDistance()` for the existing renderer's impostor/
 card hand-off while enabled; it never changes placement.
@@ -327,6 +344,23 @@ from tab switching or mere draft edits.
   Fibonacci enabled/disabled runtime logs/scenes/screenshots are in the same
   task folder; see
   [`../reports/terrain_aware_hydrology.tex`](../reports/terrain_aware_hydrology.tex).
+- `scripts/test_climate_field.sh` (`tests/climate_field_test.cpp`, 157 checks):
+  Phase 8 climate config/preset/sanitize/JSON/OpenWorld settings round-trip and
+  scene-local independence, disabled parity, EnvironmentalField bits 25..31
+  attach/cache/zero extra height calls, determinism/query-order/chunk-seam/
+  negative-large coordinate/finite boundary tests, flat/isolated-mountain/
+  mountain-range/deep-valley/sheltered-basin/coastal fixtures, temperature/
+  lapse/season/hemisphere/solar orientation, orographic windward/leeward/rain
+  shadow/wind reversal/elevation gain, wind direction/shelter/gust/weather
+  modifiers, snowline/offset/snow accumulation/melting/slope/orientation,
+  moisture/weather wetness, climate runoff grid (rain/snowmelt/clear vs rain/
+  invalid/disabled) into hydrology, hydrology response/rebuild determinism,
+  vegetation climate suitability/seasonal/species diagnostics and climate
+  renderSettings packing. Companion `scripts/bench_climate.sh` and
+  `scripts/generate_climate_maps.sh` write benchmark JSON and both-generator
+  10-map fixtures under `logs/climate-weather-seasonal/`; Maximum-mode runtime
+  evidence is under the same task folder; see
+  [`../reports/climate_weather_seasonal_systems.tex`](../reports/climate_weather_seasonal_systems.tex).
 - Maximum-mode Open World land-hole screenshots were fixed by restricting the
   global material-displacement activation scan in `MyApp::preRenderPass()` to
   materials referenced by the published raymarch table; SDF octree compression

@@ -1038,3 +1038,22 @@ reference implementation only, not the live grass path. Forest density numbers
 from the early per-segment baseline are historical; the shared-card and 32 m
 lattice update supersedes them.
 \end{retiredbox}
+
+
+\paragraph{Phase 8 climate and seasonal coupling.}
+When the shared \code{EnvironmentalField} has an attached \code{ClimateField},
+\code{EnvironmentProperty} bits 25--31 expose temperature, precipitation,
+climate moisture, wind exposure, solar exposure, snow and rain shadow with
+zero extra terrain height calls. \code{VegetationProfile} adds temperature/
+precipitation/wind/snow/climate-influence preferences; built-in species carry
+distinct values (e.g. lichen cold/dry/windy tolerant, wetland moisture-loving
+and snow-sensitive, pine cold/snow tolerant). \code{VegetationDensityField}
+blends climate suitability (geometric mean), snow suppression and layer-specific
+seasonal density factors into environmental suitability and exposes
+diagnostics in \code{VegetationDensitySample}; existing placement, spatial
+variation, LOD and impostor/forest paths are unchanged. Seasonal foliage
+appearance continues through the existing WeatherSystem \code{foliageTint} and
+\code{Foliage.glsl}. Unattached/disabled climate preserves legacy density
+exactly; this is heuristic environmental suitability, not growth/mortality or
+full phenology simulation. See
+\fpath{docs/specs/climate-weather-seasonal-systems.md}.

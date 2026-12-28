@@ -696,3 +696,19 @@ Section~\ref{sec:thunderstorms-surface-water} and
 receive rain-driven procedural ripples and lightning specular/reflection terms
 through \code{waterLayerRainRipple()} and \code{lightningSkyRadiance()} in
 \fpath{RaymarchShadeBody.glsl} / \fpath{RaymarchWaterReflection.glsl}.
+
+
+\paragraph{Phase 8 climate wetness and snow reuse.}
+Phase 8 reuses the existing \code{SkyUniform} dynamic-snow and wet-material
+shading path rather than adding a water/material renderer: \code{ClimateRenderSettings}
+packs snow accumulation/melt/snowline/wind/solar and ambient wetness into four
+appended SkyUniform vec4s (1168\,B total, binding 6 unchanged).
+\code{Snow.glsl} multiplies the existing procedural snow SDF presence/height
+by a conservative bounded spatial factor and expands Lipschitz/depth bounds;
+\code{SolidSurface.glsl} feeds climate ambient wetness into the existing
+wet-material darkening/roughness/reflection response. Dynamic surface water
+still consumes existing WeatherSystem precipitation/rainfall, and climate
+weather states map onto those presets rather than duplicating water or
+precipitation systems. Snow remains procedural SDF shading/shell detail, not
+carved/stored terrain geometry. See
+\fpath{docs/specs/climate-weather-seasonal-systems.md}.

@@ -931,7 +931,7 @@ rises above it. Params/headers upload on the GPU timeline with
 Synchronization2 barriers connect transfer, compute passes and fragment shading.
 
 The persistent SSBO binds at octree set 2 binding 6 (the former binding-7 impact
-sidecar was removed; zeroed dummy when disabled), while a \code{SkyUniform} tail (1104\,B total)
+sidecar was removed; zeroed dummy when disabled), while a \code{SkyUniform} tail (now 1168\,B total after the Phase 8 climate vec4s)
 carries lightning colour/direction/seed/age, precipitation density/fall
 speed/turbulence/latitude-independent grid and puddle/ripple/wetness visual
 parameters. \fpath{shaders/includes/weather/SurfaceWater.glsl} provides bilinear
@@ -980,3 +980,20 @@ layouts and previously measured results are in
 \fpath{docs/specs/surface_water_thunderstorm.md} and
 \fpath{docs/specs/scene-document.md}. Weather-document CPU checks are now 890
 (\fpath{scripts/test_weather_documents.sh}).
+
+
+\paragraph{Phase 8 spatial climate overlay.}
+The optional Open World \code{ClimateField} (Phase 8) adds terrain-derived
+temperature, upwind-transect orographic precipitation/rain shadows, wind
+shelter/gust, moisture, solar orientation, snowline/snow accumulation/melt and
+nine weather states. It does not replace this weather system: \code{MyApp}
+maps the applied climate config once per applied Open World field onto existing
+\code{WeatherSystem} season/preset/precipitation controls and a small
+\code{WeatherClimateOverrides} scalar set (cloud coverage, wind scale,
+temperature offset), with transitions handled by the existing
+\code{WeatherSystem}. The four appended climate vec4s in \code{SkyUniform}
+(1168\,B total) drive bounded spatial snow modulation in \code{Snow.glsl} and
+ambient wet-material wetness in \code{SolidSurface.glsl}; no new weather
+renderer or binding is added. Existing \code{.vkweather} documents/simulation
+and the Weather widget remain available for manual weather editing. See
+\fpath{docs/specs/climate-weather-seasonal-systems.md}.

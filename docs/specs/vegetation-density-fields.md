@@ -346,12 +346,36 @@ correctness never depends on cache entries.
 - `scripts/generate_vegetation_density_maps.sh` — offline maps/summaries under
   `logs/vegetation-density-fields/debug-maps/`.
 
+## Phase 8 climate and seasonal coupling
+
+When a Phase 8 `ClimateField` is attached to the shared `EnvironmentalField`,
+`EnvironmentalField` bits 25..31 and `EnvironmentFieldSample::climate` become
+available with zero additional terrain height calls. `VegetationProfile` adds
+continuous `temperaturePreferenceC`/`temperatureToleranceC`,
+`precipitationPreference`/`precipitationTolerance`,
+`windExposurePreference`/`windExposureTolerance`, `snowTolerance` and
+`climateInfluence`; built-in species encode distinct preferences (e.g. lichen
+cold/dry/windy tolerance, wetland moisture preference/snow sensitivity, pine
+cold/snow tolerance). `VegetationDensityField` combines temperature,
+precipitation-normalized, moisture and wind-exposure suitability by geometric
+mean, applies a snow suppression factor and layer-specific seasonal density
+factor (ground cover/grass stronger than woody species), and blends them into
+existing environmental suitability. `VegetationDensitySample` exposes
+`climateSuitability`, per-factor suitability, snow suppression, seasonal
+factor, temperature/precipitation/snow/moisture inputs and `climateActive`.
+Existing placement, spatial variation, forest/LOD/impostor rendering remain
+unchanged; seasonal foliage appearance uses existing `WeatherSystem` foliage
+tint/`Foliage.glsl`. When climate is detached/disabled the legacy density
+calculation is exact. See `climate-weather-seasonal-systems.md`.
+
 ## Limitations
 
 No full ecological simulation, growth/aging/mortality/competition, dynamic
-soil/climate, erosion or river/drainage simulation is implemented. Temperature,
-live sun/wind exposure and hydrology are not in the underlying field and are
-not claimed. The existing three tree families and grass/SDF renderers are the
+soil/climate history, erosion or river/drainage simulation is implemented.
+Static climate/temperature/precipitation/wind/snow/season suitability is
+available only when a Phase 8 `ClimateField` is attached; it is a
+deterministic heuristic modifier, not a biological phenology model or live
+climate-change simulation. The existing three tree families and grass/SDF renderers are the
 only live geometry consumers; shrub/ground-cover/rock profiles are evaluated
 and debugged but have no new dedicated renderer. Bedding/formation and soil/
 moisture fields are deterministic heuristics from Phase 1/2. The world-cell

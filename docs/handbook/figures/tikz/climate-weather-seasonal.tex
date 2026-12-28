@@ -1,0 +1,47 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[cpu,text width=3.5cm] (terrain) at (1.75,4.2)
+    {\textbf{Selected terrain}\\\code{OpenWorldSurface} /\\\code{FibonacciTerrainSurface}\\ optional geological/road wrapper};
+  \node[phase,text width=4.4cm] (config) at (6.4,4.2)
+    {\textbf{ClimateConfig}\\\code{terrainConfiguration.climate}\\ six presets, grid step, season, weather, wind/rain/snow controls};
+  \node[cpu,text width=4.0cm] (weather) at (11.25,4.2)
+    {\textbf{Existing weather}\\\code{WeatherSystem} + \code{.vkweather}\\ season/preset transitions, sky/cloud/fog/wind/water/snow/dynamic surface water};
+  \node[phase,text width=4.3cm] (bake) at (1.75,2.25)
+    {\textbf{ClimateField bake}\\\code{ClimateField}\\ heights, slope/normals, 5 upwind transects, wind exposure, water proximity};
+  \node[phase,text width=4.4cm] (query) at (6.4,2.25)
+    {\textbf{O(1) query (no rebake)}\\\code{ClimateSample}\\\code{ClimateQueryState}\\ T/precip/rain shadow/wind/moisture/solar/snow/runoff};
+  \node[phase,text width=4.0cm] (shade) at (11.25,2.25)
+    {\textbf{Existing material path}\\\code{SkyUniform} climate tail\\\code{Snow.glsl} + \code{SolidSurface.glsl}\\ snow shell + wet-material response};
+  \node[io,text width=4.3cm] (fields) at (1.75,0.35)
+    {\textbf{Shared field}\\\code{EnvironmentalField} bits 25--31\\\code{ClimateSample}+\code{climateAvailable}\\ \code{attachClimateField()} cache clear};
+  \node[phase,text width=4.4cm] (consumers) at (6.4,0.35)
+    {\textbf{Existing consumers}\\\code{HydrologyRunoffInput} rain/snowmelt\\\code{VegetationDensityField} climate/season factors\\\code{WeatherSystem} preset/overrides};
+  \node[io,text width=4.0cm] (diag) at (11.25,0.35)
+    {\textbf{Debug + evidence}\\\code{OpenWorldTerrainWidget} 10-mode\\ cached CPU maps/readout\\ both-generator maps + benchmark};
+  \draw[flow] (terrain) -- (bake);
+  \draw[flow] (config) -- (bake);
+  \draw[flow] (config) -- (query);
+  \draw[flow] (bake) -- (query);
+  \draw[flow] (weather) -- (shade);
+  \draw[flow] (query) -- (shade);
+  \draw[flow] (query) -- (fields);
+  \draw[flow] (config) -- (consumers);
+  \draw[flow] (fields) -- (consumers);
+  \draw[flow] (query) -- (consumers);
+  \draw[flow] (query) -- (diag);
+  \draw[flowd] (consumers) -- (weather);
+  \node[note,anchor=west,text width=15.6cm] at (0.0,-0.95)
+    {Climate is a deterministic terrain-derived approximation, not meteorological prediction; disabled builds no field, overrides or shader modulation and changes no hydrology/vegetation inputs};
+  \node[note,anchor=west,text width=15.6cm] at (0.0,-1.40)
+    {Snow/wetness remain the existing procedural SDF shell + wet-material shader response; no replacement material renderer, hydrology solver, binding or climate texture is added};
+\end{tikzpicture}
+\caption{Phase 8 spatial climate, weather and seasonal landscape data flow.
+The deterministic world-space climate grid bakes terrain-dependent
+temperature/orographic/wind/water structure once and answers seasonal,
+weather and temporary queries without rebaking; its samples feed existing
+environmental/influence fields, hydrology runoff input, vegetation density,
+existing weather controls and the existing snow/wetness shading path through
+a compact SkyUniform tail.}
+\label{fig:climate-weather-seasonal}
+\end{figure}

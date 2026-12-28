@@ -48,8 +48,15 @@ terrain-aware hydrology attaches a baked `HydrologyField` to the same
 `EnvironmentFieldSample` with a POD `HydrologySample hydrology` plus
 `hydrologyAvailable`; it adds zero terrain height calls, neutral defaults when
 detached, and road/vegetation consumers reuse the same channels; see
-[`terrain-aware-hydrology.md`](terrain-aware-hydrology.md). All phases share one
-`EnvironmentalField` instance and add no second terrain sampler.
+[`terrain-aware-hydrology.md`](terrain-aware-hydrology.md). Phase 8
+climate/weather/seasonal landscapes attach a baked `ClimateField` to the same
+`EnvironmentalField` (`attachClimateField()`, cache invalidation) and extend
+`EnvironmentFieldSample` with a POD `ClimateSample climate` plus
+`climateAvailable`; it adds zero terrain height calls, neutral defaults when
+detached, and hydrology/vegetation/material consumers reuse the same channels;
+see [`climate-weather-seasonal-systems.md`](climate-weather-seasonal-systems.md).
+All phases share one `EnvironmentalField` instance and add no second terrain
+sampler.
 
 The optional `GeologicalTerrainSurface` wrapper (enabled only when
 `environmentField.geologicalFormation.enabled` is true) modifies the final
@@ -71,11 +78,11 @@ header:
 
 | File | Public type / role |
 |---|---|
-| `EnvironmentProperty.hpp` | `EnvironmentProperty` bitmask and inline operators; bits 0..16 Phase 1/2 channels, bits 17..24 Phase 5 hydrology (`FlowDirection`, `FlowAccumulation`, `Watershed`, `ChannelPotential`, `WaterProximity`, `HydrologyMoisture`, `FloodWetland`, `ErosionPotential`), bits 25..31 reserved. |
+| `EnvironmentProperty.hpp` | `EnvironmentProperty` bitmask and inline operators; bits 0..16 Phase 1/2 channels, bits 17..24 Phase 5 hydrology (`FlowDirection`, `FlowAccumulation`, `Watershed`, `ChannelPotential`, `WaterProximity`, `HydrologyMoisture`, `FloodWetland`, `ErosionPotential`), bits 25..31 Phase 8 climate (`Temperature`, `Precipitation`, `ClimateMoisture`, `Wind`, `SolarExposure`, `Snow`, `RainShadow`), `All = 0xFFFFFFFF`. |
 | `GeologicalClass.hpp/.cpp` | Semantic `GeologicalClass` enum, display names and stable material keys. |
 | `SoilClass.hpp/.cpp` | Semantic `SoilClass` enum, display names and stable material keys. |
 | `GeologicalFormationConfig.hpp/.cpp`, `GeologicalFormationClass.hpp/.cpp`, `GeologicalFormationSample.hpp`, `GeologicalFormation.hpp/.cpp` | Phase 2 formation configuration/codec, semantic formation class, sampled metadata and deterministic formation evaluator (shared with terrain wrapper). |
-| `EnvironmentFieldSample.hpp` | `EnvironmentFieldSample` value (including `GeologicalFormationSample geologicalFormation`, POD `HydrologySample hydrology` and `bool hydrologyAvailable`) returned by queries. |
+| `EnvironmentFieldSample.hpp` | `EnvironmentFieldSample` value (including `GeologicalFormationSample geologicalFormation`, POD `HydrologySample hydrology` + `bool hydrologyAvailable`, POD `ClimateSample climate` + `bool climateAvailable`) returned by queries. |
 | `EnvironmentFieldConfig.hpp/.cpp` | Scene-local configuration (including nested `GeologicalFormationConfig formation`), clamping/sanitizing and JSON object codec. |
 | `EnvironmentalField.hpp/.cpp` | Immutable-after-construction sampler, classification rules, optional shared formation evaluator, optional cache and statistics. |
 
@@ -183,7 +190,8 @@ default-initialized and must not be read.
 | `GeologicalOrientation` | `geologicalFormation.geologicalOrientation` | unit vector | bedding/stratification surface normal |
 | `RefinementLevel` | `geologicalFormation.refinementBand` | `0..4` | active spatial band (0 disabled, 1 regional .. 4 fine) |
 | `FlowDirection`..`ErosionPotential` (bits 17..24) | `hydrology.*` + `hydrologyAvailable` | `HydrologySample` | attached Phase 5 hydrology channels: direction/accumulation, watershed/basin/river/lake ids, channel/width, water distance/proximity, hydrology moisture, wetland/flood, drainage/erosion/sediment; neutral defaults when detached; zero extra height calls |
-| `All` | all of the above + hydrology bits 17..24 | — | `0x1FFFF` plus bits 17..24 |
+| `Temperature`..`RainShadow` (bits 25..31) | `climate.*` + `climateAvailable` | `ClimateSample` | attached Phase 8 climate channels: temperature/snowline, precipitation, moisture/soil/humidity/wetness, wind direction/intensity/exposure, solar exposure, snow probability/accumulation/coverage/melt, windward/rain-shadow; neutral defaults when detached; zero extra height calls |
+| `All` | all 32 bits | — | `0xFFFFFFFF` |
 | `None` | none | — | `0`; returns `true` with zero height queries |
 
 `sample(x, z, out)` requests `All`. `sample(x, z, properties, out)` masks
@@ -293,8 +301,9 @@ The implementation uses one shared evaluation path per query mask:
 | `Curvature`, `RidgeValley` | 9 | center + 4 axial + 4 diagonal |
 | `GeologicalClass`, `RockExposure`, `SoilClass`, `SoilDepth`, `Moisture` | 9 | required morphology/strata/soil dependencies; only requested outputs populated |
 | `FormationClass`, `FormationStructure`, `GeologicalLayer`, `GeologicalOrientation`, `RefinementLevel` (alone or combined) | 1 | center height + shared formation evaluator metadata; no finite-difference stencil |
-| `All` | 9 | shared maximum stencil (formation metadata reuses center height; hydrology adds zero height calls) |
+| `All` | 9 | shared maximum stencil (formation metadata reuses center height; hydrology and climate add zero height calls) |
 | hydrology bits 17..24 only | 1 | center height + O(1) hydrology grid lookups; zero extra height calls beyond existing path |
+| climate bits 25..31 only | 1 | center height + O(1) climate grid query; zero extra height calls beyond existing path |
 
 ## Geological and soil semantic mapping
 
@@ -453,16 +462,20 @@ verified; cross-platform transcendental functions (`Perlin2D`, `exp`, `pow`,
   drainage/river simulation, material mixer changes, weather coupling,
   SurfaceEffect masks or GPU field exist yet. Phase 3 tree/grass placement and
   Phase 4 road/path route suitability, material adaptation and final terrain
-  field and Phase 5 hydrology (watersheds/drainage/rivers/lakes/wetlands),
-  road route penalties and vegetation riparian/channel handling consume the
-  CPU field; no packed GPU field upload, shader sampler or dynamic
-  climate/erosion/fluid simulation exists yet.
+  field, Phase 5 hydrology (watersheds/drainage/rivers/lakes/wetlands), road
+  route penalties/vegetation riparian handling and Phase 8 climate
+  (temperature/precipitation/moisture/wind/solar/snow) consume the CPU field;
+  climate renders through the existing compact SkyUniform snow/wetness tail,
+  but no packed GPU environmental grid, shader field sampler or dynamic
+  erosion/fluid simulation exists yet.
 - Cache invalidation is manual and point-keyed; callers that mutate terrain
   must include the finite-difference halo and invalidate/clear themselves.
 - Runtime-applied Open World edits still do not automatically write back a tab's
   `.vkscene` document (pre-existing document-save behavior); the
-  `environmentField` and `hydrology` blocks round-trip through the codec.
-- `attachHydrologyField()` clears the exact-point cache; callers must attach
-  before sharing the field and rebuild/reattach on terrain changes. Hydrological
-  fields are static terrain-derived approximations, not a fluid/groundwater/
-  climate/erosion simulation.
+  `environmentField`, `hydrology` and `climate` blocks round-trip through the
+  codec.
+- `attachHydrologyField()` and `attachClimateField()` clear the exact-point
+  cache; callers must attach before sharing the field and rebuild/reattach on
+  terrain changes. Hydrological/climate fields are static deterministic
+  terrain-derived approximations, not fluid/groundwater/climate-change/erosion
+  simulations.

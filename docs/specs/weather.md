@@ -33,6 +33,14 @@ engine's original values exactly, so a scene does not change until the user
 picks something else. The editable season palettes live in
 `WeatherSystem::seasonState()`; built-in values are in
 `builtInSeasonState()` (`WeatherSeason.cpp`) and `resetSeason()` restores them.
+Phase 8 (`climate-weather-seasonal-systems.md`) adds an optional scene-local
+`ClimateField` Open World overlay that maps its seasonal/weather configuration
+onto these existing season/preset/precipitation controls and scalar
+`WeatherClimateOverrides` (cloud coverage, wind scale, temperature offset);
+it also extends `SkyUniform` with a compact climate snow/wetness tail used by
+the existing `Snow.glsl`/`SolidSurface.glsl` shading and SDF snow path. The
+weather document/simulation and Weather widget remain the authoritative weather
+runtime outside that scene-local overlay; no second weather renderer is added.
 
 ## Transitions
 

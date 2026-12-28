@@ -884,6 +884,34 @@ stamp; all four Maximum Classic/Fibonacci enabled/disabled runs exited 0 with
 zero validation errors, and fresh captures show complete land after the
 active-material displacement gating correction (see ADR-51).
 
+\section{Climate, weather and seasonal landscape measurements (Phase 8)}
+
+The Phase 8 CPU benchmark \fpath{scripts/bench_climate.sh}
+(\fpath{tests/climate_benchmark.cpp}) writes
+\fpath{logs/climate-weather-seasonal/measurement/climate_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2},
+28 December 2026; host-dependent). Synthetic 2048$^2$\,m rolling terrain
+resolution sweep 16/32/64/128\,m builds 16,641/4,225/1,089/289 cells in
+2.02/0.52/0.15/0.05\,ms using 599,508/152,532/39,636/10,836\,B (nine CPU float
+arrays, 36\,B/cell + object); config sample query 205.7\,ns, season/weather
+query without rebake 208.7\,ns, 9x9 aggregate \code{ClimateRenderSettings}
+16.39\,$\mu$s, 33x33 hydrology runoff grid 0.21\,ms. On 1024\,m rolling
+terrain at 32\,m, hydrology build 0.719\,ms baseline vs 0.711\,ms with climate
+runoff input (noise-level; average sampled runoff changed 0.728 to 0.553) and
+vegetation profile query 721\,ns without vs 953\,ns with climate (+232\,ns).
+Open World 8.192\,km at 64\,m builds 16,641 cells in 2.42\,ms Classic /
+2.24\,ms Fibonacci with 599,508\,B; Classic/Fibonacci means: temperature
+$-9.22/-9.81^\circ$C, precipitation 1,306/1,669\,mm/year, rain shadow
+0.277/0.398, sample query 208/212\,ns, seasonal query 219/223\,ns, runoff grid
+3.47/3.50\,ms, deterministic true; benchmark peak RSS 9,496\,KiB. No new GPU
+climate texture/SSBO/descriptor is allocated; per-frame CPU climate shading
+settings cost ~16\,$\mu$s and the GPU adds bounded shader scalar modulation on
+the existing snow/wetness path (GPU A/B cost not separately profiled here).
+Maximum runtime logs record separate climate/hydrology/vegetation build times
+and validation-clean screenshots under \fpath{logs/climate-weather-seasonal/}.
+Missing Phase 6 erosion and Phase 7 geological material formation dependencies
+are documented in the report.
+
 \section{Profiler, benchmark harness and log inventory}
 
 \begin{longtable}{@{}L{4.0cm}L{10.4cm}@{}}
