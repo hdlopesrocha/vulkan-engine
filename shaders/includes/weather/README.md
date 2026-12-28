@@ -17,10 +17,13 @@ binding 27).
 |---|---|
 | `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
 | `MoonAtmosphere.glsl` | Moon atmospheric helpers: Kasten–Young airmass, per-channel celestial transmittance reusing the scene atmosphere/haze block, atmospheric haze metric and the analytic forward-scattering `celestialMoonHalo()` around the apparent Moon (no bindings/render pass; requires `sky`). |
-| `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance, `atmosphereLunarScatter()` Moon single-scatter term and the `applyAtmosphere()` entry used by the composite and shading paths. |
+| `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter (plus Phase 9 ozone/Chappuis absorption in `atmosphereSunTransmittance`/`atmosphereViewOpticalDepth`), sun transmittance, `atmosphereLunarScatter()` Moon single-scatter term and the `applyAtmosphere()` entry used by the composite and shading paths. |
+| `AtmosphereLut.glsl` | Phase 9 physical sky/sun/LUT helpers (scene set bindings 49/50): `atmosphereLutTransmittance`, `atmospherePhysicalSky`, `atmosphereLutSunTransmittance`, `atmosphereSunAttenuation`, `atmosphereAmbientTint`, `atmosphereSkyEnvironment` and `atmosphereSunDisc`. Returns unit/legacy gradient when atmosphere is off or `atmosphereModel.x < 0.5`; CPU twin `src/world/weather/AtmosphereLut`. Requires the canonical `sky` block. |
+| `AtmosphereCheap.glsl` | RADV-sensitive water-only analytic twin of the `AtmosphereLut.glsl` entry points (`atmosphereSunAttenuation`, `atmosphereAmbientTint`, `atmosphereSkyEnvironment`) with identical function names/contracts, same Rayleigh/Mie/ozone coefficients and day/night behaviour but no `sampler3D` LUT; used by the `OCTREE_WATER_ONLY_SHADE` water reflection/refraction/shading paths. |
+| `TerrainFog.glsl` | Phase 9 terrain-aware local/valley fog for the post composite (binding 44 `atmosphereFogMapTex`): 64×64 RGBA map sample by world XZ, bounded quality-scaled (1..6 taps) optical-depth integration through an exponential layer above sampled terrain height, shared-wind pattern drift, precipitation/cold/humidity modulation and `applyTerrainFog()` reusing `atmosphereInscatter()`. No-op without a valid map. |
 | `MediumIntegration.glsl` | Adaptive bounded-medium integration for the post composite (unified ray transport bit 1): splits the view segment at equal analytic optical-depth quantiles (bounded by the runtime segment budget 2..16), integrates existing `Atmosphere.glsl` extinction + `atmosphereInscatter()` front-to-back with per-segment patchiness/cloud-shadow transmittance, and early-terminates on remaining transmittance. Pure reuse of existing weather fields; no new bindings or terrain traversal. |
 | `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or normalized/phase-offset Perlin FBM), optional cell-space repetition mask (Disabled / Perlin FBM / Ridged Perlin) that gates and scales cells into blobs, optional wind-driven position motion (shared `windSVF`) and per-cell organic tumbling rotation, using the shared `../brush/BrushSdfPrimitives.glsl`, `../noise/Perlin.glsl`, `WindField.glsl` and `Gerstner.glsl`; shades each hit as a scene material (Solid, selected by brush index) or a water surface (Water, selected water-palette layer), receiving the derived Moonlight alongside scene lights, with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields; requires the post-process surface bindings 34..41. |
-| `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. Receives directional Moonlight (`sky.moonLightColor`/phase) plus a lunar reflection approximation; the final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour), and `cloudLightTransmittance()` is shared with Moonlight cloud shadows. |
+| `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. Receives directional Moonlight (`sky.moonLightColor`/phase) plus a lunar reflection approximation; the final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour), and `cloudLightTransmittance()` is shared with Moonlight cloud shadows. Phase 9: the cheap cloud-shadow path also includes the mid/high tiers for `sky.atmosphereQuality >= 1` (Medium/High/Ultra), keeping surface and fog cloud shadows consistent while Low stays low-tier-only. |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit Moon: galactic-to-world rotation, physical view direction for stars/Milky Way, refraction-lifted apparent Moon direction and artistic magnification/vertical compression from `SkyUniform`, airmass/transmittance, real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback, and `celestialMoonBoundaryDebug()` for physical-vs-apparent rings. |
 | `AuroraIfs.glsl` | Shared IFS description for the aurora compute passes and sky sampler after Inigo Quilez's IFS-fractal article: domain constants (`AURORA_EXTENT`, `AURORA_AZ_SPAN`, `AURORA_EL_SPAN`, `AURORA_EL_CENTER`, `AURORA_LAYERS`, `AURORA_MAX_ITERATIONS`, `AURORA_CHAINS = 4`; duplicated in `SkyRenderer.cpp`), four affine contractions scaled so `sum |det A| ≈ 0.4991 < 1`, `auroraIfsMap`, determinant-weighted `auroraIfsPick`, `auroraIfsTwist`, base-4 `auroraIfsAddress` and `auroraIfsRand`. Pulls `noise/Perlin.glsl` for the PCG hash. |
@@ -62,6 +65,25 @@ the type is declared in [`../../ubo/SkyUniform.glsl`](../../ubo/SkyUniform.glsl)
 and mirrored by `src/render/gpu/ubo/SkyUniform.hpp`. Model and parameter details:
 [`docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex`](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and
 [`docs/specs/celestial-sky.md`](../../../docs/specs/celestial-sky.md).
+
+## Physical atmosphere LUTs and terrain fog (Phase 9)
+
+`AtmosphereLut.glsl` is the shader half of the CPU-baked LUTs (`AtmosphereLut`):
+64×32 RGBA32F transmittance at scene set binding 49 and 32×24×24 RGBA32F
+sky-view LUT at binding 50. The physical model (`sky.atmosphereModel.x >= 0.5`
+with `atmosphereEnabled`) uses `atmospherePhysicalSky()` for the sky radiance,
+`atmosphereSunDisc()` for the limb-darkened sun disc with LUT extinction,
+`atmosphereSunAttenuation()` for direct-sun extinction on lighting
+(`atmosphereLighting.x` strength) and `atmosphereAmbientTint()` for the
+analytic ambient sky tint (`atmosphereLighting.y` strength); `atmosphereSkyEnvironment()`
+returns the shared sky/reflection environment (physical LUT or legacy
+horizon/zenith gradient). The RADV-sensitive water-only octree pipeline
+(`OCTREE_WATER_ONLY_SHADE`) includes `AtmosphereCheap.glsl` instead, which
+provides the same three function names with analytic Rayleigh/Mie/ozone
+coefficients and no `sampler3D` call graph. `TerrainFog.glsl` (post binding 44)
+samples the 64×64 climate-derived terrain/fog-potential map and adds a bounded
+terrain-hugging fog layer on top of global fog; `atmosphereFogMap.x < 0.5` or a
+zero density leaves the legacy path unchanged.
 
 ## Atmospheric SDF weather mode
 

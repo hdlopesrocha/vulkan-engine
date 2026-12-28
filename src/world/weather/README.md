@@ -44,10 +44,14 @@ the active scene through the live mirror.
 | `AuroraType.hpp` | `AuroraType` enum (`Ifs = 0`, `RidgedNoise`, `Plasma`, `PlasmaVortex`, `VerticalVolumetric`, `Count`), display names `kAuroraTypeNames` (`"IFS Fractal"`, `"Ridged Noise"`, `"Plasma Curtain"`, `"Plasma Vortex"`, `"Vertical Volumetric"`) and `kAuroraTypeCount`; mirrored into `SkyUniform::auroraType`. |
 | `AuroraSettings.hpp/.cpp` | Selectable aurora pattern (`type`; IFS GPU chaos-game texture or procedural ridged-noise/plasma/plasma-vortex/vertical-volumetric): enable, intensity, drift speed, coverage density threshold, elevation fade, nonlinear twist/warp, IFS iterations (chaos-game steps per compute sample chain), glow and low/high colours; `lerpAurora()` switches `enabled`/`type` at halfway and clamps `type`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
-| `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
+| `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`/`Ultra`) mirrored into `SkyUniform.atmosphereQuality`; concrete budgets live in `AtmosphereQualityProfile`. |
+| `AtmosphereModel.hpp` | `AtmosphereModel` enum (`ArtisticGradient = 0`, `PhysicalScattering = 1`) selecting the legacy authored sky gradient or the physical LUT sky/scattering path; mirrored into `SkyUniform.atmosphereModel.x`. |
+| `AtmosphereQualityProfile.hpp` | Deterministic four-tier budget table (`forQuality(AtmosphereQuality)`): effective CPU LUT bake dimensions (transmittance 32×16..64×32, sky-view 12×8×8..32×24×24), sky integration steps (4..16), volumetric cloud-shadow taps (1/2/4/6), local-fog taps (1/2/4/6), cloud raymarch scale (0.5..2.0) and light-step cap (1..4), mid/high cloud-shadow inclusion, precipitation density scale (0.5..1.25) and `temporalAccumulation = false`; `name()`. |
+| `AtmosphereLut.hpp/.cpp` | CPU-baked compact atmospheric lookup tables: 64×32 RGBA32F transmittance LUT and 32×24×24 RGBA32F sky-view LUT (single scattering + multiple-scattering approximation, Rayleigh/Mie/ozone, planet radius 6360 km, top 100 km). `bake(settings, quality)` uses the tier's effective resolution/steps into fixed-capacity resident arrays; CPU sample mirrors (`sampleTransmittance`, `sunTransmittance`, `sampleSkyRaw`, `sampleSky`), `valid()`, `memoryBytes()`. No GPU resources or Vulkan dependency; shader twin `shaders/includes/weather/AtmosphereLut.glsl`. |
+| `AtmosphereFogMap.hpp/.cpp` | Compact CPU-baked 64×64 RGBA32F terrain/fog-potential map built from the existing Phase 8 `ClimateField` (R terrain elevation m, G local fog potential 0..1, B relative humidity, A moisture availability). `build(field, resolution)`, `clear()`, `valid()`, bounds getters, bilinear `sample(x, z)`, `localDensityAt(worldPos, densityPerMeter, heightMeters)` and `memoryBytes()`; invalid maps leave global fog unchanged. |
 | `AtmosphericSdfSurfaceMode.hpp` | `AtmosphericSdfSurfaceMode` enum (`Solid = 0`, `Water = 1`) selecting the atmospheric-SDF surface shading (scene material/lighting response or the water palette/Fresnel response). Packed into `SkyUniform.atmSdfMotion.z`. |
 | `AtmosphericSdfMaskMode.hpp` | `AtmosphericSdfMaskMode` enum (`Disabled = 0`, `Perlin = 1`, `RidgedPerlin = 2`) selecting the cell-space repetition mask that gates and scales each SDF cell into blobs. Packed into `SkyUniform.atmSdfMask.x`. |
-| `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget, the `raysEnabled` master for the cloud-shadow ray quadrature and the nested `AtmosphericSdfSettings atmosphericSdf` block. Read by the sky UBO fill and the Atmosphere tab. |
+| `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, sky model (`model`: PhysicalScattering/ArtisticGradient), physical extensions (`absorption` ozone, `multiScattering`, `skyExposure`, `sunAttenuation`, `ambientSkyLight`), terrain-aware local fog (`localFogDensity`/`localFogHeight`/`localFogRange`/`localFogWindResponse`), quality tier (`Low`/`Medium`/`High`/`Ultra`), volumetric step override (`0` = quality-profile tier budget, positive clamped 1..8), the `raysEnabled` master for the cloud-shadow ray quadrature and the nested `AtmosphericSdfSettings atmosphericSdf` block. Read by the sky UBO fill, the LUT bake signature and the Atmosphere tab. |
 | `VolumetricSunlightPreset.hpp` | `VolumetricSunlightPreset` enum (`Disabled`, `SubtleClearAtmosphere`, `BrightSunlight`, `ForestSunbeams`, `IndoorWindowRays`, `MistyMorning`, `DenseFog`, `CinematicGodRays`, `Count`) for the shadow-aware volumetric sunlight panel and headless selector. |
 | `VolumetricDebugView.hpp` | `VolumetricDebugView` enum (`Off`, `FinalVolumetricOutput`, `Density`, `SunlightVisibility`, `ShadowVisibility`, `ScatteringContribution`, `AccumulatedTransmittance`, `Count`). |
 | `VolumetricSunlightSettings.hpp/.cpp` | Plain-old-data settings for `Settings::volumetricSunlight`: master enable/crepuscular gates, intensity/scattering/max distance/density/resolution/samples/early-out, sun/shadow/shaft controls, Rayleigh/Mie/anisotropy/forward/backward/scattering colour, height/homogeneous/scale-height/reference-altitude/local density/local range, cloud-shadow gate/strength, temporal accumulation/history/depth rejection and debug view; preset application, sanitisation, stable names and settings signature. The settings persist in `.vksettings` across scenes; the weather system never writes them. |
@@ -142,16 +146,18 @@ climate state.
 | `DirectionalLight` (active scene's `LightCollection`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. Weather writes the scene's first directional light only. |
 | `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`/`illusionEnabled`/`illusionMaxMagnification`/`illusionHorizonInfluence`/`illusionCurve`/`atmosphericRefraction`/`atmosphericCompression`/`haloEnabled`/`haloIntensity`/`haloRadiusDeg`/`moonlightEnabled`/`moonlightIntensity`/`moonlightColor`/`moonlightPhaseIntensity`/`moonlightAtmosphericAttenuation`/`moonlightShadows`/`moonlightShadowSoftness`; `aurora.enabled`/`type`/`intensity`/`speed`/`coverage`/`height`/`twist`/`iterations`/`glow`/`colorLow`/`colorHigh` (sanitised on write, `type` clamped to a valid `AuroraType`). `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
-| `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget, `raysEnabled` and the nested `atmosphericSdf` block stay user-owned (weather never writes them; `atmosphericSdf` persists across transitions). |
+| `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. The Phase 9 fields (`model`, `absorption`, `multiScattering`, `skyExposure`, `sunAttenuation`, `ambientSkyLight`, `localFogDensity`/`height`/`range`/`windResponse`), quality/step budget, `raysEnabled` and the nested `atmosphericSdf` block stay user-owned (weather never writes them; `atmosphericSdf` persists across transitions). |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
 | Snow (`SnowSettings`) | Live block uploaded in the sky UBO: temperature/lapse/melt/freeze, amount, SDF height, slope thresholds, organic noise, colour/roughness. The raymarch folds it into the field and the solid shader blends the albedo. |
 | Dust (`DustSettings`) | Live block uploaded in the sky UBO (`dustMode`/`dustShape`/`dustWarp`/`dustMaterial`/`dustColor`/`dustWind`): procedural 3D noise + fBm + turbulence volume, animated domain warp, ground layer height/base altitude, shared-wind response, raymarch steps/range, brightness and colour. The post-process composites it before the atmosphere. |
 | Foliage | `foliageTint` and `foliageTintStrength` are uploaded in the scene UBO. `shaders/includes/weather/Foliage.glsl` applies them to grass blades/impostors, `MaterialKind::Foliage` solid materials (grass biome layers + tree leaves) and the captured leaf mask of tree impostors, preserving the albedo luminance. |
 | Wind (`WindSettings`) | `fbmAmplitude` (peak m/s) and `speed` (evolution) only; the rest of the block (`enabled`, fBm shape, per-blade sway, tornado slots) stays authored in the Wind tab. The single live instance is `VegetationRenderer::getWindSettings()` and feeds vegetation, clouds, water and fire; the Minimal graphics preset clears its `enabled` master. All tornado slots start inactive (ambient fBm wind only; funnels are opt-in), and the legacy bladed vertex shader scales sway/drag by `clamp(billboardScale/10, 0.05, 2.0)`. |
 
-Per-tier cloud enable flags, atmosphere quality, water refraction/blur, the
-volumetric-sunlight block and the wind field shape are intentionally *not*
-driven by weather; those are local quality/look choices authored in their tabs.
+Per-tier cloud enable flags, atmosphere model/quality/physical scattering and
+local-fog controls, water refraction/blur, the volumetric-sunlight block and
+the wind field shape are intentionally *not* driven by weather; those are local
+quality/look choices authored in their tabs (and by the Phase 9
+`VULKAN_ATMOSPHERE_*` headless overrides).
 The shadow-aware volumetric pass consumes the weather-authored sun colour,
 direction and cloud shadow field through the shared scene/sky UBOs, while its
 own medium/phase/temporal controls live in `VolumetricSunlightSettings`.
@@ -320,6 +326,29 @@ density (>= 0). The `[Weather]` log line reports `aurora=<0|1>`,
 boot and the same overrides are reasserted after every scene switch/load, so
 headless captures remain deterministic.
 
+## Physical atmosphere and quality tiers (Phase 9)
+
+`AtmosphereSettings::model` defaults to `PhysicalScattering`, which replaces
+the authored day gradient with the baked `AtmosphereLut` sky radiance and adds
+LUT-derived sun disc/transmittance/ambient sky terms across the sky, solid,
+water, dynamic-SDF, grass, foliage, tree-impostor, SDF and post shaders
+(`AtmosphereLut.glsl`; the RADV-sensitive water-only octree shader uses the
+analytic twin `AtmosphereCheap.glsl`). `ArtisticGradient` keeps the legacy
+horizon/zenith path. `AtmosphereQuality` has four tiers (`Low`, `Medium`,
+`High`, `Ultra`); `AtmosphereQualityProfile::forQuality` defines the
+monotonic budget table (effective LUT bake resolution/integration steps,
+cloud-shadow taps, local-fog taps, cloud raymarch/light-step caps,
+precipitation density scale and `temporalAccumulation = false`) consumed by
+the CPU LUT baker, `SkySphere` packing and the post composite. Local/valley
+fog reads the `AtmosphereFogMap` 64×64 climate-derived terrain/fog-potential
+map (R elevation, G fog potential, B humidity, A moisture) along a bounded
+number of quality-scaled taps; without a valid map the global fog path is
+unchanged. `AtmosphereLut.hpp`/`AtmosphereFogMap.hpp` are Vulkan-free and
+tested by `tests/atmosphere_phase9_test.cpp` (90 checks) through
+`scripts/test_atmosphere_phase9.sh`; CPU/GPU benchmarks live in
+`scripts/bench_atmosphere_phase9.sh`/`scripts/bench_atmosphere_phase9_gpu.sh`
+and the Maximum-mode visual sweep in `scripts/test_physical_atmosphere.sh`.
+
 ## Related documentation
 
 - [../lighting/README.md](../lighting/README.md) — scene-owned light types and collections.
@@ -329,6 +358,7 @@ headless captures remain deterministic.
 - [../vulkan/renderer/sky/README.md](../vulkan/renderer/sky/README.md) — sky renderer and the `SkyUniform` inputs.
 - [../docs/specs/weather.md](../docs/specs/weather.md) — design notes and tuning guide.
 - [../docs/specs/celestial-sky.md](../docs/specs/celestial-sky.md) — Milky Way photograph and moon model.
+- [../docs/specs/physical-atmosphere-sky-volumetrics.md](../docs/specs/physical-atmosphere-sky-volumetrics.md) — Phase 9 physical atmosphere, quality tiers, terrain fog and precipitation design/evidence.
 
 ## `.vkweather` climate profiles and deterministic simulation
 

@@ -25,6 +25,19 @@ compute passes:
 layout(set = 0, binding = 33) uniform sampler2DArray skyAuroraTex;
 ```
 
+`AtmosphereLut.glsl` declares the Phase 9 physical LUT samplers (scene set):
+
+```glsl
+layout(set = 0, binding = 49) uniform sampler2D atmosphereTransmittanceLut;
+layout(set = 0, binding = 50) uniform sampler3D atmosphereSkyLut;
+```
+
+`TerrainFog.glsl` declares the post-process terrain/fog-potential map:
+
+```glsl
+layout(set = 0, binding = 44) uniform sampler2D atmosphereFogMapTex;
+```
+
 `WindField.glsl` declares the shared wind block:
 
 ```glsl
@@ -79,8 +92,49 @@ transmittance without marching.
 
 - `float atmosphereDecayShape(float x)` — `(1 - exp(-x)) / x`, Taylor-stable near 0.
 - `float atmosphereRayIntegral(float originY, float dirY, float length, float refAlt, float falloff)` — closed-form integral of the exponential height profile along a ray.
-- `vec3 atmosphereSunTransmittance(vec3 pos, vec3 sunDir)` — sun transmittance through the same atmosphere.
-- `vec3 atmosphereViewOpticalDepth(vec3 origin, vec3 dir, float distance)` — per-channel view optical depth.
+- `vec3 atmosphereSunTransmittance(vec3 pos, vec3 sunDir)` — sun transmittance through the same atmosphere, including the Phase 9 ozone/Chappuis absorbing layer (25 km centre, 15 km e-folding; coefficient `(0.65, 1.0, 0.30) * 1.4e-6 * max(sky.atmosphereModel.y, 0)`).
+- `vec3 atmosphereViewOpticalDepth(vec3 origin, vec3 dir, float distance)` — per-channel view optical depth, also including the ozone layer term.
+
+### `AtmosphereLut.glsl`
+
+Requires the canonical `sky` block and declares bindings 49/50. Constants:
+`ATMOSPHERE_LUT_PI`, `ATMOSPHERE_LUT_TOP = 100000.0` (metres, matches
+`AtmosphereLut.hpp`), `ATMOSPHERE_SUN_ANGULAR_RADIUS = 0.00465` (~0.266°).
+The LUTs are regenerated only when `AtmosphereSettings` scattering/quality
+change (`SkyRenderer::update`); per-pixel evaluation is a few texture fetches
+plus analytic altitude scaling, never a ray-march.
+
+- `float atmosphereLutSaturate(float v)` — clamp to [0,1].
+- `vec3 atmosphereLutTransmittance(float altitudeMeters, float cosZenith)` — bilinear transmittance lookup (`uv = (acos(cosZenith)/π, sqrt(clamp(altitude/100000,0,1)))`).
+- `vec3 atmosphereLutSkyRaw(vec3 dir, vec3 sunDir)` — sky-view LUT lookup without altitude correction: relative azimuth `u`, `sqrt((1 + view.y)/2)` elevation, `sqrt((1 + sun.y)/2)` sun elevation.
+- `vec3 atmospherePhysicalSky(vec3 dir, vec3 sunDir, float cameraAltitudeMeters)` — physical sky radiance with altitude density scaling and relative-blue transmittance correction; mirrors `AtmosphereLut::sampleSky`.
+- `vec3 atmosphereLutSunTransmittance(vec3 sunDir, float cameraAltitudeMeters)` — LUT transmittance along the sun direction.
+- `vec3 atmosphereSunAttenuation(vec3 sunDir, float altitudeMeters)` — direct-sun extinction for lighting consumers; returns unit when atmosphere is off, the physical model is inactive (`sky.atmosphereModel.x < 0.5`) or `atmosphereLighting.x <= 0.001`.
+- `vec3 atmosphereAmbientTint(vec3 sunDir, float altitudeMeters)` — analytic altitude/ambient sky tint (cool blue by day, warm at low sun, dim cool blue at night); unit when disabled or `atmosphereLighting.y <= 0.001`.
+- `vec3 atmosphereSkyEnvironment(vec3 dir, vec3 sunDir, float altitudeMeters)` — shared reflection/environment sky radiance (physical LUT with below-horizon fade and night blend, or legacy horizon/zenith gradient).
+- `vec3 atmosphereSunDisc(vec3 viewDir, vec3 sunDir, vec3 lightColor, float altitudeMeters)` — limb-darkened physical sun disc radiance with LUT extinction; returns 0 when atmosphere is off or physical model inactive.
+
+### `AtmosphereCheap.glsl`
+
+Analytic twin for the RADV-sensitive water-only octree shader
+(`OCTREE_WATER_ONLY_SHADE`); same entry-point names/contracts as the
+`AtmosphereLut.glsl` lighting/environment helpers, no LUT samplers:
+
+- `vec3 atmosphereSunAttenuation(vec3 sunDir, float altitudeMeters)` — analytic airmass + altitude-scaled Rayleigh/Mie/ozone extinction blended by `atmosphereLighting.x`.
+- `vec3 atmosphereAmbientTint(vec3 sunDir, float altitudeMeters)` — same analytic ambient tint as `AtmosphereLut.glsl`.
+- `vec3 atmosphereSkyEnvironment(vec3 dir, vec3 sunDir, float altitudeMeters)` — analytic Rayleigh/Mie phase sky with low-sun horizon warm tint and night blend (legacy gradient fallback).
+
+### `TerrainFog.glsl`
+
+Requires `sky`, `Atmosphere.glsl`'s `atmosphereInscatter()`, and binding 44
+`atmosphereFogMapTex` (64×64 RGBA32F: R terrain elevation m, G local fog
+potential [0,1], B relative humidity, A moisture availability; origin/inv size
+in `sky.atmosphereFogMap`/`atmosphereFogMapRect`).
+
+- `float terrainFogHash(vec3 p)` — deterministic per-pixel dither hash (no temporal noise).
+- `vec4 terrainFogSampleWorld(vec3 p)` — clamped map lookup at world XZ; zero when `atmosphereFogMap.x < 0.5`.
+- `float terrainFogOpticalDepth(vec3 origin, vec3 dir, float L, float jitter)` — bounded local fog optical depth over `min(L, atmosphereFog.z)` using `taps = clamp(atmosphereQualityParams.y, 1, 6)`: samples the map at jittered stratifications, applies exponential height falloff above sampled terrain (`atmosphereFog.y`), fog potential, precipitation visibility boost, cold-fog boost and shared-wind pattern drift (`cloudWindDrift * atmosphereFog.w * 0.25`), plus humidity boost from `climateSnowMelt.w` when `climateSnow.x > 0.5`.
+- `vec3 applyTerrainFog(vec3 color, vec3 origin, vec3 dir, float L, vec3 skyRadiance, vec3 sunDir, float cloudTrans, float dayFactor)` — composites the extra local optical depth with the global `atmosphereInscatter()` model (channel-weighted transmittance `(0.96,1.0,1.04)`); returns `color` unchanged when disabled or optical depth is negligible.
 - `float atmosphereRayleighPhase(float mu)` — `(1 + mu²)` Rayleigh phase.
 - `float atmosphereMiePhase(float mu, float g)` — Henyey-Greenstein Mie phase.
 - `vec3 atmosphereScatterChromaticity(vec3 rayDir, vec3 sunDir, vec3 origin)` — normalized in-scatter colour.
@@ -250,7 +304,7 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 - `float cloudShadowField(vec2 xz, int tier)` — default-softness shadow field.
 - `float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap)` — sun transmittance from a point.
 - `float cloudSunTransmittance(vec3 worldPos, vec3 sunDirTo)` — full-quality sun transmittance.
-- `float cloudSunTransmittanceLite(vec3 worldPos, vec3 sunDirTo)` — cheap sun transmittance.
+- `float cloudSunTransmittanceLite(vec3 worldPos, vec3 sunDirTo)` — cheap sun transmittance; Phase 9 `cloudSunTransmittanceEx(..., cheap=true)` includes the mid/high tiers when `sky.atmosphereQuality >= 1` (Medium/High/Ultra) and only the low tier on Low.
 - `float cloudShadowAt(vec3 worldPos)` — combined cloud shadow used by terrain/vegetation/water.
 - `vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor)` — single-sample cloud colour for the sky reflection term.
 - `vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode)` — debug visualisation.
@@ -542,10 +596,11 @@ Shared constants:
 
 ## Contracts
 
-- Binding contracts: `SkyUniform sky` is set 0 binding 6 (binding 21 in the post-process set); `skyStarMap` is binding 29; the lunar albedo/normal/packed-surface maps are bindings 30/31/32; `skyAuroraTex` is a `sampler2DArray` at binding 33; `WindField windField` is binding 27. All are declared by this folder; do not redeclare them in consumers.
+- Binding contracts: `SkyUniform sky` is set 0 binding 6 (binding 21 in the post-process set); `skyStarMap` is binding 29; the lunar albedo/normal/packed-surface maps are bindings 30/31/32; `skyAuroraTex` is a `sampler2DArray` at binding 33; `WindField windField` is binding 27; `atmosphereTransmittanceLut` is binding 49 and `atmosphereSkyLut` (`sampler3D`) is binding 50 (scene set); `atmosphereFogMapTex` is post-process set 0 binding 44. All are declared by this folder; do not redeclare them in consumers.
 - All sky parameters arrive in `SkyUniform sky`; the type is canonical and mirrored by `src/render/gpu/ubo/SkyUniform.hpp`. Do not redeclare the block in more than one include of a module.
 - `MoonAtmosphere.glsl` itself declares no bindings and is included by `CelestialSphere.glsl` and `Atmosphere.glsl`; it reads only `sky`.
 - `Atmosphere.glsl` deliberately does not depend on `ubo`; it takes the sun direction and ray origin explicitly. It clamps optical depth so transmittance stays finite in [0,1].
+- `AtmosphereLut.glsl` returns the legacy/unit path whenever the atmosphere is disabled or `sky.atmosphereModel.x < 0.5`, so `AtmosphereSettings::model = ArtisticGradient` preserves the pre-Phase 9 look; `AtmosphereCheap.glsl` is included only by `OCTREE_WATER_ONLY_SHADE` water paths and exposes the same names so shared water call sites compile unchanged. `TerrainFog.glsl` is a no-op unless `sky.atmosphereEnabled != 0u`, `sky.atmosphereFogMap.x > 0.5` and `sky.atmosphereFog.x > 0.0`; host fog-map packing supplies origin/inv size and climate coverage/mean temperature in `SkyUniform`.
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
 - Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. Stars, constellations and the Milky Way use the physical view direction only and are unaffected by Moon Illusion; only the Moon disc and halo use `sky.moonApparentDirection`/`moonApparentMagnification`/`moonAtmosphereParams`. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
 - `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields and the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`); type 0 additionally reads the frame's layer of `skyAuroraTex` (binding 33, layer `sky.auroraFrame`). The texture is produced before the sky pass by [`computation/weather/`](../../computation/weather/API.md); the 3-layer array is a frame-in-flight ring, not temporal accumulation, and each frame replays deterministic per-thread orbits, so the density is stable and only the twist phase animates it. Both sky shaders call `auroraRadiance(dir, 1 - dayFactor)` and add it before the cloud march. Shared early-outs return zero when `auroraEnabled == 0u`, by day (`nightMask <= 0.001`), below the horizon (`dir.y <= 0`) or with `auroraIntensity <= 0`, so an aurora-free sky is unchanged; the type 0 sampler also returns zero outside the texture patch or when the sampled density is 0. Types 1..4 (`AuroraVariants.glsl`) are procedural sky-fragment functions with no extra bindings or textures and consume all shared controls directly in the sampler (`auroraCoverage`, `auroraTwist`, `auroraGlow`, `auroraHeight`, colours, intensity, speed/time), while `auroraIterations` remains IFS-only. Type dispatch is numeric `int(sky.auroraType + 0.5)` with 0 Ifs, 1 RidgedNoise, 2 Plasma, 3 PlasmaVortex, 4 VerticalVolumetric; invalid/out-of-range/non-finite values fall back to 0. All variants produce additive linear RGB radiance with the shared horizon fade `smoothstep(0, 0.08, dir.y)` and top fade `1 - smoothstep(top*0.72, top, dir.y)` (`top = max(sky.auroraHeight, 0.05)`) multiplied by `nightMask`; procedural direction domains avoid the equirect azimuth seam (the vortex uses a world-space tangent projection rather than an azimuth angle). Values are sanitised by `SkySphere::fillSkyUniform` (`src/world/weather/AuroraSettings.hpp`); the IFS domain constants are duplicated in `SkyRenderer.cpp` and must match `AuroraIfs.glsl`. Type 0 limitations: fixed 256x256 single azimuth/elevation patch, 8-bit quantised per-bin mean address (colour bands are per cell), and compute cost scales with `iterations` per thread (262144 accumulate threads at 256x256). Procedural limitations/costs: RidgedNoise evaluates two domain-warp Perlin taps plus 4- and 2-octave ridged fBm; Plasma and PlasmaVortex are sine-only; VerticalVolumetric evaluates 12 constant-bound `perlinNoise3D` samples per pixel (one per step) plus per-step coverage/glow gates. Types 1..4 have no texture-patch restriction and are plain direction/time functions safe in both the on-screen sky and equirect shaders.

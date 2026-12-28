@@ -14,7 +14,8 @@ include the owning header directly rather than an umbrella.
 | `weather::Preset` | `WeatherPreset.hpp` | `Clear = 0`, `PartlyCloudy`, `Overcast`, `Rain`, `Storm`, `Fog`, `Snow`, `Count` | Weather modifiers applied on top of the season by `applyPreset()`. |
 | `weather::TimeOfDay` | `WeatherTimeOfDay.hpp` | `Dawn = 0`, `Morning`, `Noon`, `Afternoon`, `Sunset`, `Night`, `Count` | Sun position/tint profiles applied by `applyTimeOfDay()`. |
 | `AuroraType` | `AuroraType.hpp` | `Ifs = 0`, `RidgedNoise = 1`, `Plasma = 2`, `PlasmaVortex = 3`, `VerticalVolumetric = 4`, `Count` | Selectable aurora pattern (IFS GPU chaos-game texture vs procedural ridged-noise/plasma/plasma-vortex/vertical-volumetric); mirrored into `SkyUniform::auroraType`. |
-| `AtmosphereQuality` | `AtmosphereQuality.hpp` | `Low = 0`, `Medium = 1`, `High = 2` | Mirrored into `SkyUniform.atmosphereQuality`; included by `AtmosphereSettings.hpp`. |
+| `AtmosphereModel` | `AtmosphereModel.hpp` | `ArtisticGradient = 0`, `PhysicalScattering = 1` | Master sky-radiance model; `PhysicalScattering` evaluates the baked Rayleigh/Mie/ozone LUTs, `ArtisticGradient` keeps the authored gradient. Mirrored into `SkyUniform.atmosphereModel.x`; included by `AtmosphereSettings.hpp`. |
+| `AtmosphereQuality` | `AtmosphereQuality.hpp` | `Low = 0`, `Medium = 1`, `High = 2`, `Ultra = 3` | Mirrored into `SkyUniform.atmosphereQuality` and `atmosphereQualityParams.x`; concrete budgets in `AtmosphereQualityProfile`; included by `AtmosphereSettings.hpp`. |
 | `AtmosphericSdfSurfaceMode` | `AtmosphericSdfSurfaceMode.hpp` | `Solid = 0`, `Water = 1` | Atmospheric-SDF surface shading mode; mirrored into `SkyUniform.atmSdfMotion.z` and included by `AtmosphericSdfSettings.hpp`. |
 | `AtmosphericSdfMaskMode` | `AtmosphericSdfMaskMode.hpp` | `Disabled = 0`, `Perlin = 1`, `RidgedPerlin = 2` | Cell-space SDF repetition mask mode; mirrored into `SkyUniform.atmSdfMask.x` and included by `AtmosphericSdfSettings.hpp`. |
 | `VolumetricSunlightPreset` | `VolumetricSunlightPreset.hpp` | `Disabled = 0`, `SubtleClearAtmosphere`, `BrightSunlight`, `ForestSunbeams`, `IndoorWindowRays`, `MistyMorning`, `DenseFog`, `CinematicGodRays`, `Count` | Built-in Volumetric Lighting presets. |
@@ -84,11 +85,99 @@ renderers and editor tabs by path (`src/world/weather/SkySettings.hpp`, ...):
 | `MoonPreset` | `MoonPreset.hpp` | `Realistic = 0`, `Cinematic`, `Exaggerated`, `Count`; `kMoonPresetNames`, `kMoonPresetCount`; `applyMoonPreset(MoonSettings&, MoonPreset)`. |
 | `AuroraSettings` | `AuroraSettings.hpp` | Selectable aurora pattern: `enabled` master, `type` (`AuroraType`, default `Ifs`), `intensity`, `speed`, `coverage` (0..1 density threshold; IFS maps it to `(1-coverage)*2.5`, procedural types to their smoothstep core/halo), `height` (elevation top fade), `twist` (nonlinear/warp strength), `iterations` (8..48 IFS steps per compute sample chain, after burn-in `max(1, iterations/4)`; used only by `Ifs`), `glow` (halo/softness weight), `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
-| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
+| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms (`rayleigh`, `mie`, `mieAnisotropy`, `scatteringScale`, `atmosphereHeight`, `scatteringStrength`, `sunScattering`, `ambientTinting`, `maxDistance`), Phase 9 physical fields (`model`, `absorption` ozone multiplier, `multiScattering`, `skyExposure`, `sunAttenuation`, `ambientSkyLight`), terrain-aware local fog (`localFogDensity`, `localFogHeight`, `localFogRange`, `localFogWindResponse`), cloud-shadow softness, quality tier, `volumetricSteps` (default `0` = quality-profile tier budget; positive override clamped 1..8), `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
 | `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, configurable positioning (`positionMode` 0 Fibonacci / 1 blue-noise IGN / 2 Perlin FBM, `fbmFrequency`, `fbmOctaves`, `jitter`, `seed`), mask mode (`maskMode` Disabled/Perlin/RidgedPerlin, `maskFrequency`, `maskOctaves`, `maskThreshold`, `maskMinScale`), optional `windDrivenPositions` and `organicRotation` motion toggles (both default off), `surfaceMode` Solid/Water with `brushIndex` (scene material/brush index, 0..255), distance fade/march range, appearance and conservative `boundRadius()`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
 | `DustSettings` | `DustSettings.hpp` | Procedural ground flying-dust volume (3D noise/fBm/turbulence, animated domain warp, shared wind), raymarch reach/steps, brightness and colour; `lerpDust()`. |
 | `VolumetricSunlightSettings` | `VolumetricSunlightSettings.hpp` | Shadow-aware volumetric sunlight block stored in `Settings::volumetricSunlight` (disabled by default): `enabled`, `crepuscular`, `intensity`, `scattering`, `maxDistance`, `density`, `resolutionScale` (0.25..1.0), `samples` (8..128), `earlyOutTransmittance`, `sunScattering`, `sunShadows`, `shadowMaxDistance`, `shadowSoftness`, `shadowSteps` (1..256), `shadowCellSize` (0 = auto), `shaftIntensity`, `shaftContrast`, `shaftAnisotropy`, `rayleigh`, `mie`, `mieAnisotropy`, `forwardScattering`, `backwardScattering`, `color`, `homogeneousFog`, `scaleHeight`, `referenceAltitude`, `localDensity`, `localRange`, `cloudShadows`, `cloudShadowStrength`, `temporalEnabled`, `temporalHistory` (0..0.97), `depthRejection`, `debugView`. Helpers: `volumetricSunlightPresetName()`, `volumetricSunlightPresetDisplayName()`, `volumetricDebugViewName()`, `volumetricDebugViewDisplayName()`, `sanitizeVolumetricSunlightSettings()`, `applyVolumetricSunlightPreset()`, `volumetricSunlightSettingsSignature()`; constants `kVolumetricSunlightPresetCount`, `kVolumetricDebugViewCount`. |
+
+### `AtmosphereQualityProfile` (`AtmosphereQualityProfile.hpp`)
+
+Deterministic per-tier budget table (all members public, default-constructible
+aggregate):
+
+```cpp
+struct AtmosphereQualityProfile {
+    int transmittanceWidth, transmittanceHeight; // effective CPU bake size (resident LUT stays 64x32)
+    int skyLutAzimuth, skyLutElevation, skyLutSunElevation; // effective 3D bake dims (resident 32x24x24)
+    int skyIntegrationSteps;
+    int volumetricShadowSteps;
+    int localFogSamples;
+    float cloudRaymarchScale;
+    int cloudLightSteps;
+    bool cloudShadowMidHigh;
+    float precipitationDensityScale;
+    bool temporalAccumulation; // always false (no temporal history buffer)
+    static constexpr AtmosphereQualityProfile forQuality(AtmosphereQuality q);
+    static constexpr const char* name(AtmosphereQuality q);
+};
+```
+
+| Tier | Transmittance | Sky LUT | Integration | Cloud-shadow taps | Local-fog taps | Cloud raymarch scale / light steps | Mid/high cloud shadow | Precip density scale |
+|---|---|---|---|---|---|---|---|---|
+| `Low` | 32×16 | 12×8×8 | 4 | 1 | 1 | 0.5 / 1 | no | 0.5 |
+| `Medium` | 48×24 | 16×12×12 | 8 | 2 | 2 | 1.0 / 2 | yes | 0.75 |
+| `High` | 64×32 | 24×16×16 | 12 | 4 | 4 | 1.5 / 3 | yes | 1.0 |
+| `Ultra` | 64×32 | 32×24×24 | 16 | 6 | 6 | 2.0 / 4 | yes | 1.25 |
+
+### `AtmosphereLut` (`AtmosphereLut.hpp`)
+
+CPU-baked compact atmospheric LUTs; owns no GPU resources and is Vulkan-free.
+Resident storage is fixed capacity (`kTransmittanceStorageWidth = 64`,
+`kTransmittanceStorageHeight = 32`, `kSkyStorageWidth = 32`,
+`kSkyStorageHeight = 24`, `kSkyStorageDepth = 24`, RGBA32F row-major; sky x
+fastest, then y, then z); `kPlanetRadius = 6360000`, `kTopAltitude = 100000`.
+
+```cpp
+void bake(const AtmosphereSettings& settings, AtmosphereQuality quality);
+bool valid() const;
+int transmittanceWidth() const; int transmittanceHeight() const;
+int skyWidth() const; int skyHeight() const; int skyDepth() const;
+int effectiveTransmittanceWidth() const; int effectiveTransmittanceHeight() const;
+int effectiveSkyWidth() const; int effectiveSkyHeight() const; int effectiveSkyDepth() const;
+int integrationSteps() const;
+const std::vector<float>& transmittanceRGBA() const;
+const std::vector<float>& skyRGBA() const;
+glm::vec3 sampleTransmittance(float altitudeMeters, float cosZenith) const;
+glm::vec3 sunTransmittance(float altitudeMeters, const glm::vec3& sunDir) const;
+glm::vec3 sampleSkyRaw(const glm::vec3& dir, const glm::vec3& sunDir) const;
+glm::vec3 sampleSky(const glm::vec3& dir, const glm::vec3& sunDir,
+                    float cameraAltitudeMeters) const;
+std::size_t memoryBytes() const;
+```
+
+Transmittance LUT = view-zenith × altitude optical depth of Rayleigh + Mie +
+ozone through a spherical atmosphere; sky-view LUT = relative sun azimuth ×
+view elevation × sun elevation radiance from single scattering plus the
+multiple-scattering approximation. `bake()` is deterministic for one
+settings/quality pair; CPU sample methods mirror the GLSL lookup formulas in
+`shaders/includes/weather/AtmosphereLut.glsl`.
+
+### `AtmosphereFogMap` (`AtmosphereFogMap.hpp`)
+
+Compact CPU-baked terrain + local-fog potential map derived from the Phase 8
+`ClimateField` (no duplicate climate model). `kDefaultResolution = 64`;
+64×64 RGBA float stores R = terrain elevation (m), G = local fog potential
+[0,1] (humidity/wetness/valley pooling/cold fog), B = relative humidity, A =
+moisture availability.
+
+```cpp
+bool build(const ClimateField& field, int resolution = kDefaultResolution);
+void clear();
+bool valid() const;
+int width() const; int height() const;
+float originX() const; float originZ() const;
+float sizeX() const; float sizeZ() const;
+glm::vec4 sample(float x, float z) const; // clamped; (height, fogPotential, humidity, moisture)
+const std::vector<float>& rgba() const;
+std::size_t memoryBytes() const;
+float localDensityAt(const glm::vec3& worldPos, float densityPerMeter,
+                     float heightMeters) const;
+```
+
+`build()` returns false when the field is disabled/invalid or its bounds are
+degenerate; `sample()` is bilinear clamped to map bounds; `localDensityAt()`
+is the CPU mirror of the shader local-fog density used by tests.
 
 `AuroraSettings` is evaluated on the GPU. `type` is packed into
 `SkyUniform::auroraType` at offset 484 (0..`kAuroraTypeCount - 1`; invalid
@@ -412,6 +501,12 @@ public:
   (`type` clamped to 0..`kAuroraTypeCount - 1`, `intensity`/`speed` >= 0,
   `coverage`/`glow` in 0..1, `height` in 0.05..1, `twist` in 0..4,
   `iterations` in 8..48, colours >= 0) and its `enabled` master is preserved.
+- `capture()`/`write()` still own only the legacy fog/scattering fields
+  (`fogColor`, `fogDensity`, `fogDistanceDensity`, `scatteringScale`,
+  `sunScattering`, `ambientTinting`); the Phase 9 `AtmosphereSettings` model,
+  absorption/multi-scattering/exposure/sun/ambient fields, local-fog fields,
+  quality/volumetric budget, `raysEnabled` and `atmosphericSdf` stay
+  user-owned and are never overwritten by weather transitions.
 - `applyEnvOverrides()` also reads `VULKAN_AURORA` (0/1),
   `VULKAN_AURORA_INTENSITY` and `VULKAN_AURORA_TYPE` and writes them into the
   live `SkySettings::aurora` block; enabling with no radiance lifts `intensity`
