@@ -1,6 +1,7 @@
 #include "src/world/trees/TreeImpostor.hpp"
 
 #include "src/world/vegetation/MaterialVegetationContext.hpp"
+#include "src/world/vegetation/VegetationDensityField.hpp"
 
 #include <algorithm>
 #include <array>
@@ -855,10 +856,14 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                               std::vector<glm::vec2>& occupiedCenters,
                               const ForestMask* forestMask,
                               const MaterialVegetationContext* vegetation,
-                              bool fullDensity) {
+                              bool fullDensity,
+                              const VegetationDensityField* densityField,
+                              std::vector<glm::vec3>* globalAccepted) {
     FamilyForest layout;
     layout.family = family;
     if (maxTrees == 0) return layout;
+    const bool environmental =
+        densityField != nullptr && densityField->valid();
 
     constexpr float kMargin = 384.0f;
     // Mapped OSM woodland uses one candidate per 32 m cell; the unmasked
@@ -900,7 +905,30 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const bool mappedForest = forestMask != nullptr && !forestMask->empty();
     const bool latticeForest = mappedForest || fullDensity;
     const float cellSize = latticeForest ? kMappedCellSize : kProceduralCellSize;
-    const float minNormalY = mappedForest ? 0.90f : 0.985f;
+    // Environmental profiles own the slope suitability (including steep pine/
+    // scrub belts); the legacy hard gate is relaxed only when the field is
+    // enabled, while the original behavior stays bit-identical when null.
+    const float minNormalY =
+        environmental ? 0.72f : (mappedForest ? 0.90f : 0.985f);
+    const auto profileMinSpacing = [&](int treeFamily,
+                                       float fallback) -> float {
+        if (!environmental) return fallback;
+        const auto& profiles = densityField->profiles();
+        const std::size_t count =
+            std::min<std::size_t>(profiles.size(), 32u);
+        float spacing = fallback;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!densityField->profileEnabled(i)) continue;
+            const VegetationProfile& vegProfile = profiles[i];
+            if (vegProfile.layer != VegetationLayer::Tree &&
+                vegProfile.layer != VegetationLayer::SmallTree) {
+                continue;
+            }
+            if (vegProfile.treeFamily != treeFamily) continue;
+            spacing = std::min(spacing, vegProfile.minSpacing);
+        }
+        return std::max(spacing, densityField->config().minimumSpacingMeters);
+    };
     const float patchThreshold = mappedForest ? -0.25f : kPatchThreshold;
     const auto rejected = [&](float x, float z, float y,
                               const glm::vec3& normal, int material) {
@@ -957,23 +985,48 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
-            float landDensity = landbrush::treeDensity(material);
+            float baseLandDensity = landbrush::treeDensity(material);
             if (vegetation != nullptr && material >= 0) {
                 const VegetationSample veg =
                     vegetation->sampleAt(static_cast<uint32_t>(material), position,
                                          column.normal);
-                landDensity = veg.density.w;
+                baseLandDensity = veg.density.w;
+            }
+            float landDensity = baseLandDensity;
+            float environmentalDensity = 1.0f;
+            if (environmental) {
+                VegetationDensitySample densitySample;
+                if (!densityField->sampleTreeFamilyMaximum(
+                        x, z, static_cast<int>(family), densitySample) ||
+                    !densitySample.valid || !densitySample.enabled ||
+                    densitySample.density <= 0.001f) {
+                    continue;
+                }
+                environmentalDensity =
+                    std::clamp(densitySample.density, 0.0f, 1.0f);
+                landDensity = baseLandDensity * environmentalDensity;
             }
             if (!mappedForest && landDensity <= 0.0f) continue;
 
             float score = potential(x, z, material);
-            score += landDensityBias * (landDensity - 0.45f);
+            // The coarse score shapes legacy grove candidates. In
+            // environmental mode the density field owns thinning/thresholds,
+            // so use the base material density here instead of subtracting a
+            // low environmental multiplier and rejecting every cell.
+            score += landDensityBias *
+                     ((environmental ? baseLandDensity : landDensity) - 0.45f);
+            if (environmental) {
+                score += 0.35f * (environmentalDensity - 0.5f);
+            }
             float density = 0.0f;
             if (mappedForest) {
                 density = forestMask->coverage(x, z, kDensityRadius);
                 score += kDensityBias * (density - 0.5f);
             }
-            if (score < patchThreshold) continue;
+            if (!(environmental && latticeForest) &&
+                score < patchThreshold) {
+                continue;
+            }
 
             const int cellIndex = static_cast<int>(cells.size());
             cells.push_back(ForestCell{ix, iz, glm::vec2(x, z), score, density,
@@ -1029,6 +1082,61 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
+
+            if (environmental) {
+                VegetationDensitySample densitySample;
+                if (!densityField->sampleTreeFamilyMaximum(
+                        x, z, static_cast<int>(family), densitySample) ||
+                    !densitySample.valid || !densitySample.enabled) {
+                    continue;
+                }
+                const float density =
+                    std::clamp(densitySample.density, 0.0f, 1.0f);
+                if (density <= 0.001f) continue;
+                // Deterministic world-cell occupancy: the same candidate is
+                // accepted or rejected independently of iteration order.
+                const uint32_t gateHash = hashU32(key ^ 0x27d4eb2fu);
+                const float gate =
+                    static_cast<float>(gateHash & 0x00ffffffu) / 16777216.0f;
+                if (gate > density) continue;
+                const VegetationProfile* vegProfile =
+                    densityField->profileAt(
+                        static_cast<std::size_t>(densitySample.profileIndex));
+                const float spacing = std::max(
+                    densityField->config().minimumSpacingMeters,
+                    vegProfile != nullptr
+                        ? vegProfile->minSpacing
+                        : profileMinSpacing(static_cast<int>(family),
+                                            kMinTreeSpacing));
+                if (spacing > 0.0f && globalAccepted != nullptr) {
+                    bool tooClose = false;
+                    for (const glm::vec3& other : *globalAccepted) {
+                        const glm::vec2 delta(other.x - x, other.z - z);
+                        if (glm::dot(delta, delta) < spacing * spacing) {
+                            tooClose = true;
+                            break;
+                        }
+                    }
+                    if (tooClose) continue;
+                }
+                // Also respect the deterministic material/forest gate when
+                // a material context is supplied.
+                if (vegetation != nullptr && material >= 0) {
+                    const VegetationSample veg = vegetation->sampleAt(
+                        static_cast<uint32_t>(material), position,
+                        column.normal);
+                    if (veg.forest != nullptr) {
+                        if (!vegetation->treeCandidateAccepted(position,
+                                                               *veg.forest))
+                            continue;
+                        if (column.normal.y < veg.forest->minNormalY ||
+                            position.y > veg.forest->maxHeight)
+                            continue;
+                    }
+                }
+                if (globalAccepted != nullptr)
+                    globalAccepted->push_back(position);
+            }
 
             Spot spot;
             spot.position = position;
@@ -1369,6 +1477,16 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                     if (position.y > forestConfig->maxHeight) continue;
                 }
             }
+            VegetationDensitySample envDensity;
+            if (environmental) {
+                if (!densityField->sampleTreeFamilyMaximum(
+                        x, z, static_cast<int>(family), envDensity) ||
+                    !envDensity.valid || !envDensity.enabled ||
+                    envDensity.density <= 0.001f) {
+                    continue;
+                }
+                landDensity *= std::clamp(envDensity.density, 0.0f, 1.0f);
+            }
             if (!mappedForest && landDensity <= 0.0f) continue;
             // Stay inside the grove envelope; the softened threshold keeps a
             // natural ragged edge instead of a hard noise contour.
@@ -1390,15 +1508,41 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                 if (species->family != static_cast<int>(family)) continue;
                 minSpacing *= glm::clamp(species->spacingMultiplier, 0.1f, 4.0f);
             }
-            bool tooClose = false;
-            for (const glm::vec3& other : accepted) {
-                const glm::vec2 delta(other.x - x, other.z - z);
-                if (glm::dot(delta, delta) < minSpacing * minSpacing) {
-                    tooClose = true;
-                    break;
+            if (environmental) {
+                const VegetationProfile* vegProfile = densityField->profileAt(
+                    static_cast<std::size_t>(envDensity.profileIndex));
+                const float profileSpacing =
+                    vegProfile != nullptr ? vegProfile->minSpacing
+                                          : profileMinSpacing(
+                                                static_cast<int>(family),
+                                                kMinTreeSpacing);
+                minSpacing = std::max(
+                    {profileSpacing, densityField->config().minimumSpacingMeters,
+                     forestConfig != nullptr ? forestConfig->minSpacing : 0.0f});
+                // Environmental mode uses profile spacing as the primary
+                // control; keep an explicit species multiplier if authored.
+                if (species != nullptr) {
+                    minSpacing *= glm::clamp(species->spacingMultiplier, 0.1f,
+                                             4.0f);
                 }
             }
-            if (tooClose) continue;
+            auto spacingBlocked = [&](float px, float pz) {
+                const auto conflicts = [&](const std::vector<glm::vec3>& list) {
+                    for (const glm::vec3& other : list) {
+                        const glm::vec2 delta(other.x - px, other.z - pz);
+                        if (glm::dot(delta, delta) < minSpacing * minSpacing)
+                            return true;
+                    }
+                    return false;
+                };
+                if (conflicts(accepted)) return true;
+                if (environmental && globalAccepted != nullptr &&
+                    conflicts(*globalAccepted)) {
+                    return true;
+                }
+                return false;
+            };
+            if (spacingBlocked(x, z)) continue;
 
             Spot spot;
             spot.position = position;
@@ -1427,6 +1571,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                 (placed + layout.patches.size() * 2u) % treebiome::kGenerations);
             layout.spots.push_back(spot);
             accepted.push_back(spot.position);
+            if (environmental && globalAccepted != nullptr)
+                globalAccepted->push_back(spot.position);
             ++placed;
         }
 
@@ -1450,15 +1596,23 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               size_t treesPerFamily,
                               const ForestMask* forestMask,
                               const MaterialVegetationContext* vegetation,
-                              bool fullDensity) {
+                              bool fullDensity,
+                              const VegetationDensityField* densityField) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
+    // Optional cross-family spacing list for environmental placement so the
+    // three family passes cannot overlap at density-field boundaries.
+    std::vector<glm::vec3> environmentalAccepted;
+    const bool environmental = densityField != nullptr && densityField->valid();
+    if (environmental)
+        environmentalAccepted.reserve(treebiome::kFamilyCount * treesPerFamily);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         layout[family] = findFamilyForest(
             heightMap, mapVolume, static_cast<treebiome::Family>(family),
             treesPerFamily, occupiedCenters, forestMask, vegetation,
-            fullDensity);
+            fullDensity, densityField,
+            environmental ? &environmentalAccepted : nullptr);
     }
     return layout;
 }

@@ -28,6 +28,8 @@
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/operations/IntersectedDistanceFunction.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/vegetation/VegetationDensityField.hpp"
+#include "src/world/vegetation/VegetationProfileCatalog.hpp"
 
 // Shared brushes / texture projection used by the procedural components.
 #include "src/core/settings/FoliageSettings.hpp"
@@ -113,6 +115,27 @@ public:
         return environmentField_;
     }
 
+    // Optional Phase 3 environmental vegetation density field built when the
+    // scene-local vegetationDensity block is enabled; null otherwise.
+    std::shared_ptr<const VegetationDensityField> vegetationDensityField()
+        const override {
+        return vegetationDensityField_;
+    }
+
+    // Builds the scene-local vegetation density field from the already-built
+    // environmental field. Returns null when disabled or inputs are invalid.
+    static std::shared_ptr<const VegetationDensityField>
+    createVegetationDensityField(
+        const VegetationDensityConfig& config,
+        const std::shared_ptr<const EnvironmentalField>& field,
+        std::vector<VegetationProfile> profiles =
+            defaultVegetationProfiles()) {
+        if (!config.enabled || !field || !field->valid()) return {};
+        auto densityField = std::make_shared<VegetationDensityField>(
+            field, config, std::move(profiles));
+        return densityField->valid() ? densityField : nullptr;
+    }
+
     // Optional geological formation wrapper built only when the formation
     // block is enabled; null otherwise.
     std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface() const {
@@ -145,8 +168,10 @@ public:
         const BoundingBox& mapBox,
         float waterLevelMeters,
         const std::shared_ptr<const GeologicalFormation>& geologicalFormation
-            = {}) {
-        if ((!config.enabled && !config.formation.enabled) || !surface)
+            = {},
+        bool forceBuild = false) {
+        if ((!config.enabled && !config.formation.enabled && !forceBuild) ||
+            !surface)
             return {};
         EnvironmentFieldConfig sanitized = config;
         sanitized.sanitize();
@@ -346,11 +371,21 @@ public:
         // Build the optional CPU environmental field before mutating live
         // octree layers. It wraps the same selected height surface used by
         // terrain, water and forest; no second terrain sampler or SDF change.
+        // Environmental vegetation needs the field even when the standalone
+        // field/formation blocks are off, so force-build it for that case and
+        // give it a small exact-point cache for repeated patch-cell queries.
+        EnvironmentFieldConfig fieldConfig = settings.environment;
+        if (settings.vegetationDensity.enabled &&
+            fieldConfig.cacheCapacity == 0u) {
+            fieldConfig.cacheCapacity = 8192u;
+        }
         environmentField_ = createEnvironmentField(
-            settings.environment, heightSurface, mapBox, selectedWaterLevel,
-            geologicalSurface_ ? geologicalSurface_->formation() : nullptr);
+            fieldConfig, heightSurface, mapBox, selectedWaterLevel,
+            geologicalSurface_ ? geologicalSurface_->formation() : nullptr,
+            settings.vegetationDensity.enabled);
         if (settings.environment.enabled ||
-            settings.environment.formation.enabled) {
+            settings.environment.formation.enabled ||
+            settings.vegetationDensity.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -362,6 +397,29 @@ public:
                               ? ", formation=on"
                               : "")
                       << ")" << std::endl;
+        }
+
+        // Optional Phase 3 environmental vegetation density field. Disabled
+        // (default) allocates nothing and leaves placement unchanged.
+        vegetationDensityField_.reset();
+        if (settings.vegetationDensity.enabled) {
+            vegetationDensityField_ = createVegetationDensityField(
+                settings.vegetationDensity, environmentField_);
+            if (vegetationDensityField_) {
+                std::cout << "\tOpenWorld.loadScene: vegetation density field ("
+                          << vegetationDensityField_->enabledProfileCount()
+                          << " profiles, clustering="
+                          << vegetationDensityField_->config().clustering
+                          << ", patchScale="
+                          << vegetationDensityField_->config()
+                                 .forestPatchScaleMeters
+                          << " m, " << vegetationDensityField_->memoryBytes()
+                          << " B)" << std::endl;
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: vegetation density field "
+                             "unavailable; using original vegetation behavior"
+                          << std::endl;
+            }
         }
 
         // Align terrain, water and the scene-local forest on one 8,192 m root
@@ -504,6 +562,7 @@ private:
         sceneforest::BuildSettings settings =
             sceneforest::makeBuildSettings(forestFoliage_);
         settings.fullDensity = fullDensityForest;
+        settings.vegetationDensity = vegetationDensityField_;
         settings.treeUvScale = glm::vec2(kTextureUvScale);
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
@@ -546,6 +605,7 @@ private:
     int terrainBrushIndex_ = -1;
     OpenWorldTerrainSettings terrainSettings_;
     std::shared_ptr<const EnvironmentalField> environmentField_;
+    std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
     std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;

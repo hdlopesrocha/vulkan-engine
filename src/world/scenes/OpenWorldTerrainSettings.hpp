@@ -5,6 +5,7 @@
 #include "src/world/terrain/FibonacciTerrainParameters.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 #include "src/world/terrain/OpenWorldTerrainAlgorithm.hpp"
+#include "src/world/vegetation/VegetationDensityConfig.hpp"
 
 // Per-Open-World-scene terrain selection and independent parameter blocks.
 // The default constructor initializes ClassicFbm from
@@ -17,6 +18,9 @@ struct OpenWorldTerrainSettings {
     OpenWorldSurface::Parameters classicFbm;
     FibonacciTerrainParameters fibonacci;
     EnvironmentFieldConfig environment;
+    // Optional Phase 3 environmental vegetation density distribution. Disabled
+    // by default so existing material-driven vegetation behavior is unchanged.
+    VegetationDensityConfig vegetationDensity;
 
     OpenWorldTerrainSettings();
 

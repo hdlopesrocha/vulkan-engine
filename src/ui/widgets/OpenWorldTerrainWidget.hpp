@@ -7,9 +7,12 @@
 #include <utility>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
+#include "src/world/vegetation/VegetationDensityField.hpp"
 
 // Open World-only terrain generation panel. Owns a local draft of the active
 // tab's OpenWorldTerrainSettings; the algorithm selector is visible to the user
@@ -51,12 +54,28 @@ public:
         return environmentField_;
     }
 
+    // Read-only environmental vegetation density field built by the active Open
+    // World scene, if enabled. Used for diagnostics/debug-map preview only.
+    void setVegetationDensityField(
+        std::shared_ptr<const VegetationDensityField> field) {
+        if (vegetationDensityField_.get() != field.get()) {
+            vegetationDensityField_ = std::move(field);
+            vegetationDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const VegetationDensityField>&
+    vegetationDensityField() const {
+        return vegetationDensityField_;
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
     void drawGeologicalFormationControls(bool& changed);
     void drawEnvironmentFieldControls(bool& changed);
+    void drawVegetationDensityControls(bool& changed);
     void refreshGeologicalDebugMap();
+    void refreshVegetationDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -69,6 +88,17 @@ private:
     const EnvironmentalField* geologicalDebugField_ = nullptr;
     int geologicalDebugChannelLast_ = -1;
     bool geologicalDebugMapDirty_ = true;
+
+    std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
+    int vegetationDebugChannel_ = 0;
+    int vegetationDebugProfile_ = 0;
+    int vegetationDebugResolution_ = 48;
+    std::vector<std::uint32_t> vegetationDebugMap_;
+    const VegetationDensityField* vegetationDebugField_ = nullptr;
+    int vegetationDebugChannelLast_ = -1;
+    int vegetationDebugProfileLast_ = -1;
+    bool vegetationDebugMapDirty_ = true;
+
     bool sceneActive_ = false;
     bool busy_ = false;
     bool dirty_ = false;

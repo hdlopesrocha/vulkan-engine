@@ -238,8 +238,19 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildGrassScene(
         glm::vec3 posSum{0.0f};
         glm::vec3 normalSum{0.0f};
         size_t count = 0;
+        double densitySum = 0.0;
+        size_t densityCount = 0;
         std::array<uint32_t, 5> palette{};
     };
+    bool hasDensityWeights = false;
+    for (const VegetationBucket& bucket : buckets) {
+        if (!bucket.data) continue;
+        if (!bucket.data->densities.empty() &&
+            bucket.data->densities.size() == bucket.data->positions.size()) {
+            hasDensityWeights = true;
+            break;
+        }
+    }
     std::unordered_map<SpatialKey, Accum, SpatialKeyHash> groups;
     groups.reserve(4096);
     for (const VegetationBucket& bucket : buckets) {
@@ -247,6 +258,8 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildGrassScene(
         const auto& data = *bucket.data;
         const size_t n = data.positions.size();
         if (data.normals.size() != n || data.brushes.size() != n) continue;
+        const bool weighted =
+            hasDensityWeights && data.densities.size() == n;
         for (size_t i = 0; i < n; ++i) {
             if (skipMaterial >= 0 &&
                 static_cast<int>(data.brushes[i]) == skipMaterial)
@@ -260,6 +273,9 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildGrassScene(
             acc.posSum += p;
             acc.normalSum += nrm;
             ++acc.count;
+            acc.densitySum += weighted
+                ? std::clamp(data.densities[i], 0.0f, 1.0f) : 1.0;
+            ++acc.densityCount;
             ++acc.palette[static_cast<size_t>(
                 std::clamp(grassPaletteForMaterial(data.brushes[i]), 0, 4))];
         }
@@ -286,11 +302,29 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildGrassScene(
         keys.swap(sampled);
     }
 
-    const SdfDefinition def = makeGrassDefinition(
-        settings.patchSize, settings.heightScale, settings.density,
-        settings.windResponse, settings.flowerProbability,
-        settings.smallPlantProbability);
-    scene.addDefinition(def);
+    // Without density weights the historical single definition is retained
+    // bit-for-bit. With environmental weights, four continuous density tiers
+    // let patch instances thin out smoothly using the existing SDF repetition
+    // density parameter without any new shader or instance stride.
+    std::array<uint32_t, 4> densityTierDefinitions{};
+    uint32_t defaultDefinition = 0u;
+    if (hasDensityWeights) {
+        for (int tier = 1; tier <= 4; ++tier) {
+            const float factor = static_cast<float>(tier) * 0.25f;
+            const SdfDefinition def = makeGrassDefinition(
+                settings.patchSize, settings.heightScale,
+                settings.density * factor, settings.windResponse,
+                settings.flowerProbability, settings.smallPlantProbability);
+            densityTierDefinitions[static_cast<size_t>(tier - 1)] =
+                scene.addDefinition(def);
+        }
+    } else {
+        const SdfDefinition def = makeGrassDefinition(
+            settings.patchSize, settings.heightScale, settings.density,
+            settings.windResponse, settings.flowerProbability,
+            settings.smallPlantProbability);
+        defaultDefinition = scene.addDefinition(def);
+    }
     std::array<uint32_t, 5> materialIndices{};
     for (int pal = 0; pal < 5; ++pal)
         materialIndices[static_cast<size_t>(pal)] =
@@ -304,6 +338,18 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildGrassScene(
     for (const SpatialKey& key : keys) {
         const Accum& acc = groups[key];
         if (acc.count == 0) continue;
+        uint32_t definitionIndex = defaultDefinition;
+        if (hasDensityWeights) {
+            const float meanDensity = acc.densityCount > 0
+                ? static_cast<float>(acc.densitySum /
+                                     static_cast<double>(acc.densityCount))
+                : 0.0f;
+            if (meanDensity <= 0.02f) continue;
+            const int tier = std::clamp(
+                static_cast<int>(std::ceil(meanDensity * 4.0f)), 1, 4);
+            definitionIndex =
+                densityTierDefinitions[static_cast<size_t>(tier - 1)];
+        }
         glm::vec3 pos = acc.posSum / static_cast<float>(acc.count);
         glm::vec3 normal = acc.normalSum;
         const float n2 = glm::dot(normal, normal);
@@ -327,7 +373,7 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildGrassScene(
         inst.radiusScale = 1.0f;
         inst.intensity = 1.0f;
         inst.seed = hash01(key.x, key.y, key.z, 0x9e3779b9u) * 1000.0f;
-        inst.defIdx = 0u;
+        inst.defIdx = definitionIndex;
         inst.matIdx = materialIndices[static_cast<size_t>(palette)];
         PendingInstance pi;
         pi.inst = inst;

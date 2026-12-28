@@ -12,6 +12,7 @@
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/environment/GeologicalFormationClass.hpp"
 #include "src/world/environment/SoilClass.hpp"
+#include "src/world/vegetation/VegetationProfileCatalog.hpp"
 
 namespace {
 
@@ -88,6 +89,28 @@ std::uint32_t refinementBandColor(std::uint8_t band) {
         case 4: return packRgb(224, 148, 58);
         default: return packRgb(24, 24, 24);
     }
+}
+
+std::uint32_t mixDemoHash(std::uint32_t value) {
+    value ^= value >> 16u;
+    value *= 0x7feb352du;
+    value ^= value >> 15u;
+    value *= 0x846ca68bu;
+    value ^= value >> 16u;
+    return value;
+}
+
+std::uint32_t chunkOwnershipColor(float x, float z) {
+    constexpr float kChunkSize = 512.0f;
+    const int bx = static_cast<int>(std::floor(x / kChunkSize));
+    const int bz = static_cast<int>(std::floor(z / kChunkSize));
+    const std::uint32_t h = mixDemoHash(
+        static_cast<std::uint32_t>(bx) * 73856093u ^
+        static_cast<std::uint32_t>(bz) * 19349663u ^ 0x51ed270bu);
+    const auto r = static_cast<std::uint8_t>(48u + (h & 0x7fu));
+    const auto g = static_cast<std::uint8_t>(48u + ((h >> 8u) & 0x7fu));
+    const auto b = static_cast<std::uint8_t>(48u + ((h >> 16u) & 0x7fu));
+    return packRgb(r, g, b);
 }
 
 } // namespace
@@ -790,6 +813,274 @@ void OpenWorldTerrainWidget::drawEnvironmentFieldControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::refreshVegetationDebugMap() {
+    vegetationDebugMap_.clear();
+    vegetationDebugField_ = vegetationDensityField_.get();
+    vegetationDebugChannelLast_ = vegetationDebugChannel_;
+    vegetationDebugProfileLast_ = vegetationDebugProfile_;
+    vegetationDebugMapDirty_ = false;
+    if (!vegetationDensityField_ || !vegetationDensityField_->valid() ||
+        !vegetationDensityField_->environmentField() ||
+        vegetationDensityField_->profileCount() == 0) {
+        return;
+    }
+    const BoundingBox& bounds =
+        vegetationDensityField_->environmentField()->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(vegetationDebugResolution_, 8, 96);
+    const int profileCount =
+        static_cast<int>(vegetationDensityField_->profileCount());
+    const int profileIndex =
+        std::clamp(vegetationDebugProfile_, 0, profileCount - 1);
+    vegetationDebugMap_.resize(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(24, 24, 24));
+    const std::uint32_t seed = vegetationDensityField_->config().seed;
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            if (vegetationDebugChannel_ == 6) {
+                rgb = chunkOwnershipColor(x, z);
+            } else {
+                VegetationDensitySample sample;
+                if (vegetationDensityField_->sampleProfile(
+                        x, z, static_cast<std::size_t>(profileIndex),
+                        sample)) {
+                    switch (vegetationDebugChannel_) {
+                        case 0:
+                            rgb = heatColor(sample.environmentalSuitability);
+                            break;
+                        case 1:
+                            rgb = heatColor(sample.density);
+                            break;
+                        case 2:
+                            rgb = heatColor(sample.geologicalSuitability);
+                            break;
+                        case 3:
+                            rgb = heatColor(sample.moistureSuitability);
+                            break;
+                        case 4:
+                            rgb = heatColor(sample.environmentalSuitability *
+                                            sample.geologicalSuitability);
+                            break;
+                        case 5: {
+                            // Deterministic preview lattice (full-map density
+                            // sampler is used by the offline/benchmark fixture).
+                            const std::uint32_t h = mixDemoHash(
+                                static_cast<std::uint32_t>(col) * 73856093u ^
+                                static_cast<std::uint32_t>(row) * 19349663u ^
+                                seed ^ static_cast<std::uint32_t>(profileIndex) *
+                                           0x9e3779b9u);
+                            const float threshold =
+                                static_cast<float>(h & 0x00ffffffu) /
+                                16777216.0f;
+                            const bool accepted =
+                                sample.enabled &&
+                                threshold < std::clamp(sample.density, 0.0f,
+                                                       1.0f);
+                            rgb = accepted ? packRgb(232, 242, 178)
+                                           : packRgb(24, 32, 28);
+                            break;
+                        }
+                        default:
+                            break;
+                    }
+                }
+            }
+            vegetationDebugMap_[static_cast<std::size_t>(row) *
+                                    static_cast<std::size_t>(resolution) +
+                                static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawVegetationDensityControls(bool& changed) {
+    VegetationDensityConfig& veg = draft_.vegetationDensity;
+    if (ImGui::CollapsingHeader("Environmental Vegetation Density (Phase 3)",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "Optional deterministic vegetation density fields driven by the "
+            "existing EnvironmentalField and geological formation metadata. "
+            "Profiles shape grass, ground cover, shrub, rock and tree layers "
+            "with coherent patches, clearings and spacing. Disabled keeps the "
+            "original material/heightmap vegetation behavior exactly.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Environmental Vegetation Distribution", &veg.enabled,
+            "Build the scene-local density field and route existing tree/grass "
+            "placement through it (default off; original behavior remains the "
+            "fallback).");
+        if (veg.enabled) {
+            changed |= ImGuiComponents::SliderFloatField(
+                "Global Vegetation Density", &veg.globalDensity, 0.0f, 2.0f,
+                "%.2fx", "Overall multiplier across every vegetation profile.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Forest Density", &veg.forestDensity, 0.0f, 2.0f, "%.2fx",
+                "Multiplier for tree, small-tree and shrub profiles.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Grass Density", &veg.grassDensity, 0.0f, 2.0f, "%.2fx",
+                "Multiplier for grass and ground-cover profiles.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Vegetation Clustering", &veg.clustering, 0.0f, 1.0f, "%.2f",
+                "Controls patch contrast and clearings in the coherent "
+                "multi-scale spatial distribution.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Forest Patch Scale (m)", &veg.forestPatchScaleMeters, 32.0f,
+                2048.0f, "%.0f m",
+                "Broad wavelength scale of the coherent forest/vegetation "
+                "patches and clearings.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Environmental Influence", &veg.environmentalInfluence, 0.0f,
+                1.0f, "%.2f",
+                "Strength of the combined elevation/slope/moisture/rock/soil/"
+                "curvature suitability functions.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Geological Influence", &veg.geologicalInfluence, 0.0f, 1.0f,
+                "%.2f",
+                "Strength of geological class, formation class and rock "
+                "hardness suitability.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Slope Influence", &veg.slopeInfluence, 0.0f, 1.0f, "%.2f",
+                "Strength of the per-profile slope preference.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Moisture Influence", &veg.moistureInfluence, 0.0f, 1.0f,
+                "%.2f",
+                "Strength of static terrain moisture and derived water "
+                "proximity suitability.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Elevation Influence", &veg.elevationInfluence, 0.0f, 1.0f,
+                "%.2f", "Strength of the per-profile elevation range.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Minimum Spacing Override (m)", &veg.minimumSpacingMeters,
+                0.0f, 64.0f, "%.1f m",
+                "Optional global minimum spacing floor in metres (0 uses each "
+                "profile's spacing).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Vegetation LOD Distance (m)", &veg.lodDistanceMeters, 0.0f,
+                8192.0f, "%.0f m",
+                "Scene-local near/far impostor hand-off distance used by the "
+                "existing renderer while this Open World scene is active.");
+            ImGui::Separator();
+            ImGui::TextWrapped("Profile selection (species/ecological profiles)");
+            const auto& profiles = defaultVegetationProfiles();
+            for (std::size_t i = 0; i < profiles.size() && i < 32u; ++i) {
+                const std::uint32_t bit = 1u << i;
+                bool enabled =
+                    (veg.enabledProfileMask & bit) != 0u;
+                const std::string label = profiles[i].displayName + "##vegProfile" +
+                                          std::to_string(i);
+                const std::string tooltip =
+                    "Enable this vegetation profile. Layer: " +
+                    std::string(vegetationLayerName(profiles[i].layer)) +
+                    ", base density " +
+                    std::to_string(profiles[i].baseDensity);
+                if (ImGuiComponents::CheckboxField(
+                        label.c_str(), &enabled, tooltip.c_str())) {
+                    if (enabled) veg.enabledProfileMask |= bit;
+                    else veg.enabledProfileMask &= ~bit;
+                    changed = true;
+                }
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Vegetation density debug map (applied scene field)");
+        static const char* kDebugChannels[] = {
+            "Environmental Suitability", "Vegetation Density",
+            "Geological Influence", "Moisture Influence",
+            "Profile Suitability", "Final Placement Distribution",
+            "Chunk Ownership / Boundaries"};
+        int channel = vegetationDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "Vegetation Debug Channel", &channel, kDebugChannels, 7,
+                "Select the vegetation density diagnostic channel shown in "
+                "the CPU preview.")) {
+            vegetationDebugChannel_ = channel;
+            vegetationDebugMapDirty_ = true;
+        }
+        const auto& previewProfiles =
+            vegetationDensityField_ &&
+                    vegetationDensityField_->profileCount() > 0
+                ? vegetationDensityField_->profiles()
+                : defaultVegetationProfiles();
+        std::vector<const char*> profileNames;
+        profileNames.reserve(previewProfiles.size());
+        for (const VegetationProfile& profile : previewProfiles)
+            profileNames.push_back(profile.displayName.c_str());
+        int profileChoice = vegetationDebugProfile_;
+        if (!profileNames.empty() &&
+            ImGuiComponents::ComboField(
+                "Debug Profile", &profileChoice, profileNames.data(),
+                static_cast<int>(profileNames.size()),
+                "Profile used by the suitability/density/placement diagnostic "
+                "map preview.")) {
+            vegetationDebugProfile_ = profileChoice;
+            vegetationDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh Vegetation Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample the preview from the applied scene-local density "
+                "field.")) {
+            vegetationDebugMapDirty_ = true;
+        }
+        if (!vegetationDensityField_ || !vegetationDensityField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied vegetation density field. Enable environmental "
+                "vegetation and press Apply / Regenerate Terrain.");
+        } else {
+            if (vegetationDebugMapDirty_ ||
+                vegetationDebugField_ != vegetationDensityField_.get() ||
+                vegetationDebugChannelLast_ != vegetationDebugChannel_ ||
+                vegetationDebugProfileLast_ != vegetationDebugProfile_) {
+                refreshVegetationDebugMap();
+            }
+            if (!vegetationDebugMap_.empty()) {
+                const int resolution =
+                    std::clamp(vegetationDebugResolution_, 8, 96);
+                const float mapSize = 224.0f;
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const float cell = mapSize / static_cast<float>(resolution);
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb =
+                            vegetationDebugMap_[
+                                static_cast<std::size_t>(row) * resolution +
+                                static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                draw->AddRect(origin, ImVec2(origin.x + mapSize,
+                                             origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::TextDisabled(
+                    "Map %dx%d: columns = X min->max, rows = Z min->max. "
+                    "Heat maps use blue->red; placement preview is a "
+                    "deterministic density lattice; chunk ownership uses "
+                    "512 m buckets.",
+                    resolution, resolution);
+            }
+        }
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -829,9 +1120,11 @@ void OpenWorldTerrainWidget::render() {
     }
 
     ImGui::Separator();
+    drawEnvironmentFieldControls(changed);
+    ImGui::Separator();
     drawGeologicalFormationControls(changed);
     ImGui::Separator();
-    drawEnvironmentFieldControls(changed);
+    drawVegetationDensityControls(changed);
 
     if (changed) {
         draft_.sanitize();

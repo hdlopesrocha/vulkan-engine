@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
+#include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
 #include "src/world/landmarks/document/ModelDocument.hpp"
@@ -485,12 +486,14 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
     }
     auto table = std::move(job->table);
     auto previous = std::move(job->previous);
+    auto densityField = std::move(job->densityField);
     const RaymarchDirtyRegion dirty = job->dirty;
     const bool scoped = job->scoped;
     const uint64_t generation = job->generation;
     raymarchSamplesFuture_ = std::async(
         std::launch::async,
-        [table = std::move(table), previous = std::move(previous), dirty, scoped,
+        [table = std::move(table), previous = std::move(previous),
+         densityField = std::move(densityField), dirty, scoped,
          generation, vegContext = vegetationContext_.get()]() {
             RaymarchSamplesResult result;
             result.generation = generation;
@@ -499,7 +502,8 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
                                    result.buckets, result.totalSamples,
                                    result.grassPatches, result.sampledPatches,
                                    result.dirtyBuckets, result.replacedBuckets,
-                                   result.reusedPrevious, vegContext);
+                                   result.reusedPrevious, vegContext,
+                                   densityField.get());
             result.sampleMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - sampleStart).count();
             result.bucketCount = result.buckets ? result.buckets->size() : 0;
@@ -609,6 +613,11 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             job->dirty = result.dirty;
             job->generation = raymarchTable_.version;
             job->scoped = result.scoped;
+            if (scene::SceneTab* sampleTab = activeSceneTab();
+                sampleTab && sampleTab->builder()) {
+                job->densityField =
+                    sampleTab->builder()->vegetationDensityField();
+            }
             const bool samplesPending = static_cast<bool>(job->table);
             raymarchSamplesPublished_ = !samplesPending;
             if (samplesPending) startRaymarchSamples(std::move(job));
@@ -1054,7 +1063,7 @@ void MyApp::updateTreeRealLayer() {
             const float handoff = std::max(
                 0.0f, asset->impostorDistance > 0.0f
                           ? asset->impostorDistance
-                          : settings.impostorDistance);
+                          : effectiveVegetationLodDistance());
 
             // Render and Impostor are independent gates:
             //   Render on,  Impostor off -> real geometry at every distance
@@ -5350,6 +5359,23 @@ void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
     }
 }
 
+float MyApp::effectiveVegetationLodDistance() const {
+    if (!sceneManager_) return settings.impostorDistance;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (type == nullptr || type->id != scene::kOpenWorldType)
+        return settings.impostorDistance;
+    const scene::SceneTab& tab = sceneManager_->activeTab();
+    const SceneContentBuilder* builder = tab.builder();
+    if (builder == nullptr) return settings.impostorDistance;
+    const auto densityField = builder->vegetationDensityField();
+    if (!densityField || !densityField->valid() ||
+        !densityField->config().enabled) {
+        return settings.impostorDistance;
+    }
+    const float lod = densityField->config().lodDistanceMeters;
+    return std::isfinite(lod) && lod >= 0.0f ? lod : settings.impostorDistance;
+}
+
 bool MyApp::applyOpenWorldTerrain(
     const OpenWorldTerrainSettings& terrainSettings) {
     if (!sceneManager_ || !activeSceneIsOpenWorld()) return false;
@@ -5378,12 +5404,15 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
     if (!openWorld) {
         lastOpenWorldWidgetTab_ = nullptr;
         openWorldTerrainWidget->setEnvironmentField(nullptr);
+        openWorldTerrainWidget->setVegetationDensityField(nullptr);
         return;
     }
     scene::SceneTab* tab = activeSceneTab();
     if (!tab) return;
     openWorldTerrainWidget->setEnvironmentField(
         tab->builder() ? tab->builder()->environmentField() : nullptr);
+    openWorldTerrainWidget->setVegetationDensityField(
+        tab->builder() ? tab->builder()->vegetationDensityField() : nullptr);
     const bool tabChanged = tab != lastOpenWorldWidgetTab_;
     if (tabChanged) {
         lastOpenWorldWidgetTab_ = tab;

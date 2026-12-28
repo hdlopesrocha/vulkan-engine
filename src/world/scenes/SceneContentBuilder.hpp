@@ -12,6 +12,7 @@
 #include "src/geometry/octree/Octree.hpp"
 
 class EnvironmentalField;
+class VegetationDensityField;
 class IEventHandler;
 class SceneDocument;
 
@@ -93,6 +94,13 @@ public:
     // disabled. Borrowed as immutable shared state by UI/diagnostics/future
     // consumers; the loader owns its lifetime.
     virtual std::shared_ptr<const EnvironmentalField> environmentField() const {
+        return {};
+    }
+
+    // Optional scene-local environmental vegetation density field. Null when
+    // the scene type does not use it or environmental vegetation is disabled.
+    virtual std::shared_ptr<const VegetationDensityField>
+    vegetationDensityField() const {
         return {};
     }
 

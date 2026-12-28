@@ -16,6 +16,7 @@
 #include "src/world/vegetation/GrassPlacement.hpp"
 #include "src/geometry/octree/terrain/LandBrush.hpp"
 #include "src/world/vegetation/VegetationClump.hpp"
+#include "src/world/vegetation/VegetationDensityField.hpp"
 
 namespace app {
 
@@ -26,7 +27,8 @@ bool buildVegetationSamples(
         std::shared_ptr<const std::vector<VegetationBucket>>& bucketsOut,
         size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
         size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
-        const MaterialVegetationContext* vegetation) {
+        const MaterialVegetationContext* vegetation,
+        const VegetationDensityField* densityField) {
     (void)dirty;
     totalSamples = 0;
     grassPatches = 0;
@@ -60,6 +62,7 @@ bool buildVegetationSamples(
         std::vector<glm::vec3> positions;
         std::vector<glm::vec3> normals;
         std::vector<int> brushes;
+        std::vector<float> densities;
     };
     using ScratchMap = std::unordered_map<ChunkCoord, ScratchBucket, ChunkCoordHash>;
 
@@ -95,6 +98,7 @@ bool buildVegetationSamples(
             payload->positions = std::move(kv.second.positions);
             payload->normals = std::move(kv.second.normals);
             payload->brushes = std::move(kv.second.brushes);
+            payload->densities = std::move(kv.second.densities);
             bucket.data = std::move(payload);
             out->push_back(std::move(bucket));
         }
@@ -152,15 +156,50 @@ bool buildVegetationSamples(
             vegetationFactor = vegetation->sampleAt(
                 static_cast<uint32_t>(material), p, n).density.x;
         }
+        const bool environmental = densityField != nullptr &&
+                                   densityField->valid();
+        VegetationDensitySample environmentSample;
+        if (environmental) {
+            if (!densityField->sampleLayerMaximum(
+                    p.x, p.z, VegetationLayer::Grass, environmentSample) ||
+                !environmentSample.valid || !environmentSample.enabled ||
+                environmentSample.intrinsicDensity <= 0.001f) {
+                return;
+            }
+            vegetationFactor *= std::clamp(
+                environmentSample.intrinsicDensity, 0.0f, 1.0f);
+        }
         if (vegetationFactor <= 0.001f) return;
-        ++patches;
+
+        // World-space seed for environmental sampling so node/table order and
+        // chunk rebuild history cannot change emitted tuft positions.
+        const glm::vec3 cubeMin(cube.getMin());
+        uint32_t rng = environmental
+            ? (densityField->config().seed ^
+               grass::posHash(cubeMin + glm::vec3(0.5f * size)) ^
+               static_cast<uint32_t>(std::lround(size * 8.0f)) * 2654435761u)
+            : (static_cast<uint32_t>(nodeIndex * 2654435761u) ^ 0x9e3779b9u);
 
         // One sample per ~kDensity of the patch footprint, capped so a
         // coarse flat leaf cannot monopolise the instance budget.
         const float area = size * size * glm::clamp(n.y, 0.0f, 1.0f);
-        uint32_t count = static_cast<uint32_t>(std::lround(
-            static_cast<double>(area) * kDensity * vegetationFactor));
-        count = std::clamp(count, 1u, kMaxPerPatch);
+        const double expected =
+            static_cast<double>(area) * kDensity * vegetationFactor;
+        uint32_t count = 0;
+        if (environmental) {
+            // Allow zero samples / stochastic rounding so low suitability
+            // actually thins patches instead of forcing one tuft per node.
+            count = static_cast<uint32_t>(std::floor(expected));
+            const float fractional =
+                static_cast<float>(expected - static_cast<double>(count));
+            if (grass::randFloat(rng) < fractional) ++count;
+            if (count > kMaxPerPatch) count = kMaxPerPatch;
+            if (count == 0u) return;
+        } else {
+            count = static_cast<uint32_t>(std::lround(expected));
+            count = std::clamp(count, 1u, kMaxPerPatch);
+        }
+        ++patches;
         ++sampled;
 
         const glm::vec3 cellMin(cube.getMin());
@@ -168,8 +207,6 @@ bool buildVegetationSamples(
         const auto sdfAt = [&](float x, float y, float z) {
             return SDF::interpolate(sdf, glm::vec3(x, y, z), cube);
         };
-
-        uint32_t rng = static_cast<uint32_t>(nodeIndex * 2654435761u) ^ 0x9e3779b9u;
         for (uint32_t k = 0; k < count; ++k) {
             if (total >= limit) { hitLimit = true; return; }
             const float fx = grass::randFloat(rng);
@@ -198,9 +235,22 @@ bool buildVegetationSamples(
             // using the same deterministic field exposed by the
             // VegetationClump debug view. Depends only on world position so
             // scoped and full rebuilds stay identical at bucket boundaries.
-            if (grass::randFloat(rng) > vegetation::clumpAt(x, y, z)) continue;
+            float densityWeight = 1.0f;
+            if (environmental) {
+                const float spatial = densityField->spatialVariationAt(
+                    x, z, static_cast<std::size_t>(
+                                environmentSample.profileIndex));
+                const float gate = vegetation::clumpAt(x, y, z) * spatial;
+                if (grass::randFloat(rng) > gate) continue;
+                densityWeight = std::clamp(
+                    environmentSample.intrinsicDensity * spatial, 0.0f, 1.0f);
+            } else {
+                if (grass::randFloat(rng) > vegetation::clumpAt(x, y, z))
+                    continue;
+            }
 
-            if (accept(chunkOf(glm::vec3(x, y, z)), glm::vec3(x, y, z), n, material)) {
+            if (accept(chunkOf(glm::vec3(x, y, z)), glm::vec3(x, y, z), n,
+                       material, densityWeight)) {
                 ++total;
             }
         }
@@ -344,11 +394,14 @@ bool buildVegetationSamples(
                 emitNode(table.nodes[i], i, total, limit, patches, sampled,
                          hitLimit,
                          [&](const ChunkCoord& c, const glm::vec3& p,
-                             const glm::vec3& n, int material) {
+                             const glm::vec3& n, int material,
+                             float sampleDensity) {
                              ScratchBucket& bucket = buckets[c];
                              bucket.positions.push_back(p);
                              bucket.normals.push_back(n);
                              bucket.brushes.push_back(material);
+                             if (densityField != nullptr && densityField->valid())
+                                 bucket.densities.push_back(sampleDensity);
                              return true;
                          });
             }
@@ -396,7 +449,7 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation);
+                               freused, vegetation, densityField);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -434,12 +487,15 @@ bool buildVegetationSamples(
             }
             emitNode(rec, i, newTotal, limit, newPatches, newSampled, hitLimit,
                      [&](const ChunkCoord& c, const glm::vec3& p,
-                         const glm::vec3& n, int material) {
+                         const glm::vec3& n, int material,
+                         float sampleDensity) {
                          if (dirtyCoords.find(c) == dirtyCoords.end()) return false;
                          ScratchBucket& bucket = newBuckets[c];
                          bucket.positions.push_back(p);
                          bucket.normals.push_back(n);
                          bucket.brushes.push_back(material);
+                         if (densityField != nullptr && densityField->valid())
+                             bucket.densities.push_back(sampleDensity);
                          return true;
                      });
         }
@@ -449,7 +505,7 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation);
+                               freused, vegetation, densityField);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -473,6 +529,7 @@ bool buildVegetationSamples(
         payload->positions = std::move(kv.second.positions);
         payload->normals = std::move(kv.second.normals);
         payload->brushes = std::move(kv.second.brushes);
+        payload->densities = std::move(kv.second.densities);
         bucket.data = std::move(payload);
         merged->push_back(std::move(bucket));
         ++replacedBuckets;
@@ -500,7 +557,7 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation);
+                               freused, vegetation, densityField);
         auto indexByChunk = [](const std::shared_ptr<const std::vector<VegetationBucket>>& set) {
             std::unordered_map<ChunkCoord, const VegetationBucket*, ChunkCoordHash> map;
             if (set) {
@@ -517,12 +574,20 @@ bool buildVegetationSamples(
             if (!a->data || !b->data) return a->data == b->data;
             if (a->data->positions.size() != b->data->positions.size()) return false;
             if (a->data->positions.empty()) return true;
-            return std::memcmp(a->data->positions.data(), b->data->positions.data(),
-                               a->data->positions.size() * sizeof(glm::vec3)) == 0 &&
-                   std::memcmp(a->data->normals.data(), b->data->normals.data(),
-                               a->data->normals.size() * sizeof(glm::vec3)) == 0 &&
-                   std::memcmp(a->data->brushes.data(), b->data->brushes.data(),
-                               a->data->brushes.size() * sizeof(int)) == 0;
+            if (a->data->densities.size() != b->data->densities.size())
+                return false;
+            if (std::memcmp(a->data->positions.data(), b->data->positions.data(),
+                            a->data->positions.size() * sizeof(glm::vec3)) != 0 ||
+                std::memcmp(a->data->normals.data(), b->data->normals.data(),
+                            a->data->normals.size() * sizeof(glm::vec3)) != 0 ||
+                std::memcmp(a->data->brushes.data(), b->data->brushes.data(),
+                            a->data->brushes.size() * sizeof(int)) != 0) {
+                return false;
+            }
+            return a->data->densities.empty() ||
+                   std::memcmp(a->data->densities.data(),
+                               b->data->densities.data(),
+                               a->data->densities.size() * sizeof(float)) == 0;
         };
         bool same = true;
         size_t comparedBuckets = 0;

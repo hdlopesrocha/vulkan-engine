@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 
 #include <glm/glm.hpp>
 
@@ -11,6 +12,7 @@
 
 class ForestMask;
 class MaterialVegetationContext;
+class VegetationDensityField;
 
 namespace sceneforest {
 
@@ -52,6 +54,10 @@ struct BuildSettings {
     // strongest tree-bearing Material Group's rules/configuration instead of
     // the legacy material table.
     const MaterialVegetationContext* vegetation = nullptr;
+    // Optional Phase 3 environmental vegetation density field. Shared by value
+    // so background scene-forest workers keep it alive independently of the
+    // loader. Null preserves the original material/heightmap placement.
+    std::shared_ptr<const VegetationDensityField> vegetationDensity;
 
     // Optional species-profile selection for the three biome family layers.
     // Disabled by default so the existing hand-tuned nine-layer forest stays

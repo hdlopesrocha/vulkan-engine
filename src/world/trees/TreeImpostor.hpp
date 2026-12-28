@@ -16,6 +16,7 @@ class HeightMap;
 class BoundingSphere;
 class ForestMask;
 class MaterialVegetationContext;
+class VegetationDensityField;
 
 namespace tree {
 class TreeHandler;
@@ -60,7 +61,9 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               size_t treesPerFamily,
                               const ForestMask* forestMask = nullptr,
                               const MaterialVegetationContext* vegetation = nullptr,
-                              bool fullDensity = false);
+                              bool fullDensity = false,
+                              const VegetationDensityField* densityField =
+                                  nullptr);
 
 // Rasterizes the generated tree into a view atlas. The atlas is independent
 // of the world placements, so one baked model can be shared by Main, Lisbon

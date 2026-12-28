@@ -4157,6 +4157,10 @@ public:
     void applyHumanCharacterValidationCamera();
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
+    // Scene-local vegetation LOD hand-off: uses the active Open World density
+    // field's lodDistanceMeters when environmental vegetation is enabled, else
+    // the global Settings::impostorDistance.
+    float effectiveVegetationLodDistance() const;
     void setLabSceneActive(bool active);
     void onLabEdited(bool geometryRebuild);
     void requestLabRebuild();
@@ -4741,9 +4745,11 @@ public:
                     });
             }
         }
+        const float vegetationLodDistance = effectiveVegetationLodDistance();
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
             sceneRenderer->vegetationRenderer->setWindTime(sceneClock);
-            sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
+            sceneRenderer->vegetationRenderer->setImpostorDistance(
+                vegetationLodDistance);
         }
         if (sceneRenderer && sceneRenderer->foliageRenderer) {
             // Leaf cards follow the shared wind field's global speed: the fBm
@@ -4759,10 +4765,10 @@ public:
             // beyond it the atlas billboards own the tree, so cap the card
             // cull distance at the shared impostor distance.
             foliage::FoliageSettings drawSettings = settings.foliage;
-            if (settings.impostorDistance > 0.0f &&
+            if (vegetationLodDistance > 0.0f &&
                 (drawSettings.cullDistance <= 0.0f ||
-                 drawSettings.cullDistance > settings.impostorDistance)) {
-                drawSettings.cullDistance = settings.impostorDistance;
+                 drawSettings.cullDistance > vegetationLodDistance)) {
+                drawSettings.cullDistance = vegetationLodDistance;
             }
             sceneRenderer->foliageRenderer->setSettings(drawSettings);
             sceneRenderer->foliageRenderer->update(
@@ -5671,7 +5677,8 @@ public:
         // Settings::impostorDistance, so the impostor pass runs whenever
         // vegetation is enabled and the hand-off distance is set.
         const bool grassImpostorsEnabled =
-            settings.vegetationEnabled && settings.impostorDistance > 0.0f;
+            settings.vegetationEnabled &&
+            effectiveVegetationLodDistance() > 0.0f;
 
         // GPU IFS aurora density compute: active only for AuroraType::Ifs when
         // the sky renderer owns its aurora texture and the live AuroraSettings
@@ -6406,7 +6413,7 @@ public:
                         profiler_.markTop(shadeCmd, frameIdx, 30);
                         this->sceneRenderer->treeImpostorRenderer->draw(
                             this, shadeCmd, frameIdx, getMainDescriptorSet(),
-                            settings.impostorDistance);
+                            effectiveVegetationLodDistance());
                         profiler_.markBottom(shadeCmd, frameIdx, 31);
                     }
                     // Instanced leaf cards for the same trees. Alpha-cutout
@@ -6578,7 +6585,7 @@ public:
             // capture pattern as the other flags), so the skip condition and
             // the worker's empty branch coincide provably.
             const bool vegWantDraw = vegetationEnabled || grassImpostorsEnabled;
-            const float vegImpostorDist = settings.impostorDistance;
+            const float vegImpostorDist = effectiveVegetationLodDistance();
             const bool vegHasContent = sceneRenderer->vegetationRenderer
                 ? sceneRenderer->vegetationRenderer->hasDrawContent() : false;
             const bool vegRun = sceneRenderer->vegetationRenderer

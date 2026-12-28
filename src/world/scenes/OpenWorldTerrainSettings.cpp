@@ -91,6 +91,7 @@ void OpenWorldTerrainSettings::sanitize() {
 
     fibonacci = fibonacci.validated();
     environment.sanitize();
+    vegetationDensity.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -381,6 +382,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         env && env->isObject()) {
         environment.fromJson(*env);
     }
+    if (const geojson::Value* veg = node.find("vegetationDensity");
+        veg && veg->isObject()) {
+        vegetationDensity.fromJson(*veg);
+    }
     sanitize();
 }
 
@@ -397,5 +402,7 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     writeFibonacci(fibonacci, fib);
     documentJsonSetMember(root, "fibonacci", std::move(fib));
     documentJsonSetMember(root, "environmentField", environment.toJson());
+    documentJsonSetMember(root, "vegetationDensity",
+                          vegetationDensity.toJson());
     return root;
 }

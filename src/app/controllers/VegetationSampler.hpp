@@ -11,6 +11,7 @@
 #include "src/world/vegetation/MaterialVegetationContext.hpp"
 
 class MaterialVegetationContext;
+class VegetationDensityField;
 
 namespace app {
 
@@ -20,6 +21,10 @@ struct VegetationBucketData {
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
     std::vector<int> brushes;
+    // Optional, parallel to positions, only populated when the Phase 3
+    // environmental vegetation density field is enabled. Carries the expected
+    // local vegetation density for the SDF grass patch density tiers.
+    std::vector<float> densities;
 };
 
 struct VegetationBucket {
@@ -37,6 +42,7 @@ bool buildVegetationSamples(
     std::shared_ptr<const std::vector<VegetationBucket>>& bucketsOut,
     size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
     size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
-    const MaterialVegetationContext* vegetation);
+    const MaterialVegetationContext* vegetation,
+    const VegetationDensityField* densityField = nullptr);
 
 } // namespace app
