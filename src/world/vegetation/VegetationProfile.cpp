@@ -80,6 +80,21 @@ void VegetationProfile::sanitize() {
     clampArray(soilClassWeights);
     clampArray(formationClassWeights);
 
+    temperaturePreferenceC =
+        clampFinite(temperaturePreferenceC, 12.0f, -60.0f, 60.0f);
+    temperatureToleranceC =
+        clampFinite(temperatureToleranceC, 28.0f, 0.5f, 90.0f);
+    precipitationPreference =
+        clampFinite(precipitationPreference, 0.55f, 0.0f, 1.0f);
+    precipitationTolerance =
+        clampFinite(precipitationTolerance, 0.80f, 0.02f, 2.0f);
+    windExposurePreference =
+        clampFinite(windExposurePreference, 0.50f, 0.0f, 1.0f);
+    windExposureTolerance =
+        clampFinite(windExposureTolerance, 1.00f, 0.02f, 2.0f);
+    snowTolerance = clampFinite(snowTolerance, 0.65f, 0.0f, 1.0f);
+    climateInfluence = clampFinite(climateInfluence, 0.65f, 0.0f, 1.0f);
+
     baseDensity = clampFinite(baseDensity, 0.5f, 0.0f, 1.0f);
     maxDensity = clampFinite(maxDensity, 1.0f, 0.0f, 1.0f);
     minSpacing = clampFinite(minSpacing, 2.0f, 0.05f, 500.0f);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -23,6 +24,7 @@
 #include "src/world/weather/SnowSettings.hpp"
 #include "src/world/weather/WeatherPreset.hpp"
 #include "src/world/weather/WeatherSeason.hpp"
+#include "src/world/weather/WeatherClimateOverrides.hpp"
 #include "src/world/weather/WeatherState.hpp"
 #include "src/world/weather/WeatherTimeOfDay.hpp"
 #include "src/world/weather/WindSettings.hpp"
@@ -220,6 +222,22 @@ public:
     // Live dust block uploaded to the sky UBO (same pattern as snowSettings).
     DustSettings& dustSettings() { return dust_; }
     const DustSettings& dustSettings() const { return dust_; }
+    // Optional Phase 8 climate scalar overlay; disabled by default (exact
+    // legacy behavior). Applied in write() after seasonal/preset state.
+    void setClimateOverrides(const WeatherClimateOverrides& overrides) {
+        climateOverrides_ = overrides;
+        if (climateOverrides_.enabled) {
+            climateOverrides_.cloudCoverage =
+                std::clamp(climateOverrides_.cloudCoverage, 0.0f, 1.0f);
+            climateOverrides_.windScale =
+                std::clamp(climateOverrides_.windScale, 0.0f, 4.0f);
+            climateOverrides_.temperatureOffsetC = std::clamp(
+                climateOverrides_.temperatureOffsetC, -30.0f, 30.0f);
+        }
+    }
+    const WeatherClimateOverrides& climateOverrides() const {
+        return climateOverrides_;
+    }
 
     // ── Thunderstorms, GPU rain, lightning and dynamic surface water ─────
     // Live blocks owned by the scene weather system. The sky/rain/surface
@@ -296,6 +314,7 @@ private:
     float lightningElevationOverrideDeg_ = -1.0f;
     glm::vec3 foliageTint_{0.25f, 0.48f, 0.14f};
     float foliageTintStrength_ = 0.0f;
+    WeatherClimateOverrides climateOverrides_{};
 
     Season season_ = Season::Summer;
     float seasonScroll_ = 1.0f;  // Summer peak

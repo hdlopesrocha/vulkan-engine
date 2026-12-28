@@ -14,6 +14,8 @@
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
+#include "src/world/climate/ClimateField.hpp"
+#include "src/world/climate/ClimateWeatherModifiers.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
@@ -5402,6 +5404,180 @@ bool MyApp::applyOpenWorldTerrain(
     return true;
 }
 
+namespace {
+
+weather::Preset climatePresetForState(ClimateWeatherState state) {
+    switch (state) {
+        case ClimateWeatherState::Clear: return weather::Preset::Clear;
+        case ClimateWeatherState::Cloudy: return weather::Preset::PartlyCloudy;
+        case ClimateWeatherState::Overcast: return weather::Preset::Overcast;
+        case ClimateWeatherState::Rain: return weather::Preset::Rain;
+        case ClimateWeatherState::HeavyRain: return weather::Preset::Rain;
+        case ClimateWeatherState::Fog: return weather::Preset::Fog;
+        case ClimateWeatherState::Snow: return weather::Preset::Snow;
+        case ClimateWeatherState::Windy: return weather::Preset::PartlyCloudy;
+        case ClimateWeatherState::Storm: return weather::Preset::Storm;
+        case ClimateWeatherState::Count:
+        default: return weather::Preset::PartlyCloudy;
+    }
+}
+
+weather::PrecipitationKind climatePrecipitationForState(ClimateWeatherState state) {
+    switch (state) {
+        case ClimateWeatherState::Rain: return weather::PrecipitationKind::ModerateRain;
+        case ClimateWeatherState::HeavyRain: return weather::PrecipitationKind::HeavyRain;
+        case ClimateWeatherState::Storm:
+            return weather::PrecipitationKind::Thunderstorm;
+        default: return weather::PrecipitationKind::NoRain;
+    }
+}
+
+float climatePrecipitationIntensityForState(ClimateWeatherState state) {
+    switch (state) {
+        case ClimateWeatherState::Rain: return 1.0f;
+        case ClimateWeatherState::HeavyRain: return 1.8f;
+        case ClimateWeatherState::Storm: return 2.2f;
+        default: return -1.0f;
+    }
+}
+
+ClimateWeatherState deriveClimateWeatherState(const weather::WeatherSystem* system,
+                                              ClimateWeatherState fallback) {
+    if (!system) return fallback;
+    const weather::PrecipitationSettings& precip = system->precipitationSettings();
+    if (precip.enabled) {
+        switch (precip.kind) {
+            case weather::PrecipitationKind::Thunderstorm:
+            case weather::PrecipitationKind::SevereThunderstorm:
+                return ClimateWeatherState::Storm;
+            case weather::PrecipitationKind::HeavyRain:
+            case weather::PrecipitationKind::TorrentialRain:
+                return ClimateWeatherState::HeavyRain;
+            case weather::PrecipitationKind::Drizzle:
+            case weather::PrecipitationKind::LightRain:
+            case weather::PrecipitationKind::ModerateRain:
+                return ClimateWeatherState::Rain;
+            default: break;
+        }
+    }
+    switch (system->preset()) {
+        case weather::Preset::Clear: return ClimateWeatherState::Clear;
+        case weather::Preset::Overcast: return ClimateWeatherState::Overcast;
+        case weather::Preset::Rain: return ClimateWeatherState::Rain;
+        case weather::Preset::Storm: return ClimateWeatherState::Storm;
+        case weather::Preset::Fog: return ClimateWeatherState::Fog;
+        case weather::Preset::Snow: return ClimateWeatherState::Snow;
+        case weather::Preset::PartlyCloudy:
+        default:
+            if (system->snowSettings().amount > 0.5f &&
+                system->snowSettings().enabled)
+                return ClimateWeatherState::Snow;
+            return fallback == ClimateWeatherState::Windy
+                       ? ClimateWeatherState::Windy
+                       : ClimateWeatherState::Cloudy;
+    }
+}
+
+} // namespace
+
+void MyApp::applyOpenWorldClimateToWeather(const ClimateConfig& config) {
+    if (!activeWeather_) return;
+    const ClimateWeatherModifiers mods =
+        climateWeatherModifiers(config.weatherState);
+    WeatherClimateOverrides overrides;
+    overrides.enabled = true;
+    overrides.cloudCoverage =
+        std::clamp(config.cloudCoverage + mods.cloudCoverageOffset, 0.0f, 1.0f);
+    overrides.windScale =
+        std::clamp(config.windIntensity / 6.0f, 0.0f, 4.0f) * mods.windScale;
+    overrides.temperatureOffsetC =
+        config.temperatureOffsetC + mods.temperatureOffsetC;
+    activeWeather_->setClimateOverrides(overrides);
+    activeWeather_->setTransitionSeconds(config.weatherTransitionSeconds);
+    if (activeWeather_->hasWeatherProfile()) {
+        activeWeather_->setManualWeatherOverride(true);
+    }
+    const int seasonIndex = std::clamp(
+        static_cast<int>(config.season), 0,
+        static_cast<int>(weather::Season::Count) - 1);
+    activeWeather_->setSeason(static_cast<weather::Season>(seasonIndex));
+    activeWeather_->setSeasonScroll(config.seasonPosition());
+    activeWeather_->setPreset(climatePresetForState(config.weatherState));
+    activeWeather_->setPrecipitationKind(
+        climatePrecipitationForState(config.weatherState), true);
+    const float intensity =
+        climatePrecipitationIntensityForState(config.weatherState);
+    if (intensity > 0.0f) {
+        activeWeather_->setPrecipitationIntensityOverride(
+            std::min(intensity * config.precipitationIntensity, 4.0f));
+    } else {
+        activeWeather_->setPrecipitationIntensityOverride(-1.0f);
+    }
+    activeWeather_->apply();
+    climateWeatherOverridesApplied_ = true;
+}
+
+void MyApp::syncActiveClimate() {
+    const ClimateField* field = nullptr;
+    const void* tabPtr = nullptr;
+    if (activeSceneIsOpenWorld()) {
+        if (scene::SceneTab* tab = activeSceneTab()) {
+            tabPtr = tab;
+            if (tab->builder()) {
+                const std::shared_ptr<const ClimateField> shared =
+                    tab->builder()->climateField();
+                field = shared.get();
+            }
+        }
+    }
+    const bool active = field && field->valid() && field->config().enabled;
+    if (!active) {
+        if (climateWeatherOverridesApplied_ && activeWeather_ &&
+            tabPtr == lastClimateTab_ && lastClimateTab_ != nullptr) {
+            activeWeather_->setClimateOverrides({});
+            activeWeather_->apply();
+        }
+        if (lastClimateField_ != nullptr || lastClimateTab_ != nullptr ||
+            climateRender_.enabled) {
+            climateRender_ = ClimateRenderSettings{};
+            if (sceneRenderer && sceneRenderer->skyRenderer) {
+                sceneRenderer->skyRenderer->setClimateRenderSettings(
+                    climateRender_);
+            }
+        }
+        lastClimateField_ = nullptr;
+        lastClimateTab_ = nullptr;
+        climateWeatherOverridesApplied_ = false;
+        return;
+    }
+    const ClimateConfig& config = field->config();
+    if (field != lastClimateField_ || tabPtr != lastClimateTab_) {
+        if (activeWeather_) {
+            applyOpenWorldClimateToWeather(config);
+            lastClimateField_ = field;
+            lastClimateTab_ = tabPtr;
+            climateWeatherOverridesApplied_ = true;
+        }
+    }
+    ClimateQueryState query;
+    query.seasonPosition =
+        activeWeather_ ? activeWeather_->seasonScroll()
+                       : config.seasonPosition();
+    query.weatherState = deriveClimateWeatherState(activeWeather_,
+                                                   config.weatherState);
+    query.temperatureOffsetC = 0.0f;
+    query.precipitationIntensity = 1.0f;
+    query.cloudCoverage = -1.0f;
+    query.windDirectionDeg = -1.0f;
+    query.windIntensity = -1.0f;
+    query.snowAccumulation = 1.0f;
+    query.snowMelt = 1.0f;
+    climateRender_ = field->renderSettings(query);
+    if (sceneRenderer && sceneRenderer->skyRenderer) {
+        sceneRenderer->skyRenderer->setClimateRenderSettings(climateRender_);
+    }
+}
+
 void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
     if (!openWorldTerrainWidget || !sceneManager_) return;
     const bool openWorld = activeSceneIsOpenWorld();
@@ -5413,6 +5589,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setVegetationDensityField(nullptr);
         openWorldTerrainWidget->setLinearFeatureNetwork(nullptr);
         openWorldTerrainWidget->setHydrologyField(nullptr);
+        openWorldTerrainWidget->setClimateField(nullptr);
         return;
     }
     scene::SceneTab* tab = activeSceneTab();
@@ -5425,6 +5602,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->linearFeatureNetwork() : nullptr);
     openWorldTerrainWidget->setHydrologyField(
         tab->builder() ? tab->builder()->hydrologyField() : nullptr);
+    openWorldTerrainWidget->setClimateField(
+        tab->builder() ? tab->builder()->climateField() : nullptr);
     const bool tabChanged = tab != lastOpenWorldWidgetTab_;
     if (tabChanged) {
         lastOpenWorldWidgetTab_ = tab;

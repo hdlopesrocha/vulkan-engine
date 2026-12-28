@@ -11,6 +11,7 @@
 
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/climate/ClimateField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
@@ -95,6 +96,17 @@ public:
         return hydrologyField_;
     }
 
+    // Read-only applied climate field for diagnostics/debug-map preview.
+    void setClimateField(std::shared_ptr<const ClimateField> field) {
+        if (climateField_.get() != field.get()) {
+            climateField_ = std::move(field);
+            climateDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const ClimateField>& climateField() const {
+        return climateField_;
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
@@ -103,10 +115,12 @@ private:
     void drawVegetationDensityControls(bool& changed);
     void drawLinearFeatureControls(bool& changed);
     void drawHydrologyControls(bool& changed);
+    void drawClimateControls(bool& changed);
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
     void refreshLinearDebugMap();
     void refreshHydrologyDebugMap();
+    void refreshClimateDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -146,6 +160,14 @@ private:
     int hydrologyDebugChannelLast_ = -1;
     bool hydrologyDebugMapDirty_ = true;
     std::string hydrologyTraceStatus_;
+
+    std::shared_ptr<const ClimateField> climateField_;
+    int climateDebugChannel_ = 0;
+    int climateDebugResolution_ = 48;
+    std::vector<std::uint32_t> climateDebugMap_;
+    const ClimateField* climateDebugField_ = nullptr;
+    int climateDebugChannelLast_ = -1;
+    bool climateDebugMapDirty_ = true;
 
     int vegetationDebugChannel_ = 0;
     int vegetationDebugProfile_ = 0;

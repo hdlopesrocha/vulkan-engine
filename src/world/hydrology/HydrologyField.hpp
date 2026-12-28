@@ -18,6 +18,7 @@
 
 class EnvironmentalField;
 class LinearFeatureNetwork;
+struct HydrologyRunoffInput;
 
 // Deterministic, scene-local, CPU-baked terrain-derived hydrology field.
 // It samples terrain and geological/environmental properties once into a
@@ -39,7 +40,8 @@ public:
     HydrologyField(std::shared_ptr<const HeightFunction> terrain,
                    const EnvironmentalField* environmentField,
                    const BoundingBox& bounds, float waterLevelMeters,
-                   const HydrologyConfig& config);
+                   const HydrologyConfig& config,
+                   const HydrologyRunoffInput* climateRunoffInput = nullptr);
 
     bool valid() const { return valid_; }
     const HydrologyConfig& config() const { return config_; }
@@ -89,7 +91,8 @@ public:
 private:
     void build(std::shared_ptr<const HeightFunction> terrain,
                const EnvironmentalField* environmentField,
-               float waterLevelMeters);
+               float waterLevelMeters,
+               const HydrologyRunoffInput* climateRunoffInput = nullptr);
 
     HydrologyConfig config_;
     BoundingBox bounds_;

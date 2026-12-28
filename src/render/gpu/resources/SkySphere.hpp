@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/render/gpu/core/VulkanApp.hpp"
+#include "src/world/climate/ClimateRenderSettings.hpp"
 #include "src/world/weather/MoonRuntime.hpp"
 #include <array>
 #include <vector>
@@ -30,6 +31,11 @@ public:
     // Dynamic ground snow block (src/world/weather/SnowSettings). Shares the sky UBO;
     // null disables snow.
     void setSnowSettings(weather::SnowSettings* snow) { snowSettings = snow; }
+    // Optional Phase 8 spatial climate shading/SDF overlay (copied POD;
+    // disabled by default so existing snow/wetness shading is unchanged).
+    void setClimateRenderSettings(const ClimateRenderSettings& settings) {
+        climateRenderSettings = settings;
+    }
     // Procedural ground flying-dust block (src/world/weather/DustSettings). Shares the
     // sky UBO; null disables dust.
     void setDustSettings(weather::DustSettings* dust) { dustSettings = dust; }
@@ -104,6 +110,7 @@ private:
     CloudSettings* cloudSettings = nullptr;
     AtmosphereSettings* atmosphereSettings = nullptr;
     weather::SnowSettings* snowSettings = nullptr;
+    ClimateRenderSettings climateRenderSettings{};
     weather::DustSettings* dustSettings = nullptr;
     const weather::PrecipitationSettings* precipitationSettings = nullptr;
     const weather::LightningRuntime* lightningRuntime = nullptr;

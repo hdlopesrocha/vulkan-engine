@@ -33,7 +33,9 @@
 #include "src/geometry/sdf/primitives/RoadDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/RoadSpline.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/climate/ClimateField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
+#include "src/world/hydrology/HydrologyRunoffInput.hpp"
 #include "src/world/hydrology/HydrologyWaterStamp.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
@@ -146,6 +148,10 @@ public:
     std::shared_ptr<const HydrologyField> hydrologyField() const override {
         return hydrologyField_;
     }
+    // Optional Phase 8 spatial climate field. Null when disabled.
+    std::shared_ptr<const ClimateField> climateField() const override {
+        return climateField_;
+    }
 
     // Builds the scene-local vegetation density field from the already-built
     // environmental field. Returns null when disabled or inputs are invalid.
@@ -225,13 +231,15 @@ public:
         const HydrologyConfig& config,
         const std::shared_ptr<const HeightFunction>& surface,
         const EnvironmentalField& environmentField, const BoundingBox& mapBox,
-        float waterLevelMeters) {
+        float waterLevelMeters,
+        const HydrologyRunoffInput* climateRunoffInput = nullptr) {
         HydrologyConfig sanitized = config;
         sanitized.sanitize();
         if (!sanitized.enabled || !surface || !environmentField.valid())
             return {};
         auto field = std::make_shared<HydrologyField>(
-            surface, &environmentField, mapBox, waterLevelMeters, sanitized);
+            surface, &environmentField, mapBox, waterLevelMeters, sanitized,
+            climateRunoffInput);
         return field->valid() ? field : nullptr;
     }
 
@@ -448,7 +456,59 @@ public:
                                        : nullptr,
                     true);
                 if (routeField && routeField->valid()) {
-                    if (settings.hydrology.enabled) {
+                    if (settings.climate.enabled) {
+                        ClimateConfig routeClimateConfig = settings.climate;
+                        routeClimateConfig.sanitize();
+                        auto routeClimate = std::make_shared<ClimateField>(
+                            heightSurface, mapBox, selectedWaterLevel,
+                            routeClimateConfig, nullptr);
+                        if (routeClimate && routeClimate->valid()) {
+                            routeField->attachClimateField(routeClimate);
+                            if (settings.hydrology.enabled) {
+                                HydrologyConfig routeHydroConfig =
+                                    settings.hydrology;
+                                routeHydroConfig.sanitize();
+                                const glm::vec3 rmin = mapBox.getMin();
+                                const glm::vec3 rmax = mapBox.getMax();
+                                const float rstep =
+                                    routeHydroConfig.resolutionMeters;
+                                const int rcols = std::max(
+                                    2, static_cast<int>(std::ceil(
+                                           (rmax.x - rmin.x) / rstep)) + 1);
+                                const int rrows = std::max(
+                                    2, static_cast<int>(std::ceil(
+                                           (rmax.z - rmin.z) / rstep)) + 1);
+                                HydrologyRunoffInput routeRunoff;
+                                if (routeClimate->buildHydrologyRunoffInput(
+                                        rcols, rrows, rstep,
+                                        glm::vec2(rmin.x, rmin.z),
+                                        routeClimate->queryFromConfig(),
+                                        routeRunoff)) {
+                                    auto routeHydrology = createHydrologyField(
+                                        routeHydroConfig, heightSurface,
+                                        *routeField, mapBox,
+                                        selectedWaterLevel, &routeRunoff);
+                                    if (routeHydrology)
+                                        routeField->attachHydrologyField(
+                                            routeHydrology);
+                                } else {
+                                    auto routeHydrology = createHydrologyField(
+                                        routeHydroConfig, heightSurface,
+                                        *routeField, mapBox,
+                                        selectedWaterLevel);
+                                    if (routeHydrology)
+                                        routeField->attachHydrologyField(
+                                            routeHydrology);
+                                }
+                            }
+                        } else if (settings.hydrology.enabled) {
+                            auto routeHydrology = createHydrologyField(
+                                settings.hydrology, heightSurface, *routeField,
+                                mapBox, selectedWaterLevel);
+                            if (routeHydrology)
+                                routeField->attachHydrologyField(routeHydrology);
+                        }
+                    } else if (settings.hydrology.enabled) {
                         auto routeHydrology = createHydrologyField(
                             settings.hydrology, heightSurface, *routeField,
                             mapBox, selectedWaterLevel);
@@ -517,26 +577,68 @@ public:
         // give it a small exact-point cache for repeated spatial queries.
         EnvironmentFieldConfig fieldConfig = settings.environment;
         if ((settings.vegetationDensity.enabled ||
-             settings.linearFeatures.enabled || settings.hydrology.enabled) &&
+             settings.linearFeatures.enabled || settings.hydrology.enabled ||
+             settings.climate.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
             fieldConfig.cacheCapacity = 8192u;
         }
         environmentField_.reset();
         hydrologyField_.reset();
+        climateField_.reset();
         auto mutableEnvironment = createMutableEnvironmentField(
             fieldConfig, heightSurface, mapBox, selectedWaterLevel,
             geologicalSurface_ ? geologicalSurface_->formation() : nullptr,
             settings.vegetationDensity.enabled ||
                 settings.linearFeatures.enabled ||
-                settings.hydrology.enabled);
+                settings.hydrology.enabled ||
+                settings.climate.enabled);
+        ClimateConfig climateConfig = settings.climate;
+        climateConfig.sanitize();
+        double climateMs = 0.0;
+        if (mutableEnvironment && mutableEnvironment->valid() &&
+            climateConfig.enabled) {
+            const auto climateStart = std::chrono::steady_clock::now();
+            auto climate = std::make_shared<ClimateField>(
+                heightSurface, mapBox, selectedWaterLevel, climateConfig,
+                nullptr);
+            climateMs += std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() - climateStart)
+                             .count();
+            if (climate && climate->valid()) {
+                climateField_ = climate;
+                mutableEnvironment->attachClimateField(climate);
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: climate field "
+                             "unavailable; continuing without it"
+                          << std::endl;
+            }
+        }
         if (mutableEnvironment && mutableEnvironment->valid() &&
             settings.hydrology.enabled) {
             HydrologyConfig hydroConfig = settings.hydrology;
             hydroConfig.sanitize();
+            HydrologyRunoffInput climateRunoff;
+            const HydrologyRunoffInput* climateRunoffPtr = nullptr;
+            if (climateField_ && climateField_->valid()) {
+                const glm::vec3 hmin = mapBox.getMin();
+                const glm::vec3 hmax = mapBox.getMax();
+                const float hstep = hydroConfig.resolutionMeters;
+                const int hcols = std::max(
+                    2, static_cast<int>(std::ceil((hmax.x - hmin.x) / hstep)) +
+                           1);
+                const int hrows = std::max(
+                    2, static_cast<int>(std::ceil((hmax.z - hmin.z) / hstep)) +
+                           1);
+                if (climateField_->buildHydrologyRunoffInput(
+                        hcols, hrows, hstep, glm::vec2(hmin.x, hmin.z),
+                        climateField_->queryFromConfig(), climateRunoff)) {
+                    climateRunoffPtr = &climateRunoff;
+                }
+            }
             const auto hydroStart = std::chrono::steady_clock::now();
             auto hydrology = createHydrologyField(
                 hydroConfig, heightSurface, *mutableEnvironment, mapBox,
-                selectedWaterLevel);
+                selectedWaterLevel, climateRunoffPtr);
             const double hydroMs =
                 std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - hydroStart)
@@ -544,6 +646,14 @@ public:
             if (hydrology) {
                 mutableEnvironment->attachHydrologyField(hydrology);
                 hydrologyField_ = hydrology;
+                if (climateRunoffPtr) {
+                    std::cout << "\tOpenWorld.loadScene: hydrology climate "
+                                 "runoff input ("
+                              << climateRunoff.gridWidth << "x"
+                              << climateRunoff.gridHeight << " cells, "
+                              << "strength=" << climateRunoff.strength
+                              << ")" << std::endl;
+                }
                 std::cout << "\tOpenWorld.loadScene: hydrology ("
                           << hydrology->cellCount() << " cells, "
                           << hydrology->cellStepMeters() << " m, "
@@ -575,12 +685,46 @@ public:
                              "unavailable; continuing without it" << std::endl;
             }
         }
+        if (mutableEnvironment && mutableEnvironment->valid() &&
+            climateConfig.enabled && hydrologyField_ &&
+            hydrologyField_->valid()) {
+            const auto finalClimateStart = std::chrono::steady_clock::now();
+            auto finalClimate = std::make_shared<ClimateField>(
+                heightSurface, mapBox, selectedWaterLevel, climateConfig,
+                hydrologyField_.get());
+            climateMs += std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() -
+                             finalClimateStart)
+                             .count();
+            if (finalClimate && finalClimate->valid()) {
+                climateField_ = finalClimate;
+                mutableEnvironment->attachClimateField(finalClimate);
+            }
+        }
+        if (climateField_ && climateField_->valid()) {
+            std::cout << "\tOpenWorld.loadScene: climate ("
+                      << climateField_->cellCount() << " cells, "
+                      << climateField_->cellStepMeters() << " m, "
+                      << "meanTemp="
+                      << climateField_->meanTemperatureC() << " C, "
+                      << "meanPrecip="
+                      << climateField_->meanPrecipitationMmPerYear()
+                      << " mm/yr, meanRainShadow="
+                      << climateField_->meanRainShadow()
+                      << ", meanWindExposure="
+                      << climateField_->meanWindExposure()
+                      << ", meanSnowline="
+                      << climateField_->meanSnowlineMeters() << " m, "
+                      << climateField_->memoryBytes() << " B, " << climateMs
+                      << " ms)" << std::endl;
+        }
         environmentField_ = mutableEnvironment;
         if (settings.environment.enabled ||
             settings.environment.formation.enabled ||
             settings.vegetationDensity.enabled ||
             settings.linearFeatures.enabled ||
-            settings.hydrology.enabled) {
+            settings.hydrology.enabled ||
+            settings.climate.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -592,6 +736,7 @@ public:
                               ? ", formation=on"
                               : "")
                       << (hydrologyField_ ? ", hydrology=on" : "")
+                      << (climateField_ ? ", climate=on" : "")
                       << ")" << std::endl;
         }
 
@@ -944,6 +1089,7 @@ private:
     std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork_;
     std::shared_ptr<const HydrologyField> hydrologyField_;
+    std::shared_ptr<const ClimateField> climateField_;
     std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface_;
     std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};

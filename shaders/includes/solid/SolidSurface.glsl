@@ -327,13 +327,31 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float surfaceWaterWetness = clamp(c0.wet * w.x + c1.wet * w.y +
                                       c2.wet * w.z, 0.0, 1.0);
     float surfaceWaterPuddle = 0.0;
-    if (sky.surfaceWaterLayout.w > 0.5) {
+    const float climateWet = (sky.climateSnow.x > 0.5)
+        ? clamp(sky.climateSnowMelt.z, 0.0, 1.0) : 0.0;
+    if (climateWet > 0.001) {
+        // Temporary environmental wetness from the Phase 8 climate field:
+        // same wet-material response (darker/glossier), geological identity
+        // and material weights unchanged.
+        surfaceWaterWetness = clamp(
+            max(surfaceWaterWetness, 0.55 * climateWet), 0.0, 1.0);
+    }
+    if (sky.surfaceWaterLayout.w > 0.5 || climateWet > 0.001) {
         SurfaceWaterShading sw = sampleSurfaceWaterShading(fragPosWorld);
-        float intrinsicWater = clamp(c0.water * w.x + c1.water * w.y +
-                                     c2.water * w.z, 0.0, 1.0);
-        surfaceWaterWetness = clamp(max(surfaceWaterWetness, sw.wetness) +
-                                    intrinsicWater * 0.35, 0.0, 1.0);
-        surfaceWaterPuddle = sw.puddle;
+        if (sky.surfaceWaterLayout.w > 0.5) {
+            float intrinsicWater = clamp(c0.water * w.x + c1.water * w.y +
+                                         c2.water * w.z, 0.0, 1.0);
+            surfaceWaterWetness = clamp(max(surfaceWaterWetness, sw.wetness) +
+                                        intrinsicWater * 0.35, 0.0, 1.0);
+            surfaceWaterPuddle = sw.puddle;
+        } else {
+            sw.depth = 0.0;
+            sw.wetness = 0.0;
+            sw.puddle = 0.0;
+            sw.ripple = 0.0;
+            sw.depthScale = 1.0;
+            sw.rippleXZ = vec2(0.0);
+        }
         if (surfaceWaterWetness > 0.001 || sw.puddle > 0.001) {
             float darken = mix(1.0, 0.58, surfaceWaterWetness * 0.8);
             vec3 wetTint = vec3(0.92, 0.95, 1.0);

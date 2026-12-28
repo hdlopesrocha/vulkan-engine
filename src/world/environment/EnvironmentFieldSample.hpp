@@ -9,6 +9,7 @@
 #include "src/world/environment/GeologicalFormationSample.hpp"
 #include "src/world/environment/SoilClass.hpp"
 #include "src/world/hydrology/HydrologySample.hpp"
+#include "src/world/climate/ClimateSample.hpp"
 
 // Value sampled at one world XZ position. Units:
 //   elevationMeters           world metres (same value as HeightFunction)
@@ -49,6 +50,10 @@ struct EnvironmentFieldSample {
     // field is attached to the EnvironmentalField).
     HydrologySample hydrology;
     bool hydrologyAvailable = false;
+    // Phase 8 climate-derived sample (neutral defaults when no ClimateField
+    // is attached to the EnvironmentalField).
+    ClimateSample climate;
+    bool climateAvailable = false;
     EnvironmentProperty properties = EnvironmentProperty::None;
 
     bool operator==(const EnvironmentFieldSample&) const = default;

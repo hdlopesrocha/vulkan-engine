@@ -5,8 +5,8 @@
 // Selectable environmental channels. Consumers request only the channels they
 // need; EnvironmentalField skips unrelated terrain queries and procedural work.
 // Values are bit flags. Bits 17..24 are Phase 5 hydrology channels; bits
-// 25..31 remain reserved for later climate/dynamic simulation fields so those
-// channels can be added without changing existing consumers or masks.
+// 25..31 are Phase 8 spatial climate/weather/seasonal channels (attached
+// ClimateField, neutral zero defaults when detached). All 32 bits are used.
 enum class EnvironmentProperty : std::uint32_t {
     None = 0u,
     Elevation = 1u << 0,
@@ -38,7 +38,15 @@ enum class EnvironmentProperty : std::uint32_t {
     HydrologyMoisture = 1u << 22,   // hydrological moisture influence
     FloodWetland = 1u << 23,        // flood susceptibility + wetland class
     ErosionPotential = 1u << 24,    // channel erosion/sediment/runoff fields
-    All = 0x1FFFFu | 0x01FE0000u
+    // Phase 8 climate-derived channels (filled when ClimateField is attached).
+    Temperature = 1u << 25,         // mean/current temperature + snowline
+    Precipitation = 1u << 26,       // precipitation potential/runoff input
+    ClimateMoisture = 1u << 27,     // moisture/soil moisture/humidity/wetness
+    Wind = 1u << 28,                // wind direction/intensity/exposure
+    SolarExposure = 1u << 29,       // orientation/season solar exposure
+    Snow = 1u << 30,                // snow probability/line/accumulation/coverage
+    RainShadow = 1u << 31,          // windward/rain-shadow orographic factors
+    All = 0xFFFFFFFFu
 };
 
 inline constexpr EnvironmentProperty operator|(EnvironmentProperty a,

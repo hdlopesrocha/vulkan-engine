@@ -349,30 +349,41 @@ void WeatherSystem::capture(State& out) const {
 }
 
 void WeatherSystem::write(const State& state) {
+    State effective = state;
+    if (climateOverrides_.enabled) {
+        const float coverage = std::clamp(climateOverrides_.cloudCoverage,
+                                         0.0f, 1.0f);
+        effective.lowCoverage = std::clamp(1.15f * coverage, 0.0f, 1.0f);
+        effective.midCoverage = std::clamp(0.85f * coverage, 0.0f, 1.0f);
+        effective.highCoverage = std::clamp(0.55f * coverage, 0.0f, 1.0f);
+        effective.windAmplitude = std::max(
+            0.0f, effective.windAmplitude * climateOverrides_.windScale);
+        effective.snow.temperatureC += climateOverrides_.temperatureOffsetC;
+    }
     if (targets_.lights) {
         targets_.lights->withFirstDirectional([&](lighting::DirectionalLight& light) {
-            light.setColor(state.sunColor);
-            light.setIntensity(state.sunIntensity);
+            light.setColor(effective.sunColor);
+            light.setIntensity(effective.sunIntensity);
             // Weather authors elevation above the horizon; DirectionalLight
             // stores the direction from the light toward the scene (inverted Y).
-            light.setFromSpherical(state.sunAzimuthDeg, -state.sunElevationDeg);
+            light.setFromSpherical(effective.sunAzimuthDeg, -effective.sunElevationDeg);
         });
     }
     if (targets_.sky) {
         SkySettings& sky = *targets_.sky;
-        sky.horizonColor = state.skyHorizon;
-        sky.zenithColor = state.skyZenith;
-        sky.warmth = state.skyWarmth;
-        sky.exponent = state.skyExponent;
-        sky.sunFlare = state.sunFlare;
+        sky.horizonColor = effective.skyHorizon;
+        sky.zenithColor = effective.skyZenith;
+        sky.warmth = effective.skyWarmth;
+        sky.exponent = effective.skyExponent;
+        sky.sunFlare = effective.sunFlare;
         // Celestial blocks are copied whole. `moon.orbitPhaseDeg` is live
         // state advanced by update(), not a palette value, so read it before
         // the assignment and restore it: a weather write (including every
         // transition tick) must never snap the orbit back to the palette.
         const MoonSettings liveMoon = sky.moon;
-        sky.night = state.night;
-        sky.stars = state.stars;
-        sky.moon = sanitizeMoon(state.moon);
+        sky.night = effective.night;
+        sky.stars = effective.stars;
+        sky.moon = sanitizeMoon(effective.moon);
         // Live/user-owned lunar state: weather transitions never reset the
         // running orbit or the Moon Illusion / refraction / halo / Moonlight
         // styling set in the Moon tab or its presets. Season palettes still
@@ -400,7 +411,7 @@ void WeatherSystem::write(const State& state) {
         // partially blended transition) can never feed the shader a negative
         // radiance, an inverted coverage threshold or an out-of-range
         // iteration count.
-        AuroraSettings aurora = state.aurora;
+        AuroraSettings aurora = effective.aurora;
         aurora.type = static_cast<AuroraType>(std::clamp(
             static_cast<int>(aurora.type), 0, kAuroraTypeCount - 1));
         aurora.intensity = std::max(aurora.intensity, 0.0f);
@@ -416,28 +427,28 @@ void WeatherSystem::write(const State& state) {
     }
     if (targets_.clouds) {
         CloudSettings& clouds = *targets_.clouds;
-        clouds.cloudTint = state.cloudTint;
-        clouds.exposure = state.cloudExposure;
-        clouds.densityScale = state.cloudDensityScale;
-        clouds.lowCoverage = state.lowCoverage;
-        clouds.midCoverage = state.midCoverage;
-        clouds.highCoverage = state.highCoverage;
-        clouds.lowDensity = state.lowDensity;
-        clouds.midDensity = state.midDensity;
-        clouds.highDensity = state.highDensity;
-        clouds.shadowStrength = state.cloudShadowStrength;
-        clouds.silverLining = state.cloudSilverLining;
-        clouds.ambientBoost = state.cloudAmbientBoost;
-        clouds.sunForwardG = state.cloudSunForwardG;
+        clouds.cloudTint = effective.cloudTint;
+        clouds.exposure = effective.cloudExposure;
+        clouds.densityScale = effective.cloudDensityScale;
+        clouds.lowCoverage = effective.lowCoverage;
+        clouds.midCoverage = effective.midCoverage;
+        clouds.highCoverage = effective.highCoverage;
+        clouds.lowDensity = effective.lowDensity;
+        clouds.midDensity = effective.midDensity;
+        clouds.highDensity = effective.highDensity;
+        clouds.shadowStrength = effective.cloudShadowStrength;
+        clouds.silverLining = effective.cloudSilverLining;
+        clouds.ambientBoost = effective.cloudAmbientBoost;
+        clouds.sunForwardG = effective.cloudSunForwardG;
     }
     if (targets_.atmosphere) {
         AtmosphereSettings& atmosphere = *targets_.atmosphere;
-        atmosphere.color = state.fogColor;
-        atmosphere.density = state.fogDensity;
-        atmosphere.distanceDensity = state.fogDistanceDensity;
-        atmosphere.scatteringScale = state.scatteringScale;
-        atmosphere.sunScattering = state.sunScattering;
-        atmosphere.ambientTinting = state.ambientTinting;
+        atmosphere.color = effective.fogColor;
+        atmosphere.density = effective.fogDensity;
+        atmosphere.distanceDensity = effective.fogDistanceDensity;
+        atmosphere.scatteringScale = effective.scatteringScale;
+        atmosphere.sunScattering = effective.sunScattering;
+        atmosphere.ambientTinting = effective.ambientTinting;
     }
     if (targets_.water && !targets_.water->empty()) {
         // Keep the base in sync if layers were added/replaced after configure().
@@ -451,22 +462,22 @@ void WeatherSystem::write(const State& state) {
         for (size_t i = 0; i < targets_.water->size(); ++i) {
             WaterSettings& water = (*targets_.water)[i];
             const WaterBase& base = waterBase_[i];
-            water.waterColor = glm::clamp(base.color * state.waterTint,
+            water.waterColor = glm::clamp(base.color * effective.waterTint,
                                           glm::vec3(0.0f), glm::vec3(1.0f));
-            water.causticColor = glm::max(base.caustic * state.causticTint,
+            water.causticColor = glm::max(base.caustic * effective.causticTint,
                                           glm::vec3(0.0f));
             water.reflectionStrength =
-                glm::clamp(base.reflection * state.waterReflectionScale, 0.0f, 1.0f);
+                glm::clamp(base.reflection * effective.waterReflectionScale, 0.0f, 1.0f);
         }
         if (targets_.onWaterChanged) targets_.onWaterChanged();
     }
     if (targets_.wind) {
-        targets_.wind->fbmAmplitude = state.windAmplitude;
-        targets_.wind->speed = state.windSpeed;
+        targets_.wind->fbmAmplitude = effective.windAmplitude;
+        targets_.wind->speed = effective.windSpeed;
     }
-    foliageTint_ = state.foliageTint;
-    foliageTintStrength_ = std::clamp(state.foliageTintStrength, 0.0f, 1.0f);
-    snow_ = state.snow;
+    foliageTint_ = effective.foliageTint;
+    foliageTintStrength_ = std::clamp(effective.foliageTintStrength, 0.0f, 1.0f);
+    snow_ = effective.snow;
     // Keep the temperature ramp well-formed even if the UI edits the two
     // thresholds past each other.
     if (snow_.meltTempC <= snow_.freezeTempC + 0.01f) {
@@ -480,7 +491,7 @@ void WeatherSystem::write(const State& state) {
             snow_.slopeFull = 1.0f;
         }
     }
-    dust_ = sanitizeDust(state.dust);
+    dust_ = sanitizeDust(effective.dust);
 }
 
 void WeatherSystem::setEnabled(bool value) {

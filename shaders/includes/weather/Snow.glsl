@@ -30,6 +30,43 @@ bool snowActive() {
            sky.snowMaxHeight > 0.0;
 }
 
+bool climateSnowActive() {
+    return sky.climateSnow.x > 0.5;
+}
+
+float climateSnowAccumScale() {
+    if (!climateSnowActive()) return 1.0;
+    return clamp(sky.climateSnow.w, 0.0, 3.0);
+}
+
+// Spatial Phase 8 snow modulation from the compact SkyUniform climate block.
+// Windward slopes gain orographic snow, leeward rain-shadow faces lose it,
+// sun-facing slopes melt faster, and snowMeltScale reduces retention. The
+// factor is clamped to [0,1] so the existing conservative snow depth bound is
+// only expanded by the explicit accumulation scale.
+float climateSnowSpatialFactor(vec3 n) {
+    if (!climateSnowActive()) return 1.0;
+    vec2 wind = sky.climateSnow.yz;
+    float windLen = length(wind);
+    wind = windLen > 1.0e-5 ? wind / windLen : vec2(0.0, 1.0);
+    vec2 nXZ = vec2(n.x, n.z);
+    float windward = clamp(-dot(nXZ, wind), 0.0, 1.0);
+    float leeward = clamp(dot(nXZ, wind), 0.0, 1.0);
+    vec3 sunDir = sky.climateSolar.xyz;
+    float sunLen = length(sunDir);
+    sunDir = sunLen > 1.0e-5 ? sunDir / sunLen : vec3(0.0, 1.0, 0.0);
+    float solarFace = clamp(dot(n, sunDir), 0.0, 1.0);
+    float precip = clamp(
+        1.0 - 0.55 * sky.climateAtmosphere.z * leeward +
+        0.25 * sky.climateAtmosphere.y * windward, 0.15, 1.0);
+    float meltScale = clamp(sky.climateSnowMelt.x, 0.0, 4.0);
+    float meltRetention = clamp(1.0 - 0.20 * max(meltScale - 1.0, 0.0),
+                                0.20, 1.0);
+    float solarShade = clamp(
+        1.0 - 0.30 * solarFace * sky.climateAtmosphere.w, 0.35, 1.0);
+    return clamp(precip * meltRetention * solarShade, 0.0, 1.0);
+}
+
 // One smooth, low-frequency sample drives both the organic temperature
 // boundary and the accumulation-depth variation. The old two-octave field
 // added sub-cell detail that made the partial-snow edge speckle at the coarse
@@ -59,6 +96,11 @@ void snowSample(vec3 p, vec3 n, out float presence, out float height,
     // stays above the melt point, there can be no snow: reject before Perlin.
     float baseTemperature = sky.snowTemperatureC -
         sky.snowLapseRateCPerKm * (p.y - sky.snowReferenceAltitude) * 0.001;
+    if (climateSnowActive()) {
+        baseTemperature += sky.snowLapseRateCPerKm *
+                           sky.climateSnowMelt.y * 0.001;
+        baseTemperature += (clamp(sky.climateSnowMelt.x, 0.0, 4.0) - 1.0) * 1.5;
+    }
     if (baseTemperature > sky.snowMeltTempC + sky.snowTemperatureJitterC) return;
 
     noise01 = snowNoise01(p);
@@ -74,8 +116,10 @@ void snowSample(vec3 p, vec3 n, out float presence, out float height,
 
     float coverage = tempCoverage * slope;
     float amount = max(sky.snowAmount, 0.0);
+    float spatialFactor = climateSnowSpatialFactor(n);
+    float accumScale = climateSnowAccumScale();
 
-    presence = clamp(coverage * amount, 0.0, 1.0);
+    presence = clamp(coverage * amount * spatialFactor * accumScale, 0.0, 1.0);
     // Deeper drifts on flat ground, thinner on moderate slopes, with an
     // organic depth variation from the same noise field. A wind-blown
     // sastrugi term adds directional accumulation ridges (periodic in world
@@ -85,7 +129,7 @@ void snowSample(vec3 p, vec3 n, out float presence, out float height,
     float sastrugi = 0.5 + 0.5 * sin(p.x * 0.071 + p.z * 0.113 +
                                      noise01 * 3.1);
     float compaction = 0.88 + 0.18 * smoothstep(0.35, 0.75, noise01);
-    height = sky.snowMaxHeight * amount * coverage *
+    height = sky.snowMaxHeight * amount * coverage * spatialFactor * accumScale *
              (0.85 + 0.30 * noise01 + 0.10 * sastrugi) * flatness * compaction;
 }
 
@@ -134,6 +178,11 @@ float snowWetness(vec3 p, vec3 n) {
     if (slope <= 0.0) return 0.0;
     float baseTemperature = sky.snowTemperatureC -
         sky.snowLapseRateCPerKm * (p.y - sky.snowReferenceAltitude) * 0.001;
+    if (climateSnowActive()) {
+        baseTemperature += sky.snowLapseRateCPerKm *
+                           sky.climateSnowMelt.y * 0.001;
+        baseTemperature += (clamp(sky.climateSnowMelt.x, 0.0, 4.0) - 1.0) * 1.5;
+    }
     if (baseTemperature > sky.snowMeltTempC + sky.snowTemperatureJitterC)
         return 0.0;
     float noise01 = snowNoise01(p);
@@ -147,7 +196,9 @@ float snowWetness(vec3 p, vec3 n) {
                          0.0, 1.0);
     melt01 = melt01 * melt01 * (3.0 - 2.0 * melt01);
     float gate = smoothstep(0.02, 0.35, tempCoverage);
-    return clamp(melt01 * gate * slope *
+    float meltScale = climateSnowActive()
+        ? clamp(sky.climateSnowMelt.x, 0.0, 2.0) : 1.0;
+    return clamp(melt01 * gate * slope * meltScale *
                  clamp(sky.snowAmount, 0.0, 1.0), 0.0, 1.0);
 }
 
@@ -203,7 +254,10 @@ vec3 snowAdjustNormal(vec3 p, vec3 baseN, vec3 fieldN) {
 
 // Conservative bound used by the raymarch step and root rejection box.
 float snowHeightBound() {
-    return max(sky.snowAmount, 0.0) * max(sky.snowMaxHeight, 0.0) * 1.35;
+    float accum = climateSnowActive()
+        ? max(climateSnowAccumScale(), 1.0) : 1.0;
+    return max(sky.snowAmount, 0.0) * max(sky.snowMaxHeight, 0.0) * 1.35 *
+           accum;
 }
 
 // Conservative world-space Lipschitz bound of snowHeight(p, n(p)) with respect
@@ -242,7 +296,17 @@ float snowHeightLipschitzWorld(float normalLip) {
     const float Lf2 = 0.30 * Lnoise + 0.10 * Lsastrugi;
     const float Lflat = 0.45 * max(normalLip, 0.0);
     const float Lcomp = 0.18 * (1.5 / 0.40) * Lnoise;
-    return amp * (1.325 * Lcov + 1.06 * Lf2 + 1.325 * Lflat + 1.25 * Lcomp);
+    float baseOptional = 1.325 * Lcov + 1.06 * Lf2 + 1.325 * Lflat +
+                         1.25 * Lcomp;
+    if (!climateSnowActive()) return amp * baseOptional;
+    float accum = max(climateSnowAccumScale(), 1.0);
+    float Lspatial = (0.55 * clamp(sky.climateAtmosphere.z, 0.0, 2.0) +
+                      0.25 * clamp(sky.climateAtmosphere.y, 0.0, 3.0) +
+                      0.30 * clamp(sky.climateAtmosphere.w, 0.0, 1.5)) *
+                     max(normalLip, 0.0);
+    // product rule: height = h0 * spatial(n); f <= 1, |grad h0| <= baseOptional,
+    // max h0 <= 1.35 * amp.
+    return accum * (amp * baseOptional + 1.35 * amp * Lspatial);
 }
 
 // Feature wavelength of the height field (metres). Used by the conservative

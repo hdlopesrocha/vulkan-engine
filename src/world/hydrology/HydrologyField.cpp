@@ -13,6 +13,7 @@
 
 #include "src/core/math/Perlin2D.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/hydrology/HydrologyRunoffInput.hpp"
 #include "src/world/linear/LinearFeatureControlPoint.hpp"
 #include "src/world/linear/LinearFeatureCurve.hpp"
 
@@ -270,16 +271,19 @@ HydrologyField::HydrologyField() { config_.sanitize(); }
 HydrologyField::HydrologyField(
     std::shared_ptr<const HeightFunction> terrain,
     const EnvironmentalField* environmentField, const BoundingBox& bounds,
-    float waterLevelMeters, const HydrologyConfig& config)
+    float waterLevelMeters, const HydrologyConfig& config,
+    const HydrologyRunoffInput* climateRunoffInput)
     : config_(config), bounds_(bounds) {
     config_.sanitize();
     waterLevel_ = std::isfinite(waterLevelMeters) ? waterLevelMeters : 0.0f;
-    build(std::move(terrain), environmentField, waterLevel_);
+    build(std::move(terrain), environmentField, waterLevel_,
+          climateRunoffInput);
 }
 
 void HydrologyField::build(std::shared_ptr<const HeightFunction> terrain,
                            const EnvironmentalField* environmentField,
-                           float waterLevelMeters) {
+                           float waterLevelMeters,
+                           const HydrologyRunoffInput* climateRunoffInput) {
     valid_ = false;
     if (!terrain) return;
     const glm::vec3 mn = bounds_.getMin();
@@ -395,6 +399,13 @@ void HydrologyField::build(std::shared_ptr<const HeightFunction> terrain,
                          : 2.5f;
     const float geologicalStrength = config_.geologicalInfluenceStrength;
     bool envUsable = environmentField && environmentField->valid();
+    const bool climateInputUsable =
+        climateRunoffInput && climateRunoffInput->valid() &&
+        climateRunoffInput->gridWidth == cols_ &&
+        climateRunoffInput->gridHeight == rows_ &&
+        std::fabs(climateRunoffInput->cellStepMeters - step_) <= 1.0e-4f &&
+        std::fabs(climateRunoffInput->originXZ.x - mn.x) <= 1.0e-3f &&
+        std::fabs(climateRunoffInput->originXZ.y - mn.z) <= 1.0e-3f;
     for (int row = 0; row < rows_; ++row) {
         const float z = cellZ(row);
         for (int col = 0; col < cols_; ++col) {
@@ -453,6 +464,23 @@ void HydrologyField::build(std::shared_ptr<const HeightFunction> terrain,
                 baseMoisture[i] = 0.25f;
                 runoff_[i] = mixValue(0.75f, 0.65f, geologicalStrength);
                 retention[i] = mixValue(0.5f, 0.35f, geologicalStrength);
+            }
+            if (climateInputUsable) {
+                const float rain =
+                    clamp01(climateRunoffInput->rainRunoff[i]);
+                const float melt =
+                    clamp01(climateRunoffInput->snowmeltRunoff[i]);
+                const float soil =
+                    clamp01(climateRunoffInput->soilMoisture[i]);
+                const float climateRunoff =
+                    clamp01(0.65f * rain + 0.35f * melt);
+                const float baseRunoff = clamp01(runoff_[i]);
+                const float modulated = clamp01(
+                    baseRunoff * (0.45f + 0.55f * climateRunoff) +
+                    0.35f * climateRunoff + 0.10f * soil);
+                runoff_[i] = clamp01(mixValue(
+                    baseRunoff, modulated,
+                    clamp01(climateRunoffInput->strength)));
             }
             ocean_[i] =
                 heights_[i] <= waterLevelMeters + config_.coastalMarginMeters

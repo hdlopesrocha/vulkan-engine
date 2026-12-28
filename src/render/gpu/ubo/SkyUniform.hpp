@@ -233,8 +233,21 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 surfaceWaterLayout{0.0f};               // offset 1056
     alignas(16) glm::vec4 surfaceWaterVisual{0.0f};               // offset 1072
     alignas(16) glm::vec4 surfaceWaterWeather{0.0f};              // offset 1088
+
+    // ── Phase 8 spatial climate shading/SDF modulation (ClimateRenderSettings) ──
+    // climateSnow: x enabled 0/1, yz prevailing wind direction (toward, XZ),
+    // w snow accumulation scale.
+    alignas(16) glm::vec4 climateSnow{0.0f};                       // offset 1104
+    // climateAtmosphere: x precipitation scale, y orographic strength,
+    // z rain-shadow strength, w solar aspect/melt strength.
+    alignas(16) glm::vec4 climateAtmosphere{0.0f};                 // offset 1120
+    // climateSnowMelt: x snow melt scale, y snowline offset metres,
+    // z ambient wetness [0,1], w relative humidity [0,1].
+    alignas(16) glm::vec4 climateSnowMelt{0.0f};                   // offset 1136
+    // climateSolar: xyz direction toward the sun for aspect melt, w moisture.
+    alignas(16) glm::vec4 climateSolar{0.0f};                      // offset 1152
 };
-static_assert(sizeof(SkyUniform) == 1104, "SkyUniform must be 1104 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1168, "SkyUniform must be 1168 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -376,3 +389,7 @@ static_assert(offsetof(SkyUniform, surfaceWaterGrid) == 1040, "surfaceWaterGrid 
 static_assert(offsetof(SkyUniform, surfaceWaterLayout) == 1056, "surfaceWaterLayout offset");
 static_assert(offsetof(SkyUniform, surfaceWaterVisual) == 1072, "surfaceWaterVisual offset");
 static_assert(offsetof(SkyUniform, surfaceWaterWeather) == 1088, "surfaceWaterWeather offset");
+static_assert(offsetof(SkyUniform, climateSnow) == 1104, "climateSnow offset");
+static_assert(offsetof(SkyUniform, climateAtmosphere) == 1120, "climateAtmosphere offset");
+static_assert(offsetof(SkyUniform, climateSnowMelt) == 1136, "climateSnowMelt offset");
+static_assert(offsetof(SkyUniform, climateSolar) == 1152, "climateSolar offset");

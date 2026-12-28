@@ -102,6 +102,7 @@
 #include "src/world/weather/AuroraType.hpp"
 #include "src/world/weather/CloudSettings.hpp"
 #include "src/world/weather/SkySettings.hpp"
+#include "src/world/climate/ClimateRenderSettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/ui/widgets/weather/WeatherWidget.hpp"
@@ -1025,6 +1026,10 @@ public:
     bool ensureWeatherLibrary();
     bool applyDocumentWeatherProfile(scene::SceneTab& tab, bool preserveLook = false);
     weather::WeatherSystem* activeWeather_ = nullptr;
+    const void* lastClimateField_ = nullptr;
+    const void* lastClimateTab_ = nullptr;
+    bool climateWeatherOverridesApplied_ = false;
+    ClimateRenderSettings climateRender_{};
     WeatherDocumentLibrary weatherDocumentLibrary_;
     bool weatherLibraryLoaded_ = false;
     // Per-frame derived lunar geometry/illusion/phase/Moonlight state.
@@ -4157,6 +4162,11 @@ public:
     void applyHumanCharacterValidationCamera();
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
+    // Phase 8 spatial climate runtime bridge: applies the active Open World
+    // climate config to the active scene WeatherSystem once per applied field
+    // and publishes compact climate parameters for snow/wetness shading.
+    void syncActiveClimate();
+    void applyOpenWorldClimateToWeather(const struct ClimateConfig& config);
     // Scene-local vegetation LOD hand-off: uses the active Open World density
     // field's lodDistanceMeters when environmental vegetation is enabled, else
     // the global Settings::impostorDistance.
@@ -4717,6 +4727,7 @@ public:
         // atmosphere uploads below. The active scene owns its WeatherSystem;
         // only its primary-light widget binding is refreshed per frame.
         refreshPrimaryLightBinding();
+        syncActiveClimate();
         if (activeWeather_) {
             activeWeather_->update(simDelta);
             // Distance-delayed thunder one-shots (skipped in deterministic

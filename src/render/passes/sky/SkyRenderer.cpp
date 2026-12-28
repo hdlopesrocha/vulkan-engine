@@ -189,6 +189,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
         if (pendingClouds) skySphere->setCloudSettings(pendingClouds);
         if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
         if (pendingSnow) skySphere->setSnowSettings(pendingSnow);
+        skySphere->setClimateRenderSettings(pendingClimateRender);
         if (pendingDust) skySphere->setDustSettings(pendingDust);
         if (pendingPrecipitation || pendingLightning)
             skySphere->setWeatherEffects(pendingPrecipitation, pendingLightning);
@@ -221,6 +222,12 @@ void SkyRenderer::setAtmosphereSettings(AtmosphereSettings* atmosphere) {
 void SkyRenderer::setSnowSettings(weather::SnowSettings* snow) {
     pendingSnow = snow;
     if (skySphere) skySphere->setSnowSettings(snow);
+}
+
+void SkyRenderer::setClimateRenderSettings(
+    const ClimateRenderSettings& settings) {
+    pendingClimateRender = settings;
+    if (skySphere) skySphere->setClimateRenderSettings(settings);
 }
 
 void SkyRenderer::setDustSettings(weather::DustSettings* dust) {

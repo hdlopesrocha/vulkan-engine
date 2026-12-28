@@ -48,6 +48,19 @@ struct VegetationDensitySample {
     float waterDistanceMeters = 0.0f;
     float channelExposure = 0.0f;
     bool hydrologyActive = false;
+    // Phase 8 climate diagnostics (neutral defaults when no ClimateField).
+    float climateSuitability = 1.0f;
+    float climateTemperatureSuitability = 1.0f;
+    float climatePrecipitationSuitability = 1.0f;
+    float climateMoistureSuitability = 1.0f;
+    float climateWindSuitability = 1.0f;
+    float climateSnowSuppression = 1.0f;
+    float climateSeasonalFactor = 1.0f;
+    float climateTemperatureC = 0.0f;
+    float climatePrecipitationMmPerYear = 0.0f;
+    float climateSnowCoverage = 0.0f;
+    float climateMoistureAvailability = 0.0f;
+    bool climateActive = false;
     int profileIndex = -1;
     VegetationLayer layer = VegetationLayer::Grass;
     bool enabled = false;

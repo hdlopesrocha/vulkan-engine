@@ -9,6 +9,7 @@
 
 #include "src/core/math/Perlin2D.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
+#include "src/world/climate/ClimateField.hpp"
 
 namespace {
 
@@ -151,6 +152,19 @@ void EnvironmentalField::attachHydrologyField(
     cacheMisses_ = 0u;
 }
 
+void EnvironmentalField::attachClimateField(
+    std::shared_ptr<const ClimateField> field) {
+    std::lock_guard<std::mutex> lock(cacheMutex_);
+    climate_ = std::move(field);
+    for (CacheEntry& entry : cache_) {
+        entry.state = 0u;
+        entry.sample = EnvironmentFieldSample{};
+    }
+    cacheCount_ = 0u;
+    cacheHits_ = 0u;
+    cacheMisses_ = 0u;
+}
+
 bool EnvironmentalField::sample(float x, float z,
                                 EnvironmentFieldSample& out) const {
     return sample(x, z, EnvironmentProperty::All, out);
@@ -206,7 +220,40 @@ bool EnvironmentalField::sample(float x, float z,
         !finiteFloat(computed.hydrology.floodSusceptibility) ||
         !finiteFloat(computed.hydrology.drainageDensity) ||
         !finiteFloat(computed.hydrology.erosionPotential) ||
-        !finiteFloat(computed.hydrology.sedimentPotential)) {
+        !finiteFloat(computed.hydrology.sedimentPotential) ||
+        !finiteVec3(computed.climate.normal) ||
+        !finiteFloat(computed.climate.elevationMeters) ||
+        !finiteFloat(computed.climate.slope) ||
+        !finiteFloat(computed.climate.meanTemperatureC) ||
+        !finiteFloat(computed.climate.seasonalTemperatureOffsetC) ||
+        !finiteFloat(computed.climate.temperatureC) ||
+        !finiteFloat(computed.climate.precipitationMmPerYear) ||
+        !finiteFloat(computed.climate.precipitationMmPerHour) ||
+        !finiteFloat(computed.climate.precipitationRelative) ||
+        !finiteFloat(computed.climate.orographicFactor) ||
+        !finiteFloat(computed.climate.windwardFactor) ||
+        !finiteFloat(computed.climate.rainShadow) ||
+        !finiteFloat(computed.climate.relativeHumidity) ||
+        !finiteFloat(computed.climate.moistureAvailability) ||
+        !finiteFloat(computed.climate.soilMoisture) ||
+        !finiteFloat(computed.climate.surfaceWetness) ||
+        !finiteFloat(computed.climate.cloudCoverage) ||
+        !finiteFloat(computed.climate.windDirectionDeg) ||
+        !std::isfinite(computed.climate.windDirectionXZ.x) ||
+        !std::isfinite(computed.climate.windDirectionXZ.y) ||
+        !finiteFloat(computed.climate.windSpeedMps) ||
+        !finiteFloat(computed.climate.windGustMps) ||
+        !finiteFloat(computed.climate.windExposure) ||
+        !finiteFloat(computed.climate.solarExposure) ||
+        !finiteFloat(computed.climate.snowProbability) ||
+        !finiteFloat(computed.climate.snowlineElevationMeters) ||
+        !finiteFloat(computed.climate.snowAccumulationMeters) ||
+        !finiteFloat(computed.climate.snowCoverage) ||
+        !finiteFloat(computed.climate.snowMeltRate) ||
+        !finiteFloat(computed.climate.freezingFraction) ||
+        !finiteFloat(computed.climate.rainfallRunoff) ||
+        !finiteFloat(computed.climate.snowmeltRunoff) ||
+        !finiteFloat(computed.climate.seasonalVegetationFactor)) {
         return false;
     }
     computed.properties = implemented;
@@ -274,6 +321,19 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
                                EnvironmentProperty::FloodWetland) ||
         hasEnvironmentProperty(properties,
                                EnvironmentProperty::ErosionPotential);
+
+    const bool needClimate =
+        hasEnvironmentProperty(properties, EnvironmentProperty::Temperature) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::Precipitation) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::ClimateMoisture) ||
+        hasEnvironmentProperty(properties, EnvironmentProperty::Wind) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::SolarExposure) ||
+        hasEnvironmentProperty(properties, EnvironmentProperty::Snow) ||
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::RainShadow);
 
     const bool needDerivedGeometry = needSlope || needOrientation ||
         needCurvature || needRidgeValley || needGeology || needRockExposure ||
@@ -504,6 +564,15 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
             hydrology_->sample(x, z, hydrologySample)) {
             out.hydrology = hydrologySample;
             out.hydrologyAvailable = true;
+        }
+    }
+
+    if (needClimate) {
+        ClimateSample climateSample;
+        if (climate_ && climate_->valid() &&
+            climate_->sample(x, z, climateSample) && climateSample.valid) {
+            out.climate = climateSample;
+            out.climateAvailable = true;
         }
     }
 

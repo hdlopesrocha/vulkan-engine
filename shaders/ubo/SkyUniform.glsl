@@ -275,6 +275,11 @@ struct SkyUniform {
     vec4 surfaceWaterLayout;       // offset 1056  x poolTilesX, y poolTilesZ, z tileCells, w enabled gate
     vec4 surfaceWaterVisual;       // offset 1072  x puddle threshold, y sensitivity, z ripple, w wetness response
     vec4 surfaceWaterWeather;      // offset 1088  x accumulation, y evaporation, z retention, w runoff
+    // ── Phase 8 spatial climate shading/SDF modulation ──
+    vec4 climateSnow;              // offset 1104  x enabled, yz wind dir XZ, w accumulation scale
+    vec4 climateAtmosphere;        // offset 1120  x precip scale, y orographic, z rain shadow, w solar
+    vec4 climateSnowMelt;          // offset 1136  x snow melt, y snowline offset m, z wetness, w humidity
+    vec4 climateSolar;             // offset 1152  xyz to-sun, w moisture availability
 };
 
 #endif // SKY_UNIFORM_GLSL

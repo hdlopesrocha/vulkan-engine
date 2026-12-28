@@ -1,5 +1,6 @@
 #pragma once
 
+#include "src/world/climate/ClimateRenderSettings.hpp"
 #include "src/world/weather/MoonRuntime.hpp"
 
 #include "src/render/scene/Renderer.hpp"
@@ -40,6 +41,9 @@ public:
     // Attach the dynamic ground-snow block (src/world/weather/SnowSettings); shares the
     // sky UBO, no extra binding.
     void setSnowSettings(weather::SnowSettings* snow);
+    // Optional Phase 8 spatial climate shading/SDF overlay (forwarded to
+    // SkySphere; disabled by default).
+    void setClimateRenderSettings(const ClimateRenderSettings& settings);
     // Attach the procedural ground flying-dust block (src/world/weather/DustSettings);
     // shares the sky UBO, no extra binding.
     void setDustSettings(weather::DustSettings* dust);
@@ -234,6 +238,7 @@ private:
     CloudSettings* pendingClouds = nullptr;
     AtmosphereSettings* pendingAtmosphere = nullptr;
     weather::SnowSettings* pendingSnow = nullptr;
+    ClimateRenderSettings pendingClimateRender{};
     weather::DustSettings* pendingDust = nullptr;
     const weather::PrecipitationSettings* pendingPrecipitation = nullptr;
     const weather::LightningRuntime* pendingLightning = nullptr;

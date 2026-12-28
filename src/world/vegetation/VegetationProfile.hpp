@@ -77,6 +77,19 @@ struct VegetationProfile {
         formationClassWeights{{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
                                1.0f}};
 
+    // Phase 8 spatial climate preferences (used only when the shared
+    // EnvironmentalField has an attached ClimateField; broad defaults keep
+    // unattached behavior exact). Temperature in degrees Celsius, precipitation
+    // preference/tolerance in [0,1] over 0..2500 mm/year, exposure in [0,1].
+    float temperaturePreferenceC = 12.0f;
+    float temperatureToleranceC = 28.0f;
+    float precipitationPreference = 0.55f;
+    float precipitationTolerance = 0.80f;
+    float windExposurePreference = 0.50f;
+    float windExposureTolerance = 1.00f;
+    float snowTolerance = 0.65f;
+    float climateInfluence = 0.65f;
+
     // Density scaling and spatial clustering controls.
     float baseDensity = 0.50f;
     float maxDensity = 1.00f;

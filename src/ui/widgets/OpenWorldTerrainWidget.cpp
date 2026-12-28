@@ -2384,6 +2384,400 @@ void OpenWorldTerrainWidget::drawHydrologyControls(bool& changed) {
     }
 }
 
+namespace {
+
+ClimateQueryState climateQueryFromConfig(const ClimateConfig& config) {
+    ClimateQueryState query;
+    query.seasonPosition = config.seasonPosition();
+    query.weatherState = config.weatherState;
+    query.temperatureOffsetC = 0.0f;
+    query.precipitationIntensity = 1.0f;
+    query.cloudCoverage = -1.0f;
+    query.windDirectionDeg = -1.0f;
+    query.windIntensity = -1.0f;
+    query.snowAccumulation = 1.0f;
+    query.snowMelt = 1.0f;
+    return query;
+}
+
+} // namespace
+
+void OpenWorldTerrainWidget::refreshClimateDebugMap() {
+    climateDebugMap_.clear();
+    climateDebugField_ = climateField_.get();
+    climateDebugChannelLast_ = climateDebugChannel_;
+    climateDebugMapDirty_ = false;
+    if (!climateField_ || !climateField_->valid()) return;
+    const BoundingBox& bounds = climateField_->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(climateDebugResolution_, 8, 96);
+    climateDebugMap_.assign(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(24, 24, 24));
+    const ClimateQueryState query = climateQueryFromConfig(draft_.climate);
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            ClimateSample sample;
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            if (climateField_->sample(x, z, query, sample) &&
+                sample.valid) {
+                switch (climateDebugChannel_) {
+                    case 0:
+                        rgb = heatColor(std::clamp(
+                            (sample.temperatureC + 20.0f) / 60.0f, 0.0f,
+                            1.0f));
+                        break;
+                    case 1:
+                        rgb = heatColor(std::clamp(
+                            sample.precipitationMmPerYear / 2000.0f, 0.0f,
+                            1.0f));
+                        break;
+                    case 2: {
+                        const float xcomp =
+                            sample.windDirectionXZ.x * 0.5f + 0.5f;
+                        const float zcomp =
+                            sample.windDirectionXZ.y * 0.5f + 0.5f;
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(xcomp * 255.0f),
+                            static_cast<std::uint8_t>(
+                                std::clamp(sample.windExposure, 0.0f, 1.0f) *
+                                255.0f * 0.55f),
+                            static_cast<std::uint8_t>(zcomp * 255.0f));
+                        break;
+                    }
+                    case 3:
+                        rgb = heatColor(std::clamp(
+                            sample.windSpeedMps / 25.0f, 0.0f, 1.0f));
+                        break;
+                    case 4:
+                        rgb = heatColor(std::clamp(
+                            sample.moistureAvailability, 0.0f, 1.0f));
+                        break;
+                    case 5:
+                        rgb = heatColor(std::clamp(
+                            sample.snowAccumulationMeters / 1.5f, 0.0f,
+                            1.0f));
+                        break;
+                    case 6:
+                        rgb = heatColor(std::clamp(
+                            (sample.snowlineElevationMeters + 500.0f) /
+                                4000.0f,
+                            0.0f, 1.0f));
+                        break;
+                    case 7:
+                        rgb = heatColor(std::clamp(sample.rainShadow, 0.0f,
+                                                   1.0f));
+                        break;
+                    case 8:
+                        rgb = heatColor(std::clamp(
+                            sample.seasonalVegetationFactor, 0.0f, 1.0f));
+                        break;
+                    case 9:
+                    default:
+                        rgb = heatColor(std::clamp(
+                            sample.solarExposure, 0.0f, 1.0f));
+                        break;
+                }
+            }
+            climateDebugMap_[static_cast<std::size_t>(row) *
+                                 static_cast<std::size_t>(resolution) +
+                             static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawClimateControls(bool& changed) {
+    ClimateConfig& climate = draft_.climate;
+    if (ImGui::CollapsingHeader("Climate, Weather and Seasonal Landscape (Phase 8)")) {
+        ImGui::TextWrapped(
+            "Deterministic scene-local spatial climate overlay. Terrain-aware "
+            "temperature, orographic precipitation/rain shadows, wind "
+            "exposure, moisture, snow accumulation/melt and seasonal response "
+            "are procedural approximations derived from the selected terrain "
+            "and existing weather/environment systems, not a meteorological "
+            "simulation. Disabled by default; Apply / Regenerate Terrain "
+            "rebuilds the field.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Climate", &climate.enabled,
+            "Build the Phase 8 spatial climate field, attach it to the shared "
+            "environmental field, feed hydrology/vegetation and apply the "
+            "season/weather state to the existing weather system.");
+
+        const char* presetNames[] = {"Mediterranean", "Temperate",
+                                     "Continental", "Alpine", "Arid",
+                                     "Humid"};
+        int presetIndex = static_cast<int>(climate.preset);
+        if (presetIndex < 0 || presetIndex >= 6) presetIndex = 1;
+        if (ImGuiComponents::ComboField(
+                "Climate Preset", &presetIndex, presetNames, 6,
+                "Procedural climate parameter preset (not a geographic "
+                "forecast).")) {
+            applyClimatePreset(
+                static_cast<ClimatePreset>(presetIndex), climate);
+            changed = true;
+        }
+        const char* seasonNames[] = {"Spring", "Summer", "Autumn", "Winter"};
+        int seasonIndex = static_cast<int>(climate.season);
+        if (seasonIndex < 0 || seasonIndex >= 4) seasonIndex = 1;
+        if (ImGuiComponents::ComboField(
+                "Season", &seasonIndex, seasonNames, 4,
+                "Authored seasonal peak; the transition slider blends toward "
+                "the next season.")) {
+            climate.season = static_cast<ClimateSeason>(seasonIndex);
+            changed = true;
+        }
+        changed |= ImGuiComponents::SliderFloatField(
+            "Seasonal Transition Progress", &climate.seasonTransition, 0.0f,
+            1.0f, "%.2f",
+            "Continuous 0..1 blend from the selected season to the next.");
+        const char* weatherNames[] = {
+            "Clear", "Cloudy", "Overcast", "Rain", "Heavy Rain",
+            "Fog", "Snow", "Windy", "Storm"};
+        int weatherIndex = static_cast<int>(climate.weatherState);
+        if (weatherIndex < 0 || weatherIndex >= 9) weatherIndex = 0;
+        if (ImGuiComponents::ComboField(
+                "Weather Preset", &weatherIndex, weatherNames, 9,
+                "Mapped deterministically onto the existing weather system "
+                "(clouds, fog, precipitation, wind, wetness, snow, lightning).")) {
+            climate.weatherState =
+                static_cast<ClimateWeatherState>(weatherIndex);
+            changed = true;
+        }
+        changed |= ImGuiComponents::SliderFloatField(
+            "Weather Transition (s)", &climate.weatherTransitionSeconds, 0.0f,
+            10.0f, "%.2f s",
+            "Controlled blend time for weather/season changes.");
+
+        changed |= ImGuiComponents::SliderFloatField(
+            "Temperature Offset (C)", &climate.temperatureOffsetC, -20.0f,
+            20.0f, "%.1f C", "Adds to the spatial air temperature.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Precipitation Intensity", &climate.precipitationIntensity,
+            0.0f, 3.0f, "%.2f",
+            "Multiplier on regional precipitation and runoff input.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Prevailing Wind Direction (deg)",
+            &climate.prevailingWindDirectionDeg, 0.0f, 360.0f, "%.0f deg",
+            "Direction air travels toward in world XZ (0 = +Z, 90 = +X). "
+            "Controls orographic windward/leeward rain shadows.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wind Intensity (m/s)", &climate.windIntensity, 0.0f, 30.0f,
+            "%.1f m/s", "Mean exposed-terrain wind speed.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Cloud Coverage", &climate.cloudCoverage, 0.0f, 1.0f, "%.2f",
+            "Base cloud coverage before weather-state offsets.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Snow Accumulation", &climate.snowAccumulation, 0.0f, 3.0f,
+            "%.2f", "Multiplier on cold snow accumulation.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Snow Melting", &climate.snowMelt, 0.0f, 3.0f, "%.2f",
+            "Multiplier on snowmelt rate and snow retention loss.");
+        int seedValue = static_cast<int>(climate.seed);
+        if (ImGuiComponents::InputIntField(
+                "Deterministic Weather Seed", &seedValue, 1, 64,
+                "Seed for deterministic gust/spatial weather variation.")) {
+            climate.seed = static_cast<std::uint32_t>(seedValue);
+            changed = true;
+        }
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Climate model configuration");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Climate Grid Step (m)", &climate.resolutionMeters, 16.0f, 256.0f,
+            "%.0f m", "World-space climate grid resolution.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Latitude (deg)", &climate.latitudeDegrees, -90.0f, 90.0f,
+            "%.1f deg", "Signed latitude; drives seasonal solar geometry and "
+                        "hemisphere season phase.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Base Temperature (C)", &climate.baseTemperatureC, -30.0f, 35.0f,
+            "%.1f C", "Annual sea-level reference temperature.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Seasonal Temperature Amplitude (C)",
+            &climate.seasonalTemperatureAmplitudeC, 0.0f, 30.0f, "%.1f C",
+            "Half-range of the seasonal temperature cycle.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Lapse Rate (C/km)", &climate.lapseRateCPerKm, 0.0f, 12.0f,
+            "%.2f C/km", "Temperature decrease with elevation.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Annual Precipitation (mm)", &climate.precipitationMmPerYear, 0.0f,
+            3000.0f, "%.0f mm", "Regional annual precipitation potential.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Orographic Strength", &climate.orographicStrength, 0.0f, 2.5f,
+            "%.2f", "Windward precipitation enhancement strength.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Rain Shadow Strength", &climate.rainShadowStrength, 0.0f, 1.5f,
+            "%.2f", "Leeward precipitation suppression strength.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Elevation Precip Gain (/km)",
+            &climate.elevationPrecipitationGain, -0.5f, 1.5f, "%.2f",
+            "Fractional precipitation gain per km above water.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Regional Moisture", &climate.regionalMoisture, 0.0f, 1.0f,
+            "%.2f", "Regional moisture availability baseline.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Humidity Baseline", &climate.humidityBaseline, 0.0f, 1.0f,
+            "%.2f", "Base relative humidity.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wind Shelter Strength", &climate.windShelterStrength, 0.0f, 1.0f,
+            "%.2f", "Terrain shelter reduction of local wind intensity.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Gust Strength", &climate.gustStrength, 0.0f, 1.5f, "%.2f",
+            "Deterministic spatial gust variation.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Solar Exposure Strength", &climate.solarExposureStrength, 0.0f,
+            1.5f, "%.2f",
+            "Aspect/orientation effect on temperature and snowmelt.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Snowline Offset (m)", &climate.snowlineOffsetMeters, -1500.0f,
+            1500.0f, "%.0f m", "Positive raises the snowline.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Hydrology Influence", &climate.hydrologyInfluence, 0.0f, 1.0f,
+            "%.2f", "Strength of climate rain/snowmelt input into hydrology.");
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Climate diagnostics and debug preview");
+        const char* channelNames[] = {
+            "Temperature", "Precipitation", "Wind Direction",
+            "Wind Intensity", "Moisture", "Snow Accumulation",
+            "Snowline", "Rain Shadow", "Seasonal Vegetation Response",
+            "Solar Exposure"};
+        const int channelCount = 10;
+        int channel = climateDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "Climate Debug Channel", &channel, channelNames,
+                channelCount, "Select the diagnostic climate map.")) {
+            climateDebugChannel_ = channel;
+            climateDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::SliderIntField(
+                "Climate Debug Map Resolution", &climateDebugResolution_, 16,
+                96, "%d", "Preview map resolution in cells.")) {
+            climateDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh Climate Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample the applied climate field with the draft seasonal/"
+                "weather query.")) {
+            climateDebugMapDirty_ = true;
+        }
+        if (!climateField_ || !climateField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied climate field. Enable climate and press Apply / "
+                "Regenerate Terrain.");
+            if (climateDebugMapDirty_ || climateDebugField_ != climateField_.get())
+                refreshClimateDebugMap();
+        } else {
+            const bool queryChanged =
+                climateDebugField_ != climateField_.get();
+            if (climateDebugMapDirty_ || queryChanged ||
+                climateDebugChannelLast_ != climateDebugChannel_ ||
+                static_cast<int>(climateDebugMap_.size()) !=
+                    std::clamp(climateDebugResolution_, 16, 96) *
+                        std::clamp(climateDebugResolution_, 16, 96)) {
+                refreshClimateDebugMap();
+            }
+            if (!climateDebugMap_.empty()) {
+                const int resolution =
+                    std::clamp(climateDebugResolution_, 16, 96);
+                const float cell = 120.0f /
+                    static_cast<float>(resolution);
+                const float mapSize = cell * resolution;
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb = climateDebugMap_[
+                            static_cast<std::size_t>(row) *
+                                static_cast<std::size_t>(resolution) +
+                            static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                draw->AddRect(origin, ImVec2(origin.x + mapSize,
+                                             origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImGui::TextDisabled(
+                    "Map %dx%d: columns = X min->max, rows = Z min->max. "
+                    "Heat maps use blue->red; wind direction R=+X/B=+Z.",
+                    resolution, resolution);
+            }
+        }
+        ImGui::Text("World X / Z sample");
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Sample X", &debugSampleXZ_[0], 16.0f, 64.0f,
+                          "%.1f");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Sample Z", &debugSampleXZ_[1], 16.0f, 64.0f,
+                          "%.1f");
+        if (climateField_ && climateField_->valid()) {
+            ClimateSample sample;
+            const ClimateQueryState query =
+                climateQueryFromConfig(draft_.climate);
+            if (climateField_->sample(
+                    debugSampleXZ_[0], debugSampleXZ_[1], query, sample) &&
+                sample.valid) {
+                ImGui::Text(
+                    "T %.1f C  Mean %.1f C  Precip %.0f mm/yr (%.2f mm/h)  RH %.0f%%",
+                    sample.temperatureC, sample.meanTemperatureC,
+                    sample.precipitationMmPerYear,
+                    sample.precipitationMmPerHour,
+                    sample.relativeHumidity * 100.0f);
+                ImGui::Text(
+                    "Wind %.1f m/s (gust %.1f) dir %.0f deg  exposure %.2f  solar %.2f",
+                    sample.windSpeedMps, sample.windGustMps,
+                    sample.windDirectionDeg, sample.windExposure,
+                    sample.solarExposure);
+                ImGui::Text(
+                    "Moisture %.2f  soil %.2f  wetness %.2f  cloud %.2f  rain shadow %.2f",
+                    sample.moistureAvailability, sample.soilMoisture,
+                    sample.surfaceWetness, sample.cloudCoverage,
+                    sample.rainShadow);
+                ImGui::Text(
+                    "Snow prob %.2f  snowline %.0f m  accumulation %.2f m  coverage %.2f  melt %.2f",
+                    sample.snowProbability, sample.snowlineElevationMeters,
+                    sample.snowAccumulationMeters, sample.snowCoverage,
+                    sample.snowMeltRate);
+                ImGui::Text(
+                    "Runoff rain %.2f  snowmelt %.2f  seasonal vegetation %.2f",
+                    sample.rainfallRunoff, sample.snowmeltRunoff,
+                    sample.seasonalVegetationFactor);
+            }
+        }
+        if (climateField_ && climateField_->valid()) {
+            ImGui::TextDisabled(
+                "Applied field: %zu cells, %.0f m grid, mean %.1f C / %.0f mm/yr, "
+                "rain shadow %.2f, snowline %.0f m, %zu B",
+                climateField_->cellCount(), climateField_->cellStepMeters(),
+                climateField_->meanTemperatureC(),
+                climateField_->meanPrecipitationMmPerYear(),
+                climateField_->meanRainShadow(),
+                climateField_->meanSnowlineMeters(),
+                climateField_->memoryBytes());
+        }
+        if (changed) climateDebugMapDirty_ = true;
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -2432,6 +2826,8 @@ void OpenWorldTerrainWidget::render() {
     drawLinearFeatureControls(changed);
     ImGui::Separator();
     drawHydrologyControls(changed);
+    ImGui::Separator();
+    drawClimateControls(changed);
 
     if (changed) {
         draft_.sanitize();

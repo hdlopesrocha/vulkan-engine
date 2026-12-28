@@ -85,7 +85,14 @@ constexpr EnvironmentProperty kDensityFieldProperties =
     EnvironmentProperty::WaterProximity |
     EnvironmentProperty::HydrologyMoisture |
     EnvironmentProperty::FloodWetland |
-    EnvironmentProperty::ErosionPotential;
+    EnvironmentProperty::ErosionPotential |
+    EnvironmentProperty::Temperature |
+    EnvironmentProperty::Precipitation |
+    EnvironmentProperty::ClimateMoisture |
+    EnvironmentProperty::Wind |
+    EnvironmentProperty::SolarExposure |
+    EnvironmentProperty::Snow |
+    EnvironmentProperty::RainShadow;
 
 } // namespace
 
@@ -244,6 +251,59 @@ void VegetationDensityField::computeProfile(
         channelSuppression =
             lakeOrOcean ? 0.0f : (channelExposure > 0.5f ? 0.05f : 1.0f);
     }
+    // Phase 8 spatial climate response. Absent climate (default/disabled)
+    // leaves all legacy computations bit-identical.
+    const bool climateActive = fieldSample.climateAvailable;
+    float climateAvailableCore = 1.0f;
+    if (climateActive) {
+        const ClimateSample& climate = fieldSample.climate;
+        const float tempSuit = bandBell(
+            climate.temperatureC, profile.temperaturePreferenceC,
+            profile.temperatureToleranceC);
+        const float precipNorm =
+            clamp01(climate.precipitationMmPerYear / 2500.0f);
+        const float precipSuit = bandBell(
+            precipNorm, profile.precipitationPreference,
+            profile.precipitationTolerance);
+        const float climateMoistSuit = bandBell(
+            climate.moistureAvailability, profile.moisturePreference,
+            profile.moistureTolerance);
+        const float windSuit = bandBell(
+            climate.windExposure, profile.windExposurePreference,
+            profile.windExposureTolerance);
+        const float product =
+            tempSuit * precipSuit * climateMoistSuit * windSuit;
+        climateAvailableCore = product > 0.0f
+            ? std::pow(product, 1.0f / 4.0f)
+            : 0.0f;
+        const float snowSuppression = clamp01(
+            1.0f - (1.0f - clamp01(profile.snowTolerance)) *
+                       clamp01(climate.snowCoverage) * 0.85f);
+        const bool groundLayer =
+            profile.layer == VegetationLayer::Grass ||
+            profile.layer == VegetationLayer::GroundCover;
+        const float seasonalBase =
+            clamp01(climate.seasonalVegetationFactor);
+        float seasonal = groundLayer
+            ? seasonalBase * snowSuppression
+            : mixValue(0.75f, 1.0f, seasonalBase) *
+                  (1.0f - 0.50f *
+                             (1.0f - clamp01(profile.snowTolerance)) *
+                             clamp01(climate.snowCoverage));
+        seasonal = clamp01(seasonal);
+        out.climateActive = true;
+        out.climateTemperatureC = climate.temperatureC;
+        out.climatePrecipitationMmPerYear = climate.precipitationMmPerYear;
+        out.climateSnowCoverage = climate.snowCoverage;
+        out.climateMoistureAvailability = climate.moistureAvailability;
+        out.climateTemperatureSuitability = tempSuit;
+        out.climatePrecipitationSuitability = precipSuit;
+        out.climateMoistureSuitability = climateMoistSuit;
+        out.climateWindSuitability = windSuit;
+        out.climateSuitability = climateAvailableCore;
+        out.climateSnowSuppression = snowSuppression;
+        out.climateSeasonalFactor = seasonal;
+    }
     const float elevation = elevationRamp(heightAboveWater, profile);
     const float slope =
         bandBell(fieldSample.slope, profile.preferredSlope,
@@ -333,6 +393,13 @@ void VegetationDensityField::computeProfile(
                                0.15f * hydropMoisture);
         environmentalSuit =
             clamp01(environmentalSuit * hydrologyBoost);
+    }
+    if (climateActive) {
+        environmentalSuit = clamp01(
+            environmentalSuit *
+            mixValue(1.0f, climateAvailableCore,
+                     clamp01(profile.climateInfluence)) *
+            out.climateSeasonalFactor);
     }
     const float geologicalProduct =
         geoClassWeight * formationWeight * hardness;

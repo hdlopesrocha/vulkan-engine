@@ -20,6 +20,7 @@
 // not mutate terrain, does not touch the SDF octree and is safe to share
 // read-only; the optional exact-point cache is mutex-protected.
 class HydrologyField;
+class ClimateField;
 
 class EnvironmentalField {
 public:
@@ -49,6 +50,14 @@ public:
     // invalidates cached samples so subsequent requests include hydrology.
     // Call before sharing the field across consumers; null detaches hydrology.
     void attachHydrologyField(std::shared_ptr<const HydrologyField> field);
+    // Attaches an already-baked Phase 8 ClimateField for spatial climate
+    // query channels and invalidates cached samples. Call before sharing the
+    // field; null detaches climate. Climate queries add zero terrain
+    // height calls.
+    void attachClimateField(std::shared_ptr<const ClimateField> field);
+    const std::shared_ptr<const ClimateField>& climateField() const {
+        return climate_;
+    }
 
     // Samples all implemented properties.
     bool sample(float x, float z, EnvironmentFieldSample& out) const;
@@ -92,6 +101,7 @@ private:
     std::shared_ptr<const HeightFunction> heightFunction_;
     std::shared_ptr<const GeologicalFormation> formation_;
     std::shared_ptr<const HydrologyField> hydrology_;
+    std::shared_ptr<const ClimateField> climate_;
     BoundingBox bounds_;
     EnvironmentFieldConfig config_;
     float waterLevelMeters_ = 0.0f;

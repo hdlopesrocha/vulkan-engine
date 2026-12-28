@@ -361,6 +361,46 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.snowRoughness = std::clamp(snowSettings->roughness, 0.0f, 1.0f);
     }
 
+    // ── Phase 8 spatial climate overlay (disabled => exact legacy values) ──
+    out.climateSnow = glm::vec4(0.0f);
+    out.climateAtmosphere = glm::vec4(0.0f);
+    out.climateSnowMelt = glm::vec4(0.0f);
+    out.climateSolar = glm::vec4(0.0f);
+    if (climateRenderSettings.enabled) {
+        glm::vec2 wind = climateRenderSettings.prevailingWindXZ;
+        const float windLen = glm::length(wind);
+        wind = windLen > 1.0e-5f ? wind / windLen : glm::vec2(0.0f, 1.0f);
+        out.climateSnow = glm::vec4(
+            1.0f, wind.x, wind.y,
+            std::clamp(climateRenderSettings.snowAccumulationScale,
+                       0.0f, 3.0f));
+        // Climate owns the absolute sea/reference snow temperature so the
+        // visual snowline agrees with the CPU climate field; the WeatherSystem
+        // continues to supply the snow material/height/slope/noise parameters.
+        out.snowTemperatureC = climateRenderSettings.snowTemperatureC;
+        out.snowReferenceAltitude =
+            climateRenderSettings.snowReferenceAltitudeMeters;
+        out.climateAtmosphere = glm::vec4(
+            std::max(climateRenderSettings.precipitationScale, 0.0f),
+            std::clamp(climateRenderSettings.orographicStrength, 0.0f, 3.0f),
+            std::clamp(climateRenderSettings.rainShadowStrength, 0.0f, 2.0f),
+            std::clamp(climateRenderSettings.solarExposureStrength, 0.0f,
+                       1.5f));
+        out.climateSnowMelt = glm::vec4(
+            std::clamp(climateRenderSettings.snowMeltScale, 0.0f, 4.0f),
+            std::clamp(climateRenderSettings.snowlineOffsetMeters,
+                       -4000.0f, 4000.0f),
+            std::clamp(climateRenderSettings.ambientWetness, 0.0f, 1.0f),
+            std::clamp(climateRenderSettings.relativeHumidity, 0.0f, 1.0f));
+        glm::vec3 sunDir = climateRenderSettings.sunDirectionToSun;
+        const float sunLen = glm::length(sunDir);
+        sunDir = sunLen > 1.0e-5f ? sunDir / sunLen
+                                  : glm::vec3(0.0f, 1.0f, 0.0f);
+        out.climateSolar = glm::vec4(
+            sunDir, std::clamp(climateRenderSettings.moistureAvailability,
+                               0.0f, 1.0f));
+    }
+
     // ── Aurora (src/world/weather/AuroraSettings) ──
     // IFS curtain parameters for shaders/includes/weather/Aurora.glsl. The
     // defaults above are zero/disabled, so a sky without aurora settings is
