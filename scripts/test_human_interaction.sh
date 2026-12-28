@@ -128,6 +128,13 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/weather/MoonSettings.cpp \
         src/world/weather/AuroraSettings.cpp \
         src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/hydrology/HydrologyConfig.cpp \
+    src/world/hydrology/HydrologyFlowAlgorithm.cpp \
+    src/world/hydrology/HydrologyDepressionMode.cpp \
+    src/world/hydrology/HydrologyFlowDirection.cpp \
+    src/world/hydrology/HydrologyChannelClass.cpp \
+    src/world/hydrology/HydrologyLakeClass.cpp \
+    src/world/hydrology/HydrologyWetnessClass.cpp \
     src/world/linear/LinearFeatureType.cpp \
     src/world/linear/LinearFeatureSurface.cpp \
     src/world/linear/LinearFeatureStyle.cpp \

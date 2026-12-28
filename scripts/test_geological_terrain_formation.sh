@@ -12,6 +12,14 @@ mkdir -p "$LOG_DIR"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     tests/geological_terrain_formation_test.cpp \
     src/world/environment/EnvironmentalField.cpp \
+    src/world/hydrology/HydrologyField.cpp \
+    src/world/hydrology/HydrologyConfig.cpp \
+    src/world/hydrology/HydrologyFlowAlgorithm.cpp \
+    src/world/hydrology/HydrologyDepressionMode.cpp \
+    src/world/hydrology/HydrologyFlowDirection.cpp \
+    src/world/hydrology/HydrologyChannelClass.cpp \
+    src/world/hydrology/HydrologyLakeClass.cpp \
+    src/world/hydrology/HydrologyWetnessClass.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
     src/world/environment/GeologicalFormation.cpp \
     src/world/environment/GeologicalFormationClass.cpp \
