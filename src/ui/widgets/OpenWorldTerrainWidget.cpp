@@ -10,6 +10,7 @@
 #include "src/ui/widgets/components/WindowGuard.hpp"
 #include "src/world/environment/EnvironmentFieldSample.hpp"
 #include "src/world/environment/GeologicalClass.hpp"
+#include "src/world/environment/GeologicalFormationClass.hpp"
 #include "src/world/environment/SoilClass.hpp"
 
 namespace {
@@ -20,6 +21,73 @@ float wavelengthToFrequency(float wavelength) {
 
 float frequencyToWavelength(float frequency) {
     return 1.0f / std::max(frequency, 1.0e-9f);
+}
+
+std::uint32_t packRgb(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    return (static_cast<std::uint32_t>(r) << 16u) |
+           (static_cast<std::uint32_t>(g) << 8u) |
+           static_cast<std::uint32_t>(b);
+}
+
+std::uint32_t heatColor(float value) {
+    const float t = std::clamp(value, 0.0f, 1.0f);
+    const auto r = static_cast<std::uint8_t>(
+        std::clamp(1.6f * t - 0.25f, 0.0f, 1.0f) * 255.0f);
+    const auto g = static_cast<std::uint8_t>(
+        std::clamp(1.4f * (1.0f - std::fabs(2.0f * t - 1.0f)), 0.0f, 1.0f) *
+        255.0f);
+    const auto b = static_cast<std::uint8_t>(
+        std::clamp(1.4f * (1.0f - t) - 0.25f, 0.0f, 1.0f) * 255.0f);
+    return packRgb(r, g, b);
+}
+
+std::uint32_t formationColor(GeologicalFormationClass value) {
+    switch (value) {
+        case GeologicalFormationClass::Lowland: return packRgb(92, 132, 88);
+        case GeologicalFormationClass::Basin: return packRgb(64, 120, 164);
+        case GeologicalFormationClass::MountainRange: return packRgb(150, 108, 82);
+        case GeologicalFormationClass::RidgeBelt: return packRgb(198, 160, 108);
+        case GeologicalFormationClass::Escarpment: return packRgb(206, 92, 64);
+        case GeologicalFormationClass::Valley: return packRgb(62, 148, 124);
+        case GeologicalFormationClass::StrataBench: return packRgb(170, 132, 176);
+        case GeologicalFormationClass::Count:
+        case GeologicalFormationClass::Unknown:
+        default: return packRgb(24, 24, 24);
+    }
+}
+
+std::uint32_t layerColor(std::uint8_t layerId) {
+    const float hue = static_cast<float>(layerId & 15u) / 16.0f;
+    const float s = 0.65f;
+    const float v = 0.85f;
+    const float sector = hue * 6.0f;
+    const int i = static_cast<int>(std::floor(sector));
+    const float f = sector - static_cast<float>(i);
+    const float p = v * (1.0f - s);
+    const float q = v * (1.0f - f * s);
+    const float t = v * (1.0f - (1.0f - f) * s);
+    float r = v, g = v, b = v;
+    switch (i % 6) {
+        case 0: r = v; g = t; b = p; break;
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        default: r = v; g = p; b = q; break;
+    }
+    return packRgb(static_cast<std::uint8_t>(r * 255.0f),
+                   static_cast<std::uint8_t>(g * 255.0f),
+                   static_cast<std::uint8_t>(b * 255.0f));
+}
+
+std::uint32_t refinementBandColor(std::uint8_t band) {
+    switch (band) {
+        case 1: return packRgb(56, 82, 170);
+        case 2: return packRgb(62, 148, 174);
+        case 3: return packRgb(126, 176, 92);
+        case 4: return packRgb(224, 148, 58);
+        default: return packRgb(24, 24, 24);
+    }
 }
 
 } // namespace
@@ -367,6 +435,215 @@ void OpenWorldTerrainWidget::drawFibonacciControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::refreshGeologicalDebugMap() {
+    geologicalDebugMap_.clear();
+    geologicalDebugField_ = environmentField_.get();
+    geologicalDebugChannelLast_ = geologicalDebugChannel_;
+    geologicalDebugMapDirty_ = false;
+    if (!environmentField_ || !environmentField_->valid() ||
+        !environmentField_->config().formation.enabled) {
+        return;
+    }
+    const BoundingBox& bounds = environmentField_->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(geologicalDebugResolution_, 8, 96);
+    EnvironmentProperty mask = EnvironmentProperty::FormationClass;
+    if (geologicalDebugChannel_ >= 1 && geologicalDebugChannel_ <= 3)
+        mask = EnvironmentProperty::FormationStructure;
+    else if (geologicalDebugChannel_ == 4)
+        mask = EnvironmentProperty::GeologicalLayer;
+    else if (geologicalDebugChannel_ == 5)
+        mask = EnvironmentProperty::FormationStructure;
+    else if (geologicalDebugChannel_ == 6)
+        mask = EnvironmentProperty::RefinementLevel;
+    geologicalDebugMap_.resize(
+        static_cast<std::size_t>(resolution) *
+        static_cast<std::size_t>(resolution), packRgb(24, 24, 24));
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            EnvironmentFieldSample sample;
+            if (!environmentField_->sample(x, z, mask, sample)) continue;
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            switch (geologicalDebugChannel_) {
+                case 0:
+                    rgb = formationColor(sample.geologicalFormation.formation);
+                    break;
+                case 1:
+                    rgb = heatColor(sample.geologicalFormation.regionalInfluence);
+                    break;
+                case 2:
+                    rgb = heatColor(sample.geologicalFormation.ridgeInfluence);
+                    break;
+                case 3:
+                    rgb = heatColor(sample.geologicalFormation.valleyInfluence);
+                    break;
+                case 4:
+                    rgb = layerColor(
+                        sample.geologicalFormation.geologicalLayerId);
+                    break;
+                case 5:
+                    rgb = heatColor(sample.geologicalFormation.erosionInfluence);
+                    break;
+                case 6:
+                    rgb = refinementBandColor(
+                        sample.geologicalFormation.refinementBand);
+                    break;
+                default: break;
+            }
+            geologicalDebugMap_[static_cast<std::size_t>(row) *
+                                    static_cast<std::size_t>(resolution) +
+                                static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawGeologicalFormationControls(bool& changed) {
+    GeologicalFormationConfig& geo = draft_.environment.formation;
+    if (ImGui::CollapsingHeader("Geological Formation (Phase 2)",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "Optional deterministic geological formation over the selected "
+            "Classic fBM or Fibonacci terrain. Adds coherent regional uplift/"
+            "basins, mountain ridges/valleys, strata terraces/cliffs and "
+            "bounded fine rock detail. Disabled keeps the original terrain "
+            "exactly unchanged.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Geological Formation", &geo.enabled,
+            "Build the multi-scale geological formation layer and final "
+            "conservative heightfield before terrain stamping (default off).");
+        if (geo.enabled) {
+            changed |= ImGuiComponents::SliderFloatField(
+                "Formation Intensity", &geo.intensity, 0.0f, 2.0f, "%.2f",
+                "Overall multiplier on vertical geological formation offset.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Regional Structure Scale (m)",
+                &geo.regionalStructureScaleMeters, 512.0f, 8192.0f,
+                "%.0f m",
+                "Wavelength of the broad uplift/basin/mountain-system field. "
+                "Medium and fine bands are derived fractions of this scale.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Mountain Formation Strength",
+                &geo.mountainFormationStrength, 0.0f, 2.0f, "%.2f",
+                "Strength of broad mountain systems and major ridges.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Ridge Definition", &geo.ridgeDefinition, 0.0f, 1.0f,
+                "%.2f",
+                "Sharpness/definition of ridge crests and secondary ridges.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Valley Formation Strength",
+                &geo.valleyFormationStrength, 0.0f, 2.0f, "%.2f",
+                "Strength of broad basins, valleys and medium ravines.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Geological Layer Influence",
+                &geo.geologicalLayerInfluence, 0.0f, 1.0f, "%.2f",
+                "Influence of analytic layered strata terraces/cliffs and "
+                "hardness-dependent differential shape.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Fine Detail Intensity", &geo.fineDetailIntensity, 0.0f,
+                1.0f, "%.2f",
+                "Amplitude of the fine rock fracture/channel surface band. "
+                "Geometry detail only, separate from material bump.");
+            changed |= ImGuiComponents::SliderIntField(
+                "Refinement Level", &geo.refinementLevel, 1, 4, "%d",
+                "Active frequency bands: 1 regional, 2 + major formations, "
+                "3 + medium geological detail, 4 + fine surface structure.");
+            changed |= ImGuiComponents::SliderIntField(
+                "LOD Detail Limit", &geo.lodDetailLimit, 1, 4, "%d",
+                "Maximum high-frequency band allowed; effective bands are "
+                "min(refinement level, LOD limit).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Horizontal Displacement (m)",
+                &geo.horizontalDisplacementMeters, 0.0f, 128.0f, "%.0f m",
+                "Bake-time bi-Lipschitz horizontal warp of the base terrain "
+                "sample coordinates; bounded by the regional scale safety "
+                "limit and faded to zero at map edges.");
+            const int effective = geo.effectiveRefinementLevel();
+            ImGui::TextDisabled(
+                "Effective active bands: %d/4   Horizontal warp effective "
+                "amplitude is safety-limited by regional scale.",
+                effective);
+        }
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Geological debug map (read-only, applied field)");
+        static const char* kDebugChannelNames[] = {
+            "Formation Classification", "Regional Structure",
+            "Ridge Influence", "Valley Influence", "Geological Layer",
+            "Erosion Influence", "Refinement Band"};
+        int channel = geologicalDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "Debug Channel", &channel, kDebugChannelNames, 7,
+                "Select the geological field channel shown in the CPU debug "
+                "map preview.")) {
+            geologicalDebugChannel_ = channel;
+            geologicalDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh Geological Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample the preview from the applied scene-local field.")) {
+            geologicalDebugMapDirty_ = true;
+        }
+        if (!environmentField_ || !environmentField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied environmental field. Enable geological formation "
+                "or the environmental field and press Apply / Regenerate.");
+        } else if (!environmentField_->config().formation.enabled) {
+            ImGui::TextDisabled(
+                "Geological formation is disabled in the applied scene.");
+        } else {
+            if (geologicalDebugMapDirty_ ||
+                geologicalDebugField_ != environmentField_.get() ||
+                geologicalDebugChannelLast_ != geologicalDebugChannel_) {
+                refreshGeologicalDebugMap();
+            }
+            if (!geologicalDebugMap_.empty()) {
+                const int resolution = std::clamp(
+                    geologicalDebugResolution_, 8, 96);
+                const float mapSize = 224.0f;
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const float cell = mapSize / static_cast<float>(resolution);
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb =
+                            geologicalDebugMap_[static_cast<std::size_t>(row) *
+                                                    resolution +
+                                                static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                draw->AddRect(origin, ImVec2(origin.x + mapSize,
+                                             origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::TextDisabled(
+                    "Map %dx%d: columns = X min->max, rows = Z min->max. "
+                    "Formation colors: green lowland, blue basin, brown "
+                    "mountain, tan ridge, red escarpment, teal valley, "
+                    "violet strata; heat maps use blue->red; layer uses "
+                    "palette; band 1..4 = blue/cyan/green/orange.",
+                    resolution, resolution);
+            }
+        }
+    }
+}
+
 void OpenWorldTerrainWidget::drawEnvironmentFieldControls(bool& changed) {
     EnvironmentFieldConfig& env = draft_.environment;
     if (ImGui::CollapsingHeader("Environmental Field (CPU foundation)",
@@ -478,6 +755,24 @@ void OpenWorldTerrainWidget::drawEnvironmentFieldControls(bool& changed) {
                             sample.soilDepthMeters);
                 ImGui::Text("Moisture (static baseline): %.2f",
                             sample.moisture);
+                ImGui::Text("Formation: %s  Layer: %u  Band: %u",
+                            geologicalFormationClassName(
+                                sample.geologicalFormation.formation),
+                            static_cast<unsigned>(
+                                sample.geologicalFormation.geologicalLayerId),
+                            static_cast<unsigned>(
+                                sample.geologicalFormation.refinementBand));
+                ImGui::Text("Formation influence: %.2f  Region: %.2f",
+                            sample.geologicalFormation.formationInfluence,
+                            sample.geologicalFormation.regionalInfluence);
+                ImGui::Text("Ridge: %.2f  Valley: %.2f  Erosion: %.2f",
+                            sample.geologicalFormation.ridgeInfluence,
+                            sample.geologicalFormation.valleyInfluence,
+                            sample.geologicalFormation.erosionInfluence);
+                ImGui::Text("Geo orientation: (%.3f, %.3f, %.3f)",
+                            sample.geologicalFormation.geologicalOrientation.x,
+                            sample.geologicalFormation.geologicalOrientation.y,
+                            sample.geologicalFormation.geologicalOrientation.z);
                 ImGui::TextDisabled(
                     "Cache: %zu/%zu entries, %llu hits, %llu misses",
                     environmentField_->cacheEntryCount(),
@@ -533,6 +828,8 @@ void OpenWorldTerrainWidget::render() {
         drawFibonacciControls(changed);
     }
 
+    ImGui::Separator();
+    drawGeologicalFormationControls(changed);
     ImGui::Separator();
     drawEnvironmentFieldControls(changed);
 

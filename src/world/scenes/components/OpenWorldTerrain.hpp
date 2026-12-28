@@ -22,6 +22,7 @@
 // Terrain: the selected Open World generator (Classic IQ fBM SDF or Fibonacci
 // Curves) clipped to the map box.
 #include "src/world/terrain/FibonacciTerrainSurface.hpp"
+#include "src/world/terrain/GeologicalTerrainSurface.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
@@ -105,24 +106,52 @@ public:
     }
 
     // Shared read-only environmental field snapshot built for this scene's
-    // selected terrain when OpenWorldTerrainSettings::environment.enabled is
-    // true. Null otherwise. Sampling never mutates the terrain or its SDF.
+    // selected terrain when OpenWorldTerrainSettings::environment is active
+    // (field core and/or geological formation). Null otherwise. Sampling never
+    // mutates the terrain or its SDF.
     std::shared_ptr<const EnvironmentalField> environmentField() const override {
         return environmentField_;
     }
 
+    // Optional geological formation wrapper built only when the formation
+    // block is enabled; null otherwise.
+    std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface() const {
+        return geologicalSurface_;
+    }
+
+    // Builds the optional geological formation wrapper over an existing
+    // selected surface. Returns null when formation is disabled or inputs are
+    // invalid.
+    static std::shared_ptr<const GeologicalTerrainSurface>
+    createGeologicalSurface(
+        const EnvironmentFieldConfig& config,
+        const std::shared_ptr<const HeightFunction>& surface,
+        const std::shared_ptr<const SignedDistanceFunction>& baseSdf,
+        const BoundingBox& mapBox,
+        float columnStepMeters) {
+        if (!config.formation.enabled || !surface || !baseSdf) return {};
+        return std::make_shared<GeologicalTerrainSurface>(
+            surface, baseSdf, mapBox, columnStepMeters, config);
+    }
+
     // Builds the scene-local environmental field over an existing selected
-    // terrain height surface. Returns null when config.enabled is false.
+    // terrain height surface. Returns null when both the field core and
+    // geological formation are disabled. Optionally shares the formation
+    // evaluator owned by a GeologicalTerrainSurface so terrain and field
+    // expose identical formation metadata.
     static std::shared_ptr<const EnvironmentalField> createEnvironmentField(
         const EnvironmentFieldConfig& config,
         const std::shared_ptr<const HeightFunction>& surface,
         const BoundingBox& mapBox,
-        float waterLevelMeters) {
-        if (!config.enabled || !surface) return {};
+        float waterLevelMeters,
+        const std::shared_ptr<const GeologicalFormation>& geologicalFormation
+            = {}) {
+        if ((!config.enabled && !config.formation.enabled) || !surface)
+            return {};
         EnvironmentFieldConfig sanitized = config;
         sanitized.sanitize();
         return std::make_shared<EnvironmentalField>(
-            surface, mapBox, sanitized, waterLevelMeters);
+            surface, mapBox, sanitized, waterLevelMeters, geologicalFormation);
     }
 
     ~OpenWorldTerrain() override {
@@ -286,19 +315,53 @@ public:
             ? settings.fibonacci.waterLevel
             : settings.classicFbm.waterLevel;
 
+        // Optional Phase 2 geological formation wraps the selected surface
+        // before any live-layer mutation. Disabled (default) bypasses this
+        // entirely and keeps the exact existing surface objects.
+        geologicalSurface_.reset();
+        if (settings.environment.formation.enabled) {
+            auto geologicalSurface = createGeologicalSurface(
+                settings.environment, heightSurface, distanceSurface, mapBox,
+                kTileSize);
+            if (geologicalSurface && geologicalSurface->valid()) {
+                geologicalSurface_ = geologicalSurface;
+                heightSurface = geologicalSurface;
+                distanceSurface = geologicalSurface;
+                std::cout << "\tOpenWorld.loadScene: geological formation ("
+                          << "CPU-side, deterministic, refinement="
+                          << geologicalSurface->formation()
+                                 ->effectiveRefinementBandCount()
+                          << ", bands="
+                          << geologicalSurface->grid().width() << "x"
+                          << geologicalSurface->grid().height() << ", "
+                          << geologicalSurface->memoryBytes() << " B)"
+                          << std::endl;
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: geological formation "
+                             "unavailable; using the selected base terrain"
+                          << std::endl;
+            }
+        }
+
         // Build the optional CPU environmental field before mutating live
         // octree layers. It wraps the same selected height surface used by
         // terrain, water and forest; no second terrain sampler or SDF change.
         environmentField_ = createEnvironmentField(
-            settings.environment, heightSurface, mapBox, selectedWaterLevel);
-        if (settings.environment.enabled) {
+            settings.environment, heightSurface, mapBox, selectedWaterLevel,
+            geologicalSurface_ ? geologicalSurface_->formation() : nullptr);
+        if (settings.environment.enabled ||
+            settings.environment.formation.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
                               : "unavailable")
                       << ", seed=" << settings.environment.seed
                       << ", step=" << settings.environment.sampleStepMeters
-                      << " m)" << std::endl;
+                      << " m"
+                      << (settings.environment.formation.enabled
+                              ? ", formation=on"
+                              : "")
+                      << ")" << std::endl;
         }
 
         // Align terrain, water and the scene-local forest on one 8,192 m root
@@ -483,6 +546,7 @@ private:
     int terrainBrushIndex_ = -1;
     OpenWorldTerrainSettings terrainSettings_;
     std::shared_ptr<const EnvironmentalField> environmentField_;
+    std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
     std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;

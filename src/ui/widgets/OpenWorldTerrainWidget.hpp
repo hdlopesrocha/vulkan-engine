@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
@@ -40,7 +42,10 @@ public:
     // enabled. Used for the compact diagnostic readout; never mutated by UI.
     void setEnvironmentField(
         std::shared_ptr<const EnvironmentalField> field) {
-        environmentField_ = std::move(field);
+        if (environmentField_.get() != field.get()) {
+            environmentField_ = std::move(field);
+            geologicalDebugMapDirty_ = true;
+        }
     }
     const std::shared_ptr<const EnvironmentalField>& environmentField() const {
         return environmentField_;
@@ -49,13 +54,21 @@ public:
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
+    void drawGeologicalFormationControls(bool& changed);
     void drawEnvironmentFieldControls(bool& changed);
+    void refreshGeologicalDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
     OpenWorldTerrainSettings applied_;
     std::shared_ptr<const EnvironmentalField> environmentField_;
     float debugSampleXZ_[2] = {0.0f, 0.0f};
+    int geologicalDebugChannel_ = 0;
+    int geologicalDebugResolution_ = 48;
+    std::vector<std::uint32_t> geologicalDebugMap_;
+    const EnvironmentalField* geologicalDebugField_ = nullptr;
+    int geologicalDebugChannelLast_ = -1;
+    bool geologicalDebugMapDirty_ = true;
     bool sceneActive_ = false;
     bool busy_ = false;
     bool dirty_ = false;
