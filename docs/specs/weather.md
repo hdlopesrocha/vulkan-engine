@@ -12,9 +12,10 @@ All of those settings structs are declared in `src/world/weather/`, one type per
 (`SkySettings.hpp` with its `night`/`stars`/`moon`/`aurora` blocks from
 `NightSettings.hpp`, `StarSettings.hpp`, `MoonSettings.hpp`,
 `AuroraType.hpp` and `AuroraSettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp` plus
-`AtmosphereQuality.hpp`, `AtmosphericSdfSettings.hpp`, `AtmosphericSdfSurfaceMode.hpp` and
-`AtmosphericSdfMaskMode.hpp`, `WindSettings.hpp`, `SnowSettings.hpp`,
-`DustSettings.hpp`). The
+`AtmosphereModel.hpp`, `AtmosphereQuality.hpp`, `AtmosphereQualityProfile.hpp`,
+`AtmosphereLut.hpp`, `AtmosphereFogMap.hpp`, `AtmosphericSdfSettings.hpp`,
+`AtmosphericSdfSurfaceMode.hpp` and `AtmosphericSdfMaskMode.hpp`, `WindSettings.hpp`,
+`SnowSettings.hpp`, `DustSettings.hpp`). The
 season/preset/time-of-day types and
 their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 `WeatherTimeOfDay.hpp`; `WeatherState.hpp` holds the `State` POD. See
@@ -295,7 +296,7 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
 is false. `SkySphere::fillSkyUniform` packs the twelve `atmSdf*` `vec4` fields
-into the 848-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+into the 1280-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
@@ -415,6 +416,112 @@ nested `WeatherSystem` block (format version **6**). Legacy version 5 weather
 blocks and version 1--8 environment blocks remain readable with
 prefix-compatible decoding and default Mediterranean/24-minute climate fields.
 
+## Physical atmosphere, quality tiers and terrain fog (Phase 9)
+
+`AtmosphereSettings` adds the master sky model (`AtmosphereModel::model`,
+default `PhysicalScattering`; `ArtisticGradient` keeps the legacy authored
+horizon/zenith gradient), physical lighting terms (`absorption` ozone
+multiplier 0..4, `multiScattering`, `skyExposure`, `sunAttenuation`,
+`ambientSkyLight`), terrain-aware local fog (`localFogDensity`,
+`localFogHeight`, `localFogRange`, `localFogWindResponse`) and a four-tier
+`AtmosphereQuality` (`Low`/`Medium`/`High`/`Ultra`). `volumetricSteps`
+defaults to `0`, meaning "use the quality-profile tier budget"; a positive
+value is clamped 1..8 and combined with the tier minimum. These fields are
+user-owned: `WeatherSystem` capture/write still touches only the legacy
+fog/scattering fields, and `AtmosphereQualityProfile` in
+`AtmosphereQualityProfile.hpp` is the single deterministic tier table.
+
+| Tier | Resident/effective LUT bake (transmittance / sky-view) | Sky integration | Cloud-shadow taps | Local-fog taps | Cloud raymarch scale / light cap | Mid+high cheap cloud shadow | Precip density scale |
+|---|---|---|---|---|---|---|---|
+| Low | 64×32 cap / 32×16; 32×24×24 cap / 12×8×8 | 4 | 1 | 1 | 0.5 / 1 | no | 0.5 |
+| Medium | 48×24; 16×12×12 | 8 | 2 | 2 | 1.0 / 2 | yes | 0.75 |
+| High | 64×32; 24×16×16 | 12 | 4 | 4 | 1.5 / 3 | yes | 1.0 |
+| Ultra | 64×32; 32×24×24 | 16 | 6 | 6 | 2.0 / 4 | yes | 1.25 |
+
+`temporalAccumulation` is always false (no view-independent history buffer);
+all tiers are bounded single-frame budgets. The resident GPU LUT textures stay
+fixed capacity (`AtmosphereLut::kTransmittanceStorage* = 64×32`,
+`kSkyStorage* = 32×24×24`, RGBA32F) so image views/descriptors never need
+rewriting when quality changes; only the effective bake region and integration
+step count follow the tier. `AtmosphereLut` (`AtmosphereLut.hpp/.cpp`) is a
+deterministic, Vulkan-free CPU baker producing the transmittance LUT (view
+zenith × altitude through Rayleigh + Mie + ozone, planet radius 6360 km, top
+100 km) and sky-view LUT (relative sun azimuth × view elevation × sun
+elevation, single scattering + multiple-scattering approximation), with CPU
+sample mirrors used by tests. `SkyRenderer` owns the GPU images/samplers/views
+and uploads them in place (scene bindings 49 transmittance `sampler2D`, 50
+sky-view `sampler3D`); `update()` re-bakes/uploads when
+`atmosphereLutSignature(AtmosphereSettings)` changes (model, quality,
+absorption, multiScattering, skyExposure, scatteringScale, Rayleigh, Mie,
+mieAnisotropy, atmosphereHeight) and logs `[Atmosphere] LUT baked ...`.
+
+`AtmosphereFogMap` (`AtmosphereFogMap.hpp/.cpp`) is a compact 64×64 RGBA32F
+CPU map built from the existing Phase 8 `ClimateField` (R terrain elevation
+m, G local fog potential [0,1], B relative humidity, A moisture availability).
+`MyApp::syncActiveClimate()` builds it when the applied `ClimateField` changes
+and hand it to `SkyRenderer::setAtmosphereFogMap()`, which uploads it to post
+binding 44 and forwards map origin/inverse size and climate coverage/mean
+temperature through the `SkyUniform.atmosphereFogMap`/`atmosphereFogMapRect`
+tail. `TerrainFog.glsl` integrates a bounded quality-scaled number of taps
+(1..6) through an exponential layer above sampled terrain height, modulates
+by precipitation visibility/cold/humidity and drifts the map with the shared
+wind; without a valid map the global fog path is unchanged.
+
+Shader integration: `AtmosphereLut.glsl` (`atmospherePhysicalSky`,
+`atmosphereSunDisc`, `atmosphereSunAttenuation`, `atmosphereAmbientTint`,
+`atmosphereSkyEnvironment`) drives the physical sky/sun disc and LUT-derived
+sun/ambient terms in `SkyRenderer.frag`/`SkyRendererEquirect.frag`,
+`SolidSurface`, octree `RaymarchShadeBody` (water cloud shadow/Moon and
+removal of the whole-colour surface-shadow multiply), `RaymarchDynamicShade`,
+`RaymarchWaterReflection`/`RaymarchWaterRefraction`, `GrassShading`,
+`Foliage.frag`, `TreeImpostor.frag`, `SdfRenderer.frag` and
+`AtmosphericSdf.glsl`. The RADV-sensitive water-only octree shader
+(`OCTREE_WATER_ONLY_SHADE`) includes `AtmosphereCheap.glsl`, an analytic twin
+with the same function names/coefficients (no 3D LUT fetches). `Atmosphere.glsl`
+adds ozone/Chappuis absorption to sun transmittance and view optical depth;
+`Clouds.glsl` includes the mid/high tiers in the cheap cloud-shadow field for
+`atmosphereQuality >= 1` (Medium/High/Ultra) while Low remains low-tier-only.
+`SkyUniform` appends `atmosphereModel` @1168, `atmosphereLighting` @1184,
+`atmosphereQualityParams` @1200, `atmosphereFog` @1216, `atmosphereFogMap`
+@1232, `atmosphereFogMapRect` @1248 and `precipitationParams` @1264 (1168 →
+1280 B). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
+quality profile, multiplies cloud-tier coverages by
+`PrecipitationSettings::cloudCoverage` and darkens `cloudTint` by
+`cloudDarkness`.
+
+Post composite: step 8.25 applies terrain-aware local/valley fog from
+`TerrainFog.glsl` (binding 44) for finite-depth pixels on top of global
+atmosphere when the map is valid; step 8.5 replaces the fixed 3–4 layer
+screen-space precipitation with 2–8 perspective-correct depth-layered
+rain/snow (quality-scaled layer count/density, depth occlusion, wind tilt,
+drop/flake size, atmospheric visibility fade, shared global/local fog
+attenuation) plus the branching lightning bolt. Debug views 168–171 are added:
+`AtmosphereScattering`, `AtmosphereFogDensity` (global vs terrain fog),
+`AtmosphereExtinction` and `PrecipitationDensity`.
+
+Weather/UI: `AtmosphereWidget` exposes the four quality tiers, model combo,
+physical controls and local-fog controls; `OpenWorldTerrainWidget` adds live
+Phase 9 atmosphere/sky/cloud/wind/weather/debug controls wired by
+`MyApp::syncOpenWorldTerrainWidget()`. `SceneDocumentScene` forwards its
+active component's world fields so document-loaded Open World scenes expose
+the same climate field to the fog-map bridge and widgets. `PrecipitationSettings`
+defaults now author `visibilityScale` per condition (1.0 clear down to 0.42
+severe thunderstorm) alongside `cloudCoverage`/`cloudDarkness`;
+`WeatherSimulation::evaluate()` derives fog density from the final
+preset-modulated visibility (clamped 0.15..24). `MyApp` uses the legacy Snow
+preset/snow-ground amount as the post snow-overlay fallback when no
+`.vkweather` profile supplies snow intensity. Headless overrides:
+`VULKAN_ATMOSPHERE_MODEL=physical|artistic`, `VULKAN_ABSORPTION`,
+`VULKAN_MULTI_SCATTER`, `VULKAN_SKY_EXPOSURE`, `VULKAN_SUN_ATTENUATION`,
+`VULKAN_AMBIENT_SKY`, `VULKAN_LOCAL_FOG_DENSITY`/`HEIGHT`/`RANGE` and
+`VULKAN_ATMOSPHERE_QUALITY=ultra` (see the list below). CPU tests:
+`tests/atmosphere_phase9_test.cpp` (90 checks, `scripts/test_atmosphere_phase9.sh`)
+and `tests/atmosphere_phase9_benchmark.cpp`
+(`scripts/bench_atmosphere_phase9.sh`); Maximum-mode visual/GPU benchmarks:
+`scripts/test_physical_atmosphere.sh` and
+`scripts/bench_atmosphere_phase9_gpu.sh`. Full design and evidence:
+[`physical-atmosphere-sky-volumetrics.md`](physical-atmosphere-sky-volumetrics.md).
+
 ## Ground snow
 
 Snow is a **procedural weather layer**: the depth/coverage field is generated
@@ -504,9 +611,11 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved). Total `SkyUniform` size is 848 bytes (53 × `vec4`; the atmospheric
+  reserved). Total `SkyUniform` size is 1280 bytes (80 × `vec4`; the atmospheric
   SDF `atmSdfMotion` @800, `atmSdfMask` @816 and `atmSdfMaskParams` @832
-  fields follow the dust block).
+  fields follow the dust block, then the Moon appearance block 848..960,
+  thunderstorm/surface-water tail 976..1088, spatial-climate tail 1104..1152
+  and Phase 9 atmosphere/fog/precipitation tail 1168..1264).
 
 `enabled` defaults **off**, so the baseline renderer is preserved. Every built-in
 season leaves dust disabled; edit it live in the **Dust** tab of the Weather
@@ -570,7 +679,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Moon | physical controls (enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine, tint), Moon Illusion section, atmospheric refraction/compression/halo, Moonlight section, Realistic/Cinematic/Exaggerated presets and calculated readouts. |
 | Aurora | live editor for `SkySettings::aurora`: **Type** combo before tuning (IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), master enable toggle, intensity, animation speed, coverage density threshold, height fade, nonlinear twist/warp, IFS iterations (8–48 chaos-game steps per compute sample chain, disabled for procedural types), glow and low/high ribbon colours. Edits are mirrored into the active season palette with `notifySeasonEdited()` so type/enable/values survive transitions; when weather is enabled and the target sun is above the horizon it shows a night-only note and a **Switch to Night** button. Season palettes keep their own aurora block (with an Aurora Type combo) in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
-| Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
+| Atmosphere | fog, scattering, physical model (Artistic Gradient/Physical Scattering), ozone absorption, multi-scattering, sky exposure, sun attenuation, ambient sky light, terrain-aware local fog density/height/range/wind response, four-tier quality (Low/Medium/High/Ultra), volumetric-step override (0 = tier budget) and the atmospheric-rays toggle. |
 | Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, Mask section (Disabled / Perlin FBM / Ridged Perlin, Frequency 0.001..4, Octaves 1..8, Threshold 0..1, Min Scale 0.05..1), primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, surface mode (Solid/Water) and brush index (0..255 scene material/water-palette index), distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, opt-in tornado slots (all inactive by default), per-blade sway scaled by tuft billboard scale, and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
@@ -627,7 +736,11 @@ The weather system applies its default look before the UI exists. `MyApp`
 re-asserts the `VULKAN_SUN` (optional third component sets directional
 intensity; `0` disables the residual night sun for Moonlight isolation),
 `VULKAN_CLOUDS`/`VULKAN_CLOUD_*`,
-`VULKAN_ATMOSPHERE`/`VULKAN_ATMOSPHERE_RAYS`/`VULKAN_FOG_*` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
+`VULKAN_ATMOSPHERE`/`VULKAN_ATMOSPHERE_RAYS`/`VULKAN_FOG_*`,
+`VULKAN_ATMOSPHERE_MODEL`, `VULKAN_ATMOSPHERE_QUALITY`,
+`VULKAN_ABSORPTION`/`VULKAN_MULTI_SCATTER`/`VULKAN_SKY_EXPOSURE`/
+`VULKAN_SUN_ATTENUATION`/`VULKAN_AMBIENT_SKY`,
+`VULKAN_LOCAL_FOG_DENSITY`/`HEIGHT`/`RANGE` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
 afterwards, so existing capture scripts keep their exact framing and time of
 day. `VULKAN_CLOUD_TIME=<seconds>` freezes the shared environment clock used by
 clouds, water waves, dust and vegetation/foliage sway for reproducible captures.
@@ -678,6 +791,16 @@ VULKAN_ATM_SDF_MASK_SCALE=<0.05..1>
 VULKAN_WATER_FOAM=0|1
 VULKAN_REFLECTIONS=0|1
 VULKAN_REFRACTIONS=0|1
+VULKAN_ATMOSPHERE_MODEL=physical|artistic
+VULKAN_ABSORPTION=<0..4>
+VULKAN_MULTI_SCATTER=<0..2>
+VULKAN_SKY_EXPOSURE=<x>
+VULKAN_SUN_ATTENUATION=<0..1>
+VULKAN_AMBIENT_SKY=<0..1>
+VULKAN_LOCAL_FOG_DENSITY=<1/m>
+VULKAN_LOCAL_FOG_HEIGHT=<m>
+VULKAN_LOCAL_FOG_RANGE=<m>
+VULKAN_ATMOSPHERE_QUALITY=low|medium|high|ultra
 ```
 
 `WeatherSystem::applyEnvOverrides()` applies the weather selection; `MyApp`'s
@@ -810,11 +933,19 @@ existing weather overrides.
 Visible precipitation is rendered by a lightweight GPU procedural overlay in
 `PostProcessRenderer.frag` using the existing post-composite push-constant block
 (`rainIntensity`, `snowIntensity`, `lightningFlash` from the active climate
-snapshot), avoiding CPU particle simulation or duplicate GPU buffers. Lightning
-events additionally modulate CPU sunlight/sky flash values in `WeatherSystem`.
-The full climate and solar/aurora contract is tested by
-`scripts/test_weather_documents.sh` (886 checks) and
-`scripts/test_climate_simulation.sh` (119 checks).
+snapshot) plus the Phase 9 `SkyUniform` precipitation/quality/fog parameters.
+Phase 9 draws perspective-correct depth-layered rain/snow occluded against the
+composed scene with visibility/fog fade and wind tilt; there is no CPU particle
+simulation or duplicate GPU buffer. `PrecipitationSettings::visibilityScale`
+defaults per condition (1.0 clear to 0.42 severe thunderstorm), `cloudCoverage`
+scales cloud-tier coverage and `cloudDarkness` darkens `cloudTint` in
+`SkySphere::fillSkyUniform()`, and `WeatherSimulation::evaluate()` uses the final
+visibility for fog density (factor clamped 0.15..24). Lightning events
+additionally modulate CPU sunlight/sky flash values in `WeatherSystem`. The full
+climate and solar/aurora contract is tested by `scripts/test_weather_documents.sh`
+and `scripts/test_climate_simulation.sh`; Phase 9 is covered by
+`scripts/test_atmosphere_phase9.sh` (90 checks) and
+`scripts/test_physical_atmosphere.sh`.
 
 
 Application directories and defaults for `.vkweather` discovery come from the active `.vksettings` document (`docs/specs/settings-document.md`); `VULKAN_WEATHER_LIBRARY` still overrides the configured directory.

@@ -92,6 +92,13 @@ void weather_ui::drawWindParticlesTab(Context&);
 `drawWaterTab`/`drawWindTab`/`drawWindParticlesTab` call the matching shared
 panel's `renderContent()` entry point in [`components/`](components/API.md).
 
+`drawAtmosphereTab` edits the live `AtmosphereSettings` block through
+`AtmosphereWidget::renderContent()`: atmospheric model (Artistic
+Gradient/Physical Scattering), Rayleigh/Mie/absorption/multi-scattering/sky
+exposure/sun attenuation/ambient sky light, terrain-aware local-fog
+density/height/range/wind response, cloud-shadow softness, quality tier
+(Low/Medium/High/Ultra) and volumetric-step override (0 = tier budget). These
+Phase 9 fields are user-owned and never overwritten by weather transitions.
 `drawWeatherTab` shows the computed target's `night`, `stars`, `moon` and
 `aurora` groups (aurora enabled/type display name/intensity/iterations, the
 last as chaos-game steps per compute sample chain), a live Atmospheric SDF summary from

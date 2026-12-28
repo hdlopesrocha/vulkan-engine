@@ -49,8 +49,9 @@
 
 - `using ApplyCallback = std::function<bool(const OpenWorldTerrainSettings&)>` — main-thread apply snapshots; returns true when the deferred rebuild was queued.
 - `explicit OpenWorldTerrainWidget(ApplyCallback onApply = {})` — creates the World-category **Open World Terrain** panel with Classic fBM defaults.
-- `void render() override` — returns immediately when not scene-active; otherwise renders the algorithm selector, algorithm-specific Classic fBM or Fibonacci controls, dirty/busy/status feedback, **Apply / Regenerate Terrain** and **Reset to Defaults**.
+- `void render() override` — returns immediately when not scene-active; otherwise renders the algorithm selector, algorithm-specific Classic fBM or Fibonacci controls, world-field/climate/hydrology/erosion controls, the live Phase 9 **Atmosphere, Sky & Volumetric Weather** section, dirty/busy/status feedback, **Apply / Regenerate Terrain** and **Reset to Defaults**.
 - `void setSceneActive(bool active)` / `bool sceneActive() const`; `void setBusy(bool busy)`; `void setStatus(const std::string& status)`.
+- `void setAtmosphereWeatherLive(AtmosphereSettings* atmosphere, CloudSettings* clouds, SkySettings* sky, weather::WeatherSystem* weather, weather::WindSettings* wind, lighting::LightCollection* lights, int* debugMode, std::function<float()> getObserverAltitude = {}, std::function<void(float)> setObserverAltitude = {})` — binds borrowed live active-scene blocks for the Phase 9 section; null pointers disable the corresponding subgroup gracefully (the section shows a note when all core pointers are null). `debugMode` selects the shared `DebugMode` (including Phase 9 views 168–171); the optional observer-altitude callbacks move the live camera Y.
 - `void loadApplied(const OpenWorldTerrainSettings& applied)` — resets local draft and dirty flag to a tab's applied settings.
 - `const OpenWorldTerrainSettings& draft() const` / `applied() const`; `bool dirty() const`.
 

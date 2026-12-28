@@ -599,6 +599,17 @@ void setPrecipitationIntensityOverride(float intensity); // <0 clears override
 bool popThunderEvent(ThunderEvent& out);
 void updateWeatherEffects(float deltaTime);
 ```
+`defaultPrecipitationSettings(kind)` authors `cloudCoverage`, `cloudDarkness`
+and the Phase 9 atmospheric `visibilityScale` (Clear 1.0, Drizzle 0.92, Light
+Rain 0.86, Moderate Rain 0.76, Heavy Rain 0.64, Torrential Rain 0.52,
+Thunderstorm 0.56, Severe Thunderstorm 0.42); `clampPrecipitationSettings()`
+clamps `visibilityScale` to 0.05..1. `SkySphere::fillSkyUniform` consumes
+`cloudCoverage` as a low/mid/high cloud-tier coverage multiplier and
+`cloudDarkness` as a `cloudTint` darkening factor, and packs `dropSize`/wind/
+visibility/direction into `SkyUniform::precipitationParams` for the post
+overlay and terrain fog. `WeatherSimulation::evaluate()` derives fog density
+from the final preset-modulated visibility (`clamp(18 / visibility, 0.15, 24)`).
+
 `update()` calls `updateWeatherEffects()`; save/load format 7 appends both
 precipitation blocks, surface-water settings, lightning runtime and effect clocks.
 

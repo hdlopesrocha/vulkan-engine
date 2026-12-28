@@ -80,6 +80,21 @@ queues the existing deferred `requestGenerate` path; Reset to Defaults only
 resets the draft. The widget is not a global settings panel and has no effect
 on Dynamic Materials.
 
+The Open World panel also includes a live **Atmosphere, Sky & Volumetric Weather
+(Phase 9)** section (borrowed live blocks, disabled gracefully without an Open
+World scene): atmospheric model (Artistic Gradient/Physical Scattering),
+atmosphere quality (Low/Medium/High/Ultra), scattering density, Rayleigh/Mie/
+Mie anisotropy, absorption, multiple scattering, sky exposure, sun attenuation,
+ambient sky light, global/terrain fog density/height/range/wind response,
+atmosphere enable, sun flare/azimuth/elevation/intensity, observer altitude,
+time of day/weather preset/atmospheric visibility scale, low cloud coverage/
+altitude/thickness/density plus cloud density scale/wind response/time scale/
+shadow strength, shared wind speed/evolution and the Phase 9 atmosphere debug
+view selector (AtmosphereScattering, CloudFinalDensity, CloudShadows,
+AtmosphereFogDensity, AtmosphereExtinction, PrecipitationDensity). These live
+controls are wired by `MyApp::syncOpenWorldTerrainWidget()` through
+`OpenWorldTerrainWidget::setAtmosphereWeatherLive()`.
+
 The default-open **Performance Stats** panel also shows a compact SDF
 compression summary for the active scene (ratio, original/compressed KiB,
 templates/instances/symbols/reuse, CPU ms, max/RMS error and GPU cost estimate)

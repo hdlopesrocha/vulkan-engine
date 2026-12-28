@@ -78,7 +78,7 @@ Atmosphere panel bound to caller-owned settings: height/distance fog, scattering
 
 - `explicit AtmosphereWidget(AtmosphereSettings& settings)` — binds the settings block.
 - `void render() override` — draws the standalone panel.
-- `void renderContent()` — draws the sections without opening a window (Weather panel's Atmosphere tab), including the `Atmospheric Rays` checkbox that toggles `AtmosphereSettings::raysEnabled` regardless of the active graphics preset.
+- `void renderContent()` — draws the sections without opening a window (Weather panel's Atmosphere tab): master enable, **Atmospheric Model** combo (`Artistic Gradient` / `Physical Scattering`, tooltip explains LUT physical vs legacy gradient), the `Atmospheric Rays` checkbox that toggles `AtmosphereSettings::raysEnabled` regardless of the active graphics preset, height/distance fog, Rayleigh/Mie scattering, Phase 9 physical controls (**Absorption** 0..4 ozone multiplier, **Multi Scattering** 0..2, **Sky Exposure** 0.1..3, **Sun Attenuation** 0..1, **Ambient Sky Light** 0..1), **Terrain-Aware Fog** controls (**Local Density** 0..0.0015 1/m, **Local Height** 5..500 m, **Local Range** 100..12000 m, **Local Wind** 0..4), cloud-shadow softness and the four-tier **Quality** combo (`Low`/`Medium`/`High`/`Ultra`) with a **Volumetric Steps Override** slider (0..8; 0 = use the quality tier budget Low 1 / Medium 2 / High 4 / Ultra 6; positive values combine with the tier minimum up to 8). Every control writes the borrowed `AtmosphereSettings` directly.
 
 ### `AtmosphericSdfWidget` (`AtmosphericSdfWidget.hpp`)
 
