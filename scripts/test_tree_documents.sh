@@ -42,6 +42,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/scenes/document/SceneDocumentLayer.cpp \
     src/world/scenes/document/SceneDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/erosion/ErosionConfig.cpp \
     src/world/climate/ClimateConfig.cpp \
     src/world/climate/ClimatePreset.cpp \
     src/world/climate/ClimateSeason.cpp \

@@ -123,6 +123,7 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/weather/MoonSettings.cpp \
         src/world/weather/AuroraSettings.cpp \
         src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/erosion/ErosionConfig.cpp \
     src/world/climate/ClimateConfig.cpp \
     src/world/climate/ClimatePreset.cpp \
     src/world/climate/ClimateSeason.cpp \

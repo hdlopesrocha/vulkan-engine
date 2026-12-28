@@ -53,6 +53,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/environment/SoilClass.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/erosion/ErosionConfig.cpp \
     src/world/vegetation/VegetationLayer.cpp \
     src/world/vegetation/VegetationProfile.cpp \
     src/world/vegetation/VegetationDensityConfig.cpp \
