@@ -884,6 +884,30 @@ stamp; all four Maximum Classic/Fibonacci enabled/disabled runs exited 0 with
 zero validation errors, and fresh captures show complete land after the
 active-material displacement gating correction (see ADR-51).
 
+\section{Landscape evolution and erosion measurements (Phase 6)}
+
+\fpath{scripts/bench_erosion.sh} (\fpath{tests/erosion_benchmark.cpp}) writes
+\fpath{logs/landscape-evolution-erosion/measurement/erosion_benchmark.json}
+(host AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}, 28 December 2026;
+host-dependent). Synthetic 2048\,m resolution sweep 16/32/64/128\,m builds
+16,641/4,225/1,089/289 cells in 14.73/3.61/0.94/0.25\,ms erosion
+(hydrology 13.12/3.31/1.00/0.32\,ms) with 1,814,917/461,573/119,749/32,549\,B.
+Iteration sweep 1/2/4/8 on 1024\,m 32\,m terrain takes
+0.660/0.734/0.889/1.232\,ms with eroded volume 8,532/17,059/34,093/68,077\,m$^3$
+and deposited 5,369/10,736/21,455/42,838\,m$^3$; process cases all/hydraulic/
+thermal/weathering/disabled measure 0.875/0.701/0.757/0.645/0.588\,ms
+(thermal alone does not trigger on gentle rolling fixture at 0.55 threshold;
+steep fixtures exercise it). Bilinear sample query 50.3\,ns; eroded wrapper
+bake 0.235\,ms / 34,144\,B. Open World 8.192\,km at 64\,m: Classic surface
+606.7\,ms + hydrology 55.4\,ms + erosion 61.0\,ms + wrapper 19.9\,ms, 16,641
+cells (12,357 changed), 3.27M\,m$^3$ eroded / 2.39M\,m$^3$ deposited,
+accounting error 0, query 58.7\,ns; Fibonacci surface 150.3\,ms + hydrology
+20.6\,ms + erosion 25.2\,ms + wrapper 16.8\,ms, 13,858 changed, 6.22M\,m$^3$
+eroded / 5.65M\,m$^3$ deposited, error 0, query 55.5\,ns; deterministic true;
+field 1,814,917\,B, 16\,m column-grid surface 2,105,696\,B; peak benchmark RSS
+18,388\,KiB. CPU-only preprocessing, no new GPU memory/resources; no GPU A/B
+frame cost was measured.
+
 \section{Climate, weather and seasonal landscape measurements (Phase 8)}
 
 The Phase 8 CPU benchmark \fpath{scripts/bench_climate.sh}

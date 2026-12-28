@@ -65,7 +65,7 @@ construction chooses Classic fBM and initializes both terrain blocks from
 vegetation density, linear feature and climate blocks. The `.vkscene`
 `terrainConfiguration` codec reads optional `environmentField` (with optional
 `geologicalFormation` nested object), `vegetationDensity`, `linearFeatures`,
-`hydrology` and `climate` objects and writes them deterministically; documents without them
+`hydrology`, `climate` and `erosion` objects and writes them deterministically; documents without them
 keep the disabled defaults. The vegetation density contract is
 [`vegetation-density-fields.md`](vegetation-density-fields.md); the Phase 4
 linear feature contract, curve/profile/route/terrain-grid/material/clearance
@@ -74,7 +74,9 @@ rules and open-load order are
 Phase 5 hydrology contract is
 [`terrain-aware-hydrology.md`](terrain-aware-hydrology.md); the Phase 8
 climate/weather/seasonal contract is
-[`climate-weather-seasonal-systems.md`](climate-weather-seasonal-systems.md).
+[`climate-weather-seasonal-systems.md`](climate-weather-seasonal-systems.md);
+the Phase 6 landscape evolution/erosion contract is
+[`landscape-evolution-erosion.md`](landscape-evolution-erosion.md).
 
 Per-tab ownership and build flow:
 
@@ -361,6 +363,27 @@ from tab switching or mere draft edits.
   10-map fixtures under `logs/climate-weather-seasonal/`; Maximum-mode runtime
   evidence is under the same task folder; see
   [`../reports/climate_weather_seasonal_systems.tex`](../reports/climate_weather_seasonal_systems.tex).
+- `scripts/test_erosion_field.sh` (`tests/erosion_field_test.cpp`, 84 checks):
+  Phase 6 erosion config/codec/scene isolation, disabled exact parity,
+  deterministic rebuild/original preservation/accounting, synthetic inclined
+  plane/isolated mountain/mountain range/V-valley/river channel/closed basin/
+  alluvial fan/steep cliff fixtures, geological resistance/layer metadata,
+  independent process toggles, multi-scale/iterations, regional bounds,
+  negative/large coordinates, cache invalidation, evolved env/vegetation/
+  linear-feature/hydrology recalculation, conservative eroded SDF/sign/probe
+  contract and both Classic/Fibonacci generators. Companion
+  `scripts/bench_erosion.sh` and `scripts/generate_erosion_maps.sh` write
+  benchmark JSON and both-generator 14-map fixtures under
+  `logs/landscape-evolution-erosion/`; see
+  [`../reports/landscape_evolution_erosion.tex`](../reports/landscape_evolution_erosion.tex).
+- When `erosion.enabled` is true, Open World builds an internal initial
+  environment field/hydrology on the selected/geological terrain, runs
+  `ErosionField` iterations, wraps the surface with `ErodedTerrainSurface`
+  before linear routes/road surface/final fields/hydrology/vegetation and
+  stamps the evolved conservative terrain; `recalculateHydrology` selects
+  rebuilt final hydrology vs explicit reuse, existing road features are
+  preserved/re-evaluated, and original terrain is restored when disabled.
+
 - Maximum-mode Open World land-hole screenshots were fixed by restricting the
   global material-displacement activation scan in `MyApp::preRenderPass()` to
   materials referenced by the published raymarch table; SDF octree compression

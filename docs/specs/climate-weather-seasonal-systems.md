@@ -30,16 +30,20 @@ Verified present and implemented:
 Missing historical dependencies:
 
 - `docs/reports/landscape_evolution_erosion.tex` (and any erosion/landscape
-  evolution module) does not exist; the repository only has static erosion
-  influence/potential proxies in `GeologicalFormation` and `HydrologyField`.
+  evolution module) did not exist when Phase 8 was implemented; the repository
+  only had static erosion influence/potential proxies in `GeologicalFormation`
+  and `HydrologyField`. Phase 6 is now implemented separately
+  (`landscape-evolution-erosion.md`); Phase 8 remains independent and does not
+  consume erosion history.
 - `docs/reports/geological_material_formation.tex` (Phase 7) does not exist;
   no geological-material classification/stratification runtime was
   implemented after the missing erosion prerequisite.
 
-Phase 8 therefore does not invent erosion or geological-material interfaces.
-It integrates independently with the existing terrain, environmental/geological
-field, hydrology, vegetation, weather system and material/shader seams; the
-missing dependencies are recorded in the report and handbook.
+Phase 8 therefore did not invent erosion or geological-material interfaces and
+integrates independently with the existing terrain, environmental/geological
+field, hydrology, vegetation, weather system and material/shader seams; Phase 6
+is now present separately, while Phase 7 remains missing and recorded in the
+report and handbook.
 
 ## Scope and explicit exclusions
 
@@ -393,18 +397,24 @@ rain shadow, wind exposure, water proximity).
 ### Fresh measured summary (AMD Ryzen 9 6900HX, g++ `-O2`, 28 December 2026; host-dependent)
 
 - Synthetic field sweep 16/32/64/128 m: 16,641/4,225/1,089/289 cells in
-  2.02/0.52/0.15/0.05 ms, memory 599,508/152,532/39,636/10,836 B; query 205.7 ns
-  config sample, 208.7 ns seasonal/weather sample (no rebake); render settings
-  16.39 µs per 9x9 aggregate query; runoff grid 33x33 = 0.21 ms.
+  2.12/0.63/0.15/0.05 ms, memory 599,508/152,532/39,636/10,836 B; query 201.0 ns
+  config sample, 214.8 ns seasonal/weather sample (no rebake); render settings
+  16.55 µs per 9x9 aggregate query; runoff grid 33x33 = 0.22 ms.
 - Hydrology input overhead on 1024 m rolling terrain at 32 m: base hydrology
-  0.719 ms vs climate-informed 0.711 ms (noise-level, no extra hydrology
+  0.714 ms vs climate-informed 0.712 ms (noise-level, no extra hydrology
   algorithm), average runoff sample 0.728 -> 0.553 (climate modulation active);
-  vegetation climate query 721 -> 953 ns (232 ns overhead/profile query).
-- Open World 8.192 km at 64 m: both build 16,641 cells in 2.42 ms Classic /
-  2.24 ms Fibonacci and 599,508 B; Classic vs Fibonacci means: temperature
-  -9.22/-9.81 °C, precipitation 1,306/1,669 mm/yr, rain shadow 0.277/0.398,
-  sample query 208/212 ns, seasonal query 219/223 ns, runoff grid 3.47/3.50 ms,
-  deterministic repeat true. Peak benchmark RSS 9,496 KiB. No GPU climate
+  vegetation climate query 731 -> 964 ns (233 ns overhead/profile query).
+- Open World 8.192 km at 64 m (uncontended final benchmark): both build 16,641
+  cells in 5.31 ms Classic / 3.53 ms Fibonacci (with surface held) and 599,508 B;
+  Classic vs Fibonacci means: temperature -9.22/-9.81 °C, precipitation
+  1,306/1,669 mm/yr, rain shadow 0.277/0.398, sample query 576/383 ns,
+  seasonal query 667/414 ns, runoff grid 11.1/8.6 ms (concurrent-host run;
+  prior uncontended run 208/212 ns / 3.47/3.50 ms), deterministic repeat true.
+  Runtime enabled Classic/Fibonacci climate logs: 16,641 cells/64 m in 96.8 ms
+  Classic (mean temp 1.77 °C, precip 1,053 mm/yr, rain shadow 0.342, snowline
+  307.7 m, 599,508 B) and 39.3 ms Fibonacci (mean temp 1.18 °C, precip 1,273
+  mm/yr, rain shadow 0.383, snowline 307.7 m, 599,508 B); peak benchmark RSS
+  9,504 KiB. No GPU climate
   resources; shader evaluation adds a few bounded scalar/multiply operations
   and existing dynamic snow/wetness shader paths (GPU cost not separately
   profiled in this environment; report as unmeasured).

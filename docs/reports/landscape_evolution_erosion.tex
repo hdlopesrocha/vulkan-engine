@@ -1,0 +1,347 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Geological Erosion, Sediment Transport and Landscape Evolution\\\large Phase 6 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Geological Erosion, Sediment Transport and Landscape Evolution: Phase 6 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} production implementation of a deterministic, scene-local, multi-scale CPU landscape evolution system integrated with the existing Open World terrain, geological/environmental fields, hydrology, vegetation/linear-feature consumers, conservative SDF/octree renderer and widget/debug architecture.\par
+\noindent\textbf{Prerequisite verification:} all six Phase 1--5 reports and live implementations were inspected and verified: \fpath{docs/reports/geological_environmental_fields.tex}, \fpath{docs/reports/geological_environmental_fields_implementation.tex}, \fpath{docs/reports/geological_terrain_formation.tex}, \fpath{docs/reports/vegetation_density_fields.tex}, \fpath{docs/reports/terrain_aware_linear_features.tex}, \fpath{docs/reports/terrain_aware_hydrology.tex}, plus the actual \code{EnvironmentalField}, \code{GeologicalFormation}, \code{VegetationDensityField}, \code{LinearFeatureNetwork}, \code{HydrologyField}, terrain generators, octree/SDF wrappers and rendering pipeline. Existing audit found no CPU water erosion solver; only static erosion-influence proxies, ridged erosion-mimic terrain parameters and material/shader erosion masks existed. Phase 8 climate is also present and independent; Phase 7 geological material formation remains unimplemented and is not fabricated here.\par
+\noindent\textbf{Approximation boundary:} this is a deterministic procedural landscape evolution approximation built on heightfields, sampled geology and D8 hydrology. It is not a Navier--Stokes fluid, groundwater, rainfall/climate simulation, particle sediment solver, or calibrated geological-time model. All numerical formulas, caps, accounting residuals and limitations are stated below.\par
+\noindent\textbf{Documentation scope:} documentation changes remain inside \fpath{docs/} (this report, new spec, indexes, cross-spec updates, handbook section/figure and ADR); source-folder README/API files were not edited, matching the Phase 1--5 convention.
+
+\tableofcontents
+\newpage
+
+\section{Existing erosion and terrain-modification audit}
+
+The live repository contains no hydraulic/thermal landscape-evolution solver
+under \code{src/}, \code{tests/} or \code{scripts/}. Reusable terrain and
+erosion-adjacent machinery found by the audit:
+\begin{itemize}
+\item \code{GeologicalTerrainSurface} and \code{RoadModifiedTerrainSurface}
+wrap the selected Classic fBM/Fibonacci/geological surface and bake one final
+\code{TerrainColumnGrid} with conservative slope bounds and a
+heightfield-distance SDF; both preserve \code{HeightFunction}/
+\code{SignedDistanceFunction} contracts. \code{RoadModifiedTerrainSurface}
+also demonstrates spatially limited \code{replaceHeightsInRegion} updates.
+\item Existing terrain generators (\code{OpenWorldSurface},
+\code{FibonacciTerrainSurface}) remain the authoritative source geometry;
+\code{OpenWorldTerrain::loadScene()} already constructs optional geological,
+road, environmental, hydrology, climate and vegetation layers before
+stamping the opaque/transparent octrees and forest.
+\item \code{EnvironmentalField} supplies slope, curvature, ridge/valley, rock
+exposure/hardness, soil class/depth/moisture, formation class/influence, layer
+id and geological orientation, with exact-point cache/region invalidation.
+\item \code{HydrologyField} supplies a world-space grid of D8 flow direction,
+contributing area, relative flow, channel membership/initiation, runoff,
+erosion/sediment influence, lake/ocean/wetland flags and river/lake records.
+\item Existing static proxies only: \code{GeologicalFormation::
+erosionInfluence}, hydrology \code{erosionPotential}/\code{sedimentPotential},
+\code{OpenWorldSurface} ridge/erosion-mimic parameters, and
+\code{SE_TYPE_EROSION}/procedural graph erosion shader masks. None transports
+sediment or evolves terrain.
+\item No event-bus Open World terrain-change signal exists; the live policy is
+the existing deferred Apply/Regenerate rebuild path, field cache
+invalidation, and road re-evaluation on the new surface. Existing road
+features are preserved, not silently deleted.
+\end{itemize}
+
+\section{Landscape evolution architecture}
+
+New module \fpath{src/world/erosion/} follows one-public-type-per-header:
+\code{ErosionConfig}, \code{ErosionSample}, \code{ErosionField} and
+\code{ErodedTerrainSurface}. \code{ErosionField} separates five concepts:
+(A) original terrain heights sampled from the selected surface and retained
+separately; (B) geological properties sampled from the existing
+\code{EnvironmentalField} (no invented mineralogy); (C) hydrological
+influences sampled from the existing \code{HydrologyField}; (D) cumulative
+erosion/deposition/hydraulic/thermal/weathering/incision/alluvial/sediment
+fields; and (E) final evolved heights. The original generator/geological
+surface is never mutated; disabling erosion bypasses the evolved wrapper and
+regenerates the original terrain exactly.
+
+\code{ErodedTerrainSurface} wraps the base surface, samples the evolved
+heights into one \code{TerrainColumnGrid} with recomputed conservative slope
+envelope/probe radius, and forwards \code{HeightFunction}/
+\code{SignedDistanceFunction} methods to the existing octree/ray-marcher
+pipeline. The simulator runs once during the background content build (never
+per frame) and allocates no GPU resources.
+
+\section{Hydraulic erosion}
+
+Hydraulic detachment uses existing hydrology samples at grid nodes: log
+normalized contributing area and relative flow form a stream-power proxy;
+slope, runoff potential, erosion potential, channel membership/initiation
+potential, soil erodibility (bedrock low, alluvial/sandy/loam high) and
+geological susceptibility modulate a configurable hydraulic rate. Channel
+cells strongly erode; non-channel hillslopes use a lower channel term. On
+every channel cell the incision is capped by the current vertical gap to the
+hydrology D8 downstream neighbour minus 0.01\,m, preserving downstream
+non-increasing bed profiles and avoiding artificial vertical steps. Lake
+cells use 0.15x hydraulic / 0.35x weathering factors and ocean cells are
+protected. Every removal accumulates hydraulic erosion/river incision and is
+bounded by \code{maxErosionDepthMeters}. Flow accumulation is explicitly a
+contributing-area proxy, not calibrated discharge.
+
+\section{Thermal erosion}
+
+The thermal pass identifies 8-neighbour slopes exceeding
+\code{slopeStabilityThreshold * (1 + 0.35 * resistanceInfluence *
+geologicalResistance)} and transfers detaching material to lower neighbours
+weighted by slope. Transfer is capped by remaining erosion budget and 25\% of
+donor-to-lowest-neighbour height difference to prevent oscillation;
+accumulation is made through deterministic scratch deltas (order-independent)
+and tracked as thermal erosion/thermal deposition (talus/weathered cliff-base
+debris). Resistant rock sustains steeper slopes; weak/soil-covered slopes
+relax more readily. \code{multiScale} adds a coarse stride-2 thermal pass at
+35\% weight alongside the fine pass for broad hillslope/regional relaxation
+without creating a second terrain LOD system. Very gentle rolling terrain may
+have no slope above threshold; steep mountain/cliff fixtures exercise talus.
+
+\section{Geological weathering and differential erosion}
+
+Weathering removes loose material on exposed rock/soil at a lower rate using
+slope, rock exposure, resistance, soil cover and configurable strength; no
+independent procedural noise is used. Geological resistance is formed from
+existing hardness, formation resistance class (MountainRange/RidgeBelt/
+Escarpment resistant; Lowland/Basin/Valley weaker), rock exposure and soil
+cover; higher \code{geologicalResistance} lowers erosion susceptibility.
+Geological layer id/formation/orientation metadata are sampled and exposed in
+\code{ErosionSample} for debug/differential tests. Because the existing
+environmental field samples strata at the original surface and has no buried
+3D layer volume API, differential erosion does not invent evolving buried
+strata; this is documented as a limitation. Layer continuity across chunks is
+preserved by world-space deterministic sampling; no horizontal stripe carving
+or incompatible representation is introduced.
+
+\section{Sediment transport and deposition}
+
+Hydraulic and weathering detachment creates depth-equivalent sediment supply
+per cell. Cells are processed in a deterministic upstream-to-downstream order
+(stable sort by contributing area then cell index). Local transport capacity
+uses configured capacity, relative flow, slope and susceptibility.
+When supply exceeds capacity, excess settles by
+\code{clamp(depositionStrength * (0.45 + 0.90*flatness + lake*0.5 +
+wetland*0.3),0,1)} capped by max deposition; unsets remain in flux and route to
+the hydrology D8 downstream cell. Outlets, ocean cells and inactive regional
+boundaries export sediment explicitly. Flat slope transitions, floodplains,
+lowlands, lakes, wetlands and closed-basin floors accumulate alluvial/thermal
+deposits, forming alluvial-fan-like accumulations from sediment supply rather
+than arbitrary height offsets. Cumulative eroded/deposited/exported volumes
+and two residual metrics (height balance and sediment balance) are reported;
+they verify the heightfield accounting approximation, not exact physical mass
+conservation.
+
+\section{River incision, valley formation and differential geology}
+
+Channel incision follows the existing D8 drainage network; headwater,
+tributary and main-channel cells have distinct slope/discharge/channel terms
+from hydrology metadata. Downstream-profile constraint prevents bed inversion;
+resistant formations/layers and lower soil erodibility preserve steeper,
+rockier channels while weak soil/lowlands deepen/accumulate sediment.
+Valley deepening emerges from hillslope hydraulic/thermal/weathering removal
+and channel incision; valley widening/floodplain/alluvial-fan/basin
+accumulation emerge from thermal transfer and sediment deposition at slope
+transitions/capacity drops. No geometry presets or unrelated noise generate
+these forms; the synthetic river-channel, V-valley, steep-to-flat alluvial fan
+and closed-basin fixtures verify the behaviours numerically.
+
+\section{Multi-scale processing, determinism and boundaries}
+
+The simulation grid is world-space and deterministic: fixed row-major loops,
+fixed neighbour order, stable sediment order, scratch buffers for thermal
+deltas and no random number stream. Rebuilds produce identical heights,
+fields and volumes regardless of thread scheduling/frame timing/octree
+traversal. Optionally enabled regional bounds (world XZ min/max) actively
+evolve cells inside and preserve outside cells exactly. Negative
+(\code{-10,000,-8,000}\,m) and large (\code{120,000,160,000}\,m) coordinate
+frames are tested with finite/deterministic results. Multi-scale processing is
+a coarse/fine thermal hierarchy within the same world-space grid, not a
+second LOD renderer; chunks sample the same final heights conservatively.
+Simulation boundaries export remaining sediment explicitly and report the
+accounting residual; no hidden global state or stochastic seed is required.
+
+\section{Terrain and SDF integration}
+
+\code{ErodedTerrainSurface} preserves \code{HeightFunction} and
+\code{SignedDistanceFunction} contracts. It bakes final evolved heights into
+one \code{TerrainColumnGrid} at a column step (default 16\,m Open World tile),
+which recomputes conservative slope bounds/probe radius; \code{distance()}
+uses the same slope-scaled vertical-gap formula as geological/road wrappers,
+clamped by probe radius, with conservative fallback outside the grid. Erosion
+offsets are therefore never treated as exact SDF distances. Tests verify height
+agreement, above/below signs, conservative magnitude vs vertical gap and probe
+radius, containment/isInfinite forwarding and finite outside-map fallback.
+The existing octree stamping consumes \code{distanceSurface} (the evolved
+wrapper) before painting rivers/lakes/water/forest; no QEF, Marching Cubes,
+Dual Contouring/Surface Nets or replacement terrain renderer is added.
+
+\section{Hydrology feedback, vegetation and roads}
+
+Open World load order: selected/geological surface $\rightarrow$ internal
+environment field + initial hydrology on that surface $\rightarrow$
+\code{ErosionField} iterations $\rightarrow$ evolved wrapper replacing
+height/SDF surfaces $\rightarrow$ route resolution/linear features/re-evaluated
+roads on evolved terrain $\rightarrow$ final fieldwork/climate/hydrology
+(\code{recalculateHydrology=true} rebuilds hydrology on evolved terrain;
+false reuses pre-erosion hydrology explicitly) $\rightarrow$ vegetation
+density $\rightarrow$ terrain/road/river/lake/water/forest stamping. No
+automatic repeated hydrology--erosion feedback loop runs. Tests show
+recalculated hydrology is deterministic, reflects evolved elevations, evolved
+\code{EnvironmentalField} reflects new elevation/slope, vegetation density
+evaluates on the evolved field, and a \code{LinearFeatureNetwork} builds on
+the evolved surface while existing road policy is preserved/re-evaluated.
+Cache invalidation via \code{EnvironmentalField::invalidateRegion} is tested.
+
+\section{Open World integration, controls and debug}
+
+\code{OpenWorldTerrainSettings::erosion} serializes as
+\code{terrainConfiguration.erosion}; defaults are disabled. The widget's
+\textbf{Landscape Evolution and Geological Erosion (Phase 6)} section exposes
+enable, hydraulic/thermal/weathering gates, erosion intensity, simulation
+scale, hydraulic/thermal/weathering strengths, sediment capacity, deposition
+strength, geological resistance, slope threshold, max erosion/deposition
+caps, resolution, iterations, multi-scale, recalculate hydrology, regional
+bounds min/max X/Z, and a 14-mode cached CPU debug preview (original/
+evolved elevation, erosion depth, deposition height, hydraulic/thermal
+influence, sediment transport/accumulation, geological resistance, exposed
+layers, river incision, alluvial deposits, terrain change by iterations,
+resolution/active region) plus world X/Z sample readout and applied
+counts/time/volumes/memory. Applying triggers the existing deferred rebuild
+with busy status; original terrain is restored by disabling and regenerating.
+Logs record cells/step/iterations/changed cells/volumes/accounting/memory/
+initial hydrology time/simulation time and road policy. No per-frame erosion
+or GPU resource exists.
+
+\section{CPU/GPU responsibilities and memory}
+
+All erosion simulation, geological/hydrology sampling, thermal/hydraulic/
+sediment iterations, breakpoint histograms/fields, runoff-independent
+accounting and widget diagnostics run on the CPU during the background build.
+The GPU only receives the resulting conservative evolved terrain through the
+existing octree/SDF table and renders it with existing pipelines; no shader,
+binding, texture, SSBO, compute pass or synchronization is added. Memory is
+dominated by 30 float arrays plus byte flags (original/final heights, slopes,
+erosion/deposition/process/sediment/resistance/soil/hydrology arrays) and the
+baked \code{TerrainColumnGrid}. On the benchmark host synthetic 16/32/64/128 m
+grids use 1,814,917/461,573/119,749/32,549\,B; Open World 8.192 km 64 m field
+uses 1,814,917\,B and the 16\,m column-grid surface 2,105,696\,B.
+
+\section{Performance and memory measurements}
+
+Fresh \fpath{logs/landscape-evolution-erosion/measurement/erosion_benchmark.json}
+(AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}, 28 December 2026;
+host-dependent):
+\begin{center}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Grid & Cells & Hydro (ms) & Erosion (ms) & Memory (B)\\
+\midrule
+16 m & 16,641 & 13.12 & 14.73 & 1,814,917\\
+32 m & 4,225 & 3.31 & 3.61 & 461,573\\
+64 m & 1,089 & 1.00 & 0.94 & 119,749\\
+128 m & 289 & 0.32 & 0.25 & 32,549\\
+\bottomrule
+\end{tabular}
+\end{center}
+Iteration sweep on 1024\,m rolling terrain at 32\,m: 1/2/4/8 iterations take
+0.660/0.734/0.889/1.232\,ms with eroded volume 8,532/17,059/34,093/68,077\,m$^3$
+and deposited 5,369/10,736/21,455/42,838\,m$^3$; all/hydraulic/thermal/
+weathering/disabled process cases measure 0.875/0.701/0.757/0.645/0.588\,ms
+(thermal alone does not trigger on gentle rolling slopes at 0.55 threshold;
+steep fixtures exercise it). Sample query 50.3\,ns; eroded wrapper bake
+0.235\,ms / 34,144\,B. Open World 8.192\,km at 64\,m: Classic surface
+606.7\,ms + hydrology 55.4\,ms + erosion 61.0\,ms + wrap 19.9\,ms, 16,641 cells
+(12,357 changed), 3.27M\,m$^3$ eroded / 2.39M\,m$^3$ deposited, accounting
+error 0.000, query 58.7\,ns; Fibonacci surface 150.3\,ms + hydrology 20.6\,ms
++ erosion 25.2\,ms + wrap 16.8\,ms, 16,641 cells (13,858 changed), 6.22M\,m$^3$
+eroded / 5.65M\,m$^3$ deposited, error 0.000, query 55.5\,ns; deterministic
+true; field 1,814,917\,B, surface 2,105,696\,B. Peak benchmark RSS
+18,388\,KiB. No GPU memory overhead.
+
+\section{Tests, fixtures and validation}
+
+\code{scripts/test_erosion_field.sh} passes
+\fpath{tests/erosion_field_test.cpp} (84 checks, 0 failures) covering config/
+sanitize/codec/scene isolation, all-processes-disabled exact parity,
+deterministic rebuild/volumes, original terrain recovery, sample/height mass
+and sediment accounting residuals, inclined plane, isolated mountain,
+mountain range, V-shaped valley downstream profile, river channel trough
+incision, closed-basin deposition, steep-to-flat alluvial fan deposition,
+steep cliff talus/slope relaxation, geological resistance/exposed-layer
+metadata/differential total erosion, independent process toggles, multi-scale
+and iteration effects, regional bounds exact outside preservation, negative/
+large coordinates, environmental cache invalidation, evolved-surface
+environmental/vegetation/linear-feature/hydrology recalculation, conservative
+eroded SDF sign/magnitude/probe/containment contract and both Classic fBM/
+Fibonacci Curves generators. Existing Phase 1--5 regressions remain green
+(Phase 1 121, Phase 2 66, Phase 3 76, Phase 4 136, Phase 5 135+15, Fibonacci
+322, scene documents 426, river surface 152, weather 895/119, etc.) and
+\code{make -j8 debug} builds warning-free. \code{scripts/generate_erosion_maps.sh}
+wrote 14 maps per generator under
+\fpath{logs/landscape-evolution-erosion/debug-maps/} with summary JSON.
+Maximum-mode runtime scene copies/logs/screenshots under
+\fpath{logs/landscape-evolution-erosion/runtime/} exit 0 validation-clean:
+Classic enabled 16,641 cells @64\,m /4 iterations, 12,356 changed cells,
+4.06M\,m$^3$ eroded / 3.03M\,m$^3$ deposited / accounted export 1.03M\,m$^3$,
+accounting error 2.7e-9, initial hydrology 1065\,ms + simulation 1030\,ms,
+final recalculated hydrology 369 channels/79 segments/3 lakes; Fibonacci
+enabled 13,859 changed, 7.73M/7.08M/0.65M\,m$^3$, error 4.7e-10, initial
+hydrology 194\,ms + simulation 196\,ms, final hydrology 409/89/16; Classic
+disabled parity exits 0 validation-clean with original terrain.
+
+\section{Known limitations and recommended next phase}
+
+Limitations: deterministic heuristic procedural approximation, not a physical
+erosion/fluid/geological-time model; erosion rates dimensionless and
+config/resolution-dependent; single-grid simulation, no implicit stream-power
+PDE/continuum talus/repose solver, no particle sediment transport, no
+sub-cell channel geometry or mesh erosion; multi-scale is coarse/fine thermal
+transfer not a full multigrid solver. Static sampled geological properties
+(hardness/formation/exposure/soil/layer metadata) are used; buried evolving
+strata/3D layer volumes are not invented. Deposition capacity/fractions and
+D8 routing along hydrology samples are approximations; lakes receive sediment
+but no dynamic water-depth coupling; caps/clamping can leave small accounting
+residuals (0.000 in benchmark/tests). No incremental erosion grid/tile
+recompute, no automatic hydrology-erosion feedback loop, no GPU evolution
+field/shader. Phase 7 geological material formation is not implemented and
+remains future work.
+
+Next phase: implement Phase 7 geological material formation/stratification
+consuming erosion-exposed layers/alluvial/thermal/weathering fields through
+the existing material mixer/surface properties (without replacement
+renderer), then optionally add explicit multi-cycle hydrology-erosion
+recalculation and incremental regional tiles only after profiling on Radeon
+680M.
+\end{document}

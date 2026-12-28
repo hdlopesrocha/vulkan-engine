@@ -78,9 +78,10 @@ linear-feature and hydrology modules and the existing weather, water,
 material-mixer, LandBrush, procedural SDF, surface-mapping and Surface Effects
 systems.\par
 \noindent\textbf{Missing dependencies (documented, not fabricated):}
-\fpath{docs/reports/landscape_evolution_erosion.tex} and its implementation do
-not exist, and \fpath{docs/reports/geological_material_formation.tex}
-(Phase 7) does not exist. The repository contains only static erosion-
+\fpath{docs/reports/landscape_evolution_erosion.tex} and its implementation did
+not exist when Phase 8 was implemented (Phase 6 is now implemented separately
+in this repository), and \fpath{docs/reports/geological_material_formation.tex}
+(Phase 7) does not exist. The repository contained only static erosion-
 influence proxies in geological/hydrology fields. Phase 8 therefore implements
 only independently valid work and does not invent erosion simulation or
 geological-material classification/stratification interfaces.\par
@@ -524,8 +525,8 @@ On the reference host (AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3,
 \toprule
 Grid (m) & Cells & Bake (ms) & Memory (B) \\
 \midrule
-16 & 16,641 & 2.02 & 599,508 \\
-32 & 4,225 & 0.52 & 152,532 \\
+16 & 16,641 & 2.12 & 599,508 \\
+32 & 4,225 & 0.63 & 152,532 \\
 64 & 1,089 & 0.15 & 39,636 \\
 128 & 289 & 0.05 & 10,836 \\
 \bottomrule
@@ -533,27 +534,35 @@ Grid (m) & Cells & Bake (ms) & Memory (B) \\
 \end{center}
 
 Synthetic map 2048$\times$2048\,m rolling terrain at 32\,m: sample query
-205.7\,ns; season/weather query without rebake 208.7\,ns; render-settings 9x9
-aggregate query 16.39\,$\mu$s; runoff grid (33x33) 0.21\,ms. Grid storage
+201.0\,ns; season/weather query without rebake 214.8\,ns; render-settings 9x9
+aggregate query 16.55\,$\mu$s; runoff grid (33x33) 0.22\,ms. Grid storage
 is nine CPU float arrays plus the field object, 36\,B per cell; no GPU
 climate texture/SSBO (0\,B GPU climate memory). A 9x9 \code{ClimateField}
 debug map at 384$\times$384 pixels took ~47\,ms CPU for both Open World maps.
 
 Hydrology input overhead on 1024\,m rolling terrain at 32\,m: no-climate
-hydrology 0.719\,ms vs climate-input 0.711\,ms (run-to-run noise level; the
+hydrology 0.714\,ms vs climate-input 0.712\,ms (run-to-run noise level; the
 climate grid work is external to the hydrology algorithm); average sampled
 \code{runoffPotential} changed from 0.728 to 0.553, confirming the input is
-active. Vegetation profile query overhead: 721\,ns without climate vs 953\,ns
-with climate (+232\,ns/profile query) including climate suitability/diagnostics.
+active. Vegetation profile query overhead: 731\,ns without climate vs 964\,ns
+with climate (+233\,ns/profile query) including climate suitability/diagnostics.
 
-Open World 8.192\,km at 64\,m: Classic fBM surface 605.4\,ms, climate bake
-2.42\,ms; Fibonacci surface 163.7\,ms, climate bake 2.24\,ms; both 16,641
-cells / 599,508\,B, deterministic repeat true. Classic vs Fibonacci mean
-temperature $-9.22/-9.81^\circ$C, mean precipitation 1,306/1,669\,mm/year,
-mean rain shadow 0.277/0.398, mean snowline $-1,735$\,m (Alpine winter config
-with sea-level base below 0\,$^\circ$C in this benchmark); sample query
-208/212\,ns, seasonal query 219/223\,ns, runoff grid 3.47/3.50\,ms. Peak
-benchmark RSS 9,496\,KiB. Runtime integrated configs (formation-free, forest/
+Open World 8.192\,km at 64\,m (final benchmark run; host load noted): Classic
+fBM surface 666-751\,ms, climate bake 3.5-5.3\,ms; Fibonacci surface
+~228\,ms, climate bake 2.2-3.5\,ms; both 16,641 cells / 599,508\,B,
+deterministic repeat true. Classic vs Fibonacci mean temperature
+$-9.22/-9.81^\circ$C, mean precipitation 1,306/1,669\,mm/year, mean rain
+shadow 0.277/0.398, mean snowline $-1,735$\,m (Alpine winter config with
+sea-level base below 0\,$^\circ$C in this benchmark); sample query
+208-576/212-383\,ns, seasonal query 219-667/223-414\,ns, runoff grid
+3.5-11.1/3.5-8.6\,ms (range across uncontended and concurrent-host runs).
+Runtime integrated Maximum climate logs: Classic 96.8\,ms climate/16,641 cells
+(mean temp 1.77\,$^\circ$C, precip 1,053\,mm/yr, rain shadow 0.342, snowline
+307.7\,m, 599,508\,B), Fibonacci 39.3\,ms (mean temp 1.18\,$^\circ$C, precip
+1,273\,mm/yr, rain shadow 0.383, snowline 307.7\,m); hydrology with climate
+runoff input 129x129/strength 0.8, Classic 1913.6\,ms/340 channels/74
+segments/2 lakes, Fibonacci 148.4\,ms/365/80/16. Peak benchmark RSS
+9,504\,KiB. Runtime integrated configs (formation-free, forest/
 hydrology/climate; see runtime logs) record actual field/vegetation/hydrology
 build times separately from the CPU-only benchmark; the accepted measurements
 are the JSON/log values in the task folder, not estimates.

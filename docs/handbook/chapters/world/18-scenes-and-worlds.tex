@@ -1059,6 +1059,88 @@ bound to materials referenced by the published raymarch table
 displacement/pattern scenes; fresh Maximum Classic/Fibonacci enabled and
 disabled runtime runs exit 0 validation-clean with complete terrain.
 
+\subsection{Geological erosion, sediment transport and landscape evolution (Phase 6)}
+
+\input{figures/tikz/landscape-evolution-erosion}
+
+The optional Phase 6 landscape-evolution layer is specified in
+\fpath{docs/specs/landscape-evolution-erosion.md} with evidence in
+\fpath{docs/reports/landscape_evolution_erosion.tex}. Prerequisite audit
+confirmed Phases 1--5 and found no pre-existing CPU water-erosion solver, only
+static erosion-influence proxies and shader/material erosion masks. A new
+default-disabled CPU module in \fpath{src/world/erosion/} adds
+\code{ErosionConfig}, \code{ErosionSample}, \code{ErosionField} and
+\code{ErodedTerrainSurface}; it preserves original terrain heights separately
+and runs deterministic hydraulic/thermal/weathering/sediment iterations during
+the background Open World build, never per frame.
+
+\paragraph{Numerical model.}
+The grid samples original terrain, the shared \code{EnvironmentalField}
+(slope/rock hardness/exposure/soil/formation/layer metadata) and existing
+\code{HydrologyField} (D8 flow direction, accumulation, relative flow,
+channels, runoff, erosion/sediment potential, lake/ocean/wetland). Geological
+resistance combines sampled hardness/formation/exposure/soil; erosion
+susceptibility combines resistance influence and soil erodibility.
+Hydraulic detachment uses log-normalized accumulation/relative flow, slope,
+channel/hillslope and runoff/erosion-potential terms, bounded by
+\code{maxErosionDepthMeters}; channel cells cap incision to preserve the
+downstream D8 bed profile (0.01\,m above downstream). Thermal erosion transfers
+material from slopes above
+\code{slopeStabilityThreshold*(1+0.35*resistanceInfluence*resistance)} to
+lower neighbours weighted by slope, with deterministic scratch deltas, talus
+deposition and optional stride-2 coarse multi-scale pass (35\% weight).
+Weathering lowers exposed rock/soil using exposure/resistance/slope/soil cover.
+Sediment supply routes in deterministic stable upstream-to-downstream order
+(accumulation then index): local capacity uses capacity/relative flow/slope/
+susceptibility; excess settles using depositionStrength and flatness/lake/
+wetland boost, capped by max deposition, and remaining flux routes along D8
+direction or exports at outlets/ocean/inactive regional boundary. Eroded/
+deposited/exported volumes and height/sediment accounting residuals are
+reported; they validate the heightfield approximation, not physical mass
+conservation. Original and final heights/hydraulic/thermal/weathering/
+incision/alluvial/sediment/resistance/exposure fields are separate in
+\code{ErosionSample}. Regional bounds preserve outside cells exactly;
+negative/large coordinates, deterministic rebuild and both terrain generators
+are tested. No buried-strata/3D layer volume or mineralogy is invented.
+
+\paragraph{Open World integration, controls and measurements.}
+\code{OpenWorldTerrainSettings::erosion} serializes as
+\code{terrainConfiguration.erosion}. Load order: selected/geological surface
+$\rightarrow$ internal environment field + initial hydrology $\rightarrow$
+erosion iterations $\rightarrow$ \code{ErodedTerrainSurface} conservative
+\code{TerrainColumnGrid} wrapper replacing height/SDF surfaces $\rightarrow$
+linear routes/roads re-evaluated on evolved terrain $\rightarrow$ final
+environment/climate/hydrology (\code{recalculateHydrology} true rebuilds on
+evolved terrain; false explicitly reuses pre-erosion hydrology) $\rightarrow$
+vegetation density/terrain/water/forest stamping. Existing road features are
+preserved, not destructively edited. The widget's **Landscape Evolution and
+Geological Erosion (Phase 6)** section exposes enable, hydraulic/thermal/
+weathering gates/strengths, erosion intensity, simulation scale, sediment
+capacity, deposition strength, geological resistance, slope threshold,
+max erosion/deposition caps, resolution, iterations, multi-scale,
+recalculate hydrology, regional bounds and a 14-mode cached CPU debug preview
+(original/evolved elevation, erosion/deposition, hydraulic/thermal,
+sediment transport/accumulation, resistance, exposed layers, river incision,
+alluvial deposits, terrain change by iterations, resolution/active region)
+with world X/Z readout and applied volumes/time/memory summary. On the
+reference host (AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}) synthetic
+16/32/64/128\,m sweeps build 16,641/4,225/1,089/289 cells with erosion
+14.73/3.61/0.94/0.25\,ms and 1.81/0.46/0.12/0.03\,MB; iteration sweep
+1/2/4/8 = 0.660/0.734/0.889/1.232\,ms; Open World 8.192\,km 64\,m Classic
+hydrology 55.4\,ms + erosion 61.0\,ms + surface wrap 19.9\,ms, 12,357 changed
+cells/3.27M\,m$^3$ eroded/2.39M\,m$^3$ deposited/accounting 0; Fibonacci
+20.6\,ms + 25.2\,ms + 16.8\,ms, 13,858 changed/6.22M\,m$^3$ eroded/5.65M\,m$^3$
+deposited; field 1.81\,MB + surface 2.11\,MB; peak benchmark RSS 18,388\,KiB;
+no GPU resources. Dedicated test suite passes 84 checks; 14 debug maps per
+generator and benchmark JSON live under
+\fpath{logs/landscape-evolution-erosion/}; Maximum runtime logs/screenshots
+verify evolved terrain rendering/validation. Limitations: heuristic
+dimensionless approximation, single-grid no fluid/particle/implicit PDE,
+coarse/fine thermal rather than full multigrid, static sampled geology (no
+buried strata), heuristic deposition/D8 routing, no incremental erosion
+rebuild or automatic climate-hydrology-erosion feedback. Phase 7 geological
+material formation remains future work.
+
 \subsection{Climate, weather and seasonal landscape systems (Phase 8)}
 
 \input{figures/tikz/climate-weather-seasonal}
@@ -1067,10 +1149,11 @@ The optional Phase 8 climate layer is specified in
 \fpath{docs/specs/climate-weather-seasonal-systems.md} with evidence in
 \fpath{docs/reports/climate_weather_seasonal_systems.tex}. The prerequisite
 audit verified Phases 1--5 and the existing weather, water, material-mixer,
-LandBrush, procedural SDF, surface-mapping and Surface Effects systems, but
-\fpath{docs/reports/landscape_evolution_erosion.tex} and
-\fpath{docs/reports/geological_material_formation.tex} (Phases 6/7) do not
-exist; no erosion or geological-material interfaces were fabricated. The phase
+LandBrush, procedural SDF, surface-mapping and Surface Effects systems, when Phase 8 was implemented,
+\fpath{docs/reports/landscape_evolution_erosion.tex} (Phase 6, now implemented
+separately above) and \fpath{docs/reports/geological_material_formation.tex}
+(Phase 7) did not exist; no erosion or geological-material interfaces were
+fabricated and Phase 8 remains independent of erosion history. The phase
 therefore adds an independent, default-disabled, scene-local deterministic
 spatial climate model over both Classic fBM and Fibonacci Curves and
 integrates it with existing terrain/environmental/hydrology/vegetation/weather

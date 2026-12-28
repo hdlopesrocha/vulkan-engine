@@ -1,0 +1,42 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[cpu,text width=3.5cm] (orig) at (1.75,4.0)
+    {\textbf{Original terrain}\\\code{OpenWorldSurface} /\\\code{FibonacciTerrainSurface}\\ geological/road-compatible base};
+  \node[phase,text width=4.3cm] (hydro) at (6.4,4.0)
+    {\textbf{Existing fields}\\\code{EnvironmentalField}\\ geology/soil/rock/exposure\\\code{HydrologyField} D8/accumulation/channels};
+  \node[phase,text width=4.2cm] (cfg) at (11.25,4.0)
+    {\textbf{ErosionConfig}\\\code{terrainConfiguration.erosion}\\ hydraulic/thermal/weathering\\sediment/deposition/geology/resolution};
+  \node[phase,text width=3.5cm] (sim) at (1.75,2.05)
+    {\textbf{ErosionField iterations}\\\code{ErosionField}\\ hydraulic incision/caps\\thermal talus + coarse pass\\weathering + sediment routing};
+  \node[io,text width=4.3cm] (fields) at (6.4,2.05)
+    {\textbf{Separated results}\\\code{originalHeights}, \code{finalHeights}\\erosion/deposition/process fields\\volumes + accounting residuals};
+  \node[io,text width=4.2cm] (surface) at (11.25,2.05)
+    {\textbf{ErodedTerrainSurface}\\\code{TerrainColumnGrid} bake\\conservative slope/probe SDF\\existing octree/ray-march contract};
+  \node[phase,text width=3.5cm] (down) at (1.75,0.25)
+    {\textbf{Explicit downstream rebuild}\\\code{recalculateHydrology}\\environment/vegetation/roads\\water/forest stamping};
+  \node[io,text width=4.3cm] (policy) at (6.4,0.25)
+    {\textbf{Road policy}\\\code{LinearFeatureNetwork} preserved and\\re-evaluated on evolved surface\\no silent destruction};
+  \node[cpu,text width=4.2cm] (diag) at (11.25,0.25)
+    {\textbf{Controls + debug}\\\code{OpenWorldTerrainWidget}\\14 cached CPU maps + readout\\both-generator fixtures/benchmark};
+  \draw[flow] (orig) -- (sim);
+  \draw[flow] (hydro) -- (sim);
+  \draw[flow] (cfg) -- (sim);
+  \draw[flow] (sim) -- (fields);
+  \draw[flow] (fields) -- (surface);
+  \draw[flow] (surface) -- (down);
+  \draw[flow] (surface) -- (policy);
+  \draw[flow] (fields) -- (diag);
+  \draw[flowd] (down) -- (hydro);
+  \node[note,anchor=west,text width=15.6cm] at (0.0,-1.05)
+    {Original terrain is preserved separately and never mutated; disabled erosion bypasses the evolved wrapper and keeps legacy behavior exact};
+  \node[note,anchor=west,text width=15.6cm] at (0.0,-1.50)
+    {CPU-only preprocessing; no fluid/groundwater/particle solver, replacement terrain/octree or new GPU resource; erosion depths are conservative SDF-grid heights, not exact distances};
+\end{tikzpicture}
+\caption{Phase 6 landscape evolution data flow. Deterministic hydraulic,
+thermal, weathering and sediment/deposition iterations consume existing
+terrain/environmental/hydrology fields; original and evolved heights remain
+separate, and one conservative \code{TerrainColumnGrid} wraps the evolved
+surface for the existing octree renderer and explicit downstream rebuilds.}
+\label{fig:landscape-evolution-erosion}
+\end{figure}

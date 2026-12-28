@@ -36,16 +36,16 @@ digraph G {
   "server" -> "world" [penwidth="1.62", label="16"];
   "tests" -> "app" [penwidth="1.51", label="9"];
   "tests" -> "commands" [penwidth="1.30", label="3"];
-  "tests" -> "core" [penwidth="2.28", label="343"];
+  "tests" -> "core" [penwidth="2.29", label="349"];
   "tests" -> "geometry" [penwidth="2.24", label="280"];
   "tests" -> "render" [penwidth="1.84", label="44"];
   "tests" -> "server" [penwidth="1.30", label="3"];
-  "tests" -> "world" [penwidth="2.37", label="498"];
+  "tests" -> "world" [penwidth="2.39", label="543"];
   "ui" -> "commands" [penwidth="1.70", label="23"];
   "ui" -> "core" [penwidth="2.03", label="105"];
   "ui" -> "geometry" [penwidth="1.93", label="66"];
   "ui" -> "render" [penwidth="1.89", label="55"];
-  "ui" -> "world" [penwidth="2.03", label="108"];
-  "world" -> "core" [penwidth="2.30", label="374"];
-  "world" -> "geometry" [penwidth="2.25", label="298"];
+  "ui" -> "world" [penwidth="2.03", label="109"];
+  "world" -> "core" [penwidth="2.31", label="380"];
+  "world" -> "geometry" [penwidth="2.25", label="299"];
 }
