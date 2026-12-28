@@ -683,6 +683,103 @@ model. Raising the ceiling further requires streaming a near ring or
 instancing canonical tree SDFs; coarser forest leaves and card-LOD caps are
 the configuration-level levers documented in the report.
 
+\section{Environmental vegetation density fields (Phase 3)}
+
+The optional Phase 3 vegetation distribution layer is specified in
+\fpath{docs/specs/vegetation-density-fields.md} with evidence in
+\fpath{docs/reports/vegetation_density_fields.tex}. It consumes the scene-local
+\code{EnvironmentalField} and Phase 2 formation metadata through one shared
+\code{VegetationDensityField}; it does not add a second terrain height sampler
+or change the existing bladed/SDF/impostor renderers. Disabled by default, it
+allocates nothing and leaves the material-driven rules, grass sampling and
+forest placement bit-for-bit on their legacy paths; \code{OpenWorldTerrainSettings}
+stores it in \code{vegetationDensity} and serializes it under
+\code{terrainConfiguration.vegetationDensity}.
+
+\paragraph{Profiles and continuous suitability.}
+\fpath{src/world/vegetation/VegetationProfile.hpp} defines data-driven
+profiles with layer (\code{Tree}, \code{SmallTree}, \code{Shrub}, \code{Grass},
+\code{GroundCover}, \code{Rock}), optional tree-family mapping, smooth elevation
+ramps, compact bell preferences for slope/moisture/water proximity/rock
+exposure/soil depth/ridge-valley position/hardness (plus an optional aspect
+weight), and compatibility-weight arrays for geological class, soil class and
+formation class. Eight built-in profiles live in
+\fpath{src/world/vegetation/VegetationProfileCatalog.cpp}: cork oak,
+eucalyptus and pine trees, Mediterranean scrub, open meadow grass, lowland
+wetland sedge, ground cover and rock lichen. The evaluator requests only
+existing environment properties, derives height above water and water proximity,
+combines the seven continuous environmental factors by a geometric mean (so
+moderate preferences do not stack into near-zero density while any zero factor
+still enforces zero), combines geological class/formation/hardness similarly,
+applies the scene-local influence strengths, and multiplies by the profile base
+density, global/layer density scales and the coherent spatial factor. No
+temperature, live sun/wind or hydrology simulation is invented.
+
+\paragraph{Coherent density and deterministic world-cell distribution.}
+\code{VegetationDensityField::spatialVariationAt()} builds one potential from a
+seeded domain warp and three summed Perlin octaves scaled by the scene patch
+scale and profile preferred scale, then maps it through a smoothstep whose
+width narrows with clustering; dense forest interiors, gradual edges, clearings
+and isolated candidates emerge from this single coherent field rather than
+unrelated noise products. \code{VegetationSpatialSampler} partitions world space
+into floor-owned cells of edge \(S/\sqrt{2}\) for effective spacing \(S\), gives
+each cell one deterministic jittered candidate, accepts it by a seeded hash
+threshold against the density field and resolves neighbours within \(S\) by
+deterministic priority. Region queries inspect neighbouring cells outside their
+own half-open bounds, so independently generated tiles concatenate to the exact
+full-region point set with stable 64-bit cell ids, no duplicates, no gaps and
+consistent negative/large coordinates. The existing Open World forest lattice
+and raymarch grass sampler keep their pipelines: when enabled,
+\code{findBiomeForests()} multiplies candidate density by
+\code{sampleTreeFamilyMaximum()}, applies deterministic occupancy, profile
+spacing and cross-family spacing, and uses world-cell hashing;
+\code{app::buildVegetationSamples()} samples the highest-density grass profile
+once per SDF node, scales/stochastically rounds sample counts and gates each
+candidate by local spatial variation and the existing clump field. Tree and
+grass samples retain the existing terrain height/normal/water/slope/material
+queries; \code{OctreeRaymarchTable} is still the sole grass surface source.
+
+\paragraph{Integration, LOD and debug tools.}
+SDF grass patches from weighted buckets select one of four existing
+\code{SdfDefinition} density tiers from the patch mean weight, without a new
+shader, stride or GPU resource; unweighted buckets keep the single-definition
+path. \code{MyApp::effectiveVegetationLodDistance()} applies the Open World
+scene's \code{lodDistanceMeters} to the existing vegetation impostor distance,
+foliage card cull bound and SDF tree hand-off while the field is enabled; the
+distance never enters density/placement math. The Open World Terrain panel adds
+the Phase 3 controls (global/forest/grass density, clustering, patch scale,
+environmental/geological/slope/moisture/elevation influence, spacing override,
+LOD distance, profile checkboxes and debug profile/channel) plus a cached CPU
+preview with seven channels: environmental suitability, density, geological
+influence, moisture influence, profile suitability, final placement distribution
+and 512\,m chunk ownership/boundaries. Offline fixtures write the same maps for
+both generators plus a real-sampler pine tile under
+\fpath{logs/vegetation-density-fields/debug-maps/}.
+
+\paragraph{Measured results and scope limits.}
+On the reference host (AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}, 28 December 2026;
+host-dependent), the CPU benchmark records 1.23\,\(\mu\)s per environmental
+field query, 1.60\,\(\mu\)s per profile sample, 1.93\,\(\mu\)s per grass-layer
+maximum and 0.27\,\(\mu\)s per spatial-variation query; a 512\,m pine sampler
+region produces 373 points in 11.04\,ms, and density scales 0.25/0.50/1.00
+produce 49/87/165 points at 4.20--4.36\,ms, with identical placement at 512\,m
+and 2048\,m LOD distances. Memory is 264\,B per profile, 92\,B per density
+sample, 40\,B per placement point, 2,528\,B for the density field plus the
+shared environmental field, 5,240\,KiB peak RSS and zero new GPU bytes.
+Maximum-mode Open World Classic runs (formation refinement 2, 250 trees/family)
+thinned 69,221 grass samples to 33,640, SDF grass patches from the 60,000 cap to
+28,164 and trees from 750 to 353; enabled forest placement took 2.23\,s versus
+1.18\,s disabled after bounding the environmental cache probe to 64 slots.
+Fibonacci enabled placement produced 34,106 grass samples/26,865 SDF patches;
+all enabled/disabled Classic and Fibonacci logs exited zero validation-clean.
+\fpath{scripts/test_vegetation_density_fields.sh} passes 76 checks; the Phase 1
+(121), Phase 2 (66), Fibonacci (322), scene-document (426), Open World water
+(14), tree-document and botanical suites remain green. The layer is a
+deterministic distribution model, not a full ecological simulation; shrub,
+ground-cover and rock profiles are evaluated/debugged but have no new dedicated
+renderer geometry, and no erosion, river/drainage, dynamic soil/climate, GPU
+field upload or material/water coupling is added.
+
 \section{Leaf cards and far tree impostors}
 
 \subsection{Shared leaf-card renderer}

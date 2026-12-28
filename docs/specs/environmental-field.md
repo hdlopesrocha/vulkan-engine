@@ -27,11 +27,18 @@ The core provides:
 - Phase 2 optional geological formation metadata from a shared
   `GeologicalFormation` evaluator (formation class, layer id, influences,
   orientation, refinement band) without a second field system;
-- an optional exact-point sample cache with region invalidation and clear;
+- an optional exact-point sample cache with region invalidation and clear
+  (bounded 64-slot linear probing so a full cache never degrades into a
+  full-table scan; cache entries never affect results);
 - Open World terrain settings, embedded `.vkscene` codec, builder accessor,
   widget controls (formation and field) and a compact read-only diagnostic
   readout/debug preview;
 - CPU contract tests, host-dependent benchmarks and diagnostic map fixtures.
+
+Phase 3 environmental vegetation distribution consumes this field without
+changing its contract; see
+[`vegetation-density-fields.md`](vegetation-density-fields.md). It shares the
+same `EnvironmentalField` instance and does not add a second terrain sampler.
 
 The optional `GeologicalTerrainSurface` wrapper (enabled only when
 `environmentField.geologicalFormation.enabled` is true) modifies the final
@@ -39,10 +46,12 @@ terrain heightfield before the shared `TerrainColumnGrid` conservative slope
 envelope is computed; when disabled it forwards bit-exactly to the selected
 generator. The field core does not replace either generator or the octree
 SDF/ray-march contract, and neither layer adds full erosion/drainage/rivers,
-folding/faulting simulation, planetary rendering, material mixers, vegetation
-placement, biome simulation, live weather or a packed GPU field/shader
-consumer. Future phases consume the same data contracts through the existing
-scene/material/vegetation/water/weather seams.
+folding/faulting simulation, planetary rendering, material mixers, biome
+simulation, live weather or a packed GPU field/shader consumer. Phase 3
+vegetation density fields consume this interface through the existing
+vegetation seam; the field core itself still does not place vegetation or own
+renderer state. Future phases consume the same data contracts through the
+existing scene/material/vegetation/water/weather seams.
 
 ## Code layout and ownership
 
@@ -256,7 +265,7 @@ Static moisture is a terrain/soil/water-level baseline only:
   soilCoverage - 0.22 * S / (1 + S) + 0.08 * p_140(x,z), 0, 1)`
 
 Live weather, temperature, precipitation, evapotranspiration, sun/wind
-exposure, runoff, erosion and vegetation/biome simulation are not part of this
+exposure, runoff, erosion and full vegetation/biome simulation are not part of this
 channel.
 
 ## Selective height-query dependencies
@@ -325,6 +334,10 @@ the home slot, which affects only future hit rate and never result values.
 - A mutex guards lookup/insertion/invalidation so concurrent sampling is safe;
   cached results are bit-identical to direct results regardless of thread
   scheduling. Direct sampling with caching disabled is lock-free.
+- Lookup and insertion probe at most 64 slots (or the table capacity when
+  smaller); a full table evicts its home slot on insertion rather than
+  scanning the entire capacity on every unique miss. This bounds worst-case
+  unsuccessful lookup/insertion cost while preserving hit/miss result parity.
 - The cache is a CPU performance optimization only and is not uploaded or
   shared with any GPU resource. It only accelerates repeated identical
   point/mask queries, not nearby distinct points.
@@ -423,8 +436,10 @@ verified; cross-platform transcendental functions (`Perlin2D`, `exp`, `pow`,
   ~4 cells, and sub-grid features/overhangs are not represented.
 - Phase 2 formation adds coherent regional/major/medium/fine geometry and
   bounded bake-time 2D horizontal warp, but no full hydraulic/thermal erosion,
-  drainage/river simulation, material mixer changes, vegetation placement,
-  weather coupling, SurfaceEffect masks or GPU field exist yet.
+  drainage/river simulation, material mixer changes, weather coupling,
+  SurfaceEffect masks or GPU field exist yet. Phase 3 tree/grass placement
+  consumes the CPU field; no packed GPU field upload, shader sampler or
+  material/water coupling exists yet.
 - Cache invalidation is manual and point-keyed; callers that mutate terrain
   must include the finite-difference halo and invalidate/clear themselves.
 - Runtime-applied Open World edits still do not automatically write back a tab's

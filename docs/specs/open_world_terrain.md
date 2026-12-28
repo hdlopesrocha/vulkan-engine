@@ -51,16 +51,19 @@ positive above). The map box clips the infinite heightfield with
 `OpenWorldTerrainSettings` (`src/world/scenes/OpenWorldTerrainSettings.*`) is a
 value-type snapshot with `algorithm`, an independent `classicFbm`
 (`OpenWorldSurface::Parameters`) block, an independent `fibonacci`
-(`FibonacciTerrainParameters`) block and an independent, default-disabled
-`environment` (`EnvironmentFieldConfig`) block, which now contains the nested
-`formation` (`GeologicalFormationConfig`) controls. Default construction chooses
-Classic fBM and initializes both terrain blocks from
-`OpenWorldTerrainConfig`. Editing one block never changes the others;
-`sanitize()` clamps/repairs invalid values, including the environment/formation
-block. The `.vkscene` `terrainConfiguration` codec reads an optional
-`environmentField` object (with optional `geologicalFormation` nested object)
-and writes it deterministically; documents without it keep the disabled
-defaults.
+(`FibonacciTerrainParameters`) block, an independent, default-disabled
+`environment` (`EnvironmentFieldConfig`) block containing the nested `formation`
+(`GeologicalFormationConfig`) controls, and an independent, default-disabled
+`vegetationDensity` (`VegetationDensityConfig`) block for Phase 3 environmental
+vegetation distribution. Default construction chooses Classic fBM and
+initializes both terrain blocks from `OpenWorldTerrainConfig`. Editing one block
+never changes the others; `sanitize()` clamps/repairs invalid values, including
+the environment/formation and vegetation density blocks. The `.vkscene`
+`terrainConfiguration` codec reads optional `environmentField` (with optional
+`geologicalFormation` nested object) and `vegetationDensity` objects and writes
+them deterministically; documents without them keep the disabled defaults. The
+vegetation density contract is
+[`vegetation-density-fields.md`](vegetation-density-fields.md).
 
 Per-tab ownership and build flow:
 
@@ -87,10 +90,19 @@ Per-tab ownership and build flow:
    surface is used. The same step builds the optional read-only
    `EnvironmentalField` from the selected/final surface, map box and selected
    generator water level through `OpenWorldTerrain::createEnvironmentField()`
-   when either `environment.enabled` or `formation.enabled` is active (sharing
-   the formation evaluator); it is exposed by
+   when `environment.enabled`, `formation.enabled` or
+   `vegetationDensity.enabled` is active (sharing the formation evaluator,
+   auto-building for vegetation even when the standalone field is off, and
+   adding an 8192-entry exact-point cache for vegetation if the caller left
+   capacity at zero); it is exposed by
    `SceneContentBuilder::environmentField()` and the field itself never mutates
-   terrain/SDF. The water layer is
+   terrain/SDF. When `vegetationDensity.enabled` is true,
+   `OpenWorldTerrain::createVegetationDensityField()` constructs the shared
+   `VegetationDensityField` evaluated from that same field and exposes it via
+   `SceneContentBuilder::vegetationDensityField()`; the scene forest build
+   receives it by shared pointer and the raymarch grass sampling job attaches
+   it for that build. Disabled vegetation density allocates nothing and keeps
+   the original material/heightmap behavior. The water layer is
    stamped by `OpenWorldTerrain::stampWater()` as a two-tile-inset sea slab
    (top exactly at the selected config water level, default 0; bottom at half
    the map-box `kMinY`; four-tile / 64 m leaves). Opaque terrain above the
@@ -153,12 +165,21 @@ valley formation strength, geological layer influence, fine-detail intensity,
 refinement level 1--4, LOD detail limit 1--4 and horizontal displacement),
 **Environmental Field (CPU foundation)** section (enabled, seed, sample step,
 rock/soil thresholds, soil depth, elevation bands, curvature reference,
-bedding dip/azimuth/thickness and optional exact-point cache entries) and a
-read-only diagnostic sample readout at an entered world X/Z plus a cached CPU
-geological debug-map preview (formation class, regional/ridge/valley/erosion
-influence, layer distribution, refinement band); the applied field pointer is
-passed on the main thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared
-outside Open World.
+bedding dip/azimuth/thickness and optional exact-point cache entries), an
+**Environmental Vegetation Density (Phase 3)** section (enable toggle, global/
+forest/grass density, clustering, patch scale, environmental/geological/slope/
+moisture/elevation influence, minimum spacing override, scene-local LOD
+distance, profile selection and a seven-mode debug preview: environmental
+suitability, density, geological influence, moisture influence, profile
+suitability, final placement distribution and 512 m chunk ownership/
+boundaries) and a read-only diagnostic sample readout at an entered world X/Z
+plus a cached CPU geological debug-map preview (formation class,
+regional/ridge/valley/erosion influence, layer distribution, refinement band);
+the applied field and vegetation density field pointers are passed on the main
+thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+The scene-local `vegetationDensity.lodDistanceMeters` is used by
+`MyApp::effectiveVegetationLodDistance()` for the existing renderer's impostor/
+card hand-off while enabled; it never changes placement.
 
 The widget owns a local draft; **Apply / Regenerate Terrain** is enabled only
 when dirty and the scene is not loading/streaming. Applying snapshots the
@@ -214,3 +235,16 @@ from tab switching or mere draft edits.
   construction/sampling/refinement/memory results and diagnostic maps under
   `logs/geological-terrain-formation/`; see
   [`../reports/geological_terrain_formation.tex`](../reports/geological_terrain_formation.tex).
+- `scripts/test_vegetation_density_fields.sh`
+  (`tests/vegetation_density_field_test.cpp`, 76 checks): Phase 3 density
+  config/codec, built-in profile catalog, continuous environmental/geological
+  suitability behavior, moisture/water/elevation/slope constraints,
+  deterministic density evaluation, multi-scale coherence/clearings/patch
+  scale, cache invalidation, deterministic world-cell sampler with negative/large
+  coordinates, no-overlap/minimum spacing, independent tile partition
+  equality/no duplicates/no gaps, LOD placement stability and scene-local
+  settings isolation. Companion `scripts/bench_vegetation_density_fields.sh` and
+  `scripts/generate_vegetation_density_maps.sh` write CPU benchmark/maps under
+  `logs/vegetation-density-fields/`; Maximum-mode Open World runtime evidence
+  (Classic enabled/disabled and Fibonacci enabled) is in the same log task
+  folder; see [`../reports/vegetation_density_fields.tex`](../reports/vegetation_density_fields.tex).

@@ -553,9 +553,12 @@ objects and programs.
   - **Open World / Dynamic Materials**: `terrainConfiguration` (Classic fBM +
     Fibonacci parameter codec plus optional default-disabled `environmentField`
     CPU environmental field block containing optional nested
-    `geologicalFormation` controls), `terrainBrush`, `water`, `forest` drive
-    `OpenWorldTerrain`; Dynamic Materials selects the procedural LandBrush
-    (base 255) when absent.
+    `geologicalFormation` controls, and optional default-disabled
+    `vegetationDensity` environmental vegetation controls), `terrainBrush`,
+    `water`, `forest` drive `OpenWorldTerrain`; Dynamic Materials selects the
+    procedural LandBrush (base 255) when absent. The vegetation density codec
+    and behavior are specified in
+    [`vegetation-density-fields.md`](vegetation-density-fields.md).
   - **Lisbon / Madeira** (`satellite-dem`): georeference values (site,
     targetSrs, UTM zone, crop centre/extent, pixel size, elevation/vertical
     range, map root, ocean slab, OSM data paths) live in
