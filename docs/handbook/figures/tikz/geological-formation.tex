@@ -1,0 +1,37 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[cpu,text width=3.2cm] (base) at (1.7,3.5)
+    {\textbf{Selected base terrain}\\ \code{OpenWorldSurface} or\\ \code{FibonacciTerrainSurface}};
+  \node[cpu,text width=4.2cm] (formation) at (6.6,3.5)
+    {\textbf{GeologicalFormation}\\ 4 ordered world-space bands\\ bounded 2D warp + offset\\ deterministic metadata};
+  \node[phase,text width=4.8cm] (grid) at (6.6,1.7)
+    {\textbf{GeologicalTerrainSurface}\\ base(warped H) + offset\\ final \code{TerrainColumnGrid}\\ conservative slope/SDF};
+  \node[gpu,text width=3.4cm] (octree) at (11.5,1.7)
+    {\textbf{Existing octree / LOD}\\ same final SDF at all cells\\ no runtime fine-band eval};
+  \node[io,text width=4.0cm] (field) at (1.7,1.7)
+    {\textbf{Phase 1 EnvironmentalField}\\ shared formation metadata\\ selective properties + cache};
+  \node[io,text width=3.4cm] (ui) at (1.7,0.0)
+    {\textbf{Open World UI}\\ controls + readout\\ CPU debug-map preview};
+  \node[io,text width=4.2cm] (fixtures) at (6.6,0.0)
+    {\textbf{Diagnostics / tests}\\ CPU maps + benchmark\\ 66 checks + regressions};
+  \draw[flow] (base) -- (formation);
+  \draw[flowd] (base.south) -- (grid.west);
+  \draw[flow] (formation) -- (grid);
+  \draw[flow] (grid) -- (octree);
+  \draw[flow] (grid) -- (field);
+  \draw[flowd] (formation) -- (field);
+  \draw[flow] (field) -- (ui);
+  \draw[flow] (grid) -- (fixtures);
+  \draw[flowd] (field) -- (fixtures);
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-1.0)
+    {Bands: (1) regional uplift/basins/mountain systems, (2) ridges/valleys/escarpments, (3) medium detail + strata terraces, (4) bounded fine fractures/channels; wavelengths \(4d\)-floored};
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-1.45)
+    {Disabled formation bypasses the wrapper and final grid exactly; no shader, GPU buffer, material mixer or drainage/erosion solver is added in Phase 2};
+\end{tikzpicture}
+\caption{Phase 2 geological terrain formation data flow. The optional
+formation evaluator is shared by the terrain wrapper and Phase 1 environmental
+field; the wrapper bakes one final conservative heightfield reused by every
+existing octree LOD. Diagnostics consume the same world-space data.}
+\label{fig:geological-formation}
+\end{figure}

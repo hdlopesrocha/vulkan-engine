@@ -52,13 +52,15 @@ positive above). The map box clips the infinite heightfield with
 value-type snapshot with `algorithm`, an independent `classicFbm`
 (`OpenWorldSurface::Parameters`) block, an independent `fibonacci`
 (`FibonacciTerrainParameters`) block and an independent, default-disabled
-`environment` (`EnvironmentFieldConfig`) block. Default construction chooses
+`environment` (`EnvironmentFieldConfig`) block, which now contains the nested
+`formation` (`GeologicalFormationConfig`) controls. Default construction chooses
 Classic fBM and initializes both terrain blocks from
 `OpenWorldTerrainConfig`. Editing one block never changes the others;
-`sanitize()` clamps/repairs invalid values, including the environment block.
-The `.vkscene` `terrainConfiguration` codec reads an optional
-`environmentField` object and writes it deterministically; documents without
-it keep the disabled defaults.
+`sanitize()` clamps/repairs invalid values, including the environment/formation
+block. The `.vkscene` `terrainConfiguration` codec reads an optional
+`environmentField` object (with optional `geologicalFormation` nested object)
+and writes it deterministically; documents without it keep the disabled
+defaults.
 
 Per-tab ownership and build flow:
 
@@ -75,13 +77,20 @@ Per-tab ownership and build flow:
    `OpenWorldTerrain::setTerrainSettings(options.openWorldTerrain)`.
 5. `OpenWorldTerrain::loadScene()` sanitizes its stored settings and constructs
    the selected surface over the same map box/column step **before** clearing
-   layer octrees. The same object is used for terrain stamping, the scene-local
-   forest `heightFunction`, and all height/SDF queries. If
-   `settings.environment.enabled` is true, the same step builds the optional
-   read-only `EnvironmentalField` from that surface, map box and selected
-   generator water level through `OpenWorldTerrain::createEnvironmentField()`;
-   it is exposed by `SceneContentBuilder::environmentField()` and never mutates
-   terrain/SDF. If disabled (default), no field is built. The water layer is
+   layer octrees. If `settings.environment.formation.enabled` is true (Phase 2,
+   default off), `OpenWorldTerrain::createGeologicalSurface()` wraps that
+   surface in a `GeologicalTerrainSurface` that applies bounded bake-time
+   horizontal warp + four-band formation offsets and bakes one final
+   conservative `TerrainColumnGrid`; the wrapper is used for terrain stamping,
+   water clipping, the scene-local forest `heightFunction` and all height/SDF
+   queries. When disabled, no wrapper/grid is allocated and the exact base
+   surface is used. The same step builds the optional read-only
+   `EnvironmentalField` from the selected/final surface, map box and selected
+   generator water level through `OpenWorldTerrain::createEnvironmentField()`
+   when either `environment.enabled` or `formation.enabled` is active (sharing
+   the formation evaluator); it is exposed by
+   `SceneContentBuilder::environmentField()` and the field itself never mutates
+   terrain/SDF. The water layer is
    stamped by `OpenWorldTerrain::stampWater()` as a two-tile-inset sea slab
    (top exactly at the selected config water level, default 0; bottom at half
    the map-box `kMinY`; four-tile / 64 m leaves). Opaque terrain above the
@@ -138,12 +147,18 @@ The panel exposes **Terrain Generation Algorithm** (`Classic fBM` default,
 Fibonacci sections General, Curve Structure, Fibonacci Hierarchy, Branching,
 Ridge and Valley, Performance and Terrain Adaptation. All controls map to
 implemented parameters and are tooltipped. The panel also contains the
+**Geological Formation (Phase 2)** section (enable, overall intensity,
+regional structure scale, mountain formation strength, ridge definition,
+valley formation strength, geological layer influence, fine-detail intensity,
+refinement level 1--4, LOD detail limit 1--4 and horizontal displacement),
 **Environmental Field (CPU foundation)** section (enabled, seed, sample step,
 rock/soil thresholds, soil depth, elevation bands, curvature reference,
 bedding dip/azimuth/thickness and optional exact-point cache entries) and a
-read-only diagnostic sample readout at an entered world X/Z; the applied
-field pointer is passed on the main thread by
-`MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+read-only diagnostic sample readout at an entered world X/Z plus a cached CPU
+geological debug-map preview (formation class, regional/ridge/valley/erosion
+influence, layer distribution, refinement band); the applied field pointer is
+passed on the main thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared
+outside Open World.
 
 The widget owns a local draft; **Apply / Regenerate Terrain** is enabled only
 when dirty and the scene is not loading/streaming. Applying snapshots the
@@ -187,3 +202,15 @@ from tab switching or mere draft edits.
   `scripts/generate_environment_field_maps.sh` record measured CPU timings and
   diagnostic classification maps; see
   [`../reports/geological_environmental_fields_implementation.tex`](../reports/geological_environmental_fields_implementation.tex).
+- `scripts/test_geological_terrain_formation.sh`
+  (`tests/geological_terrain_formation_test.cpp`, 66 checks): Phase 2
+  formation config/codec, deterministic formation sampling and ranges,
+  bi-Lipschitz horizontal warp bound, disabled exact parity with both
+  generators, formation metadata integration/selective queries, multi-scale
+  refinement/LOD cap equivalence, continuity/coarse-scale identity, conservative
+  SDF/vertical sphere-trace safety and Classic + Fibonacci default-map wrapper
+  integration. Companion `scripts/bench_geological_terrain_formation.sh` and
+  `scripts/generate_geological_formation_maps.sh` record measured CPU
+  construction/sampling/refinement/memory results and diagnostic maps under
+  `logs/geological-terrain-formation/`; see
+  [`../reports/geological_terrain_formation.tex`](../reports/geological_terrain_formation.tex).

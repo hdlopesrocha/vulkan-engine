@@ -1,16 +1,21 @@
-# Environmental field (Phase 1 CPU core)
+# Environmental field (Phase 1 CPU core + Phase 2 formation extension)
 
-This specification defines the current Phase 1 geological and environmental
-field contract for Open World scenes. The architecture investigation is
-[`../reports/geological_environmental_fields.tex`](../reports/geological_environmental_fields.tex)
-and the implementation evidence is
-[`../reports/geological_environmental_fields_implementation.tex`](../reports/geological_environmental_fields_implementation.tex).
-The source, tests and this specification are authoritative for current
-behavior; the reports are dated design/evidence snapshots.
+This specification defines the current environmental field contract for Open
+World scenes, including the Phase 2 geological terrain formation and
+multi-scale refinement extension (see
+[`geological-terrain-formation.md`](geological-terrain-formation.md)). The
+architecture investigation is
+[`../reports/geological_environmental_fields.tex`](../reports/geological_environmental_fields.tex),
+Phase 1 implementation evidence is
+[`../reports/geological_environmental_fields_implementation.tex`](../reports/geological_environmental_fields_implementation.tex)
+and Phase 2 evidence is
+[`../reports/geological_terrain_formation.tex`](../reports/geological_terrain_formation.tex).
+Source, tests and this specification are authoritative for current behavior;
+the reports are dated design/evidence snapshots.
 
 ## Scope
 
-The Phase 1 core provides:
+The core provides:
 
 - a scene-local, non-global CPU sampling object (`EnvironmentalField`) that
   reads heights from the existing selected `HeightFunction` (Classic fBM
@@ -19,17 +24,25 @@ The Phase 1 core provides:
   unavailable-on-failure semantics;
 - deterministic terrain-derived geometry, geological/soil classification,
   analytic strata/lithology, rock exposure and a static moisture baseline;
+- Phase 2 optional geological formation metadata from a shared
+  `GeologicalFormation` evaluator (formation class, layer id, influences,
+  orientation, refinement band) without a second field system;
 - an optional exact-point sample cache with region invalidation and clear;
 - Open World terrain settings, embedded `.vkscene` codec, builder accessor,
-  widget controls and a compact read-only diagnostic readout;
-- CPU contract tests, a host-dependent benchmark and a diagnostic map fixture.
+  widget controls (formation and field) and a compact read-only diagnostic
+  readout/debug preview;
+- CPU contract tests, host-dependent benchmarks and diagnostic map fixtures.
 
-It deliberately does not replace either terrain generator or the octree
-SDF/ray-march contract, does not modify heights/SDF bounds, and does not add
-erosion, drainage/rivers, folding/faulting, planetary rendering, material
-mixers, vegetation placement, biome simulation, live weather or a packed GPU
-field/shader consumer. Future phases consume the same data contracts through
-the existing scene/material/vegetation/water/weather seams.
+The optional `GeologicalTerrainSurface` wrapper (enabled only when
+`environmentField.geologicalFormation.enabled` is true) modifies the final
+terrain heightfield before the shared `TerrainColumnGrid` conservative slope
+envelope is computed; when disabled it forwards bit-exactly to the selected
+generator. The field core does not replace either generator or the octree
+SDF/ray-march contract, and neither layer adds full erosion/drainage/rivers,
+folding/faulting simulation, planetary rendering, material mixers, vegetation
+placement, biome simulation, live weather or a packed GPU field/shader
+consumer. Future phases consume the same data contracts through the existing
+scene/material/vegetation/water/weather seams.
 
 ## Code layout and ownership
 
@@ -38,19 +51,27 @@ header:
 
 | File | Public type / role |
 |---|---|
-| `EnvironmentProperty.hpp` | `EnvironmentProperty` bitmask and inline operators; bits 12..31 reserved for later channels. |
+| `EnvironmentProperty.hpp` | `EnvironmentProperty` bitmask and inline operators; bits 0..16 used, bits 17..31 reserved for later channels. |
 | `GeologicalClass.hpp/.cpp` | Semantic `GeologicalClass` enum, display names and stable material keys. |
 | `SoilClass.hpp/.cpp` | Semantic `SoilClass` enum, display names and stable material keys. |
-| `EnvironmentFieldSample.hpp` | `EnvironmentFieldSample` value returned by queries. |
-| `EnvironmentFieldConfig.hpp/.cpp` | Scene-local configuration, clamping/sanitizing and JSON object codec. |
-| `EnvironmentalField.hpp/.cpp` | Immutable-after-construction sampler, classification rules, optional cache and cache statistics. |
+| `GeologicalFormationConfig.hpp/.cpp`, `GeologicalFormationClass.hpp/.cpp`, `GeologicalFormationSample.hpp`, `GeologicalFormation.hpp/.cpp` | Phase 2 formation configuration/codec, semantic formation class, sampled metadata and deterministic formation evaluator (shared with terrain wrapper). |
+| `EnvironmentFieldSample.hpp` | `EnvironmentFieldSample` value (including `GeologicalFormationSample geologicalFormation`) returned by queries. |
+| `EnvironmentFieldConfig.hpp/.cpp` | Scene-local configuration (including nested `GeologicalFormationConfig formation`), clamping/sanitizing and JSON object codec. |
+| `EnvironmentalField.hpp/.cpp` | Immutable-after-construction sampler, classification rules, optional shared formation evaluator, optional cache and statistics. |
+
+`GeologicalTerrainSurface` (`src/world/terrain/GeologicalTerrainSurface.*`)
+wraps the selected base generator and shares its `GeologicalFormation`
+evaluator with `EnvironmentalField` when formation is enabled; see
+[`geological-terrain-formation.md`](geological-terrain-formation.md).
 
 `EnvironmentalField` owns:
 
 - a `std::shared_ptr<const HeightFunction>` to the selected terrain surface;
+- an optional shared `std::shared_ptr<const GeologicalFormation>` (provided by
+  `GeologicalTerrainSurface` or constructed locally when enabled standalone);
 - the `BoundingBox` terrain bounds (metadata and cache region; queries are not
   clamped to the box);
-- a sanitized `EnvironmentFieldConfig`;
+- a sanitized `EnvironmentFieldConfig` (including nested finite formation config);
 - the selected terrain water level in metres;
 - the precomputed unit bedding normal;
 - the private optional cache (`std::vector<CacheEntry>`) and its mutex/statistics.
@@ -64,10 +85,13 @@ publishes a field for a scene. Open World settings are owned by value in
 exposes a virtual `std::shared_ptr<const EnvironmentalField> environmentField()
 const` defaulting to null; `OpenWorldTerrain::loadScene()` builds the optional
 field after constructing the selected surface and before mutating live octree
-layers, wrapping the same surface and selected water level used by terrain,
-water and forest. `OpenWorldTerrain::createEnvironmentField(config, surface,
-mapBox, waterLevelMeters)` returns null when `enabled` is false or the surface
-is null.
+layers, wrapping the same final surface (including optional formation) and
+selected water level used by terrain, water and forest.
+`OpenWorldTerrain::createEnvironmentField(config, surface, mapBox,
+waterLevelMeters, geologicalFormation = {})` returns null when both `enabled`
+and `formation.enabled` are false or the surface is null; formation-only
+settings still build the field for diagnostics and share the formation
+evaluator.
 
 The `.vkscene` codec stores the configuration as an optional
 `environmentField` object inside the existing `terrainConfiguration` object.
@@ -95,14 +119,28 @@ out-of-range values as follows (defaults shown):
 | `beddingAzimuthDegrees` | `0` deg | finite, wrapped to `[-180, 180]` deg; azimuth is measured from `+X` toward `+Z` |
 | `strataThicknessMeters` | `24` m | finite, clamped to `[2, 256]` m |
 | `cacheCapacity` | `0` | clamped to `[0, 65536]`; `0` disables the cache |
+| `formation.enabled` | `false` | gates optional Phase 2 formation wrapper/metadata |
+| `formation.intensity` | `1.0` | clamped to `[0, 2]` |
+| `formation.regionalStructureScaleMeters` | `4096` m | clamped to `[512, 16384]` m |
+| `formation.mountainFormationStrength` | `1.0` | clamped to `[0, 2]` |
+| `formation.ridgeDefinition` | `0.65` | clamped to `[0, 1]` |
+| `formation.valleyFormationStrength` | `0.85` | clamped to `[0, 2]` |
+| `formation.geologicalLayerInfluence` | `0.7` | clamped to `[0, 1]` |
+| `formation.fineDetailIntensity` | `0.4` | clamped to `[0, 1]` |
+| `formation.refinementLevel` | `4` | clamped to `[1, 4]` active bands |
+| `formation.lodDetailLimit` | `4` | clamped to `[1, 4]` max active band cap |
+| `formation.horizontalDisplacementMeters` | `32` m | clamped to `[0, 128]` m; additionally bi-Lipschitz safety-limited in the evaluator |
 
 `EnvironmentFieldConfig::fromJson()` reads present fields over current values
-and sanitizes; `toJson()` emits exactly these fields in a deterministic order.
+and sanitizes; `toJson()` emits exactly these fields plus the nested
+`geologicalFormation` object in deterministic order. Older JSON without
+`geologicalFormation` keeps formation disabled defaults.
 
 ## Sample fields, properties and units
 
 `EnvironmentFieldSample` is a compact trivially copyable/standard-layout value
-(68 bytes on the current 64-bit build). Unrequested fields stay
+(108 bytes on the current 64-bit build after the Phase 2 formation extension;
+the historical Phase 1 snapshot was 68 bytes). Unrequested fields stay
 default-initialized and must not be read.
 
 | Property bit | Sample field(s) | Units and range | Meaning |
@@ -119,7 +157,12 @@ default-initialized and must not be read.
 | `SoilClass` | `soilClass` | `SoilClass` enum | soil class derived from geological class and depth |
 | `SoilDepth` | `soilDepthMeters` | `[0, maxSoilDepthMeters]` m | deterministic soil-depth heuristic |
 | `Moisture` | `moisture` | `[0, 1]` | static terrain/soil/water baseline, not live weather |
-| `All` | all of the above | — | `0x0FFF` |
+| `FormationClass` | `geologicalFormation.formation` | `GeologicalFormationClass` enum | dominant geological formation class (neutral `Unknown` when formation disabled) |
+| `FormationStructure` | `geologicalFormation.formationInfluence`, `regionalInfluence`, `ridgeInfluence`, `valleyInfluence`, `erosionInfluence` | `[0, 1]` each | structural formation/region/ridge/valley/erosion-shaping influences |
+| `GeologicalLayer` | `geologicalFormation.geologicalLayerId` | `0..15` | discrete analytic strata layer id |
+| `GeologicalOrientation` | `geologicalFormation.geologicalOrientation` | unit vector | bedding/stratification surface normal |
+| `RefinementLevel` | `geologicalFormation.refinementBand` | `0..4` | active spatial band (0 disabled, 1 regional .. 4 fine) |
+| `All` | all of the above | — | `0x1FFFF` |
 | `None` | none | — | `0`; returns `true` with zero height queries |
 
 `sample(x, z, out)` requests `All`. `sample(x, z, properties, out)` masks
@@ -228,7 +271,8 @@ The implementation uses one shared evaluation path per query mask:
 | `Slope`, `Orientation` (alone or together) | 5 | center + four axial neighbours |
 | `Curvature`, `RidgeValley` | 9 | center + 4 axial + 4 diagonal |
 | `GeologicalClass`, `RockExposure`, `SoilClass`, `SoilDepth`, `Moisture` | 9 | required morphology/strata/soil dependencies; only requested outputs populated |
-| `All` | 9 | shared maximum stencil |
+| `FormationClass`, `FormationStructure`, `GeologicalLayer`, `GeologicalOrientation`, `RefinementLevel` (alone or combined) | 1 | center height + shared formation evaluator metadata; no finite-difference stencil |
+| `All` | 9 | shared maximum stencil (formation metadata reuses center height) |
 
 ## Geological and soil semantic mapping
 
@@ -289,21 +333,31 @@ the home slot, which affects only future hit rate and never result values.
 
 - `OpenWorldTerrainSettings` owns the independent `environment` block;
   `sanitize()` sanitizes it alongside Classic fBM and Fibonacci settings.
-  `readConfiguration()` reads optional `terrainConfiguration.environmentField`;
-  `writeConfiguration()` writes the block.
-- `OpenWorldTerrain` builds the field from the selected `HeightFunction` and
-  selected generator water level only when enabled, logs construction, keeps
-  it for the scene lifetime, and exposes it through `environmentField()`.
-  Existing terrain, SDF, water, forest, material and rendering behavior is
-  unchanged when disabled (default) and the field never mutates the SDF.
-- `OpenWorldTerrainWidget` adds an **Environmental Field (CPU foundation)**
-  section in the draft (enabled, seed, sample step, rock/soil thresholds, max
+  `readConfiguration()` reads optional `terrainConfiguration.environmentField`
+  (including nested `geologicalFormation`); `writeConfiguration()` writes both
+  deterministically.
+- `OpenWorldTerrain` constructs the selected base surface, wraps it with
+  `GeologicalTerrainSurface` only when `formation.enabled` (preserving exact
+  base behavior when disabled), then builds the environmental field from the
+  final surface and selected generator water level, shares the formation
+  evaluator, logs construction, keeps it for the scene lifetime, and exposes it
+  through `environmentField()`. Existing terrain, SDF, water, forest, material
+  and rendering behavior is unchanged when both options are disabled (default).
+- `OpenWorldTerrainWidget` adds the **Geological Formation (Phase 2)** section
+  (enable/intensity/regional scale/mountain/ridge/valley/layer/fine/refinement/
+  LOD limit/horizontal warp controls) and the **Environmental Field (CPU
+  foundation)** section (enabled, seed, sample step, rock/soil thresholds, max
   soil depth, sand/gravel/alluvial bands, curvature reference, bedding
-  dip/azimuth/thickness and cache entries) and a read-only diagnostic sample
-  readout at an entered world X/Z, shown only for active Open World scenes
-  through the existing Apply / Regenerate Terrain flow.
+  dip/azimuth/thickness and cache entries), plus a read-only diagnostic sample
+  readout with formation metadata and a cached CPU geological debug-map preview
+  (formation class, regional/ridge/valley/erosion influence, layer id,
+  refinement band). Both use the existing Apply / Regenerate Terrain flow and
+  are shown only for active Open World scenes.
 - `MyApp::syncOpenWorldTerrainWidget()` passes the active builder's field to
   the widget on the main thread and clears it outside Open World.
+- Detailed Phase 2 formation mathematics, horizontal warp limits, terrain
+  wrapper behavior, multi-scale/LOD integration and debug tools are specified
+  in [`geological-terrain-formation.md`](geological-terrain-formation.md).
 
 ## Diagnostics, tests and measurements
 
@@ -326,17 +380,25 @@ the home slot, which affects only future hit rate and never result values.
   (elevation, slope, curvature, geological class, soil class, static moisture)
   and class counts under
   `logs/geological-environmental-field-phase1/debug-maps/`.
-- Folder README/API files under `src/` were intentionally not edited in this
-  task because documentation changes are limited to `docs/`.
+- Phase 2 tools: `tests/geological_terrain_formation_test.cpp`
+  (`scripts/test_geological_terrain_formation.sh`),
+  `tests/geological_terrain_formation_benchmark.cpp`
+  (`scripts/bench_geological_terrain_formation.sh`) and
+  `tests/geological_formation_debug_maps.cpp`
+  (`scripts/generate_geological_formation_maps.sh`); logs live under
+  `logs/geological-terrain-formation/`.
+- Folder README/API files under `src/` were intentionally not edited because
+  documentation changes are limited to `docs/`.
 
 ## CPU/GPU boundary and future compatibility
 
-Phase 1 adds no GPU resource, binding, descriptor, shader or renderer pass.
-Future GPU compatibility is preserved by:
+The field and formation layers add no GPU resource, binding, descriptor,
+shader or renderer pass. Future GPU compatibility is preserved by:
 
-- POD/value `EnvironmentFieldConfig` and `EnvironmentFieldSample` (trivially
-  copyable; sample is standard-layout) with explicit units/ranges and reserved
-  property bits `12..31`;
+- POD/value `EnvironmentFieldConfig`, `GeologicalFormationConfig`,
+  `GeologicalFormationSample` and `EnvironmentFieldSample` (trivially copyable;
+  sample is standard-layout) with explicit units/ranges and reserved property
+  bits `17..31`;
 - deterministic, seed-driven, analytic formulas and exact same-source height
   sampling, suitable for later quantization into the design report's packed
   2D grid;
@@ -350,15 +412,19 @@ verified; cross-platform transcendental functions (`Perlin2D`, `exp`, `pow`,
 
 ## Known limitations
 
-- Classification, soil depth and static moisture are deterministic terrain
-  heuristics, not calibrated geology/pedology/hydrology/climate models.
-- Strata are planar layered hashes; no folds, faults, unconformities or
-  geological deformation.
+- Classification, soil depth, static moisture and Phase 2 geological formation
+  are deterministic terrain heuristics, not calibrated geology/pedology/
+  hydrology/climate models.
+- Strata are planar layered hashes with Phase 2 terraced geometry; no folds,
+  faults, unconformities or geological deformation simulation.
 - Central differences at the configured step (default 16 m) approximate
   general terrain and can show cell-scale curvature/class patchiness on steep
-  or high-frequency terrain; sub-grid features are not represented.
-- No erosion, drainage/river generation, material mixer changes, vegetation
-  placement, weather coupling, SurfaceEffect masks or GPU field exist yet.
+  or high-frequency terrain; the 16 m final grid resolves features down to
+  ~4 cells, and sub-grid features/overhangs are not represented.
+- Phase 2 formation adds coherent regional/major/medium/fine geometry and
+  bounded bake-time 2D horizontal warp, but no full hydraulic/thermal erosion,
+  drainage/river simulation, material mixer changes, vegetation placement,
+  weather coupling, SurfaceEffect masks or GPU field exist yet.
 - Cache invalidation is manual and point-keyed; callers that mutate terrain
   must include the finite-difference halo and invalidate/clear themselves.
 - Runtime-applied Open World edits still do not automatically write back a tab's

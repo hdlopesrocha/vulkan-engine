@@ -704,6 +704,94 @@ those are later phases of the design report's roadmap (Phase 2 onward), while
 the trivially copyable POD config/sample, semantic keys and deterministic
 formulas define the future GPU boundary.
 
+\subsection{Phase 2 geological terrain formation and multi-scale refinement}
+
+\input{figures/tikz/geological-formation}
+
+The optional Phase 2 geological formation layer is specified in
+\fpath{docs/specs/geological-terrain-formation.md} with evidence in
+\fpath{docs/reports/geological_terrain_formation.tex}. It composes with both
+existing Open World generators without changing their implementations,
+parameters or defaults. \code{GeologicalFormation}
+(\fpath{src/world/environment/GeologicalFormation.*}) evaluates four ordered
+frequency bands at derived wavelengths \(\lambda_0=S,\lambda_1=S/4,
+\lambda_2=S/16,\lambda_3=S/64\), each floored at \(4d\) (16\,m column grid):
+(1) anisotropic warped regional uplift/basin/mountain-system masks;
+(2) major ridges, valleys and narrow smoothstep escarpment contour bands tied
+to the uplift structure; (3) secondary ridges/ravines plus analytic strata
+terraces using the Phase 1 bedding normal/thickness and seeded per-layer
+hardness; and (4) bounded rock fracture/channel detail. Smoothstep terrace
+quantization creates benches (low gradient) and cliff risers (high gradient)
+with continuous height at layer boundaries because the layer-hardness
+discontinuity multiplies \(\Delta\xi=0\). \code{ridgeDefinition},
+\code{geologicalLayerInfluence}, \code{fineDetailIntensity},
+\code{mountainFormationStrength}, \code{valleyFormationStrength},
+\code{intensity}, \code{regionalStructureScaleMeters},
+\code{refinementLevel} (1--4), \code{lodDetailLimit} (1--4) and
+\code{horizontalDisplacementMeters} are nested in
+\code{EnvironmentFieldConfig::formation} and serialized under
+\code{terrainConfiguration.environmentField.geologicalFormation}.
+
+\code{GeologicalTerrainSurface}
+(\fpath{src/world/terrain/GeologicalTerrainSurface.*}) wraps the selected base
+\code{HeightFunction}/\code{SignedDistanceFunction}. It samples the base at
+safely horizontally warped map coordinates, adds the vertical formation
+offset, and bakes one final \code{TerrainColumnGrid} through the new
+\code{bakeFromHeights()}, which reruns the existing conservative slope-envelope
+algorithm. The horizontal warp is a smooth seeded 2D field whose amplitude is
+clipped by an analytic normalized Perlin gradient bound plus an edge-fade
+budget, keeping \(\|J_T-I\|_F<0.35\) and vanishing at the map boundary; runtime
+3D domain warping/overhangs are deliberately excluded to preserve the
+single-value heightfield/SDF contract. Final heights are clamped inside a 1\,m
+map-Y margin. When formation is disabled, \code{OpenWorldTerrain::loadScene()}
+bypasses the wrapper and allocates no final grid; a directly constructed
+disabled wrapper forwards heights and conservative distances bit-exactly to
+either base generator.
+
+All terrain-scale changes (warp, bands, terraces, fine detail) land in the
+final grid before the slope envelope, so the existing conservative capped
+heightfield SDF and octree ray-marcher LOD contract remain valid. The octree
+stamps the same final surface for terrain, water and scene forest at every
+cell size and never evaluates procedural formation bands at runtime; distant
+LODs therefore add no fine-band evaluation, and adjacent cells share one
+continuous grid without cracks. \code{refinementLevel} and
+\code{lodDetailLimit} control active band count at scene rebuild (effective
+bands = min), skipping higher-band evaluation; lowering the limit leaves
+regional identity intact. Phase 1's \code{EnvironmentalField} shares the
+wrapper's immutable \code{GeologicalFormation} evaluator and exposes five new
+selective property bits (\code{FormationClass}, \code{FormationStructure},
+\code{GeologicalLayer}, \code{GeologicalOrientation},
+\code{RefinementLevel}; \code{All=0x1FFFF}), carrying formation class, layer
+id 0--15, formation/regional/ridge/valley/erosion influences in [0,1], unit
+bedding orientation and active band. Formation-only queries need one center
+height query; disabled formation returns neutral metadata. The Open World
+Terrain panel adds the formation controls plus a cached 48$\times$48 CPU
+geological debug-map preview drawn with existing ImGui draw lists (formation
+class, regional/ridge/valley/erosion influence, layer palette, refinement
+band), and \fpath{tests/geological_formation_debug_maps.cpp} writes offline
+maps for both generators and refinement levels 1--4. Phase 2 adds no GPU
+texture/SSBO/shader/binding, material mixer, vegetation/water/drainage or
+erosion solver.
+
+Measured CPU results (\code{scripts/bench_geological_terrain_formation.sh},
+g++ -O2, AMD Ryzen 9 6900HX, 28 December 2026; host-dependent): original base
+construction 572.26\,ms Classic / 149.41\,ms Fibonacci; enabled default
+(refinement 4) wrapper construction 34.84/35.21\,ms; baked height query
+14.38/14.24\,ns versus original 13.19/13.21\,ns; conservative SDF query
+34.93/34.86\,ns versus 34.51/33.99\,ns; refinement 1/2/3/4 wrapper
+construction 20.79/27.26/32.30/34.84\,ms (Classic) and
+20.37/27.76/33.10/35.21\,ms (Fibonacci); direct formation offset at
+refinement 4 993.56/1004.15\,ns, metadata 974.83/974.58\,ns. Disabled formation
+allocates 0 wrapper/grid bytes and 0 extra construction time. Final grid
+memory is 2,105,432\,B, wrapper/formation total 2,105,896\,B with a 200\,B
+formation object; \code{EnvironmentFieldSample} is 108\,B; process RSS
+12.83\,MiB. \fpath{scripts/test_geological_terrain_formation.sh} passes 66
+checks; the 121-check Phase 1 suite and all existing terrain/render document
+regressions remain green, and the Maximum-mode Open World Classic and Fibonacci
+formation scenes plus the disabled baseline rendered without validation errors.
+No full erosion/drainage simulation, runtime 3D deformation or GPU field upload
+is implemented; material/GPU field integration is the next recommended phase.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM

@@ -1,0 +1,848 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Geological Terrain Formation and Multi-Scale Refinement\\
+\large Phase 2 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Geological Terrain Formation and Multi-Scale Refinement: Phase 2 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{Task type:} production-engine implementation of Phase 2
+geological terrain formation and multi-scale refinement on top of the verified
+Phase 1 environmental field core.\par
+\noindent\textbf{Prerequisite verification:} both
+\fpath{docs/reports/geological_environmental_fields.tex} and
+\fpath{docs/reports/geological_environmental_fields_implementation.tex} were
+inspected completely, together with the Phase 1 source and tests. The Phase 1
+implementation matched its report (121-check suite green); no prerequisite was
+missing or blocking.\par
+\noindent\textbf{Repository base:} \code{master} at commit \code{734d1fcb}
+(Phase 1 report/docs) plus this Phase 2 working tree, 28 December 2026.\par
+\noindent\textbf{Documentation scope:} all repository documentation changes for
+this task are confined to \fpath{docs/} (this report, specs, indexes and
+handbook/chart updates); implementation changes are limited to the new
+environment/terrain sources, integration hooks, tests and scripts.\par
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+Phase 2 turns the Phase 1 CPU environmental field into an opt-in,
+geology-aware terrain formation layer. It adds a deterministic four-band
+formation evaluator (\code{GeologicalFormation}), a bounded bake-time 2D
+horizontal base-coordinate warp, and a \code{GeologicalTerrainSurface} wrapper
+that applies the formation to the final heightfield of either existing Open
+World generator and recomputes the existing \code{TerrainColumnGrid}
+conservative slope envelope before terrain stamping. It does not replace or
+modify Classic fBM \code{OpenWorldSurface}, Fibonacci Curves
+\code{FibonacciTerrainSurface}/\code{FibonacciCurveNetwork}, the octree, the
+ray marcher, the water slab or the forest placement path.
+
+When \code{environment.formation.enabled} is false (the default for every
+existing scene and document), the camera/terrain path is unchanged: no wrapper
+or extra grid is constructed, and direct wrapper tests verify bit-exact
+forwarding to both base generators. When enabled, the same formation formulas
+run over either generator, producing coherent regional uplift/basin systems,
+elongated mountain ridges and valleys, escarpment/cliff bands, strata terraces
+with hardness variation and bounded fine rock/fracture geometry. Formation
+metadata is exposed through the existing Phase 1 \code{EnvironmentalField}
+property mask and sample value, shared with the terrain wrapper; the Open World
+Terrain widget adds scene-local controls and a cached CPU debug-map preview,
+and a CPU map fixture writes all requested diagnostic channels for both
+generators and refinement levels 1--4.
+
+\section{Prerequisite verification and repository state}
+
+Before any Phase 2 edit, the following were checked against the actual working
+tree:
+
+\begin{itemize}
+  \item Both prerequisite LaTeX reports exist and end with
+  \code{\textbackslash end\{document\}} (3,955 and 971 lines respectively).
+  The design report is the architecture investigation; the Phase 1 report
+  documents the implemented CPU core, including its deliberate deferral of
+  terrain modification, horizontal warp, strata terraces and GPU upload.
+  \item \fpath{src/world/environment/} contains the Phase 1 types
+  (\code{EnvironmentalField}, config/sample/property, semantic geological and
+  soil classes); \fpath{tests/environment_field_test.cpp} runs 121 checks,
+  0 failures; Phase 1 benchmark/map scripts and regression logs match the
+  report; the Phase 1 integration hooks in
+  \code{OpenWorldTerrainSettings}, \code{SceneContentBuilder},
+  \code{OpenWorldTerrain}, \code{OpenWorldTerrainWidget} and \code{MyApp}
+  are present.
+  \item Both Open World generators still construct independently through
+  \code{TerrainColumnGrid}; their parameters/defaults and existing water/SDF
+  tests were inspected. The Phase 2 extension point is therefore the shared
+  heightfield/SDF boundary around the selected surface, not either generator
+  implementation.
+\end{itemize}
+
+No inconsistency in the Phase 1 prerequisite required stopping the task. The
+design report's roadmap row 2 calls a different later phase ``drainage and
+erosion bake''; this task follows the current Phase 2 prompt, which explicitly
+excludes full hydraulic/thermal erosion and river/drainage simulation and asks
+for geological formation and multi-scale refinement instead.
+
+\section{Implemented architecture}
+
+\subsection{Module and ownership overview}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, inner sep=3pt,
+              minimum height=11mm, line width=0.6pt},
+  ex/.style={box, draw=blue!55!black, fill=blue!5},
+  new/.style={box, draw=orange!65!black, fill=orange!8},
+  grad/.style={box, draw=green!55!black, fill=green!5},
+  arr/.style={-{Latex[length=2mm]}, thick},
+  darr/.style={-{Latex[length=2mm]}, dashed, thick}
+]
+\node[ex, text width=38mm] (classic) at (-6.6,4.1)
+  {\textbf{Classic fBM}\\ \code{OpenWorldSurface}\\ unchanged};
+\node[ex, text width=39.5mm] (fib) at (-2.2,4.1)
+  {\textbf{Fibonacci Curves}\\ \code{FibonacciTerrainSurface}\\ unchanged};
+\node[new, text width=43mm] (form) at (4.2,4.1)
+  {\textbf{GeologicalFormation}\\ 4-band deterministic masks/offsets\\ bounded 2D horizontal warp\\ strata terrace + metadata};
+\node[new, text width=40mm] (wrapper) at (4.2,1.75)
+  {\textbf{GeologicalTerrainSurface}\\ base(warped H) + vertical offset\\ final \code{TerrainColumnGrid}\\ conservative slope/SDF};
+\node[ex, text width=34mm] (scene) at (4.2,-0.8)
+  {\textbf{OpenWorldTerrain}\\ terrain/water/forest use\\ the final wrapper};
+\node[grad, text width=42mm] (field) at (-3.5,-0.8)
+  {\textbf{EnvironmentalField}\\ Phase 1 core + shared\\ \code{GeologicalFormation}\\ metadata properties};
+\node[ex, text width=42mm] (ui) at (-6.6,-3.1)
+  {\textbf{OpenWorldTerrainWidget}\\ controls + readout +\\ CPU debug-map preview};
+\node[ex, text width=42mm] (maps) at (-1.5,-3.1)
+  {\textbf{CPU tests / benchmark}\\ test + benchmark +\\ debug-map scripts};
+\draw[arr] (classic) -- (form);
+\draw[arr] (fib) -- (form);
+\draw[arr] (form) -- (wrapper);
+\draw[arr] (classic.south) to[bend right=12] (wrapper.west);
+\draw[arr] (fib.south) to[bend right=16] (wrapper.west);
+\draw[arr] (wrapper) -- (scene);
+\draw[arr] (wrapper) -- node[above,font=\scriptsize]{shared formation} (field);
+\draw[arr] (form) -- (field);
+\draw[arr] (field) -- (ui);
+\draw[arr] (wrapper) -- (maps);
+\draw[darr] (field) -- (maps);
+\draw[darr] (field) -- node[left,font=\scriptsize,align=center]{future\\consumers} (ui);
+\end{tikzpicture}
+\caption{Implemented Phase 2 data flow. Existing generators (blue) remain
+unchanged. The formation evaluator and terrain wrapper (orange) are optional
+and default-off. The Phase 1 environmental field is extended with shared
+formation metadata; widget diagnostics and CPU map/benchmark fixtures consume
+the same data. Future material/vegetation/water/deformation consumers are not
+implemented in this phase (dashed).}
+\label{fig:phase2-architecture}
+\end{figure}
+
+New files follow the repository's one-public-type-per-header rule and no-global
+ownership:
+
+\begin{itemize}
+  \item \code{GeologicalFormationConfig}: immutable-after-sanitize value
+  controls (\code{enabled}, intensity, regional scale, mountain/ridge/valley
+  strengths, layer influence, fine detail, refinement level, LOD detail limit,
+  horizontal displacement) with nested JSON codec.
+  \item \code{GeologicalFormationClass}: semantic formation enum and display
+  names; independent of material/brush IDs.
+  \item \code{GeologicalFormationSample}: compact metadata value (formation,
+  layer id, formation/regional/ridge/valley/erosion influence, unit
+  geological orientation, active refinement band).
+  \item \code{GeologicalFormation}: scene-local deterministic evaluator
+  (value fields only; \code{memoryBytes() = sizeof(*this) = 200 B} on the
+  current build), immutable/const/thread-safe; owns no global state and no
+  dynamic arrays. It computes both the vertical offset and metadata from one
+  shared \code{computeFields()} pass.
+  \item \code{GeologicalTerrainSurface}: \code{HeightFunction} and
+  \code{SignedDistanceFunction} wrapper; owns the base surface references,
+  formation evaluator and one final \code{TerrainColumnGrid}.
+  \item \code{TerrainColumnGrid}: minimally extended with
+  \code{bakeFromHeights()} (samples already-computed final heights, then runs
+  the unchanged conservative slope-envelope algorithm) and
+  \code{memoryBytes()}; existing \code{bake()}, bilinear queries and
+  conservative distance formula are unchanged.
+\end{itemize}
+
+\subsection{Ownership and Open World integration}
+
+\code{GeologicalFormationConfig} is nested inside
+\code{EnvironmentFieldConfig formation}, so it travels with the existing
+per-tab \code{OpenWorldTerrainSettings} value, \code{SceneTab} and
+\code{LoadOptions} snapshot, and is serialized as
+\code{terrainConfiguration.environmentField.geologicalFormation}. Older
+documents without the nested object keep \code{enabled = false} defaults.
+
+\code{OpenWorldTerrain::loadScene()} preserves its existing exception-safety
+ordering: the selected base generator is constructed first; if formation is
+enabled, \code{OpenWorldTerrain::createGeologicalSurface()} wraps it and bakes
+the final grid \emph{before} any live octree layer is reset. The wrapper then
+replaces the height and distance surfaces used by terrain stamping, map-box
+clipping, the water slab and the scene-local forest, so all consumers see one
+final surface. The environmental field is built next with the wrapper surface
+and the shared \code{GeologicalTerrainSurface::formation()} pointer. It is
+built when either \code{environment.enabled} or \code{formation.enabled} is
+true, ensuring formation diagnostics work even when the Phase 1 field core is
+disabled; a scene with both disabled still builds no field and no wrapper.
+
+When formation is disabled, \code{OpenWorldTerrain} takes the exact existing
+base path and allocates no \code{GeologicalTerrainSurface}, final grid or
+formation object. The \code{OpenWorldTerrain::createGeologicalSurface()} helper
+returns null. A directly constructed wrapper with disabled formation also
+forwards \code{getHeightAt}, \code{distance}, \code{check} and
+\code{isContained} to the base surface and leaves its grid empty; tests compare
+bit-exact heights and distances for both generators.
+
+\subsection{Phase 1 field extension}
+
+\code{EnvironmentalField} gains an optional shared
+\code{std::shared\_ptr<const GeologicalFormation>} constructor parameter and a
+\code{geologicalFormation()} accessor. When constructed standalone with
+formation enabled and no shared pointer, it builds an evaluator from its
+sanitized config/bounds/sample step. \code{EnvironmentProperty} adds five
+selective bits beyond the Phase 1 channels: \code{FormationClass},
+\code{FormationStructure}, \code{GeologicalLayer},
+\code{GeologicalOrientation} and \code{RefinementLevel}; \code{All} becomes
+\code{0x1FFFF} (bits 17--31 remain reserved). Formation-only masks perform one
+center-height query (no derivative stencil); \code{All} keeps the existing
+9-query shared stencil and computes formation metadata from the same center
+height. Unrequested fields stay default-initialized; disabled formation returns
+neutral metadata (\code{Unknown}, layer 0, zero influences, up orientation,
+band 0). The compact value including the nested formation sample is 108 bytes
+on the current build; cache keys include the extended mask and results remain
+cache-neutral.
+
+\section{Mathematical formulation}
+
+\subsection{Geological coordinates and deterministic noise}
+
+For world point $(x,z)$, a slow strike field $s(x,z)$ combines a
+seed-derived base strike with a low-frequency seeded noise wobble. Coordinates
+are rotated into along-strike $u$ and across-strike $v$ axes; a low-frequency
+seeded coordinate warp adds $0.08\lambda_0$ of geometric irregularity before
+rotation. One deterministic normalized 2D gradient-Perlin field
+(\code{Perlin2D}, shared with Phase 1) with per-channel seed offsets drives
+all bands; amplitude thresholds use smoothstep and ridged transforms rather
+than unrelated independent noise layers. Every coordinate is a continuous
+world-space function; negative/large world coordinates and concurrent sampling
+are supported and tested.
+
+Band wavelengths are derived from the regional scale $S$ and column step $d$
+(default 16 m) with strict separation and a four-cell Nyquist floor:
+\begin{align}
+  \lambda_3 &= \max(S/64,\,4d), &
+  \lambda_2 &= \max(S/16,\,2\lambda_3),\\
+  \lambda_1 &= \max(S/4,\,2\lambda_2), &
+  \lambda_0 &= \max(S,\,2\lambda_1).
+\end{align}
+At the default $S=4096$ m and $d=16$ m these are 4096, 1024, 256 and 64 m.
+A band is evaluated only if \code{effectiveRefinementBandCount() >= band}.
+
+\subsection{Band 1 --- regional uplift, basins and mountain systems}
+
+Two anisotropic fields (along/across factors 1.0/0.52 at $\lambda_0$ and
+1.25/0.55 at $0.55\lambda_0$) form
+\begin{equation}
+  g = 0.72 n_1 + 0.28 n_2,\quad
+  M_{\mathrm{up}} = \operatorname{smoothstep}(0.02,0.42,g),\quad
+  M_{\mathrm{basin}} = \operatorname{smoothstep}(0.03,0.38,-g).
+\end{equation}
+An anisotropic ridged field at $0.55\lambda_0$ supplies a broad interior
+ridge core $r$: $M_{\mathrm{up}}(0.55+0.45r)$. A zero-crossing ridged field at
+$0.75\lambda_0$ forms large valleys $V_0$, with
+$V_{\mathrm{reg}} = V_0(0.55+0.45(1-M_{\mathrm{up}}))$. The regional offset
+(metres) is
+\begin{equation}
+  \Delta H_0 = I\left(
+    m_s\,150\,M_{\mathrm{up}}(0.55+0.45r)
+    - v_s\,85\,M_{\mathrm{basin}}
+    - v_s\,38\,V_{\mathrm{reg}}\right),
+\end{equation}
+where $I$ is overall intensity, $m_s$ mountain formation strength and $v_s$
+valley formation strength. This band establishes broad uplifts/depressions and
+elongated mountain-system organization.
+
+\subsection{Band 2 --- major formations: ridges, valleys, escarpments}
+
+Two anisotropic ridged fields at $\lambda_1$ and $0.5\lambda_1$ are combined
+with exponent $p=1+2.6\,\text{ridgeDefinition}$ and masked by $M_{\mathrm{up}}$
+reduced by basins/regional valleys; this gives $R_1$. A $\lambda_1$ valley
+line field gives $V_1$. A separate anisotropic contour field $e$ at
+$1.3\lambda_1$ uses a narrow smoothstep transition of width 0.02 to produce an
+asymmetric step $s_e$ and an escarpment-line influence
+$E_1=(1-\operatorname{smoothstep}(0,0.12,|e|))M_{\mathrm{up}}$. The offset is
+\begin{equation}
+  \Delta H_1 = I\left(
+    m_s(0.62+0.38\,r_d)\,95\,R_1
+    - v_s\,42\,V_1\right)
+  + (s_e-0.5)\,26\,I\,(0.35+0.65\,\ell)\,M_{\mathrm{up}},
+\end{equation}
+with $r_d$ ridge definition and $\ell$ geological-layer influence. This ties
+major ridge/valley/escarpment features to the regional structure instead of
+adding independent noise.
+
+\subsection{Band 3 --- medium detail and strata terraces}
+
+Anisotropic secondary ridges at $\lambda_2$ (requested scale 20 m) and
+medium valleys/ravines (13 m) are masked by uplift/valley structure:
+$\Delta H_2 = I(m_s(0.35+0.65 r_d)20R_2 - v_s 13V_2)$. The base-height-dependent
+strata terrace is applied in \code{heightOffsetAt()} after $\Delta H_0+\Delta
+H_1+\Delta H_2$, using the Phase 1 bedding normal $n_b$ and thickness $T$:
+\begin{align}
+  \xi &= \frac{(x, H_{\mathrm{pre}}, z)\cdot n_b}{T},\qquad
+  f = \xi-\lfloor\xi\rfloor,\\
+  q &= \lfloor\xi\rfloor + \operatorname{smoothstep}(0.32,0.68,f),\\
+  \Delta H_{\mathrm{terrace}} &= \operatorname{clamp}\Big(
+    (q-\xi)\,\frac{T}{\max(n_{b,y},0.25)}\,
+    \ell\,L_{\mathrm{mask}}\,(0.75+0.50 R_h)\,I,\;-T,\;T\Big),
+\end{align}
+where $R_h$ is the seeded per-layer hardness (same SplitMix64 layer hash as
+Phase 1) and $L_{\mathrm{mask}}=0.35+0.65
+\operatorname{clamp}(\max(M_{\mathrm{up}},0.8E_1)+0.25M_{\mathrm{basin}})$.
+The quintic smoothstep reduces height gradients near layer boundaries (benches)
+and steepens them near layer mid-faces (risers/cliffs). Hardness changes at a
+layer boundary multiply $(q-\xi)=0$ there, so the terrain height is continuous.
+This creates coherent cliffs, escarpments, layered benches and
+hardness-differential profiles; it is a deterministic erosion-shaped terrain
+heuristic, not a mass-conserving erosion solver.
+
+\subsection{Band 4 --- bounded fine surface structure}
+
+When active and fine intensity $f_s>0$, a bounded mask combines uplift with
+ridge/escarpment influence; anisotropic $\lambda_3$ fracture ridges (4.5 m +
+2.5 m$\,r_d$ requested amplitude) and small channels (3 m + 1.5 m$\,v_s$
+requested amplitude) are modulated by erosion influence:
+\begin{equation}
+  \Delta H_3 = I f_s (0.70+0.30 E_{\mathrm{eros}})
+  \left((4.5+2.5r_d)R_3 - (3+1.5\min(v_s,1.5))V_3\right).
+\end{equation}
+This is geometry detail only; procedural material bump/roughness is not used
+to fake terrain structure.
+
+\subsection{Horizontal displacement and conservative safety}
+
+Horizontal displacement $D(x,z)$ is a seeded 2D vector field at wavelength
+$\max(0.5S,8d)$, with its amplitude clipped to
+\begin{equation}
+  A_{\max} = \frac{0.20\,\lambda_{\mathrm{warp}}}{14}
+\end{equation}
+using the normalized gradient-Perlin bound, and a smoothstep map-edge fade of
+width $\max(8d,1.5A/0.09375)$ so $|D|\,|\nabla w|$ consumes at most the
+remaining 0.09375 budget and $\|J_T-I\|_F<0.35$ with margin. The
+\code{GeologicalTerrainSurface} samples the base generator at
+$(\operatorname{clamp}(x+D_x),\operatorname{clamp}(z+D_z))$; $D$ is zero at
+and outside map edges, so map-boundary queries preserve base-edge continuity.
+Finite-difference tests sample the warp Jacobian on a grid and require
+$\max\|J_T-I\|_F\le0.35$ (observed default interior maximum is well below the
+bound; the default effective amplitude is 26.99 m for scale 4096 m).
+
+Runtime 3D domain warping/overhangs are intentionally not implemented because
+they would require inverse/Jacobian handling, expanded root/skip bounds and
+per-step cost on every ray. The bounded bake-time 2D base-coordinate warp plus
+final-grid vertical displacement is the conservative alternative; it preserves
+the single-valued heightfield and conservative SDF contract.
+
+\subsection{Formation metadata and semantic classes}
+
+\code{GeologicalFormationSample} reports:
+\begin{itemize}
+  \item \code{formation}: deterministic priority classification from coherent
+  masks --- \code{Basin}, \code{Escarpment}, \code{RidgeBelt},
+  \code{MountainRange}, \code{Valley}, \code{StrataBench}, else
+  \code{Lowland}; \code{Unknown} when disabled.
+  \item \code{geologicalLayerId}: $\lfloor\xi\rfloor\bmod16$ with Euclidean
+  wrap for negative layers, derived from the same bedding coordinate used for
+  strata terraces and Phase 1 lithology/hardness.
+  \item \code{formationInfluence}, \code{regionalInfluence},
+  \code{ridgeInfluence}, \code{valleyInfluence}, \code{erosionInfluence}:
+  clamped [0,1] structural/process influences derived from the same masks
+  (erosion is explicitly an erosion-shaped profile influence, not a solver).
+  \item \code{geologicalOrientation}: the unit Phase 1 bedding/stratification
+  normal from dip/azimuth.
+  \item \code{refinementBand}: 0 disabled, otherwise the highest active band
+  with significant structural influence at the point (1 regional .. 4 fine),
+  used by debug visualization and refinement testing.
+\end{itemize}
+These are semantic geology values; no \code{LandBrush} index, renderer material
+id or texture id is referenced.
+
+\section{Composition with both existing terrain algorithms}
+
+Both generators keep their own implementations and default parameters:
+\code{OpenWorldSurface} still builds the IQ fBm SDF/capped-cylinder grid and
+\code{FibonacciTerrainSurface} still builds the independent Golden Angle
+Fibonacci curve network and grid. Neither file's mathematical behavior,
+parameters or defaults was changed. The formation wrapper is algorithm-
+agnostic: it queries the selected base \code{HeightFunction} at warped map
+coordinates and evaluates the same world-space formation fields.
+
+Composition paths:
+\begin{itemize}
+  \item Classic fBM: base top heights come from the existing baked
+  \code{OpenWorldSurface} grid; formation adds $\Delta H(x,z)$ at world nodes
+  and rebuilds the shared slope envelope. Classic fBM's open-field flattening
+  and ridged-mountain mimic remain unchanged inside the base surface.
+  \item Fibonacci Curves: base heights come from
+  \code{FibonacciTerrainSurface}'s existing curve/valley grid; the identical
+  formation formula adds the same coherent structures and rebuilds the shared
+  slope envelope. The curve network's spatial index, hierarchy and valley carve
+  are untouched; no fBM is evaluated by the Fibonacci path.
+  \item With formation disabled, \code{OpenWorldTerrain} bypasses the wrapper
+  entirely; both generators continue to produce bit-identical parameters,
+  heights, distances and scene behavior. The disabled wrapper itself forwards
+  bit-exactly.
+\end{itemize}
+The same default formation configuration is tested on both generators at the
+full 513$\times$513 map: both produce valid final grids, formation-modified
+finite heights, deterministic repeat results and conservative SDF signs/bounds.
+The formation's regional/formation masks are world-space and intentionally
+identical across both base generators; only the underlying base height differs,
+so the resulting terrain is a coherent geological overprint rather than a
+generator preference.
+
+\section{Multi-scale refinement and LOD integration}
+
+\paragraph{Scale responsibilities.}
+Band 0 establishes broad uplifts/basins/mountain-system organization; band 1
+adds major ridges/valleys/escarpments tied to that structure; band 2 adds
+secondary ridges/ravines and stratum terraces/cliffs; band 3 adds bounded fine
+rock fractures/channels. Wavelengths are derived as
+$(\lambda_0,\lambda_1,\lambda_2,\lambda_3)$ with at least 4$d$ Nyquist floor
+and strict 2--4$\times$ separation, so the same feature is not duplicated in
+multiple bands. \code{refinementLevel} selects how many bands are evaluated
+(1--4); \code{lodDetailLimit} caps the highest band (effective bands =
+$\min$). Skipped bands avoid all their noise/evaluation work; tests verify
+that \code{refinementLevel=4,lodDetailLimit=2} matches
+\code{refinementLevel=2,lodDetailLimit=4} bit-exactly, that each added band
+changes offsets, and that the regional identity remains.
+
+\paragraph{Integration with existing column sampling and octree LOD.}
+All terrain-scale formation is baked once into one final
+\code{TerrainColumnGrid} using the extended \code{bakeFromHeights()}; the
+existing conservative slope-envelope algorithm then seals the final surface.
+The existing octree stamping and GPU ray-marcher LOD consume that one
+conservative SDF at every cell size; no per-ray or per-LOD procedural
+geological noise is evaluated at runtime. Distant octree cells therefore do not
+perform fine-detail field evaluations; they sample the same baked conservative
+SDF at coarse trilinear resolution. Adjacent cells/nodes share the continuous
+final grid and identical heightfield function (no cracks or discontinuity
+between regions), and changing octree LOD cannot pop geological features
+because the underlying zero set is fixed. The coarse-scale geological identity
+is retained through the same final surface; tests check continuity across cell
+and map boundaries, coarse-sampled reconstruction relative to full detail,
+conservative SDF signs/gap bounds and vertical sphere-trace convergence.
+
+True runtime LOD-dependent switching of geological bands is deliberately not
+implemented in this phase: it would require a separate bounded-displacement or
+new field contract and would risk LOD seams/popping; the current detail limit
+is a deterministic scene-rebuild control suitable for comparing refinement
+levels and for low-cost variants. The active-band metadata and debug map expose
+which scale is structurally active in the baked result.
+
+\section{Geological field integration and CPU/GPU responsibilities}
+
+The Phase 1 \code{EnvironmentalField} remains the only environmental field
+sampling object. It now shares the terrain wrapper's \code{GeologicalFormation}
+instance when available and exposes formation metadata through the five new
+selective properties listed in Section~3.3. Field sampling uses the final
+surface height for the analytic layer coordinate; formation-only queries need
+one height query and no curvature/soil/moisture work. When the formation is
+disabled, its metadata properties return neutral defaults and all Phase 1
+behavior/tests are preserved. The same semantic fields can later be consumed by
+material selection, vegetation suitability, water/drainage or deformation
+phases, but no downstream system is added here.
+
+CPU/GPU split:
+\begin{itemize}
+  \item \textbf{CPU build thread}: selected base generator bake, optional
+  \code{GeologicalFormation} offsets/warp, final \code{TerrainColumnGrid}
+  bake/slope envelope, terrain stamping, optional environmental field and
+  CPU diagnostics/tests.
+  \item \textbf{GPU}: unchanged existing octree raymarch/material/water passes
+  consuming the stamped SDF. No geological volume texture, SSBO, descriptor
+  binding, shader code, render pass or per-frame CPU/GPU transfer is added.
+  \item \textbf{Value contracts}: \code{GeologicalFormationConfig},
+  \code{GeologicalFormationSample}, \code{GeologicalFormation} (200 B) and
+  \code{EnvironmentFieldSample} (108 B) are compact trivially copyable
+  CPU-side data suitable for a later quantized packed-field upload; that upload
+  is a future material/vegetation-phase proposal, not claimed implemented.
+\end{itemize}
+
+\section{Conservative bounds and SDF correctness}
+
+Every terrain-scale change (horizontal base warp, all four vertical bands,
+strata terraces/cliffs and fine detail) is applied to final grid heights before
+\code{TerrainColumnGrid::bakeSlopeBounds()}. The existing conservative slope
+envelope is therefore computed from the actual final heights, including
+cliffs/benches; \code{GeologicalTerrainSurface::distance()} inside the map uses
+the exact same conservative capped heightfield formula as the existing
+generators (vertical gap divided by $\sqrt{1+s_{\max}^2}$, clamped to probe
+radius). It never modifies the octree node layout, root bounds, ray-march
+stepping rules, water clipping or forest height queries. The outside-map
+fallback evaluates the final unbaked height with a conservative global slope
+bound and the same probe-radius clamp; the scene map box clips the domain.
+
+Tests verify, for both generators and synthetic maps: correct SDF signs above
+and below the final surface, $|d|\le|\Delta y|$, vertical conservative sphere
+tracing reaches the final surface without overshoot, all final samples are
+finite, map-boundary continuity, and the final grid slope bound is present.
+Maximum-mode runtime validation of the Open World Classic and Fibonacci
+formation scenes loaded the final wrapper, logged the shared environmental
+field, reached capture frames and rendered without validation errors; the
+formation-disabled scene also rendered cleanly on the original path (logs and
+screenshots under \fpath{logs/geological-terrain-formation/runtime/}).
+
+\section{Open World controls and debug visualization}
+
+The existing Open World Terrain widget (available only for active Open World
+scenes and using the existing deferred Apply/Regenerate snapshot flow) adds a
+\textbf{Geological Formation (Phase 2)} section with scene-local controls:
+enable/disable, overall formation intensity, regional structure scale, mountain
+formation strength, ridge definition, valley formation strength, geological
+layer influence, fine-detail intensity, refinement level 1--4, LOD detail
+limit 1--4 and horizontal displacement. Defaults leave formation disabled so
+the original terrain is reproducible; Apply/Regenerate updates the tab snapshot
+via the existing background build. The user can therefore compare original
+terrain, formation enabled, and different refinement levels.
+
+Debug visualization is integrated in the same widget and existing CPU test/map
+convention (no unrelated framework):
+\begin{itemize}
+  \item The diagnostic sample readout displays formation class, layer id,
+  active refinement band, formation/regional/ridge/valley/erosion influences
+  and geological orientation alongside Phase 1 fields.
+  \item A cached 48$\times$48 CPU preview drawn with existing ImGui draw lists
+  (no GPU buffer/pass) selects Formation Classification, Regional Structure,
+  Ridge Influence, Valley Influence, Geological Layer, Erosion Influence or
+  Refinement Band; it refreshes only when the applied field/channel changes.
+  \item \fpath{tests/geological_formation_debug_maps.cpp} writes diagnostic PPM/
+  PNG maps and summaries for Classic and Fibonacci at refinement 4 and Classic
+  refinement 1--4 under
+  \fpath{logs/geological-terrain-formation/debug-maps/}. Its runner is
+  \fpath{scripts/generate_geological_formation_maps.sh}. At 512$\times$512 the
+  default map has zero failures; all seven non-Unknown formation classes and
+  all four active refinement bands appear on both generators (Classic default
+  counts: Lowland 49,904; Basin 71,814; MountainRange 36,590; RidgeBelt 8,980;
+  Escarpment 7,589; Valley 72,620; StrataBench 14,647; bands 1/2/3/4 =
+  826/24,516/173,528/63,274). The height-delta map and elevation comparison
+  show coherent elongated positive mountain systems and broad basins rather
+  than isolated noise blobs.
+\end{itemize}
+
+\section{Performance and memory measurements}
+
+\subsection{Method and host}
+
+Command: \code{scripts/bench_geological_terrain_formation.sh}, compiled with
+\code{g++ -std=c++23 -O2 -Wall -Wextra}; 5 repeats median unless noted.
+Host: AMD Ryzen 9 6900HX (8 cores/16 threads, 27 GiB RAM), Linux, 28 December
+2026. Timings are host-dependent CPU measurements. Sample points: 65,536
+points (256$\times$256 grid, 32 m spacing); formation evaluation: 8,192 direct
+and 8,192 per refinement level; base and wrapper construction reported
+separately. Formation-disabled behavior was verified by the null wrapper and
+exact forwarding tests; no wrapper/final grid is allocated on that path.
+
+\subsection{Measured results}
+
+\begin{longtable}[t]{@{}L{5.3cm}R{3.9cm}R{3.9cm}@{}}
+\toprule
+Metric & Classic fBM & Fibonacci Curves \\
+\midrule
+\endfirsthead
+\toprule
+Metric & Classic fBM & Fibonacci Curves \\
+\midrule
+\endhead
+Original base construction (ms) & 572.26 & 149.41 \\
+Original baked height query (ns) & 13.19 & 13.21 \\
+Original conservative SDF query (ns) & 34.51 & 33.99 \\
+Formation-disabled wrapper/grid (ms / B) & 0 / 0 & 0 / 0 \\
+\midrule
+Refinement 1: wrapper construction (ms) & 20.79 & 20.37 \\
+Refinement 2: wrapper construction (ms) & 27.26 & 27.76 \\
+Refinement 3: wrapper construction (ms) & 32.30 & 33.10 \\
+Refinement 4: wrapper construction (ms) & 34.84 & 35.21 \\
+Refinement 4: baked height query (ns) & 14.38 & 14.24 \\
+Refinement 4: conservative SDF query (ns) & 34.93 & 34.86 \\
+Refinement 4: formation offset query (ns) & 993.56 & 1004.15 \\
+Refinement 4: formation metadata query (ns) & 974.83 & 974.58 \\
+Wrapper memory (bytes) & 2,105,896 & 2,105,896 \\
+Final grid memory (bytes) & 2,105,432 & 2,105,432 \\
+Formation object memory (bytes) & 200 & 200 \\
+Sample value size (bytes) & 108 & 108 \\
+Process RSS at end (MiB, both generators built) & 12.83 & 12.83 \\
+\bottomrule
+\caption{Measured Phase 2 construction, sampling, refinement and memory
+results (task measurement/benchmark.json log).}
+\label{tab:phase2-benchmark}
+\end{longtable}
+
+\noindent Direct formation evaluation measured 960.94 ns/query
+(\code{heightOffsetAt}) and 929.41 ns/query (\code{sample} metadata) on the
+same host. Refinement 1/2/3/4 formation offsets measured 465.86/710.89/867.83/
+993.56 ns per query on Classic (464.02/701.44/874.69/1004.15 ns on Fibonacci),
+confirming that lowering \code{refinementLevel}/\code{lodDetailLimit} skips
+higher-band work. Wrapper construction is dominated by the one-time final grid
+sample plus 513$\times$513 slope bake; the formation contribution at default
+refinement 4 is about 35 ms on top of the existing 572 ms Classic or 149 ms
+Fibonacci base bake. Baked height and SDF queries remain O(1) and effectively
+identical to the original grid (14.2--14.4 ns and 34.9 ns at refinement 4). The only added long-lived CPU memory is the second final
+\code{TerrainColumnGrid} (2,105,432 B) plus the 200 B immutable formation
+object and wrapper bookkeeping (2,105,896 B total), with temporary bake storage
+released through existing vector lifetime; disabled formation adds no grid or
+wrapper memory.
+
+Diagnostic map fixture timings at 512$\times$512: Classic base 564.67 ms,
+formation wrapper 34.59 ms, map sampling 257.45 ms; Fibonacci base 142.71 ms,
+formation wrapper 34.32 ms, map sampling 258.85 ms; zero failures. Runtime
+Maximum-mode validation log: \fpath{logs/geological-terrain-formation/runtime/}: both Classic and Fibonacci
+formation scenes (and the disabled baseline) ran with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720, logged the expected
+formation/environment field path (formation wrapper and shared field for the
+enabled scenes; no formation wrapper for the disabled baseline), reached
+capture frames and contained no validation errors.
+
+\section{Files created and modified}
+
+\paragraph{Created.}
+\begin{itemize}
+  \item \fpath{src/world/environment/GeologicalFormation.hpp/.cpp}
+  \item \fpath{src/world/environment/GeologicalFormationConfig.hpp/.cpp}
+  \item \fpath{src/world/environment/GeologicalFormationClass.hpp/.cpp}
+  \item \fpath{src/world/environment/GeologicalFormationSample.hpp}
+  \item \fpath{src/world/terrain/GeologicalTerrainSurface.hpp/.cpp}
+  \item \fpath{tests/geological_terrain_formation_test.cpp}
+  \item \fpath{tests/geological_terrain_formation_benchmark.cpp}
+  \item \fpath{tests/geological_formation_debug_maps.cpp}
+  \item \fpath{scripts/test_geological_terrain_formation.sh}
+  \item \fpath{scripts/bench_geological_terrain_formation.sh}
+  \item \fpath{scripts/generate_geological_formation_maps.sh}
+  \item \fpath{docs/reports/geological_terrain_formation.tex}
+  \item \fpath{docs/specs/geological-terrain-formation.md}
+  \item \fpath{docs/handbook/figures/tikz/geological-formation.tex}
+\end{itemize}
+
+\paragraph{Modified implementation/test files.}
+\begin{itemize}
+  \item \fpath{src/world/terrain/TerrainColumnGrid.hpp/.cpp} —
+  \code{bakeFromHeights()}, \code{memoryBytes()}; existing bake/slope/SDF
+  algorithms unchanged.
+  \item \fpath{src/world/environment/EnvironmentFieldConfig.hpp/.cpp},
+  \fpath{EnvironmentFieldSample.hpp}, \fpath{EnvironmentProperty.hpp},
+  \fpath{EnvironmentalField.hpp/.cpp} — nested formation config/codec,
+  extended properties/sample, shared formation evaluator and neutral disabled
+  semantics.
+  \item \fpath{src/world/scenes/components/OpenWorldTerrain.hpp} —
+  \code{createGeologicalSurface()}, conditional wrapper before layer reset,
+  formation/field sharing, logging and persistent wrapper ownership.
+  \item \fpath{src/ui/widgets/OpenWorldTerrainWidget.hpp/.cpp} — formation
+  controls, shared field readout, cached CPU debug map preview.
+  \item \fpath{tests/environment_field_test.cpp} — compare formation metadata
+  in deterministic sample equality (121-check Phase 1 suite remains green).
+  \item Existing scripts that compile \code{OpenWorldTerrainSettings} —
+  link \code{GeologicalFormationConfig.cpp}; Phase 1 field scripts also link
+  \code{GeologicalFormation.cpp}/\code{GeologicalFormationClass.cpp}.
+  \item Documentation under \fpath{docs/}: \fpath{README.md},
+  \fpath{reports/README.md}, \fpath{specs/environmental-field.md},
+  \fpath{specs/open_world_terrain.md}, \fpath{specs/scene-document.md},
+  \fpath{handbook/chapters/world/18-scenes-and-worlds.tex},
+  \fpath{handbook/chapters/quality/26-decision-register.tex},
+  \fpath{handbook/figures/README.md}, \fpath{handbook/figures/tikz/geological-formation.tex},
+  regenerated deterministic charts and this report/spec.
+\end{itemize}
+No shader, renderer pass, material mixer, vegetation/water/weather logic,
+generator formula or runtime asset was changed. Documentation changes are
+confined to \fpath{docs/} per task scope.
+
+\section{Tests and validation}
+
+\subsection{Dedicated Phase 2 suite}
+
+\fpath{scripts/test_geological_terrain_formation.sh} compiles and runs
+\fpath{tests/geological_terrain_formation_test.cpp} without GPU/window/assets.
+Result: \textbf{66 checks, 0 failures}; the log is under
+\fpath{logs/geological-terrain-formation/tests/}. Coverage includes:
+\begin{itemize}
+  \item formation defaults/sanitize/idempotence/nested JSON/legacy absent
+  object/default ranges and semantic class names;
+  \item deterministic sampling repeated/concurrent, finite bounded influences,
+  unit orientation, valid layer/refinement ids, negative/large coordinates and
+  analytic bedding orientation/layer advance;
+  \item horizontal warp zero edges/outside and measured Jacobian $\le0.35$;
+  \item bit-exact disabled wrapper forwarding for Classic and Fibonacci, null
+  formation helper and no scene field when both disabled;
+  \item Phase 1 property integration: formation-only masks use one height query
+  and only requested outputs, shared evaluator metadata matches field sample,
+  \code{All} remains 9 queries, disabled formation is neutral; all seven
+  formation classes and four refinement bands reachable; Phase 1 suite stays
+  green;
+  \item refinement levels 1--4 differ/preserve scale, \code{lodDetailLimit}
+  equivalence; wrapper final grid/slope bounds, continuity across cells/edges,
+  coarse-sampled identity, conservative SDF signs/gap and vertical
+  sphere-trace safety;
+  \item default 513$\times$513 Classic and Fibonacci wrapper integration
+  (determinism, finite modified heights, conservative SDF), shared
+  environmental field formation state, settings/JSON/\code{LoadOptions}
+  isolation and formation-only diagnostic field creation.
+\end{itemize}
+
+\subsection{Regression and runtime results}
+
+All affected CPU suites were executed after the implementation and passed:
+\begin{itemize}
+  \item \fpath{test_geological_terrain_formation.sh}: 66 checks, 0 failures
+  \item \fpath{test_environment_field.sh}: 121 checks, 0 failures
+  \item \fpath{test_fibonacci_terrain.sh}: 322 checks, 0 failures
+  \item \fpath{test_open_world_sdf.sh}: 73 checks, 0 failures
+  \item \fpath{test_open_world_water.sh}: 14 checks, 0 failures
+  \item \fpath{test_scene_documents.sh}: 426 checks, 0 failures
+  \item \fpath{test_material_mix.sh}: 3,847 + 56,004 checks, 0 failures
+  \item \fpath{test_model_documents.sh}: 142 checks, 0 failures
+  \item \fpath{test_madeira_cinematic.sh}: 124 checks, 0 failures
+  \item \fpath{test_tree_documents.sh}: 2,071 checks, 0 failures
+  \item \fpath{test_tree_botanical.sh}: 895 checks, 0 failures
+  \item \fpath{test_human_anatomy_validation.sh}: 819 checks, 0 failures
+  \item \fpath{test_human_interaction.sh}: 251 + 26 checks, 0 failures
+  \item \fpath{test_human_social.sh}: 320 + 73 checks, 0 failures
+  \item \fpath{test_human_voice.sh}: 246 + 79 checks, 0 failures
+  \item \fpath{test_stadium_human_walk.sh}: 91 checks, 0 failures
+\end{itemize}
+\code{make -j8 debug} completed with exit code 0 and \code{warnings=0} in
+\fpath{logs/build.log}. The headless Maximum-mode Open World Classic and
+Fibonacci formation scenes and the disabled baseline ran with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, logged the expected formation/field
+path (or original path when disabled), reached capture frames and contained no
+validation errors (see \fpath{logs/geological-terrain-formation/runtime/}).
+Regression logs are aggregated under
+\fpath{logs/geological-terrain-formation/tests/regressions.log}.
+
+\section{Known limitations}
+
+\begin{itemize}
+  \item \textbf{Heuristic geology.} The formation model produces coherent
+  deterministic structures using anisotropic warped ridged/valley fields,
+  strata terraces and bounded details; it is not a calibrated geological or
+  hydrological simulation. No mass-conserving hydraulic/thermal erosion,
+  drainage/watershed or sediment solver is implemented (explicitly out of
+  scope for this phase).
+  \item \textbf{Analytic planar strata and terraces.} Bedding is planar from
+  the Phase 1 dip/azimuth/thickness; folds, faults, unconformities and dynamic
+  deformation are not simulated. Strata terraces provide cliffs/benches and
+  hardness shaping only.
+  \item \textbf{Heightfield resolution.} The default 16 m final grid cannot
+  represent sub-cell overhangs or true 3D arches; fine band wavelengths are
+  floored at four grid cells (64 m default) and sub-grid rock detail remains
+  future bounded displacement/material work. Very steep terraces are represented
+  by conservative slope envelopes, not exact cliff geometry.
+  \item \textbf{Horizontal displacement scope.} Only bounded bake-time 2D base-
+  coordinate warp is implemented; runtime 3D warping/overhangs were rejected
+  for the current SDF/ray-march cost and root-bound contract.
+  \item \textbf{LOD detail semantics.} Refinement/LOD limit controls select
+  baked frequency bands at scene rebuild; there is no runtime per-LOD switching
+  of formation bands or popping-prone alternate surfaces. Octree LOD samples
+  the same conservative final grid at all distances.
+  \item \textbf{No downstream/GPU consumers.} No packed GPU field upload,
+  shader/material mapping, vegetation/water/drainage coupling, SurfaceEffect
+  mask or dynamic deformation consumes the formation fields yet; their
+  semantic CPU metadata is ready for those future phases.
+  \item \textbf{Determinism scope.} Same-host repeated/concurrent evaluation is
+  bit-deterministic; cross-platform transcendental math may vary by a few ULP.
+  \item \textbf{Documentation scope.} Folder README/API files under
+  \fpath{src/} were not edited because documentation changes are limited to
+  \fpath{docs/}.
+\end{itemize}
+
+\section{Suggested next implementation phase}
+
+The recommended next milestone is \textbf{material and GPU field integration}
+(Phase 3 in the design report's broader roadmap): pack the immutable formation/
+environmental field (formation class, layer id, hardness, influences,
+orientation, refinement band, strata coordinate and key height/slope data) into
+compact quantized CPU/GPU buffers with CPU/GPU parity sampling; map semantic
+keys to existing Material Groups and SurfaceEffect masks without touching
+LandBrush defaults when disabled; and measure Maximum-mode Radeon 680M frame
+and shader cold-compile cost. Drainage/erosion and river/water/vegetation
+coupling remain later phases; no full erosion simulation should be added until
+material/field sampling and measured budget closure are complete.
+
+\appendix
+
+\section{Reproduction commands}
+
+\begin{lstlisting}
+# dedicated Phase 2 tests
+scripts/test_geological_terrain_formation.sh
+
+# Phase 2 CPU benchmark (writes logs/geological-terrain-formation/measurement)
+scripts/bench_geological_terrain_formation.sh
+
+# Phase 2 diagnostic maps (both generators, refinement levels 1..4)
+scripts/generate_geological_formation_maps.sh
+
+# Phase 1 / terrain regressions
+scripts/test_environment_field.sh
+scripts/test_fibonacci_terrain.sh
+scripts/test_open_world_sdf.sh
+scripts/test_open_world_water.sh
+scripts/test_scene_documents.sh
+scripts/test_material_mix.sh
+
+# standard agent debug build (0 warnings)
+make -j8 debug
+\end{lstlisting}
+
+\end{document}
