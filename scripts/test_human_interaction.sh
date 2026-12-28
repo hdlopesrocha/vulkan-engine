@@ -128,6 +128,11 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/weather/MoonSettings.cpp \
         src/world/weather/AuroraSettings.cpp \
         src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
     src/world/hydrology/HydrologyConfig.cpp \
     src/world/hydrology/HydrologyFlowAlgorithm.cpp \
     src/world/hydrology/HydrologyDepressionMode.cpp \

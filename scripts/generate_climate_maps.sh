@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Build/run the Phase 8 climate debug-map fixture for both Open World terrain
+# generators. Writes 10 diagnostic PPM maps + summary JSON and converts to PNG.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT="${TMPDIR:-/tmp}/climate_debug_maps"
+BASE="logs/climate-weather-seasonal/debug-maps"
+mkdir -p "$BASE"
+
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
+    tests/climate_debug_maps.cpp \
+    src/world/hydrology/HydrologyField.cpp \
+    src/world/hydrology/HydrologyConfig.cpp \
+    src/world/hydrology/HydrologyFlowAlgorithm.cpp \
+    src/world/hydrology/HydrologyDepressionMode.cpp \
+    src/world/hydrology/HydrologyFlowDirection.cpp \
+    src/world/hydrology/HydrologyChannelClass.cpp \
+    src/world/hydrology/HydrologyLakeClass.cpp \
+    src/world/hydrology/HydrologyWetnessClass.cpp \
+    src/world/hydrology/HydrologyRoadInteraction.cpp \
+    src/world/environment/EnvironmentalField.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
+    src/world/climate/ClimateField.cpp \
+    src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
+    src/world/environment/GeologicalClass.cpp \
+    src/world/environment/SoilClass.cpp \
+    src/world/terrain/TerrainColumnGrid.cpp \
+    src/world/terrain/OpenWorldSurface.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/terrain/FibonacciTerrainCurve.cpp \
+    src/world/terrain/FibonacciCurveNetwork.cpp \
+    src/world/terrain/FibonacciTerrainSurface.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/linear/LinearFeatureType.cpp \
+    src/world/linear/LinearFeatureSurface.cpp \
+    src/world/linear/LinearFeatureStyle.cpp \
+    src/world/linear/LinearFeature.cpp \
+    src/world/linear/LinearFeatureConfig.cpp \
+    src/world/linear/LinearRouteRequest.cpp \
+    src/world/linear/LinearFeatureCurve.cpp \
+    src/world/linear/LinearFeatureVerticalProfile.cpp \
+    src/world/linear/LinearRoutePlanner.cpp \
+    src/world/linear/LinearFeatureNetwork.cpp \
+    src/world/vegetation/VegetationLayer.cpp \
+    src/world/vegetation/VegetationProfile.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
+    src/world/vegetation/VegetationProfileCatalog.cpp \
+    src/world/vegetation/VegetationDensityField.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/math/Perlin2D.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/Math.cpp \
+    -lstb -lz \
+    -o "$OUT"
+
+{
+    "$OUT" --algorithm classic --output "$BASE/classic" "$@"
+    "$OUT" --algorithm fibonacci --output "$BASE/fibonacci" "$@"
+} 2>&1 | tee "$BASE/generate.log"
+
+if command -v ffmpeg >/dev/null 2>&1; then
+    for algorithm in classic fibonacci; do
+        for map in temperature precipitation wind_direction wind_intensity \
+                   moisture snow_accumulation snowline rain_shadow \
+                   seasonal_vegetation_response solar_exposure; do
+            if [ -f "$BASE/$algorithm/$map.ppm" ]; then
+                ffmpeg -y -v error -i "$BASE/$algorithm/$map.ppm" \
+                    "$BASE/$algorithm/$map.png"
+            fi
+        done
+    done
+fi

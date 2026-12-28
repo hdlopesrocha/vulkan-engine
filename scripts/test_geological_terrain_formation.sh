@@ -12,6 +12,12 @@ mkdir -p "$LOG_DIR"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     tests/geological_terrain_formation_test.cpp \
     src/world/environment/EnvironmentalField.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
+    src/world/climate/ClimateField.cpp \
     src/world/hydrology/HydrologyField.cpp \
     src/world/hydrology/HydrologyConfig.cpp \
     src/world/hydrology/HydrologyFlowAlgorithm.cpp \

@@ -28,6 +28,11 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/scenes/document/SceneDocumentLibrary.cpp \
     src/world/scenes/document/GeoReferenceDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
     src/world/hydrology/HydrologyConfig.cpp \
     src/world/hydrology/HydrologyFlowAlgorithm.cpp \
     src/world/hydrology/HydrologyDepressionMode.cpp \

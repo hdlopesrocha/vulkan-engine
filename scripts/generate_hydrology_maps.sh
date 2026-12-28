@@ -20,6 +20,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/hydrology/HydrologyLakeClass.cpp \
     src/world/hydrology/HydrologyWetnessClass.cpp \
     src/world/environment/EnvironmentalField.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
+    src/world/climate/ClimateField.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
     src/world/environment/GeologicalFormationConfig.cpp \
     src/world/environment/GeologicalFormation.cpp \
