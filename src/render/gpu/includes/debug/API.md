@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 168` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..167`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 172` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..171`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -184,7 +184,11 @@ This folder declares no classes.
 | 165 | `SurfaceEffectLipschitzBound` | Lipschitz proxy: bound heat, AO and shadow bias. |
 | 166 | `SurfaceEffectClearance` | Clearance/bias proxy from the accepted hit record. |
 | 167 | `SurfaceEffectRayConsistency` | Evaluation ratio / geometry-active / SDF AO ray-consistency check. |
-| 168 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 168 | `AtmosphereScattering` | Post composite: atmospheric scattering chromaticity × view optical depth along the ray. |
+| 169 | `AtmosphereFogDensity` | Post composite: R map fog potential, G terrain height heat, B normalized global + terrain-aware local fog density. |
+| 170 | `AtmosphereExtinction` | Post composite: `1 - exp(-tau)` atmospheric extinction along the view ray. |
+| 171 | `PrecipitationDensity` | Post composite: R rain, G snow, B particle density × quality scale. |
+| 172 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
@@ -195,6 +199,6 @@ This folder declares no classes.
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly (SVSO IDs 138..147 live in `shaders/includes/octree/VirtualSdfDebugModes.glsl`); `kDebugModeNames` must stay one string per view value (`0..167`).
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly (SVSO IDs 138..147 live in `shaders/includes/octree/VirtualSdfDebugModes.glsl`); `kDebugModeNames` must stay one string per view value (`0..171`).
 - New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The five true-displacement march counters (52, 53, 55–57) use the small telemetry-only octree shader; the monolithic full-shading fallback no longer exists. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/specs/material_mixing.md`. The two visibility views (78–79) read set 3 binding 3 directly in both split shading pipelines.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

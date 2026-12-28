@@ -1,6 +1,6 @@
 # `src/render/passes/sky/`
 
-Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volumetric clouds, an atmosphere block, a celestial sphere (star photograph and moon) and a selectable aurora (IFS compute texture or procedural sky-shader patterns); a grid debug view and an equirectangular photo variant share the same pipeline setup. The sky is rendered to its own per-frame color target so the composite and the solid pass can sample it; `SkySphere` in `../../resources/` packs the shared uniform block. `SkyRenderer` also owns and dispatches the IFS aurora density compute chain that fills the set 0 binding 33 texture array.
+Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volumetric clouds, an atmosphere block, a celestial sphere (star photograph and moon) and a selectable aurora (IFS compute texture or procedural sky-shader patterns); a grid debug view and an equirectangular photo variant share the same pipeline setup. The sky is rendered to its own per-frame color target so the composite and the solid pass can sample it; `SkySphere` in `../../resources/` packs the shared uniform block. `SkyRenderer` also owns and dispatches the IFS aurora density compute chain that fills the set 0 binding 33 texture array, and owns the Phase 9 atmospheric LUTs/fog map (scene bindings 49/50 and post binding 44) baked/uploaded in place when `AtmosphereSettings` change.
 
 **API reference:** [API.md](API.md)
 
@@ -8,7 +8,7 @@ Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volume
 
 | File | Purpose |
 |---|---|
-| `SkyRenderer.hpp`, `.cpp` | Owns the fullscreen gradient, grid and equirect sky pipelines, the star-map and lunar textures/samplers, the 3-layer RGBA32F IFS aurora density texture plus its accumulate/resolve compute pipelines and bins SSBO, offscreen sky color targets and the cloud/atmosphere settings hooks; `render()` draws the sky into an active scope, `renderOffscreen()` fills its own target, `recordAuroraCompute()` records the per-frame aurora compute chain only when `AuroraType::Ifs` is selected. |
+| `SkyRenderer.hpp`, `.cpp` | Owns the fullscreen gradient, grid and equirect sky pipelines, the star-map and lunar textures/samplers, the 3-layer RGBA32F IFS aurora density texture plus its accumulate/resolve compute pipelines and bins SSBO, the Phase 9 atmospheric LUT textures (64×32 RGBA32F transmittance, 32×24×24 RGBA32F 3D sky-view) and 64×64 RGBA32F terrain fog map, offscreen sky color targets and the cloud/atmosphere settings hooks; `render()` draws the sky into an active scope, `renderOffscreen()` fills its own target, `recordAuroraCompute()` records the per-frame aurora compute chain only when `AuroraType::Ifs` is selected. `createAtmosphereLutResources()`/`destroyAtmosphereLutResources()` own the LUT/fog-map images, views and samplers; `update()` re-bakes and uploads the LUTs in place when `atmosphereLutSignature(AtmosphereSettings)` changes (model, quality, absorption, multiScattering, skyExposure, scatteringScale, Rayleigh, Mie, mieAnisotropy, atmosphereHeight) and uploads the fog map when dirty, preserving descriptors; it logs `[Atmosphere] LUT baked ...` / `[Atmosphere] terrain fog map ...`. |
 
 ## Notes
 
@@ -44,3 +44,11 @@ Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volume
   albedo/normal/packed-surface maps are bindings 30/31/32 and the 3-layer
   RGBA32F IFS aurora density array is binding 33 (sampled by the `Ifs` path at
   `VK_IMAGE_LAYOUT_GENERAL`; procedural aurora types do not sample it).
+  Phase 9 resources: scene set binding 49 = 64×32 RGBA32F transmittance LUT
+  (`sampler2D`), binding 50 = 32×24×24 RGBA32F sky-view LUT (`sampler3D`), both
+  `SHADER_READ_ONLY_OPTIMAL` and rewritten in place (the views never change);
+  post set binding 44 = 64×64 RGBA32F climate terrain/fog map (zero/fallback
+  texture when no `AtmosphereFogMap` is attached). `setAtmosphereFogMap()`
+  copies the CPU map into the renderer and marks it dirty for the next
+  `update()`, then forwards the pointer to `SkySphere::setAtmosphereFogMap()`
+  so `atmosphereFogMap*`/`atmosphereFogMapRect` unpack with the live map.

@@ -10,8 +10,8 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 |---|---|
 | `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
 | `RendererUtils.hpp`, `.cpp` | Fullscreen pipeline builder (builds a canonical `GraphicsPipelineDesc`, shares shader modules/layouts and deduplicates through `PipelineManager`), layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport` and `createImage2DWithVma` (kept out of the header so VMA stays out of renderer include fan-out). |
-| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring, set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`, binding 45 procedural profile table via `setProceduralMaterialBuffer`, binding 46 lab composition table via `setProceduralLabBuffer`, and bindings 47/48 Surface Effects sidecar buffers supplied by `MaterialManager`) and sub-renderer ownership. |
-| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water params, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44, procedural profile table 45, lab composition table 46 and Surface Effects sidecar buffers 47/48); optional descriptor-buffer query layout. Bindings 4, 8, 9, 10, 11, 19 and 20 stay absent. |
+| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring, set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`, binding 45 procedural profile table via `setProceduralMaterialBuffer`, binding 46 lab composition table via `setProceduralLabBuffer`, bindings 47/48 Surface Effects sidecar buffers supplied by `MaterialManager`, and bindings 49/50 Phase 9 atmosphere transmittance/sky-view LUTs wired from `SkyRenderer` in `finishInit` and the descriptor-buffer static writes) and sub-renderer ownership. |
+| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water params, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44, procedural profile table 45, lab composition table 46, Surface Effects sidecar buffers 47/48 and Phase 9 atmosphere LUTs 49/50); optional descriptor-buffer query layout. Bindings 4, 8, 9, 10, 11, 19 and 20 stay absent. |
 | `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |
 | `SceneQueues.hpp` | Assigns scene roles (vegetation, SDF, bbox, brush, solid, sky) to parallel graphics queues. |
 | `ChunkManager.hpp`, `ChunkState.hpp` | Chunk rebuild state machine (Clean -> Queued -> BuildingCPU -> UploadingGPU -> ReadyToSwap) with coalescing. |
@@ -22,7 +22,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | `DescriptorAllocator.hpp` | Layout/pool/set creation helper that registers objects with the resource manager. |
 | `DescriptorBuffer.hpp`, `DescriptorBufferHelper.hpp` | Non-owning host-visible descriptor-buffer view and `vkGetDescriptorEXT` write helpers. |
 | `DescriptorWriter.hpp` | Fluent batched `vkUpdateDescriptorSets` writer with stable descriptor-info storage. |
-| `Set0DescriptorBuffers.hpp` | Three per-frame host-visible set-0 descriptor buffers, addresses and binding offsets (`kMaxBinding = 48`). |
+| `Set0DescriptorBuffers.hpp` | Three per-frame host-visible set-0 descriptor buffers, addresses and binding offsets (`kMaxBinding = 50`, covering bindings 49/50 Phase 9 atmosphere LUTs). |
 | `FullscreenPipelineOpts.hpp` | Fill/cull/depth/blend/format options for `RendererUtils::buildFullscreenPipeline`. |
 | `SlotAllocator.hpp` | Stable, non-compacting draw-entry slots for the indirect renderer. |
 | `PackedSpaceAllocator.hpp` | Best-fit free-space allocator for the shared vertex/index element pools. |
@@ -133,6 +133,8 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 46 | Procedural Texture Lab composition/graph table |
 | 47 | `SurfaceEffectStackGpu[]` per-material Surface Effects directory (`MaterialManager`) |
 | 48 | `SurfaceEffectLayerGpu[]` flat Surface Effects layer pool (`MaterialManager`) |
+| 49 | Phase 9 atmospheric transmittance LUT (64×32 RGBA32F `sampler2D`, owned/updated in place by `SkyRenderer`) |
+| 50 | Phase 9 atmospheric sky-view LUT (32×24×24 RGBA32F 3D `sampler3D`, owned/updated in place by `SkyRenderer`) |
 
 Bindings 4, 8 and 9 (retired CSM cascades), 10 (retired water render UBO),
 11 (retired 360° environment cubemap) and 19/20 (removed SSR colour/depth
@@ -155,11 +157,12 @@ per-slot write cache. The required descriptor-indexing features are queried at
 runtime; no update-after-bind binding remains.
 
 `SceneViewRenderer` copies bindings 1, 2, 3, 5, 6, 7, 12, 13, 14, 15, 16, 17,
-18, 27, 28 and 42–48 into each per-window set, so the material-mixing
-tables (including the explicit Texture Mixer records at binding 18) are
-available to any per-window solid draw. Its descriptor pool reserves 32
+18, 27, 28, 42–48 and 49/50 into each per-window set, so the material-mixing
+tables (including the explicit Texture Mixer records at binding 18) and the
+Phase 9 atmosphere LUTs are available to any per-window solid draw. Its descriptor pool reserves 32
 storage-buffer descriptors for the three per-window sets. When the Phase-1
 descriptor-buffer bind path is active, `writeStaticDescriptorsToBuffers()`
 mirrors 14–18 with exact byte ranges (`vkGetDescriptorEXT` forbids
-`VK_WHOLE_SIZE`) and skips a write when the corresponding source is missing;
+`VK_WHOLE_SIZE`), mirrors bindings 49/50 with their fixed views/samplers and
+skips a write when the corresponding source is missing;
 while the bind path is inactive it is a no-op.
