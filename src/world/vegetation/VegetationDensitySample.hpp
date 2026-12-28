@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdint>
+
+#include "src/world/vegetation/VegetationLayer.hpp"
+
+// Result of evaluating one VegetationProfile at a world XZ point. Densities are
+// expected coverage in [0,1], independent of individual instances. Factors are
+// exposed separately for diagnostics/debug maps.
+struct VegetationDensitySample {
+    float density = 0.0f;
+    // Density before the spatial variation multiplier.
+    float intrinsicDensity = 0.0f;
+    // Combined non-geological environmental suitability after influence
+    // strengths.
+    float environmentalSuitability = 0.0f;
+    // Combined geological/soil/lithology suitability after influence strength.
+    float geologicalSuitability = 0.0f;
+    // Individual continuous factors used in the combination.
+    float elevationSuitability = 0.0f;
+    float slopeSuitability = 0.0f;
+    float moistureSuitability = 0.0f;
+    float rockExposureSuitability = 0.0f;
+    float soilSuitability = 0.0f;
+    float geologicalClassSuitability = 0.0f;
+    float formationSuitability = 0.0f;
+    float ridgeValleySuitability = 0.0f;
+    float aspectSuitability = 1.0f;
+    float hardnessSuitability = 0.0f;
+    // Multi-scale coherent patch/clearing multiplier in [0,1].
+    float spatialVariation = 1.0f;
+    // Derived inputs retained for debug maps.
+    float moisture = 0.0f;
+    float rockExposure = 0.0f;
+    float formationInfluence = 0.0f;
+    float waterProximity = 0.0f;
+    float heightAboveWaterMeters = 0.0f;
+    float slope = 0.0f;
+    int profileIndex = -1;
+    VegetationLayer layer = VegetationLayer::Grass;
+    bool enabled = false;
+    bool valid = false;
+};

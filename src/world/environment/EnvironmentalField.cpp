@@ -14,6 +14,9 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kCurvatureClamp = 10.0f;
 constexpr float kDegToRad = kPi / 180.0f;
+// Bound linear probing so a full cache table cannot turn every unique miss
+// into a full-capacity scan (cache results are always recomputable).
+constexpr std::size_t kMaxCacheProbe = 64u;
 
 inline float smoothstep(float edge0, float edge1, float value) {
     if (!(edge1 > edge0)) return value >= edge1 ? 1.0f : 0.0f;
@@ -466,7 +469,8 @@ bool EnvironmentalField::findCached(float x, float z, std::uint32_t mask,
     const std::uint32_t xBits = std::bit_cast<std::uint32_t>(x);
     const std::uint32_t zBits = std::bit_cast<std::uint32_t>(z);
     std::lock_guard<std::mutex> lock(cacheMutex_);
-    for (std::size_t probe = 0; probe < capacity; ++probe) {
+    const std::size_t probeLimit = std::min(capacity, kMaxCacheProbe);
+    for (std::size_t probe = 0; probe < probeLimit; ++probe) {
         const std::size_t index = (home + probe) % capacity;
         const CacheEntry& entry = cache_[index];
         if (entry.state == 0u) break;
@@ -496,7 +500,8 @@ void EnvironmentalField::storeCached(float x, float z, std::uint32_t mask,
     const std::uint32_t zBits = std::bit_cast<std::uint32_t>(z);
     std::lock_guard<std::mutex> lock(cacheMutex_);
     std::size_t insertIndex = capacity;
-    for (std::size_t probe = 0; probe < capacity; ++probe) {
+    const std::size_t probeLimit = std::min(capacity, kMaxCacheProbe);
+    for (std::size_t probe = 0; probe < probeLimit; ++probe) {
         const std::size_t index = (home + probe) % capacity;
         CacheEntry& entry = cache_[index];
         if (entry.state == 1u && entry.mask == mask &&
