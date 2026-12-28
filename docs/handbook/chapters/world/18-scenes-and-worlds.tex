@@ -586,6 +586,124 @@ behavior, per-tab settings, Dynamic Materials and fBM regression), the
 and \fpath{scripts/bench_fibonacci_terrain.sh} are documented with measured CPU
 results in \fpath{docs/reports/open_world_fibonacci_terrain.tex}.
 
+\subsection{Phase 1 CPU environmental field}
+
+\input{figures/tikz/environmental-field}
+
+The optional Phase 1 geological and environmental field core is the first
+implemented slice of the Unified Environmental Field design described in
+\fpath{docs/reports/geological_environmental_fields.tex}; its current contract
+is \fpath{docs/specs/environmental-field.md} and its dated evidence is
+\fpath{docs/reports/geological_environmental_fields_implementation.tex}. It is
+a scene-local, non-global CPU service in \fpath{src/world/environment/}
+(one public type per header) that wraps the already-selected
+\code{HeightFunction} --- Classic fBM \code{OpenWorldSurface} or
+\code{FibonacciTerrainSurface} --- together with the map box, sanitized
+configuration and selected generator water level. It never constructs a
+second terrain sampler, never mutates the terrain, octree SDF or conservative
+slope bounds, and changes no rendering/material/vegetation/water behavior.
+
+\paragraph{Ownership and codec.}
+\code{OpenWorldTerrainSettings} carries an independent
+\code{EnvironmentFieldConfig environment} block, whose optional
+\code{environmentField} JSON object sits inside the existing
+\code{terrainConfiguration} codec (older documents keep
+\code{enabled=false}). \code{SceneContentBuilder::environmentField()} exposes
+the read-only \code{shared_ptr<const EnvironmentalField>} defaulting to null;
+\code{OpenWorldTerrain::loadScene()} builds it through
+\code{createEnvironmentField(config, surface, mapBox, waterLevel)} after the
+selected surface exists and before live layers are cleared, only when
+enabled. Settings are copied by value per tab/background build so no field or
+configuration leaks across tabs; direct construction of an
+\code{EnvironmentalField} works even with \code{enabled=false}.
+
+\paragraph{Selective sampling and mathematics.}
+\code{EnvironmentProperty} is a 32-bit mask with \code{Elevation},
+\code{Slope}, \code{Orientation}, \code{Curvature}, \code{RidgeValley},
+\code{GeologicalClass}, \code{RockExposure}, \code{Lithology},
+\code{RockHardness}, \code{SoilClass}, \code{SoilDepth}, \code{Moisture} and
+\code{All = 0x0FFF}; bits 12--31 are reserved for later climate/drainage/
+erosion/vegetation channels. \code{sample(x,z,properties,out)} computes only
+requested outputs and their dependencies and masks unknown bits; \code{None}
+performs zero height queries, elevation/lithology/hardness need one,
+slope/orientation need five (center plus axial neighbours), and curvature,
+morphology, classification/soil/moisture need nine (center, axial and
+diagonal stencil). Success sets \code{out.properties} to the requested
+implemented mask; failure (invalid field, non-finite input/height/derivative)
+resets \code{out} and returns false. Unrequested fields remain
+default-initialized. Central differences at \code{sampleStepMeters} (default
+16\,m, matching the terrain grid) give the upward unit normal
+$n=(-H_x,1,-H_z)/\sqrt{1+H_x^2+H_z^2}$, slope
+$S=\sqrt{H_x^2+H_z^2}$, signed mean curvature
+$\kappa=((1+H_z^2)H_{xx}-2H_xH_zH_{xz}+(1+H_x^2)H_{zz})/(2(1+H_x^2+H_z^2)^{3/2})$
+(clamped to $\pm10$\,m$^{-1}$; positive in valleys/bowls, negative on ridges)
+and steepest-descent aspect $\operatorname{atan2}(-H_z,-H_x)$ in
+$[0,2\pi)$ (zero on flat terrain). Ridge/valley scores normalize curvature by
+\code{curvatureReferencePerMeter}.
+
+Analytic bedding uses the unit normal
+$n_b=(\sin\theta\cos\phi,\cos\theta,\sin\theta\sin\phi)$ from dip/azimuth and
+the layer index $\ell=\lfloor (p\cdot n_b)/T_b\rfloor$, hashed with SplitMix64
+against the seed to produce \code{lithologyId} (low 3 bits) and hardness
+$R_h\in[0.25,0.95]$ (next 24 bits); negative layers are supported and folds,
+faults and deformation are intentionally absent. Soil depth combines a
+flatness smoothstep above \code{soilNormalY}, valley retention, weathering
+$(1-R_h)$ and deterministic low-frequency seeded Perlin variation
+($180/140$\,m for soil/moisture). Geological classification is ordered:
+steep exposed rock by \code{exposedRockNormalY}, sedimentary slope, low
+concave alluvial, low coarse/ridge gravel, low sand, low flat alluvial,
+shallow/hard sedimentary, otherwise soil. Rock exposure blends slope, ridge and
+class terms; soil class maps alluvial/sand/gravel/rock/thin-soil/loam; static
+moisture is a terrain/soil/water-level baseline
+($0.18+0.35w_p+0.18R_{\mathrm{valley}}+0.17d_s/d_{\max}
+-0.22S/(1+S)+0.08p_{140}$), not live weather. Classification enums are
+semantic data independent of material/brush IDs, with stable keys
+\code{rock.exposed}, \code{rock.sedimentary}, \code{soil}, \code{sand},
+\code{gravel}, \code{alluvium} and soil keys \code{bedrock}, \code{soil.thin},
+\code{sand}, \code{gravel}, \code{alluvium}, \code{loam} for a future material
+mapping phase.
+
+\paragraph{Optional cache and invalidation.}
+Caching is disabled by default (\code{cacheCapacity=0}). When configured up to
+65,536 entries, a fixed vector uses open addressing with linear probing and
+exact keys of X/Z float bits plus implemented mask. A mutex guards lookup,
+insertion and invalidation for concurrent sampling; \code{clearCache()} resets
+entries and counters; \code{invalidateRegion()} marks matching occupied entries
+as tombstones (lookups skip and insertion reuses them), and full tables evict
+the home slot without changing results. Callers mutating terrain must include
+a \code{sampleStepMeters} halo if cached derivative stencils touch the changed
+region. Cache entries cost 84 bytes each on the current build, and cache state
+never changes returned values.
+
+\paragraph{Diagnostics, tests and measured CPU cost.}
+The Open World Terrain panel adds an \textbf{Environmental Field (CPU
+foundation)} subsection (enable, seed, step, thresholds, depth/bands, bedding
+and cache controls) plus a read-only sample readout at a chosen world X/Z from
+the applied builder's field; \code{MyApp::syncOpenWorldTerrainWidget()} passes
+the active field on the main thread. \fpath{tests/environment_field_test.cpp}
+(\fpath{scripts/test_environment_field.sh}, 121 checks) covers config/codec,
+mask dependencies, analytic geometry, all geological/soil classes,
+determinism, boundaries/non-finite inputs, cache parity/invalidation/capacity/
+concurrency, scene-local settings and both generators.
+\fpath{tests/environment_field_debug_maps.cpp} writes elevation, slope,
+curvature, geological/soil class and moisture maps (512$\times$512; zero
+failures) with all six geological classes present on both generators.
+\fpath{tests/environment_field_benchmark.cpp} measures 65,536 direct samples
+(256$\times$256 grid) and 4,096 cached points with an 8,192-entry cache
+(g++ -O2, AMD Ryzen 9 6900HX, 28 December 2026; host-dependent): Classic fBM
+takes 21.12\,ms (322.20\,ns/sample) for all properties, 2.29\,ms
+(34.98\,ns/sample) elevation-only and 5.97\,ms (91.11\,ns/sample) slope-only;
+Fibonacci takes 20.65\,ms (315.08\,ns/sample), 2.36\,ms (35.99\,ns/sample) and
+6.02\,ms (91.89\,ns/sample). Cache hit latency is 31.13/30.98\,ns per query
+with 14.65$\times$/15.67$\times$ speedup over the direct 4,096-point set and
+exact parity; memory is 216\,B direct, 688,344\,B with the 8,192-entry cache,
+68\,B per sample, 10.47\,MiB process RSS; debug-map sampling took 208.14\,ms
+(Classic) and 82.80\,ms (Fibonacci). Phase 1 deliberately adds no packed GPU
+field, shader binding, material/vegetation/water consumer, erosion or drainage;
+those are later phases of the design report's roadmap (Phase 2 onward), while
+the trivially copyable POD config/sample, semantic keys and deterministic
+formulas define the future GPU boundary.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM

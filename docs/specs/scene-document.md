@@ -551,7 +551,8 @@ objects and programs.
   - **Main** (`heightmap-island`): `terrain`, `waterLevel`,
     `infiniteTerrain`, `testCatalogue`, `fire` drive `HeightmapIslandTerrain`.
   - **Open World / Dynamic Materials**: `terrainConfiguration` (Classic fBM +
-    Fibonacci parameter codec), `terrainBrush`, `water`, `forest` drive
+    Fibonacci parameter codec plus optional default-disabled `environmentField`
+    CPU environmental field block), `terrainBrush`, `water`, `forest` drive
     `OpenWorldTerrain`; Dynamic Materials selects the procedural LandBrush
     (base 255) when absent.
   - **Lisbon / Madeira** (`satellite-dem`): georeference values (site,

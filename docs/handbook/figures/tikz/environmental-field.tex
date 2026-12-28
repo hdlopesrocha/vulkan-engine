@@ -1,0 +1,37 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[cpu,text width=3.3cm] (height) at (1.7,3.6)
+    {\textbf{Selected HeightFunction}\\ \code{OpenWorldSurface}\\ or \code{FibonacciTerrainSurface}};
+  \node[cpu,text width=4.4cm] (settings) at (6.5,3.6)
+    {\textbf{OpenWorldTerrainSettings}\\ \code{environment} block\\ selected surface + water level};
+  \node[cpu,text width=4.4cm] (field) at (6.5,1.75)
+    {\textbf{EnvironmentalField}\\ immutable CPU sampler\\ selective masks + analytic strata\\ optional exact-point cache};
+  \node[phase,text width=4.1cm] (geom) at (1.7,1.75)
+    {\textbf{Terrain geometry}\\ height · slope · normal/aspect\\ curvature · ridge/valley};
+  \node[phase,text width=4.4cm] (classify) at (11.4,1.75)
+    {\textbf{Classification}\\ lithology/hardness · geology\\ soil · exposure · static moisture};
+  \node[io,text width=4.1cm] (diag) at (1.7,0.0)
+    {\textbf{Diagnostics}\\ widget readout at X/Z\\ PPM/PNG map fixture};
+  \node[io,text width=4.4cm] (future) at (11.4,0.0)
+    {\textbf{Future consumers}\\ material keys · GPU field\\ vegetation · drainage phases};
+  \draw[flow] (height) -- (settings);
+  \draw[flow] (settings) -- (field);
+  \draw[flowd] (height) -- node[left,pos=0.62] {existing heights} (field);
+  \draw[flow] (field) -- (geom);
+  \draw[flow] (field) -- (classify);
+  \draw[flow] (geom) -- (diag);
+  \draw[flowd] (classify) -- (future);
+  \draw[flowd] (field.south) -- ++(0,-0.35) -| (diag.north);
+  \node[note,anchor=west,text width=14.5cm] at (0.0,-1.05)
+    {Open World default-off path: \code{enabled=false} builds no field; enabled wraps the same surface used by terrain, sea slab and scene forest};
+  \node[note,anchor=west,text width=14.5cm] at (0.0,-1.52)
+    {Phase 1 is CPU-only: sampling never mutates the terrain, SDF, conservative bounds, materials, vegetation or water; mask bits 12--31 are reserved for later channels};
+\end{tikzpicture}
+\caption{Phase 1 CPU environmental field integration. The field reuses the
+selected Open World height function and selected water level, answers selective
+property masks with deterministic terrain-derived geometry, strata and site
+classification, and feeds the widget diagnostic readout and CPU test/map
+fixtures. Material/GPU/vegetation/drainage consumers are future phases.}
+\label{fig:environmental-field-phase1}
+\end{figure}

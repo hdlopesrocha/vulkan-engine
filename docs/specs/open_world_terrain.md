@@ -6,7 +6,10 @@ height/SDF pipeline and the scene-local selector/UI/regeneration ownership.
 The full geometric design and measured report is
 [`../reports/open_world_fibonacci_terrain.tex`](../reports/open_world_fibonacci_terrain.tex),
 which is a dated engineering report; the source, tests and this specification
-are authoritative for current behavior.
+are authoritative for current behavior. The optional Phase 1 CPU environmental
+field contract is [`environmental-field.md`](environmental-field.md) with the
+dated implementation evidence in
+[`../reports/geological_environmental_fields_implementation.tex`](../reports/geological_environmental_fields_implementation.tex).
 
 ## Generators
 
@@ -47,10 +50,15 @@ positive above). The map box clips the infinite heightfield with
 
 `OpenWorldTerrainSettings` (`src/world/scenes/OpenWorldTerrainSettings.*`) is a
 value-type snapshot with `algorithm`, an independent `classicFbm`
-(`OpenWorldSurface::Parameters`) block and an independent `fibonacci`
-(`FibonacciTerrainParameters`) block. Default construction chooses Classic fBM
-and initializes both blocks from `OpenWorldTerrainConfig`. Editing one block
-never changes the other; `sanitize()` clamps/repairs invalid values.
+(`OpenWorldSurface::Parameters`) block, an independent `fibonacci`
+(`FibonacciTerrainParameters`) block and an independent, default-disabled
+`environment` (`EnvironmentFieldConfig`) block. Default construction chooses
+Classic fBM and initializes both terrain blocks from
+`OpenWorldTerrainConfig`. Editing one block never changes the others;
+`sanitize()` clamps/repairs invalid values, including the environment block.
+The `.vkscene` `terrainConfiguration` codec reads an optional
+`environmentField` object and writes it deterministically; documents without
+it keep the disabled defaults.
 
 Per-tab ownership and build flow:
 
@@ -68,7 +76,12 @@ Per-tab ownership and build flow:
 5. `OpenWorldTerrain::loadScene()` sanitizes its stored settings and constructs
    the selected surface over the same map box/column step **before** clearing
    layer octrees. The same object is used for terrain stamping, the scene-local
-   forest `heightFunction`, and all height/SDF queries. The water layer is
+   forest `heightFunction`, and all height/SDF queries. If
+   `settings.environment.enabled` is true, the same step builds the optional
+   read-only `EnvironmentalField` from that surface, map box and selected
+   generator water level through `OpenWorldTerrain::createEnvironmentField()`;
+   it is exposed by `SceneContentBuilder::environmentField()` and never mutates
+   terrain/SDF. If disabled (default), no field is built. The water layer is
    stamped by `OpenWorldTerrain::stampWater()` as a two-tile-inset sea slab
    (top exactly at the selected config water level, default 0; bottom at half
    the map-box `kMinY`; four-tile / 64 m leaves). Opaque terrain above the
@@ -124,7 +137,13 @@ The panel exposes **Terrain Generation Algorithm** (`Classic fBM` default,
 `Fibonacci Curves`), shows Classic fBM parameters when selected, and organized
 Fibonacci sections General, Curve Structure, Fibonacci Hierarchy, Branching,
 Ridge and Valley, Performance and Terrain Adaptation. All controls map to
-implemented parameters and are tooltipped.
+implemented parameters and are tooltipped. The panel also contains the
+**Environmental Field (CPU foundation)** section (enabled, seed, sample step,
+rock/soil thresholds, soil depth, elevation bands, curvature reference,
+bedding dip/azimuth/thickness and optional exact-point cache entries) and a
+read-only diagnostic sample readout at an entered world X/Z; the applied
+field pointer is passed on the main thread by
+`MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
 
 The widget owns a local draft; **Apply / Regenerate Terrain** is enabled only
 when dirty and the scene is not loading/streaming. Applying snapshots the
@@ -159,3 +178,12 @@ from tab switching or mere draft edits.
   (`tests/fibonacci_terrain_benchmark.cpp`): CPU timings/memory for network
   generation, spatial index, split column/slope baking, surface construction,
   baked/raw height queries.
+- `scripts/test_environment_field.sh` (`tests/environment_field_test.cpp`, 121
+  checks): Phase 1 CPU environmental field config/codec, selective query
+  dependencies, analytic geometry, classification/soil/seed determinism,
+  boundaries/invalid inputs, cache/invalidation/concurrency, settings isolation
+  and Classic fBM + Fibonacci field integration. Companion
+  `scripts/bench_environment_field.sh` and
+  `scripts/generate_environment_field_maps.sh` record measured CPU timings and
+  diagnostic classification maps; see
+  [`../reports/geological_environmental_fields_implementation.tex`](../reports/geological_environmental_fields_implementation.tex).
