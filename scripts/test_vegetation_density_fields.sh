@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Build and run the standalone CPU acceptance suite for Phase 3 environmental
+# vegetation density fields and deterministic placement.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT="${TMPDIR:-/tmp}/vegetation_density_field_test"
+LOG_DIR="logs/vegetation-density-fields/tests"
+mkdir -p "$LOG_DIR"
+
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
+    tests/vegetation_density_field_test.cpp \
+    src/world/vegetation/VegetationLayer.cpp \
+    src/world/vegetation/VegetationProfile.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
+    src/world/vegetation/VegetationProfileCatalog.cpp \
+    src/world/vegetation/VegetationDensityField.cpp \
+    src/world/vegetation/VegetationSpatialSampler.cpp \
+    src/world/environment/EnvironmentalField.cpp \
+    src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
+    src/world/environment/GeologicalClass.cpp \
+    src/world/environment/SoilClass.cpp \
+    src/world/terrain/TerrainColumnGrid.cpp \
+    src/world/terrain/OpenWorldSurface.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/terrain/FibonacciTerrainCurve.cpp \
+    src/world/terrain/FibonacciCurveNetwork.cpp \
+    src/world/terrain/FibonacciTerrainSurface.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/math/Perlin2D.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/Math.cpp \
+    -lstb -lz \
+    -o "$OUT"
+
+"$OUT" 2>&1 | tee "$LOG_DIR/vegetation_density_field_test.log"

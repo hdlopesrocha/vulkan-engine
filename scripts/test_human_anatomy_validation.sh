@@ -28,6 +28,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/scenes/document/SceneDocumentLibrary.cpp \
     src/world/scenes/document/GeoReferenceDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
     src/world/environment/GeologicalFormationConfig.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \

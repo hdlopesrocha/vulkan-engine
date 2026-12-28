@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Build/run the Phase 3 vegetation density debug-map fixture for both Open
+# World terrain generators. Writes PPM maps + summary and converts to PNG when
+# ffmpeg is available.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT="${TMPDIR:-/tmp}/vegetation_density_debug_maps"
+BASE="logs/vegetation-density-fields/debug-maps"
+mkdir -p "$BASE"
+
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
+    tests/vegetation_density_debug_maps.cpp \
+    src/world/vegetation/VegetationLayer.cpp \
+    src/world/vegetation/VegetationProfile.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
+    src/world/vegetation/VegetationProfileCatalog.cpp \
+    src/world/vegetation/VegetationDensityField.cpp \
+    src/world/vegetation/VegetationSpatialSampler.cpp \
+    src/world/environment/EnvironmentalField.cpp \
+    src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
+    src/world/environment/GeologicalClass.cpp \
+    src/world/environment/SoilClass.cpp \
+    src/world/terrain/TerrainColumnGrid.cpp \
+    src/world/terrain/OpenWorldSurface.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/terrain/FibonacciTerrainCurve.cpp \
+    src/world/terrain/FibonacciCurveNetwork.cpp \
+    src/world/terrain/FibonacciTerrainSurface.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/math/Perlin2D.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/core/math/Math.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    -lstb -lz \
+    -o "$OUT"
+
+{
+    "$OUT" --algorithm classic --output "$BASE/classic"
+    "$OUT" --algorithm fibonacci --output "$BASE/fibonacci"
+} 2>&1 | tee "$BASE/generate.log"
+
+if command -v ffmpeg >/dev/null 2>&1; then
+    for algorithm in classic fibonacci; do
+        for map in environmental_suitability vegetation_density \
+                   geological_influence moisture_influence \
+                   profile_suitability placement_distribution \
+                   chunk_ownership_boundaries placement_tile_pine; do
+            ffmpeg -y -v error -i "$BASE/$algorithm/$map.ppm" \
+                "$BASE/$algorithm/$map.png"
+        done
+    done
+fi

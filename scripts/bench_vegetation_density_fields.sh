@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Build and run the Phase 3 CPU benchmark for vegetation density fields,
+# deterministic placement, density/LOD scaling and memory overhead.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT="${TMPDIR:-/tmp}/vegetation_density_benchmark"
+LOG_DIR="logs/vegetation-density-fields/measurement"
+mkdir -p "$LOG_DIR" "$LOG_DIR/compiler"
+
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
+    tests/vegetation_density_benchmark.cpp \
+    src/world/vegetation/VegetationLayer.cpp \
+    src/world/vegetation/VegetationProfile.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
+    src/world/vegetation/VegetationProfileCatalog.cpp \
+    src/world/vegetation/VegetationDensityField.cpp \
+    src/world/vegetation/VegetationSpatialSampler.cpp \
+    src/world/environment/EnvironmentalField.cpp \
+    src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
+    src/world/environment/GeologicalClass.cpp \
+    src/world/environment/SoilClass.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/math/Perlin2D.cpp \
+    src/core/math/Math.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    -lstb -lz \
+    -o "$OUT"
+
+date -u +%Y-%m-%dT%H:%M:%SZ > "$LOG_DIR/compiler/date.txt"
+g++ --version | head -1 > "$LOG_DIR/compiler/gxx.txt"
+uname -a > "$LOG_DIR/compiler/uname.txt"
+"$OUT" --output-dir "$LOG_DIR" 2>&1 | tee "$LOG_DIR/benchmark.log"

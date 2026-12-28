@@ -128,6 +128,7 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/weather/MoonSettings.cpp \
         src/world/weather/AuroraSettings.cpp \
         src/world/scenes/OpenWorldTerrainSettings.cpp \
+        src/world/vegetation/VegetationDensityConfig.cpp \
         src/world/environment/EnvironmentFieldConfig.cpp \
         src/world/environment/GeologicalFormationConfig.cpp \
         src/world/scenes/OpenWorldTerrainConfig.cpp \
