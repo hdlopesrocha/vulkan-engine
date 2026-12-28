@@ -1,0 +1,679 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Terrain-Aware Hydrology: Watersheds, Drainage, Rivers, Lakes and Wetlands\\
+\large Phase 5 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Terrain-Aware Hydrology: Watersheds, Drainage, Rivers, Lakes and Wetlands: Phase 5 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{Task type:} production implementation of Phase 5
+terrain-aware hydrology (watersheds, drainage basins, flow direction and
+accumulation, continuous river networks, lakes and wetlands) over both Open
+World terrain algorithms (Classic fBM and Fibonacci Curves), integrated with
+the existing terrain/SDF, environmental/geological, road, vegetation and
+water-rendering seams.\par
+\noindent\textbf{Prerequisites verified:} the five prerequisite reports
+(Phases 1--4 plus the Unified Environmental Field design) exist and were read;
+live source and tests were treated as authoritative and re-run green before
+and after implementation. The existing water architecture was audited first and
+reused rather than replaced: the opaque terrain \code{PaintSignedDistanceOperation}
++ \code{RiverPaintBrush} + \code{RiverSurface.glsl} marker path, the transparent
+water octree layer with \code{SimpleBrush(1)} + \code{AddSignedDistanceOperation},
+the shared \code{EnvironmentalField}/\code{GeologicalFormation}, the
+\code{TerrainColumnGrid} conservative SDF, the \code{LinearFeatureNetwork} and
+the \code{VegetationDensityField} architecture.\par
+\noindent\textbf{Documentation scope:} documentation changes are confined to
+\fpath{docs/} (this report, the new specification, indexes, cross-spec updates,
+the handbook section/figure and the decision register); source-folder
+\code{README.md}/\code{API.md} files were intentionally not edited, matching
+the Phase 1--4 convention.\par
+\noindent\textbf{Physical-simulation boundary:} this phase is static,
+deterministic, terrain-derived analysis with explicit water-body
+representations and existing-renderer consumption. It is \emph{not} a fluid or
+Navier--Stokes simulation, a groundwater/climate/seasonal model, a hydraulic
+erosion or sediment-transport solver, or a dynamic flood simulation.
+
+\tableofcontents
+\newpage
+
+\section{Architecture}
+
+The implementation adds an optional, default-disabled scene-local CPU
+\code{HydrologyField} under \fpath{src/world/hydrology/}. It samples the
+terrain surface of record and, when available, the shared
+\code{EnvironmentalField} once into a world-space regular grid, then derives
+all hydrological fields, explicit river/lake records and integration channels:
+priority-flood depression routing (or raw sinks), D8/MFD flow routing,
+contributing-area accumulation, deterministic watershed ids, channel initiation,
+Strahler order/classification, variable-width river segments, depression lakes
+with closed shorelines/static surfaces, water distance and continuous
+moisture/wetland/flood/drainage/erosion influence fields. The original terrain
+heights are never changed and no terrain or octree replacement exists.
+
+Four integration layers consume that data through existing seams:
+\begin{itemize}
+  \item \code{EnvironmentalField} gains eight hydrology query bits (17--24),
+  a POD nested \code{HydrologySample} plus \code{hydrologyAvailable} flag in
+  \code{EnvironmentFieldSample}, and \code{attachHydrologyField()} with cache
+  invalidation. Sampling adds zero terrain height queries.
+  \item \code{LinearRoutePlanner} adds optional wetland/flood/water-proximity/
+  channel-crossing costs and diagnostics; \code{HydrologyField::analyzeLinearFeatures()}
+  reports road/river/lake crossings and flood/wetland/channel lengths using
+  existing \code{LinearFeatureNetwork} centerlines.
+  \item \code{VegetationDensityField} blends hydrology moisture/water proximity,
+  applies a non-negative wetland/riparian affinity boost to water-loving
+  profiles and suppresses exposed channels/open water through the existing
+  density architecture; \code{VegetationDensitySample} exposes diagnostics.
+  \item \code{HydrologyWaterStamp} paints generated rivers into the existing
+  opaque terrain octree with \code{PaintSignedDistanceOperation} +
+  \code{RiverPaintBrush} (existing \code{RiverSurface.glsl} marker, stored SDF
+  values unchanged), and stamps generated lake prisms into the existing
+  transparent water octree layer with \code{SimpleBrush(1)} +
+  \code{AddSignedDistanceOperation}. No new water shader, material mixer,
+  renderer, descriptor or GPU resource is added.
+\end{itemize}
+
+The scene-local Open World settings block is
+\code{OpenWorldTerrainSettings::hydrology}, serialized as
+\code{terrainConfiguration.hydrology}. Disabling it builds no field, attaches
+no channels, paints/stamps no generated water and leaves existing
+terrain/SDF/water/forest/route behavior unchanged. The implementation is
+deliberately data-driven: every control maps to an implemented config value,
+and the field is deterministic and world-space (chunk/LOD-safe).
+
+\section{Files and ownership}
+
+All new public types follow the one-public-type-per-header rule:
+
+\begin{longtable}{@{}L{4.6cm}L{10.9cm}@{}}
+\toprule
+File & Public type / responsibility \\
+\midrule
+\endfirsthead
+\toprule
+File & Public type / responsibility \\
+\endhead
+\code{HydrologyFlowAlgorithm.hpp/.cpp} & \code{HydrologyFlowAlgorithm} \{\code{D8}, \code{Mfd}\}, names/parser. \\
+\code{HydrologyDepressionMode.hpp/.cpp} & \code{HydrologyDepressionMode} \{\code{PreserveBasins}, \code{FillOnly}, \code{RawSinks}\}, names/parser. \\
+\code{HydrologyFlowDirection.hpp/.cpp} & \code{HydrologyFlowDirection} (E, SE, S, SW, W, NW, N, NE, Outlet), names and grid offsets. \\
+\code{HydrologyChannelClass.hpp/.cpp} & \code{HydrologyChannelClass} (headwater, stream, tributary, river, main river). \\
+\code{HydrologyLakeClass.hpp/.cpp} & \code{HydrologyLakeClass} (pond, lake, closed basin). \\
+\code{HydrologyWetnessClass.hpp/.cpp} & \code{HydrologyWetnessClass} (dry, moist riparian, flood prone, wetland, open water). \\
+\code{HydrologyConfig.hpp/.cpp} & \code{HydrologyConfig} defaults, idempotent \code{sanitize()} and deterministic JSON codec. \\
+\code{HydrologySample.hpp} & World-space hydrology sample POD: elevation/slope, flow direction/accumulation, watershed/drainage/river/lake/segment ids, channel class/order/potential/width, relative flow, runoff, water distance/proximity, moisture, wetland/flood, drainage density, erosion/sediment, wetness class and flags. \\
+\code{HydrologyRiverPoint.hpp} & River centerline sample: XZ position, elevation, distance, width, accumulation/runoff discharge proxy, slope, confluence widening. \\
+\code{HydrologyRiverSegment.hpp} & Connected segment: stable id, river/watershed/basin ids, endpoints, order/class, upstream/downstream segment id lists, sampled points, length/min/max/mean widths, upstream area, relative flow strength, max slope. \\
+\code{HydrologyLake.hpp} & Explicit lake record: stable high-bit id, watershed/basin ids, outlet cell/segment ids, class, center, spill/water-surface/bed elevations, max depth, area, volume, closed flag, closed shoreline ring. \\
+\code{HydrologyRoadImpact.hpp} & Diagnostic road interaction summary: channel/lake crossings, flood/wetland/channel lengths, total sampled length/points. \\
+\code{HydrologyField.hpp/.cpp} & CPU-baked field: constructor/build, O(1) \code{sample()} / \code{sampleCell()}, \code{traceDownstream()} / \code{traceUpstream()}, river/lake lookup by id, counts, \code{memoryBytes()}. \\
+\code{HydrologyRoadInteraction.cpp} & \code{HydrologyField::analyzeLinearFeatures()} using existing \code{LinearFeatureNetwork}. \\
+\code{HydrologyWaterStamp.hpp/.cpp} & Generated-river marker painting and generated-lake transparent prism stamping helpers reusing existing octree operations, \code{RiverPaintBrush} and \code{SimpleBrush(1)}. \\
+\bottomrule
+\end{longtable}
+
+Integration edits: \fpath{src/world/environment/EnvironmentProperty.hpp},
+\fpath{EnvironmentFieldSample.hpp}, \fpath{EnvironmentalField.hpp/.cpp};
+\fpath{src/world/linear/LinearRouteRequest.hpp/.cpp},
+\fpath{LinearRouteCellSample.hpp}, \fpath{LinearRoutePlanner.cpp},
+\fpath{LinearFeatureConfig.cpp};
+\fpath{src/world/vegetation/VegetationDensitySample.hpp} and
+\fpath{VegetationDensityField.cpp};
+\fpath{src/world/scenes/OpenWorldTerrainSettings.hpp/.cpp},
+\fpath{SceneContentBuilder.hpp},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp};
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.hpp/.cpp} and
+\fpath{src/app/MyApp.cpp} (widget synchronization plus the active-material
+displacement gating correction described below); a conservative
+bounding-sphere/check correction in
+\fpath{src/geometry/sdf/primitives/RoadDistanceFunction.cpp} (no distance or
+legacy paint behavior change).
+
+New tests/fixtures/scripts: \fpath{tests/hydrology_field_test.cpp},
+\fpath{tests/hydrology_water_stamp_test.cpp},
+\fpath{tests/hydrology_debug_maps.cpp},
+\fpath{tests/hydrology_benchmark.cpp},
+\fpath{scripts/test_hydrology_field.sh},
+\fpath{scripts/generate_hydrology_maps.sh} and
+\fpath{scripts/bench_hydrology.sh}; existing scene/environment/vegetation/
+linear/geological/fibonacci/terrain scripts that compile
+\code{EnvironmentalField.cpp} or \code{OpenWorldTerrainSettings.cpp} were
+updated with the required hydrology/config source dependencies.
+
+\section{Flow direction and accumulation}
+
+\textbf{Configuration.} Defaults are \code{enabled=false},
+\code{resolutionMeters=32} m (sanitized [8, 128]), \code{flowAlgorithm=D8},
+\code{depressionMode=PreserveBasins}, \code{seed=0x48594452},
+\code{flowExponent=4} ([1, 16]), \code{minChannelContributingAreaMeters2=300000}
+([1{,}000, $10^{10}$]), \code{headwaterThreshold=0.35} ([0.01, 1]),
+\code{riverWidthScale=1} ([0.05, 10]), \code{riverWidthGrowth=0.5} ([0.05, 2]),
+\code{headwaterWidthMeters=4} ([0.25, 64]),
+\code{minRiverWidthMeters=3} ([0.1, 64]), \code{maxRiverWidthMeters=80}
+([min, 512]), \code{confluenceWidening=0.25} ([0, 2]),
+\code{lakeSensitivity=0.5}, \code{wetlandSensitivity=0.5},
+\code{moistureInfluenceDistance=200} m ([10, 5000]),
+\code{geologicalInfluenceStrength=0.6}, \code{erosionInfluenceStrength=0.5},
+\code{coastalMarginMeters=0.5}, \code{paintRivers=true}, \code{stampLakes=true},
+\code{maxRenderedLakes=24} ($\le512$) and
+\code{maxPaintedRiverSegments=256} ($\le2048$). \code{sanitize()} clamps every
+field and the JSON codec round-trips all values (enum names parsed through the
+shared helpers).
+
+\textbf{Routing surface and depressions.} The grid is sampled from the terrain
+argument at
+\code{cols=max(2,ceil(width/step)+1)}, \code{rows=max(2,ceil(depth/step)+1)}.
+Terrain heights always come from the terrain argument; a valid
+\code{EnvironmentalField} supplies derived slope, curvature, valley score,
+geology/soil/rock, formation metadata and base moisture. In
+\code{PreserveBasins} (and \code{FillOnly}) a deterministic 8-neighbour
+priority flood is seeded from every boundary cell with priority
+\code{(filled, cellIndex)}; an unvisited neighbour receives
+\code{filled=max(h, filled(cur)+1e-4)} and
+\code{spill = (h <= filled(cur)) ? spill(cur) : h}. The original
+\code{heights_} remain untouched, so lakes/depressions are represented rather
+than flattened. Priority-flood epsilons provide a deterministic downhill
+gradient across flat interiors toward the lowest outlet. \code{RawSinks}
+skips filling; interior cells with no downhill neighbour become terminal
+outlets and their watershed cells are marked closed-basin. \code{FillOnly}
+uses the filled routing surface without emitting lake records.
+
+\textbf{D8/MFD.} The dominant D8 direction chooses the steepest downhill
+\code{(filledDrop/distance)} neighbour with 8-neighbour distances
+\code{step} and \code{step*sqrt(2)} and deterministic lower-cell tie-break;
+boundary/no-downhill cells are \code{Outlet}. \code{D8} moves each cell's full
+area to that neighbour. \code{Mfd} distributes area to every strictly downhill
+neighbour with weights \code{slope^flowExponent}, normalised; the dominant D8
+neighbour is retained for watersheds, channel connectivity and tracing.
+Accumulation is processed in upstream-to-downstream order (reverse
+priority-flood pop order; raw sinks sorted by height). Accumulation is in
+square metres (one cell area = \code{step^2}); all discharge/erosion proxies
+are deterministic approximations, not calibrated volumetric flow.
+
+Tests compare D8 vs MFD on a radial cone: MFD redistributes accumulation to
+neighbours (sum larger, per-cell accumulation smaller at a fixed point) with
+exponent sensitivity while retaining identical dominant directions and
+watershed ids; flat equal-height basins route deterministically to the outlet
+without false lakes; negative coordinates ($-10{,}000,-8{,}000$ m) and large
+coordinates ($120{,}000,160{,}000$ m) produce finite translation-invariant
+routing and deterministic results.
+
+\section{Watersheds and drainage basins}
+
+Roots are all cells with invalid downstream (map-boundary outlets and raw
+interior sinks), sorted by cell index. Each root gets a stable 32-bit id from a
+SplitMix64 cascade over its world-space XZ position at 16 sub-metre fixed-point
+resolution and the config seed (salt \code{0x5741544552534845}), with
+deterministic collision probing in sorted root order. Since ordering depends
+only on sorted root indices rather than traversal order, watershed ids are
+reproducible and shared by D8 and MFD. Labels propagate downstream-to-upstream
+through the dominant graph. Opposing sides of a ridge that drain to different
+outlets therefore receive different watershed ids (tested explicitly on a ridge
+divide); a valley's opposing slopes that both drain into the same axial
+channel share one watershed (tested). Lakes write their high-bit id into
+\code{drainageBasinId} for lake cells while retaining watershed membership.
+Lake/segment ids use stable hashes of center/endpoints + watershed + seed with
+deterministic collision handling; lake ids set bit 31 so they never collide
+with ordinary drainage ids.
+
+\code{traceDownstream(x,z,maxSteps,path,reachedBoundary)} follows the dominant
+graph from the nearest grid cell to an outlet/sink/boundary (flagging only
+map-boundary reach); \code{traceUpstream(x,z,maxCells,path)} returns a
+deterministic BFS of cells draining through the dominant graph into the cell.
+Tests cover plane/mountain/valley/closed-depression/tributary/flat-basin/
+multiple-watershed fixtures, upstream/downstream growth, zero-step rejection,
+non-finite input rejection, outside-map clamping and query-order independence.
+
+\section{River network and width}
+
+Channel initiation combines contributing area, slope, valley/curvature,
+runoff and headwater signal:
+\begin{align*}
+\text{areaRatio} &= \frac{\text{accum}}{\text{minArea}}(0.55+0.45\,\text{runoff}),\quad
+\text{areaTerm}=\mathrm{smoothstep}(0.65,1.25,\text{areaRatio}),\\
+\text{slopeTerm} &= \mathrm{smoothstep}(0.01,0.25,\text{slope}),\\
+\text{valleyTerm} &= \mathrm{clamp}(0.5+0.5\,\mathrm{clamp}(\text{valley}+0.35\,\text{curvature})),\\
+\text{headArea} &= \mathrm{smoothstep}(0.8\,t_h,1.4\,t_h,\text{areaRatio}),\\
+\text{headSignal} &= \text{headArea}(0.35+0.50\,\text{slopeTerm}+0.15\,\text{valleyTerm}),\\
+P &= \mathrm{clamp}(0.65\,\text{areaTerm}(0.65+0.20\,\text{slopeTerm}+0.15\,\text{runoff})
+   +0.35\,\text{headSignal}(0.75+0.25\,\text{slopeTerm})).
+\end{align*}
+A cell initiates if $P\ge0.5$, or effective area ratio $\ge1$, or
+$\text{headArea}\ge0.5$ with slope/valley thresholds; lake/ocean cells are
+excluded. Downstream continuity promotes cells along the dominant path until a
+lake, sea or outlet, so initiated channels do not terminate arbitrarily.
+Strahler order is computed on the channel graph; class thresholds map
+order/area to \code{HeadwaterStream}, \code{Stream}, \code{Tributary},
+\code{River} or \code{MainRiver}. Width is
+\[
+w=\mathrm{clamp}\bigl(\text{minW}+s\,\text{headwaterW}\,
+  (\max(\text{accum}/\text{minArea},1))^{g},\ \text{minW},\ \text{maxW}\bigr),
+\]
+multiplied by $1+\text{confluenceWidening}$ (clamped to max) where a cell has
+at least two channel upstream neighbours. Tests check default clamps, scale
+monotonicity/topology invariance, larger minimum area removal of minor
+channels, lower headwater threshold initiation, width persistence and
+confluence widening.
+
+Segments are extracted from source/junction starts along single-upstream
+paths between junctions, lakes or outlets; single-cell dangling channels
+remain channel members but emit no degenerate zero-length geometry. Each
+segment is smoothed with the existing \code{LinearFeatureCurve} using channel
+widths as control widths, sampled at up to 128 points with elevation from the
+terrain and clamped monotone non-increasing downstream, and carries slope,
+accumulation, \code{accumulation*runoff} discharge proxy and confluence factor.
+Ids are stable hashes of seed, endpoint world positions, watershed id and salt
+\code{0x5249564552534547}. \code{riverId=watershedId} for channel cells;
+\code{receivingRiverId} propagates through the dominant graph;
+\code{upstreamSegmentIds}/\code{downstreamSegmentIds} are reciprocal and
+verified in tests. The two-tributary fixture checks confluence links,
+monotonic elevations, finite points, clamped widths, unique ids and exact
+rebuild determinism.
+
+\section{Lakes, depressions, wetlands, moisture and flood fields}
+
+\textbf{Lakes.} In \code{PreserveBasins}, non-ocean cells with
+\code{spill-height >= minLakeDepth} where
+\code{minLakeDepth = mix(2.0,0.25,lakeSensitivity)} m form 4-connected
+components; components with area $\ge \text{mix}(150000,5000,S_{\text{lake}})$
+m$^2$ and at least two cells become lakes in deterministic scan order.
+\code{spillLevel=max(spill)}, \code{minBed=min(height)},
+\code{maxDepth=spillLevel-minBed}, and
+\code{waterSurfaceElevation=max(minBed+0.01, spillLevel-min(0.10,0.20*maxDepth))},
+keeping a static non-intersecting surface just below spill; volume integrates
+\code{max(0,surface-height)*cellArea}. The shoreline is the largest closed loop
+of cell-edge lattice segments in world metres (first point not repeated),
+tested for finite, distinct ring points. \code{outletCell} is the
+lowest-filled non-lake neighbour; \code{closedBasin} is true when no strictly
+descending original-terrain path reaches the map boundary; class is
+\code{ClosedBasin} for such depressions, otherwise \code{Lake} for area
+$\ge2.5\times$ min lake area and \code{Pond} otherwise. Lake ids set bit 31;
+\code{lakeById()} resolves them; sample at center reports the lake id and
+\code{OpenWater} wetness. Original terrain elevation at the center remains the
+terrain height (tested: 70 m in the closed-bowl fixture). \code{FillOnly} and
+\code{RawSinks} emit no lakes; raw sinks mark terminal interior-sink watershed
+cells closed and keep their sink as an \code{Outlet} with larger accumulated
+area.
+
+\textbf{Water distance and fields.} Deterministic multi-source 8-neighbour
+Dijkstra from ocean/lake/channel cells gives \code{waterDistanceMeters};
+\code{waterProximity=exp(-distance/moistureInfluenceDistance)} (1 at water).
+A 5x5 integral window gives \code{drainageDensity}. Using
+\code{flat=1-smoothstep(0.02,0.20,slope)},
+\code{depressionRetention=preserve?clamp(lakeDepth/2.5)*flat:0},
+continuous formulas produce
+\code{wetlandSuitability=clamp(wetRaw*(0.55+0.90*wetlandSensitivity))},
+\code{floodSusceptibility=clamp((0.55*prox+0.25*flat)*(0.40+0.60*prox)+0.20*flat*accumNorm+0.10*depressionRetention)},
+\code{hydrologyMoisture = waterBody?1:clamp(0.45*baseMoisture+0.35*prox+0.20*wetland)},
+and deterministic \code{erosionPotential}/\code{sedimentPotential} influence
+fields (stream-power-like accumulation/slope/runoff/resistance product scaled
+by \code{erosionInfluenceStrength}); neither modifies terrain. Wetness classes
+are \code{OpenWater} on water bodies, else \code{Wetland} (wetland $\ge0.60$),
+\code{FloodProne} (flood $\ge0.55$), \code{MoistRiparian} (proximity $\ge0.25$
+or moisture $\ge0.55$) or \code{Dry}. Tests verify values in [0,1], proximity/
+wetland/flood concentration near water, moisture saturation on water bodies,
+lake sensitivity extent monotonicity and config sensitivity.
+
+\section{Geological and environmental integration}
+
+\textbf{EnvironmentalField channels.} \code{EnvironmentProperty::All} includes
+bits 17--24: \code{FlowDirection}, \code{FlowAccumulation}, \code{Watershed},
+\code{ChannelPotential}, \code{WaterProximity}, \code{HydrologyMoisture},
+\code{FloodWetland}, \code{ErosionPotential} (bits 25--31 remain reserved).
+\code{EnvironmentFieldSample} carries a POD \code{HydrologySample hydrology}
+and \code{bool hydrologyAvailable} and stays trivially copyable/standard
+layout. \code{EnvironmentalField::attachHydrologyField()} stores a shared
+\code{shared_ptr<const HydrologyField>}, clears all cached entries and resets
+cache counters; null detaches. Hydrological requests sample the existing grid
+with O(1) lookups and add \emph{zero} terrain height calls (tests confirm
+equality of height-call counts with/without hydrology for \code{All}, and
+selective hydrology/neutral/None behavior); without an attached field existing
+values are unchanged and hydrology is flagged unavailable.
+
+\textbf{Geological influence.} Hydrology build requests existing environment
+fields and computes runoff/infiltration from soil depth/class, geological class
+and formation retention, modulated by \code{geologicalInfluenceStrength}.
+Runoff feeds channel initiation/erosion; geology/rock hardness also modulates
+erosion resistance and wetland/flood fields. Tests compare strength 0 vs 1 and
+environment field vs no environment field: runoff, wetland and erosion
+differences are non-zero, while a pure terrain-only field remains finite and
+valid. The seventh debug map visualizes geological drainage influence through
+the geology-modulated runoff potential.
+
+\section{Road and vegetation integration}
+
+\textbf{Roads.} \code{LinearRouteRequest} adds
+\code{wetlandWeight=1.5}, \code{floodWeight=1.2},
+\code{waterProximityWeight=0.8}, \code{channelCrossingWeight=0.9} (clamped
+[0,20], serialized with existing request JSON). \code{LinearRoutePlanner}:
+evaluateCell requests hydrology channels; when available it adds
+\code{wetlandWeight*wetlandSuitability + floodWeight*floodSuitability +
+waterProximityWeight*waterProximity} plus \code{channelCrossingWeight} on
+channel/lake cells, and records hydrology diagnostics in
+\code{LinearRouteCellSample}. Without hydrology, extra cost is zero and
+existing tests/behavior are unchanged. \code{HydrologyField::analyzeLinearFeatures()}
+samples each network curve at \code{max(4,min(step*0.5,16))} m and reports
+channel/lake crossings (state transitions), flood/wetland/channel and total
+lengths and sample count. Tests verify request JSON round-trip, neutral vs
+weighted cost difference, zero hydrology diagnostics without attachment, and
+both crossing-road and valley-road impact reports. This is route suitability
+and diagnostics only, not bridge/culvert design.
+
+\textbf{Vegetation.} \code{VegetationDensitySample} adds
+\code{hydrologyMoisture}, \code{wetlandSuitability}, \code{floodSusceptibility},
+\code{waterDistanceMeters}, \code{channelExposure} and \code{hydrologyActive}.
+With hydrology attached, \code{VegetationDensityField} takes the max of
+terrain-based and hydrology water proximity, blends
+\code{max(moisture, 0.45*moisture+0.55*hydrologyMoisture)}, computes
+\code{wetlandAffinity} from the profile's moisture/water-proximity preferences
+(0 for dry profiles) and multiplies environmental suitability by the
+non-negative boost
+\code{1 + wetlandAffinity*clamp(0.45*wetlandSuitability+0.15*hydrologyMoisture)}.
+Intrinsic density is multiplied by \code{channelSuppression}: 0 on lake/ocean
+cells and 0.05 on exposed channels (\code{channelExposure=1} when
+\code{channelMember} and not lake/ocean). Tests verify neutral diagnostics
+without hydrology, wet-bank \code{wetland_sedge} density boost vs dry upland,
+exposed-channel suppression relative to no-hydrology baseline, zero density on
+open lake cells and profile-selection compatibility. Existing tree/grass
+placement paths consume the same density field unchanged.
+
+\section{Existing-water rendering, Open World integration, controls and debug tools}
+
+\textbf{Water stamping without a new renderer.} \code{paintHydrologyRivers()}
+takes up to \code{maxPaintedRiverSegments} largest-upstream-area segments,
+rasterizes centerline/width footprints into a conservative 2D signed-distance
+grid (with coarse occupancy pruning), and performs one existing
+\code{PaintSignedDistanceOperation} apply with \code{RiverPaintBrush} into the
+opaque terrain octree at tile \code{min(terrainTileSize,16 m)}. The base
+terrain material and reserved HSV marker \code{(-720,4,4)} are preserved,
+stored SDF values are bit-unchanged and the existing \code{RiverSurface.glsl}
+shading path draws flowing water. \code{stampHydrologyLakes()} selects up to
+\code{maxRenderedLakes} largest lakes, fills shorelines with a scanline into a
+2D footprint grid storing water-surface/bed elevations, constructs a prism
+signed-distance raster, and performs one existing
+\code{AddSignedDistanceOperation} apply with \code{SimpleBrush(1)} into the
+transparent water octree layer at
+\code{clamp(max(terrainTileSize,cellStep),8,32) m} tile. The existing water
+renderer shades the compiled prisms; terrain is never carved. The legacy OSM
+\code{InlandWaterStamp} paths and \code{RiverSurfaceConfig} remain intact.
+Profiling motivated the grid-raster helpers (naive per-ribbon spline and union
+prism evaluation were much slower on dense 8 km networks/huge lakes); the
+\code{RoadDistanceFunction} bounding-sphere coverage/check was also made
+conservative for composited shapes.
+
+\textbf{Open World load order.} \code{OpenWorldTerrain::loadScene()} order:
+selected surface $\rightarrow$ optional geological wrapper $\rightarrow$ if
+route requests exist, pre-road \code{EnvironmentalField} and (when enabled)
+pre-road \code{HydrologyField} attached for route resolution $\rightarrow$
+\code{LinearFeatureNetwork} $\rightarrow$ optional
+\code{RoadModifiedTerrainSurface} $\rightarrow$ final mutable
+\code{EnvironmentalField} (forced with cache 8192 when hydrology enabled) plus
+final \code{HydrologyField} built from the final surface and attached (cache
+clear, road interaction log) $\rightarrow$ \code{VegetationDensityField} $\rightarrow$
+terrain stamp $\rightarrow$ road paint $\rightarrow$ generated river paint
+$\rightarrow$ sea water slab $\rightarrow$ generated lake stamp $\rightarrow$
+forest build. \code{SceneContentBuilder::hydrologyField()} exposes the applied
+field; \code{MyApp::syncOpenWorldTerrainWidget()} passes it to the widget and
+clears outside Open World. Disabled hydrology builds no field and performs none
+of the hydro paint/stamp/attach steps; the original fields/surfaces/water/
+vegetation paths remain unchanged.
+
+\paragraph{Land rendering correction (not octree compression/decompression).}
+The first Maximum-mode captures showed missing rectangular land patches (and
+what looked like blue/tiled ground sheets). Investigation ruled out SDF octree
+compression/decompression: \code{SdfCompressionConfig::enabled} is false by
+default, the logs bind the uncompressed flat trace/shade pipeline
+(\code{trace=flat shade=flat}) with no compressed-table revision, and forcing
+compression off/on did not change the missing patches. The actual cause was in
+\code{MyApp::preRenderPass()}: the material-displacement scan iterated the
+entire material table, including unused app-global secondary-SDF pattern
+catalogue slots (materials 184--197 configured with nonzero pattern
+displacement). Those unused slots set \code{anyMaterialDisplacement=true} and
+therefore \code{ubo.displacementEnabled=1} in every scene, which activated the
+shader's legacy texture-tessellation displacement branch on active Open World
+terrain materials that have \code{mappingMode=true} and 8--32 m
+\code{tessHeightScale}; the resulting displaced field produced raymarch holes.
+A/B runs with \code{VULKAN_DISPLACEMENT=0} or \code{VULKAN_TESSELLATION=0}
+confirmed this and rendered complete terrain. The fix restricts displacement
+activation and its conservative root bound to materials actually referenced by
+the published raymarch table (\code{activeBrushIndices} mapped through
+\code{brushBaseIndex}); active displacement/pattern/SDF-material scenes still
+displace, while default Open World terrain remains complete. Fresh Maximum-mode
+Classic/Fibonacci enabled and disabled captures all show complete land
+(\fpath{logs/terrain-aware-hydrology/runtime/}). This correction is separate
+from the hydrology fields and does not disable Maximum displacement where a
+scene's active materials request it.
+
+\textbf{Widget and 13 debug modes.} The Open World widget adds a
+\textbf{Terrain-Aware Hydrology (Phase 5)} section with enabled, resolution,
+flow algorithm (+MFD exponent), depression mode, minimum channel area,
+headwater threshold, river width scale/growth/headwater width/min/max/
+confluence widening, lake/wetland sensitivity, moisture distance, geological
+and erosion influence strength, river paint/lake stamp toggles and segment/lake
+caps. It provides a cached CPU/ImGui debug preview with 13 channels:
+elevation, flow direction, flow accumulation, drainage basins, watershed
+boundaries, channel initiation potential, river/lake network (with centerline
+overlay), river width (centerline width overlay), lake depressions and
+shorelines (overlay), wetland suitability, moisture influence, flood
+susceptibility and geological influence on drainage (geology-modulated
+runoff), plus world X/Z sample readout and downstream/upstream trace status.
+The preview refreshes only when the applied field/channel/resolution changes or
+the user requests it; no per-frame regeneration exists. Offline fixture
+\code{tests/hydrology_debug_maps.cpp}
+(\code{scripts/generate_hydrology_maps.sh}) builds both generators with
+geological formation/environmental field and writes all 13 384$\times$384
+PPM/PNG maps and \code{summary.json} under
+\fpath{logs/terrain-aware-hydrology/debug-maps/}: Classic 64 m grid 16,641
+cells / 369 channel cells / 78 segments / 2 lakes / 62 closed cells / 1.65 MB /
+61.6 ms hydrology and 0.89 ms env field; Fibonacci 16,641 cells / 398 / 83 /
+16 lakes / 1,062 closed / 1.67 MB / 25.4 ms / 0.80 ms.
+
+\section{Chunk/LOD safety, determinism and rebuild/cache behavior}
+
+The hydrology grid is world-space and independent of chunk load order, render
+LOD and traversal order. Sampling is O(1) bilinear/nearest; ids are deterministic
+hashes with sorted-order collision handling; priority queue/Dijkstra ties break
+by cell index; components and segments scan deterministically. No GPU
+resources, per-chunk hydrology state or renderer changes exist, so adjacent
+octree chunks observe the same water/river/lake/vegetation decisions. Tests
+cover repeated rebuild equality (points, widths, links, ids), sampling-order
+independence, translation invariance in negative/large coordinate frames, both
+generators, and attaching/detaching/replacing hydrology fields on
+\code{EnvironmentalField} (cache cleared, fresh values returned, neutral
+fallback after detach). Terrain changes invalidate by building a fresh
+\code{HydrologyField} and reattaching it; the shared environmental cache is
+cleared. There is no partial/incremental hydrology update yet: a local terrain
+change triggers the full deterministic field rebake (benchmarked at 1.45 ms on
+the 32 m synthetic grid; Open World uses the existing deferred scene reload).
+
+\section{Build, tests and Maximum-mode runtime validation}
+
+\textbf{Build.} \code{make -j8 debug} succeeds with zero warnings in
+\fpath{logs/build.log} (native app, shaders, web viewer, staging/link).
+
+\textbf{Dedicated tests.} \code{scripts/test_hydrology_field.sh}:
+\code{tests/hydrology_field_test.cpp} passes 135 checks, 0 failures;
+\code{tests/hydrology_water_stamp_test.cpp} passes 15 checks, 0 failures.
+Coverage spans config/codec/sanitize/scene-local isolation, disabled parity,
+EnvironmentalField attach/cache/zero-height-query integration, all synthetic
+fixtures (inclined plane, radial mountain, ridge-bounded valley, closed
+depression, twin tributaries joining, flat basin with outlet, multiple
+watersheds), D8/MFD/priority-flood/fill/raw behavior, lake shoreline/surface/
+closed detection, channel/river connectivity/monotonic elevation/widths/ids,
+negative/large coordinates, determinism, terrain-change cache invalidation,
+road route cost/diagnostics/crossing/flood/wetland and vegetation boost/
+channel/lake suppression, actual octree river paint (SDF/brush/repeat/gates)
+and lake prism stamping (bounds/gates) plus source reuse contracts.
+
+\textbf{Regressions re-run green.} Phase 1 environmental field 121, Phase 2
+geological formation 66, Phase 3 vegetation density 76, Phase 4 linear
+features 136, Fibonacci terrain 322, scene documents 426, river surface 152,
+Open World water 14, tree botanical 895, tree documents 2071, octree paint
+refinement 18 checks; all zero failures. Scripts affected by the new
+\code{EnvironmentalField}/\code{OpenWorldTerrainSettings} link dependencies were
+updated and verified (scene documents, Fibonacci terrain, human voice/model
+document scripts, etc.).
+
+\textbf{Maximum-mode runtime.} Four scene-local Open World copies under
+\fpath{logs/terrain-aware-hydrology/runtime/} were run with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_HIDE_UI=1},
+\code{VULKAN_BENCH_EXIT_AFTER=1} and \code{VULKAN_SCENE=...} (formation
+refinement 2, vegetation density enabled, 150 trees/family, three linear
+features): Classic disabled, Classic enabled, Fibonacci disabled, Fibonacci
+enabled. All four exited 0 with zero validation errors and zero VUIDs and saved
+1280$\times$720 exit screenshots. Enabled Classic logs show hydrology (66,049
+cells, 32 m, 766 channel cells, 99 river segments, 2 lakes, 236 closed-basin
+cells, 6,421,432 B in 6.44 s including full field/road integration), road
+interaction (3 channel crossings, 0 lake crossings, 3,420.8 m flood-prone,
+735.7 m wetland over 11,789.8 m sampled), 99 hydrology river ribbons painted
+in 1.71 s, 2 lakes stamped in 0.16 s. Enabled Fibonacci logs show 66,049 cells,
+707 channel cells, 91 segments, 17 lakes, 7,526 closed-basin cells, 6,445,972 B
+in 0.59 s, road interaction (8 channel crossings, 5 lake crossings, 4,463.1 m
+flood-prone, 559.6 m wetland), 91 ribbons painted in 1.91 s and 17 lakes
+stamped in 1.83 s. Disabled logs contain no hydrology lines and retain the
+original environmental/vegetation/water/forest path.
+
+\section{Performance and memory measurements}
+
+Host: AMD Ryzen 9 6900HX, 16 logical CPUs, g++ 13.3 \code{-O2}, 28 December
+2026; all wall times are host-dependent. Source:
+\fpath{logs/terrain-aware-hydrology/measurement/hydrology_benchmark.json} and
+runtime logs above.
+
+\begin{longtable}{@{}L{6.6cm}R{3.2cm}L{3.8cm}@{}}
+\toprule
+Metric & Value & Context / notes \\
+\midrule
+\endfirsthead
+\toprule
+Metric & Value & Context / notes \\
+\endhead
+Synthetic build with / without env field & 2.90 / 1.43 ms & 2048$^2$ m, 32 m, 4,225 cells \\
+Resolution sweep 16 / 32 / 64 m & 5.50 / 1.43 / 0.37 ms & 16,641 / 4,225 / 1,089 cells; 512 / 256 / 128 watersheds; 100 / 46 / 25 channels; 8 / 7 / 4 segments; 3 lakes each \\
+Memory 16 / 32 / 64 m & 1.61 / 0.415 / 0.110 MB & \code{HydrologyField::memoryBytes()} \\
+Bowl preserve / MFD / fill / raw & 1.32 / 1.49 / 1.27 / 1.27 ms & lakes 1/--/0/0; closed cells 2,765/--/0/3,969 \\
+Local terrain-change rebake & 1.45 ms & Full deterministic rebake, 32 m synthetic \\
+Sample / env+hydrology / route / trace & 49 / 493 / 1,010 / 66 ns & 32,768 / 8,192 / 8,192 / 256 queries \\
+Open World Classic 32 m / 64 m build & 160.8 / 60.0 ms & 66,049 / 16,641 cells; env field without formation wrapper; min channel area 120,000 m$^2$ \\
+Open World Fibonacci 32 m / 64 m build & 100.0 / 22.9 ms & Same; deterministic repeat true both \\
+Classic 32 m extraction/memory & 1,780 channels, 250 segments, 2 lakes, 59.6 km river, 6.52 MB & 64 m comparison: 16,641 cells, 6.45 MB runtime default config \\
+Fibonacci 32 m extraction/memory & 1,495 channels, 227 segments, 17 lakes, 9.43 km$^2$ lake area, 50.3 km river, 6.53 MB & Deterministic repeat true \\
+Open World sample / route / vegetation & 216/135, 983/793, 1,320/1,292 ns & Classic / Fibonacci, 32 m benchmark \\
+Road interaction / road crossings & 0.116/0.131 ms; 4/8 crossings & Synthetic cross-island road network \\
+Peak process RSS (benchmark) & 29,420 KiB & CPU benchmark process \\
+Runtime integrated hydrology build & 6.44 s Classic / 0.59 s Fibonacci & 66,049 cells, 32 m, full env/geological(2)/road-wrapper integration \\
+Runtime river paint / lake stamp & 1.71 s / 0.16 s Classic; 1.91 s / 1.83 s Fibonacci & 99/91 ribbons; 2/17 lake prisms; existing octree apply \\
+\bottomrule
+\end{longtable}
+
+The resolution sweep confirms approximately linear-in-cell-count build cost
+and small memory (about 99 B/cell at 32 m synthetic), while the 8.192 km
+Open World fields use 6.4--6.5 MB at 32 m. River paint and lake stamping are
+single existing-octree applies using precomputed SDF rasters; they are load-time
+operations, never per-frame work. Sampling queries add no height calls and
+remain tens-to-hundreds of nanoseconds per point; route/vegetation overhead is
+dominated by existing field sampling rather than hydrology. The benchmark and
+runtime use different configurations (benchmark 120,000 m$^2$ min area without
+formation wrapper vs runtime default 300,000 m$^2$ with formation 2 and road
+modification), so their counts/timings should not be merged into one dataset.
+
+\section{Limitations, exclusions and recommended next-phase prompt}
+
+\begin{itemize}
+  \item Hydrology is static terrain-derived analysis with deterministic
+  approximations and explicit water-body data; it is not fluid simulation,
+  calibrated hydrology, groundwater, climate/precipitation/seasonal modelling,
+  hydraulic erosion/sediment transport, dynamic flooding, ocean/tide or a
+  planetary model. Erosion/sediment are influence fields only and never modify
+  terrain.
+  \item Priority-flood routing depends on grid resolution and boundary
+  conditions; lake depth/area thresholds and the strictly-descending
+  original-terrain closed-basin test can classify coarse/terraced basins
+  differently. No nested-lake hierarchy or breach algorithm exists. Watershed
+  roots are per boundary outlet cell (a tilted plane has one per independent
+  boundary row).
+  \item No incremental/partial hydrology grid update is implemented: terrain
+  changes trigger a full deterministic rebake and reattachment clears the shared
+  environmental cache; Open World still uses the existing deferred full scene
+  rebuild. Debug previews are CPU/ImGui draw lists and offline maps are CPU
+  PPM/PNG fixtures, not per-frame GPU work.
+  \item River/lake rendering reuses existing octree paint/prism paths at
+  terrain/source tile resolution (river paint minimum radius 0.75 tile; lake
+  raster step cellStep/2 with stamp tile up to 32 m), not per-pixel shoreline
+  simulation or a new water mesh; \code{RiverSurface.glsl} derives local flow
+  from terrain geometric slope rather than the hydrology flow-direction grid.
+  Road impact is diagnostic crossing/length sampling, not bridge/culvert
+  engineering; route penalties apply only when hydrology is attached.
+  \item Vegetation responses are heuristic suitability weights and channel/
+  open-water suppression in the existing density architecture, not ecological
+  growth/mortality simulation; legacy forest placement keeps its 32 m lattice.
+  No new GPU buffers, textures, shaders, bindings, materials, renderer passes,
+  terrain/octree replacements or source-folder README/API edits (docs-only
+  documentation scope) were added.
+\end{itemize}
+
+\textbf{Recommended next-phase prompt.} Add optional deterministic
+storm/seasonal \emph{dynamic surface-water and flood simulation} over the
+existing Phase 5 hydrology topology without replacing its static terrain-derived
+contract: reuse the existing event-driven surface-water accumulation/
+redistribution path and transparent water renderer, inject precipitation/runoff
+driven by \code{HydrologyField} flow-accumulation/erosion proxies into
+channel/puddle storage, expose a scene-local dynamic-water block with
+deterministic timestep/seed, disabled parity and Maximum-mode validation. That
+phase should also evaluate chunk-local hydrology rebuilds and a compact
+quantized CPU/GPU hydrology field for shader/water/vegetation sampling if a real
+GPU consumer is required.
+
+\end{document}

@@ -915,8 +915,149 @@ Maximum-mode Classic/Fibonacci enabled/disabled runtime scene runs exit 0 with
 zero validation errors and three features painted in 14.1/20.6\,ms. The
 implemented layer is a deterministic geometric/material/clearance model, not a
 traffic/AI-navigation, bridge/tunnel/railway, hydrology/erosion or full
-vegetation-growth simulation; core incremental updates exist but the widget
-Apply path still uses the existing deferred full scene rebuild.
+vegetation-growth simulation by itself (Phase 5 hydrology is implemented
+separately below); core incremental updates exist but the widget Apply path
+still uses the existing deferred full scene rebuild.
+
+\subsection{Terrain-aware hydrology: watersheds, drainage, rivers, lakes and wetlands (Phase 5)}
+
+\input{figures/tikz/hydrology}
+
+The optional Phase 5 hydrology layer is specified in
+\fpath{docs/specs/terrain-aware-hydrology.md} with evidence in
+\fpath{docs/reports/terrain_aware_hydrology.tex}. It is static deterministic
+terrain-derived analysis and explicit water-body representation—not a fluid or
+Navier--Stokes simulation, groundwater/climate/seasonal model, hydraulic
+erosion/sediment transport solver or dynamic flood simulation. Disabled by
+default, it builds no field, attaches no hydrology channels and performs no
+generated-water paint/stamp; the module is CPU-only and world-space.
+
+\paragraph{Configuration and routing.}
+\code{HydrologyConfig} is stored in \code{OpenWorldTerrainSettings::hydrology}
+under \code{terrainConfiguration.hydrology}; defaults are 32\,m grid, D8,
+\code{PreserveBasins}, 300{,}000\,m$^2$ minimum channel contributing area,
+0.35 headwater threshold, 3--80\,m river width clamp, 0.5 lake/wetland
+sensitivity, 200\,m moisture distance, 0.6/0.5 geological/erosion strength and
+paint/stamp budgets of 24 lakes and 256 river segments. A deterministic
+priority flood over the \emph{routing} surface (separate from stored
+\code{heights_}) fills depressions without flattening terrain:
+\code{PreserveBasins} routes while retaining deep/flat depressions as lake/
+wetland candidates; \code{FillOnly} routes without lake bodies; \code{RawSinks}
+routes on original heights and marks terminal interior-sink watersheds closed.
+D8 chooses the steepest downhill neighbour with deterministic cell-index
+tie-break; MFD splits accumulation to every downhill neighbour by
+\code{slope^flowExponent} while retaining the dominant D8 graph for watershed
+ids and network connectivity. Accumulation is square metres; runoff/discharge
+proxies are deterministic approximations. Flat interiors use priority-flood
+epsilon gradients; non-finite inputs are rejected, outside-map samples clamp
+to finite boundary values and negative/large coordinate frames are tested.
+Watershed roots (boundary outlets/interior sinks) get stable SplitMix64 ids
+from world-space root XZ + seed with sorted-order collision probing; ids are
+propagated downstream-to-upstream and are shared by D8/MFD. Lake and segment ids
+use stable hashes with deterministic collision handling (lake ids set bit 31);
+\code{traceDownstream()}/\code{traceUpstream()} expose global tracing.
+A tilted plane has one watershed per independent boundary outlet row; a ridge
+divide separates opposing watersheds while a valley's opposing slopes share
+its axial watershed.
+
+\paragraph{Channels, rivers, lakes and influence fields.}
+Channel initiation combines contributing area, slope, valley/curvature, runoff
+and headwater signal; downstream continuity carries initiated channels through
+non-lake/non-ocean cells to a lake, sea or outlet. Strahler order and
+area/order classes drive variable widths
+\(w=\mathrm{clamp}(\mathrm{minW}+s\,\mathrm{headwaterW}\,
+(\max(\mathrm{accum}/\mathrm{minArea},1))^{g},\mathrm{minW},\mathrm{maxW})\)
+with local confluence widening. River segments between sources, junctions,
+lakes and outlets are smoothed by the existing \code{LinearFeatureCurve} into
+up-to-128-point centerlines with monotone non-increasing downstream elevation,
+accumulation/runoff proxies, slopes, min/max/mean widths, stable ids and
+reciprocal upstream/downstream segment links; single-cell dangling channels emit
+no zero-length geometry. \code{PreserveBasins} lake components use
+\(\mathrm{depth}\ge \mathrm{mix}(2,0.25,S_{\mathrm{lake}})\) and
+\(\mathrm{area}\ge \mathrm{mix}(150000,5000,S_{\mathrm{lake}})\)
+thresholds, spill/water-surface/bed elevations (surface slightly below spill),
+area/volume, closed cell-edge shoreline ring, lowest-filled outlet cell and a
+strictly-descending-original-path closed-basin test; original heights are never
+modified. Multi-source 8-neighbour Dijkstra gives water distance/proximity;
+5x5 channel coverage gives drainage density; continuous moisture, wetland,
+flood and erosion/sediment influence fields use proximity, flatness,
+retention, accumulation, slope and geological resistance, with wetness classes
+from open water through wetland/flood-prone/moist-riparian to dry.
+
+\paragraph{Environmental, road and vegetation integration.}
+\code{EnvironmentProperty} bits 17--24 expose
+\code{FlowDirection}, \code{FlowAccumulation}, \code{Watershed},
+\code{ChannelPotential}, \code{WaterProximity}, \code{HydrologyMoisture},
+\code{FloodWetland} and \code{ErosionPotential};
+\code{EnvironmentFieldSample} nests the POD \code{HydrologySample} and a
+\code{hydrologyAvailable} flag. \code{EnvironmentalField::attachHydrologyField()}
+clears the exact-point cache; hydrology queries add zero terrain height calls
+(shared 9-call stencil unchanged), selective masks skip hydrology when not
+requested and neutral defaults apply when detached. \code{LinearRouteRequest}
+adds wetland/flood/water-proximity/channel-crossing soft weights and JSON
+round-trip; \code{LinearRoutePlanner::evaluateCell()} adds them only when
+hydrology is available, and \code{HydrologyField::analyzeLinearFeatures()}
+reports channel/lake crossings and flood/wetland/channel lengths over existing
+network centerlines (diagnostic only, no bridges/culverts).
+\code{VegetationDensityField} blends hydrology moisture/water proximity,
+multiplies water-loving profiles by a non-negative wetland/riparian affinity
+boost and suppresses exposed channels (0.05) and open lake/ocean cells (0),
+exposing diagnostics in \code{VegetationDensitySample}; dry-upland profiles are
+unchanged and disabled-hydrology behavior is exact.
+
+\paragraph{Existing-water reuse and Open World load order.}
+Generated rivers paint into the opaque terrain octree through
+\code{PaintSignedDistanceOperation} + \code{RiverPaintBrush} (the existing
+\code{RiverSurface.glsl} marker path; stored SDF values unchanged) using a
+precomputed corridor distance raster and one octree apply at
+\code{min(terrainTileSize,16\,m)}; generated lakes stamp static prisms into the
+existing transparent water layer through \code{SimpleBrush(1)} +
+\code{AddSignedDistanceOperation} using a shoreline/surface/bed prism raster and
+one apply at up to 32\,m tile. No new water renderer, shader, material mixer or
+terrain/octree replacement is added; legacy OSM stamping remains intact.
+Load order is selected/geological surface $\rightarrow$ optional pre-road
+field + pre-road hydrology for route resolution $\rightarrow$ network
+$\rightarrow$ optional road-modified surface $\rightarrow$ final mutable field
++ final hydrology/attach/log $\rightarrow$ vegetation density $\rightarrow$
+terrain stamp $\rightarrow$ road paint $\rightarrow$ river paint $\rightarrow$
+sea water slab $\rightarrow$ lake prisms $\rightarrow$ forest. The widget
+section exposes all config controls, 13 cached CPU debug channels (elevation,
+flow direction, accumulation, basins, watershed boundaries, channel initiation,
+river/lake network, river width, lake depressions/shorelines, wetland, moisture,
+flood, geological influence on drainage), sample readout and trace; offline
+maps (both generators) and CPU benchmark are written by
+\code{generate_hydrology_maps.sh}/\code{bench_hydrology.sh}.
+
+\paragraph{Determinism, measurements and rendering correction.}
+All hydrology data are world-space and chunk/LOD-independent; tests verify
+rebuild determinism, query-order independence, negative/large coordinates,
+terrain-change cache invalidation and D8/MFD shared ids. On the reference host
+(AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}, 28 December 2026; host-dependent),
+synthetic resolution sweep 16/32/64\,m builds 16,641/4,225/1,089 cells in
+5.50/1.43/0.37\,ms with 1.61/0.42/0.11\,MB; bowl preserve/MFD/fill/raw
+1.32/1.49/1.27/1.27\,ms; sample/route/trace queries 49/1010/66\,ns; Open
+World 8.192\,km at 32\,m benchmark builds 66,049 cells in 161\,ms Classic
+(60\,ms at 64\,m) and 100\,ms Fibonacci (23\,ms at 64\,m), 6.52/6.53\,MB,
+2/17 lakes, 250/227 segments, with sample queries 216/135\,ns and route cells
+983/793\,ns. Maximum runtime integrated builds (formation 2 + road wrapper +
+default channel area) produce 6.44\,s Classic / 0.59\,s Fibonacci hydrology,
+1.71/1.91\,s river paint and 0.16/1.83\,s lake stamping. Dedicated suites pass
+135 hydrology + 15 water-stamp checks; regressions (Phase 1 121, Phase 2 66,
+Phase 3 76, Phase 4 136, Fibonacci 322, scene documents 426, river surface 152,
+Open World water 14, tree botanical 895, tree documents 2071, octree paint 18)
+are green and \code{make -j8 debug} is warning-free.
+A Maximum-mode visual regression showed missing rectangular land patches; this
+was \emph{not} SDF octree compression/decompression (compression is disabled,
+the uncompressed flat trace/shade variant is bound and no compressed table
+revision exists). Instead \code{MyApp::preRenderPass()} scanned the whole
+material table for displacement activation, so unused secondary-SDF pattern
+catalogue slots enabled \code{ubo.displacementEnabled} and activated legacy
+8--32\,m tessellation texture displacement on active Open World terrain
+materials, causing raymarch holes. Restricting displacement activation and its
+bound to materials referenced by the published raymarch table
+(\code{activeBrushIndices}) fixes the land while preserving active
+displacement/pattern scenes; fresh Maximum Classic/Fibonacci enabled and
+disabled runtime runs exit 0 validation-clean with complete terrain.
 
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 

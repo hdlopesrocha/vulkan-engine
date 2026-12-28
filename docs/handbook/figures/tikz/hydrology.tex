@@ -1,0 +1,44 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[cpu,text width=3.4cm] (terrain) at (1.7,4.0)
+    {\textbf{Selected/geological terrain}\\ Classic fBM / Fibonacci\\ final road-modified surface};
+  \node[phase,text width=4.4cm] (config) at (6.4,4.0)
+    {\textbf{HydrologyConfig}\\ resolution, D8/MFD, depression mode\\ channels/widths/lakes/sensitivities};
+  \node[cpu,text width=4.1cm] (env) at (11.3,4.0)
+    {\textbf{EnvironmentalField}\\ geology/soil/rock/formation\\ moisture + cache 8192};
+  \node[phase,text width=4.6cm] (flow) at (1.7,2.05)
+    {\textbf{Routing + accumulation}\\ priority-flood/raw sinks\\ D8/MFD slope$^p$ partition};
+  \node[phase,text width=4.4cm] (basin) at (6.4,2.05)
+    {\textbf{Watersheds + network}\\ stable root ids, Strahler\\ width law, confluences, lakes};
+  \node[phase,text width=4.1cm] (fields) at (11.3,2.05)
+    {\textbf{Influence fields}\\ water distance/proximity\\ wetland/flood/moisture/erosion};
+  \node[io] (io) at (1.7,0.35)
+    {\textbf{Existing water seams}\\ \code{PaintSignedDistanceOperation} + \code{RiverPaintBrush}\\ \code{SimpleBrush(1)} transparent lake prisms};
+  \node[io,text width=4.4cm] (roadveg) at (6.4,0.35)
+    {\textbf{Roads + vegetation}\\ route soft penalties, crossing diagnostics\\ riparian boost, channel/water suppression};
+  \node[io,text width=4.1cm] (diag) at (11.3,0.35)
+    {\textbf{Debug + evidence}\\ 13 CPU debug maps/readout/trace\\ both-generator fixtures + benchmark};
+  \draw[flow] (terrain) -- (flow);
+  \draw[flow] (env) -- (fields);
+  \draw[flow] (config) -- (flow);
+  \draw[flow] (config) -- (basin);
+  \draw[flow] (flow) -- (basin);
+  \draw[flow] (basin) -- (fields);
+  \draw[flow] (basin) -- (roadveg);
+  \draw[flowd] (fields) -- (io);
+  \draw[flow] (fields) -- (diag);
+  \draw[flowd] (basin) -- (io);
+  \draw[flow] (fields) -- (roadveg);
+  \node[note,anchor=west,text width=15.4cm] at (0.0,-0.85)
+    {Grid is world-space and deterministic; disabling \code{hydrology} builds no field, attaches no channels and performs no generated river/lake paint or stamp};
+  \node[note,anchor=west,text width=15.4cm] at (0.0,-1.30)
+    {Water rendering reuses the existing opaque river marker path and transparent water prism layer; compression is not involved and terrain SDF values are unchanged};
+\end{tikzpicture}
+\caption{Phase 5 terrain-aware hydrology data flow. A deterministic world-space
+field is baked from the terrain and shared environmental/geological field,
+producing flow routing/accumulation, watershed ids, river/lake network and
+continuous influence fields; consumers reuse existing water paint/prism,
+road-route and vegetation density seams without a new renderer.}
+\label{fig:hydrology}
+\end{figure}

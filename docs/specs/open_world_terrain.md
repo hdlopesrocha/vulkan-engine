@@ -55,20 +55,24 @@ value-type snapshot with `algorithm`, an independent `classicFbm`
 `environment` (`EnvironmentFieldConfig`) block containing the nested `formation`
 (`GeologicalFormationConfig`) controls, an independent, default-disabled
 `vegetationDensity` (`VegetationDensityConfig`) block for Phase 3 environmental
-vegetation distribution, and an independent, default-disabled `linearFeatures`
-(`LinearFeatureConfig`) block for Phase 4 terrain-aware roads/paths. Default
+vegetation distribution, an independent, default-disabled `linearFeatures`
+(`LinearFeatureConfig`) block for Phase 4 terrain-aware roads/paths, and an
+independent, default-disabled `hydrology` (`HydrologyConfig`) block for Phase 5
+terrain-aware hydrology. Default
 construction chooses Classic fBM and initializes both terrain blocks from
 `OpenWorldTerrainConfig`. Editing one block never changes the others;
 `sanitize()` clamps/repairs invalid values, including the environment/formation,
 vegetation density and linear feature blocks. The `.vkscene`
 `terrainConfiguration` codec reads optional `environmentField` (with optional
-`geologicalFormation` nested object), `vegetationDensity` and `linearFeatures`
-objects and writes them deterministically; documents without them keep the
-disabled defaults. The vegetation density contract is
+`geologicalFormation` nested object), `vegetationDensity`, `linearFeatures` and
+`hydrology` objects and writes them deterministically; documents without them
+keep the disabled defaults. The vegetation density contract is
 [`vegetation-density-fields.md`](vegetation-density-fields.md); the Phase 4
 linear feature contract, curve/profile/route/terrain-grid/material/clearance
 rules and open-load order are
-[`terrain-aware-linear-features.md`](terrain-aware-linear-features.md).
+[`terrain-aware-linear-features.md`](terrain-aware-linear-features.md); the
+Phase 5 hydrology contract is
+[`terrain-aware-hydrology.md`](terrain-aware-hydrology.md).
 
 Per-tab ownership and build flow:
 
@@ -101,13 +105,21 @@ Per-tab ownership and build flow:
    The same step builds the optional read-only `EnvironmentalField` from the
    selected/final surface, map box and selected generator water level through
    `OpenWorldTerrain::createEnvironmentField()` when `environment.enabled`,
-   `formation.enabled`, `vegetationDensity.enabled` or
-   `linearFeatures.enabled` is active (sharing the formation evaluator,
-   auto-building for vegetation/linear features even when the standalone field
-   is off, and adding an 8192-entry exact-point cache if the caller left
-   capacity at zero); it is exposed by
+   `formation.enabled`, `vegetationDensity.enabled`,
+   `linearFeatures.enabled` or `hydrology.enabled` is active (sharing the
+   formation evaluator, auto-building for vegetation/linear features/hydrology
+   even when the standalone field is off, and adding an 8192-entry exact-point
+   cache if the caller left capacity at zero); it is exposed by
    `SceneContentBuilder::environmentField()` and the field itself never mutates
-   terrain/SDF. When `vegetationDensity.enabled` is true,
+   terrain/SDF. When `hydrology.enabled` is true, a pre-road hydrology field is
+   attached to the route-resolution field when requests exist, and after the
+   final road-modified surface a final hydrology field is baked from the final
+   surface, attached to the final environmental field (cache cleared), logged
+   with counts/memory/road interaction and exposed by
+   `SceneContentBuilder::hydrologyField()`; generated river markers are painted
+   into the opaque terrain after road paint and generated lake prisms are
+   stamped into the transparent water layer after the sea slab. When
+   `vegetationDensity.enabled` is true,
    `OpenWorldTerrain::createVegetationDensityField()` constructs the shared
    `VegetationDensityField` evaluated from that same field and exposes it via
    `SceneContentBuilder::vegetationDensityField()`; the scene forest build
@@ -198,13 +210,19 @@ procedural route start/end/grid-step/hard-slope generation appending editable
 generated features, and a seven-mode CPU debug preview: road layout/frames/
 widths/shoulders/control points, route suitability cost, hard route constraints,
 terrain grade, cut/fill, vegetation clearance and 512 m affected chunks, plus a
-vertical profile comparison plot) and a read-only diagnostic sample readout at
-an entered world X/Z
+vertical profile comparison plot), a **Terrain-Aware Hydrology (Phase 5)**
+section (enabled, resolution, D8/MFD + exponent, depression mode, minimum
+channel contributing area, headwater threshold, river width scale/growth/
+headwater/min/max/confluence widening, lake/wetland sensitivity, moisture
+distance, geological/erosion influence, river-paint/lake-stamp toggles and
+budgets, 13-mode cached CPU debug preview with explicit river centerline/lake
+shoreline overlays, world X/Z readout and downstream/upstream trace status) and
+a read-only diagnostic sample readout at an entered world X/Z
 plus a cached CPU geological debug-map preview (formation class,
 regional/ridge/valley/erosion influence, layer distribution, refinement band);
-the applied field, vegetation density field and linear-feature network pointers
-are passed on the main thread by `MyApp::syncOpenWorldTerrainWidget()` and
-cleared outside Open World.
+the applied field, vegetation density field, linear-feature network and
+hydrology field pointers are passed on the main thread by
+`MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
 The scene-local `vegetationDensity.lodDistanceMeters` is used by
 `MyApp::effectiveVegetationLodDistance()` for the existing renderer's impostor/
 card hand-off while enabled; it never changes placement.
@@ -293,3 +311,24 @@ from tab switching or mere draft edits.
   Fibonacci enabled/disabled runtime logs/scenes/screenshots are in the same
   task folder; see
   [`../reports/terrain_aware_linear_features.tex`](../reports/terrain_aware_linear_features.tex).
+- `scripts/test_hydrology_field.sh` (`tests/hydrology_field_test.cpp`, 135
+  checks + `tests/hydrology_water_stamp_test.cpp`, 15 checks): Phase 5
+  hydrology config/codec/disabled parity, EnvironmentalField attach/cache/zero
+  extra height calls, priority-flood/raw/D8/MFD/flat robustness, plane/
+  mountain/valley/closed-basin/twin-tributary/flat-outlet/multiple-watershed
+  fixtures, lake surfaces/shorelines, channel/river network/widths/monotonic
+  elevation, negative/large coordinates/determinism/rebuild invalidation,
+  geological/wetland/flood/moisture/erosion response, road route weights/
+  crossing diagnostics, vegetation wetland boost/channel/open-water suppression
+  and actual opaque river-paint/transparent lake-stamp reuse/gates/caps.
+  Companion `scripts/bench_hydrology.sh` and
+  `scripts/generate_hydrology_maps.sh` write benchmark and both-generator
+  13-map fixtures under `logs/terrain-aware-hydrology/`; Maximum-mode Classic/
+  Fibonacci enabled/disabled runtime logs/scenes/screenshots are in the same
+  task folder; see
+  [`../reports/terrain_aware_hydrology.tex`](../reports/terrain_aware_hydrology.tex).
+- Maximum-mode Open World land-hole screenshots were fixed by restricting the
+  global material-displacement activation scan in `MyApp::preRenderPass()` to
+  materials referenced by the published raymarch table; SDF octree compression
+  is disabled by default and was not the cause. Fresh enabled/disabled captures
+  show complete terrain.

@@ -780,6 +780,16 @@ ground-cover and rock profiles are evaluated/debugged but have no new dedicated
 renderer geometry, and no erosion, river/drainage, dynamic soil/climate, GPU
 field upload or material/water coupling is added.
 
+\paragraph{Phase 5 hydrology coupling.}
+When a hydrology field is attached to the shared \code{EnvironmentalField},
+\code{VegetationDensityField} blends hydrology moisture/water proximity,
+multiplies moisture/water-preferring profiles by a non-negative wetland/
+riparian affinity boost and suppresses exposed channels (0.05) and open lake/
+ocean cells (0). \code{VegetationDensitySample} exposes hydrology diagnostics
+and the existing tree/grass placement paths consume the same density field
+unchanged; without hydrology the previous behavior is exact. See
+\fpath{docs/specs/terrain-aware-hydrology.md}.
+
 \section{Leaf cards and far tree impostors}
 
 \subsection{Shared leaf-card renderer}

@@ -479,6 +479,21 @@ above; the legacy train remains only as the bit-compatible Custom/Legacy
 spectrum default.
 \end{retiredbox}
 
+\paragraph{Generated hydrology water reuse (Phase 5).}
+Open World Phase 5 hydrology adds no new water renderer, shader or binding.
+Generated river segments are painted into the opaque terrain octree through the
+existing \code{PaintSignedDistanceOperation} + \code{RiverPaintBrush} marker
+path (\code{RiverSurface.glsl}, stored SDF unchanged), driven by a precomputed
+corridor distance raster and one octree apply at up to 16\,m tile. Generated
+depression lakes are stamped as static prisms into the existing transparent
+water octree layer through \code{SimpleBrush(1)} +
+\code{AddSignedDistanceOperation}, driven by a shoreline/surface/bed raster and
+one apply at up to 32\,m tile; the existing water root traversal, displaced
+wave shading and optics render them. The legacy OSM \code{InlandWaterStamp}
+paths and \code{RiverSurfaceConfig} remain unchanged. See
+\fpath{docs/specs/terrain-aware-hydrology.md} and
+\fpath{docs/reports/terrain_aware_hydrology.tex}.
+
 \section{GPU water droplets}
 
 Droplets are an independent GPU particle simulation rendered with a

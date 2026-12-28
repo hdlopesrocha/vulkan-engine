@@ -858,6 +858,32 @@ raw repeats preserved, and logs checked for errors. The harness scripts in
 \fpath{scripts/} implement these conventions; see \fpath{logs/README.md} for
 artifact placement.
 
+\section{Terrain-aware hydrology measurements (Phase 5)}
+
+The CPU benchmark \fpath{scripts/bench_hydrology.sh}
+(\fpath{tests/hydrology_benchmark.cpp}) writes
+\fpath{logs/terrain-aware-hydrology/measurement/hydrology_benchmark.json}
+(host AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}, 28 December 2026; wall times
+host-dependent). Synthetic 2048$^2$\,m rolling terrain at 16/32/64\,m builds
+16,641/4,225/1,089 cells in 5.50/1.43/0.37\,ms using 1.61/0.42/0.11\,MB, with
+512/256/128 watersheds, 100/46/25 channel cells, 8/7/4 segments and 3 lakes;
+env-field build overhead 2.90\,ms vs 1.43\,ms without; bowl
+preserve/MFD/fill/raw 1.32/1.49/1.27/1.27\,ms (closed cells 2,765/--/0/3,969;
+preserve lakes 1); local terrain-change rebake 1.45\,ms; sampling 49\,ns,
+env+hydrology sample 493\,ns, route cell 1,010\,ns and downstream trace
+66\,ns; process peak RSS 29,420\,KiB. Open World 8.192\,km at 32\,m
+(environment field without formation wrapper) builds 66,049 cells in 160.8\,ms
+Classic (60.0\,ms at 64\,m) and 100.0\,ms Fibonacci (22.9\,ms at 64\,m),
+6.52/6.53\,MB, 1,780/1,495 channels, 250/227 segments, 2/17 lakes, 59.6/50.3\,km
+river length, 322{,}560\,m$^2$/9.43\,km$^2$ lake area, deterministic repeat
+true, sample query 216/135\,ns, route cell 983/793\,ns and vegetation query
+1,320/1,292\,ns. Maximum runtime integrated builds (formation refinement 2,
+road wrapper, default 300,000\,m$^2$ channel area) took 6.44\,s Classic /
+0.59\,s Fibonacci hydrology, 1.71/1.91\,s river paint and 0.16/1.83\,s lake
+stamp; all four Maximum Classic/Fibonacci enabled/disabled runs exited 0 with
+zero validation errors, and fresh captures show complete land after the
+active-material displacement gating correction (see ADR-51).
+
 \section{Profiler, benchmark harness and log inventory}
 
 \begin{longtable}{@{}L{4.0cm}L{10.4cm}@{}}

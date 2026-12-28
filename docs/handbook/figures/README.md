@@ -31,6 +31,8 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `scene-system.tex` | Scene documents, local/remote scenes, generic builders/components and world data sources. | 18 |
 | `environmental-field.tex` | Phase 1 CPU environmental field: selected HeightFunction, selective masks/classification, diagnostics and future consumers. | 18 |
 | `geological-formation.tex` | Phase 2 four-band geological formation, final conservative heightfield wrapper, shared field metadata and diagnostics. | 18 |
+| `linear-features.tex` | Phase 4 variable-width curves/profiles, route planning, conservative road wrapper and existing-material/vegetation integration. | 18 |
+| `hydrology.tex` | Phase 5 deterministic terrain-derived hydrology: priority-flood/D8/MFD routing, watersheds, river/lake network, influence fields and existing-water/road/vegetation seams. | 18 |
 | `weather-pipeline.tex` | Scene-environment weather inputs and output blocks. | 19 |
 | `sky-moon.tex` | Sky/atmosphere/Moon/cloud pipeline and physical-vs-artistic Moon model. | 19 |
 | `water-lobes.tex` | Water surface, reflection/refraction lobes, bed and composition. | 20 |
