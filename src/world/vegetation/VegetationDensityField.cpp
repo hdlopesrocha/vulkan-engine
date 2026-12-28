@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "src/core/math/Perlin2D.hpp"
+#include "src/world/linear/LinearFeatureNetwork.hpp"
 
 namespace {
 
@@ -83,8 +84,10 @@ constexpr EnvironmentProperty kDensityFieldProperties =
 VegetationDensityField::VegetationDensityField(
     std::shared_ptr<const EnvironmentalField> field,
     const VegetationDensityConfig& config,
-    std::vector<VegetationProfile> profiles)
+    std::vector<VegetationProfile> profiles,
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatures)
     : field_(std::move(field)),
+      linearFeatures_(std::move(linearFeatures)),
       config_(config),
       profiles_(std::move(profiles)) {
     config_.sanitize();
@@ -118,7 +121,26 @@ std::uint32_t VegetationDensityField::profileSeed(
            static_cast<std::uint32_t>(profileIndex * 0x9e3779b9u);
 }
 
+bool VegetationDensityField::hasFeatureClearance() const {
+    return linearFeatures_ != nullptr && linearFeatures_->valid() &&
+           linearFeatures_->config().vegetationClearanceEnabled;
+}
+
+float VegetationDensityField::featureClearanceAt(float x, float z) const {
+    if (!hasFeatureClearance()) return 1.0f;
+    return linearFeatures_->vegetationClearanceAt(x, z);
+}
+
 float VegetationDensityField::spatialVariationAt(
+    float x, float z, std::size_t profileIndex) const {
+    const float base = spatialVariationBaseAt(x, z, profileIndex);
+    if (!(base > 0.0f)) return 0.0f;
+    const float clearance = featureClearanceAt(x, z);
+    if (!(clearance > 0.0f)) return 0.0f;
+    return clamp01(base * clearance);
+}
+
+float VegetationDensityField::spatialVariationBaseAt(
     float x, float z, std::size_t profileIndex) const {
     if (!valid_ || profileIndex >= profiles_.size() ||
         !std::isfinite(x) || !std::isfinite(z)) {
@@ -269,7 +291,9 @@ void VegetationDensityField::computeProfile(
         : 0.0f;
     const float geologicalSuit =
         mixValue(1.0f, geologicalCore, config_.geologicalInfluence);
-    const float spatial = spatialVariationAt(x, z, profileIndex);
+    const float clearance = featureClearanceAt(x, z);
+    const float spatial =
+        clamp01(spatialVariationBaseAt(x, z, profileIndex) * clearance);
 
     float layerScale = 1.0f;
     switch (profile.layer) {
@@ -312,6 +336,7 @@ void VegetationDensityField::computeProfile(
     out.aspectSuitability = aspect;
     out.hardnessSuitability = hardness;
     out.spatialVariation = spatial;
+    out.featureClearance = clearance;
     out.moisture = fieldSample.moisture;
     out.rockExposure = fieldSample.rockExposure;
     out.formationInfluence =
@@ -430,6 +455,8 @@ bool VegetationDensityField::sampleTreeFamilyMaximum(
 std::size_t VegetationDensityField::memoryBytes() const {
     std::size_t bytes = sizeof(*this) +
                         profiles_.capacity() * sizeof(VegetationProfile);
+    // The shared linear-feature network is owned externally; its memory is
+    // reported by LinearFeatureNetwork::memoryBytes().
     for (const VegetationProfile& profile : profiles_) {
         bytes += profile.id.capacity() + profile.displayName.capacity();
     }

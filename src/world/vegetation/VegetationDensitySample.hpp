@@ -27,8 +27,12 @@ struct VegetationDensitySample {
     float ridgeValleySuitability = 0.0f;
     float aspectSuitability = 1.0f;
     float hardnessSuitability = 0.0f;
-    // Multi-scale coherent patch/clearing multiplier in [0,1].
+    // Multi-scale coherent patch/clearing multiplier in [0,1] including any
+    // attached linear-feature clearance factor.
     float spatialVariation = 1.0f;
+    // Curved road/path vegetation clearance multiplier in [0,1] (1 = clear of
+    // any linear feature or linear features disabled).
+    float featureClearance = 1.0f;
     // Derived inputs retained for debug maps.
     float moisture = 0.0f;
     float rockExposure = 0.0f;

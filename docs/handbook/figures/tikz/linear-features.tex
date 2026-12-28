@@ -1,0 +1,45 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[cpu,text width=3.6cm] (terrain) at (1.7,3.5)
+    {\textbf{Selected/geological terrain}\\ Classic fBM / Fibonacci\\ + optional Phase 2 wrapper};
+  \node[phase,text width=4.3cm] (config) at (6.6,3.5)
+    {\textbf{LinearFeatureConfig}\\ authored features + route requests\\ pre-road field};
+  \node[phase,text width=4.2cm] (plan) at (11.5,3.5)
+    {\textbf{LinearRoutePlanner}\\ bounded deterministic A*\\ hard water/slope/grade + soft costs};
+  \node[cpu,text width=4.0cm] (net) at (11.5,1.75)
+    {\textbf{LinearFeatureNetwork}\\ variable-width curves/profiles\\ spatial bins, delta/clearance};
+  \node[phase,text width=4.3cm] (wrap) at (6.6,1.75)
+    {\textbf{RoadModifiedTerrainSurface}\\ one final \code{TerrainColumnGrid}\\ conservative heightfield SDF};
+  \node[gpu,text width=3.6cm] (octree) at (1.7,1.75)
+    {\textbf{Existing octree/LOD}\\ final terrain stamp +\\ paint materials (4\,m tile)};
+  \node[io,text width=4.0cm] (grass) at (1.7,0.0)
+    {\textbf{Existing trees/grass}\\ curved clearance factor\\ via density field / gates};
+  \node[io,text width=4.3cm] (ui) at (6.6,0.0)
+    {\textbf{Open World widget}\\ edit/generate + 7 debug modes\\ profile comparison};
+  \node[io,text width=4.2cm] (fixtures) at (11.5,0.0)
+    {\textbf{Fixtures / benchmark}\\ CPU maps for both generators\\ 136 checks + CPU benchmark};
+  \draw[flow] (terrain) -- (config);
+  \draw[flow] (config) -- (plan);
+  \draw[flow] (plan) -- (net);
+  \draw[flow] (config) -- (net);
+  \draw[flow] (terrain) -- (wrap);
+  \draw[flow] (net) -- (wrap);
+  \draw[flow] (wrap) -- (octree);
+  \draw[flow] (net) -- (octree);
+  \draw[flowd] (net) -- (grass);
+  \draw[flow] (net) -- (ui);
+  \draw[flow] (net) -- (fixtures);
+  \draw[flowd] (wrap) -- (fixtures);
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-1.0)
+    {Curves: variable-width Catmull-Rom/Hermite, arc-length support table, explicit-up projected frames; vertical profile keeps terrain/desired/adapted/cut-fill layers with grade/cut-fill projection};
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-1.45)
+    {Paint preserves stored octree SDF values through \code{PaintSignedDistanceOperation} with existing material indices; disabled features bypass network/wrapper/paint/clearance exactly};
+\end{tikzpicture}
+\caption{Phase 4 terrain-aware linear-feature data flow. Authored/generated
+features are resolved against the pre-road field, adapted into one final
+conservative terrain grid/SDF, painted with existing material indices, and
+consumed as curved clearance masks by existing vegetation pipelines; no new
+renderer, material mixer or SDF primitive is introduced.}
+\label{fig:linear-features}
+\end{figure}

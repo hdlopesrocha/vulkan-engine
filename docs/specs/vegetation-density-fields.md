@@ -293,6 +293,19 @@ ownership/boundaries. `tests/vegetation_density_debug_maps.cpp`
 both generators plus a 512 m real-sampler pine tile and JSON summaries under
 `logs/vegetation-density-fields/debug-maps/`.
 
+### Phase 4 road/path clearance extension
+
+Phase 4 linear features extend this same density path without changing the
+profile/sampling contract: `VegetationDensityField` accepts an optional shared
+`LinearFeatureNetwork` (default null keeps all existing callers), multiplies
+`spatialVariationAt()` and `computeProfile()` by its curved natural-edge
+clearance factor and exposes `featureClearance` on
+`VegetationDensitySample`. The existing tree/grass placement seams consume
+this factor as before; when the density field is disabled, the tree and grass
+samplers fall back to the same network clearance gate directly. See
+[`terrain-aware-linear-features.md`](terrain-aware-linear-features.md) for
+the Phase 4 contract, controls and evidence.
+
 ## CPU/GPU responsibilities and memory
 
 The density/profile/sampler code is pure CPU and Vulkan-free. User-facing
@@ -300,8 +313,10 @@ density preview runs on the widget; runtime placement runs in the existing
 background raymarch-sampling worker and scene-forest worker. New GPU resources:
 zero bytes, zero textures/SSBOs/shaders/bindings; existing bladed instance
 stride (32 B) and SDF scene/definitions are reused. CPU structure sizes from
-the benchmark build: `VegetationProfile` 264 B, `VegetationDensitySample` 92 B,
-`VegetationPlacementPoint` 40 B, density field owned ~2,528 B plus shared
+the current benchmark build (Phase 4 adds the optional `featureClearance`
+field/network pointer, growing the sample/field by 4/16 B): `VegetationProfile`
+264 B, `VegetationDensitySample` 96 B, `VegetationPlacementPoint` 40 B,
+density field owned ~2,544 B plus shared
 `EnvironmentalField` (1,016,080 B including the 8,192-entry cache in the
 benchmark), process RSS 5,240 KiB. Optional per-bucket density weights are
 4 B per emitted grass sample only while environmental vegetation is enabled.

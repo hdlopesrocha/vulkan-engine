@@ -10,6 +10,8 @@
 #include "src/world/vegetation/VegetationDensitySample.hpp"
 #include "src/world/vegetation/VegetationProfile.hpp"
 
+class LinearFeatureNetwork;
+
 // Deterministic continuous vegetation density evaluator driven by the shared
 // scene-local EnvironmentalField. It owns no terrain sampler and never mutates
 // the field. One evaluator supports all profiles/layers; individual placement
@@ -20,13 +22,18 @@ public:
     VegetationDensityField(
         std::shared_ptr<const EnvironmentalField> field,
         const VegetationDensityConfig& config,
-        std::vector<VegetationProfile> profiles);
+        std::vector<VegetationProfile> profiles,
+        std::shared_ptr<const LinearFeatureNetwork> linearFeatures = {});
 
     bool valid() const { return valid_; }
     const VegetationDensityConfig& config() const { return config_; }
     std::shared_ptr<const EnvironmentalField> environmentField() const {
         return field_;
     }
+    const std::shared_ptr<const LinearFeatureNetwork>& linearFeatures() const {
+        return linearFeatures_;
+    }
+    bool hasFeatureClearance() const;
     const std::vector<VegetationProfile>& profiles() const { return profiles_; }
     std::size_t profileCount() const { return profiles_.size(); }
     const VegetationProfile* profileAt(std::size_t index) const {
@@ -67,11 +74,15 @@ public:
 private:
     std::uint32_t profileSeed(std::size_t profileIndex) const;
     bool sampleField(float x, float z, EnvironmentFieldSample& out) const;
+    float spatialVariationBaseAt(float x, float z,
+                                 std::size_t profileIndex) const;
+    float featureClearanceAt(float x, float z) const;
     void computeProfile(const EnvironmentFieldSample& fieldSample, float x,
                         float z, std::size_t profileIndex, bool enabled,
                         VegetationDensitySample& out) const;
 
     std::shared_ptr<const EnvironmentalField> field_;
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatures_;
     VegetationDensityConfig config_;
     std::vector<VegetationProfile> profiles_;
     bool valid_ = false;

@@ -13,6 +13,7 @@
 
 class EnvironmentalField;
 class VegetationDensityField;
+class LinearFeatureNetwork;
 class IEventHandler;
 class SceneDocument;
 
@@ -101,6 +102,13 @@ public:
     // the scene type does not use it or environmental vegetation is disabled.
     virtual std::shared_ptr<const VegetationDensityField>
     vegetationDensityField() const {
+        return {};
+    }
+
+    // Optional scene-local terrain-aware linear feature network (roads/paths).
+    // Null when disabled or unsupported by the scene type.
+    virtual std::shared_ptr<const LinearFeatureNetwork>
+    linearFeatureNetwork() const {
         return {};
     }
 

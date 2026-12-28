@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -27,7 +29,14 @@
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/operations/IntersectedDistanceFunction.hpp"
+#include "src/geometry/sdf/operations/PaintSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/primitives/RoadDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/RoadSpline.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/linear/LinearFeatureNetwork.hpp"
+#include "src/world/linear/LinearRoutePlanner.hpp"
+#include "src/world/linear/RoadModifiedTerrainSurface.hpp"
+#include "src/world/linear/RoadPaintBrush.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
 
@@ -122,17 +131,31 @@ public:
         return vegetationDensityField_;
     }
 
+    // Optional Phase 4 terrain-aware roads/paths network. Null when disabled
+    // or no evaluable feature exists.
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork()
+        const override {
+        return linearFeatureNetwork_;
+    }
+    std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface() const {
+        return roadSurface_;
+    }
+
     // Builds the scene-local vegetation density field from the already-built
     // environmental field. Returns null when disabled or inputs are invalid.
+    // An optional linear-feature network contributes curved road clearance to
+    // the density field's spatial modifier.
     static std::shared_ptr<const VegetationDensityField>
     createVegetationDensityField(
         const VegetationDensityConfig& config,
         const std::shared_ptr<const EnvironmentalField>& field,
         std::vector<VegetationProfile> profiles =
-            defaultVegetationProfiles()) {
+            defaultVegetationProfiles(),
+        std::shared_ptr<const LinearFeatureNetwork> linearFeatures = {}) {
         if (!config.enabled || !field || !field->valid()) return {};
         auto densityField = std::make_shared<VegetationDensityField>(
-            field, config, std::move(profiles));
+            field, config, std::move(profiles),
+            std::move(linearFeatures));
         return densityField->valid() ? densityField : nullptr;
     }
 
@@ -368,24 +391,105 @@ public:
             }
         }
 
+        // Optional Phase 4 terrain-aware roads/paths. Route requests are
+        // resolved against the pre-road environmental field; the resulting
+        // network builds vertical profiles on the selected/geological surface
+        // and wraps the surface with a conservative road-modified grid when
+        // terrain modification is enabled. Disabled/bypassed keeps the exact
+        // original surface objects and SDF paths.
+        linearFeatureNetwork_.reset();
+        roadSurface_.reset();
+        LinearFeatureConfig linearConfig = settings.linearFeatures;
+        linearConfig.sanitize();
+        if (linearConfig.enabled) {
+            std::vector<LinearFeature> resolvedFeatures = linearConfig.features;
+            if (!linearConfig.routeRequests.empty()) {
+                EnvironmentFieldConfig routeFieldConfig = settings.environment;
+                routeFieldConfig.sanitize();
+                if (routeFieldConfig.cacheCapacity == 0u)
+                    routeFieldConfig.cacheCapacity = 2048u;
+                auto routeField = createEnvironmentField(
+                    routeFieldConfig, heightSurface, mapBox,
+                    selectedWaterLevel,
+                    geologicalSurface_ ? geologicalSurface_->formation()
+                                       : nullptr,
+                    true);
+                if (routeField && routeField->valid()) {
+                    resolvedFeatures = LinearRoutePlanner::resolveRequests(
+                        *routeField, linearConfig, resolvedFeatures);
+                } else {
+                    std::cerr << "\tOpenWorld.loadScene: linear feature route "
+                                 "requests need a valid environmental field; "
+                                 "only authored features are used"
+                              << std::endl;
+                }
+            }
+            LinearFeatureConfig buildConfig = linearConfig;
+            buildConfig.features = std::move(resolvedFeatures);
+            buildConfig.routeRequests.clear();
+            buildConfig.sanitize();
+            linearFeatureNetwork_ = LinearFeatureNetwork::build(
+                buildConfig, heightSurface, mapBox, selectedWaterLevel);
+            if (linearFeatureNetwork_) {
+                if (buildConfig.terrainModificationEnabled) {
+                    auto roadSurface =
+                        std::make_shared<RoadModifiedTerrainSurface>(
+                            heightSurface, distanceSurface,
+                            linearFeatureNetwork_, mapBox, kTileSize);
+                    if (roadSurface && roadSurface->valid()) {
+                        roadSurface_ = roadSurface;
+                        heightSurface = roadSurface;
+                        distanceSurface = roadSurface;
+                    } else {
+                        std::cerr << "\tOpenWorld.loadScene: road terrain "
+                                     "modification unavailable; painting "
+                                     "surfaces on the original terrain"
+                                  << std::endl;
+                    }
+                }
+                std::cout << "\tOpenWorld.loadScene: linear features ("
+                          << linearFeatureNetwork_->featureCount()
+                          << " features, "
+                          << (roadSurface_ ? "terrain modification on"
+                                           : "terrain modification off")
+                          << ", "
+                          << (buildConfig.vegetationClearanceEnabled
+                                  ? "vegetation clearance on"
+                                  : "vegetation clearance off")
+                          << ", "
+                          << linearFeatureNetwork_->memoryBytes() << " B, "
+                          << (roadSurface_
+                                  ? roadSurface_->memoryBytes()
+                                  : 0u)
+                          << " B terrain grid)" << std::endl;
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: linear feature network "
+                             "unavailable (no valid curves)"
+                          << std::endl;
+            }
+        }
+
         // Build the optional CPU environmental field before mutating live
         // octree layers. It wraps the same selected height surface used by
         // terrain, water and forest; no second terrain sampler or SDF change.
-        // Environmental vegetation needs the field even when the standalone
-        // field/formation blocks are off, so force-build it for that case and
-        // give it a small exact-point cache for repeated patch-cell queries.
+        // Environmental vegetation/linear features need the field even when
+        // standalone field/formation blocks are off, so force-build it and
+        // give it a small exact-point cache for repeated spatial queries.
         EnvironmentFieldConfig fieldConfig = settings.environment;
-        if (settings.vegetationDensity.enabled &&
+        if ((settings.vegetationDensity.enabled ||
+             settings.linearFeatures.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
             fieldConfig.cacheCapacity = 8192u;
         }
         environmentField_ = createEnvironmentField(
             fieldConfig, heightSurface, mapBox, selectedWaterLevel,
             geologicalSurface_ ? geologicalSurface_->formation() : nullptr,
-            settings.vegetationDensity.enabled);
+            settings.vegetationDensity.enabled ||
+                settings.linearFeatures.enabled);
         if (settings.environment.enabled ||
             settings.environment.formation.enabled ||
-            settings.vegetationDensity.enabled) {
+            settings.vegetationDensity.enabled ||
+            settings.linearFeatures.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -404,7 +508,8 @@ public:
         vegetationDensityField_.reset();
         if (settings.vegetationDensity.enabled) {
             vegetationDensityField_ = createVegetationDensityField(
-                settings.vegetationDensity, environmentField_);
+                settings.vegetationDensity, environmentField_,
+                defaultVegetationProfiles(), linearFeatureNetwork_);
             if (vegetationDensityField_) {
                 std::cout << "\tOpenWorld.loadScene: vegetation density field ("
                           << vegetationDensityField_->enabledProfileCount()
@@ -452,6 +557,7 @@ public:
                                   simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
             };
+            std::unique_ptr<BrushPainter> terrainBrush;
             if (isValidBrush(terrainBrushIndex_)) {
                 const bool procedural = isProceduralBrush(terrainBrushIndex_);
                 std::cout << "\tOpenWorld.loadScene: "
@@ -459,11 +565,31 @@ public:
                           << " terrain brushIndex " << terrainBrushIndex_
                           << " (base " << brushBaseIndex(terrainBrushIndex_)
                           << ")" << std::endl;
-                SimpleBrush explicitBrush(terrainBrushIndex_);
-                stampTerrain(explicitBrush);
+                terrainBrush = std::make_unique<SimpleBrush>(
+                    terrainBrushIndex_);
             } else {
-                LandBrush landBrush;
-                stampTerrain(landBrush);
+                terrainBrush = std::make_unique<LandBrush>();
+            }
+            stampTerrain(*terrainBrush);
+
+            // Paint road/path surfaces onto the existing opaque terrain octree
+            // at a finer paint tile. PaintSignedDistanceOperation keeps every
+            // stored SDF value untouched; the brush supplies existing material
+            // indices and geological adaptation only.
+            if (linearFeatureNetwork_ && linearFeatureNetwork_->valid() &&
+                !linearFeatureNetwork_->config().features.empty()) {
+                const auto paintStart = std::chrono::steady_clock::now();
+                const std::size_t painted = paintLinearFeatures(
+                    opaqueLayer, *terrainBrush, painter, simplifier,
+                    opaqueUpdateHandler, opaqueDeleteHandler);
+                const double paintMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - paintStart).count();
+                std::cout << "\tOpenWorld.loadScene: "
+                          << painted << " linear features painted into opaque "
+                          << "terrain in " << paintMs << " ms ("
+                          << linearFeatureNetwork_->config().paintTileMeters
+                          << " m paint tile)" << std::endl;
             }
         }
 
@@ -517,6 +643,86 @@ public:
     }
 
 private:
+    std::size_t paintLinearFeatures(
+        Octree& opaqueLayer, const BrushPainter& terrainBrush,
+        const TextureCoordPainter& painter, const Simplifier& simplifier,
+        Octree::OctreeNodeDataHandler& updateHandler,
+        Octree::OctreeNodeDataHandler& deleteHandler) const {
+        if (!linearFeatureNetwork_ || !linearFeatureNetwork_->valid())
+            return 0;
+        const LinearFeatureConfig& config = linearFeatureNetwork_->config();
+        const float paintTile = std::max(
+            1.0f, std::min(config.paintTileMeters,
+                           static_cast<float>(kTileSize)));
+        const float bias = std::max(1.0f, paintTile * 0.25f);
+        const PaintSignedDistanceOperation paint;
+        const RoadPaintBrush roadBrush(
+            terrainBrush, *linearFeatureNetwork_, environmentField_.get());
+        std::size_t painted = 0;
+        for (std::size_t featureIndex = 0;
+             featureIndex < linearFeatureNetwork_->featureCount();
+             ++featureIndex) {
+            const LinearFeature* feature =
+                linearFeatureNetwork_->featureAt(featureIndex);
+            const LinearFeatureCurve* curve =
+                linearFeatureNetwork_->curveAt(featureIndex);
+            if (!feature || !curve || !curve->valid()) continue;
+            const float length = curve->lengthMeters();
+            const float spacing = 8.0f;
+            const int count = std::clamp(
+                static_cast<int>(std::ceil(length / spacing)) + 1, 2, 1024);
+            std::vector<RoadSpline::ControlPoint> controls;
+            controls.reserve(static_cast<std::size_t>(count));
+            glm::vec3 aabbMin(std::numeric_limits<float>::max());
+            glm::vec3 aabbMax(std::numeric_limits<float>::lowest());
+            float maxHalfPaint = 0.0f;
+            for (int i = 0; i < count; ++i) {
+                const float s = length *
+                    static_cast<float>(i) /
+                    static_cast<float>(count - 1);
+                LinearFeatureSample sample;
+                if (!linearFeatureNetwork_->sampleFeature(
+                        featureIndex, s, sample)) {
+                    continue;
+                }
+                controls.emplace_back(sample.position, sample.up);
+                aabbMin = glm::min(aabbMin, sample.position);
+                aabbMax = glm::max(aabbMax, sample.position);
+                maxHalfPaint = std::max(
+                    maxHalfPaint,
+                    sample.width * 0.5f + sample.shoulderWidth +
+                        feature->style.paintMarginMeters);
+            }
+            if (controls.size() < 2 || !(maxHalfPaint > 0.0f)) continue;
+            RoadSpline spline(controls);
+            const float maxCutFill = std::max(
+                feature->style.maxCutDepth, feature->style.maxFillHeight);
+            const float verticalHalf = std::max(
+                2.0f, maxHalfPaint * 1.5f +
+                          static_cast<float>(kTileSize) + 2.0f +
+                          maxCutFill);
+            const float horizontalMargin =
+                maxHalfPaint + spacing + bias;
+            aabbMin.x -= horizontalMargin;
+            aabbMax.x += horizontalMargin;
+            aabbMin.z -= horizontalMargin;
+            aabbMax.z += horizontalMargin;
+            aabbMin.y -= verticalHalf;
+            aabbMax.y += verticalHalf;
+            const glm::vec3 sphereCenter = 0.5f * (aabbMin + aabbMax);
+            const float sphereRadius =
+                glm::distance(sphereCenter, aabbMax) + bias;
+            RoadDistanceFunction ribbon(
+                &spline, 2.0f * maxHalfPaint, 2.0f * verticalHalf,
+                0.0f, 1.0f, true, true, sphereCenter, sphereRadius,
+                Transformation(), bias);
+            opaqueLayer.apply(paint, ribbon, roadBrush, painter, paintTile,
+                              simplifier, updateHandler, deleteHandler);
+            ++painted;
+        }
+        return painted;
+    }
+
     void buildForest(const std::shared_ptr<const HeightFunction>& surface,
                      const BoundingBox& mapBox,
                      std::vector<Octree*>& octrees) {
@@ -563,6 +769,7 @@ private:
             sceneforest::makeBuildSettings(forestFoliage_);
         settings.fullDensity = fullDensityForest;
         settings.vegetationDensity = vegetationDensityField_;
+        settings.linearFeatures = linearFeatureNetwork_;
         settings.treeUvScale = glm::vec2(kTextureUvScale);
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
@@ -606,6 +813,8 @@ private:
     OpenWorldTerrainSettings terrainSettings_;
     std::shared_ptr<const EnvironmentalField> environmentField_;
     std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork_;
+    std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface_;
     std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;

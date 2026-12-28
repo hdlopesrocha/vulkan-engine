@@ -13,6 +13,7 @@
 class ForestMask;
 class MaterialVegetationContext;
 class VegetationDensityField;
+class LinearFeatureNetwork;
 
 namespace sceneforest {
 
@@ -58,6 +59,9 @@ struct BuildSettings {
     // so background scene-forest workers keep it alive independently of the
     // loader. Null preserves the original material/heightmap placement.
     std::shared_ptr<const VegetationDensityField> vegetationDensity;
+    // Optional Phase 4 road/path clearance modifier. Shared by value for
+    // background workers.
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatures;
 
     // Optional species-profile selection for the three biome family layers.
     // Disabled by default so the existing hand-tuned nine-layer forest stays

@@ -42,6 +42,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/scenes/document/SceneDocumentLayer.cpp \
     src/world/scenes/document/SceneDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/linear/LinearFeatureType.cpp \
+    src/world/linear/LinearFeatureSurface.cpp \
+    src/world/linear/LinearFeatureStyle.cpp \
+    src/world/linear/LinearFeature.cpp \
+    src/world/linear/LinearFeatureConfig.cpp \
+    src/world/linear/LinearRouteRequest.cpp \
     src/world/vegetation/VegetationDensityConfig.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
     src/world/environment/GeologicalFormationConfig.cpp \

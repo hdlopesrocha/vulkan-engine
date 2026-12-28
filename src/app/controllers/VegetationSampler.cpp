@@ -17,6 +17,7 @@
 #include "src/geometry/octree/terrain/LandBrush.hpp"
 #include "src/world/vegetation/VegetationClump.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
+#include "src/world/linear/LinearFeatureNetwork.hpp"
 
 namespace app {
 
@@ -28,7 +29,8 @@ bool buildVegetationSamples(
         size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
         size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
         const MaterialVegetationContext* vegetation,
-        const VegetationDensityField* densityField) {
+        const VegetationDensityField* densityField,
+        const LinearFeatureNetwork* linearFeatures) {
     (void)dirty;
     totalSamples = 0;
     grassPatches = 0;
@@ -158,6 +160,11 @@ bool buildVegetationSamples(
         }
         const bool environmental = densityField != nullptr &&
                                    densityField->valid();
+        const bool fieldClearance =
+            environmental && densityField->hasFeatureClearance();
+        const bool directClearance =
+            !fieldClearance && linearFeatures != nullptr &&
+            linearFeatures->valid();
         VegetationDensitySample environmentSample;
         if (environmental) {
             if (!densityField->sampleLayerMaximum(
@@ -168,6 +175,12 @@ bool buildVegetationSamples(
             }
             vegetationFactor *= std::clamp(
                 environmentSample.intrinsicDensity, 0.0f, 1.0f);
+        }
+        float nodeClearance = 1.0f;
+        if (directClearance) {
+            nodeClearance = linearFeatures->vegetationClearanceAt(p.x, p.z);
+            if (nodeClearance <= 0.001f) return;
+            vegetationFactor *= nodeClearance;
         }
         if (vegetationFactor <= 0.001f) return;
 
@@ -247,6 +260,16 @@ bool buildVegetationSamples(
             } else {
                 if (grass::randFloat(rng) > vegetation::clumpAt(x, y, z))
                     continue;
+            }
+            if (directClearance) {
+                const float localClearance =
+                    linearFeatures->vegetationClearanceAt(x, z);
+                if (localClearance <= 0.001f) continue;
+                const float relative = std::clamp(
+                    localClearance / std::max(nodeClearance, 0.05f),
+                    0.0f, 1.0f);
+                if (grass::randFloat(rng) > relative) continue;
+                densityWeight *= localClearance;
             }
 
             if (accept(chunkOf(glm::vec3(x, y, z)), glm::vec3(x, y, z), n,
@@ -449,7 +472,7 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation, densityField);
+                               freused, vegetation, densityField, linearFeatures);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -505,7 +528,7 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation, densityField);
+                               freused, vegetation, densityField, linearFeatures);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -557,7 +580,7 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation, densityField);
+                               freused, vegetation, densityField, linearFeatures);
         auto indexByChunk = [](const std::shared_ptr<const std::vector<VegetationBucket>>& set) {
             std::unordered_map<ChunkCoord, const VegetationBucket*, ChunkCoordHash> map;
             if (set) {

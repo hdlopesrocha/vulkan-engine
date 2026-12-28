@@ -36,6 +36,24 @@ public:
     bool empty() const { return heights_.empty(); }
     bool hasSlopeBounds() const { return !slopeMax_.empty(); }
 
+    // Current row-major height field (empty before baking).
+    const std::vector<float>& heights() const { return heights_; }
+
+    // Replaces the height field after a spatially limited edit and rebuilds
+    // the conservative slope envelope. The new vector must match the baked
+    // grid dimensions. Returns false on size mismatch.
+    bool replaceHeights(std::vector<float>&& heights,
+                        double* outSlopeMs = nullptr);
+
+    // Same as replaceHeights(), but only recomputes the conservative slope
+    // envelope nodes whose probe window touches the inclusive node rectangle
+    // [minCol..maxCol] x [minRow..maxRow] (row-major Node indices). The height
+    // vector must already contain all edited nodes. Used by incremental road
+    // terrain updates to keep per-edit work spatially limited.
+    bool replaceHeightsInRegion(std::vector<float>&& heights, int minCol,
+                                int minRow, int maxCol, int maxRow,
+                                double* outSlopeMs = nullptr);
+
     // Bilinear surface height inside the baked grid. Returns false outside
     // the grid rectangle.
     bool heightAt(float x, float z, float& height) const;

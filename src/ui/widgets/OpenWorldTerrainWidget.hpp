@@ -11,6 +11,7 @@
 
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 
@@ -68,14 +69,30 @@ public:
         return vegetationDensityField_;
     }
 
+    // Read-only applied linear-feature network used by the road/path debug
+    // preview and profile comparison. Null when disabled.
+    void setLinearFeatureNetwork(
+        std::shared_ptr<const LinearFeatureNetwork> network) {
+        if (linearFeatureNetwork_.get() != network.get()) {
+            linearFeatureNetwork_ = std::move(network);
+            linearDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const LinearFeatureNetwork>&
+    linearFeatureNetwork() const {
+        return linearFeatureNetwork_;
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
     void drawGeologicalFormationControls(bool& changed);
     void drawEnvironmentFieldControls(bool& changed);
     void drawVegetationDensityControls(bool& changed);
+    void drawLinearFeatureControls(bool& changed);
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
+    void refreshLinearDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -90,6 +107,23 @@ private:
     bool geologicalDebugMapDirty_ = true;
 
     std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
+
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork_;
+    int linearSelectedFeature_ = 0;
+    int linearSelectedPoint_ = 0;
+    int linearDebugChannel_ = 0;
+    int linearDebugResolution_ = 48;
+    std::vector<std::uint32_t> linearDebugMap_;
+    const LinearFeatureNetwork* linearDebugNetwork_ = nullptr;
+    const EnvironmentalField* linearDebugField_ = nullptr;
+    int linearDebugChannelLast_ = -1;
+    bool linearDebugMapDirty_ = true;
+    float routeStartXZ_[2] = {-512.0f, -512.0f};
+    float routeEndXZ_[2] = {512.0f, 512.0f};
+    float routeGridStep_ = 64.0f;
+    float routeHardMaxSlope_ = 0.45f;
+    std::string routeStatus_;
+
     int vegetationDebugChannel_ = 0;
     int vegetationDebugProfile_ = 0;
     int vegetationDebugResolution_ = 48;

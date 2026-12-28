@@ -7,6 +7,7 @@
 #include "src/geometry/octree/raymarch/OctreeRaymarchTable.hpp"
 #include "src/geometry/octree/raymarch/RaymarchDirtyRegion.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
+#include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 
 namespace app {
@@ -18,6 +19,7 @@ struct PendingRaymarchSamples {
     std::shared_ptr<const OctreeRaymarchTable> table;
     std::shared_ptr<const std::vector<VegetationBucket>> previous;
     std::shared_ptr<const VegetationDensityField> densityField;
+    std::shared_ptr<const LinearFeatureNetwork> linearFeatures;
     RaymarchDirtyRegion dirty;
     uint64_t generation = 0;
     bool scoped = false;

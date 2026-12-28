@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
+#include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
@@ -487,13 +488,15 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
     auto table = std::move(job->table);
     auto previous = std::move(job->previous);
     auto densityField = std::move(job->densityField);
+    auto linearFeatures = std::move(job->linearFeatures);
     const RaymarchDirtyRegion dirty = job->dirty;
     const bool scoped = job->scoped;
     const uint64_t generation = job->generation;
     raymarchSamplesFuture_ = std::async(
         std::launch::async,
         [table = std::move(table), previous = std::move(previous),
-         densityField = std::move(densityField), dirty, scoped,
+         densityField = std::move(densityField),
+         linearFeatures = std::move(linearFeatures), dirty, scoped,
          generation, vegContext = vegetationContext_.get()]() {
             RaymarchSamplesResult result;
             result.generation = generation;
@@ -503,7 +506,8 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
                                    result.grassPatches, result.sampledPatches,
                                    result.dirtyBuckets, result.replacedBuckets,
                                    result.reusedPrevious, vegContext,
-                                   densityField.get());
+                                   densityField.get(),
+                                   linearFeatures.get());
             result.sampleMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - sampleStart).count();
             result.bucketCount = result.buckets ? result.buckets->size() : 0;
@@ -617,6 +621,8 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                 sampleTab && sampleTab->builder()) {
                 job->densityField =
                     sampleTab->builder()->vegetationDensityField();
+                job->linearFeatures =
+                    sampleTab->builder()->linearFeatureNetwork();
             }
             const bool samplesPending = static_cast<bool>(job->table);
             raymarchSamplesPublished_ = !samplesPending;
@@ -5405,6 +5411,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         lastOpenWorldWidgetTab_ = nullptr;
         openWorldTerrainWidget->setEnvironmentField(nullptr);
         openWorldTerrainWidget->setVegetationDensityField(nullptr);
+        openWorldTerrainWidget->setLinearFeatureNetwork(nullptr);
         return;
     }
     scene::SceneTab* tab = activeSceneTab();
@@ -5413,6 +5420,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->environmentField() : nullptr);
     openWorldTerrainWidget->setVegetationDensityField(
         tab->builder() ? tab->builder()->vegetationDensityField() : nullptr);
+    openWorldTerrainWidget->setLinearFeatureNetwork(
+        tab->builder() ? tab->builder()->linearFeatureNetwork() : nullptr);
     const bool tabChanged = tab != lastOpenWorldWidgetTab_;
     if (tabChanged) {
         lastOpenWorldWidgetTab_ = tab;

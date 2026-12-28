@@ -37,8 +37,13 @@ The core provides:
 
 Phase 3 environmental vegetation distribution consumes this field without
 changing its contract; see
-[`vegetation-density-fields.md`](vegetation-density-fields.md). It shares the
-same `EnvironmentalField` instance and does not add a second terrain sampler.
+[`vegetation-density-fields.md`](vegetation-density-fields.md). Phase 4
+terrain-aware linear features use the same field for route suitability
+(selective elevation/slope/curvature/ridge-valley/geology/rock/formation/
+moisture properties), geology-aware road surface choices, and the final
+shared field after optional road terrain adaptation; see
+[`terrain-aware-linear-features.md`](terrain-aware-linear-features.md). Both
+share one `EnvironmentalField` instance and add no second terrain sampler.
 
 The optional `GeologicalTerrainSurface` wrapper (enabled only when
 `environmentField.geologicalFormation.enabled` is true) modifies the final
@@ -437,8 +442,9 @@ verified; cross-platform transcendental functions (`Perlin2D`, `exp`, `pow`,
 - Phase 2 formation adds coherent regional/major/medium/fine geometry and
   bounded bake-time 2D horizontal warp, but no full hydraulic/thermal erosion,
   drainage/river simulation, material mixer changes, weather coupling,
-  SurfaceEffect masks or GPU field exist yet. Phase 3 tree/grass placement
-  consumes the CPU field; no packed GPU field upload, shader sampler or
+  SurfaceEffect masks or GPU field exist yet. Phase 3 tree/grass placement and
+  Phase 4 road/path route suitability, material adaptation and final terrain
+  field consume the CPU field; no packed GPU field upload, shader sampler or
   material/water coupling exists yet.
 - Cache invalidation is manual and point-keyed; callers that mutate terrain
   must include the finite-difference halo and invalidate/clear themselves.

@@ -17,6 +17,7 @@ class BoundingSphere;
 class ForestMask;
 class MaterialVegetationContext;
 class VegetationDensityField;
+class LinearFeatureNetwork;
 
 namespace tree {
 class TreeHandler;
@@ -63,6 +64,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const MaterialVegetationContext* vegetation = nullptr,
                               bool fullDensity = false,
                               const VegetationDensityField* densityField =
+                                  nullptr,
+                              const LinearFeatureNetwork* linearFeatures =
                                   nullptr);
 
 // Rasterizes the generated tree into a view atlas. The atlas is independent

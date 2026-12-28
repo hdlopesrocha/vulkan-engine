@@ -53,17 +53,22 @@ value-type snapshot with `algorithm`, an independent `classicFbm`
 (`OpenWorldSurface::Parameters`) block, an independent `fibonacci`
 (`FibonacciTerrainParameters`) block, an independent, default-disabled
 `environment` (`EnvironmentFieldConfig`) block containing the nested `formation`
-(`GeologicalFormationConfig`) controls, and an independent, default-disabled
+(`GeologicalFormationConfig`) controls, an independent, default-disabled
 `vegetationDensity` (`VegetationDensityConfig`) block for Phase 3 environmental
-vegetation distribution. Default construction chooses Classic fBM and
-initializes both terrain blocks from `OpenWorldTerrainConfig`. Editing one block
-never changes the others; `sanitize()` clamps/repairs invalid values, including
-the environment/formation and vegetation density blocks. The `.vkscene`
+vegetation distribution, and an independent, default-disabled `linearFeatures`
+(`LinearFeatureConfig`) block for Phase 4 terrain-aware roads/paths. Default
+construction chooses Classic fBM and initializes both terrain blocks from
+`OpenWorldTerrainConfig`. Editing one block never changes the others;
+`sanitize()` clamps/repairs invalid values, including the environment/formation,
+vegetation density and linear feature blocks. The `.vkscene`
 `terrainConfiguration` codec reads optional `environmentField` (with optional
-`geologicalFormation` nested object) and `vegetationDensity` objects and writes
-them deterministically; documents without them keep the disabled defaults. The
-vegetation density contract is
-[`vegetation-density-fields.md`](vegetation-density-fields.md).
+`geologicalFormation` nested object), `vegetationDensity` and `linearFeatures`
+objects and writes them deterministically; documents without them keep the
+disabled defaults. The vegetation density contract is
+[`vegetation-density-fields.md`](vegetation-density-fields.md); the Phase 4
+linear feature contract, curve/profile/route/terrain-grid/material/clearance
+rules and open-load order are
+[`terrain-aware-linear-features.md`](terrain-aware-linear-features.md).
 
 Per-tab ownership and build flow:
 
@@ -87,13 +92,19 @@ Per-tab ownership and build flow:
    conservative `TerrainColumnGrid`; the wrapper is used for terrain stamping,
    water clipping, the scene-local forest `heightFunction` and all height/SDF
    queries. When disabled, no wrapper/grid is allocated and the exact base
-   surface is used. The same step builds the optional read-only
-   `EnvironmentalField` from the selected/final surface, map box and selected
-   generator water level through `OpenWorldTerrain::createEnvironmentField()`
-   when `environment.enabled`, `formation.enabled` or
-   `vegetationDensity.enabled` is active (sharing the formation evaluator,
-   auto-building for vegetation even when the standalone field is off, and
-   adding an 8192-entry exact-point cache for vegetation if the caller left
+   surface is used. When `settings.linearFeatures.enabled` is true (Phase 4,
+   default off), route requests are resolved against a pre-road
+   `EnvironmentalField`, a `LinearFeatureNetwork` is built from authored +
+   resolved features, and when `terrainModificationEnabled` is true the
+   selected/geological surface is wrapped by `RoadModifiedTerrainSurface` (one
+   final conservative `TerrainColumnGrid`/SDF; disabled bypasses it exactly).
+   The same step builds the optional read-only `EnvironmentalField` from the
+   selected/final surface, map box and selected generator water level through
+   `OpenWorldTerrain::createEnvironmentField()` when `environment.enabled`,
+   `formation.enabled`, `vegetationDensity.enabled` or
+   `linearFeatures.enabled` is active (sharing the formation evaluator,
+   auto-building for vegetation/linear features even when the standalone field
+   is off, and adding an 8192-entry exact-point cache if the caller left
    capacity at zero); it is exposed by
    `SceneContentBuilder::environmentField()` and the field itself never mutates
    terrain/SDF. When `vegetationDensity.enabled` is true,
@@ -101,8 +112,14 @@ Per-tab ownership and build flow:
    `VegetationDensityField` evaluated from that same field and exposes it via
    `SceneContentBuilder::vegetationDensityField()`; the scene forest build
    receives it by shared pointer and the raymarch grass sampling job attaches
-   it for that build. Disabled vegetation density allocates nothing and keeps
-   the original material/heightmap behavior. The water layer is
+   it for that build. The same network is exposed by
+   `SceneContentBuilder::linearFeatureNetwork()`, passed to the grass job and
+   `BuildSettings::linearFeatures`, used for curved vegetation clearance, and
+   painted onto the opaque terrain via `PaintSignedDistanceOperation` +
+   `RoadPaintBrush` at `min(paintTileMeters, terrainTile)` after terrain
+   stamping (stored SDF values unchanged). Disabled vegetation density/linear
+   features allocate nothing and keep the original material/heightmap and
+   surface/SDF behavior. The water layer is
    stamped by `OpenWorldTerrain::stampWater()` as a two-tile-inset sea slab
    (top exactly at the selected config water level, default 0; bottom at half
    the map-box `kMinY`; four-tile / 64 m leaves). Opaque terrain above the
@@ -172,11 +189,22 @@ moisture/elevation influence, minimum spacing override, scene-local LOD
 distance, profile selection and a seven-mode debug preview: environmental
 suitability, density, geological influence, moisture influence, profile
 suitability, final placement distribution and 512 m chunk ownership/
-boundaries) and a read-only diagnostic sample readout at an entered world X/Z
+boundaries), a **Terrain-Aware Roads and Paths (Phase 4)** section (enable,
+terrain-modification and vegetation-clearance toggles, terrain grid/paint tile,
+add/delete road or path, feature/type/surface/width/shoulder/max grade/cut/fill/
+camber/adaptation controls, per-feature modify/clear toggles and clearance/
+falloff, control-point XZ/width/elevation editing with append/insert/remove,
+procedural route start/end/grid-step/hard-slope generation appending editable
+generated features, and a seven-mode CPU debug preview: road layout/frames/
+widths/shoulders/control points, route suitability cost, hard route constraints,
+terrain grade, cut/fill, vegetation clearance and 512 m affected chunks, plus a
+vertical profile comparison plot) and a read-only diagnostic sample readout at
+an entered world X/Z
 plus a cached CPU geological debug-map preview (formation class,
 regional/ridge/valley/erosion influence, layer distribution, refinement band);
-the applied field and vegetation density field pointers are passed on the main
-thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+the applied field, vegetation density field and linear-feature network pointers
+are passed on the main thread by `MyApp::syncOpenWorldTerrainWidget()` and
+cleared outside Open World.
 The scene-local `vegetationDensity.lodDistanceMeters` is used by
 `MyApp::effectiveVegetationLodDistance()` for the existing renderer's impostor/
 card hand-off while enabled; it never changes placement.
@@ -248,3 +276,20 @@ from tab switching or mere draft edits.
   `logs/vegetation-density-fields/`; Maximum-mode Open World runtime evidence
   (Classic enabled/disabled and Fibonacci enabled) is in the same log task
   folder; see [`../reports/vegetation_density_fields.tex`](../reports/vegetation_density_fields.tex).
+- `scripts/test_linear_features.sh` (`tests/linear_feature_test.cpp`, 136
+  checks): Phase 4 config/style/request codec and scene-local settings,
+  data-driven types, variable-width Hermite curves/arc-length/degenerate/
+  sharp-turn/explicit-up frames/closest point, vertical grade/cut-fill profile
+  and feasibility reporting, route hard/soft suitability and bounded
+  deterministic A* generation/editability, network hits/camber-banking/
+  continuity/bounds/modification disables, existing material resolver/road
+  paint brush delegation, curved natural vegetation clearance and density-field
+  integration, conservative modified terrain wrapper/SDF/disabled parity,
+  incremental height/slope equivalence, order/duplicate overlap, negative/large
+  coordinates and chunk/query-order independence. Companion
+  `scripts/bench_linear_features.sh` and
+  `scripts/generate_linear_feature_maps.sh` write CPU benchmark/maps under
+  `logs/terrain-aware-linear-features/`; Maximum-mode Open World Classic and
+  Fibonacci enabled/disabled runtime logs/scenes/screenshots are in the same
+  task folder; see
+  [`../reports/terrain_aware_linear_features.tex`](../reports/terrain_aware_linear_features.tex).

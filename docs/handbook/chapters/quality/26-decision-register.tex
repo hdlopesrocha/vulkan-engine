@@ -98,6 +98,7 @@ ADR-45 & \statusCurrent & Human-environment interaction, contact and manipulatio
 ADR-46 & \statusCurrent & Human-to-human social interaction and nonverbal communication layer: persisted \code{CharacterSocialProfile}, social model (participants, roles, relationships, intent, attention, conversation, expression, personal space, gestures, history, priorities, 12 phases), deterministic \code{CharacterSocialRuntime} (gaze/eye contact with limits/breaks/asymmetric blinks, conversational posture/personal space, procedural gesture IK/crossfade/interruption, coordinated handshake/fist bump/high five/hand-to-shoulder/supportive touch with penetration correction, 12 action-composed facial states, turn-taking/listener reactions, group formation/joining/leaving, event priorities/limited reactors, explicit behavioural variation), 12-demo four-view \code{HumanSocialInteractionValidationProject}, 22nd Studio Social Interaction section with multi-character packed SDF bodies and debug overlay, and 48-sequence validation scene; analytic approximations only, legacy contracts unchanged. & \fpath{src/core/character/CharacterSocialProfile.*}, \fpath{src/core/character/CharacterSocialGreetingStyle.*}, \fpath{src/world/characters/CharacterSocial*}, \fpath{src/world/characters/HumanSocialInteractionValidationProject.*}, \fpath{assets/scenes/human-social-interaction-validation.vkscene}, \fpath{docs/human_social_interaction_upgrade.tex}. \\
 ADR-44 & \statusCurrent & Procedural human locomotion, gait, balance, IK, posture and gesture system: persisted \code{CharacterMovementProfile}, analytic \code{CharacterGroundSurface} presets and four-lane validation scene, central \code{CharacterLocomotionController}, analytic shared-hinge two-bone IK, fixed-step \code{CharacterLocomotionRuntime} (interpolation/pause/seek/replay), 18-sequence \code{HumanLocomotionValidationProject}, Studio Locomotion section and 16 \code{Character.Locomotion.*} channels; legacy gait/walk/anatomy validation preserved. & \fpath{src/core/character/CharacterMovementProfile.*}, \fpath{src/world/characters/CharacterLocomotion*}, \fpath{src/world/characters/CharacterGroundSurface.*}, \fpath{src/world/characters/HumanLocomotionValidationProject.*}, \fpath{assets/scenes/human-locomotion-validation.vkscene}, \fpath{src/app/controllers/HumanCharacterStudioController.cpp}, \fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp}, \fpath{docs/human_locomotion_animation_upgrade.tex}. \\
 ADR-43 & \statusCurrent & Full-body anatomical integration and biomechanics: coherent bone-local/world frame helpers, coupled skeletal articulation (scapulothoracic rhythm, distributed spine/neck detail, radius/ulna and forearm twist, subtalar and patella tracking), pose-derived muscle activation with antagonist co-contraction, region-weighted soft-tissue compliance/joint folds, region-pair self-intersection diagnostics with tolerances/exclusions and bounded corrective offsets, 36 pose presets, running gait approximation, partial dependency-driven deformer rebuilds with root-motion fast path, Studio Biomechanics \& Movement section (19 sections) and 42 appended biomech sweep frames (185 total). Deterministic analytic approximations, not FEM/physics. & \fpath{src/core/character/CharacterBiomechanicsProfile.hpp}, \fpath{src/core/character/CharacterMuscleActivationSolver.hpp}, \fpath{src/core/character/BiomechanicalPoseSolver.hpp}, \fpath{src/geometry/character/CharacterIntersectionDetector.hpp}, \fpath{src/geometry/character/CharacterAnatomyBuilder.cpp}, \fpath{src/geometry/character/CharacterAnatomyDeformer.cpp}, \fpath{src/app/controllers/HumanCharacterStudioController.cpp}, \fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp}, \fpath{docs/human_full_body_biomechanics_upgrade.tex}. \\
+ADR-49 & \statusCurrent & Optional Phase 4 terrain-aware linear features: world-space variable-width Hermite curves/frames, constrained vertical profile layers, bounded deterministic A* route suitability over the existing environmental field, one conservative \code{RoadModifiedTerrainSurface} final grid/SDF, existing-material paint via \code{PaintSignedDistanceOperation} and \code{RoadPaintBrush}, curved natural-edge vegetation clearance through existing density/tree/grass paths, scene-local controls/debug maps and spatially limited incremental network/grid updates; disabled by default with no new GPU resource or renderer. & \fpath{src/world/linear/}, \fpath{src/world/scenes/components/OpenWorldTerrain.hpp}, \fpath{src/world/terrain/TerrainColumnGrid.*}, \fpath{src/ui/widgets/OpenWorldTerrainWidget.*}, \fpath{docs/specs/terrain-aware-linear-features.md}, \fpath{docs/reports/terrain_aware_linear_features.tex}. \\
 \bottomrule
 \end{longtable}
 
@@ -1262,6 +1263,48 @@ musculature cameras and 19 muscle sweep frames. \textbf{Evidence:}
 
 \paragraph{ADR-48 --- Optional Phase 2 geological formation over the shared final heightfield (\statusCurrent).}
 \textbf{Context:} Phase 1 exposed deterministic terrain-derived geology fields but did not modify terrain geometry; the Open World needed coherent large-scale geological structures and multi-scale refinement without replacing either generator, breaking the conservative heightfield SDF or adding runtime per-LOD noise. \textbf{Decision:} add a scene-local, default-disabled \code{GeologicalFormation} evaluator with four ordered wavelength bands (regional uplift/basin/mountain systems, major ridges/valleys/escarpments, medium detail + analytic strata terraces/hardness, bounded fine rock fractures/channels), a safely clipped bi-Lipschitz bake-time 2D base-coordinate horizontal warp, and a \code{GeologicalTerrainSurface} wrapper that bakes one final \code{TerrainColumnGrid} via \code{bakeFromHeights()} before the existing conservative slope envelope. Disabled formation bypasses the wrapper and forwards bit-exactly to both \code{OpenWorldSurface} and \code{FibonacciTerrainSurface}; enabled formation is baked once and shared across octree LODs with no runtime band evaluation. Phase 1 \code{EnvironmentalField} shares the formation evaluator and exposes five selective metadata bits (formation class, structure influences, layer id, bedding orientation, active refinement band). No erosion/drainage solver, runtime 3D warp, GPU field buffer, material mixer or downstream placement coupling is added. \textbf{Consequences:} deterministic coherent geological geometry on both generators with bounded warp (measured sampled Jacobian \(\le0.35\)), 2,105,432 B final grid plus 200 B formation object when enabled, exact zero-overhead disabled path; 66 Phase 2 checks and all terrain regressions pass; Maximum-mode Classic/Fibonacci formation and disabled runtime captures are validation-clean. \textbf{Evidence:} \fpath{docs/reports/geological_terrain_formation.tex}, \fpath{docs/specs/geological-terrain-formation.md}, \fpath{src/world/environment/GeologicalFormation.*}, \fpath{src/world/terrain/GeologicalTerrainSurface.*}, \fpath{tests/geological_terrain_formation_test.cpp}, \fpath{logs/geological-terrain-formation/}.
+
+\paragraph{ADR-49 --- Optional Phase 4 terrain-aware linear features (\statusCurrent).}
+\textbf{Context:} Open World terrain had no reusable road/path model, route
+suitability planning, terrain cut/fill adaptation, material painting or
+vegetation clearance for roads and paths, while Phase 1/2 fields, the
+conservative heightfield grid/SDF, octree material paint and Phase 3
+vegetation density fields already supplied the required CPU seams. A
+standalone road renderer/SDF primitive would fracture the single terrain SDF
+and LOD contract. \textbf{Decision:} add a scene-local, default-disabled
+module under \fpath{src/world/linear/} with one public type per header:
+variable-width Catmull-Rom/Hermite curves with arc-length frames, four-layer
+vertical profile with grade/cut-fill projection and honest feasibility
+reporting, bounded deterministic A* route suitability over the existing
+\code{EnvironmentalField} (hard water/slope/grade vs soft terrain/geology/
+moisture/ridge costs), and a \code{LinearFeatureNetwork} spatial query layer.
+Wrap the selected/geological surface in one conservative
+\code{RoadModifiedTerrainSurface} final \code{TerrainColumnGrid}/SDF; paint
+road/shoulder materials on the existing opaque octree at a finer paint tile
+through \code{PaintSignedDistanceOperation} and \code{RoadPaintBrush} using
+only existing material indices with geological adaptation; feed curved
+natural-edge clearance into the existing \code{VegetationDensityField}/tree/
+grass gates; keep generated routes ordinary editable features; integrate
+Open World settings/codec, load order, widget controls, seven-channel debug
+preview, offline both-generator maps, tests and benchmark. Incremental edits
+reuse unchanged curves and recompute only dirty terrain nodes plus local
+conservative slope windows; the widget Apply path remains the existing
+deferred full rebuild. \textbf{Consequences:} no new GPU buffer/texture/shader/
+binding/material mixer/terrain sampler/SDF primitive/vegetation renderer is
+added; disabled scenes bypass network/wrapper/paint/clearance exactly.
+136 dedicated checks plus all Phase 1--3/terrain/document/vegetation
+regressions pass; \code{make -j8 debug} is warning-free; Maximum-mode Classic
+and Fibonacci enabled/disabled Open World runs exit 0 with zero validation
+errors (3 features painted in 14.1/20.6\,ms, default 8\,m modified grid
+1,050,625 nodes/12.61\,MB). The model is deterministic geometric/material/
+clearance data, not traffic/AI-navigation/hydrology/erosion/bridge/tunnel/
+railway engineering; steep cross-island profiles report constraints infeasible
+honestly. \textbf{Evidence:} \fpath{docs/specs/terrain-aware-linear-features.md},
+\fpath{docs/reports/terrain_aware_linear_features.tex},
+\fpath{src/world/linear/}, \fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/world/terrain/TerrainColumnGrid.*},
+\fpath{tests/linear_feature_test.cpp},
+\fpath{logs/terrain-aware-linear-features/}.
 
 \section{Retired and rejected approaches}
 

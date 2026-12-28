@@ -1,5 +1,6 @@
 #include "src/world/trees/TreeImpostor.hpp"
 
+#include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/vegetation/MaterialVegetationContext.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 
@@ -858,12 +859,20 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                               const MaterialVegetationContext* vegetation,
                               bool fullDensity,
                               const VegetationDensityField* densityField,
+                              const LinearFeatureNetwork* linearFeatures,
                               std::vector<glm::vec3>* globalAccepted) {
     FamilyForest layout;
     layout.family = family;
     if (maxTrees == 0) return layout;
     const bool environmental =
         densityField != nullptr && densityField->valid();
+    const bool fieldClearance =
+        environmental && densityField->hasFeatureClearance();
+    const LinearFeatureNetwork* clearanceNetwork =
+        (!fieldClearance && linearFeatures != nullptr &&
+         linearFeatures->valid())
+            ? linearFeatures
+            : nullptr;
 
     constexpr float kMargin = 384.0f;
     // Mapped OSM woodland uses one candidate per 32 m cell; the unmasked
@@ -985,6 +994,11 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
+            float roadClearance = 1.0f;
+            if (clearanceNetwork != nullptr) {
+                roadClearance = clearanceNetwork->vegetationClearanceAt(x, z);
+                if (roadClearance <= 0.001f) continue;
+            }
             float baseLandDensity = landbrush::treeDensity(material);
             if (vegetation != nullptr && material >= 0) {
                 const VegetationSample veg =
@@ -992,6 +1006,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                                          column.normal);
                 baseLandDensity = veg.density.w;
             }
+            if (clearanceNetwork != nullptr)
+                baseLandDensity *= roadClearance;
             float landDensity = baseLandDensity;
             float environmentalDensity = 1.0f;
             if (environmental) {
@@ -1082,6 +1098,17 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
+
+            if (clearanceNetwork != nullptr) {
+                const float clearance =
+                    clearanceNetwork->vegetationClearanceAt(x, z);
+                if (clearance <= 0.001f) continue;
+                const uint32_t clearanceHash = hashU32(key ^ 0x5bd1e995u);
+                const float gate =
+                    static_cast<float>(clearanceHash & 0x00ffffffu) /
+                    16777216.0f;
+                if (gate > clearance) continue;
+            }
 
             if (environmental) {
                 VegetationDensitySample densitySample;
@@ -1462,13 +1489,19 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
-            float landDensity = landbrush::treeDensity(material);
+            float roadClearance = 1.0f;
+            if (clearanceNetwork != nullptr) {
+                roadClearance = clearanceNetwork->vegetationClearanceAt(x, z);
+                if (roadClearance <= 0.001f) continue;
+                if (random01(rng) > roadClearance) continue;
+            }
+            float landDensity = landbrush::treeDensity(material) * roadClearance;
             const ForestConfiguration* forestConfig = nullptr;
             if (vegetation != nullptr && material >= 0) {
                 const VegetationSample veg =
                     vegetation->sampleAt(static_cast<uint32_t>(material), position,
                                          column.normal);
-                landDensity = veg.density.w;
+                landDensity = veg.density.w * roadClearance;
                 forestConfig = veg.forest;
                 if (forestConfig != nullptr) {
                     if (!vegetation->treeCandidateAccepted(position, *forestConfig))
@@ -1597,7 +1630,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const ForestMask* forestMask,
                               const MaterialVegetationContext* vegetation,
                               bool fullDensity,
-                              const VegetationDensityField* densityField) {
+                              const VegetationDensityField* densityField,
+                              const LinearFeatureNetwork* linearFeatures) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
@@ -1611,7 +1645,7 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
         layout[family] = findFamilyForest(
             heightMap, mapVolume, static_cast<treebiome::Family>(family),
             treesPerFamily, occupiedCenters, forestMask, vegetation,
-            fullDensity, densityField,
+            fullDensity, densityField, linearFeatures,
             environmental ? &environmentalAccepted : nullptr);
     }
     return layout;

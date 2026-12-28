@@ -1,0 +1,712 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Terrain-Aware Roads, Paths and Reusable Linear Landscape Features\\
+\large Phase 4 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Terrain-Aware Roads, Paths and Reusable Linear Landscape Features: Phase 4 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{Task type:} production implementation of Phase 4
+terrain-aware roads, paths and reusable linear landscape features over both
+Open World terrain algorithms (Classic fBM and Fibonacci Curves).\par
+\noindent\textbf{Prerequisites verified:} the Phase 1, Phase 2 and Phase 3
+reports exist and were read; the live Phase 1/2/3 source and tests were
+treated as authoritative and re-run green (121, 66 and 76 checks). Existing
+curve/road, terrain grid, SDF paint, material index, vegetation and Open World
+systems were audited before adding the module.\par
+\noindent\textbf{Documentation scope:} documentation changes for this task are
+confined to \fpath{docs/} (this report, the new specification, indexes,
+cross-spec updates and the handbook section/figure/decision register).\par
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+The implemented system adds an optional, default-disabled, deterministic
+terrain-aware linear-feature layer to Open World scenes. It is not a
+replacement terrain, octree, material-mixer, vegetation-renderer or road-only
+renderer: roads and paths are data-driven linear features evaluated in world
+space, adapted through the existing height/SDF terrain contract, painted with
+existing scene material indices through the existing octree paint operation,
+and used as curved vegetation-clearance masks in the existing tree/grass
+placement paths. Disabling the block leaves the original surfaces, SDF,
+materials, vegetation and rendering behavior untouched.
+
+The main contributions are:
+
+\begin{itemize}
+  \item a one-public-type-per-header module under \fpath{src/world/linear/}
+  with data-driven road types (main, secondary, rural, dirt track) and path
+  types (walking, hiking), shared style controls, ordered control points with
+  variable width/up/elevation constraints, stable ids and a
+  \code{terrainConfiguration.linearFeatures} JSON codec;
+  \item deterministic Catmull-Rom/Hermite curves with arc-length sampling,
+  variable-width interpolation, robust duplicate/short-segment cleanup,
+  explicit-up stable frames and closest-point/curvature queries;
+  \item a deterministic bounded A* route planner over the existing
+  \code{EnvironmentalField}, separating hard water/slope/grade constraints
+  from soft slope, curvature/ridge/valley, geology, rock-exposure, moisture,
+  elevation and corridor costs, returning editable regular
+  \code{LinearFeature} control points;
+  \item separate original-terrain, desired, adapted and cut/fill vertical
+  profile layers with elevation anchors, grade projection, cut/fill bounds,
+  camber and signed curvature-responsive banking;
+  \item a conservative \code{RoadModifiedTerrainSurface} wrapping the selected
+  Classic/Fibonacci/geological surface in one final \code{TerrainColumnGrid},
+  reusing the existing bilinear heightfield conservative SDF contract and
+  supporting spatially limited incremental updates of dirty nodes and local
+  slope-envelope windows;
+  \item material integration via \code{PaintSignedDistanceOperation} and a
+  \code{RoadPaintBrush} that paints existing \code{SceneMaterialTable} indices
+  (Asphalt 13, Stone paths 75--77, dirt/gravel/pebble/rock indices 1, 8, 10,
+  15, 21, 49, 50, 66, 7/17/24/25) with geology/soil/exposure adaptation and
+  inner-shoulder/outer-terrain delegation preserving stored SDF values;
+  \item curved, natural-edge vegetation clearance integrated through the
+  existing \code{VegetationDensityField} spatial path with direct fallback
+  gates in the existing tree and grass samplers when Phase 3 density is off;
+  \item scene-local Open World controls for enable/create/edit/delete, type,
+  width, shoulder, grade, cut/fill, adaptation, surface, route generation
+  between two points and modification/clearance toggles; a seven-channel CPU
+  debug preview plus vertical profile comparison, offline maps for both
+  generators and a CPU benchmark;
+  \item evidence: 136-check dedicated test suite, all affected regression
+  suites green, zero-warning debug build, Maximum-mode Classic enabled/disabled
+  and Fibonacci enabled/disabled runtime logs with zero validation errors,
+  fresh benchmark and both-generator debug fixtures.
+\end{itemize}
+
+\section{Prerequisite verification and existing architecture audit}
+
+The live repository was audited before implementation. The existing
+\code{RoadSpline} (uniform Catmull-Rom in 3D) and \code{RoadDistanceFunction}
+(width/height slab around a spline with optional spherical caps) are used by
+\code{paintInlandRivers()} with \code{PaintSignedDistanceOperation} and
+\code{RiverPaintBrush} to paint OSM rivers and their HSV marker into opaque
+terrain; that legacy river path was preserved. \code{PaintSignedDistanceOperation}
+combines shapes as \(\min(\text{existing},\max(\text{existing},\text{shape}))\)
+and \code{paintsVertices=true}, so it preserves every stored SDF value while
+updating node material/HSV state; \code{Octree::shape()} calls the
+position-aware \code{painter.paint(node, nodeCenter)} on materialized nodes.
+\code{TerrainColumnGrid} already bakes bilinear heights plus a conservative
+per-node slope envelope and conservative signed heightfield distance for both
+Classic \code{OpenWorldSurface} and \code{FibonacciTerrainSurface};
+\code{GeologicalTerrainSurface} demonstrated wrapping a base surface with one
+final \code{TerrainColumnGrid}. The \code{EnvironmentalField} already exposes
+elevation, slope, orientation, curvature, ridge/valley, geological/soil class,
+rock exposure/hardness, formation metadata and static moisture; Phase 3
+\code{VegetationDensityField} already provides a coherent spatial variation
+multiplier and shared hooks in \code{VegetationSampler},
+\code{PendingRaymarchSamples}, \code{TreeImpostor}, \code{BiomeForestBuilder},
+\code{OpenWorldTerrain} and \code{OpenWorldTerrainWidget}. Existing
+\code{LandBrush} material indices were verified from the scene material table
+(Asphalt\_001 = 13, Stone\_Path\_001..003 = 75..77, Ground\_Dirt\_007 = 1,
+Ground\_Dirt\_008 = 21, Dirt\_006 = 66, Pebbles\_005/006 = 49/50, sand 8/10,
+rough rocks 7/17/24/25, Canyon\_Rock\_001 = 15).
+
+Design decisions taken from that audit:
+
+\begin{itemize}
+  \item Keep \code{RoadSpline}/\code{RoadDistanceFunction} for paint-shape
+  ribbons where practical; add a new variable-width world-space curve/profile/
+  network module rather than overloading the legacy uniform spline.
+  \item Keep terrain modification in one conservative final
+  \code{TerrainColumnGrid} wrapper over the selected/geological surface, so
+  all existing octree LODs and the raymarcher observe one continuous SDF;
+  never add a second terrain sampler, QEF/Marching Cubes/Dual Contouring/
+  Surface Nets stage or disconnected road geometry renderer.
+  \item Paint roads with the existing \code{PaintSignedDistanceOperation} and
+  existing material indices instead of a new shader material or mixer; paint
+  only on the opaque terrain octree at a finer paint tile.
+  \item Feed clearance into the existing vegetation density spatial path (and
+  existing tree/grass gates when that field is disabled), retaining the
+  existing vegetation renderers and 32\,m forest lattice.
+  \item Keep authored and generated linear-feature data scene-local in
+  \code{OpenWorldTerrainSettings::linearFeatures}; disabled by default.
+\end{itemize}
+
+\section{Implemented architecture, files and ownership}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners, align=center, inner sep=3pt,
+              minimum height=9mm, line width=0.6pt},
+  ex/.style={box, draw=blue!55!black, fill=blue!5},
+  new/.style={box, draw=orange!70!black, fill=orange!9},
+  arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[ex, text width=31mm] (base) at (-6.0,2.5)
+  {\textbf{Open World terrain}\\ Classic fBM / Fibonacci\\ + optional Phase 2 formation};
+\node[new, text width=34mm] (route) at (-1.8,2.5)
+  {\textbf{LinearFeatureConfig}\\ authored features + route requests\\ pre-road EnvironmentalField};
+\node[new, text width=31mm] (plan) at (2.4,2.5)
+  {\textbf{LinearRoutePlanner}\\ bounded A* hard/soft costs\\ editable generated features};
+\node[new, text width=34mm] (net) at (6.5,2.5)
+  {\textbf{LinearFeatureNetwork}\\ curves/profiles + spatial bins\\ hit/delta/clearance queries};
+\node[new, text width=34mm] (wrap) at (-1.8,0.0)
+  {\textbf{RoadModified}\\\textbf{TerrainSurface}\\ one final TerrainColumnGrid\\ conservative heightfield SDF};
+\node[ex, text width=31mm] (field) at (2.4,0.0)
+  {\textbf{EnvironmentalField}\\ final shared CPU field\\ + formation metadata};
+\node[ex, text width=34mm] (oct) at (6.5,0.0)
+  {\textbf{Existing octree / LOD}\\ final terrain SDF stamp\\ \textbf{PaintSigned}\\\textbf{DistanceOperation}};
+\node[new, text width=34mm] (brush) at (-5.8,-2.6)
+  {\textbf{RoadPaintBrush}\\ existing material indices\\ geology-aware surfaces};
+\node[new, text width=34mm] (clear) at (-1.8,-2.6)
+  {\textbf{Vegetation clearance}\\ curved/noisy edge factor\\ density/grass/tree gates};
+\node[ex, text width=31mm] (forest) at (2.4,-2.6)
+  {\textbf{Existing trees/grass}\\ BiomeForestBuilder\\ VegetationSampler};
+\node[ex, text width=34mm] (widget) at (6.5,-2.6)
+  {\textbf{Open World widget}\\ edit/generate + 7 debug modes\\ profile plot + offline maps};
+\draw[arr] (base) -- (route);
+\draw[arr] (route) -- (plan);
+\draw[arr] (route) -- (net);
+\draw[arr] (plan) -- (net);
+\draw[arr] (base) -- (wrap);
+\draw[arr] (net) -- (wrap);
+\draw[arr] (wrap) -- (field);
+\draw[arr] (field) -- (net);
+\draw[arr] (wrap) -- (oct);
+\draw[arr] (net) -- (oct);
+\draw[arr] (brush) -- (oct);
+\draw[arr] (net) -- (clear);
+\draw[arr] (clear) -- (forest);
+\draw[arr] (net) -- (forest);
+\draw[arr] (net) -- (widget);
+\end{tikzpicture}
+\caption{Phase 4 terrain-aware linear-feature data flow. Optional new modules
+are orange; existing terrain/environment/octree/vegetation/widget paths are
+blue. The selected/geological surface is optionally wrapped by one conservative
+modified grid; existing material paint, vegetation and debug consumers reuse
+the same immutable network.}
+\label{fig:linear-features-flow}
+\end{figure}
+
+All public types are in their own headers under \fpath{src/world/linear/} with
+matching implementation files for non-trivial behaviour:
+
+\begin{longtable}{@{}L{4.2cm}L{11.2cm}@{}}
+\toprule
+File(s) & Public type / responsibility \\
+\midrule
+\endfirsthead
+\toprule
+File(s) & Public type / responsibility \\
+\midrule
+\endhead
+\texttt{Linear\allowbreak Feature\allowbreak Type.\allowbreak hpp/\allowbreak .\allowbreak cpp} & \code{LinearFeatureType} enum/names and road vs path classification. \\
+\texttt{Linear\allowbreak Feature\allowbreak Surface.\allowbreak hpp/\allowbreak .\allowbreak cpp} & \code{LinearFeatureSurface} enum/names (Asphalt, Gravel, CompactedEarth, Dirt, Stone, NaturalTrail). \\
+\texttt{Linear\allowbreak Feature\allowbreak Style.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Shared cross-section/profile/adaptation/clearance/material style, \code{sanitize()} and built-in type presets. \\
+\texttt{Linear\allowbreak Feature\allowbreak Control\allowbreak Point.\allowbreak hpp}, \texttt{Linear\allowbreak Feature.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Ordered control point POD and \code{LinearFeature} model/id sanitizer. \\
+\texttt{Linear\allowbreak Route\allowbreak Request.\allowbreak hpp/\allowbreak .\allowbreak cpp}, \texttt{Linear\allowbreak Route\allowbreak Result.\allowbreak hpp} & Bounded route request controls and deterministic planner result (raw path + editable controls). \\
+\texttt{Linear\allowbreak Feature\allowbreak Config.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Scene-local configuration/sanitize and \code{terrainConfiguration.linearFeatures} JSON codec. \\
+\texttt{Linear\allowbreak Feature\allowbreak Frame.\allowbreak hpp}, \texttt{Linear\allowbreak Feature\allowbreak Curve.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Horizontal curve, variable width, up hints, arc-length support table, closest point and curvature. \\
+\texttt{Linear\allowbreak Feature\allowbreak Profile\allowbreak Point.\allowbreak hpp}, \texttt{Linear\allowbreak Feature\allowbreak Vertical\allowbreak Profile.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Four-layer vertical profile and grade/cut-fill projection/sampling. \\
+\texttt{Linear\allowbreak Feature\allowbreak Hit.\allowbreak hpp}, \texttt{Linear\allowbreak Feature\allowbreak Sample.\allowbreak hpp} & Nearest-hit query result and final orthonormal 3D profile sample. \\
+\texttt{Linear\allowbreak Route\allowbreak Cell\allowbreak Sample.\allowbreak hpp}, \texttt{Linear\allowbreak Route\allowbreak Planner.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Selective cell evaluation, bounded A* and request resolution. \\
+\texttt{Linear\allowbreak Feature\allowbreak Network.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Immutable world-space network, spatial bins, nearest/sample/delta/clearance queries, influence bounds, memory accounting and \code{withUpdatedFeature()}. \\
+\texttt{Linear\allowbreak Feature\allowbreak Material\allowbreak Resolver.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Surface/shoulder to existing \code{SceneMaterialTable} index + geology/soil/exposure selection. \\
+\texttt{Road\allowbreak Paint\allowbreak Brush.\allowbreak hpp/\allowbreak .\allowbreak cpp} & \code{BrushPainter} adapter preserving stored SDFs and delegating outer terrain/HSV to the existing base brush. \\
+\texttt{Road\allowbreak Modified\allowbreak Terrain\allowbreak Surface.\allowbreak hpp/\allowbreak .\allowbreak cpp} & Conservative final-grid \code{HeightFunction}/\code{SignedDistanceFunction} wrapper with spatially limited \code{updateNetwork()}. \\
+\bottomrule
+\end{longtable}
+
+Existing integration edits are localized:
+\code{OpenWorldTerrainSettings.hpp/.cpp} (embedded config and codec),
+\code{SceneContentBuilder.hpp} (virtual network getter),
+\code{OpenWorldTerrain.hpp} (route resolution/load order/wrapper/field/
+painting/paint brush helper/forest shared pointer),
+\code{TerrainColumnGrid.hpp/.cpp} (\code{heights()}, \code{replaceHeights()}
+and region slope update), \code{BiomeForestBuildSettings.hpp},
+\code{BiomeForestBuilder.cpp}, \code{TreeImpostor.hpp/.cpp},
+\code{VegetationDensitySample.hpp}, \code{VegetationDensityField.hpp/.cpp},
+\code{VegetationSampler.hpp/.cpp}, \code{PendingRaymarchSamples.hpp},
+\code{MyApp.cpp} and \code{OpenWorldTerrainWidget.hpp/.cpp}. The module is
+Vulkan-free CPU code; there are no new GPU resources, shaders, descriptors or
+materials. The dedicated fixtures/scripts are
+\fpath{tests/linear_feature_test.cpp},
+\fpath{tests/linear_feature_benchmark.cpp},
+\fpath{tests/linear_feature_debug_maps.cpp},
+\fpath{scripts/test_linear_features.sh},
+\fpath{scripts/bench_linear_features.sh} and
+\fpath{scripts/generate_linear_feature_maps.sh}. Existing standalone test
+scripts whose translation units now reference the new config/network sources
+were updated with the required \fpath{src/world/linear/} source files.
+
+\section{Curve, variable-width geometry and stable frames}
+
+A \code{LinearFeature} holds a stable id, name, type, \code{generated} flag,
+ordered \code{LinearFeatureControlPoint}s (\code{glm::vec3 position} with Y
+unused unless constrained, optional width override, \code{up} hint and optional
+elevation constraint) and one \code{LinearFeatureStyle}. The
+\code{LinearFeatureCurve} cleans non-finite/consecutive duplicate XZ points
+(<0.05\,m), computes endpoint chord tangents and interior Catmull-Rom tangents
+\(0.5(d_0+d_1)\) limited to \(1.5\min(|d_0|,|d_1|)\), and evaluates cubic
+Hermite segments:
+\[
+  P(u)=h_{00}(u)P_i+h_{10}(u)m_i+h_{01}(u)P_{i+1}+h_{11}(u)m_{i+1},\quad u\in[0,1].
+\]
+Widths interpolate linearly between control widths (invalid/non-positive
+override inherits style width; absolute clamp \([0.25,128]\)\,m). Up hints are
+interpolated and normalized; zero/invalid up defaults to world Y-up
+\((0,1,0)\). A support polyline with 16 subdivisions per segment is resampled
+by chord length into an arc-length table. Sampling across a control-point
+boundary uses the shared corner as \(u=0\) of the upper segment (a defect found
+during testing that otherwise jumped backward across support spans was fixed
+and covered by tests). \code{sampleAtDistance()} and
+\code{sampleNormalized()} return finite positions, unit tangents, right
+laterals \((-t_y,t_x)\), up hints, width and arc length;
+\code{closestPoint()} returns Euclidean distance, signed lateral dot, centre
+arc length and frame; curvature is the signed tangent-angle difference over a
+finite arc-length window (clamped to \(\pm0.5\,\mathrm{m}^{-1}\)). Degenerate
+(<2 clean points or tiny length) curves are invalid.
+
+In \code{LinearFeatureNetwork::sampleFeature()}, the horizontal curve is
+combined with the adapted elevation and longitudinal grade into a right-handed
+orthonormal 3D frame: \code{forward = normalize(tangent.x, grade, tangent.y)},
+the up hint is projected perpendicular to forward (with deterministic
+fallbacks), \code{lateral = normalize(cross(forward, upHint))} and
+\code{up = cross(lateral, forward)}. This avoids frame twist and supports
+explicit control-point up vectors while keeping world Y-up by default. Tests
+cover straight/variable-width curves, arc-length monotonicity, 90-degree
+sharp-turn tangent continuity/length/orthonormality, exact control-point
+pass-through, explicit up normalization, degenerate rejection and closest-point
+lateral/distance/arc-length accuracy.
+
+\section{Route suitability and bounded deterministic generation}
+
+\code{LinearRoutePlanner::evaluateCell()} samples only the existing
+\code{EnvironmentalField} property mask
+\code{Elevation | Slope | Orientation | Curvature | RidgeValley |
+GeologicalClass | RockExposure | RockHardness | FormationClass |
+FormationStructure | Moisture}. It invents no hydrology, climate or new
+physical simulation. Hard constraints are water
+(\code{elevation <= waterLevel + hardMinElevationAboveWater}) and excessive
+terrain slope (\code{slope > hardMaxSlope}); both mark the cell blocked. Soft
+cell suitability cost is
+\begin{align*}
+c &= \max\bigl(0.10,\; 1 + 4 w_s S^2
+  + w_c \min(1,250|\kappa|)
+  + w_r R - w_v V + w_e E_{\text{rock}} \\
+  &\qquad + w_g (g_{\text{class}} + 0.7 f_{\text{on}} g_{\text{form}})
+  + w_m \operatorname{smoothstep}(0.55,0.92,M_{\text{moisture}})
+  + 0.30 \min(1,0.5 H_{\text{rock}})\bigr),
+\end{align*}
+where \(S\) is slope, \(\kappa\) curvature, \(R,V\) ridge/valley scores,
+\(E_{\text{rock}}\) rock exposure, \(H_{\text{rock}}\) hardness,
+\(M_{\text{moisture}}\) static field moisture, \(f_{\text{on}}\) formation
+enablement and \(g_{\text{class}}/g_{\text{form}}\) deterministic class costs
+(exposed rock highest, valley/alluvial low, mountain/ridge high). A* edge
+cost adds diagonal factor \(\sqrt{2}\), terrain grade energy
+\(w_{\text{elev}}\Delta h^2\cdot 8\), corridor drift
+\(w_{\text{corridor}}\cdot 4\,d_{\text{line}}/L\), a small seeded cell-noise
+term \(0.02\) and a minimum edge cost, with straight-line heuristic
+\(0.30\cdot \text{distance}/\text{step}\). Search bounds are the endpoint
+corridor padded by \code{searchPaddingMeters} and clamped to field bounds,
+with grid dimensions clamped to at most \(256\times256\) cells (explicitly
+bounded work). Diagonal moves may not squeeze through two blocked orthogonal
+cells; per-edge elevation grade over horizontal distance is rejected above
+\code{hardMaxGrade}; exact start/end points are validated and start/end cells
+are tolerated for endpoint proximity. Priority ordering uses
+\((\text{fScore},\text{cellIndex})\) for deterministic tie-breaking.
+
+The result retains raw \code{pathPoints} and produces editable
+\code{controlPoints} by RDP simplification with tolerance
+\(\max(\text{simplifyTolerance},\;0.35\,\text{gridStep})\), even
+down-sampling to at most 64 points, moving-average smoothing passes with
+endpoints fixed and duplicate removal (>0.25\,m). Tests cover hard water and
+slope rejection, a dry detour around a water basin, exact endpoints,
+bit-deterministic repeat plans, alternate seeds, corridor-weight sensitivity,
+hard-grade failure, water-start rejection and deterministic request
+resolution. \code{resolveRequests()} runs configured requests in order, skips
+failures and appends generated \code{LinearFeature}s with stable request
+id/name/type, default type style and \code{generated=true}; authored features
+are preserved. The widget route button plans against the applied field and
+appends an editable generated feature into the draft. Generated features can
+be edited and rebuilt through the ordinary network; serialized route requests
+regenerate deterministically instead of mutating authored feature storage.
+
+\section{Vertical profile, cross-section and conservative terrain/SDF}
+
+The vertical profile keeps four distinct layers per sampled centreline
+position: original \code{terrainElevation} from the shared height function,
+\code{desiredElevation} with explicit control-point elevation anchors and
+moving \code{[0.25,0.5,0.25]} smoothing preserved at anchors, and
+\code{adaptedElevation} initialized from desired. The adapted layer is
+projected by alternating forward/backward grade clamps
+(\(|\Delta a|\le \text{maxGrade}\cdot\text{spacing}\)) and cut/fill box
+clamps (\(\text{terrain}-\text{maxCutDepth}\le a\le
+\text{terrain}+\text{maxFillHeight}\)) for up to 512 iterations to
+\(10^{-5}\) change; \code{grade} uses central/one-sided differences and
+\code{cutFillMeters = adapted - terrain}. \code{constraintsFeasible} is true
+only if max absolute grade and min/max cut-fill satisfy the configured bounds
+within numeric tolerance. When terrain and budget make both constraints
+mutually impossible, cut/fill bounds remain enforced and feasibility reports
+false rather than claiming impossible grades; tests verify a feasible rolling
+profile, an anchor, separate layers, sampling interpolation and the honest
+tight-budget boundary.
+
+The network cross-section is evaluated from the closest curve frame by radial
+Euclidean centreline distance (rounded endpoint caps avoid extending a strip
+past road endpoints): road core elevation is
+\(\text{adapted} - \text{camber}\,r - \text{bankCross}\cdot\ell\), where
+\(\text{bankCross}=\operatorname{clamp}(40\kappa,-1,1)\cdot
+\text{banking}\cdot\text{maxBankingCrossfall}\) is a signed crossfall that
+tilts opposite sides on curves. Shoulders continue the side-specific edge
+elevation with \code{shoulderOutwardSlope}. Outside the shoulder, the clamped
+edge delta is faded with \code{smoothstep} over
+\(|\Delta_{\text{edge}}|\cdot\text{runPerRise}\) to untouched terrain; both
+elevation and influence weight reach zero continuously and the transition
+runout is bounded by the configured cut/fill limits, keeping influence bounds
+conservative even next to cliffs. \code{heightDeltaAt()} combines multiple
+overlapping features by influence weight, clamps each feature delta to
+\([-\text{maxCutDepth},+\text{maxFillHeight}]\), scales by
+\code{terrainAdaptation}, and returns zero when global or per-feature
+modification is disabled. Influence bounds use the maximum half-width,
+shoulder, cut/fill/clearance/paint margins plus a 2\,m safety margin, and
+clearance extent includes the maximum edge-noise variation.
+
+\code{RoadModifiedTerrainSurface} composes the selected base or geological
+\code{HeightFunction}+\code{SignedDistanceFunction} with the network. Unless
+terrain modification is disabled, Open World wraps the surface before
+building the final environmental field and stamping terrain. It bakes one
+final \code{TerrainColumnGrid} at step
+\(\max(1,\min(\text{requestedStep},\text{config.terrainGridStepMeters}))\)
+(default 8\,m in Open World because the terrain tile is 16\,m), evaluating
+each node from cached base heights plus network delta, clamped inside the map
+Y margin. Slope bounds use the existing conservative probe-radius algorithm
+(probe radius \(4\,\text{step}\)). Heights query bilinear interpolation;
+distance returns the conservative signed lower bound
+\[
+d(p)=\operatorname{sign}(p_y-H(x,z))\,
+  \min\!\left(\frac{|p_y-H(x,z)|}{\sqrt{1+S_{\text{upper}}^2}},\;
+  r_{\text{probe}}\right),
+\]
+inside the baked grid, with global-slope fallback outside, matching the
+existing terrain SDF contract (negative below, positive above, never
+overestimated). Containment stays conservatively \code{Intersects} inside the
+modified domain. Disabling modification bypasses the wrapper and yields zero
+deltas; a disabled wrapper bakes base node heights bit-exactly. No new SDF
+primitive, QEF, Marching Cubes, Dual Contouring or Surface Nets stage exists.
+
+For local edits, \code{LinearFeatureNetwork::withUpdatedFeature()} reuses
+unchanged shared curve pointers and re-evaluates only the matching feature;
+\code{RoadModifiedTerrainSurface::updateNetwork()} dirties only old/new
+influence rectangles of features whose curve pointer changed (or whole-network
+bounds for a fresh/reordered network), re-evaluates those grid nodes from
+cached base heights, and calls the new
+\code{TerrainColumnGrid::replaceHeightsInRegion()}, which recomputes only
+slope-envelope nodes within the probe window of changed cells and rescans the
+scalar global maximum. Tests verify the updated height grid, conservative SDF
+and slope envelope equal a fresh full bake while touching a small node
+fraction.
+
+\section{Materials and vegetation interaction}
+
+Road material painting reuses the existing paint-only SDF operation and the
+existing opaque terrain octree. For each valid feature,
+\code{OpenWorldTerrain::paintLinearFeatures()} samples the network every
+$\sim$8\,m (capped at 1024 controls) into an existing \code{RoadSpline} and
+\code{RoadDistanceFunction} ribbon whose conservative sphere bounds include
+road width, shoulder, paint margin, terrain tile and maximum cut/fill extent.
+The octree is painted at \code{min(config.paintTileMeters, terrainTile)}
+(default 4\,m, bias $\max(1,\text{tile}/4)$).
+\code{RoadPaintBrush::paint(node, center)} queries the nearest network feature:
+inside the road core it resolves the feature surface; in the inner 55\% of
+the shoulder it resolves a compacted/gravel shoulder; the outer shoulder and
+outside delegate to the existing terrain brush, and \code{paintHSV()} delegates
+to the base brush so authored terrain tint is preserved. Material choice may
+sample the shared final \code{EnvironmentalField} (geological class, rock
+exposure, soil class, depth) with a deterministic position/feature seed.
+\code{LinearFeatureMaterialResolver} maps to existing material indices only:
+Asphalt 13; Stone 75--77; Gravel exposed rock 15, sedimentary/rock 49,
+gravelly/alluvial 50 or seeded 49/50; CompactedEarth rough-rock 7/17/24/25,
+alluvial 1, sandy 10, gravelly 50 or seeded 1/66; Dirt rough-rock/alluvial 1/
+sandy 8/gravelly 49/sedimentary 66 or seeded 21/66; NaturalTrail rough-rock/
+alluvial 1/sandy 10/gravelly 49/sedimentary 21 or seeded 21/66. Shoulders map
+Asphalt/Stone to Gravel, Gravel to CompactedEarth and others to Dirt. Stored
+SDF values are unchanged by the paint operation; no new material, mixer,
+texture array or shader material path is added.
+
+Curved vegetation clearance uses a radial distance to the curved centerline,
+a rounded core at half-width + shoulder plus configured clearance and a
+seeded Perlin edge variation scaled by \code{min(2.5, 0.40*falloff)} (only
+positive variation extends beyond clearance; negative variation is bounded by
+half the configured clearance), then a smoothstep over
+\code{vegetationFalloffMeters}; the factor is zero inside the curved clear
+edge, 0--1 across falloff and one outside, and overlapping features take the
+minimum. This produces natural curved edges rather than a rectangular mask.
+\code{VegetationDensityField} accepts an optional shared network in its
+constructor (default null keeps existing callers unchanged);
+\code{spatialVariationAt()} and \code{computeProfile()} multiply the existing
+spatial/density path by \code{featureClearanceAt()} and expose
+\code{VegetationDensitySample::featureClearance}. Existing tree placement
+(\code{TreeImpostor}/\code{BiomeForestBuilder}) consumes the density field as
+before; when Phase 3 density is disabled, the network directly gates tree
+candidates and scales base density in both lattice and grove paths.
+\code{PendingRaymarchSamples}/\code{app::buildVegetationSamples()} carry the
+network to grass workers; environmental mode uses the density spatial factor,
+and non-environmental/direct mode gates nodes and per-blade candidates with the
+same clearance/fade. No new vegetation geometry or renderer is introduced.
+Local network/wrapper incremental updates exist and are tested at the core
+level; the Open World widget's Apply path still triggers the existing deferred
+full scene rebuild, so background forest/grass work is not claimed to be
+live-incremental.
+
+\section{Open World integration, controls and diagnostics}
+
+\code{OpenWorldTerrain::loadScene()} order: selected Classic/Fibonacci
+surface $\rightarrow$ optional \code{GeologicalTerrainSurface} $\rightarrow$
+if route requests exist, build a pre-road \code{EnvironmentalField} and
+resolve them $\rightarrow$ build \code{LinearFeatureNetwork} $\rightarrow$
+optional \code{RoadModifiedTerrainSurface} wrapping height/SDF (fallback log
+if unavailable) $\rightarrow$ final \code{EnvironmentalField} and optional
+\code{VegetationDensityField} carrying the network $\rightarrow$ stamp terrain
+with the final SDF $\rightarrow$ paint road/path materials with
+\code{PaintSignedDistanceOperation} and \code{RoadPaintBrush} $\rightarrow$
+stamp water $\rightarrow$ build the scene forest on the final height surface
+with \code{BuildSettings::linearFeatures}. Disabled configuration returns a
+null network and bypasses all added steps. \code{SceneContentBuilder}
+exposes \code{linearFeatureNetwork()}, \code{MyApp} passes it to the widget and
+raymarch sampling job, and the background tree/grass settings hold shared
+pointers for lifetime safety.
+
+\code{OpenWorldTerrainWidget} adds the \textbf{Terrain-Aware Roads and Paths
+(Phase 4)} section: enable, terrain modification, vegetation clearance,
+terrain grid step (4--16\,m), road paint tile (2--16\,m), add/remove road or
+path, feature selection, type (6 data-driven types), surface (6 categories),
+width, shoulder, max grade, max cut/fill, camber, terrain adaptation,
+per-feature modify/clear toggles, clearance and falloff; control-point packing
+selector with XZ drag, width override, elevation constraint/elevation and
+append/insert/remove point; and procedural route controls (start/end XZ, grid
+step, hard slope limit, \textbf{Generate Candidate Route}) appending an
+editable generated feature from the applied field. The debug preview has seven
+channels: road layout (centerlines, frame arrows, blue road width, green
+shoulder width, red control points), route suitability cost, hard route
+constraints, terrain grade, cut/fill regions, vegetation clearance and 512\,m
+affected chunks, plus a vertical profile comparison plot (terrain, desired,
+adapted, grade/cut-fill and feasibility). The widget's debug and profile views
+read the applied network and applied environmental field; route-generation
+planning also runs against the applied field. All settings are per-tab scene
+state; applying still queues the existing deferred Open World rebuild.
+
+The CPU debug fixture \fpath{tests/linear_feature_debug_maps.cpp} builds both
+Classic and Fibonacci surfaces with geological formation, a pre-road field,
+authored features and deterministic resolved route requests, then the
+conservative modified surface and nine 320$\times$320 PPM/PNG maps (road
+layout, route suitability, hard constraints, terrain grade, cut/fill,
+vegetation clearance, affected chunks, conservative SDF probe ratio and
+material surface) plus \code{summary.json}. Summary results (fresh run):
+Classic generated a route with 8 control points in 0.66\,ms, network 4
+features/1046 spatial entries/123,272\,B in 6.94\,ms, wrapper 109.74\,ms
+(1025$\times$1025 grid, 12,607,884\,B), deterministic repeat true, 150 road
+pixels/210 shoulder pixels/344 influenced pixels, 102,400 SDF probes all
+conservative and positive above, material histogram including indices
+1/8/13/15/21/24/25/49/50/66; Fibonacci resolved a 14-point route in
+16.18\,ms, network 4 features/1350 entries/147,816\,B in 11.78\,ms, wrapper
+237.86\,ms, deterministic true, 183 road/251 shoulder/450 influenced pixels,
+same 102,400 conservative/positive SDF probes, material indices
+1/7/13/15/17/21/24/25/49/50/66. Both fixtures report four profiles and zero
+feasible under their authored cross-island cut/fill/grade budgets (honest
+infeasibility reporting on steep whole-island alignments, not hidden as
+success).
+
+\section{LOD, chunk stability, determinism and incremental updates}
+
+All network geometry/material/clearance queries are pure world-space
+functions of immutable network data and shared terrain; no chunk/LOD state
+participates. Spatial bins (64\,m bins over each support segment's AABB
+expanded by the influence radius) only select candidate features; nearest-hit
+ties break deterministically and overlapping deltas are weighted averages.
+Tests confirm feature-order independence, duplicate overlap parity (a
+duplicated feature neither doubles nor gaps its delta), query-order/chunk-batch
+independence, height continuity across a 512\,m chunk boundary, negative and
+large coordinates (origin $-10\,000$\,m and $+90\,000$\,m), and conservative
+influence bounds containing every nonzero delta/non-unit clearance query while
+returning exact zero/one outside. Because road modification is baked once
+into the existing global grid/SDF and material paint runs on the existing
+octree, adjacent chunks at any LOD observe the same continuous surface and
+material assignment; there are no per-chunk road meshes, duplicate chunk
+features or gap ownership to reconcile. Incremental updates are deterministic
+and spatially limited (feature dirty bounds + local slope-envelope region;
+fallback whole-network bounds for fresh networks), with tests comparing
+against a fresh bake for heights and slope bounds. No new GPU buffers,
+bindings, shaders or LOD renderer exist.
+
+\section{Build, tests, runtime validation and measured performance}
+
+\textbf{Build.} \code{make -j8 debug} succeeds with zero warnings in
+\fpath{logs/build.log}. Dedicated suite
+\fpath{scripts/test_linear_features.sh} passes 136 checks with 0 failures.
+Re-run regressions are green: Phase 1 environment field 121, Phase 2
+geological formation 66, Phase 3 vegetation density 76, Fibonacci terrain 322,
+scene documents 426, Open World water 14, tree botanical 895, tree documents
+2071 and octree paint refinement 18 checks. Test logs are in
+\fpath{logs/terrain-aware-linear-features/tests/}.
+
+\textbf{Maximum-mode runtime.} Four scene-local Open World copies under
+\fpath{logs/terrain-aware-linear-features/runtime/} were run with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_HIDE_UI=1},
+\code{VULKAN_BENCH_EXIT_AFTER=1} and \code{VULKAN_SCENE=...}: Classic
+disabled, Classic enabled, Fibonacci disabled, Fibonacci enabled (formation
+refinement 2, Phase 3 density enabled, 150 trees/family, three authored road/
+path features). All four exited 0 with zero validation errors and zero VUIDs;
+all saved a 1280$\times$720 exit screenshot. Enabled logs show
+\code{linear features (3 features, terrain modification on, vegetation
+clearance on, 102564 B, 12607884 B terrain grid)} and
+\code{3 linear features painted into opaque terrain} in 14.06\,ms (Classic)
+and 20.59\,ms (Fibonacci) at a 4\,m paint tile; disabled logs contain no
+linear-feature network/paint lines and retain the exact original
+terrain/environment/vegetation path. This validates the integrated Maximum
+render path (raymarch, paint, terrain grid, fields, forest/grass build)
+without claiming a dedicated road mesh renderer.
+
+\textbf{CPU benchmark (measured [M]).} Host: AMD Ryzen 9 6900HX, 16 logical
+CPUs, g++ 13.3.0 \code{-O2}, 28 December 2026; process peak RSS 35,484\,KiB.
+All times host-dependent; source \fpath{logs/terrain-aware-linear-features/measurement/benchmark.json}.
+
+\begin{longtable}{@{}L{7.0cm}R{3.6cm}L{3.1cm}@{}}
+\toprule
+Metric & Value & Context \\
+\midrule
+\endfirsthead
+\toprule
+Metric & Value & Context \\
+\midrule
+\endhead
+Curve / profile / network build & 0.007 / 0.924 / 1.035\,ms & 4 features, 1114 bins \\
+Network memory & 74,150\,B & synthetic 4-feature network \\
+Frame sample / closest hit / delta / clearance & 101 / 114 / 124 / 103\,ns & 8192 queries \\
+Material resolve & 4.1\,ns & existing indices \\
+Route plan & 0.415\,ms & 1620 expanded, 5 controls, cost 70.25, deterministic \\
+Wrapper bake & 30.88\,ms & 263,169 nodes, 8\,m grid, 3,158,412\,B \\
+Wrapper incremental update & 0.698\,ms; 1,518 nodes (0.58\%); 44.26$\times$ & synthetic feature move \\
+Surface height / SDF query & 14.5 / 31.6\,ns & 4096 queries \\
+Vegetation density with clearance & 1452 vs 1264\,ns (+14.9\%) & cleared cache each pass \\
+Classic base / network / wrapper bake & 735.1 / 2.87 / 93.09\,ms & 8.192 km, 1,050,625 nodes \\
+Classic height / SDF / delta query & 20.2 / 37.5 / 84.8\,ns & final wrapper/network \\
+Classic incremental update & 4.16\,ms; 8,931 nodes (0.85\%) & 8931 of 1,050,625 \\
+Fibonacci base / network / wrapper bake & 173.5 / 2.95 / 90.27\,ms & same 8.192 km map \\
+Fibonacci height / SDF / delta query & 20.8 / 35.8 / 88.7\,ns & final wrapper/network \\
+Fibonacci incremental update & 2.21\,ms; 8,931 nodes (0.85\%) & deterministic repeat \\
+Generator network memory / wrapper memory & 50,513 / 12,607,884\,B & each generator \\
+Generator SDF/conservative/determinism & all true & both generators \\
+\bottomrule
+\end{longtable}
+
+The synthetic wrapper update speedup confirms spatially limited dirty-node
+evaluation plus local slope-envelope recomputation; the full 8\,m real-map
+wrapper bake is $\sim$90\,ms and the wrapper grid memory is dominated by the
+two conservative height/slope arrays plus cached base heights (four bytes per
+node each). The CPU-only measurements exclude GPU upload/render time, and all
+new work is performed at scene build/load time or explicit widget map refresh,
+not per rendered frame except existing vegetation sampling queries.
+
+\textbf{Verification evidence summary.} Build/test/runtime logs and scripts are
+reproducible via \fpath{scripts/test_linear_features.sh},
+\fpath{scripts/bench_linear_features.sh},
+\fpath{scripts/generate_linear_feature_maps.sh} and the runtime command above.
+Documentation/report PDFs are archived under \fpath{logs/reports/} and the
+handbook under \fpath{logs/handbook/}; timeline archival and gh-pages
+publication follow the repository report-archive policy.
+
+\section{Limitations, explicit exclusions and next-phase prompt}
+
+\begin{itemize}
+  \item The profile projection is a deterministic alternating grade/cut-fill
+  envelope method, not a global optimal earthwork optimizer. Feasible tests
+  satisfy both bounds; impossible steep alignments keep cut/fill bounds and
+  report \code{constraintsFeasible=false}. The A* plan is bounded-grid,
+  deterministic and smoothed to editable control points; it is not a
+  civil-engineering alignment solver, and the final Hermite spline is an
+  editable approximation of the valid grid path with final profile feasibility
+  reported explicitly.
+  \item Conservative terrain modification is a fixed-grid heightfield SDF
+  (default 8\,m, config 2--64\,m): it cannot represent sub-grid overhangs or
+  independent road geometry, uses a conservative lower bound rather than exact
+  Euclidean distance, and paint is octree-node material assignment at the
+  paint tile (default min 4\,m), relying on existing material blending rather
+  than a new shader/material mixer.
+  \item Core incremental network/wrapper/slope updates are implemented and
+  tested, but the Open World widget Apply action still triggers the existing
+  deferred full scene rebuild; live forest/grass-only incremental regeneration
+  is not wired. Forest placement retains its 32\,m lattice, so road clearance
+  affects candidate cells at that resolution.
+  \item Route suitability uses only Phase 1/2 static environmental/formation
+  data; no full hydrology/erosion, landslides, dynamic soil/climate, traffic,
+  vehicles, AI navigation, complete transport networks, bridges/tunnels/railway
+  engineering or planetary planning is implemented. Widget route/suitability
+  preview samples the applied field while load-time route requests sample the
+  pre-road field.
+  \item No new GPU resource, shader, binding, material mixer, terrain
+  generator, octree, vegetation renderer or SDF primitive is introduced; debug
+  preview is CPU/ImGui and offline maps are CPU PPM/PNG fixtures.
+\end{itemize}
+
+\textbf{Next-phase prompt.} If continuing the geological/environmental roadmap,
+the next useful production step is a dedicated GPU-scene/chunk-integrated
+road-surface shading and streaming pass that consumes the already-tested
+world-space \code{LinearFeatureNetwork} (sampling shared centerline/profile/
+clearance buffers) for distant road ribbon geometry/LOD and incremental
+chunk-local vegetation regeneration, while keeping the conservative terrain
+grid and existing material/octree contracts unchanged; it should also add a
+vectorized/profile-optimal earthwork solver and route-continuity checks along
+the smoothed spline if stricter civil-engineering guarantees are required.
+That phase must preserve disabled parity, Maximum-mode validation, existing
+material indices and the current documentation/evidence workflow.
+
+\end{document}

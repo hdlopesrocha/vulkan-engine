@@ -12,6 +12,8 @@
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/environment/GeologicalFormationClass.hpp"
 #include "src/world/environment/SoilClass.hpp"
+#include "src/world/linear/LinearFeatureMaterialResolver.hpp"
+#include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
 
 namespace {
@@ -1081,6 +1083,862 @@ void OpenWorldTerrainWidget::drawVegetationDensityControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::refreshLinearDebugMap() {
+    linearDebugMap_.clear();
+    linearDebugNetwork_ = linearFeatureNetwork_.get();
+    linearDebugField_ = environmentField_.get();
+    linearDebugChannelLast_ = linearDebugChannel_;
+    linearDebugMapDirty_ = false;
+    if (!environmentField_ || !environmentField_->valid()) return;
+    const BoundingBox& bounds = environmentField_->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(linearDebugResolution_, 8, 96);
+    linearDebugMap_.assign(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(24, 24, 24));
+    LinearRouteRequest routeRequest;
+    const LinearFeature* selectedFeature =
+        linearFeatureNetwork_ && linearFeatureNetwork_->valid() &&
+                linearSelectedFeature_ >= 0 &&
+                static_cast<std::size_t>(linearSelectedFeature_) <
+                    linearFeatureNetwork_->featureCount()
+            ? linearFeatureNetwork_->featureAt(
+                  static_cast<std::size_t>(linearSelectedFeature_))
+            : nullptr;
+    if (selectedFeature != nullptr)
+        routeRequest.type = selectedFeature->type;
+    routeRequest.start = glm::vec2(routeStartXZ_[0], routeStartXZ_[1]);
+    routeRequest.end = glm::vec2(routeEndXZ_[0], routeEndXZ_[1]);
+    routeRequest.corridorWeight = 0.0f;
+    routeRequest.seed = draft_.linearFeatures.seed;
+    std::vector<glm::vec2> featureMin;
+    std::vector<glm::vec2> featureMax;
+    if (linearFeatureNetwork_ && linearFeatureNetwork_->valid()) {
+        for (std::size_t i = 0; i < linearFeatureNetwork_->featureCount();
+             ++i) {
+            glm::vec2 fmin, fmax;
+            if (linearFeatureNetwork_->featureInfluenceBounds(i, fmin, fmax)) {
+                featureMin.push_back(fmin);
+                featureMax.push_back(fmax);
+            } else {
+                featureMin.emplace_back(0.0f);
+                featureMax.emplace_back(0.0f);
+            }
+        }
+    }
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            switch (linearDebugChannel_) {
+                case 0: {
+                    // Road layout: dark backdrop; centerlines, widths, frames
+                    // and control points are drawn as overlay primitives below.
+                    rgb = packRgb(26, 32, 38);
+                    break;
+                }
+                case 1: {
+                    LinearRouteCellSample sample;
+                    if (LinearRoutePlanner::evaluateCell(
+                            *environmentField_, x, z, routeRequest, sample) &&
+                        sample.valid) {
+                        rgb = heatColor(sample.hardBlocked
+                                            ? 0.02f
+                                            : std::min(sample.cost / 3.5f,
+                                                       1.0f));
+                    }
+                    break;
+                }
+                case 2: {
+                    LinearRouteCellSample sample;
+                    if (LinearRoutePlanner::evaluateCell(
+                            *environmentField_, x, z, routeRequest, sample) &&
+                        sample.valid) {
+                        if (sample.waterBlocked) rgb = packRgb(30, 80, 190);
+                        else if (sample.slopeBlocked)
+                            rgb = packRgb(200, 50, 45);
+                        else if (sample.hardBlocked)
+                            rgb = packRgb(210, 130, 40);
+                        else rgb = packRgb(48, 116, 78);
+                    } else {
+                        rgb = packRgb(30, 30, 30);
+                    }
+                    break;
+                }
+                case 3: {
+                    EnvironmentFieldSample sample;
+                    if (environmentField_->sample(
+                            x, z,
+                            EnvironmentProperty::Slope |
+                                EnvironmentProperty::Elevation,
+                            sample)) {
+                        rgb = heatColor(std::clamp(sample.slope / 0.8f,
+                                                   0.0f, 1.0f));
+                    }
+                    break;
+                }
+                case 4: {
+                    if (linearFeatureNetwork_ && linearFeatureNetwork_->valid()) {
+                        const float delta =
+                            linearFeatureNetwork_->modifiedHeightAt(x, z) -
+                            linearFeatureNetwork_->terrainHeightAt(x, z);
+                        const float amount =
+                            std::clamp(std::fabs(delta) / 4.0f, 0.0f, 1.0f);
+                        if (std::fabs(delta) < 0.02f) {
+                            rgb = packRgb(28, 32, 34);
+                        } else if (delta > 0.0f) {
+                            const auto fill = heatColor(amount);
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(
+                                    std::clamp((fill >> 16u) * 0.8f + 40.0f,
+                                               0.0f, 255.0f)),
+                                static_cast<std::uint8_t>((fill >> 8u) & 0xffu),
+                                static_cast<std::uint8_t>(fill & 0xffu));
+                        } else {
+                            const float t = amount;
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(
+                                    (0.25f + 0.15f * t) * 255.0f),
+                                static_cast<std::uint8_t>(
+                                    (0.45f + 0.30f * t) * 255.0f),
+                                static_cast<std::uint8_t>(
+                                    (0.65f + 0.35f * t) * 255.0f));
+                        }
+                    }
+                    break;
+                }
+                case 5: {
+                    const float factor =
+                        linearFeatureNetwork_ && linearFeatureNetwork_->valid()
+                            ? linearFeatureNetwork_->vegetationClearanceAt(x, z)
+                            : 1.0f;
+                    rgb = heatColor(factor);
+                    break;
+                }
+                case 6: {
+                    constexpr float kChunk = 512.0f;
+                    const int bx =
+                        static_cast<int>(std::floor(x / kChunk));
+                    const int bz =
+                        static_cast<int>(std::floor(z / kChunk));
+                    bool affected = false;
+                    const float chunkMinX = bx * kChunk;
+                    const float chunkMaxX = chunkMinX + kChunk;
+                    const float chunkMinZ = bz * kChunk;
+                    const float chunkMaxZ = chunkMinZ + kChunk;
+                    for (std::size_t i = 0; i < featureMin.size(); ++i) {
+                        if (featureMax[i].x < chunkMinX ||
+                            featureMin[i].x > chunkMaxX ||
+                            featureMax[i].y < chunkMinZ ||
+                            featureMin[i].y > chunkMaxZ) {
+                            continue;
+                        }
+                        affected = true;
+                        break;
+                    }
+                    const std::uint32_t h = mixDemoHash(
+                        static_cast<std::uint32_t>(bx) * 73856093u ^
+                        static_cast<std::uint32_t>(bz) * 19349663u ^
+                        0x51ed270bu);
+                    if (affected) {
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(100 + (h & 0x7fu)),
+                            static_cast<std::uint8_t>(140 + ((h >> 8u) & 0x7fu)),
+                            static_cast<std::uint8_t>(80 + ((h >> 16u) & 0x3fu)));
+                    } else {
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(32 + (h & 0x1fu)),
+                            static_cast<std::uint8_t>(32 + ((h >> 8u) & 0x1fu)),
+                            static_cast<std::uint8_t>(36 + ((h >> 16u) & 0x1fu)));
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+            linearDebugMap_[static_cast<std::size_t>(row) *
+                                static_cast<std::size_t>(resolution) +
+                            static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawLinearFeatureControls(bool& changed) {
+    LinearFeatureConfig& config = draft_.linearFeatures;
+    if (ImGui::CollapsingHeader("Terrain-Aware Roads and Paths (Phase 4)",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "Optional deterministic road/path linear features. Curves use "
+            "variable-width Catmull-Rom/Hermite interpolation with stable "
+            "local frames; routes are evaluated against the shared "
+            "EnvironmentalField, adapted with grade/cut-fill vertical "
+            "profiles, stamped into a conservative terrain grid and painted "
+            "with existing scene materials. Disabled keeps the original "
+            "terrain/SDF/vegetation behavior.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Terrain-Aware Linear Features", &config.enabled,
+            "Enable authored/procedural roads and paths for this Open World "
+            "scene (default off).");
+        if (config.enabled) {
+            changed |= ImGuiComponents::CheckboxField(
+                "Enable Terrain Modification", &config.terrainModificationEnabled,
+                "Apply road cut/fill and road surface profile to the final "
+                "conservative terrain grid. Disable to paint roads on original "
+                "terrain.");
+            changed |= ImGuiComponents::CheckboxField(
+                "Enable Vegetation Clearance", &config.vegetationClearanceEnabled,
+                "Suppress trees/grass via the existing density/placement fields "
+                "along curved road shoulders and clearance zones.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Terrain Grid Step (m)", &config.terrainGridStepMeters, 4.0f,
+                16.0f, "%.0f m",
+                "Final modified terrain grid spacing (min with terrain step).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Road Paint Tile (m)", &config.paintTileMeters, 2.0f, 16.0f,
+                "%.0f m", "Octree material paint tile size along roads.");
+            auto& features = config.features;
+            if (features.empty()) {
+                if (ImGuiComponents::ButtonField(
+                        "Add Road", ImVec2(90.0f, 0.0f),
+                        "Create an editable Secondary Road feature.")) {
+                    LinearFeature feature;
+                    feature.id = 1;
+                    for (const LinearFeature& f : features)
+                        feature.id = std::max(feature.id, f.id + 1);
+                    feature.name = "Road 1";
+                    feature.type = LinearFeatureType::SecondaryRoad;
+                    feature.style = defaultLinearFeatureStyle(feature.type);
+                    LinearFeatureControlPoint a, b, c;
+                    a.position = glm::vec3(-512.0f, 0.0f, -384.0f);
+                    b.position = glm::vec3(0.0f, 0.0f, 0.0f);
+                    c.position = glm::vec3(512.0f, 0.0f, 384.0f);
+                    feature.controlPoints = {a, b, c};
+                    feature.sanitize();
+                    features.push_back(feature);
+                    linearSelectedFeature_ = 0;
+                    linearSelectedPoint_ = 0;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (ImGuiComponents::ButtonField(
+                        "Add Path", ImVec2(90.0f, 0.0f),
+                        "Create an editable Walking Path feature.")) {
+                    LinearFeature feature;
+                    feature.id = 1;
+                    for (const LinearFeature& f : features)
+                        feature.id = std::max(feature.id, f.id + 1);
+                    feature.name = "Path 1";
+                    feature.type = LinearFeatureType::WalkingPath;
+                    feature.style = defaultLinearFeatureStyle(feature.type);
+                    LinearFeatureControlPoint a, b, c;
+                    a.position = glm::vec3(-256.0f, 0.0f, 256.0f);
+                    b.position = glm::vec3(0.0f, 0.0f, -128.0f);
+                    c.position = glm::vec3(320.0f, 0.0f, 128.0f);
+                    feature.controlPoints = {a, b, c};
+                    feature.sanitize();
+                    features.push_back(feature);
+                    linearSelectedFeature_ = 0;
+                    linearSelectedPoint_ = 0;
+                    changed = true;
+                }
+            } else {
+                linearSelectedFeature_ = std::clamp(
+                    linearSelectedFeature_, 0,
+                    static_cast<int>(features.size()) - 1);
+                std::vector<std::string> labels;
+                std::vector<const char*> labelPtrs;
+                for (std::size_t i = 0; i < features.size(); ++i) {
+                    labels.push_back(features[i].name + "##feature" +
+                                     std::to_string(i));
+                    labelPtrs.push_back(labels.back().c_str());
+                }
+                int selected = linearSelectedFeature_;
+                if (ImGuiComponents::ComboField(
+                        "Feature", &selected, labelPtrs.data(),
+                        static_cast<int>(labelPtrs.size()),
+                        "Select an authored or generated road/path feature.")) {
+                    linearSelectedFeature_ = selected;
+                    linearSelectedPoint_ = 0;
+                    linearDebugMapDirty_ = true;
+                }
+                if (ImGuiComponents::ButtonField(
+                        "Add Road", ImVec2(85.0f, 0.0f),
+                        "Append an editable Secondary Road.")) {
+                    LinearFeature feature;
+                    feature.id = 1;
+                    for (const LinearFeature& f : features)
+                        feature.id = std::max(feature.id, f.id + 1);
+                    feature.name = "Road " + std::to_string(features.size() + 1);
+                    feature.type = LinearFeatureType::SecondaryRoad;
+                    feature.style = defaultLinearFeatureStyle(feature.type);
+                    LinearFeatureControlPoint a, b;
+                    a.position = glm::vec3(-384.0f, 0.0f, 384.0f);
+                    b.position = glm::vec3(384.0f, 0.0f, -384.0f);
+                    feature.controlPoints = {a, b};
+                    feature.sanitize();
+                    features.push_back(feature);
+                    linearSelectedFeature_ =
+                        static_cast<int>(features.size()) - 1;
+                    linearSelectedPoint_ = 0;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (ImGuiComponents::ButtonField(
+                        "Add Path", ImVec2(85.0f, 0.0f),
+                        "Append an editable Walking Path.")) {
+                    LinearFeature feature;
+                    feature.id = 1;
+                    for (const LinearFeature& f : features)
+                        feature.id = std::max(feature.id, f.id + 1);
+                    feature.name = "Path " + std::to_string(features.size() + 1);
+                    feature.type = LinearFeatureType::WalkingPath;
+                    feature.style = defaultLinearFeatureStyle(feature.type);
+                    LinearFeatureControlPoint a, b;
+                    a.position = glm::vec3(-256.0f, 0.0f, -256.0f);
+                    b.position = glm::vec3(256.0f, 0.0f, 256.0f);
+                    feature.controlPoints = {a, b};
+                    feature.sanitize();
+                    features.push_back(feature);
+                    linearSelectedFeature_ =
+                        static_cast<int>(features.size()) - 1;
+                    linearSelectedPoint_ = 0;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (ImGuiComponents::ButtonField(
+                        "Delete Feature", ImVec2(100.0f, 0.0f),
+                        "Remove the selected feature from the scene draft.")) {
+                    features.erase(features.begin() + linearSelectedFeature_);
+                    linearSelectedFeature_ = std::max(
+                        0, std::min(linearSelectedFeature_,
+                                    static_cast<int>(features.size()) - 1));
+                    linearSelectedPoint_ = 0;
+                    linearDebugMapDirty_ = true;
+                    changed = true;
+                }
+            }
+            if (!features.empty()) {
+                LinearFeature& feature =
+                    features[static_cast<std::size_t>(linearSelectedFeature_)];
+                const char* typeNames[] = {
+                    "Main Road", "Secondary Road", "Narrow Rural Road",
+                    "Walking Path", "Hiking Trail", "Narrow Dirt Track"};
+                int typeIndex = static_cast<int>(feature.type);
+                if (typeIndex < 0 || typeIndex > 5) typeIndex = 1;
+                if (ImGuiComponents::ComboField(
+                        "Feature Type", &typeIndex, typeNames, 6,
+                        "Data-driven feature type; changing it loads its "
+                        "default style.")) {
+                    feature.type = static_cast<LinearFeatureType>(typeIndex);
+                    feature.style = defaultLinearFeatureStyle(feature.type);
+                    changed = true;
+                }
+                const char* surfaceNames[] = {
+                    "Asphalt", "Gravel", "Compacted Earth", "Dirt", "Stone",
+                    "Natural Trail"};
+                int surfaceIndex = static_cast<int>(feature.style.surface);
+                if (surfaceIndex < 0 || surfaceIndex > 5) surfaceIndex = 0;
+                if (ImGuiComponents::ComboField(
+                        "Surface Type", &surfaceIndex, surfaceNames, 6,
+                        "Existing material category resolved with local geology/"
+                        "rock exposure to SceneMaterialTable indices.")) {
+                    feature.style.surface =
+                        static_cast<LinearFeatureSurface>(surfaceIndex);
+                    changed = true;
+                }
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Width (m)", &feature.style.width, 0.8f, 24.0f, "%.1f m",
+                    "Road/path core width in metres.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Shoulder Width (m)", &feature.style.shoulderWidth, 0.0f,
+                    8.0f, "%.1f m", "Road/path shoulder width in metres.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Max Grade", &feature.style.maxGrade, 0.02f, 0.40f,
+                    "%.3f", "Longitudinal maximum rise/run grade.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Max Cut Depth (m)", &feature.style.maxCutDepth, 0.0f,
+                    12.0f, "%.1f m", "Maximum cutting depth below terrain.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Max Fill Height (m)", &feature.style.maxFillHeight, 0.0f,
+                    12.0f, "%.1f m", "Maximum fill/embankment height.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Camber", &feature.style.camber, 0.0f, 0.12f, "%.3f",
+                    "Cross-section crown/camber fraction.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Terrain Adaptation", &feature.style.terrainAdaptation,
+                    0.0f, 1.0f, "%.2f",
+                    "Strength of cut/fill/road surface geometry modification.");
+                changed |= ImGuiComponents::CheckboxField(
+                    "Modify Terrain", &feature.style.modifyTerrain,
+                    "Per-feature geometry modification toggle.");
+                changed |= ImGuiComponents::CheckboxField(
+                    "Clear Vegetation", &feature.style.clearVegetation,
+                    "Per-feature vegetation clearance toggle.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Vegetation Clearance (m)",
+                    &feature.style.vegetationClearanceMeters, 0.0f, 20.0f,
+                    "%.1f m", "Clearance beyond the shoulder.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Clearance Falloff (m)",
+                    &feature.style.vegetationFalloffMeters, 0.2f, 20.0f,
+                    "%.1f m", "Smooth natural forest-edge transition.");
+                ImGui::Separator();
+                ImGui::TextWrapped("Control points (ordered along the feature)");
+                if (!feature.controlPoints.empty()) {
+                    linearSelectedPoint_ = std::clamp(
+                        linearSelectedPoint_, 0,
+                        static_cast<int>(feature.controlPoints.size()) - 1);
+                    std::vector<std::string> pointLabels;
+                    std::vector<const char*> pointPtrs;
+                    for (std::size_t i = 0;
+                         i < feature.controlPoints.size(); ++i) {
+                        pointLabels.push_back("Point " + std::to_string(i) +
+                                              "##cpoint" +
+                                              std::to_string(i));
+                        pointPtrs.push_back(pointLabels.back().c_str());
+                    }
+                    int pointSelected = linearSelectedPoint_;
+                    if (ImGuiComponents::ComboField(
+                            "Control Point", &pointSelected, pointPtrs.data(),
+                            static_cast<int>(pointPtrs.size()),
+                            "Select a control point to edit.")) {
+                        linearSelectedPoint_ = pointSelected;
+                    }
+                    LinearFeatureControlPoint& point =
+                        feature.controlPoints[static_cast<std::size_t>(
+                            linearSelectedPoint_)];
+                    float pointXZ[2] = {point.position.x, point.position.z};
+                    if (ImGuiComponents::DragFloat2Field(
+                            "Point X/Z (m)", pointXZ, 16.0f, -4096.0f,
+                            4096.0f, "%.1f m",
+                            "World X/Z position of this control point.")) {
+                        point.position.x = pointXZ[0];
+                        point.position.z = pointXZ[1];
+                        changed = true;
+                    }
+                    changed |= ImGuiComponents::SliderFloatField(
+                        "Point Width Override", &point.width, 0.0f, 24.0f,
+                        "%.1f m", "0 inherits the feature style width.");
+                    changed |= ImGuiComponents::CheckboxField(
+                        "Elevation Constraint", &point.hasElevationConstraint,
+                        "Anchor the vertical profile at this control point.");
+                    if (point.hasElevationConstraint) {
+                        changed |= ImGuiComponents::SliderFloatField(
+                            "Constrained Elevation (m)", &point.elevation,
+                            -128.0f, 1024.0f, "%.1f m",
+                            "Elevation target (subject to grade/cut/fill).");
+                    }
+                    if (ImGuiComponents::ButtonField(
+                            "Append Point", ImVec2(100.0f, 0.0f),
+                            "Append a new control point continuing the "
+                            "feature.")) {
+                        LinearFeatureControlPoint next = point;
+                        if (feature.controlPoints.size() >= 2) {
+                            const auto& prev = feature.controlPoints[
+                                feature.controlPoints.size() - 2];
+                            next.position = point.position +
+                                (point.position - prev.position) * 0.75f;
+                        } else {
+                            next.position.x += 256.0f;
+                        }
+                        feature.controlPoints.push_back(next);
+                        linearSelectedPoint_ =
+                            static_cast<int>(feature.controlPoints.size()) - 1;
+                        changed = true;
+                    }
+                    ImGui::SameLine();
+                    if (ImGuiComponents::ButtonField(
+                            "Insert After", ImVec2(100.0f, 0.0f),
+                            "Insert a control point after the selected one.")) {
+                        LinearFeatureControlPoint inserted = point;
+                        if (static_cast<std::size_t>(linearSelectedPoint_) +
+                                1 <
+                            feature.controlPoints.size()) {
+                            const auto& next = feature.controlPoints[
+                                static_cast<std::size_t>(linearSelectedPoint_) +
+                                1];
+                            inserted.position =
+                                0.5f * (point.position + next.position);
+                        } else {
+                            inserted.position.x += 128.0f;
+                        }
+                        feature.controlPoints.insert(
+                            feature.controlPoints.begin() +
+                                linearSelectedPoint_ + 1,
+                            inserted);
+                        ++linearSelectedPoint_;
+                        changed = true;
+                    }
+                    ImGui::SameLine();
+                    if (ImGuiComponents::ButtonField(
+                            "Remove Point", ImVec2(100.0f, 0.0f),
+                            "Remove the selected control point (minimum two).")) {
+                        if (feature.controlPoints.size() > 2) {
+                            feature.controlPoints.erase(
+                                feature.controlPoints.begin() +
+                                linearSelectedPoint_);
+                            linearSelectedPoint_ = std::max(
+                                0, std::min(linearSelectedPoint_,
+                                            static_cast<int>(
+                                                feature.controlPoints.size()) -
+                                                1));
+                            changed = true;
+                        }
+                    }
+                }
+                ImGui::Separator();
+                ImGui::TextWrapped(
+                    "Procedural candidate route (bounded A* over terrain/"
+                    "environmental suitability)");
+                ImGuiComponents::DragFloat2Field(
+                    "Route Start X/Z (m)", routeStartXZ_, 32.0f, -4096.0f,
+                    4096.0f, "%.1f m", "Start location for route generation.");
+                ImGuiComponents::DragFloat2Field(
+                    "Route End X/Z (m)", routeEndXZ_, 32.0f, -4096.0f,
+                    4096.0f, "%.1f m", "End location for route generation.");
+                ImGuiComponents::SliderFloatField(
+                    "Route Grid Step (m)", &routeGridStep_, 16.0f, 160.0f,
+                    "%.0f m", "Bounded A* terrain sampling cell size.");
+                ImGuiComponents::SliderFloatField(
+                    "Route Max Hard Slope", &routeHardMaxSlope_, 0.10f, 1.5f,
+                    "%.2f", "Hard terrain slope constraint for route search.");
+                if (ImGuiComponents::ButtonField(
+                        "Generate Candidate Route", ImVec2(200.0f, 0.0f),
+                        "Run deterministic bounded A* over the applied "
+                        "environmental field and append an editable feature.")) {
+                    if (!environmentField_ || !environmentField_->valid()) {
+                        routeStatus_ = "No applied environmental field; apply "
+                                       "the scene first.";
+                    } else {
+                        LinearRouteRequest request;
+                        request.type = feature.type;
+                        request.name = std::string("Generated ") +
+                                       linearFeatureTypeName(feature.type);
+                        request.start = glm::vec2(routeStartXZ_[0],
+                                                  routeStartXZ_[1]);
+                        request.end = glm::vec2(routeEndXZ_[0],
+                                                routeEndXZ_[1]);
+                        request.seed = config.seed;
+                        request.gridStepMeters = routeGridStep_;
+                        request.hardMaxSlope = routeHardMaxSlope_;
+                        request.sanitize();
+                        const LinearRouteResult result =
+                            LinearRoutePlanner::plan(*environmentField_,
+                                                     request);
+                        if (result.success &&
+                            result.controlPoints.size() >= 2) {
+                            LinearFeature generated;
+                            generated.id = 1;
+                            for (const LinearFeature& f : features)
+                                generated.id = std::max(generated.id, f.id + 1);
+                            generated.name =
+                                "Generated Route " +
+                                std::to_string(features.size() + 1);
+                            generated.type = request.type;
+                            generated.style =
+                                defaultLinearFeatureStyle(request.type);
+                            generated.generated = true;
+                            for (const glm::vec2& p : result.controlPoints) {
+                                LinearFeatureControlPoint cp;
+                                cp.position = glm::vec3(p.x, 0.0f, p.y);
+                                generated.controlPoints.push_back(cp);
+                            }
+                            generated.sanitize();
+                            features.push_back(std::move(generated));
+                            linearSelectedFeature_ =
+                                static_cast<int>(features.size()) - 1;
+                            linearSelectedPoint_ = 0;
+                            changed = true;
+                            linearDebugMapDirty_ = true;
+                            routeStatus_ =
+                                "Generated route: " +
+                                std::to_string(result.controlPoints.size()) +
+                                " control points, cost " +
+                                std::to_string(result.cost) + ", expanded " +
+                                std::to_string(result.expandedNodes) + ".";
+                        } else {
+                            routeStatus_ =
+                                result.hardConstraintViolation
+                                    ? "No route found under hard terrain "
+                                      "constraints."
+                                    : "Route generation failed.";
+                        }
+                    }
+                }
+                if (!routeStatus_.empty())
+                    ImGui::TextDisabled("%s", routeStatus_.c_str());
+            }
+            ImGui::Separator();
+            ImGui::TextWrapped(
+                "Linear feature debug map (applied scene network)");
+            static const char* kLinearChannels[] = {
+                "Road Layout: Centerlines, Frames, Widths & Shoulders",
+                "Route Suitability Cost", "Hard Route Constraints",
+                "Terrain Grade", "Cut & Fill Regions",
+                "Vegetation Clearance", "Affected Chunks"};
+            int debugChannel = linearDebugChannel_;
+            if (ImGuiComponents::ComboField(
+                    "Linear Feature Debug Channel", &debugChannel,
+                    kLinearChannels, 7,
+                    "Select the road/path diagnostic map.")) {
+                linearDebugChannel_ = debugChannel;
+                linearDebugMapDirty_ = true;
+            }
+            if (ImGuiComponents::ButtonField(
+                    "Refresh Linear Feature Debug Map", ImVec2(0.0f, 0.0f),
+                    "Resample the diagnostic map from the applied network.")) {
+                linearDebugMapDirty_ = true;
+            }
+            if (!environmentField_ || !environmentField_->valid()) {
+                ImGui::TextDisabled(
+                    "No applied environmental field for diagnostics.");
+            } else {
+                if (linearDebugMapDirty_ ||
+                    linearDebugNetwork_ != linearFeatureNetwork_.get() ||
+                    linearDebugField_ != environmentField_.get() ||
+                    linearDebugChannelLast_ != linearDebugChannel_) {
+                    refreshLinearDebugMap();
+                }
+                if (!linearDebugMap_.empty()) {
+                    const int resolution =
+                        std::clamp(linearDebugResolution_, 8, 96);
+                    const float mapSize = 224.0f;
+                    const ImVec2 origin = ImGui::GetCursorScreenPos();
+                    ImGui::Dummy(ImVec2(mapSize, mapSize));
+                    ImDrawList* draw = ImGui::GetWindowDrawList();
+                    const float cell = mapSize / static_cast<float>(resolution);
+                    for (int row = 0; row < resolution; ++row) {
+                        for (int col = 0; col < resolution; ++col) {
+                            const std::uint32_t rgb =
+                                linearDebugMap_[
+                                    static_cast<std::size_t>(row) *
+                                        resolution +
+                                    static_cast<std::size_t>(col)];
+                            const ImU32 color = IM_COL32(
+                                static_cast<int>((rgb >> 16u) & 0xffu),
+                                static_cast<int>((rgb >> 8u) & 0xffu),
+                                static_cast<int>(rgb & 0xffu), 255);
+                            const ImVec2 a(origin.x + col * cell,
+                                           origin.y + row * cell);
+                            const ImVec2 b(a.x + cell + 0.5f,
+                                           a.y + cell + 0.5f);
+                            draw->AddRectFilled(a, b, color);
+                        }
+                    }
+                    const BoundingBox& bounds =
+                        environmentField_->bounds();
+                    const glm::vec3 mn = bounds.getMin();
+                    const glm::vec3 mx = bounds.getMax();
+                    auto mapPoint = [&](const glm::vec2& p) {
+                        return ImVec2(
+                            origin.x + (p.x - mn.x) / (mx.x - mn.x) * mapSize,
+                            origin.y + (p.y - mn.z) / (mx.z - mn.z) * mapSize);
+                    };
+                    if (linearDebugChannel_ == 0 && linearFeatureNetwork_ &&
+                        linearFeatureNetwork_->valid()) {
+                        for (std::size_t fi = 0;
+                             fi < linearFeatureNetwork_->featureCount();
+                             ++fi) {
+                            const LinearFeature* feature =
+                                linearFeatureNetwork_->featureAt(fi);
+                            const LinearFeatureCurve* curve =
+                                linearFeatureNetwork_->curveAt(fi);
+                            if (!feature || !curve || !curve->valid()) continue;
+                            const int segments = 48;
+                            ImVec2 previousCenter, previousLeft, previousRight;
+                            bool havePrevious = false;
+                            for (int i = 0; i <= segments; ++i) {
+                                const float t =
+                                    static_cast<float>(i) /
+                                    static_cast<float>(segments);
+                                LinearFeatureSample sample;
+                                if (!linearFeatureNetwork_->sampleFeatureNormalized(
+                                        fi, t, sample)) {
+                                    havePrevious = false;
+                                    continue;
+                                }
+                                const glm::vec2 center(sample.position.x,
+                                                       sample.position.z);
+                                const glm::vec2 lateral(sample.lateral.x,
+                                                        sample.lateral.z);
+                                const float halfW = sample.width * 0.5f;
+                                const float halfShoulder =
+                                    halfW + sample.shoulderWidth;
+                                const ImVec2 c = mapPoint(center);
+                                const ImVec2 l =
+                                    mapPoint(center - lateral * halfW);
+                                const ImVec2 r =
+                                    mapPoint(center + lateral * halfW);
+                                const ImVec2 ls =
+                                    mapPoint(center - lateral * halfShoulder);
+                                const ImVec2 rs =
+                                    mapPoint(center + lateral * halfShoulder);
+                                if (havePrevious) {
+                                    draw->AddLine(previousCenter, c,
+                                                  IM_COL32(244, 216, 96, 255),
+                                                  2.0f);
+                                    draw->AddLine(previousLeft, l,
+                                                  IM_COL32(120, 190, 255, 170),
+                                                  1.0f);
+                                    draw->AddLine(previousRight, r,
+                                                  IM_COL32(120, 190, 255, 170),
+                                                  1.0f);
+                                    draw->AddLine(previousLeft, ls,
+                                                  IM_COL32(120, 230, 140, 130),
+                                                  1.0f);
+                                    draw->AddLine(previousRight, rs,
+                                                  IM_COL32(120, 230, 140, 130),
+                                                  1.0f);
+                                }
+                                previousCenter = c;
+                                previousLeft = l;
+                                previousRight = r;
+                                havePrevious = true;
+                                if (i % 12 == 0 && i + 1 <= segments) {
+                                    const ImVec2 tip = mapPoint(
+                                        center + glm::vec2(
+                                            sample.forward.x,
+                                            sample.forward.z) * 16.0f);
+                                    draw->AddLine(c, tip,
+                                                  IM_COL32(255, 120, 90, 220),
+                                                  1.5f);
+                                }
+                            }
+                            for (const LinearFeatureControlPoint& cp :
+                                 feature->controlPoints) {
+                                const ImVec2 p =
+                                    mapPoint(glm::vec2(cp.position.x,
+                                                       cp.position.z));
+                                draw->AddCircleFilled(p, 3.0f,
+                                                      IM_COL32(255, 80, 60, 255));
+                                draw->AddCircle(p, 4.5f,
+                                                IM_COL32(255, 255, 255, 220));
+                            }
+                        }
+                    }
+                    draw->AddRect(origin,
+                                  ImVec2(origin.x + mapSize,
+                                         origin.y + mapSize),
+                                  IM_COL32(160, 170, 184, 255));
+                    ImGui::TextDisabled(
+                        "Map %dx%d: columns = X min->max, rows = Z min->max. "
+                        "Layout channel overlays applied centerlines (yellow), "
+                        "road width (blue), shoulder width (green), local "
+                        "frame arrows (red) and control points; other channels "
+                        "show cost/constraints/grade/cut-fill/clearance/chunks.",
+                        resolution, resolution);
+                    const LinearFeature* profileFeature =
+                        linearFeatureNetwork_ && linearFeatureNetwork_->valid()
+                            ? linearFeatureNetwork_->featureAt(
+                                  static_cast<std::size_t>(std::max(
+                                      0, linearSelectedFeature_)))
+                            : nullptr;
+                    if (profileFeature != nullptr &&
+                        linearFeatureNetwork_->profileAt(
+                            static_cast<std::size_t>(std::max(
+                                0, linearSelectedFeature_))) != nullptr) {
+                        const LinearFeatureVerticalProfile* profile =
+                            linearFeatureNetwork_->profileAt(
+                                static_cast<std::size_t>(std::max(
+                                    0, linearSelectedFeature_)));
+                        if (profile && profile->valid() &&
+                            !profile->points().empty()) {
+                            ImGui::Separator();
+                            ImGui::TextWrapped(
+                                "Vertical profile comparison: original terrain vs "
+                                "adapted road surface (desired dashed reference)");
+                            const ImVec2 plotOrigin = ImGui::GetCursorScreenPos();
+                            const float plotW = 360.0f;
+                            const float plotH = 120.0f;
+                            ImGui::Dummy(ImVec2(plotW, plotH));
+                            draw->AddRectFilled(
+                                plotOrigin,
+                                ImVec2(plotOrigin.x + plotW,
+                                       plotOrigin.y + plotH),
+                                IM_COL32(22, 26, 30, 255));
+                            draw->AddRect(
+                                plotOrigin,
+                                ImVec2(plotOrigin.x + plotW,
+                                       plotOrigin.y + plotH),
+                                IM_COL32(120, 130, 148, 255));
+                            float minElev = std::numeric_limits<float>::max();
+                            float maxElev = std::numeric_limits<float>::lowest();
+                            for (const auto& pt : profile->points()) {
+                                minElev = std::min(
+                                    minElev,
+                                    std::min({pt.terrainElevation,
+                                              pt.desiredElevation,
+                                              pt.adaptedElevation}));
+                                maxElev = std::max(
+                                    maxElev,
+                                    std::max({pt.terrainElevation,
+                                              pt.desiredElevation,
+                                              pt.adaptedElevation}));
+                            }
+                            if (!(maxElev > minElev))
+                                maxElev = minElev + 1.0f;
+                            const float pad = (maxElev - minElev) * 0.08f;
+                            minElev -= pad;
+                            maxElev += pad;
+                            auto plotPoint = [&](float distance,
+                                                 float elevation) {
+                                return ImVec2(
+                                    plotOrigin.x +
+                                        distance / profile->lengthMeters() *
+                                            plotW,
+                                    plotOrigin.y + plotH -
+                                        (elevation - minElev) /
+                                            (maxElev - minElev) * plotH);
+                            };
+                            ImVec2 prevTerrain, prevDesired, prevAdapted;
+                            bool first = true;
+                            for (const auto& pt : profile->points()) {
+                                const ImVec2 ter =
+                                    plotPoint(pt.distance, pt.terrainElevation);
+                                const ImVec2 des =
+                                    plotPoint(pt.distance, pt.desiredElevation);
+                                const ImVec2 ada =
+                                    plotPoint(pt.distance, pt.adaptedElevation);
+                                if (!first) {
+                                    draw->AddLine(
+                                        prevTerrain, ter,
+                                        IM_COL32(170, 150, 120, 255), 1.5f);
+                                    draw->AddLine(
+                                        prevDesired, des,
+                                        IM_COL32(100, 190, 230, 150), 1.0f);
+                                    draw->AddLine(
+                                        prevAdapted, ada,
+                                        IM_COL32(240, 216, 96, 255), 2.0f);
+                                }
+                                prevTerrain = ter;
+                                prevDesired = des;
+                                prevAdapted = ada;
+                                first = false;
+                            }
+                            ImGui::TextDisabled(
+                                "Terrain (tan) | Desired (blue) | Adapted road "
+                                "(yellow) | grade max %.3f | cut/fill %.2f/%.2f "
+                                "m | constraints %s",
+                                profile->maxAbsGrade(), profile->minCutFill(),
+                                profile->maxCutFill(),
+                                profile->constraintsFeasible() ? "OK"
+                                                               : "infeasible");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -1125,6 +1983,8 @@ void OpenWorldTerrainWidget::render() {
     drawGeologicalFormationControls(changed);
     ImGui::Separator();
     drawVegetationDensityControls(changed);
+    ImGui::Separator();
+    drawLinearFeatureControls(changed);
 
     if (changed) {
         draft_.sanitize();

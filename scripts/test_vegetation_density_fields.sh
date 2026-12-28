@@ -15,6 +15,15 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/vegetation/VegetationDensityConfig.cpp \
     src/world/vegetation/VegetationProfileCatalog.cpp \
     src/world/vegetation/VegetationDensityField.cpp \
+    src/world/linear/LinearFeatureType.cpp \
+    src/world/linear/LinearFeatureSurface.cpp \
+    src/world/linear/LinearFeatureStyle.cpp \
+    src/world/linear/LinearFeature.cpp \
+    src/world/linear/LinearFeatureConfig.cpp \
+    src/world/linear/LinearRouteRequest.cpp \
+    src/world/linear/LinearFeatureCurve.cpp \
+    src/world/linear/LinearFeatureVerticalProfile.cpp \
+    src/world/linear/LinearFeatureNetwork.cpp \
     src/world/vegetation/VegetationSpatialSampler.cpp \
     src/world/environment/EnvironmentalField.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
