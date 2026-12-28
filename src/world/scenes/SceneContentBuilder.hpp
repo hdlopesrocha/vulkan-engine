@@ -16,6 +16,7 @@ class VegetationDensityField;
 class LinearFeatureNetwork;
 class HydrologyField;
 class ClimateField;
+class ErosionField;
 class IEventHandler;
 class SceneDocument;
 
@@ -123,6 +124,12 @@ public:
     // Optional scene-local Phase 8 spatial climate field. Null when disabled
     // or unsupported by the scene type.
     virtual std::shared_ptr<const ClimateField> climateField() const {
+        return {};
+    }
+
+    // Optional scene-local Phase 6 landscape-evolution field. Null when
+    // disabled or unsupported by the scene type.
+    virtual std::shared_ptr<const ErosionField> erosionField() const {
         return {};
     }
 

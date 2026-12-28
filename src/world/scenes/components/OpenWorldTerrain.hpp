@@ -34,6 +34,8 @@
 #include "src/geometry/sdf/primitives/RoadSpline.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/climate/ClimateField.hpp"
+#include "src/world/erosion/ErodedTerrainSurface.hpp"
+#include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/hydrology/HydrologyRunoffInput.hpp"
 #include "src/world/hydrology/HydrologyWaterStamp.hpp"
@@ -151,6 +153,13 @@ public:
     // Optional Phase 8 spatial climate field. Null when disabled.
     std::shared_ptr<const ClimateField> climateField() const override {
         return climateField_;
+    }
+    // Optional Phase 6 landscape-evolution field/evolved terrain wrapper.
+    std::shared_ptr<const ErosionField> erosionField() const override {
+        return erosionField_;
+    }
+    std::shared_ptr<const ErodedTerrainSurface> erodedSurface() const {
+        return erodedSurface_;
     }
 
     // Builds the scene-local vegetation density field from the already-built
@@ -432,6 +441,131 @@ public:
             }
         }
 
+        // Optional Phase 6 landscape evolution / erosion. It builds an
+        // internal initial hydrology over the selected/geological terrain,
+        // runs deterministic hydraulic/thermal/weathering/sediment iterations
+        // and wraps the surface with ErodedTerrainSurface before roads,
+        // final fields, hydrology, vegetation, water stamping and forest are
+        // built on the evolved surface. Original terrain is kept separately by
+        // ErosionField and is never mutated.
+        erosionField_.reset();
+        erodedSurface_.reset();
+        preErosionHydrology_.reset();
+        ErosionConfig erosionConfig = settings.erosion;
+        erosionConfig.sanitize();
+        if (erosionConfig.enabled) {
+            EnvironmentFieldConfig erosionEnvConfig = settings.environment;
+            erosionEnvConfig.sanitize();
+            if (erosionEnvConfig.cacheCapacity == 0u)
+                erosionEnvConfig.cacheCapacity = 2048u;
+            auto erosionEnv = createMutableEnvironmentField(
+                erosionEnvConfig, heightSurface, mapBox,
+                selectedWaterLevel,
+                geologicalSurface_ ? geologicalSurface_->formation()
+                                   : nullptr,
+                true);
+            HydrologyConfig erosionHydroConfig = settings.hydrology;
+            erosionHydroConfig.enabled = true;
+            if (!settings.hydrology.enabled)
+                erosionHydroConfig.resolutionMeters =
+                    erosionConfig.resolutionMeters;
+            erosionHydroConfig.sanitize();
+            if (erosionEnv && erosionEnv->valid()) {
+                const auto hydroStart = std::chrono::steady_clock::now();
+                auto erosionHydrology = createHydrologyField(
+                    erosionHydroConfig, heightSurface, *erosionEnv, mapBox,
+                    selectedWaterLevel);
+                const double erosionHydroMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - hydroStart).count();
+                preErosionHydrology_ = erosionHydrology;
+                if (erosionHydrology) {
+                    const auto erosionStart = std::chrono::steady_clock::now();
+                    auto erosion = std::make_shared<ErosionField>(
+                        heightSurface, erosionEnv.get(),
+                        erosionHydrology.get(), mapBox, selectedWaterLevel,
+                        erosionConfig);
+                    const double erosionMs =
+                        std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - erosionStart)
+                            .count();
+                    if (erosion && erosion->valid()) {
+                        auto eroded = std::make_shared<ErodedTerrainSurface>(
+                            heightSurface, distanceSurface, erosion, mapBox,
+                            kTileSize);
+                        if (eroded && eroded->valid()) {
+                            erosionField_ = erosion;
+                            erodedSurface_ = eroded;
+                            heightSurface = eroded;
+                            distanceSurface = eroded;
+                            glm::vec2 changedMin, changedMax;
+                            const bool hasChanged = erosion->changedBounds(
+                                changedMin, changedMax);
+                            std::cout << "\tOpenWorld.loadScene: erosion ("
+                                      << erosion->cellCount() << " cells, "
+                                      << erosion->cellStepMeters() << " m, "
+                                      << erosion->iterationsCompleted()
+                                      << " iterations, "
+                                      << erosion->changedCellCount()
+                                      << " changed cells, "
+                                      << erosion->totalErodedVolumeMeters3()
+                                      << " m^3 eroded / "
+                                      << erosion->totalDepositedVolumeMeters3()
+                                      << " m^3 deposited, exported="
+                                      << erosion->exportedSedimentVolumeMeters3()
+                                      << " m^3, accountingError="
+                                      << erosion->sedimentAccountingError()
+                                      << ", " << erosion->memoryBytes()
+                                      << " field B, "
+                                      << eroded->memoryBytes()
+                                      << " surface B, initialHydrology="
+                                      << erosionHydroMs << " ms, "
+                                      << "simulation=" << erosionMs << " ms)"
+                                      << std::endl;
+                            if (hasChanged) {
+                                std::cout << "\tOpenWorld.loadScene: erosion "
+                                             "changed bounds ("
+                                          << changedMin.x << ", "
+                                          << changedMin.y << ") - ("
+                                          << changedMax.x << ", "
+                                          << changedMax.y
+                                          << "); original terrain retained"
+                                          << std::endl;
+                            }
+                            if (linearFeatureNetwork_ &&
+                                linearFeatureNetwork_->valid()) {
+                                std::cout << "\tOpenWorld.loadScene: erosion "
+                                             "road policy: existing linear "
+                                             "features preserved and "
+                                             "re-evaluated on the evolved "
+                                             "surface"
+                                          << std::endl;
+                            }
+                        } else {
+                            std::cerr << "\tOpenWorld.loadScene: erosion "
+                                         "surface unavailable; using "
+                                         "original terrain"
+                                      << std::endl;
+                            erosionField_.reset();
+                        }
+                    } else {
+                        std::cerr << "\tOpenWorld.loadScene: erosion field "
+                                     "unavailable; using original terrain"
+                                  << std::endl;
+                    }
+                } else {
+                    std::cerr << "\tOpenWorld.loadScene: erosion initial "
+                                 "hydrology unavailable; using original "
+                                 "terrain"
+                              << std::endl;
+                }
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: erosion environment "
+                             "field unavailable; using original terrain"
+                          << std::endl;
+            }
+        }
+
         // Optional Phase 4 terrain-aware roads/paths. Route requests are
         // resolved against the pre-road environmental field; the resulting
         // network builds vertical profiles on the selected/geological surface
@@ -578,7 +712,7 @@ public:
         EnvironmentFieldConfig fieldConfig = settings.environment;
         if ((settings.vegetationDensity.enabled ||
              settings.linearFeatures.enabled || settings.hydrology.enabled ||
-             settings.climate.enabled) &&
+             settings.climate.enabled || settings.erosion.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
             fieldConfig.cacheCapacity = 8192u;
         }
@@ -591,7 +725,8 @@ public:
             settings.vegetationDensity.enabled ||
                 settings.linearFeatures.enabled ||
                 settings.hydrology.enabled ||
-                settings.climate.enabled);
+                settings.climate.enabled ||
+                settings.erosion.enabled);
         ClimateConfig climateConfig = settings.climate;
         climateConfig.sanitize();
         double climateMs = 0.0;
@@ -614,6 +749,15 @@ public:
             }
         }
         if (mutableEnvironment && mutableEnvironment->valid() &&
+            settings.hydrology.enabled && erosionField_ && erosionField_->valid() &&
+            !erosionConfig.recalculateHydrology && preErosionHydrology_ &&
+            preErosionHydrology_->valid()) {
+            mutableEnvironment->attachHydrologyField(preErosionHydrology_);
+            hydrologyField_ = preErosionHydrology_;
+            std::cout << "\tOpenWorld.loadScene: hydrology reused from "
+                         "pre-erosion terrain (recalculateHydrology=off)"
+                      << std::endl;
+        } else if (mutableEnvironment && mutableEnvironment->valid() &&
             settings.hydrology.enabled) {
             HydrologyConfig hydroConfig = settings.hydrology;
             hydroConfig.sanitize();
@@ -724,7 +868,8 @@ public:
             settings.vegetationDensity.enabled ||
             settings.linearFeatures.enabled ||
             settings.hydrology.enabled ||
-            settings.climate.enabled) {
+            settings.climate.enabled ||
+            settings.erosion.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -737,6 +882,7 @@ public:
                               : "")
                       << (hydrologyField_ ? ", hydrology=on" : "")
                       << (climateField_ ? ", climate=on" : "")
+                      << (erosionField_ ? ", erosion=on" : "")
                       << ")" << std::endl;
         }
 
@@ -1090,6 +1236,9 @@ private:
     std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork_;
     std::shared_ptr<const HydrologyField> hydrologyField_;
     std::shared_ptr<const ClimateField> climateField_;
+    std::shared_ptr<const ErosionField> erosionField_;
+    std::shared_ptr<const ErodedTerrainSurface> erodedSurface_;
+    std::shared_ptr<const HydrologyField> preErosionHydrology_;
     std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface_;
     std::shared_ptr<const GeologicalTerrainSurface> geologicalSurface_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};

@@ -5590,6 +5590,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setLinearFeatureNetwork(nullptr);
         openWorldTerrainWidget->setHydrologyField(nullptr);
         openWorldTerrainWidget->setClimateField(nullptr);
+        openWorldTerrainWidget->setErosionField(nullptr);
         return;
     }
     scene::SceneTab* tab = activeSceneTab();
@@ -5604,6 +5605,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->hydrologyField() : nullptr);
     openWorldTerrainWidget->setClimateField(
         tab->builder() ? tab->builder()->climateField() : nullptr);
+    openWorldTerrainWidget->setErosionField(
+        tab->builder() ? tab->builder()->erosionField() : nullptr);
     const bool tabChanged = tab != lastOpenWorldWidgetTab_;
     if (tabChanged) {
         lastOpenWorldWidgetTab_ = tab;

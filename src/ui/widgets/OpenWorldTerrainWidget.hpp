@@ -12,6 +12,7 @@
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/climate/ClimateField.hpp"
+#include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
@@ -107,6 +108,17 @@ public:
         return climateField_;
     }
 
+    // Read-only applied landscape-evolution field for diagnostics/debug preview.
+    void setErosionField(std::shared_ptr<const ErosionField> field) {
+        if (erosionField_.get() != field.get()) {
+            erosionField_ = std::move(field);
+            erosionDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const ErosionField>& erosionField() const {
+        return erosionField_;
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
@@ -116,11 +128,13 @@ private:
     void drawLinearFeatureControls(bool& changed);
     void drawHydrologyControls(bool& changed);
     void drawClimateControls(bool& changed);
+    void drawErosionControls(bool& changed);
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
     void refreshLinearDebugMap();
     void refreshHydrologyDebugMap();
     void refreshClimateDebugMap();
+    void refreshErosionDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -168,6 +182,14 @@ private:
     const ClimateField* climateDebugField_ = nullptr;
     int climateDebugChannelLast_ = -1;
     bool climateDebugMapDirty_ = true;
+
+    std::shared_ptr<const ErosionField> erosionField_;
+    int erosionDebugChannel_ = 0;
+    int erosionDebugResolution_ = 48;
+    std::vector<std::uint32_t> erosionDebugMap_;
+    const ErosionField* erosionDebugField_ = nullptr;
+    int erosionDebugChannelLast_ = -1;
+    bool erosionDebugMapDirty_ = true;
 
     int vegetationDebugChannel_ = 0;
     int vegetationDebugProfile_ = 0;

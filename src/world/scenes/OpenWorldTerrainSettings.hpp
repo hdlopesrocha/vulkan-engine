@@ -7,6 +7,7 @@
 #include "src/world/terrain/OpenWorldTerrainAlgorithm.hpp"
 #include "src/world/hydrology/HydrologyConfig.hpp"
 #include "src/world/climate/ClimateConfig.hpp"
+#include "src/world/erosion/ErosionConfig.hpp"
 #include "src/world/linear/LinearFeatureConfig.hpp"
 #include "src/world/vegetation/VegetationDensityConfig.hpp"
 
@@ -34,6 +35,9 @@ struct OpenWorldTerrainSettings {
     // Optional Phase 8 deterministic spatial climate/weather/seasonal system.
     // Disabled by default so existing Open World behavior is unchanged.
     ClimateConfig climate;
+    // Optional Phase 6 deterministic landscape evolution / erosion model.
+    // Disabled by default so the original terrain behavior is preserved.
+    ErosionConfig erosion;
 
     OpenWorldTerrainSettings();
 

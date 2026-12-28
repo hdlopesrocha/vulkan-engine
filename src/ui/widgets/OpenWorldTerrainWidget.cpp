@@ -2778,6 +2778,412 @@ void OpenWorldTerrainWidget::drawClimateControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::refreshErosionDebugMap() {
+    erosionDebugMap_.clear();
+    erosionDebugField_ = erosionField_.get();
+    erosionDebugChannelLast_ = erosionDebugChannel_;
+    erosionDebugMapDirty_ = false;
+    if (!erosionField_ || !erosionField_->valid()) return;
+    const BoundingBox& bounds = erosionField_->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(erosionDebugResolution_, 8, 96);
+    erosionDebugMap_.assign(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(24, 24, 24));
+    const float cellStep = erosionField_->cellStepMeters();
+    const ErosionConfig& cfg = erosionField_->config();
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            ErosionSample sample;
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            const bool inside = !cfg.regionBoundsEnabled ||
+                (x >= cfg.regionMinX && x <= cfg.regionMaxX &&
+                 z >= cfg.regionMinZ && z <= cfg.regionMaxZ);
+            if (erosionField_->sample(x, z, sample) && sample.valid) {
+                switch (erosionDebugChannel_) {
+                    case 0:
+                        rgb = heatColor(std::clamp(
+                            (sample.initialHeightMeters + 64.0f) / 768.0f,
+                            0.0f, 1.0f));
+                        break;
+                    case 1:
+                        rgb = heatColor(std::clamp(
+                            (sample.finalHeightMeters + 64.0f) / 768.0f,
+                            0.0f, 1.0f));
+                        break;
+                    case 2:
+                        rgb = heatColor(std::clamp(
+                            sample.erosionDepthMeters /
+                                std::max(cfg.maxErosionDepthMeters, 0.1f) *
+                                2.0f,
+                            0.0f, 1.0f));
+                        break;
+                    case 3:
+                        rgb = heatColor(std::clamp(
+                            sample.depositionHeightMeters /
+                                std::max(cfg.maxDepositionHeightMeters, 0.1f) *
+                                2.5f,
+                            0.0f, 1.0f));
+                        break;
+                    case 4:
+                        rgb = heatColor(std::clamp(
+                            sample.hydraulicErosionMeters /
+                                std::max(cfg.maxErosionDepthMeters, 0.1f) *
+                                2.5f,
+                            0.0f, 1.0f));
+                        break;
+                    case 5:
+                        rgb = heatColor(std::clamp(
+                            sample.thermalErosionMeters /
+                                std::max(cfg.maxErosionDepthMeters, 0.1f) *
+                                2.5f,
+                            0.0f, 1.0f));
+                        break;
+                    case 6:
+                        rgb = heatColor(std::clamp(
+                            sample.sedimentTransportPotential * 4.0f, 0.0f,
+                            1.0f));
+                        break;
+                    case 7:
+                        rgb = heatColor(std::clamp(
+                            sample.sedimentDeposited * 3.0f, 0.0f, 1.0f));
+                        break;
+                    case 8:
+                        rgb = heatColor(std::clamp(
+                            sample.geologicalResistance, 0.0f, 1.0f));
+                        break;
+                    case 9: {
+                        const float hue =
+                            static_cast<float>(sample.geologicalLayerId & 15u) /
+                            16.0f;
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(
+                                (0.5f + 0.5f * std::cos(6.283f * hue)) * 255.0f),
+                            static_cast<std::uint8_t>(
+                                (0.5f + 0.5f * std::cos(6.283f * (hue + 0.33f))) *
+                                255.0f),
+                            static_cast<std::uint8_t>(
+                                (0.5f + 0.5f * std::cos(6.283f * (hue + 0.67f))) *
+                                255.0f));
+                        break;
+                    }
+                    case 10:
+                        rgb = heatColor(std::clamp(
+                            sample.riverIncisionMeters * 3.0f, 0.0f, 1.0f));
+                        break;
+                    case 11:
+                        rgb = heatColor(std::clamp(
+                            sample.alluvialDepositMeters * 3.0f, 0.0f, 1.0f));
+                        break;
+                    case 12: {
+                        const float delta = sample.deltaHeightMeters;
+                        if (delta < -1.0e-4f) {
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(
+                                    std::clamp(1.0f + delta * 0.8f, 0.0f, 1.0f) *
+                                    90.0f),
+                                static_cast<std::uint8_t>(
+                                    std::clamp(-delta * 4.0f, 0.0f, 1.0f) *
+                                    190.0f + 30.0f),
+                                40);
+                        } else if (delta > 1.0e-4f) {
+                            rgb = packRgb(
+                                70,
+                                static_cast<std::uint8_t>(
+                                    std::clamp(1.0f + delta * 0.7f, 0.0f, 1.0f) *
+                                    80.0f),
+                                static_cast<std::uint8_t>(
+                                    std::clamp(delta * 4.0f, 0.0f, 1.0f) *
+                                    210.0f + 30.0f));
+                        } else {
+                            rgb = packRgb(28, 34, 38);
+                        }
+                        break;
+                    }
+                    case 13:
+                    default: {
+                        const int gc = static_cast<int>(
+                            std::floor((x - mn.x) / std::max(cellStep, 1.0f)));
+                        const int gr = static_cast<int>(
+                            std::floor((z - mn.z) / std::max(cellStep, 1.0f)));
+                        const bool checker = ((gc + gr) & 1) == 0;
+                        if (!inside) {
+                            rgb = checker ? packRgb(20, 20, 30)
+                                          : packRgb(28, 28, 40);
+                        } else {
+                            rgb = checker ? packRgb(42, 76, 68)
+                                          : packRgb(52, 92, 80);
+                        }
+                        break;
+                    }
+                }
+                if (!inside) {
+                    const std::uint32_t r = (rgb >> 16u) & 0xffu;
+                    const std::uint32_t g = (rgb >> 8u) & 0xffu;
+                    const std::uint32_t b = rgb & 0xffu;
+                    rgb = packRgb(static_cast<std::uint8_t>(r * 0.45f),
+                                  static_cast<std::uint8_t>(g * 0.45f),
+                                  static_cast<std::uint8_t>(b * 0.45f));
+                }
+            }
+            erosionDebugMap_[static_cast<std::size_t>(row) *
+                                 static_cast<std::size_t>(resolution) +
+                             static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawErosionControls(bool& changed) {
+    ErosionConfig& erosion = draft_.erosion;
+    if (ImGui::CollapsingHeader("Landscape Evolution and Geological Erosion (Phase 6)")) {
+        ImGui::TextWrapped(
+            "Deterministic CPU landscape evolution over the selected terrain "
+            "and derived hydrology: hydraulic incision, thermal talus/slope "
+            "relaxation, geological weathering/resistance, sediment transport, "
+            "deposition and alluvial/basin accumulation. Original terrain is "
+            "preserved separately; simulation runs during Apply/Regenerate and "
+            "never per frame. Procedural approximations, not calibrated "
+            "geological-time simulation.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Landscape Evolution", &erosion.enabled,
+            "Run the Phase 6 landscape-evolution field and baked evolved terrain "
+            "wrapper before final hydrology/vegetation/water/forest.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Hydraulic Erosion", &erosion.hydraulicErosion,
+            "River/channel incision and hillslope detachment from existing "
+            "hydrology flow accumulation.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Thermal Erosion", &erosion.thermalErosion,
+            "Slope-threshold talus redistribution and hillslope relaxation.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Geological Weathering", &erosion.geologicalWeathering,
+            "Weathering/loose-material removal modulated by rock exposure and "
+            "resistance.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Multi-Scale Processing", &erosion.multiScale,
+            "Adds coarse-neighbour thermal scale alongside fine detail.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Recalculate Hydrology After Erosion",
+            &erosion.recalculateHydrology,
+            "Build final hydrology on evolved terrain; off reuses the "
+            "pre-erosion hydrology network.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Erosion Intensity", &erosion.erosionIntensity, 0.0f, 3.0f,
+            "%.2f", "Overall erosion/deposition multiplier.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Simulation Scale", &erosion.simulationScale, 0.05f, 4.0f,
+            "%.2f", "Overall numerical simulation scale.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Hydraulic Strength", &erosion.hydraulicStrength, 0.0f, 3.0f,
+            "%.2f", "River incision / hillslope hydraulic rate.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Thermal Strength", &erosion.thermalStrength, 0.0f, 3.0f,
+            "%.2f", "Talus redistribution / thermal slope relaxation rate.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Weathering Strength", &erosion.weatheringStrength, 0.0f, 3.0f,
+            "%.2f", "Geological weathering rate.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Sediment Transport Capacity",
+            &erosion.sedimentTransportCapacity, 0.0f, 3.0f, "%.2f",
+            "Downstream sediment carrying capacity proxy.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Deposition Strength", &erosion.depositionStrength, 0.0f, 2.0f,
+            "%.2f", "Sediment settling when supply exceeds capacity.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Geological Resistance", &erosion.geologicalResistance, 0.0f,
+            1.0f, "%.2f",
+            "Strength of rock hardness/formation resistance modulation.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Slope Stability Threshold", &erosion.slopeStabilityThreshold,
+            0.10f, 2.0f, "%.2f",
+            "Rise/run slope above which thermal transfer begins.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Max Erosion Depth (m)", &erosion.maxErosionDepthMeters, 0.0f,
+            40.0f, "%.1f m", "Per-cell cumulative erosion cap.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Max Deposition Height (m)", &erosion.maxDepositionHeightMeters,
+            0.0f, 40.0f, "%.1f m", "Per-cell cumulative deposition cap.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Simulation Resolution (m)", &erosion.resolutionMeters, 16.0f,
+            256.0f, "%.0f m", "World-space erosion grid step.");
+        changed |= ImGuiComponents::SliderIntField(
+            "Iterations", &erosion.iterations, 1, 64, "%d",
+            "Deterministic simulation iterations during Open World build.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Limit to Regional Bounds", &erosion.regionBoundsEnabled,
+            "Only evolve cells inside the world XZ rectangle below.");
+        if (erosion.regionBoundsEnabled) {
+            changed |= ImGuiComponents::SliderFloatField(
+                "Region Min X", &erosion.regionMinX, -4096.0f, 4096.0f,
+                "%.0f m", "Region minimum X (world metres).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Region Max X", &erosion.regionMaxX, -4096.0f, 4096.0f,
+                "%.0f m", "Region maximum X (world metres).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Region Min Z", &erosion.regionMinZ, -4096.0f, 4096.0f,
+                "%.0f m", "Region minimum Z (world metres).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Region Max Z", &erosion.regionMaxZ, -4096.0f, 4096.0f,
+                "%.0f m", "Region maximum Z (world metres).");
+        }
+        ImGui::TextDisabled(
+            "Original terrain is never destroyed: disabling erosion and "
+            "regenerating restores the original generator/geological surface.");
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Erosion diagnostics and debug preview");
+        const char* channelNames[] = {
+            "Original Terrain Elevation", "Evolved Terrain Elevation",
+            "Erosion Depth", "Deposition Height",
+            "Hydraulic Erosion Influence", "Thermal Erosion Influence",
+            "Sediment Transport", "Sediment Accumulation",
+            "Geological Resistance", "Exposed Geological Layers",
+            "River Incision", "Alluvial Deposits",
+            "Terrain Change (iterations)", "Resolution and Active Region"};
+        const int channelCount = 14;
+        int channel = erosionDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "Erosion Debug Channel", &channel, channelNames, channelCount,
+                "Select the diagnostic landscape-evolution map.")) {
+            erosionDebugChannel_ = channel;
+            erosionDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::SliderIntField(
+                "Erosion Debug Map Resolution", &erosionDebugResolution_, 16,
+                96, "%d", "Preview map resolution in cells.")) {
+            erosionDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh Erosion Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample the applied erosion field.")) {
+            erosionDebugMapDirty_ = true;
+        }
+        if (!erosionField_ || !erosionField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied erosion field. Enable landscape evolution and "
+                "press Apply / Regenerate Terrain.");
+            if (erosionDebugMapDirty_ ||
+                erosionDebugField_ != erosionField_.get())
+                refreshErosionDebugMap();
+        } else {
+            if (erosionDebugMapDirty_ ||
+                erosionDebugField_ != erosionField_.get() ||
+                erosionDebugChannelLast_ != erosionDebugChannel_ ||
+                static_cast<int>(erosionDebugMap_.size()) !=
+                    std::clamp(erosionDebugResolution_, 16, 96) *
+                        std::clamp(erosionDebugResolution_, 16, 96)) {
+                refreshErosionDebugMap();
+            }
+            if (!erosionDebugMap_.empty()) {
+                const int resolution =
+                    std::clamp(erosionDebugResolution_, 16, 96);
+                const float cell = 120.0f /
+                    static_cast<float>(resolution);
+                const float mapSize = cell * resolution;
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb = erosionDebugMap_[
+                            static_cast<std::size_t>(row) *
+                                static_cast<std::size_t>(resolution) +
+                            static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                draw->AddRect(origin, ImVec2(origin.x + mapSize,
+                                             origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImGui::TextDisabled(
+                    "Map %dx%d: columns = X min->max, rows = Z min->max. "
+                    "Change map: red = eroded, blue = deposited; mode 14 shows "
+                    "grid cells/active region.",
+                    resolution, resolution);
+            }
+        }
+        if (erosionField_ && erosionField_->valid()) {
+            ImGui::Text(
+                "Applied: %zu cells @ %.0f m, %d iterations, %.1f ms, %zu changed cells",
+                erosionField_->cellCount(),
+                erosionField_->cellStepMeters(),
+                erosionField_->iterationsCompleted(),
+                erosionField_->simulationMs(),
+                erosionField_->changedCellCount());
+            ImGui::Text(
+                "Volumes: %.1f m^3 eroded / %.1f m^3 deposited / %.1f m^3 exported; "
+                "accounting error %.2e",
+                erosionField_->totalErodedVolumeMeters3(),
+                erosionField_->totalDepositedVolumeMeters3(),
+                erosionField_->exportedSedimentVolumeMeters3(),
+                erosionField_->sedimentAccountingError());
+            ImGui::Text(
+                "Memory: field %.1f KiB, stats/readouts bilinear; erosion field %zu B",
+                static_cast<double>(erosionField_->memoryBytes()) / 1024.0,
+                erosionField_->memoryBytes());
+        }
+        ImGui::Text("World X / Z erosion sample");
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Erosion Sample X", &debugSampleXZ_[0], 16.0f,
+                          64.0f, "%.1f");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Erosion Sample Z", &debugSampleXZ_[1], 16.0f,
+                          64.0f, "%.1f");
+        if (erosionField_ && erosionField_->valid()) {
+            ErosionSample sample;
+            if (erosionField_->sample(
+                    debugSampleXZ_[0], debugSampleXZ_[1], sample) &&
+                sample.valid) {
+                ImGui::Text(
+                    "Height: initial %.2f m -> final %.2f m (delta %.2f m)",
+                    sample.initialHeightMeters, sample.finalHeightMeters,
+                    sample.deltaHeightMeters);
+                ImGui::Text(
+                    "Erosion %.2f m (hydraulic %.2f, thermal %.2f, weathering %.2f)  "
+                    "Deposition %.2f m",
+                    sample.erosionDepthMeters,
+                    sample.hydraulicErosionMeters,
+                    sample.thermalErosionMeters,
+                    sample.weatheringMeters,
+                    sample.depositionHeightMeters);
+                ImGui::Text(
+                    "River incision %.2f m  alluvial %.2f m  thermal deposit %.2f m  "
+                    "sediment flux %.2f m",
+                    sample.riverIncisionMeters,
+                    sample.alluvialDepositMeters,
+                    sample.thermalDepositionMeters,
+                    sample.sedimentTransportPotential);
+                ImGui::Text(
+                    "Resistance %.2f  layer %u  exposed rock %.2f  soil %.2f m  "
+                    "slope %.2f -> %.2f",
+                    sample.geologicalResistance,
+                    static_cast<unsigned>(sample.geologicalLayerId),
+                    sample.rockExposure, sample.soilDepthMeters,
+                    sample.initialSlope, sample.slope);
+            }
+        }
+        if (changed) erosionDebugMapDirty_ = true;
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -2828,6 +3234,8 @@ void OpenWorldTerrainWidget::render() {
     drawHydrologyControls(changed);
     ImGui::Separator();
     drawClimateControls(changed);
+    ImGui::Separator();
+    drawErosionControls(changed);
 
     if (changed) {
         draft_.sanitize();

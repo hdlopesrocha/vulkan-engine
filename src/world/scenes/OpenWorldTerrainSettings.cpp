@@ -95,6 +95,7 @@ void OpenWorldTerrainSettings::sanitize() {
     linearFeatures.sanitize();
     hydrology.sanitize();
     climate.sanitize();
+    erosion.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -401,6 +402,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         climateNode && climateNode->isObject()) {
         climate.fromJson(*climateNode);
     }
+    if (const geojson::Value* erosionNode = node.find("erosion");
+        erosionNode && erosionNode->isObject()) {
+        erosion.fromJson(*erosionNode);
+    }
     sanitize();
 }
 
@@ -423,5 +428,6 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
                           linearFeatures.toJson());
     documentJsonSetMember(root, "hydrology", hydrology.toJson());
     documentJsonSetMember(root, "climate", climate.toJson());
+    documentJsonSetMember(root, "erosion", erosion.toJson());
     return root;
 }
