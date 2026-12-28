@@ -131,6 +131,7 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/weather/AuroraSettings.cpp \
         src/world/scenes/OpenWorldTerrainSettings.cpp \
         src/world/environment/EnvironmentFieldConfig.cpp \
+        src/world/environment/GeologicalFormationConfig.cpp \
         src/world/scenes/OpenWorldTerrainConfig.cpp \
         src/world/terrain/FibonacciTerrainParameters.cpp
     ls src/world/weather/document/*.cpp

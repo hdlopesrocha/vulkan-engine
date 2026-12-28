@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -24,6 +25,13 @@ public:
               const HeightFunction& heightFunction,
               double* outBakeMs = nullptr,
               double* outSlopeMs = nullptr);
+
+    // Bakes from pre-sampled row-major node heights (row = z, column = x) on
+    // the same map-bounded grid, then builds the conservative slope envelope.
+    // The vector size must match ceil(width/step)+1 by ceil(depth/step)+1.
+    bool bakeFromHeights(const BoundingBox& mapBounds, float columnStep,
+                         std::vector<float>&& heights,
+                         double* outSlopeMs = nullptr);
 
     bool empty() const { return heights_.empty(); }
     bool hasSlopeBounds() const { return !slopeMax_.empty(); }
@@ -51,6 +59,9 @@ public:
     int width() const { return gridWidth_; }
     int height() const { return gridHeight_; }
     float step() const { return gridStep_; }
+
+    // Approximate heap/object bytes owned by the baked grid.
+    std::size_t memoryBytes() const;
 
 private:
     void bakeSlopeBounds();

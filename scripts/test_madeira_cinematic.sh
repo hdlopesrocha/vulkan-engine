@@ -100,6 +100,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/weather/DustSettings.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/terrain/FibonacciTerrainParameters.cpp \
     -o "$OUT"

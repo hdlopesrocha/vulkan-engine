@@ -73,6 +73,7 @@ void EnvironmentFieldConfig::sanitize() {
     strataThicknessMeters =
         clampFinite(strataThicknessMeters, 24.0f, 2.0f, 256.0f);
     cacheCapacity = std::min<std::uint32_t>(cacheCapacity, 65536u);
+    formation.sanitize();
 }
 
 void EnvironmentFieldConfig::fromJson(const geojson::Value& node) {
@@ -93,6 +94,11 @@ void EnvironmentFieldConfig::fromJson(const geojson::Value& node) {
     readFloatField(node, "beddingAzimuthDegrees", beddingAzimuthDegrees);
     readFloatField(node, "strataThicknessMeters", strataThicknessMeters);
     readUintField(node, "cacheCapacity", cacheCapacity);
+    if (const geojson::Value* formationNode =
+            node.find("geologicalFormation");
+        formationNode && formationNode->isObject()) {
+        formation.fromJson(*formationNode);
+    }
     sanitize();
 }
 
@@ -113,5 +119,6 @@ geojson::Value EnvironmentFieldConfig::toJson() const {
     setNumber(root, "beddingAzimuthDegrees", beddingAzimuthDegrees);
     setNumber(root, "strataThicknessMeters", strataThicknessMeters);
     setNumber(root, "cacheCapacity", static_cast<double>(cacheCapacity));
+    documentJsonSetMember(root, "geologicalFormation", formation.toJson());
     return root;
 }

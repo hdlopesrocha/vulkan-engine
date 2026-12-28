@@ -12,6 +12,7 @@
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/world/environment/EnvironmentFieldConfig.hpp"
 #include "src/world/environment/EnvironmentFieldSample.hpp"
+#include "src/world/environment/GeologicalFormation.hpp"
 
 // Scene-local, deterministic CPU environmental field. It samples terrain
 // heights from an existing HeightFunction (no duplicate terrain generator) and
@@ -21,15 +22,24 @@
 class EnvironmentalField {
 public:
     EnvironmentalField();
-    EnvironmentalField(std::shared_ptr<const HeightFunction> heightFunction,
-                       const BoundingBox& bounds,
-                       const EnvironmentFieldConfig& config = {},
-                       float waterLevelMeters = 0.0f);
+    EnvironmentalField(
+        std::shared_ptr<const HeightFunction> heightFunction,
+        const BoundingBox& bounds,
+        const EnvironmentFieldConfig& config = {},
+        float waterLevelMeters = 0.0f,
+        std::shared_ptr<const GeologicalFormation> geologicalFormation = {});
 
     bool valid() const { return valid_; }
     const EnvironmentFieldConfig& config() const { return config_; }
     const BoundingBox& bounds() const { return bounds_; }
     float waterLevelMeters() const { return waterLevelMeters_; }
+    bool geologicalFormationEnabled() const {
+        return formation_ && config_.formation.enabled;
+    }
+    const std::shared_ptr<const GeologicalFormation>& geologicalFormation()
+        const {
+        return formation_;
+    }
 
     // Samples all implemented properties.
     bool sample(float x, float z, EnvironmentFieldSample& out) const;
@@ -71,6 +81,7 @@ private:
                      const EnvironmentFieldSample& sample) const;
 
     std::shared_ptr<const HeightFunction> heightFunction_;
+    std::shared_ptr<const GeologicalFormation> formation_;
     BoundingBox bounds_;
     EnvironmentFieldConfig config_;
     float waterLevelMeters_ = 0.0f;

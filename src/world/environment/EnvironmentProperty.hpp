@@ -4,7 +4,7 @@
 
 // Selectable environmental channels. Consumers request only the channels they
 // need; EnvironmentalField skips unrelated terrain queries and procedural work.
-// Values are bit flags. Bits 12..31 are reserved for later simulation fields
+// Values are bit flags. Bits 17..31 are reserved for later simulation fields
 // (climate, drainage, erosion, sediment, vegetation suitability) so those
 // channels can be added without changing existing consumers or masks.
 enum class EnvironmentProperty : std::uint32_t {
@@ -21,7 +21,14 @@ enum class EnvironmentProperty : std::uint32_t {
     SoilClass = 1u << 9,
     SoilDepth = 1u << 10,
     Moisture = 1u << 11, // static terrain-only baseline, not live weather
-    All = 0x0FFFu
+    // Phase 2 geological formation metadata (requires formation enabled; neutral
+    // defaults when disabled). Formation metadata needs only the center height.
+    FormationClass = 1u << 12,
+    FormationStructure = 1u << 13, // formation/regional/ridge/valley/erosion
+    GeologicalLayer = 1u << 14,    // discrete analytic layer id
+    GeologicalOrientation = 1u << 15, // unit geological/strata normal
+    RefinementLevel = 1u << 16,    // active spatial frequency band (0..4)
+    All = 0x1FFFFu
 };
 
 inline constexpr EnvironmentProperty operator|(EnvironmentProperty a,

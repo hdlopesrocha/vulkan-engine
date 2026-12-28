@@ -13,6 +13,9 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     tests/environment_field_debug_maps.cpp \
     src/world/environment/EnvironmentalField.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
     src/world/environment/GeologicalClass.cpp \
     src/world/environment/SoilClass.cpp \
     src/world/terrain/TerrainColumnGrid.cpp \

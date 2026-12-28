@@ -3,8 +3,10 @@
 #include <cstdint>
 
 #include "src/core/io/GeoJsonValue.hpp"
+#include "src/world/environment/GeologicalFormationConfig.hpp"
 
-// Scene-local configuration for the Phase 1 environmental field core.
+// Scene-local configuration for the environmental field and optional Phase 2
+// geological formation layer.
 // `enabled` controls whether OpenWorldTerrain builds a field for the scene;
 // a directly constructed EnvironmentalField is usable regardless of `enabled`.
 // All thresholds are deterministic heuristics with documented units; see
@@ -37,6 +39,10 @@ struct EnvironmentFieldConfig {
 
     // Optional exact-point sample cache (0 disables caching).
     std::uint32_t cacheCapacity = 0u;
+
+    // Optional geological terrain formation + multi-scale refinement layer.
+    // Disabled by default; shares the analytic bedding/seed settings above.
+    GeologicalFormationConfig formation;
 
     // Clamps/repairs invalid numeric values; idempotent.
     void sanitize();

@@ -84,6 +84,56 @@ void TerrainColumnGrid::bake(const BoundingBox& mapBounds,
     }
 }
 
+bool TerrainColumnGrid::bakeFromHeights(const BoundingBox& mapBounds,
+                                        float columnStep,
+                                        std::vector<float>&& heights,
+                                        double* outSlopeMs) {
+    if (outSlopeMs) *outSlopeMs = 0.0;
+    heights_.clear();
+    slopeMax_.clear();
+    gridWidth_ = 0;
+    gridHeight_ = 0;
+    gridStep_ = 0.0f;
+    probeRadius_ = 0.0f;
+    globalMaxSlope_ = 0.0f;
+    if (!(columnStep > 0.0f)) return false;
+
+    const glm::vec3 min = mapBounds.getMin();
+    const glm::vec3 max = mapBounds.getMax();
+    const float width = max.x - min.x;
+    const float depth = max.z - min.z;
+    if (!(width > 0.0f) || !(depth > 0.0f)) return false;
+
+    const int gridWidth =
+        static_cast<int>(std::ceil(width / columnStep)) + 1;
+    const int gridHeight =
+        static_cast<int>(std::ceil(depth / columnStep)) + 1;
+    if (gridWidth < 2 || gridHeight < 2) return false;
+    const std::size_t expected =
+        static_cast<std::size_t>(gridWidth) *
+        static_cast<std::size_t>(gridHeight);
+    if (heights.size() != expected) return false;
+
+    gridMin_ = glm::vec2(min.x, min.z);
+    gridStep_ = columnStep;
+    gridWidth_ = gridWidth;
+    gridHeight_ = gridHeight;
+    heights_ = std::move(heights);
+    const auto slopeStart = std::chrono::steady_clock::now();
+    bakeSlopeBounds();
+    if (outSlopeMs) {
+        *outSlopeMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - slopeStart).count();
+    }
+    return true;
+}
+
+std::size_t TerrainColumnGrid::memoryBytes() const {
+    return sizeof(*this) +
+        heights_.capacity() * sizeof(float) +
+        slopeMax_.capacity() * sizeof(float);
+}
+
 void TerrainColumnGrid::bakeSlopeBounds() {
     slopeMax_.clear();
     probeRadius_ = 0.0f;

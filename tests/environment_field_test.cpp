@@ -73,6 +73,7 @@ bool sameSample(const EnvironmentFieldSample& a,
            a.soilClass == b.soilClass &&
            a.soilDepthMeters == b.soilDepthMeters &&
            a.moisture == b.moisture &&
+           a.geologicalFormation == b.geologicalFormation &&
            a.properties == b.properties;
 }
 

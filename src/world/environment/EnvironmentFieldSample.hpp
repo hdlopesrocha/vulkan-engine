@@ -6,6 +6,7 @@
 
 #include "src/world/environment/EnvironmentProperty.hpp"
 #include "src/world/environment/GeologicalClass.hpp"
+#include "src/world/environment/GeologicalFormationSample.hpp"
 #include "src/world/environment/SoilClass.hpp"
 
 // Value sampled at one world XZ position. Units:
@@ -40,6 +41,9 @@ struct EnvironmentFieldSample {
     SoilClass soilClass = SoilClass::Bedrock;
     float soilDepthMeters = 0.0f;
     float moisture = 0.0f;
+    // Phase 2 formation metadata: neutral/Unknown when formation is disabled
+    // or its properties were not requested.
+    GeologicalFormationSample geologicalFormation;
     EnvironmentProperty properties = EnvironmentProperty::None;
 
     bool operator==(const EnvironmentFieldSample&) const = default;

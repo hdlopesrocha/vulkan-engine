@@ -98,7 +98,8 @@ EnvironmentalField::EnvironmentalField(
     std::shared_ptr<const HeightFunction> heightFunction,
     const BoundingBox& bounds,
     const EnvironmentFieldConfig& config,
-    float waterLevelMeters)
+    float waterLevelMeters,
+    std::shared_ptr<const GeologicalFormation> geologicalFormation)
     : heightFunction_(std::move(heightFunction)),
       bounds_(bounds),
       config_(config),
@@ -109,6 +110,16 @@ EnvironmentalField::EnvironmentalField(
     boundsValid_ = finiteVec3(mn) && finiteVec3(mx) &&
                    mx.x >= mn.x && mx.y >= mn.y && mx.z >= mn.z;
     valid_ = heightFunction_ != nullptr && boundsValid_;
+
+    if (valid_ && config_.formation.enabled) {
+        if (geologicalFormation && geologicalFormation->valid() &&
+            geologicalFormation->config().enabled) {
+            formation_ = std::move(geologicalFormation);
+        } else {
+            formation_ = std::make_shared<GeologicalFormation>(
+                config_, bounds_, config_.sampleStepMeters);
+        }
+    }
 
     const float dip = config_.beddingDipDegrees * kDegToRad;
     const float azimuth = config_.beddingAzimuthDegrees * kDegToRad;
@@ -146,7 +157,9 @@ bool EnvironmentalField::sample(float x, float z,
 
     EnvironmentFieldSample computed;
     if (!sampleUncached(x, z, mask, computed)) return false;
-    if (!finiteVec3(computed.normal)) return false;
+    if (!finiteVec3(computed.normal) ||
+        !finiteVec3(computed.geologicalFormation.geologicalOrientation))
+        return false;
     if (!finiteFloat(computed.elevationMeters) ||
         !finiteFloat(computed.slope) ||
         !finiteFloat(computed.curvaturePerMeter) ||
@@ -156,7 +169,12 @@ bool EnvironmentalField::sample(float x, float z,
         !finiteFloat(computed.rockHardness) ||
         !finiteFloat(computed.soilDepthMeters) ||
         !finiteFloat(computed.moisture) ||
-        !finiteFloat(computed.aspectRadians)) {
+        !finiteFloat(computed.aspectRadians) ||
+        !finiteFloat(computed.geologicalFormation.formationInfluence) ||
+        !finiteFloat(computed.geologicalFormation.regionalInfluence) ||
+        !finiteFloat(computed.geologicalFormation.ridgeInfluence) ||
+        !finiteFloat(computed.geologicalFormation.valleyInfluence) ||
+        !finiteFloat(computed.geologicalFormation.erosionInfluence)) {
         return false;
     }
     computed.properties = implemented;
@@ -193,6 +211,22 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
         hasEnvironmentProperty(properties, EnvironmentProperty::SoilDepth);
     const bool needMoisture =
         hasEnvironmentProperty(properties, EnvironmentProperty::Moisture);
+    const bool needFormationClass =
+        hasEnvironmentProperty(properties, EnvironmentProperty::FormationClass);
+    const bool needFormationStructure =
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::FormationStructure);
+    const bool needGeologicalLayer =
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::GeologicalLayer);
+    const bool needGeologicalOrientation =
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::GeologicalOrientation);
+    const bool needRefinementLevel =
+        hasEnvironmentProperty(properties,
+                               EnvironmentProperty::RefinementLevel);
+    const bool needFormation = needFormationClass || needFormationStructure ||
+        needGeologicalLayer || needGeologicalOrientation || needRefinementLevel;
 
     const bool needDerivedGeometry = needSlope || needOrientation ||
         needCurvature || needRidgeValley || needGeology || needRockExposure ||
@@ -219,6 +253,35 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
         if (needLithology) out.lithologyId = strata.lithologyId;
         hardness = strata.hardness;
         if (needHardness) out.rockHardness = hardness;
+    }
+
+    GeologicalFormationSample formationSample;
+    if (needFormation) {
+        if (formation_ && config_.formation.enabled)
+            formationSample = formation_->sample(x, z, h0);
+        if (needFormationClass)
+            out.geologicalFormation.formation = formationSample.formation;
+        if (needFormationStructure) {
+            out.geologicalFormation.formationInfluence =
+                formationSample.formationInfluence;
+            out.geologicalFormation.regionalInfluence =
+                formationSample.regionalInfluence;
+            out.geologicalFormation.ridgeInfluence =
+                formationSample.ridgeInfluence;
+            out.geologicalFormation.valleyInfluence =
+                formationSample.valleyInfluence;
+            out.geologicalFormation.erosionInfluence =
+                formationSample.erosionInfluence;
+        }
+        if (needGeologicalLayer)
+            out.geologicalFormation.geologicalLayerId =
+                formationSample.geologicalLayerId;
+        if (needGeologicalOrientation)
+            out.geologicalFormation.geologicalOrientation =
+                formationSample.geologicalOrientation;
+        if (needRefinementLevel)
+            out.geologicalFormation.refinementBand =
+                formationSample.refinementBand;
     }
 
     float gradientX = 0.0f;
