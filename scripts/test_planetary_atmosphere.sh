@@ -30,7 +30,7 @@ if [ "${PLANETARY_ATMOSPHERE_RUN_GPU:-0}" = "1" ]; then
         local tag="$1"; shift
         local log="$OUT/gpu/$tag.log"
         ( cd bin; rm -f screenshot.png
-          env VULKAN_HIDE_UI=1 VULKAN_GENERATE_SCENE=main VULKAN_CLOUDS=1 \
+          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum VULKAN_GENERATE_SCENE=main VULKAN_CLOUDS=1 \
               VULKAN_CLOUD_TIME=0 VULKAN_CLOUD_COVERAGE=0.55 \
               VULKAN_BENCH_EXIT_AFTER=3 "$@" ./app > "../$log" 2>&1 ) \
             || { echo "FAIL: $tag" >&2; exit 1; }
