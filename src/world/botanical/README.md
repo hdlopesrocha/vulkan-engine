@@ -356,19 +356,50 @@ variation data instead of duplicating it.
 ## Integrated environmental foundation (Task 26)
 
 - `BotanicalEnvironmentalSettings.hpp/.cpp` defines world size/seed/elevation,
-  relief, water level, climate base/gradients/lapse, precipitation/orographic
-  wind, weather intensity, soil/rock/moisture diffusion/river thresholds and
-  season controls with validation/JSON.
-- `BotanicalEnvironmentalSample.hpp` and `BotanicalEnvironmentalField.hpp/.cpp`
-  produce coherent elevation, temperature, precipitation, cloud/solar,
-  surface-water, water-proximity, runoff, soil depth/fertility/moisture,
-  drought-stress and vegetation-suitability samples. The field is pure and
-  chunk-/order-independent; adapters (`fromEnvironmentField`,
-  `fromClimateSample`, `fromWorldChunk`, `habitatFromEnvironmentField`,
-  `habitatFromWorldChunk`) consume the existing `EnvironmentFieldSample`,
-  `ClimateSample` and `WorldGenerationChunkSample` structures without
-  duplicating the engine's climate/hydrology/weather systems. Habitat output
-  feeds the Task 21 ecology/community layer.
+  relief, water level, latitude, climate base/gradients/lapse/seasonal
+  amplitudes, precipitation/orographic wind and regional relief distance,
+  weather intensity, humidity/evaporation, base soil type, soil/rock/moisture
+  diffusion, river thresholds and season controls with validation/JSON.
+- `BotanicalEnvironmentalSample.hpp` is the single unified value model:
+  elevation/slope/aspect, temperature/mean/seasonal offset, precipitation
+  annual/intensity/seasonality/orographic/windward/rain-shadow, humidity,
+  cloud, solar, wind speed/exposure, snow, lake/wetland/surface water, water
+  proximity, runoff, flow accumulation, drainage direction, watershed id,
+  stream order, river strength, soil type/depth/moisture/fertility/retention/
+  drainage/infiltration/rock, seasonal moisture factor, vegetation
+  suitability and bounded drought/flood/saturation/scarcity/wind/disturbance
+  stresses. `toHabitatSample()` feeds Task 21 ecology and carries
+  `disturbanceStress`.
+- `BotanicalEnvironmentalField.hpp/.cpp` samples the field deterministically at
+  world coordinates (`sample`, `sampleAtSeason`, `sampleAtTime` for day of
+  year, `elevationAt`). It implements smooth multi-octave relief, analytic
+  latitude/elevation/aspect temperature response, windward/leeward orographic
+  lift and rain-shadow, humidity/evaporation/soil-moisture coupling, soil
+  texture retention/drainage/infiltration, bounded runoff and a deterministic
+  concavity/noise flow-accumulation, stream-order, river/lake/wetland and
+  basin-partition proxy. Seasonal variation is evaluated directly from the
+  requested phase (hemisphere-aware) without simulating previous days.
+- `BotanicalClimateZone.hpp/.cpp`, `BotanicalClimateWeights.hpp/.cpp` score
+  the nine continuous climate zones (Mediterranean, temperate, continental,
+  oceanic, arid, semi-arid, tropical, alpine, boreal) as normalized smooth
+  membership weights with transition regions, dominant zone and normalized
+  entropy. `BotanicalSoilType.hpp/.cpp` defines seven configurable soil
+  classes and their bounded retention/drainage/infiltration coefficients.
+- `BotanicalEnvironmentalRegionSummary.hpp/.cpp` and
+  `BotanicalEnvironmentalTileCache.hpp/.cpp` provide compact regional
+  summaries (means, stress maxima, dominant climate/soil/watershed, JSON v1
+  serialization) and a bounded tile cache with quantized seasonal buckets,
+  inclusive shared world-space borders, hit/miss/eviction stats, memory
+  accounting, incremental tile invalidation and settings replacement.
+- Adapters (`fromEnvironmentField`, `fromClimateSample`, `fromWorldChunk`,
+  `habitatFromEnvironmentField`, `habitatFromWorldChunk`) consume existing
+  `EnvironmentFieldSample`, `ClimateSample`, `HydrologySample` and
+  `WorldGenerationChunkSample` data without duplicating engine
+  climate/hydrology/weather systems. Where the engine hydrology/climate is
+  attached, its watershed id, flow accumulation, order, river/wetland/lake,
+  humidity, orographic factors and stress fields are preserved; the
+  standalone field's flow/watershed model is explicitly a lightweight
+  deterministic approximation, not a CFD or full D8 hydrology solver.
 
 ## Tests
 
@@ -467,10 +498,20 @@ rendering, chunk streaming integration and real-world planetary terrain
 coordinates remain deferred/out of scope.
 
 `scripts/test_botanical_environment_field.sh` runs
-`tests/botanical_environment_field_test.cpp` covering settings/JSON,
-determinism, spatial coherence, landscape hydrology/climate/vegetation
-coherence, weather response, adapters to existing environment/climate/world
-chunk samples, ecology seam conversion and CPU performance. Integration into
-the existing world-generation coordinator and GPU environment fields remains
-additive/deferred to avoid duplicating or rewriting existing climate/hydrology
-systems.
+`tests/botanical_environment_field_test.cpp` covering settings/JSON
+validation and round trips, determinism, bounds/spatial coherence, elevation
+lapse, continuous climate-zone dominants/transitions, seasonal hemisphere and
+day-of-year evaluation, orographic windward/leeward precipitation, downslope
+drainage direction, flow accumulation/stream-order/watershed consistency,
+tile boundary continuity and cache accounting, sand-vs-clay soil drainage and
+runoff, weather intensity, seven reproducible landscape scenarios (mountain
+windward/leeward, Mediterranean seasonal scarcity, river-valley riparian vs
+dry, wetland vs surrounding dry ground, arid sparse vs moist temperate
+woodland, soil-drainage contrast), bounded disturbances, adapters to existing
+environment/climate/world chunk samples (including hydrology fields and
+bare-field fallback), habitat/ecology seam, region-summary serialization and
+CPU performance/memory benchmarks. Integration into the existing
+world-generation coordinator, GPU environment fields and full hydrology
+solver remains additive/deferred to avoid duplicating or rewriting existing
+climate/hydrology systems. No GPU environment texture is claimed by this
+CPU foundation.

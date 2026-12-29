@@ -9,7 +9,12 @@ mkdir -p "$(dirname "$OUT")"
 echo "=== building botanical environment field test ==="
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/botanical_environment_field_test.cpp \
+    src/world/botanical/BotanicalClimateZone.cpp \
+    src/world/botanical/BotanicalClimateWeights.cpp \
+    src/world/botanical/BotanicalSoilType.cpp \
     src/world/botanical/BotanicalEnvironmentalSettings.cpp \
+    src/world/botanical/BotanicalEnvironmentalRegionSummary.cpp \
+    src/world/botanical/BotanicalEnvironmentalTileCache.cpp \
     src/world/botanical/BotanicalEnvironmentalField.cpp \
     src/world/botanical/BotanicalBiome.cpp \
     src/world/botanical/BotanicalStratum.cpp \

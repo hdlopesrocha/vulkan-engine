@@ -473,18 +473,46 @@
 
 ## Integrated environmental foundation (Task 26)
 
-- `struct BotanicalEnvironmentalSample` — elevation, slope, temperature,
-  precipitation/annual/intensity/seasonality, cloud, solar, surface water,
-  water proximity, runoff, soil depth/fertility/moisture, rock coverage,
-  vegetation suitability, drought stress; `toHabitatSample()`.
+- `enum class BotanicalClimateZone : unsigned char` — Mediterranean,
+  Temperate, Continental, Oceanic, Arid, SemiArid, Tropical, Alpine, Boreal,
+  Count; `botanicalClimateZoneName(zone)`.
+- `struct BotanicalClimateWeights` — array of nine non-negative normalized
+  weights; `weight(zone)`, `dominant()`, `normalizedEntropy()`, `valid()`.
+- `enum class BotanicalSoilType : unsigned char` — Sand, SandyLoam, Loam,
+  SiltLoam, Clay, Peat, Rocky, Count; `botanicalSoilTypeName`,
+  `botanicalSoilRetention`, `botanicalSoilDrainage`,
+  `botanicalSoilInfiltration`.
+- `struct BotanicalEnvironmentalSample` — terrain elevation/slope/aspect;
+  season phase; temperature/mean/seasonal offset; precipitation annual,
+  intensity, seasonal factor/variation, orographic/windward/rain shadow;
+  humidity/cloud/solar/wind speed/exposure/snow; lake/wetland/surface water,
+  water proximity, runoff, flow accumulation, drainage direction, watershed
+  id, stream order and river strength; soil type/depth/fertility/moisture/
+  retention/drainage/infiltration/rock; seasonal moisture factor, vegetation
+  suitability and bounded drought/flood/saturation/scarcity/wind/disturbance
+  stresses; `toHabitatSample()`.
 - `struct BotanicalEnvironmentalSettings` — size/seed/elevation/relief/water
-  level, climate/precipitation/wind/weather, soil/rock/moisture diffusion/
-  river/water range, season; `validate`, `toJson`, `fromJson`.
+  level, latitude, climate/gradient lapse/seasonal amplitudes, precipitation/
+  seasonal/wind/weather, humidity/evaporation, base soil type, soil/rock/
+  moisture diffusion, river/water range and season; `validate`, `toJson`,
+  `fromJson`.
+- `struct BotanicalEnvironmentalRegionSummary` — bounds/season/sample count,
+  dominant watershed, mean elevation/temperature/precipitation/humidity/
+  moisture/runoff/flow/suitability, max drought/flood stress, dominant
+  climate/soil; `toJson`, `fromJson`.
+- `class BotanicalEnvironmentalTileCache` — constructor(settings,
+  tileSizeMeters = 1024, resolution = 9, capacity = 32);
+  `acquireTile(tileX, tileZ, seasonProgress)`, `invalidateTile`,
+  `invalidateAll`, `setSettings`, `settings`, `tileSizeMeters`, `resolution`,
+  `capacity`, `tileCount`, `hits`, `misses`, `evictions`, `memoryBytes`.
 - `class BotanicalEnvironmentalField` — constructor(settings); `settings`,
-  `sample(x, z)`, `habitatAt(x, z)`, `elevationAt(x, z)`;
+  `sample(x, z)`, `sampleAtSeason(x, z, seasonProgress)`, `sampleAtTime(x, z,
+  dayOfYear)`, `habitatAt(x, z)`, `elevationAt(x, z)`;
+  `static climateWeights(sample)`, `summarizeRegion(minX, minZ, maxX, maxZ,
+  samplesPerAxis = 9, seasonProgress = 0.35)`;
   `static fromEnvironmentField(EnvironmentFieldSample)`, `fromClimateSample(
   ClimateSample, elevation, slope, rockCoverage)`, `fromWorldChunk(
-  WorldGenerationChunkSample)`, `habitatFromEnvironmentField`, 
+  WorldGenerationChunkSample)`, `habitatFromEnvironmentField`,
   `habitatFromWorldChunk`.
 
 ## Existing pipeline bridge
