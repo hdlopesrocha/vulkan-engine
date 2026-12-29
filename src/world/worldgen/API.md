@@ -225,3 +225,20 @@ Definitions live under `src/world/environment/`:
   `erodedSurface`/`erosionField` remain null; final surfaces are the evolved
   wrapper; `environmentField()` carries the final `GeologicalState`
   exposure provider; `surfaceFormationField` receives it as erosion provider.
+
+
+## Phase 13 additions
+
+- `WorldGenerationConfig` adds `HydrologyEvolutionConfig hydrologicalEvolution;`
+  (included in JSON and Stage E config hash; effective seed stream 3,
+  resolution scaled 8--128 m, enabled only with Stage E).
+- `WorldGenerationData` adds
+  `std::shared_ptr<const HydrologyEvolutionResult> hydrologicalEvolution;` and
+  `std::shared_ptr<const HydrologyEvolvedTerrainSurface>
+  hydrologicalEvolvedSurface;` plus memory accounting.
+- `WorldGenerationCoordinator` Stage E runs dynamic evolution after optional
+  geotime, updates `GeologicalState` via `applySurfaceDeltaField`, rebuilds
+  final environment/hydrology, passes `HydrologicalLandscapeProvider` to
+  Stages F--I, propagates the cancellation token into the simulator and maps
+  cancelled dynamic runs to a cancelled result; cached Stage E reuse restores
+  the dynamic result/surface.

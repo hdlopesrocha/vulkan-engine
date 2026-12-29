@@ -1,0 +1,746 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\definecolor{flowcolor}{RGB}{70,110,160}
+\definecolor{ctxcolor}{RGB}{160,112,70}
+\definecolor{iocolor}{RGB}{80,130,90}
+\tikzset{
+  phase/.style={draw=flowcolor,fill=blue!4,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  ctx/.style={draw=ctxcolor,fill=orange!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  io/.style={draw=iocolor,fill=green!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  flow/.style={-{Latex[length=2mm]},draw=flowcolor,thick},
+  flowd/.style={-{Latex[length=2mm]},draw=flowcolor,thick,dashed},
+  note/.style={draw=black!30,fill=gray!5,rounded corners=2pt,font=\scriptsize,align=left,inner sep=3pt}
+}
+\title{Vulkan Engine --- Dynamic Hydrological Landscapes and River Evolution\\\large Phase 13 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Dynamic Hydrological Landscapes and River Evolution: Phase 13 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} deterministic CPU dynamic hydrological landscape
+evolution over the existing terrain, geological, climate, hydrology, erosion,
+soil/material, ecosystem, water and conservative SDF architecture: dynamic
+river networks/meanders/cutoffs/oxbows, floodplain flooding/levees/soil,
+grain-sorted sediment transport/provenance/accounting, river incision and
+waterfall retreat, lake/wetland/groundwater evolution, delta/coastal growth,
+Open World controls/presets/visualisations, automated tests, benchmark, report
+and handbook evidence.\par
+\noindent\textbf{Prerequisite verification:} the repository was audited in
+source against Phase 1/2 environmental/geological fields, Phase 5
+terrain-aware \code{HydrologyField} and water stamping/rendering helpers, Phase 6
+\code{ErosionField}/\code{ErodedTerrainSurface}, Phase 8 climate, Phase 10 ecosystems,
+Phase 11 World Genesis A--I orchestration/cache/cancel/progress, Phase 12
+geological time machine/strata/providers and conservative
+\code{TerrainColumnGrid} SDF wrappers. \textbf{Missing dependency (not fabricated):}
+Phase 7 geological material formation remains absent (no specification, report
+or runtime). Phase 13 continues to use semantic \code{GeologicalClass}/material-key
+and \code{SurfaceSubstrate} strata approximations rather than claiming mineral
+identification or a replacement material renderer.\par
+\noindent\textbf{New vs existing:} the new Vulkan-free module lives under
+\fpath{src/world/hydrology/} (config/presets/samples/budget/lake/waterfall/
+delta records, \code{HydrologyEvolutionSimulator}, \code{HydrologyEvolutionField},
+conservative \code{HydrologyEvolvedTerrainSurface}, 12 debug channels/maps). Existing
+systems are extended narrowly: \code{HydrologyChannelClass} adds \code{Distributary};
+\code{HydrologyRiverPoint}/\code{HydrologyRiverSegment} add default-preserving dynamic
+hydraulic/migration/provenance fields; \code{HydrologicalLandscapeProvider} feeds
+existing \code{EnvironmentalField} and \code{SurfaceFormationField};
+\code{GeologicalState::applySurfaceDeltaField()} updates Phase 12 strata; World
+Genesis Stage E and legacy Open World run the pass before final fields/
+hydrology/water/forest; \code{OpenWorldTerrainSettings} adds
+\code{terrainConfiguration.hydrologicalEvolution}; widget/MyApp/scene-document
+forwarding and 12-channel CPU diagnostics complete the integration. No
+renderer, water shader, erosion solver, SDF/octree system or material renderer
+is replaced and no GPU resource/pass/binding/texture is added.\par
+\noindent\textbf{Evidence tags:} [M] measured benchmark/runtime/log data, [D]
+decoded diagnostic maps, [S] source/build inspection, [E] bounded estimate.
+Host wall times are host-dependent; runtime GPU evidence is 1280$\times$720
+debug-build smoke evidence only.
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture audit}
+
+\textbf{Water rendering and SDF/terrain.} The live water path is the existing
+transparent octree water layer (\code{WaterRenderer}, \code{WaterSurface.glsl},
+reflection/refraction/absorption paths) plus the opaque-terrain river-marker
+path (\code{PaintSignedDistanceOperation} + \code{RiverPaintBrush} +
+\code{RiverSurface.glsl}). Terrain uses the shared conservative
+\code{TerrainColumnGrid} heightfield/SDF contract (\code{HeightFunction} +
+\code{SignedDistanceFunction}), with Classic fBM (\code{OpenWorldSurface}) and Fibonacci
+Curves (\code{FibonacciTerrainSurface}) surfaces and conservative evolved wrappers
+(\code{GeologicalEvolvedTerrainSurface}, \code{ErodedTerrainSurface},
+\code{RoadModifiedTerrainSurface}). \textbf{Hydrology.} Phase 5 \code{HydrologyField}
+provides deterministic priority-flood depression routing, D8/MFD flow
+direction/accumulation, watersheds, channel initiation/Strahler/widths/
+confluences, explicit lakes/wetlands/moisture/flood/erosion-influence fields,
+river centerlines/segments and water-stamp/prism helpers, with optional climate
+runoff input. It is static analysis/surface representation, not dynamic
+evolution. \textbf{Erosion and sediment.} Phase 6 \code{ErosionField} already owns
+hydraulic detachment/incision with downstream profile constraint, thermal
+talus/multi-scale relaxation, geological weathering/resistance, deterministic
+D8 sediment routing/deposition/alluvial/basin accounting and explicit
+export/residual accounting; \code{ErodedTerrainSurface} bakes evolved heights into a
+conservative grid. Phase 12 \code{GeologicalState} provides
+strata/layers/exposure/resistance/provenance, folds/faults, glacial/coastal/
+volcanic history, \code{GeologicalTimeMachine} events/checkpoints/sea-level history
+and the \code{GeologicalExposureProvider}/\code{ErosionSampleProvider}/
+\code{ErosionResistanceProvider} seams. \textbf{World integration.} Phase 11 World
+Genesis orchestrates Stages A--I (\code{WorldGenerationConfig}/coordinator/data/
+cache/progress/cancellation), Stage E currently runs geological time or
+\code{ErosionField}, and Stages F--I build surface formation, ecosystems, linear
+features and final environment/vegetation. \textbf{Audit conclusion.} All
+needed static hydrology, erosion, geological, SDF, worldgen and scene plumbing
+existed and was reused. There was no dynamic river/meander/flood/sediment-
+provenance/waterfall/lake/wetland/delta landscape evolution, no coupled
+grain-sorted sediment ownership/accounting between channel processes and
+existing erosion, and no dynamic provider into environment/surface/ecosystem
+fields; Phase 13 adds those as extensions, not a parallel solver/renderer or
+mesh replacement.
+
+\section{Dynamic river representation}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[ctx,text width=4.0cm] (cfg) at (2.0,7.4)
+    {\textbf{Config/presets}\\ \code{HydrologyEvolutionConfig}\\ 6 presets, bounded time steps\\ JSON \code{terrainConfiguration.}\\\code{hydrologicalEvolution}};
+  \node[ctx,text width=4.0cm] (inputs) at (7.0,7.4)
+    {\textbf{Existing inputs}\\ terrain height/SDF, climate,\\ environment, hydrology,\\ \code{GeologicalState} provenance,\\ configs, water base level};
+  \node[ctx,text width=4.0cm] (hydro) at (12.0,7.4)
+    {\textbf{Existing hydrology/erosion}\\ rebuilt \code{HydrologyField} per step;\\ \code{ErosionField} delegated\\ hillslope/thermal/weathering\\ pass with separate accounting};
+  \node[phase,text width=4.0cm] (river) at (2.0,4.3)
+    {\textbf{River/meander dynamics}\\ persistent channels, curvature,\\ lateral migration, cutoff, oxbows,\\ hydraulic geometry, distributaries};
+  \node[phase,text width=4.0cm] (process) at (7.0,4.3)
+    {\textbf{Landscape process steps}\\ flood BFS/levees/soil, incision,\\ waterfalls/retreat, lakes,\\ groundwater/wetlands, deltas};
+  \node[phase,text width=4.0cm] (sed) at (12.0,4.3)
+    {\textbf{Conserved sediment}\\ grain sorting + provenance;\\ eroded + imported = deposited\\ + exported + suspended};
+  \node[io,text width=4.0cm] (field) at (2.0,1.2)
+    {\textbf{Immutable field/result}\\ evolved heights + 30+ fields,\\ channels/lakes/waterfalls/deltas,\\ history/checkpoints, samples};
+  \node[io,text width=4.0cm] (surface) at (7.0,1.2)
+    {\textbf{Conservative SDF surface}\\ \code{HydrologyEvolvedTerrainSurface}\\ one \code{TerrainColumnGrid},\\ point queries, regional rebuild};
+  \node[io,text width=4.0cm] (world) at (12.0,1.2)
+    {\textbf{Existing consumers}\\ Stage E/legacy, strata delta,\\ environment/surface/ecosystem\\ providers, 12 debug channels};
+  \draw[flow] (cfg) -- (inputs);
+  \draw[flow] (inputs) -- (hydro);
+  \draw[flow] (inputs) -- (river);
+  \draw[flow] (cfg) -- (process);
+  \draw[flow] (hydro) -- (river);
+  \draw[flow] (hydro) -- (process);
+  \draw[flow] (river) -- (process);
+  \draw[flow] (river) -- (sed);
+  \draw[flow] (process) -- (sed);
+  \draw[flow] (process) -- (field);
+  \draw[flow] (sed) -- (field);
+  \draw[flow] (field) -- (surface);
+  \draw[flow] (field) -- (world);
+  \draw[flowd] (surface) -- (world);
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-0.9)
+    {CPU-only deterministic preprocessing on the existing background scene-build path; no per-frame simulation and no new GPU pass/resource};
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-1.7)
+    {Physically motivated bounded approximations (no full 3D fluid, ocean circulation/tides, full groundwater PDE or replacement renderer/SDF/mesh)};
+\end{tikzpicture}}
+\caption{Phase 13 architecture: existing hydrology/erosion/geology inputs feed
+a deterministic dynamic landscape step loop with conserved grain-sorted
+sediment accounting; immutable fields and a conservative height/SDF wrapper
+feed existing Stage E/F--I, legacy Open World, environment/surface/ecosystem
+providers and CPU diagnostics.}
+\label{fig:dynamic-hydrology-architecture}
+\end{figure}
+
+At initialization the simulator samples the input terrain on a regular
+world-space grid (\code{cols = max(2, ceil(width/resolution)+1)}, \code{rows = max(2,
+ceil(depth/resolution)+1)}, budget 250,000 cells; height finite-checked and
+clamped to map bounds with a margin). It builds temporary existing
+\code{EnvironmentalField} and \code{HydrologyField} objects over this grid; existing
+Phase 5 extraction supplies channel centerlines, stable watershed/river ids,
+segment upstream/downstream links, widths, flow accumulation, slope and
+depression lakes. Dynamic segments are resampled to
+\code{channelSampleSpacingMeters} (finer than the analysis grid) and receive
+hydraulic geometry, curvature, migration, cutoff, distributary, source and
+provenance fields on the existing \code{HydrologyRiverPoint}/segment records.
+
+Every step rebuilds the existing \code{HydrologyField} over the evolved terrain to
+refresh flow accumulation/direction, slope and hydraulic attributes; persistent
+centerlines keep their topological links while elevations, widths, depths,
+discharge and sediment loads respond to terrain and precipitation. Main-river
+classification uses maximum upstream contributing area per river; source
+regions have no upstream segments; tributaries/junctions retain explicit
+upstream/downstream ids; delta distributaries use
+\code{HydrologyChannelClass::Distributary} and the same point/segment structure.
+Hydraulic geometry is an explicit proxy (not calibrated discharge):
+\begin{align}
+Q &= \max(0.05, A/10000 \cdot (0.65 + 0.35\,p)),\\
+D &= \operatorname{clamp}(0.35 + 0.05\,W + 0.25\sqrt{A/10^6}, 0.25, 12),\\
+L_s &= Q \cdot \max(0.01, S) \cdot T_s \cdot (0.5 + 0.8\,R),
+\end{align}
+where $A$ is contributing area (m$^2$), $p$ precipitation factor, $W$ width,
+$S$ channel slope, $T_s$ \code{sedimentTransport} and $R$ exposed-rock
+resistance. Width blends existing hydrology width with persistent width and
+slope blends existing slope/downstream drop. Samples are computed bilinearly
+for continuous scalar fields and nearest-cell for categorical masks/ids, with
+world-space clamping outside the map so chunk boundaries and adjacent regions
+observe one consistent field; non-finite queries are rejected.
+
+\section{Meander migration model}
+
+Channel curvature at interior samples is $\kappa = \Delta\theta /
+(\tfrac12(\ell_a+\ell_b))$ from the turn between consecutive centerline
+vectors. Each step moves interior points toward the outer bank by
+\begin{equation}
+\Delta m = r_m \Delta t_s \, h \, 0.22 \; c_k \,
+(0.35 + 0.65\,\hat Q) \frac{0.55}{R} \,
+(0.75 + 0.50\,\nu(x,z)),
+\end{equation}
+with $r_m$ migration rate, $\Delta t_s=\operatorname{clamp}(\Delta
+t/25,0.1,8)$, $h$ resolution, $c_k=\operatorname{clamp}(1.8\,|\Delta\theta|
+g_c,0,1)$ curvature factor/gain, $\hat Q=Q/Q_{\max}$ normalized discharge,
+$R$ geological resistance times \code{rockResistanceScale}, and $\nu\in[0,1]$ a
+continuous Perlin variation sampled at a configured-seed offset. The step is
+capped at $0.35h$; interior points are smoothed by $0.25/0.5/0.25$, cleaned by
+minimum spacing and resampled, while endpoints stay anchored. Thus migration
+is curvature/flow/resistance-driven coherent centerline deformation rather than
+arbitrary spline replacement.
+
+Outer-bank cells in the channel corridor are eroded by
+\code{migrationErosionIntensity} (bounded by resolution and resistance), contributing
+to \code{bankErosionMeters3} and the tracked suspended pool. Inner-bank cells
+receive point-bar deposition from that same supply, with sediment sorting
+biased coarser for higher transport energy and provenance inherited from the
+source/eroded cells; \code{pointBarDepositionMeters3} and point-bar thickness are
+recorded. A cutoff triggers when non-adjacent centerline samples come within
+\code{cutoffThresholdMeters} and the abandoned loop arc is at least
+$\max(1.8\,\text{threshold}, 2.2\,\text{separation})$. The abandoned loop
+becomes a polygon oxbow \code{HydrologyLakeState} (center/bed/water/spill/depth/
+area/volume/shoreline, \code{oxbow=true}, source \code{meander-cutoff}), the segment is
+short-circuited to preserve connectivity and \code{cutoffCount} increments. All
+positions clamp inside the map interior; migration/cutoff/point-bar volumes
+are included in the conserved budget. Tests verify curvature, lateral
+migration, lower-rate sensitivity, point bars, bank erosion, cutoff/oxbow and
+coherent finite connectivity.
+
+\section{Floodplain evolution}
+
+Flooding is a deterministic terrain-aware breadth-first approximation, not a
+full 3D fluid. Channel-cell conveyance capacity is
+$C=0.5\,W\,D\sqrt{S+0.01}\,c_{\rm cap}$ (\code{channelCapacityScale}) and effective
+discharge is $Q_{\rm eff}=Q(0.55+0.85 f_F) f_{\rm season}(t)$ with flood
+frequency $f_F$ and seasonal factor $1+0.5 f_s(2\,\text{season}-1)$. Excess
+discharge when $Q_{\rm eff}>C$ (or a small low-slope baseline above
+$f_F=0.18$) establishes a flood level
+$h + 0.65D + \min(0.6h, \text{excess}\cdot s_d(0.4+0.6f_F))$
+(\code{floodDepthScale} $s_d$). A BFS from channel cells spreads downslope through
+neighbors below the flood level for at most
+$\operatorname{round}(1+6f_F(0.75+0.25f_{\rm season}))$ grid cells, updating
+flood extent/depth/frequency/floodplain extent fields and per-step history
+(flood area/mean depth/soil/wetland/lake/delta/migration/waterfall metrics).
+
+Flooded cells receive overbank deposition from the tracked suspended supply
+with deeper/distal cells receiving finer sediment and channel-adjacent cells
+receiving a levee-weighted bonus $(1+2.2\,l)$ for \code{leveeFormation} $l$;
+deposited volume increments \code{floodDepositionMeters3} and per-cell flood
+deposit thickness, while adjacent cells accumulate \code{leveeHeight}. Floodplain
+soil forms progressively via \code{floodplainSoilFormation} ($0.035\Delta t_s\,
+(0.25+0.55f_F)$ per step, 1.8x on flooded cells) on existing floodplain cells.
+Floodplain deposition/levee/soil are bounded and only act on active cells when
+regional update is enabled. Tests verify higher frequency widens inundation,
+flood deposits exist, samples contain depth/deposit, levees/soil evolve and
+history records seasonal evolution.
+
+\section{Sediment transport}
+
+All managed sediment is tracked in bulk volume proxies (m$^3$, cell area times
+thickness; not calibrated dry mass):
+\begin{equation}
+\text{eroded} + \text{imported} =
+\text{deposited} + \text{exported} + \text{remainingSuspended},
+\end{equation}
+and \code{balanceErrorMeters3} is recomputed every step as the absolute residual.
+Own erosion (\code{erodeOwn}) adds to \code{erodedVolumeMeters3} and the suspended pool;
+every own deposition (\code{depositOwn}: point bar, flood, delta, lake, channel/
+coastal redistribution) consumes only this pool, so sediment is never created
+from nowhere. When \code{useExistingErosionSolver} is enabled, the existing
+\code{ErosionField} runs hydraulic/thermal/weathering/multi-scale transport over the
+same environment/hydrology/terrain; its eroded/deposited/exported volumes are
+tracked separately in \code{existingSolver*Meters3}, and 50\% of its exported load
+is imported into the dynamic suspended pool (counted in
+\code{importedSedimentVolumeMeters3}). Five percent of the remaining suspended pool
+is exported each step.
+
+Four grain categories (Gravel/Sand/Silt/Clay) are represented as fractions
+summing to one for deposited alluvium. Source geological class maps to a base
+mix (ExposedRock, Sedimentary, Soil, Sand, Gravel, Alluvial, default) and
+\code{grainSizeSortingStrength} biases coarse fractions up/fine down with transport
+energy. Each deposition blends the source mix with existing alluvium weighted
+by old/new thickness and stores provenance class/layer/resistance from
+\code{GeologicalState::sampleGeologicalExposure} when supplied (otherwise default
+sedimentary). Point-bar, flood, delta, lake and coastal deposits inherit this
+provenance/grain state; \code{HydrologySedimentSample} exposes concentration,
+transport capacity (stream power times transport), suspended load,
+erosion/deposition and grain/provenance data. Tests verify positive
+erosion/deposition, channel incision, budget identity, grain-sum validity,
+coarse-near-channel/fine-distal sorting, sand provenance inherited from a
+geological sand layer, and no deposition above available supply.
+
+\section{River incision and waterfalls}
+
+Each channel segment rasterizes a corridor with effective half-width
+$\max(W/2, 0.58h)$ and triangular bed profile. Channel-bed carving targets the
+lower of current height and rasterized elevation; an additional stream-power
+incision term combines discharge, slope, \code{erosionIntensity}, resistance
+(\code{exposed hardness * rockResistanceScale}) and bounded uplift amplification
+with a per-step cap. Incision stops at the base-level floor
+$\max(y_{\min}, y_{\rm water}+0.02)$ for land cells, so no channel removes
+cells below base level. Uplift raises land above the water line by
+\code{upliftRateMetersPerYear * stepYears} each step, feeding incision; all removal
+flows through \code{erodeOwn} and increments \code{channelIncisionMeters3} plus suspended
+supply. Tests verify weak rock incises more than strong rock, uplift scenario
+runs deterministically, base-level floor is respected, and incision lowers
+terrain without vertical discontinuities.
+
+When a segment slope exceeds \code{waterfallSlopeThreshold} and local drop is at
+least $\max(1.5\,\text{m}, 0.22h)$, a \code{HydrologyWaterfall} records crest/base/
+drop heights, initial drop, geological layer/resistance and formation step.
+Active waterfalls retreat upstream: accumulated retreat moves the sampled
+point index backward when it exceeds $0.6$ times channel-sample spacing,
+summing actual centerline retreat distance (\code{retreatMeters}) and repositioning
+the waterfall; a bounded 3$\times$3 notch erosion then lowers crest/bed
+continuously. Falls deactivate when drop falls below 0.25\,m. Tests verify
+cliff/step waterfall detection, upstream retreat with initial drop $>0.5$\,m
+and continuous terrain lowering around the knickpoint.
+
+\section{Lake evolution}
+
+Basin detection reuses existing \code{HydrologyField} depression lakes (center,
+outlet, spill elevation, bed/water level, area, volume, closed-basin flag,
+shoreline); river cutoffs add oxbow lakes with polygon area. Each step computes
+inflow from adjacent channel cells ($0.5Q$ per neighbor, 0.45 factor for
+oxbows) plus local runoff proportional to lake area/precipitation. Outflow
+fraction is 0.08 for closed basins, otherwise
+$\operatorname{clamp}(0.30 + (L-L_{\rm spill})/\max(1,L_{\rm spill}-L_{\rm
+bed}),0.18,1)$. Lake level updates by
+\begin{equation}
+\Delta L = g_L\,\Delta t_s
+[0.055\,Q_{\rm in} - 0.04\,Q_{\rm out}(0.5+Q_{\rm in})
+ -0.022(1+0.35(2\,\text{season}-1))]
+\end{equation}
+(\code{lakeEvolution} $g_L$), bounded per step and clamped between bed + 0.02 and
+spill + 0.35 (closed basins bounded near initial level + fill allowance).
+Inflow/outflow are stored. Wet cells receive tracked sediment filling
+$\min(0.35, 0.5D_{\rm depth})\cdot g_{\rm fill}\Delta t_s\cdot0.035(0.35+
+0.65Q_{\rm in})$, raising terrain and updating lake deposit thickness/volume.
+
+The connected wet cell region is recomputed by BFS within $1.9r_0+2.5h$ of
+the center; area, volume, max depth, shoreline migration radius, lake depth
+and per-cell lake ids derive from actual terrain/water. Fill ratio drives
+status: Lake/Oxbow $\rightarrow$ Filling ($>0.22$) $\rightarrow$ Wetland
+(max depth $\le0.65$\,m or fill ratio $>0.58$) $\rightarrow$ Filled/Drained
+(no wet cells or depth $\le0.08$\,m). Oxbows retain their type until filling/
+wetland/drying transitions. The model is a lumped water-balance/shoreline
+approximation, not full 2D lake hydrodynamics. Tests verify basin lakes remain
+valid, finite area/volume/level, sediment filling/shoreline/status changes,
+lake depth field consistency, and strength sensitivity.
+
+\section{Groundwater and wetlands}
+
+A two-pass chamfer distance-to-water field (channels, lakes, terrain at/below
+water+0.02) drives simplified water-table proximity:
+\begin{align}
+d_{\rm gw} = \operatorname{clamp}\Big(&\frac{0.18\,d_w\,s_d}
+{\max(0.2,g_{\rm gw})}
+ +0.015\max(0,h-y_w) -1.2\,g_{\rm gw}p\\
+ &-\Delta_{\rm seasonal},\;0,\;1.6\,h\,s_d\Big),
+\end{align}
+forced to zero on channels/lakes/open water ($g_{\rm gw}$ groundwater
+strength, $s_d$ depth scale, $\Delta_{\rm seasonal}$ seasonal water-table
+offset). Saturation is $1-d_{\rm gw}/(0.28h)$; retention combines flatness,
+saturation and precipitation; drainage combines baseline, slope and water
+distance. Wetland suitability combines saturation, flood frequency/extent, poor
+drainage and flatness scaled by \code{wetlandFormation} and seasonal factor; mask
+threshold is 0.42 (excluding lakes). Soil moisture blends prior moisture with
+precipitation/saturation/flood/wetland terms. These are proximity/water-table
+approximations, not a groundwater porous-media PDE/aquifer model. Tests verify
+channel-proximate cells have shallower groundwater/higher saturation/moisture,
+wetland suitability/retention populate, formation strength modulates
+suitability, and \code{EnvironmentalField}/\code{SurfaceFormationField} consume the
+provider.
+
+\section{Delta and coastal evolution}
+
+Main-river/river segments whose mouth cell or neighbor is standing water
+(terrain $\le$ water level + 0.25\,m or lake) create an active
+\code{HydrologyDeltaLobe} carrying mouth position/direction/provenance. A channel
+lobe switches after at least four steps when progradation exceeds $0.45h$ and
+at least two distributary ids exist, rotating by $\pm0.65$ rad. At lobe
+creation two distributary segments branch at $\pm0.42(0.9+0.2(\text{step}\bmod
+3))$ rad from mouth direction for length $\max(2h,60\,\text{m})$, carrying 45\%
+of parent area/discharge/sediment and half width, added as
+\code{HydrologyChannelClass::Distributary} channels. Tests verify lobes, branch
+channels and lobe thickness/progradation.
+
+Lobe deposition consumes tracked suspended supply on shallow standing-water
+cells within a growing radius $\max(2h, r_{\rm previous}+2h)$ with falloff/
+seed variation/provenance; cells update delta mask/thickness/lobe grid and
+lobe radius/thickness/volume/progradation. A coastal redistribution pass then
+deposits along the shoreline around existing lobes from the same suspended
+pool with \code{coastalRedistribution} strength and falloff, recording
+\code{coastalRedistributionMeters3}, delta/coastal thickness and progradation.
+Delta geometry changes real terrain heights (not a texture), builds land into
+standing water and advances shoreline/progradation. Sea level enters through
+the input water level used as standing-water/base-level reference and deposition
+floor; World Genesis passes Phase 12's final geological sea level when
+geotime is enabled and writes hydrological height deltas back into
+\code{GeologicalState::applySurfaceDeltaField} (youngest-first erosion or a new
+Alluvial layer plus event record). A time-varying sea-level curve inside the
+dynamic steps is not implemented; tests vary base sea level and verify emergent
+delta land fraction/area responds. This integrates with the geological
+timeline's available final sea-level/base-level plus strata state, not a full
+ocean/tide/wave model.
+
+\section{Geological and ecological integration}
+
+\textbf{Geological.} \code{HydrologyEvolutionField} implements existing
+\code{ErosionSampleProvider} and new \code{HydrologicalLandscapeProvider}. The latter
+returns alluvial/flood/point-bar/delta/levee thickness, soil/fertility boost,
+moisture/saturation/water table/groundwater, wetland/flood suitability,
+channel proximity/width/bank erosion, lake depth/delta progradation,
+grain fractions and source provenance. \code{EnvironmentalField} accepts an optional
+provider (constructor and attach with cache invalidation) and overrides
+geological/soil class, soil depth, rock exposure/hardness, moisture,
+hydrology wetness/flood/wetland/water-proximity/channel/river/lake fields from
+actual dynamic samples while preserving all 32 existing \code{EnvironmentProperty}
+bits; null provider is exact legacy behavior. \code{SurfaceFormationField} accepts
+the provider alongside existing \code{ErosionSampleProvider} and augments
+alluvium/sand/gravel/clay/loam/organic/moisture/wetness/soil depth/fertility/
+material weights from dynamic deposits/grain/wetland data; null preserves
+legacy output. \textbf{Ecological.} Existing \code{EcosystemField},
+\code{VegetationDensityField} and forest/grass placement consume the resulting
+environment/surface/moisture/hydrology state through their existing
+interfaces; riparian/wetland/floodplain suitability, soil fertility and
+erosion susceptibility come from the same dynamic source without a parallel
+ecosystem path. \textbf{Feedback policy.} Evolution is deterministic one-way
+preprocessing: climate/hydrology/geology feed it, it produces fields/surface/
+providers, and downstream environment/surface/ecosystem/vegetation/water/SDF
+consume them read-only. Direct Phase 6 \code{ErosionField} ownership in Stage E/
+legacy is skipped when dynamic evolution is enabled so only one landscape
+owner runs (its solver is still delegated internally as a bounded hillslope
+pass with separate accounting). No per-frame or unbounded feedback loop is
+introduced. Tests verify provider consumption by both fields and World Genesis
+Stage F/G/I plus geological strata event/layer updates.
+
+\section{SDF integration}
+
+Evolution outputs heightfields, never replacement meshes, QEF, Marching Cubes
+or Surface Nets. \code{HydrologyEvolvedTerrainSurface} retains the original base
+height/SDF and bakes final heights into one conservative \code{TerrainColumnGrid}
+at \code{columnStep = min(requested, field resolution)} (clamped $\ge1$\,m),
+clamped inside conservative map bounds. For query $p=(x,y,z)$, grid height
+$H(x,z)$, conservative slope upper bound $s$ and probe radius $r_p$:
+\begin{equation}
+d(p)=\operatorname{sign}(y-H(x,z))\,
+\min\!\left(\frac{|y-H(x,z)|}{\sqrt{1+s^2}},\,r_p\right),
+\end{equation}
+with global-slope fallback outside the baked grid; negative is below the
+surface and positive above. \code{check()} returns Intersects and \code{isContained()}
+false when valid, preserving the existing octree ray-march safety contract.
+\code{rebuildRegion(minX,minZ,maxX,maxZ)} updates only covered grid cells via
+\code{TerrainColumnGrid::replaceHeightsInRegion} (no octree rebuild). The
+heightfield$\rightarrow$SDF approximation is explicit: the dynamic state is a
+2D heightfield, and the conservative distance is a lower bound for safe
+stepping, not exact Euclidean distance or volumetric 3D terrain. Tests on five
+synthetic landforms (plain/valley/basin/river-mouth/coastal) verify sign,
+bounded/conservative distance, containment, regional rebuild and continuous
+chunk-boundary sampling; tests also confirm real height changes from
+erosion/deposition/delta growth.
+
+\section{Numerical stability}
+
+\begin{itemize}
+\item \textbf{Bounded configuration/time.} \code{HydrologyEvolutionConfig::sanitize()}
+  repairs non-finite/out-of-range fields idempotently; resolution is 8--128\,m,
+  \code{maxSteps} 1--64 and effective time step is
+  $\max(\text{requested},\text{years}/\text{maxSteps})$, so long geological/
+  seasonal periods run bounded slices rather than millions of tiny steps.
+  Grid budgets reject more than 250,000 cells.
+\item \textbf{Height/position safety.} All heights are finite-checked and
+  clamped inside map bounds/margins after every mutation; active-region gating
+  applies to each mutation; channel/waterfall/lake/delta coordinates clamp
+  inside the map and reject non-finite input.
+\item \textbf{Bounded rates.} Migration, bank erosion, bed/stream incision,
+  notch erosion, flood depth, lake level change, lake radius/depth and delta
+  growth have explicit resolution/supply/step caps. Incision floors at base
+  level; deposit caps at available suspended supply.
+\item \textbf{Conservation/residual.} Managed sediment identity is recomputed
+  every step and stored as \code{balanceErrorMeters3}; imports/exports are accounted
+  explicitly. Existing solver metrics stay separate so delegated erosion does
+  not double-count managed sediment.
+\item \textbf{Determinism/reproducibility.} Fixed scan order, seeded Perlin
+  spatial variation, deterministic grid sampling and no unordered iteration in
+  state evolution yield bit-identical repeated runs, selected-step/replay
+  states and checkpoint resumes for the same config/seed/inputs/build.
+\item \textbf{Time/checkpoints.} Simulator supports bounded single-step/forward/
+  selected-step simulation, pause/resume, cooperative atomic cancellation,
+  progress callbacks, reset, replay and up to 16 named state checkpoints;
+  per-step compact history is retained for historical inspection without full
+  grid snapshots per step. World Genesis forwards cancellation to the simulator
+  and publishes no partial world data on cancel/failure.
+\end{itemize}
+
+\section{CPU/GPU responsibilities}
+
+\textbf{CPU.} All dynamic hydrological evolution is CPU-only deterministic
+preprocessing on the existing background scene generation path: grid bake,
+existing \code{HydrologyField}/\code{EnvironmentalField}/\code{ErosionField} builds and
+steps, meander/cutoff/flood/sediment/incision/waterfall/lake/groundwater/
+wetland/delta passes, history/checkpoints, conservative SDF wrapper bake,
+provider queries and 12-channel diagnostic maps. It runs once per world build/
+apply (not per frame). Region bounds allow limiting active update cells; World
+Genesis Stage E cancellation/progress and cache reuse integrate with existing
+world-gen behavior. \textbf{GPU.} No GPU responsibilities are added and no
+resource/binding/shader/texture/pass is created. The existing renderer keeps
+its full responsibilities: SDF octree ray-marching, terrain/material shading,
+existing water surface/reflection/refraction/particles, vegetation/trees/
+instancing, climate/weather/sky/clouds/fog/snow and UI. The evolved surface is
+fed indirectly through the existing height/SDF/scene build upload path, so the
+integrated GPU budget is unchanged; the target AMD Radeon 680M processing is
+governed only by CPU preprocessing time/memory and existing rendering cost.
+The runtime measurements separate CPU Stage E/simulation timings from GPU
+frame means.
+
+\section{Memory and performance measurements}
+
+Measurements were refreshed on 29 December 2026 on the reference host (AMD
+Ryzen 9 6900HX with Radeon Graphics, g++ 13.3, benchmark \code{-O2},
+host-dependent). Raw benchmark JSON:
+\par\noindent\url{logs/dynamic-hydrological-landscapes/measurement/hydrological_landscapes_benchmark.json}\
+par
+peak benchmark RSS 13,288\,KiB. Benchmark world: 8,192\,m synthetic terrain,
+128\,m resolution, eight bounded steps unless stated.\par
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\textwidth}{L{2.4cm}rrrrrrr}
+\toprule
+Preset & sim ms & state B & ch. & lakes & deltas & falls & dep/erode ratio \\
+\midrule
+Meandering Plain & 206.72 & 1,698,975 & 1,152 & 252 & 169 & 810 & 0.199 \\
+Mountain Valley & 190.01 & 1,628,639 & 1,160 & 40 & 173 & 1,576 & 0.072 \\
+Sedimentary Basin & 203.18 & 1,706,303 & 1,136 & 104 & 161 & 1,211 & 0.266 \\
+River Delta & 205.00 & 1,705,763 & 1,156 & 173 & 171 & 1,079 & 0.414 \\
+Coastal Shelf & 190.58 & 1,599,447 & 1,120 & 52 & 153 & 739 & 0.377 \\
+Arid Canyon & 185.05 & 1,587,211 & 1,142 & 40 & 164 & 1,078 & 0.066 \\
+\bottomrule
+\end{tabularx}
+\caption{Six synthetic landscape presets on the 8,192\,m benchmark terrain:
+simulation time, final field state memory, channel/lake/delta/waterfall counts
+and deposited/eroded volume ratio. All succeeded with conservation balance
+error 0.0000\,m$^3$ and eight steps.}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{rrrr}
+\toprule
+Resolution m & cells (1,024\,m map) & sim ms & state B \\
+\midrule
+128 & 289 & 5.98 & 125,527 \\
+64 & 1,089 & 16.21 & 330,355 \\
+32 & 4,225 & 47.91 & 979,811 \\
+\bottomrule
+\end{tabular}
+\caption{Resolution sweep (Meandering Plain, four steps) shows expected
+cell/memory/time scaling; larger worlds are bounded by the 250,000-cell
+budget.}
+\end{table}
+
+World Genesis integration on the 512\,m synthetic world (32\,m evolution
+resolution, six steps, Meandering Plain) takes 9.87\,ms total Classic /
+8.03\,ms Fibonacci with dynamic simulation 2.92/3.38\,ms, dynamic state memory
+58,923/71,111\,B and full world data 977,263/996,711\,B; both deterministic
+with identical heights on repeat. \textbf{Diagnostic maps.}
+\fpath{scripts/generate_hydrological_landscapes_maps.sh} wrote all 12 channels
+at 384$\times$384 for four presets (4$\times$12=48 maps; each has 147,456
+nonzero pixels) plus summary/manifest/history JSON under
+\fpath{logs/dynamic-hydrological-landscapes/debug-maps/}.\par
+
+\textbf{Runtime separation (1280$\times$720 Maximum debug build, 3 ready
+frames, logs under \fpath{logs/dynamic-hydrological-landscapes/runtime/}):}
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\textwidth}{L{2.05cm}rrrrrr}
+\toprule
+Scene & Stage E ms & sim ms & state B & ch/lake/delta/fall & GPU mean ms & valid. err. \\
+\midrule
+Classic + geotime & 1,546.56 & 1,095.54 & 903,767 & 102/12/10/31 & 2,069.33 & 0 \\
+Fibonacci (hydro only) & 1,112.22 & 827.78 & 880,623 & 102/13/19/12 & 1,925.19 & 0 \\
+Classic Coastal + geotime & 1,779.55 & 1,251.49 & 925,775 & 118/3/21/12 & 1,877.23 & 0 \\
+Legacy geotime + hydro & --- & 1,385.03 & 871,511 & 88/2/13/6 & 1,951.95 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Maximum-quality runtime evidence separating CPU evolution (Stage E /
+simulation ms) from rendering GPU means (host-dependent smoke measurements).
+Eroded/deposited volumes are $3.5$--$6.3\times10^8$\,m$^3$ with balance error
+0--$1.2\times10^{-7}$\,m$^3$; geotime sea level 18\,m on Coastal/legacy scenes.
+All four exited cleanly and wrote screenshots.}
+\end{table}
+
+Simulation-only host costs are far below the actual render frame smoke times
+(about 0.19--0.21\,s per preset for 8,192\,m in the \code{-O2} CPU benchmark;
+about 0.83--1.25\,s in the debug-build runtime including temporary existing
+hydrology/environment builds per step; legacy includes ~0.86\,s geotime before
+the 1.39\,s dynamic pass). These are host-dependent timings; portable cell/
+memory counts and conservation residuals are reported alongside. Diagnostic
+maps simulate in 22.0--38.0\,ms per preset at 384$\times$384 output and
+210,703--351,623\,B state.
+
+\section{Automated test results}
+
+Fresh CPU acceptance suite \fpath{scripts/test_hydrological_landscapes.sh}
+(\fpath{tests/hydrological_landscapes_test.cpp}) passes \textbf{178 checks, 0
+failures}. Coverage includes:
+\begin{itemize}
+\item \textbf{Config/presets/codec/time:} default disabled parity, bounded
+  step/time-step math, sanitize/non-finite/range repair, six presets with
+  distinct regimes and key round-trips, JSON round-trip and Open World
+  \code{terrainConfiguration.hydrologicalEvolution} codec/forwarding.
+\item \textbf{Dynamic river network/flow:} existing \code{HydrologyField} channels
+  extracted, finite hydraulic geometry/discharge/sediment/curvature, source
+  regions/tributaries/junctions/main channels, all upstream/downstream links
+  exist, channel samples have flow direction/discharge/accumulation, stored D8
+  directions are downhill-consistent, discharge rises downstream, world-space
+  samples finite, and configured seed changes deterministic spatial rates.
+\item \textbf{Meanders/cutoff/oxbow:} curvature, lateral migration, lower-rate
+  sensitivity, bank erosion/point bar deposition and accounting, cutoff/oxbow
+  lake presence, coherent finite connected geometry.
+\item \textbf{Floodplain:} higher flood frequency widens inundation, flood
+  sediment deposition, depth/deposit samples, natural levees/soil, per-step
+  history, conserved budget.
+\item \textbf{Sediment/incision/waterfalls:} positive erosion/deposition and
+  channel incision, exported/remaining non-negative, exact budget identity,
+  never deposit above supply, grain fraction sum, coarse-near-channel sorting,
+  sediment sample, provenance from \code{GeologicalState} sand layer, resistance
+  reduces incision, uplift scenario, base-level floor, cliff waterfall
+  detection, upstream retreat and continuous lowering.
+\item \textbf{Lakes/groundwater/wetlands/providers:} basin depression lakes,
+  finite water level/area/volume, sediment/shoreline/status change, lake depth
+  samples/terrain consistency, strength sensitivity; groundwater proximity/
+  saturation/moisture near channel, wetland suitability/retention/mapping,
+  strength modulation; \code{EnvironmentalField} and \code{SurfaceFormationField}
+  provider consumption.
+\item \textbf{Deltas/coast/sea level:} river-mouth lobes, distributaries,
+  real terrain height changes/new land, conserved budget, coastal
+  redistribution, higher sea level changes emergent delta fraction/area,
+  progradation sample.
+\item \textbf{Determinism/time/SDF:} bit-identical repeat, selected-step
+  continuation, checkpoint create/restore/remove/resume, pause/resume,
+  cancellation/reset, progress callbacks, replay, regional bounds leaving
+  outside cells unchanged and inside evolved; conservative SDF sign/
+  non-overestimate/containment/regional rebuild; chunk-boundary continuity;
+  five synthetic fixtures (plain/valley/basin/river-mouth/coastal) each valid,
+  finite, conserved, SDF-safe, region-rebuildable and chunk-continuous; all 12
+  debug channels render non-empty.
+\item \textbf{World Genesis integration:} combined geotime+hydro Stage E
+  valid/evolved surface, no direct erosion, environment provider, Stage F/G/I
+  fields valid, geotime strata updated with event, effective water level,
+  budget consistent, cache reuse, stage invalidation/hash, hydro-without-
+  geotime Stage E owner and Open World conversion.
+\end{itemize}
+\textbf{Maximum-quality runtime and regressions.} Four 1280$\times$720
+debug-build headless scenes (\code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_CAMERA_PATH=static}, \code{VULKAN_BENCH_REPORT=1},
+\code{VULKAN_BENCH_EXIT_AFTER=3}, \code{VULKAN_TREES_PER_FAMILY=80}) completed
+with exit 0 and zero validation errors; logs/screenshots and summary JSON are
+under \fpath{logs/dynamic-hydrological-landscapes/runtime/}. Fresh regression
+results under \fpath{logs/dynamic-hydrological-landscapes/regressions/} pass
+with 0 failures: environmental field 121, climate 157, hydrology 135+15,
+erosion 84, geological time 227, world generation 229, ecosystem 312, linear
+features 136, vegetation density 76, scene documents 426, model documents 142,
+Fibonacci terrain 322, geological terrain formation 66 and atmosphere Phase 9
+92 checks. \code{make -j8 debug} succeeds
+with zero compiler warnings; standalone scripts linking Open World settings/
+worldgen config sources were updated for the new config/runtime sources.
+
+\section{Limitations and future work}
+
+\begin{itemize}
+\item \textbf{Approximation class, not calibrated physics:} dynamic water is
+  not a full 3D fluid/Navier--Stokes solver; floods use bounded downslope BFS
+  rather than shallow-water momentum, lakes use lumped water balance,
+  groundwater/wetlands use chamfer proximity/water-table heuristics rather than
+  a porous-media PDE, meanders use curvature/resistance/flow centerline
+  migration rather than a sediment-transport morphodynamic PDE, waterfalls use
+  knickpoint point-index retreat/notch erosion, and deltas use lobe/progradation
+  radius approximations. No ocean circulation/tidal fluid/wave model is
+  implemented.
+\item \textbf{Phase 7 remains missing:} geological material formation has no
+  report/spec/runtime and is not fabricated. Sediment provenance, alluvium and
+  strata use semantic \code{GeologicalClass}/material-key and thickness-grid
+  approximations; grain categories are procedural proxies, and bulk volumes
+  are not calibrated dry masses.
+\item \textbf{Persistent network topology:} initial network/lake extraction
+  comes from existing \code{HydrologyField}; subsequent steps refresh attributes
+  and existing channels migrate/evolve and add distributaries/oxbows, but do
+  not re-run full channel birth/death extraction over the new terrain each
+  step. Watershed/basin ids remain extracted at initialization. Very rapid
+  terrain/topology changes may therefore lag network topology.
+\item \textbf{Sediment budget scope:} managed dynamic sediment is conserved
+  against imports/exports tracked from the existing solver; existing solver
+  internal redistribution is not re-derived cell-by-cell into dynamic
+  provenance beyond the 50\% exported-load import and delegated terrain
+  deltas. Lake/delta per-lobe volumes/areas are bounded grid proxies.
+\item \textbf{Sea level/time integration:} Phase 12 final sea level provides
+  the base level and strata deltas are propagated, but no within-dynamic-step
+  external sea-level curve/tidal forcing is applied; tests exercise sea-level
+  sensitivity through the input water level. Checkpoints/replay/step-to-step
+  are API/test/widget history supported, not full durable project
+  serialization/sharing or per-frame timeline scrubbing of dynamic steps;
+  existing Phase 12 timeline navigation remains separate.
+\item \textbf{CPU cost at fine resolution:} the 250,000-cell cap bounds state
+  memory, but rebuilding existing hydrology/environment/erosion each step can
+  dominate CPU time at small resolutions on large worlds (observed debug-build
+  runtime ~0.9--1.3\,s simulation at 128\,m on 8,192\,m; legacy includes
+  geotime). Regional bounds limit active update cells; a future tiled/
+  incremental hydrology step cache and lower-cost multi-grid could reduce
+  preprocessing further. Runtime GPU measurements are host-dependent
+  1280$\times$720 debug-build smoke evidence, not a release benchmark on the
+  680M integrated target.
+\item \textbf{Future opportunities:} calibrated real-world hydrology/sediment
+  data; sparse/tiled incremental simulation with longer checkpoint
+  serialization; time-varying sea-level/tide boundary curves from geotime;
+  fuller dynamic channel birth/death extraction; richer lake/wetland vegetation
+  and material appearance coupling without replacing existing renderers;
+  broader synthetic fixtures/benchmarks across world generators and regional
+  update windows; and optional JSON schema migration for project sharing.
+\end{itemize}
+
+\end{document}

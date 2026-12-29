@@ -81,3 +81,9 @@ Phase 11 forwarding: `SceneDocumentScene` also forwards the active Open World co
 Phase 12: `SceneDocumentScene::geologicalEvolution()` and
 `geologicalState()` override the `SceneContentBuilder` forwarding methods
 (returning null when unsupported).
+
+
+Phase 13: `SceneDocumentScene::hydrologicalEvolution()`,
+`SceneDocumentScene::hydrologyEvolutionField()` and
+`SceneDocumentScene::hydrologicalEvolvedSurface()` override the
+`SceneContentBuilder` forwarding methods from the active component.

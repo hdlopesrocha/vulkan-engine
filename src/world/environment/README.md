@@ -39,3 +39,14 @@ history override exposed class/hardness/exposure/soil class/depth/layer id in
 adds an optional `const ErosionSampleProvider*` so actual aggregate erosion/
 deposition fields from `GeologicalState` can feed Stage F. See
 `src/world/geotime/README.md` and `docs/specs/geological-time-machine.md`.
+
+
+## Phase 13 hydrological landscape provider
+
+`HydrologicalLandscapeProvider.hpp` / `HydrologicalLandscapeSample.hpp`
+expose dynamic river/flood/alluvial/grain/groundwater/wetland/provenance data
+from `HydrologyEvolutionField` to existing `EnvironmentalField` and
+`SurfaceFormationField` without adding new `EnvironmentProperty` bits. Both
+accept an optional provider (default null preserves exact prior behavior) and
+override/augment geological/soil/moisture/wetland/flood/alluvial/material
+outputs from actual dynamic samples.

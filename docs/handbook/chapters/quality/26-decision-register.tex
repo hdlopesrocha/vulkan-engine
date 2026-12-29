@@ -1491,6 +1491,65 @@ warning-free. \textbf{Evidence:} \fpath{docs/specs/geological-time-machine.md},
 \fpath{scripts/bench_geological_time_machine.sh},
 \fpath{scripts/generate_geological_time_maps.sh}.
 
+\paragraph{ADR-58 --- Optional Phase 13 dynamic hydrological landscapes and river evolution (\statusCurrent).}
+\textbf{Context:} Phases 1--6 and 8--12 provided static terrain-aware hydrology,
+erosion, climate, geology/geotime and conservative SDF/worldgen plumbing, but
+there was no deterministic dynamic river/flood/sediment-provenance/waterfall/
+lake/wetland/delta evolution coupling terrain change, grain-sorted sediment
+accounting and existing providers; Phase 7 geological material formation
+remains absent. \textbf{Decision:} add a default-disabled Vulkan-free Phase 13
+module under \fpath{src/world/hydrology/}:
+\code{HydrologyEvolutionConfig}/\code{HydrologyLandscapePreset} (six presets),
+sediment/lake/waterfall/delta/history/sample/budget records,
+\code{HydrologyEvolutionSimulator} (bounded effective time steps,
+step/simulate/simulateToStep/pause/resume/reset/replay/checkpoints/cancel/
+progress, persistent channels with seeded curvature-driven meander migration/
+cutoffs/oxbows/point bars/bank erosion, flood BFS/natural levees/soil,
+conserved grain-sorted sediment with provenance and separate delegated
+\code{ErosionField} accounting, capped base-level-respecting incision and
+waterfall retreat, existing-lake water balance/filling/shoreline/status,
+chamfer groundwater/wetlands, delta lobes/distributaries/coastal
+redistribution), \code{HydrologyEvolutionField} implementing
+\code{HydrologicalLandscapeProvider} and \code{ErosionSampleProvider},
+\code{HydrologyEvolvedTerrainSurface} one \code{TerrainColumnGrid}
+conservative SDF wrapper with regional rebuild, 12-channel CPU debug maps/
+widget preview/readout/history. Extend existing systems narrowly:
+\code{HydrologyChannelClass::Distributary} and dynamic river fields;
+optional \code{HydrologicalLandscapeProvider} on \code{EnvironmentalField}/
+\code{SurfaceFormationField} (null preserves prior behavior, 32 bits
+unchanged); \code{GeologicalState::applySurfaceDeltaField()};
+\code{terrainConfiguration.hydrologicalEvolution} codec; World Genesis Stage E
+after optional geotime (or hydro-only Stage E owner, skipping direct Phase 6
+erosion, stage-3 seed stream, quality-scaled 8--128\,m resolution, cache/
+invalidation/cancel), legacy Open World before final fields/hydrology/water/
+forest, scene-document/MyApp/widget integration. Reuse existing water renderer/
+erosion/hydrology/geology/SDF/octree/worldgen; add no GPU resource/pass/
+shader/texture/binding; default-off preserves exact legacy parity.
+\textbf{Consequences:} bounded procedural approximations, not full 3D fluid/
+ocean circulation/tides/groundwater PDE/calibrated physics; Phase 7 remains
+absent and sediments/strata are semantic classes/thickness grids/bulk-volume
+proxies; initial network topology is persistent from Phase 5 extraction
+without full channel birth/death re-extraction each step; final geotime sea
+level is used as base level without an inside-step external sea-level curve;
+checkpoint/replay API and compact history are session/tool state rather than
+durable project serialization. Dedicated suite passes 178 checks; regressions
+pass and 48 diagnostic maps/benchmark/runtime evidence live under
+\fpath{logs/dynamic-hydrological-landscapes/}; \code{make -j8 debug} is
+warning-free. \textbf{Evidence:} \fpath{docs/specs/dynamic-hydrological-landscapes.md},
+\fpath{docs/reports/dynamic_hydrological_landscapes.tex},
+\fpath{src/world/hydrology/}, \fpath{src/world/environment/HydrologicalLandscapeProvider.hpp},
+\fpath{src/world/geotime/GeologicalState.*},
+\fpath{src/world/worldgen/WorldGenerationCoordinator.cpp},
+\fpath{src/world/scenes/OpenWorldTerrainSettings.*},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.*},
+\fpath{tests/hydrological_landscapes_test.cpp},
+\fpath{tests/hydrological_landscapes_benchmark.cpp},
+\fpath{tests/hydrological_landscapes_debug_maps.cpp},
+\fpath{scripts/test_hydrological_landscapes.sh},
+\fpath{scripts/bench_hydrological_landscapes.sh},
+\fpath{scripts/generate_hydrological_landscapes_maps.sh}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

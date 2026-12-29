@@ -94,3 +94,11 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 - Phase 12 controls are drawn by `drawGeologicalTimeControls(bool&)`; cached
   previews use `refreshGeologicalCrossSection()` and
   `refreshGeotimeDebugMap()` (18 `GeologicalDebugChannel` values).
+
+
+- `void setHydrologicalEvolution(std::shared_ptr<const HydrologyEvolutionResult>)` /
+  `hydrologicalEvolution()` — active Phase 13 dynamic landscape result for
+  readout/history/debug inspection.
+- Phase 13 controls are drawn by `drawHydrologicalEvolutionControls(bool&)`;
+  cached previews use `refreshHydroEvoDebugMap()` (12
+  `HydrologyEvolutionDebugChannel` values).

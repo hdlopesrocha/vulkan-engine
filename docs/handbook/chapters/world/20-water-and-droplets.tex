@@ -742,3 +742,15 @@ overdeepening/moraines and sea-level flooding/exposed shelves are rebuilt with
 that same hydrology. Sea level and terrain elevation are tracked separately,
 and water-level changes alone do not arbitrarily displace terrain. See
 \fpath{docs/specs/geological-time-machine.md}.
+
+\paragraph{Phase 13 dynamic hydrological landscapes.}
+The optional dynamic evolution pass reuses the existing water renderer,
+existing-water river marker/lake prism stamping and Phase 5 hydrology rather
+than adding a fluid renderer. It evolves the conservative terrain height/SDF
+surface, lakes/wetlands/groundwater fields and delta/lowland deposits on the
+CPU before final environment/hydrology/water/forest build; World Genesis
+Stage E or legacy Open World wraps the result in
+\code{HydrologyEvolvedTerrainSurface}. Dynamic water is bounded
+river/flood/lake/wetland/delta landscape processing, not per-frame 3D fluid or
+ocean/tide simulation. See
+\fpath{docs/specs/dynamic-hydrological-landscapes.md}.

@@ -27,3 +27,13 @@ final environment/hydrology/water/forest build, exposes
 tracks final simulated sea level as selected water level, attaches the
 geological exposure provider to the legacy/final environment field and logs
 timeline events/age/layers/sea level/memory/simulation time.
+
+
+Phase 13 `OpenWorldTerrain` runs `HydrologyEvolutionSimulator` via World
+Genesis Stage E or the legacy loader when `hydrologicalEvolution.enabled`
+(after optional geological time, before final fields/hydrology/water/forest),
+skips direct Phase 6 erosion, updates Phase 12 strata with dynamic height
+deltas, consumes the resulting provider in the final environment field,
+exposes `hydrologicalEvolution()`/`hydrologyEvolutionField()`/
+`hydrologicalEvolvedSurface()` and logs channels/lakes/deltas/waterfalls/
+sediment accounting/memory/simulation time.

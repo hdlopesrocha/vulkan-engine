@@ -136,3 +136,13 @@ std::vector<GeologicalEvent> scheduledEvents() const;
 - `enum class GeologicalDebugChannel : std::uint8_t { Elevation, TectonicUplift, TectonicSubsidence, Folding, Faulting, ErosionDepth, DepositionThickness, SedimentThickness, Weathering, StrataAge, SurfaceMaterial, GlacierExtent, GlacierThickness, CoastalErosion, CoastalDeposition, VolcanicDeposit, SeaLevelShoreline, Resistance, Count }`
   - `kGeologicalDebugChannelCount`, `geologicalDebugChannelName`.
 - `GeologicalDebugMap`: static `render(state, channel, resolution, rgbaPixels)`.
+
+
+## Phase 13 additions
+
+- `GeologicalState::applySurfaceDeltaField(const BoundingBox& deltaBounds,
+  int deltaCols, int deltaRows, const std::vector<float>& deltaMeters,
+  const std::string& sourceId, GeologicalDepositType depositType)` — applies
+  external dynamic hydrological height deltas (bilinearly sampled) to strata,
+  heights, erosion/deposition fields, exposure and event records; returns
+  false on invalid state/grids/bounds.

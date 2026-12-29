@@ -23,7 +23,7 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 | [`worldgen/`](worldgen/README.md) | Optional Phase 11 integrated world-generation coordinator: `WorldGenerationStage` dependency DAG, `WorldGenesisConfig`/`WorldGenerationConfig`, deterministic stage streams, `WorldIdentity`/`WorldGenerationManifest`, `WorldGenerationCache`, selective/regional regeneration, chunk sampler, debug channels and `WorldGenerationData` over existing terrain/environment/climate/hydrology/erosion/surface/ecosystem/linear/vegetation systems. |
 | [`ecosystem/`](ecosystem/README.md) | Optional Phase 10 deterministic CPU `EcosystemField`: species profiles/niches, competition, succession, disturbance/recovery, forest structure/floor, root/soil outputs, continuous biomes and placement-debug queries. |
 | `erosion/` | Optional Phase 6 `ErosionField` hydraulic/thermal/weathering/sediment solver and `ErodedTerrainSurface` conservative wrapper. |
-| `hydrology/` | Optional Phase 5 terrain-aware hydrology routing/rivers/lakes/wetlands, water stamping and road interaction. |
+| [`hydrology/`](hydrology/README.md) | Optional Phase 5 terrain-aware hydrology routing/rivers/lakes/wetlands, water stamping and road interaction, extended with Phase 13 deterministic dynamic river/flood/sediment/lake/wetland/delta/waterfall evolution and conservative `HydrologyEvolvedTerrainSurface`. |
 | `linear/` | Optional Phase 4 terrain-aware road/path curves, profiles, route planning and `RoadModifiedTerrainSurface`. |
 | [`scenes/`](scenes/README.md) | Scene documents (`Scene`, `LocalScene`, `RemoteScene`), generic document builders/components, `.vkmodel` landmark documents, forest builders/caches, test catalogue and offline Blender export. |
 
@@ -43,3 +43,21 @@ adds `GeologicalExposureProvider`; `erosion/` adds
 timeline in Stage E when `terrainConfiguration.geologicalTime` is enabled and
 interoperates with legacy Open World/widget/runtime evidence. See
 [`docs/specs/geological-time-machine.md`](../../docs/specs/geological-time-machine.md).
+
+
+## Phase 13 dynamic hydrological landscapes
+
+[`hydrology/`](hydrology/README.md) now also contains the optional Phase 13
+dynamic hydrological landscape/river evolution module
+(`HydrologyEvolutionSimulator`/`HydrologyEvolutionField`,
+`HydrologyEvolvedTerrainSurface`, `HydrologyLandscapePreset`, sediment/lake/
+waterfall/delta records and 12-channel debug maps). It extends the existing
+`HydrologyField`/`ErosionField`/`GeologicalState`/`EnvironmentalField`/
+`SurfaceFormationField` systems with dynamic channels/meanders/cutoffs/oxbows,
+floods/levees/soil, conserved grain-sorted sediment/provenance, river incision
+and waterfall retreat, lake/wetland/groundwater evolution and delta/coastal
+growth. `environment/` adds `HydrologicalLandscapeProvider`; `geotime/` adds
+`GeologicalState::applySurfaceDeltaField`; `worldgen/` runs the evolution in
+Stage E after geological time when `terrainConfiguration.hydrologicalEvolution`
+is enabled; legacy Open World/widget/runtime integrate the same pass. See
+[`docs/specs/dynamic-hydrological-landscapes.md`](../../docs/specs/dynamic-hydrological-landscapes.md).

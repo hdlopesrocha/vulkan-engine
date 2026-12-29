@@ -210,3 +210,9 @@ Phase 12: `MyApp::syncOpenWorldTerrainWidget()` also forwards the active
 builder's `geologicalEvolution()` to `OpenWorldTerrainWidget::setGeologicalEvolution()`
 (and clears it on non-Open World scenes); applied `.vkscene` saves include
 `terrainConfiguration.geologicalTime`.
+
+Phase 13: `MyApp::syncOpenWorldTerrainWidget()` also forwards the active Open
+World builder's `hydrologicalEvolution()` result to
+`OpenWorldTerrainWidget::setHydrologicalEvolution()` (and clears it for other
+scenes); Stage E/legacy dynamic evolution fields remain CPU preprocessing and
+do not add per-frame GPU work or resources.

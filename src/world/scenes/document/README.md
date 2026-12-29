@@ -28,3 +28,8 @@ Phase 11 forwarding: `SceneDocumentScene` also forwards the active Open World co
 Phase 12: `SceneDocumentScene` forwards `geologicalEvolution()` and
 `geologicalState()` from the active component so the Open World widget can
 inspect timeline checkpoints, cross-sections and location history.
+
+
+Phase 13: `SceneDocumentScene` also forwards
+`hydrologicalEvolution()`, `hydrologyEvolutionField()` and
+`hydrologicalEvolvedSurface()` to the widget/app.

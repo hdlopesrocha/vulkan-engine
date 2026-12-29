@@ -173,3 +173,16 @@ event history; cross-section line controls/render; 18-channel cached CPU
 debug map. All previews use actual `GeologicalEvolutionResult` states; no new
 GPU pass/texture. `OpenWorldTerrainWidget::setGeologicalEvolution()` accepts
 the active result.
+
+
+Phase 13 **Dynamic Hydrological Landscapes and River Evolution** section
+(additive to the Open World panel): enable/preset/simulation period/time step/
+max steps/resolution/channel spacing; migration/bank erosion/cutoff/curvature;
+erosion/rock resistance/uplift/waterfall threshold+retreat/existing erosion
+solver; sediment transport/deposition/grain sorting; flood frequency/
+deposition/natural levees/soil; lake evolution/sediment filling; wetland/
+groundwater/seasonal flooding/water table; delta development/coastal
+redistribution; applied summary, sample readout (channel/flood/groundwater/
+wetland/lake/delta/alluvium/provenance/grain), compact history readout and a
+12-channel cached CPU debug map. Driven by
+`OpenWorldTerrainWidget::setHydrologicalEvolution()`; no new GPU preview/texture.

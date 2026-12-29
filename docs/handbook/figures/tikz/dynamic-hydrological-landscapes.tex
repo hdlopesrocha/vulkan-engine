@@ -1,0 +1,45 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=4.2cm] (config) at (2.2,7.6)
+    {\textbf{Config + presets}\\\code{HydrologyEvolutionConfig}\\ six synthetic process presets; bounded time steps, resolution/spacing; JSON \code{terrainConfiguration.hydrologicalEvolution}};
+  \node[phase,text width=4.2cm] (inputs) at (7.7,7.6)
+    {\textbf{Existing inputs}\\ terrain height/SDF + bounds; climate/environment/hydrology configs; \code{GeologicalState} provenance; base water level};
+  \node[phase,text width=4.2cm] (existing) at (13.2,7.6)
+    {\textbf{Existing per-step build}\\ \code{EnvironmentalField}, \code{HydrologyField} routing/slope/flow and optional delegated \code{ErosionField} hillslope pass};
+  \node[phase,text width=4.2cm] (channels) at (2.2,4.5)
+    {\textbf{River dynamics}\\ persistent centerlines, curvature/lateral migration, outer-bank erosion/point bars, cutoff + oxbow lakes, distributaries, hydraulic geometry};
+  \node[phase,text width=4.2cm] (landscape) at (7.7,4.5)
+    {\textbf{Landscape processes}\\ flood BFS/levees/soil; incision + waterfall/knickpoint retreat; lake water balance/filling/shoreline; groundwater/wetlands};
+  \node[phase,text width=4.2cm] (coast) at (13.2,4.5)
+    {\textbf{Coast + sediment}\\ delta lobes/progradation/distributaries; coastal redistribution; grain sorting + provenance; conserved budget};
+  \node[io,text width=4.2cm] (field) at (2.2,1.2)
+    {\textbf{Immutable field/result}\\ evolved heights + channel/flood/sediment/GW/lake/delta fields; history, checkpoints/replay, samples, 12 debug channels};
+  \node[io,text width=4.2cm] (surface) at (7.7,1.2)
+    {\textbf{Conservative SDF}\\\code{HydrologyEvolvedTerrainSurface}: one \code{TerrainColumnGrid}, probe-radius distance, regional rebuild; no mesh replacement};
+  \node[io,text width=4.2cm] (world) at (13.2,1.2)
+    {\textbf{Existing consumers}\\ World Genesis Stage E / legacy Open World; applicants to \code{GeologicalState}; environment/surface/ecosystem providers; widget};
+  \draw[flow] (config) -- (inputs);
+  \draw[flow] (inputs) -- (existing);
+  \draw[flow] (existing) -- (channels);
+  \draw[flow] (channels) -- (landscape);
+  \draw[flow] (landscape) -- (coast);
+  \draw[flow] (channels) -- (field);
+  \draw[flow] (landscape) -- (field);
+  \draw[flow] (coast) -- (field);
+  \draw[flow] (field) -- (surface);
+  \draw[flow] (field) -- (world);
+  \draw[flowd] (surface) -- (world);
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-1.5)
+    {CPU-only deterministic preprocessing on the background content path; no per-frame simulation, no new GPU pass/resource/renderer and no replacement erosion/SDF/water/material system};
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-2.35)
+    {Bounded physically motivated approximations (no full 3D fluid, ocean circulation/tides, full groundwater PDE or calibrated geophysics); Phase 7 geological material formation remains absent};
+\end{tikzpicture}
+\caption{Phase 13 dynamic hydrological landscapes and river evolution: existing
+hydrology/environment/erosion/geology inputs drive deterministic river
+migration, floods, conserved grain-sorted sediment, incision/waterfalls, lakes/
+groundwater/wetlands and delta/coastal passes; an immutable field, conservative
+height/SDF wrapper, providers and compact history/debug data feed existing
+renderers and world-generation stages.}
+\label{fig:dynamic-hydrological-landscapes}
+\end{figure}

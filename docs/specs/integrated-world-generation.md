@@ -278,3 +278,16 @@ terrain/final sea level with the state exposure provider and passes the state
 as `SurfaceFormationField` erosion provider. Timeline config edits invalidate
 Stage E--I; unchanged runs reuse the cached timeline and dependents. See
 [`geological-time-machine.md`](geological-time-machine.md).
+
+
+## Phase 13 hydrological evolution in Stage E
+
+`WorldGenerationConfig` adds `hydrologicalEvolution` (Stage seed stream 3,
+quality-scaled resolution 8--128 m, enabled only with Stage E). Stage E runs
+optional Phase 12 geological time first and then the Phase 13 dynamic
+hydrological landscape simulation over the evolved surface, stores
+`WorldGenerationData::hydrologicalEvolution`/`hydrologicalEvolvedSurface`,
+applies height deltas to `GeologicalState`, updates effective water level and
+passes the provider to final environment/hydrology/Stage F--I. Cancellation is
+propagated into the simulation, and config changes invalidate Stage E and its
+dependents. See [`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md).

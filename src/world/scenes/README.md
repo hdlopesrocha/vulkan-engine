@@ -83,3 +83,14 @@ sanitize/JSON/`toWorldGenerationConfig()`); `OpenWorldTerrain` exposes
 consumes the timeline result through World Genesis Stage E or the legacy
 loader. `SceneDocumentScene`/`SceneContentBuilder` forward the result; see
 `docs/specs/geological-time-machine.md`.
+
+
+Phase 13: `OpenWorldTerrainSettings::hydrologicalEvolution`
+(`HydrologyEvolutionConfig`, default disabled, `terrainConfiguration.
+hydrologicalEvolution` codec and forwarding in `toWorldGenerationConfig()`);
+`OpenWorldTerrain` runs the dynamic pass via World Genesis Stage E or the
+legacy loader before final environment/hydrology/water/forest, skipping direct
+Phase 6 erosion, applies dynamic surface deltas to geotime strata, exposes
+`hydrologicalEvolution()`/`hydrologyEvolutionField()`/
+`hydrologicalEvolvedSurface()` and passes the provider into environment/
+surface formation fields.

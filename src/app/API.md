@@ -255,3 +255,10 @@ camera each frame and ticks playback. See `docs/specs/human-voice-and-speech.md`
 Phase 12: `MyApp::syncOpenWorldTerrainWidget()` calls
 `tab->builder()->geologicalEvolution()` and passes it to
 `OpenWorldTerrainWidget::setGeologicalEvolution()`; no new app API is added.
+
+
+Phase 13: `MyApp::syncOpenWorldTerrainWidget()` publishes the active Open
+World builder's `hydrologicalEvolution()` result via
+`OpenWorldTerrainWidget::setHydrologicalEvolution()` (cleared when inactive);
+`SceneContentBuilder::hydrologicalEvolution()`/`hydrologyEvolutionField()`/
+`hydrologicalEvolvedSurface()` are forwarded through `SceneDocumentScene`.

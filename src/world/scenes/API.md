@@ -143,3 +143,13 @@ Phase 12: `OpenWorldTerrainSettings::geologicalTime`
 codec, included in `toWorldGenerationConfig()`); `OpenWorldTerrain::geologicalEvolution()`,
 `geologicalState()`, `geologicalEvolvedSurface()`; `SceneContentBuilder`/
 `SceneDocumentScene` forward `geologicalEvolution()`/`geologicalState()`; `LoadOptions::worldGenerationCache` unchanged.
+
+
+Phase 13: `OpenWorldTerrainSettings::hydrologicalEvolution`
+(`HydrologyEvolutionConfig`, default disabled, `terrainConfiguration.
+hydrologicalEvolution` JSON codec and `toWorldGenerationConfig()` forwarding);
+`OpenWorldTerrain::hydrologicalEvolution()`,
+`hydrologyEvolutionField()`, `hydrologicalEvolvedSurface()`; `SceneContentBuilder`/
+`SceneDocumentScene` forward these methods; `createMutableEnvironmentField`/
+`createEnvironmentField` add an optional final
+`const HydrologicalLandscapeProvider*` argument.

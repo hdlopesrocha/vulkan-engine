@@ -586,3 +586,19 @@ required.
 ## Phase 11 integration
 
 Phase 11 orchestrates this system as a named dependency-graph stage in the unified world-generation coordinator; see [`integrated-world-generation.md`](integrated-world-generation.md).
+
+
+## Phase 13 dynamic extension
+
+Phase 5 static hydrology remains the base analysis and water-renderer
+integration. Phase 13 adds the optional deterministic CPU dynamic landscape
+module in the same `src/world/hydrology/` folder (`HydrologyEvolutionSimulator`,
+`HydrologyEvolutionField`, `HydrologyEvolvedTerrainSurface`, presets and
+samples) over the existing `HydrologyField`/`ErosionField`/`GeologicalState`
+stack; it extends `HydrologyChannelClass` with `Distributary` and
+`HydrologyRiverPoint`/`HydrologyRiverSegment` with depth, discharge, sediment,
+curvature, migration, cutoff, source and provenance fields whose defaults
+preserve Phase 5 extraction. See
+[`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md) for
+the complete Phase 13 contract, controls, tests and limitations (no replacement
+water renderer/mesh/SDF or per-frame live fluid simulation).

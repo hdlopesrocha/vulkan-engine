@@ -485,3 +485,16 @@ final `GeologicalState` exposure provider to `EnvironmentalField`. The widget
 adds timeline/event editing, preview/checkpoint navigation, cross-section,
 location history and 18-channel CPU debug controls. See
 [`geological-time-machine.md`](geological-time-machine.md).
+
+
+## Phase 13 dynamic hydrological evolution block
+
+`OpenWorldTerrainSettings::hydrologicalEvolution` (`HydrologyEvolutionConfig`,
+default disabled) is serialized under
+`terrainConfiguration.hydrologicalEvolution` and forwarded by
+`toWorldGenerationConfig()`. World Genesis Stage E or the legacy Open World
+loader runs the deterministic hydrological landscape evolution pass (optional
+after Phase 12 geological time) before final environment/hydrology/water/forest
+and exposes the result through `OpenWorldTerrain`/`SceneContentBuilder`/
+`SceneDocumentScene`/widget/MyApp. See
+[`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md).

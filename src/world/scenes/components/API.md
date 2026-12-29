@@ -32,3 +32,12 @@ optional `shared_ptr<WorldGenerationCache>` argument; `createMutableEnvironmentF
 argument. In legacy mode with World Genesis disabled but `geologicalTime.enabled`,
 the timeline runs before final environment/hydrology and direct Phase 6
 erosion is skipped (timeline owns erosion events).
+
+
+Phase 13: `OpenWorldTerrain` adds `hydrologicalEvolution()` (shared
+`HydrologyEvolutionResult`), `hydrologyEvolutionField()` (shared dynamic
+field) and `hydrologicalEvolvedSurface()`; `createMutableEnvironmentField`/
+`createEnvironmentField` add an optional final
+`const HydrologicalLandscapeProvider* hydrologicalProvider = nullptr`;
+legacy mode runs dynamic evolution after optional geotime and before final
+environment/hydrology/water/forest, skipping direct Phase 6 erosion.

@@ -268,3 +268,15 @@ resistance/compaction/weathering/fault fracture plus climate/vegetation
 heuristics, and delegates hydraulic/thermal/weathering/river-incision events
 to the existing solver rather than adding another hydraulic solver. See
 [`geological-time-machine.md`](geological-time-machine.md).
+
+
+## Phase 13 delegation
+
+Phase 6 `ErosionField` remains the only hillslope hydraulic/thermal/weathering/
+transport solver. Phase 13 dynamic hydrological evolution optionally delegates
+its regional hillslope pass to `ErosionField` (accounting solver metrics
+separately), while managing channel meanders/cutoffs, floodplain flooding,
+grain-sorted sediment provenance, waterfall retreat, lakes/wetlands/groundwater
+and delta/coastal growth itself. Dynamic evolution skips direct Phase 6 erosion
+ownership in Stage E/legacy Open World when enabled so only one landscape owner
+runs; see [`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md).

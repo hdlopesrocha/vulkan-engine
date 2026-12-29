@@ -1134,6 +1134,48 @@ ready-frame window. Raw logs and tables live in
 \fpath{logs/surface-water-weather/bench/} and
 \fpath{docs/surface_water_thunderstorm.tex} (Implementation status).
 
+\section{Dynamic hydrological landscape measurements (Phase 13)}
+
+\fpath{scripts/bench_hydrological_landscapes.sh} writes
+\fpath{logs/dynamic-hydrological-landscapes/measurement/hydrological_landscapes_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2},
+29 December 2026; host-dependent; peak RSS 13,288\,KiB). On the 8,192\,m
+synthetic terrain at 128\,m resolution with eight bounded steps, the six
+presets (Meandering Plain/Mountain Valley/Sedimentary Basin/River Delta/
+Coastal Shelf/Arid Canyon) take
+206.72/190.01/203.18/205.00/190.58/185.05\,ms with final states
+1,698,975/1,628,639/1,706,303/1,705,763/1,599,447/1,587,211\,B and
+1,152/1,160/1,136/1,156/1,120/1,142 channels plus 40--252 lakes, 153--173
+delta lobes and 739--1,576 waterfalls; all presets succeed with 8 steps and
+conservation balance error 0\,m$^3$. Resolution sweep 128/64/32\,m on a
+1,024\,m map is 5.98/16.21/47.91\,ms and 125,527/330,355/979,811\,B
+(289/1,089/4,225 cells; 250,000-cell cap). World Genesis 512\,m integration
+(32\,m evolution resolution, six steps) takes 9.87/8.03\,ms total
+Classic/Fibonacci (dynamic simulation 2.92/3.38\,ms), dynamic state
+58,923/71,111\,B and world data 977,263/996,711\,B, deterministic true.
+Diagnostic fixture \fpath{scripts/generate_hydrological_landscapes_maps.sh}
+writes four presets $\times$ 12 channels at 384$\times$384 (all 147,456 pixels
+nonzero) plus summary/history/manifest JSON under
+\fpath{logs/dynamic-hydrological-landscapes/debug-maps/}. Runtime evidence
+separates CPU preprocessing from rendering: on 1280$\times$720 Maximum debug
+scenes Stage E takes 1,112.22--1,779.55\,ms (simulation 827.78--1,251.49\,ms,
+state 880,623--925,775\,B; legacy 1,385.03\,ms including ~0.86\,s geotime)
+while host-dependent GPU means are 1,877.23--2,069.33\,ms (legacy
+1,951.95\,ms), all validation-clean. Full tables and limitations are in
+\fpath{docs/reports/dynamic_hydrological_landscapes.tex}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/charts/hydrological-evolution.png}
+\caption{Phase 13 CPU benchmark (host AMD Ryzen 9 6900HX, g++ 13.3
+\code{-O2}): six-preset simulation time/state memory at 128\,m/8 steps on
+8,192\,m terrain and resolution sweep on 1,024\,m terrain; values from
+\fpath{logs/dynamic-hydrological-landscapes/measurement/hydrological_landscapes_benchmark.json}.
+Host wall times are host-dependent; portable cell/memory counts are in the
+report tables.}
+\label{fig:hydrological-evolution-benchmark}
+\end{figure}
+
 \section{Geological time evolution measurements (Phase 12)}
 
 \fpath{scripts/bench_geological_time_machine.sh} writes

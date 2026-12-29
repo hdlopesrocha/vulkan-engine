@@ -382,10 +382,50 @@ def dependency_graph() -> None:
     dot_graph("folder-dependencies", "\n".join(lines))
 
 
+
+def chart_hydrological_evolution() -> None:
+    """Phase 13 CPU benchmark (dynamic hydrological landscapes)."""
+    presets = ["Meander", "Mountain", "Basin", "Delta", "Coast", "Canyon"]
+    sim_ms = [206.72, 190.01, 203.18, 205.00, 190.58, 185.05]
+    state_mb = [1.698975, 1.628639, 1.706303, 1.705763, 1.599447, 1.587211]
+    res_m = [128.0, 64.0, 32.0]
+    res_ms = [5.98, 16.21, 47.91]
+    res_mb = [0.125527, 0.330355, 0.979811]
+    x = np.arange(len(presets))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.7))
+    ax1.bar(x - 0.18, sim_ms, width=0.36, color=BLUE, label="simulation (ms)")
+    ax1.set_xticks(x, presets, fontsize=7.5)
+    ax1.set_ylabel("Simulation (ms)")
+    ax1.set_ylim(0, 260)
+    ax1b = ax1.twinx()
+    ax1b.bar(x + 0.18, state_mb, width=0.36, color=ORANGE, label="state (MiB)")
+    ax1b.set_ylabel("State (MiB)")
+    ax1b.set_ylim(0, 2.1)
+    ax1b.grid(False)
+    ax1.set_title("Six presets (8,192 m, 128 m, 8 steps)")
+    ax2.plot(res_m, res_ms, marker="o", color=BLUE, label="simulation (ms)")
+    ax2.set_xlabel("Resolution (m)")
+    ax2.set_ylabel("Simulation (ms)")
+    ax2.invert_xaxis()
+    ax2.set_xticks(res_m, [f"{v:.0f}" for v in res_m])
+    ax2b = ax2.twinx()
+    ax2b.plot(res_m, res_mb, marker="s", color=ORANGE, label="state (MiB)")
+    ax2b.set_ylabel("State (MiB)")
+    ax2b.grid(False)
+    ax2.set_title("Resolution sweep (1,024 m map, 4 steps)")
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax1b.get_legend_handles_labels()
+    ax1.legend(lines1 + lines2, labels1 + labels2, fontsize=7, loc="lower left")
+    lines3, labels3 = ax2.get_legend_handles_labels()
+    lines4, labels4 = ax2b.get_legend_handles_labels()
+    ax2.legend(lines3 + lines4, labels3 + labels4, fontsize=7, loc="upper right")
+    save(fig, "hydrological-evolution.png")
+
 def main() -> None:
     chart_pipeline_startup()
     chart_forest_scaling()
     chart_svso_work()
+    chart_hydrological_evolution()
     chart_source_inventory()
     architecture_graph()
     chart_frame_passes()

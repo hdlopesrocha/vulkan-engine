@@ -37,6 +37,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `ecosystem-emergent-biomes.tex` | Phase 10 ecosystem/emergent-biome flow: optional `EcosystemConfig`/12-profile catalogue over shared Phase 1--8 fields, deterministic `EcosystemField` niches/competition/succession/disturbance/forest floor/root-soil/biomes, O(1) placement/seasonal/debug queries and existing tree/grass/SDF pipeline integration. | 18 |
 | `climate-weather-seasonal.tex` | Phase 8 spatial climate/weather/seasonal model: ClimateField bake + O(1) queries, existing weather mapping, hydrology/vegetation/field integration and SkyUniform snow/wetness reuse. | 18 |
 | `geological-time-machine.tex` | Phase 12 geological time machine: timeline/events/schedule, state/strata/folds/faults/glacial/coastal/volcanic + existing ErosionField delegation, conservative SDF surface/serialization/providers, World Genesis Stage E/legacy Open World/widget/debug/cross-section. | 18 |
+| `dynamic-hydrological-landscapes.tex` | Phase 13 dynamic hydrological landscapes: config/presets/existing inputs, river migration/cutoffs/oxbows, floods/levees/soil, conserved grain-sorted sediment/provenance, incision/waterfalls, lakes/groundwater/wetlands, deltas/coastal redistribution, conservative SDF wrapper, providers, World Genesis/legacy/UI/debug. | 18 |
 | `landscape-evolution-erosion.tex` | Phase 6 landscape evolution: deterministic hydraulic/thermal/weathering/sediment/deposition flow, preserved original/evolved heights and ErodedTerrainSurface conservative SDF wrapper. | 18 |
 | `weather-pipeline.tex` | Scene-environment weather inputs and output blocks. | 19 |
 | `sky-moon.tex` | Sky/atmosphere/Moon/cloud pipeline and physical-vs-artistic Moon model. | 19 |
@@ -60,6 +61,7 @@ outputs is kept next to its PDF/PNG.
 | `pipeline-startup.png` | the archived pipeline-management measurement table recorded in `generate_charts.py`: cold/warm startup and compile totals. | 6 |
 | `svso-work.png` | `docs/specs/virtual_sdf_octree.md` measured Sand_007 baseline vs SVSO smoke run. | 17 |
 | `forest-scaling.png` | the archived forest-scaling measurement tables recorded in `generate_charts.py`. | 21 |
+| `hydrological-evolution.png` | the archived Phase 13 CPU benchmark tables recorded in `generate_charts.py` (six presets on 8,192 m at 128 m/8 steps and 128/64/32 m resolution sweep). | 25 |
 
 ## `figures/generated/`
 

@@ -143,3 +143,22 @@ environment/hydrology/Stage F/G/H/I over the evolved surface with the
 `GeologicalState` exposure/erosion providers. Timeline configuration changes
 invalidate Stage E--I and unchanged runs reuse the cached timeline. See
 `docs/specs/geological-time-machine.md`.
+
+
+## Phase 13 dynamic hydrological Stage E integration
+
+`WorldGenerationConfig`/`OpenWorldTerrainSettings` add default-disabled
+`hydrologicalEvolution` (`HydrologyEvolutionConfig`, serialized under
+`terrainConfiguration.hydrologicalEvolution`, derived from stage seed stream
+3 and quality-scaled resolution 8--128 m). When enabled in Stage E,
+`WorldGenerationCoordinator` first runs `GeologicalTimeMachine` if configured,
+then `HydrologyEvolutionSimulator` over the evolved surface (passing existing
+climate/environment/hydrology/geological state/configs and cancellation token),
+stores `WorldGenerationData::hydrologicalEvolution` and
+`hydrologicalEvolvedSurface`, applies surface deltas back into
+`GeologicalState` via `applySurfaceDeltaField`, sets effective water level,
+rebuilds final environment/hydrology with the dynamic provider and forwards
+the provider to Stage F/G/I. Without geotime the dynamic pass owns Stage E and
+direct Phase 6 erosion is skipped. Config changes invalidate Stage E and
+dependents; unchanged runs reuse cached output; cancellation maps to a clean
+cancelled result.

@@ -74,3 +74,14 @@ physical simulations or calibrated mineral identification.
   deterministically rather than all retained. Same config, seed and input
   terrain produce identical heights, strata and event records for the same
   build/host/platform.
+
+
+## Phase 13 external surface delta
+
+`GeologicalState::applySurfaceDeltaField()` applies an external world-space
+height-delta grid (dynamic river/flood/delta/lake evolution) into the strata:
+erosion removes youngest layers then substrate, positive deltas create an
+alluvial chronological layer, and an event record summarises impacted cells,
+height deltas and volumes. It is used by World Genesis Stage E and the legacy
+Open World loader when both geological time and dynamic hydrological evolution
+are enabled.

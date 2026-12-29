@@ -102,3 +102,27 @@ from source fields deterministically and preserves outside cells.
 - `SurfaceFormationField` constructor adds optional final
   `const ErosionSampleProvider* erosionProvider = nullptr` (used instead of
   the concrete `ErosionField` when provided).
+
+
+## Phase 13 hydrological landscape provider
+
+- `HydrologicalLandscapeSample`: `valid`, `wetland`, `floodplain`, `delta`,
+  `channel`, `surfaceMoisture`, `groundwaterDepthMeters`,
+  `waterTableElevationMeters`, `saturatedSoil`,
+  `seasonalWaterTableOffsetMeters`, `wetlandSuitability`, `floodExtent`,
+  `floodDepthMeters`, `floodFrequency`, `floodplainSoil`,
+  `alluvialThicknessMeters`, `sedimentDepositionMeters`,
+  `pointBarDepositionMeters`, `deltaThicknessMeters`, `leveeHeightMeters`,
+  `soilFertilityBoost`, `erosionSusceptibility`, `channelProximity`,
+  `channelWidthMeters`, `bankErosion`, `waterRetention`, `drainage`,
+  `lakeDepthMeters`, `deltaProgradationMeters`, `gravel/sand/silt/clayFraction`,
+  `provenanceClass`, `provenanceLayerId`, `provenanceResistance`.
+- `HydrologicalLandscapeProvider`:
+  `bool sampleHydrologicalLandscape(float x, float z, float elevationMeters,
+  HydrologicalLandscapeSample& out) const`.
+- `EnvironmentalField` constructor adds optional final
+  `const HydrologicalLandscapeProvider* = nullptr`; also
+  `attachHydrologicalLandscapeProvider(provider)` clears cache.
+- `SurfaceFormationField` constructor adds optional final
+  `const HydrologicalLandscapeProvider* hydrologicalProvider = nullptr` after
+  the optional `ErosionSampleProvider*`.

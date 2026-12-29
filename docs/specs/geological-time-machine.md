@@ -231,3 +231,15 @@ structures are continuous ramps, so displacement is smoothed over the fault
 zone rather than a discontinuous vertical cliff; CPU timings are
 host-dependent and GPU runtime evidence remains 1280×720 debug-build smoke
 verification only.
+
+
+## Phase 13 surface-delta handoff
+
+`GeologicalState::applySurfaceDeltaField()` accepts an external world-space
+height-delta grid from dynamic hydrological evolution (World Genesis Stage E or
+legacy Open World when both phases are enabled), applies erosion/youngest-first
+removal or adds an Alluvial chronological layer and appends a
+`hydrological-landscape-evolution` event record. This keeps exposed strata and
+surface heights consistent with the dynamic river/flood/delta surface while
+retaining the thickness-grid strata approximation; see
+[`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md).
