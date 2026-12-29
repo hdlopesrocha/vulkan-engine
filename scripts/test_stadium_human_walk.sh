@@ -20,6 +20,7 @@ CORE_ANIMATION_SRCS=(
     src/core/animation/AnimationModifier.cpp
     src/core/animation/AnimationTrack.cpp
     src/core/character/CharacterBoneId.cpp
+    src/core/character/CharacterRegion.cpp
     src/core/character/FacialAction.cpp
     src/core/character/FacialExpression.cpp
     src/core/animation/AnimationPropertyRegistry.cpp
@@ -65,6 +66,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/characters/CharacterGait.cpp \
     src/world/characters/CharacterPropertyChannels.cpp \
     src/core/character/CharacterSkeleton.cpp \
+    src/core/character/SkeletalMorphology.cpp \
     src/core/character/CharacterGaitParameters.cpp \
     src/core/character/SkeletonPose.cpp \
     src/core/character/JointConstraint.cpp \
@@ -123,6 +125,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/geotime/GeologicalSpatialInfluence.cpp \
     src/world/geotime/GeologicalEvent.cpp \
     src/world/geotime/GeologicalTimelineConfig.cpp \
+    src/world/geotime/GeologicalRockType.cpp \
     src/world/geotime/GeologicalPreset.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
