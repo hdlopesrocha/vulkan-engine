@@ -13,6 +13,8 @@
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/geotime/GeologicalEvolutionResult.hpp"
 #include "src/world/geotime/GeologicalEvolvedTerrainSurface.hpp"
+#include "src/world/hydrology/HydrologyEvolutionResult.hpp"
+#include "src/world/hydrology/HydrologyEvolvedTerrainSurface.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/linear/RoadModifiedTerrainSurface.hpp"
@@ -55,6 +57,9 @@ struct WorldGenerationData {
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution;
     std::shared_ptr<const GeologicalEvolvedTerrainSurface>
         geologicalEvolvedSurface;
+    std::shared_ptr<const HydrologyEvolutionResult> hydrologicalEvolution;
+    std::shared_ptr<const HydrologyEvolvedTerrainSurface>
+        hydrologicalEvolvedSurface;
     float effectiveWaterLevelMeters = 0.0f;
     WorldEnvironmentPreparation environmentPreparation;
 

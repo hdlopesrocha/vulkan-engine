@@ -105,9 +105,11 @@ EnvironmentalField::EnvironmentalField(
     const EnvironmentFieldConfig& config,
     float waterLevelMeters,
     std::shared_ptr<const GeologicalFormation> geologicalFormation,
-    const GeologicalExposureProvider* geologicalExposureProvider)
+    const GeologicalExposureProvider* geologicalExposureProvider,
+    const HydrologicalLandscapeProvider* hydrologicalLandscapeProvider)
     : heightFunction_(std::move(heightFunction)),
       exposureProvider_(geologicalExposureProvider),
+      landscapeProvider_(hydrologicalLandscapeProvider),
       bounds_(bounds),
       config_(config),
       waterLevelMeters_(finiteFloat(waterLevelMeters) ? waterLevelMeters : 0.0f) {
@@ -145,6 +147,19 @@ void EnvironmentalField::attachGeologicalExposureProvider(
     const GeologicalExposureProvider* provider) {
     std::lock_guard<std::mutex> lock(cacheMutex_);
     exposureProvider_ = provider;
+    for (CacheEntry& entry : cache_) {
+        entry.state = 0u;
+        entry.sample = EnvironmentFieldSample{};
+    }
+    cacheCount_ = 0u;
+    cacheHits_ = 0u;
+    cacheMisses_ = 0u;
+}
+
+void EnvironmentalField::attachHydrologicalLandscapeProvider(
+    const HydrologicalLandscapeProvider* provider) {
+    std::lock_guard<std::mutex> lock(cacheMutex_);
+    landscapeProvider_ = provider;
     for (CacheEntry& entry : cache_) {
         entry.state = 0u;
         entry.sample = EnvironmentFieldSample{};
@@ -615,6 +630,115 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
             hydrology_->sample(x, z, hydrologySample)) {
             out.hydrology = hydrologySample;
             out.hydrologyAvailable = true;
+        }
+    }
+
+    HydrologicalLandscapeSample landscapeSample;
+    const bool haveLandscape =
+        landscapeProvider_ != nullptr &&
+        landscapeProvider_->sampleHydrologicalLandscape(x, z, h0,
+                                                         landscapeSample) &&
+        landscapeSample.valid;
+    if (haveLandscape) {
+        const bool alluvial =
+            landscapeSample.alluvialThicknessMeters > 0.08f ||
+            landscapeSample.sedimentDepositionMeters > 0.12f ||
+            landscapeSample.deltaThicknessMeters > 0.10f;
+        if (alluvial) {
+            geoClass = GeologicalClass::AlluvialDeposit;
+            if (needGeology) out.geologicalClass = geoClass;
+            soilDepth = std::max(
+                soilDepth,
+                std::min(config_.maxSoilDepthMeters,
+                         0.22f +
+                             0.45f * landscapeSample.alluvialThicknessMeters +
+                             0.25f * landscapeSample.floodplainSoil));
+            if (needSoilDepth) out.soilDepthMeters = soilDepth;
+            if (needSoilClass) {
+                out.soilClass =
+                    (landscapeSample.wetland ||
+                     landscapeSample.floodplainSoil > 0.55f)
+                        ? SoilClass::Alluvial
+                        : SoilClass::Loam;
+            }
+            if (needRockExposure) {
+                out.rockExposure = clamp01(
+                    out.rockExposure * 0.35f +
+                    0.15f *
+                        (1.0f -
+                         clamp01(landscapeSample.alluvialThicknessMeters)));
+            }
+            if (needHardness) {
+                out.rockHardness = clamp01(std::min(
+                    hardness,
+                    0.35f + 0.45f * landscapeSample.provenanceResistance));
+            }
+        } else if (landscapeSample.wetland || landscapeSample.floodplain) {
+            soilDepth = std::max(
+                soilDepth,
+                std::min(config_.maxSoilDepthMeters,
+                         0.55f + 0.45f * landscapeSample.floodplainSoil));
+            if (needSoilDepth) out.soilDepthMeters = soilDepth;
+            if (needSoilClass)
+                out.soilClass = landscapeSample.wetland
+                    ? SoilClass::Alluvial
+                    : SoilClass::Loam;
+        }
+        if (needMoisture) {
+            const float dynamicMoisture = clamp01(
+                0.45f * landscapeSample.surfaceMoisture +
+                0.22f * landscapeSample.floodExtent +
+                0.20f * landscapeSample.saturatedSoil +
+                0.13f * landscapeSample.wetlandSuitability);
+            out.moisture = clamp01(std::max(out.moisture, dynamicMoisture));
+        }
+        if (needHydrology) {
+            if (!out.hydrologyAvailable) out.hydrology = HydrologySample{};
+            out.hydrologyAvailable = true;
+            out.hydrology.elevationMeters = h0;
+            out.hydrology.slope = slope;
+            out.hydrology.hydrologyMoisture = std::max(
+                out.hydrology.hydrologyMoisture,
+                landscapeSample.surfaceMoisture);
+            out.hydrology.wetlandSuitability = std::max(
+                out.hydrology.wetlandSuitability,
+                landscapeSample.wetlandSuitability);
+            out.hydrology.floodSusceptibility = std::max(
+                out.hydrology.floodSusceptibility,
+                std::max(landscapeSample.floodExtent,
+                         landscapeSample.floodFrequency * 0.8f));
+            out.hydrology.waterProximity = std::max(
+                out.hydrology.waterProximity,
+                std::max(landscapeSample.channelProximity,
+                         clamp01(1.0f -
+                                 landscapeSample.groundwaterDepthMeters /
+                                     20.0f)));
+            if (out.hydrology.waterDistanceMeters <= 0.0f) {
+                out.hydrology.waterDistanceMeters =
+                    std::max(0.0f, landscapeSample.groundwaterDepthMeters);
+            }
+            out.hydrology.channelMember =
+                out.hydrology.channelMember || landscapeSample.channel;
+            out.hydrology.riverWidthMeters = std::max(
+                out.hydrology.riverWidthMeters,
+                landscapeSample.channelWidthMeters);
+            out.hydrology.wetland =
+                out.hydrology.wetland || landscapeSample.wetland;
+            out.hydrology.lake =
+                out.hydrology.lake ||
+                landscapeSample.lakeDepthMeters > 0.05f;
+            out.hydrology.waterBody =
+                out.hydrology.waterBody || out.hydrology.lake;
+            if (landscapeSample.wetland) {
+                out.hydrology.wetnessClass = HydrologyWetnessClass::Wetland;
+            } else if (landscapeSample.floodExtent > 0.25f) {
+                out.hydrology.wetnessClass = HydrologyWetnessClass::FloodProne;
+            } else if (landscapeSample.surfaceMoisture > 0.5f &&
+                       out.hydrology.wetnessClass ==
+                           HydrologyWetnessClass::Dry) {
+                out.hydrology.wetnessClass =
+                    HydrologyWetnessClass::MoistRiparian;
+            }
         }
     }
 

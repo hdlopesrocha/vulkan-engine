@@ -7,6 +7,7 @@ const char* hydrologyChannelClassName(HydrologyChannelClass value) {
         case HydrologyChannelClass::Tributary: return "Tributary";
         case HydrologyChannelClass::River: return "River";
         case HydrologyChannelClass::MainRiver: return "Main River";
+        case HydrologyChannelClass::Distributary: return "Distributary";
         case HydrologyChannelClass::Count:
         default: return "Headwater Stream";
     }

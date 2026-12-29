@@ -8,6 +8,7 @@
 #include "src/world/environment/SurfaceFormationConfig.hpp"
 #include "src/world/erosion/ErosionConfig.hpp"
 #include "src/world/geotime/GeologicalTimelineConfig.hpp"
+#include "src/world/hydrology/HydrologyEvolutionConfig.hpp"
 #include "src/world/hydrology/HydrologyConfig.hpp"
 #include "src/world/linear/LinearFeatureConfig.hpp"
 #include "src/world/terrain/FibonacciTerrainParameters.hpp"
@@ -31,6 +32,7 @@ struct WorldGenerationConfig {
     ClimateConfig climate;
     ErosionConfig erosion;
     GeologicalTimelineConfig geologicalTime;
+    HydrologyEvolutionConfig hydrologicalEvolution;
     SurfaceFormationConfig surfaceFormation;
     EcosystemConfig ecosystem;
     BoundingBox bounds;

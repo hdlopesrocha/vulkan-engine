@@ -702,3 +702,139 @@ std::size_t GeologicalState::memoryBytes() const {
         total += sizeof(record) + record.sourceEventId.capacity();
     return total;
 }
+
+bool GeologicalState::applySurfaceDeltaField(
+    const BoundingBox& deltaBounds, int deltaCols, int deltaRows,
+    const std::vector<float>& deltaMeters, const std::string& sourceId,
+    GeologicalDepositType depositType) {
+    if (!valid_ || cols_ < 2 || rows_ < 2 || deltaCols < 2 ||
+        deltaRows < 2 ||
+        deltaMeters.size() !=
+            static_cast<std::size_t>(deltaCols) *
+                static_cast<std::size_t>(deltaRows) ||
+        layers_.empty()) {
+        return false;
+    }
+    const glm::vec3 dmn = deltaBounds.getMin();
+    const glm::vec3 dmx = deltaBounds.getMax();
+    if (!(dmx.x > dmn.x) || !(dmx.z > dmn.z)) return false;
+    const std::size_t n = cellCount();
+    auto sampleDelta = [&](float x, float z) -> float {
+        const float gx = std::clamp((x - dmn.x) / (dmx.x - dmn.x), 0.0f, 1.0f) *
+                         static_cast<float>(deltaCols - 1);
+        const float gz = std::clamp((z - dmn.z) / (dmx.z - dmn.z), 0.0f, 1.0f) *
+                         static_cast<float>(deltaRows - 1);
+        const int c0 = std::clamp(static_cast<int>(std::floor(gx)), 0,
+                                  deltaCols - 2);
+        const int r0 = std::clamp(static_cast<int>(std::floor(gz)), 0,
+                                  deltaRows - 2);
+        const float tx = std::clamp(gx - static_cast<float>(c0), 0.0f, 1.0f);
+        const float tz = std::clamp(gz - static_cast<float>(r0), 0.0f, 1.0f);
+        auto at = [&](int c, int r) {
+            return deltaMeters[static_cast<std::size_t>(r) *
+                                   static_cast<std::size_t>(deltaCols) +
+                               static_cast<std::size_t>(c)];
+        };
+        const float a = at(c0, r0) * (1.0f - tx) + at(c0 + 1, r0) * tx;
+        const float b = at(c0, r0 + 1) * (1.0f - tx) + at(c0 + 1, r0 + 1) * tx;
+        return a * (1.0f - tz) + b * tz;
+    };
+    const std::vector<float> before = heights_;
+    std::vector<float> sampledDelta(n, 0.0f);
+    bool anyPositive = false;
+    for (int row = 0; row < rows_; ++row) {
+        for (int col = 0; col < cols_; ++col) {
+            const std::size_t i = indexOf(col, row);
+            const float d = sampleDelta(cellX(col), cellZ(row));
+            if (!std::isfinite(d)) continue;
+            sampledDelta[i] = d;
+            if (d > 1.0e-5f) anyPositive = true;
+        }
+    }
+    std::size_t layerIndex = std::numeric_limits<std::size_t>::max();
+    if (anyPositive) {
+        GeologicalLayer layer;
+        layer.id = static_cast<std::uint32_t>(layers_.size());
+        layer.name = sourceId.empty() ? "Hydrological Deposit" : sourceId;
+        layer.sourceEventId = sourceId;
+        layer.depositType = depositType;
+        layer.material = geologicalClassForDeposit(depositType);
+        layer.depositionTimeYears = elapsedTimeYears_;
+        layer.depositionAgeMa = currentAgeMa_;
+        layer.compactionFactor = 1.0f;
+        layer.resistance = geologicalDepositResistance(depositType);
+        layer.unconformityBelow = false;
+        layer.thickness.assign(n, 0.0f);
+        layer.initialThickness.assign(n, 0.0f);
+        layers_.push_back(std::move(layer));
+        layerIndex = layers_.size() - 1u;
+    }
+    for (int row = 0; row < rows_; ++row) {
+        for (int col = 0; col < cols_; ++col) {
+            const std::size_t i = indexOf(col, row);
+            const float delta = sampledDelta[i];
+            if (std::abs(delta) <= 1.0e-5f) continue;
+            if (delta < 0.0f) {
+                float remaining = -delta;
+                for (std::size_t li = layers_.size(); li-- > 0;) {
+                    if (remaining <= 1.0e-6f) break;
+                    GeologicalLayer& layer = layers_[li];
+                    if (layer.thickness.size() != n) continue;
+                    const float take =
+                        std::min(std::max(0.0f, layer.thickness[i]), remaining);
+                    layer.thickness[i] -= take;
+                    remaining -= take;
+                }
+                const float applied = -delta - remaining;
+                heights_[i] += -applied;
+                erosionDepth_[i] += applied;
+            } else {
+                if (layerIndex == std::numeric_limits<std::size_t>::max())
+                    continue;
+                GeologicalLayer& layer = layers_[layerIndex];
+                layer.thickness[i] += delta;
+                layer.initialThickness[i] += delta;
+                heights_[i] += delta;
+                depositionHeight_[i] += delta;
+            }
+        }
+    }
+    refreshDerived();
+    GeologicalEventRecord record;
+    record.id = sourceId.empty() ? "hydrological-evolution" : sourceId;
+    record.label = "Hydrological landscape evolution";
+    record.type = GeologicalEventType::HydraulicErosion;
+    record.startTimeYears = elapsedTimeYears_;
+    record.durationYears = 0.0;
+    record.appliedFraction = 1.0;
+    record.enabled = true;
+    float minDelta = 0.0f;
+    float maxDelta = 0.0f;
+    std::size_t impacted = 0u;
+    double pos = 0.0;
+    double neg = 0.0;
+    const double area =
+        static_cast<double>(cellStepMeters_) * cellStepMeters_;
+    for (std::size_t i = 0; i < n; ++i) {
+        const float d = heights_[i] - before[i];
+        if (std::abs(d) > 1.0e-4f) {
+            ++impacted;
+            minDelta = std::min(minDelta, d);
+            maxDelta = std::max(maxDelta, d);
+        }
+        if (d > 0.0f) pos += static_cast<double>(d) * area;
+        else neg += static_cast<double>(-d) * area;
+    }
+    record.impactedCells = impacted;
+    record.minHeightDeltaMeters = minDelta;
+    record.maxHeightDeltaMeters = maxDelta;
+    record.erodedVolumeMeters3 = neg;
+    record.depositedVolumeMeters3 = pos;
+    record.createdLayerId =
+        layerIndex == std::numeric_limits<std::size_t>::max()
+            ? 0u
+            : layers_[layerIndex].id;
+    record.message = "Dynamic river/flood/delta hydrological deposits";
+    eventRecords_.push_back(std::move(record));
+    return true;
+}

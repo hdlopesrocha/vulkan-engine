@@ -15,4 +15,9 @@ struct HydrologyRiverPoint {
     float relativeDischarge = 0.0f;
     float slope = 0.0f;
     float confluenceWidening = 1.0f;
+    // Phase 13 dynamic hydraulic geometry fields (defaults preserve Phase 5).
+    float depth = 1.0f;
+    float discharge = 0.0f;
+    float sedimentLoad = 0.0f;
+    float curvature = 0.0f;
 };

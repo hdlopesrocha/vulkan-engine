@@ -30,4 +30,17 @@ struct HydrologyRiverSegment {
     float upstreamAreaMeters2 = 0.0f;
     float relativeFlowStrength = 0.0f;
     float maxSlope = 0.0f;
+    // Phase 13 dynamic network/meander/sediment fields (defaults preserve
+    // Phase 5 behavior for static hydrology extraction).
+    float depthMeters = 1.0f;
+    float dischargeProxy = 0.0f;
+    float sedimentLoadProxy = 0.0f;
+    float meanCurvature = 0.0f;
+    float migrationDistanceMeters = 0.0f;
+    float maxMigrationPerStepMeters = 0.0f;
+    int cutoffCount = 0;
+    bool isDistributary = false;
+    bool sourceRegion = false;
+    std::uint32_t sourceWatershedId = 0u;
+    float provenanceResistance = 0.55f;
 };

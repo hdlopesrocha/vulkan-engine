@@ -7,6 +7,7 @@
 #include "src/world/climate/ClimateField.hpp"
 #include "src/world/climate/ClimateSample.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
+#include "src/world/environment/HydrologicalLandscapeProvider.hpp"
 #include "src/world/environment/EnvironmentFieldSample.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/erosion/ErosionSample.hpp"
@@ -46,10 +47,12 @@ SurfaceFormationField::SurfaceFormationField(
     std::shared_ptr<const ErosionField> erosion,
     std::shared_ptr<const ClimateField> climate, const BoundingBox& bounds,
     float waterLevelMeters, const SurfaceFormationConfig& config,
-    const ErosionSampleProvider* erosionProvider)
+    const ErosionSampleProvider* erosionProvider,
+    const HydrologicalLandscapeProvider* hydrologicalProvider)
     : config_(config), bounds_(bounds), waterLevel_(waterLevelMeters),
       environment_(std::move(environment)), hydrology_(std::move(hydrology)),
       erosion_(std::move(erosion)), erosionProvider_(erosionProvider),
+      hydrologicalProvider_(hydrologicalProvider),
       climate_(std::move(climate)) {
     config_.sanitize();
     build();
@@ -149,7 +152,7 @@ void SurfaceFormationField::computeCell(std::size_t index, int col, int row) {
         hasErosion ? std::max(0.0f, finiteOr(erosion.depositionHeightMeters,
                                              0.0f))
                    : 0.0f;
-    const float exposedRock = clamp01(
+    float exposedRock = clamp01(
         (envRock * 0.72f + erosionRock * 0.28f) * config_.rockExposureStrength *
             config_.geologyInfluence +
         slope * 0.20f * config_.geologyInfluence +
@@ -186,7 +189,7 @@ void SurfaceFormationField::computeCell(std::size_t index, int col, int row) {
     }
     wetness = clamp01(wetness * (0.6f + 0.4f * config_.hydrologyInfluence));
 
-    const float organic = clamp01(
+    float organic = clamp01(
         config_.organicMatterRate *
         (0.38f * wetness + 0.22f * moisture +
          0.20f * clamp01(soilDepth / 2.0f) +
@@ -217,12 +220,85 @@ void SurfaceFormationField::computeCell(std::size_t index, int col, int row) {
     gravel += 0.30f * slope + 0.25f * erosionRock;
     gravel = clamp01(gravel * (0.65f + 0.35f * config_.geologyInfluence));
 
+    float sandWeight = sand;
+    float gravelWeight = gravel;
+    float clayWeight = 0.0f;
+    float loamWeight = 0.0f;
+    float fertilityBoost = 0.0f;
+    HydrologicalLandscapeSample landscape;
+    const bool hasLandscape =
+        hydrologicalProvider_ != nullptr &&
+        hydrologicalProvider_->sampleHydrologicalLandscape(
+            x, z, elevation, landscape) &&
+        landscape.valid;
+    if (hasLandscape) {
+        const float alluvialCover = clamp01(
+            (landscape.alluvialThicknessMeters +
+             1.5f * landscape.sedimentDepositionMeters +
+             2.0f * landscape.deltaThicknessMeters) /
+            2.0f);
+        alluvium = clamp01(std::max(
+            alluvium,
+            0.38f * landscape.floodExtent +
+                0.28f * landscape.floodplainSoil +
+                0.30f * alluvialCover +
+                0.24f * landscape.pointBarDepositionMeters));
+        sandWeight = clamp01(std::max(
+            sand, 0.45f * landscape.sandFraction +
+                      0.22f * alluvialCover +
+                      0.15f * landscape.floodExtent));
+        gravelWeight = clamp01(std::max(
+            gravel, 0.40f * landscape.gravelFraction +
+                        0.20f * landscape.pointBarDepositionMeters +
+                        0.15f * landscape.channelProximity));
+        clayWeight = clamp01(std::max(
+            0.35f * loamWeight * (0.5f + 0.5f * moisture),
+            0.42f * landscape.clayFraction +
+                0.28f * landscape.wetlandSuitability));
+        loamWeight = clamp01(
+            0.42f * landscape.siltFraction +
+            0.32f * landscape.floodplainSoil +
+            0.22f * landscape.surfaceMoisture);
+        organic = clamp01(std::max(
+            organic,
+            config_.organicMatterRate *
+                (0.42f * landscape.wetlandSuitability +
+                 0.28f * landscape.floodplainSoil +
+                 0.18f * landscape.surfaceMoisture)));
+        moisture = clamp01(std::max(
+            moisture,
+            0.55f * landscape.surfaceMoisture +
+                0.25f * landscape.floodExtent +
+                0.20f * landscape.saturatedSoil));
+        wetness = clamp01(std::max(
+            wetness,
+            0.50f * landscape.wetlandSuitability +
+                0.30f * landscape.floodExtent +
+                0.20f * landscape.surfaceMoisture));
+        soilDepth = std::max(
+            soilDepth,
+            std::min(2.5f, 0.20f +
+                               0.60f * landscape.alluvialThicknessMeters +
+                               0.40f * landscape.floodplainSoil));
+        exposedRock = clamp01(exposedRock *
+                              (1.0f - 0.55f * alluvialCover));
+        fertilityBoost = landscape.soilFertilityBoost;
+    }
     const float bedrock = clamp01(exposedRock * 0.75f +
                                   (soilDepth < 0.20f ? 0.25f : 0.0f));
-    float loam = clamp01(0.52f * fertilityClass +
-                         0.30f * clamp01(soilDepth / 2.0f) +
-                         0.18f * (1.0f - slope) - 0.45f * bedrock);
-    const float clay = clamp01(0.35f * loam * (0.5f + 0.5f * moisture));
+    loamWeight = clamp01(std::max(
+        loamWeight,
+        0.52f * fertilityClass + 0.30f * clamp01(soilDepth / 2.0f) +
+            0.18f * (1.0f - slope) - 0.45f * bedrock +
+            0.22f * fertilityBoost));
+    clayWeight = clamp01(std::max(
+        clayWeight,
+        0.35f * loamWeight * (0.5f + 0.5f * moisture) +
+            0.18f * fertilityBoost));
+    sand = sandWeight;
+    gravel = gravelWeight;
+    const float loam = loamWeight;
+    const float clay = clayWeight;
     std::array<float, kSurfaceSubstrateCount> weights{
         bedrock, gravel, sand, alluvium, loam, organic};
     float sum = 0.0f;
@@ -244,7 +320,8 @@ void SurfaceFormationField::computeCell(std::size_t index, int col, int row) {
     const float forestPotential = clamp01(0.34f * loam + 0.24f * organic +
                                           0.20f * clamp01(soilDepth / 2.0f) +
                                           0.17f * moisture +
-                                          0.13f * fertilityClass -
+                                          0.13f * fertilityClass +
+                                          0.14f * fertilityBoost -
                                           0.42f * bedrock -
                                           0.18f * slope);
 
@@ -256,7 +333,8 @@ void SurfaceFormationField::computeCell(std::size_t index, int col, int row) {
     out.soilDepthMeters = soilDepth;
     out.soilFertility = clamp01(0.45f * fertilityClass +
                                 0.35f * clamp01(soilDepth / 2.0f) +
-                                0.20f * organic);
+                                0.20f * organic +
+                                0.15f * fertilityBoost);
     out.moisture = moisture;
     out.wetness = wetness;
     out.organicMatter = organic;

@@ -40,5 +40,9 @@ std::size_t WorldGenerationData::memoryBytes() const {
     }
     if (geologicalEvolvedSurface)
         bytes += geologicalEvolvedSurface->memoryBytes();
+    if (hydrologicalEvolution && hydrologicalEvolution->field)
+        bytes += hydrologicalEvolution->field->memoryBytes();
+    if (hydrologicalEvolvedSurface)
+        bytes += hydrologicalEvolvedSurface->memoryBytes();
     return bytes;
 }

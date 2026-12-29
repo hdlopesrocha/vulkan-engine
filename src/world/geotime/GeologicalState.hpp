@@ -140,6 +140,17 @@ public:
     double maxHeightDifference(const GeologicalState& other) const;
     bool sameLayers(const GeologicalState& other) const;
 
+    // Applies a world-space height-delta grid from external hydrological
+    // evolution (dynamic river/flood/delta/lake processes): negative deltas
+    // erode youngest layers/substrate, positive deltas add a chronological
+    // deposit layer, updating height/erosion/deposition/strata and derived
+    // exposure/provenance fields. Returns false for invalid inputs/grids.
+    bool applySurfaceDeltaField(const BoundingBox& deltaBounds, int deltaCols,
+                                int deltaRows,
+                                const std::vector<float>& deltaMeters,
+                                const std::string& sourceId,
+                                GeologicalDepositType depositType);
+
 private:
     friend class GeologicalTimeMachine;
 

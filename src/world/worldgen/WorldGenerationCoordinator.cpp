@@ -22,6 +22,8 @@
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/geotime/GeologicalTimeMachine.hpp"
 #include "src/world/geotime/GeologicalEvolvedTerrainSurface.hpp"
+#include "src/world/hydrology/HydrologyEvolutionSimulator.hpp"
+#include "src/world/hydrology/HydrologyEvolvedTerrainSurface.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/hydrology/HydrologyRunoffInput.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
@@ -178,6 +180,8 @@ geojson::Value stageConfigJson(const WorldGenerationConfig& config,
             documentJsonSetMember(obj, "erosion", config.erosion.toJson());
             documentJsonSetMember(obj, "geologicalTime",
                                   config.geologicalTime.toJson());
+            documentJsonSetMember(obj, "hydrologicalEvolution",
+                                  config.hydrologicalEvolution.toJson());
             break;
         case WorldGenerationStage::SurfaceFormation: {
             SurfaceFormationConfig surface = config.surfaceFormation;
@@ -265,7 +269,8 @@ bool buildEnvironmentalField(
     const std::shared_ptr<const ClimateField>& climate,
     const std::shared_ptr<const HydrologyField>& hydrology,
     std::shared_ptr<EnvironmentalField>& out, std::string& error,
-    float waterLevelMeters, const GeologicalExposureProvider* exposure = nullptr) {
+    float waterLevelMeters, const GeologicalExposureProvider* exposure = nullptr,
+    const HydrologicalLandscapeProvider* hydrologicalProvider = nullptr) {
     if (!height) {
         error = "environmental field requires terrain";
         return false;
@@ -274,7 +279,7 @@ bool buildEnvironmentalField(
         height, config.bounds, config.environment, waterLevelMeters,
         geological ? geological->formation()
                    : std::shared_ptr<const GeologicalFormation>{},
-        exposure);
+        exposure, hydrologicalProvider);
     if (!field || !field->valid()) {
         error = "environmental field unavailable";
         return false;
@@ -424,10 +429,116 @@ bool buildHydrologyStage(const WorldGenerationConfig& config,
     return true;
 }
 
+bool runDynamicHydrologyEvolution(
+    const WorldGenerationConfig& config,
+    std::shared_ptr<const HeightFunction>& height,
+    std::shared_ptr<const SignedDistanceFunction>& distance,
+    WorldGenerationData& data, std::string& error,
+    const std::atomic<bool>* cancel = nullptr) {
+    if (!config.hydrologicalEvolution.enabled) return true;
+    if (!height) {
+        error = "hydrological evolution requires terrain";
+        return false;
+    }
+    HydrologyEvolutionInput inputs;
+    inputs.climate = data.climateField.get();
+    inputs.environment = data.environmentField.get();
+    inputs.initialHydrology = data.preErosionHydrology
+        ? data.preErosionHydrology.get() : data.hydrologyField.get();
+    inputs.geologicalState =
+        data.geologicalEvolution && data.geologicalEvolution->finalState
+            ? data.geologicalEvolution->finalState.get()
+            : nullptr;
+    inputs.hydrologyConfig = config.hydrology;
+    inputs.environmentConfig = config.environment;
+    inputs.erosionConfig = config.erosion;
+    inputs.climateConfig = config.climate;
+    inputs.waterLevelMeters = data.effectiveWaterLevelMeters;
+    HydrologyEvolutionSimulator simulator;
+    if (!simulator.initialize(config.hydrologicalEvolution, height,
+                              config.bounds, inputs)) {
+        error = "hydrological landscape initialization failed: " +
+                simulator.lastError();
+        return false;
+    }
+    if (!simulator.simulate(cancel)) {
+        error = (simulator.cancelled()
+                     ? "hydrological landscape simulation cancelled: "
+                     : "hydrological landscape simulation failed: ") +
+                simulator.lastError();
+        return false;
+    }
+    HydrologyEvolutionResult result = simulator.result();
+    if (!result.valid || !result.field) {
+        error = "hydrological landscape produced no field";
+        return false;
+    }
+    auto evolved = std::make_shared<HydrologyEvolvedTerrainSurface>(
+        height, distance, result.field, config.bounds,
+        config.terrainTileSize);
+    if (!evolved || !evolved->valid()) {
+        error = "hydrological evolved terrain surface unavailable";
+        return false;
+    }
+    // Propagate real hydrological erosion/deposition into the existing
+    // Phase 12 geological strata history when present (exposed layers and
+    // alluvial/flood/delta layers stay consistent with the evolved terrain).
+    if (data.geologicalEvolution && data.geologicalEvolution->finalState &&
+        result.field->initialHeights().size() == result.field->heights().size()) {
+        auto updatedState =
+            std::make_shared<GeologicalState>(
+                *data.geologicalEvolution->finalState);
+        std::vector<float> delta(result.field->heights().size(), 0.0f);
+        for (std::size_t i = 0; i < delta.size(); ++i) {
+            delta[i] = result.field->heights()[i] -
+                       result.field->initialHeights()[i];
+        }
+        if (updatedState->applySurfaceDeltaField(
+                result.field->bounds(), result.field->gridWidth(),
+                result.field->gridHeight(), delta,
+                "hydrological-landscape-evolution",
+                GeologicalDepositType::Alluvial)) {
+            auto updatedEvolution = std::make_shared<
+                GeologicalEvolutionResult>(*data.geologicalEvolution);
+            updatedEvolution->finalState = updatedState;
+            data.geologicalEvolution = updatedEvolution;
+        }
+    }
+    data.hydrologicalEvolution =
+        std::make_shared<const HydrologyEvolutionResult>(result);
+    data.hydrologicalEvolvedSurface = evolved;
+    height = evolved;
+    distance = evolved;
+    data.finalHeightSurface = height;
+    data.finalDistanceSurface = distance;
+    data.effectiveWaterLevelMeters = result.field->waterLevelMeters();
+    const GeologicalState* geoState =
+        data.geologicalEvolution && data.geologicalEvolution->finalState
+            ? data.geologicalEvolution->finalState.get()
+            : nullptr;
+    std::shared_ptr<EnvironmentalField> evolvedEnv;
+    if (!buildEnvironmentalField(config, height, data.geologicalSurface,
+                                 data.climateField, data.hydrologyField,
+                                 evolvedEnv, error,
+                                 data.effectiveWaterLevelMeters, geoState,
+                                 result.field.get()))
+        return false;
+    data.environmentField = evolvedEnv;
+    std::shared_ptr<const HydrologyField> rebuiltHydrology;
+    if (!buildHydrology(config, height, data.environmentField,
+                        data.climateField, rebuiltHydrology, error,
+                        data.effectiveWaterLevelMeters))
+        return false;
+    data.hydrologyField = rebuiltHydrology;
+    data.environmentField->attachHydrologyField(rebuiltHydrology);
+    return true;
+}
+
 bool buildErosionStage(const WorldGenerationConfig& config,
                        std::shared_ptr<const HeightFunction>& height,
                        std::shared_ptr<const SignedDistanceFunction>& distance,
-                       WorldGenerationData& data, std::string& error) {
+                       WorldGenerationData& data, std::string& error,
+                       const std::atomic<bool>* cancel = nullptr) {
     if (!height || !data.environmentField || !data.hydrologyField) {
         error = "landscape evolution requires terrain/environment/hydrology";
         return false;
@@ -477,6 +588,10 @@ bool buildErosionStage(const WorldGenerationConfig& config,
         data.erodedSurface.reset();
         data.erosionField.reset();
         data.effectiveWaterLevelMeters = evolvedState->seaLevelMeters();
+        if (config.hydrologicalEvolution.enabled) {
+            return runDynamicHydrologyEvolution(config, height, distance,
+                                                 data, error, cancel);
+        }
         // Explicit policy: after geological evolution rebuild the existing
         // environmental field and terrain-aware hydrology over the evolved
         // surface and final sea level, passing the actual strata exposure
@@ -496,6 +611,13 @@ bool buildErosionStage(const WorldGenerationConfig& config,
             return false;
         data.hydrologyField = rebuiltHydrology;
         data.environmentField->attachHydrologyField(rebuiltHydrology);
+        return true;
+    }
+    if (config.hydrologicalEvolution.enabled) {
+        if (!runDynamicHydrologyEvolution(config, height, distance, data,
+                                          error, cancel)) {
+            return false;
+        }
         return true;
     }
     auto erosion = std::make_shared<ErosionField>(
@@ -552,16 +674,26 @@ bool buildSurfaceStage(const WorldGenerationConfig& config,
     const GeologicalState* geoState = nullptr;
     if (data.geologicalEvolution && data.geologicalEvolution->finalState)
         geoState = data.geologicalEvolution->finalState.get();
+    const HydrologyEvolutionField* hydroEvolution =
+        data.hydrologicalEvolution && data.hydrologicalEvolution->field
+            ? data.hydrologicalEvolution->field.get()
+            : nullptr;
     std::shared_ptr<EnvironmentalField> finalEnv;
     if (!buildEnvironmentalField(config, height, geological, data.climateField,
                                  data.hydrologyField, finalEnv, error,
-                                 data.effectiveWaterLevelMeters, geoState))
+                                 data.effectiveWaterLevelMeters, geoState,
+                                 hydroEvolution))
         return false;
     data.environmentField = finalEnv;
+    const ErosionSampleProvider* erosionProvider = geoState
+        ? static_cast<const ErosionSampleProvider*>(geoState)
+        : (hydroEvolution
+               ? static_cast<const ErosionSampleProvider*>(hydroEvolution)
+               : nullptr);
     auto surface = std::make_shared<SurfaceFormationField>(
         finalEnv, data.hydrologyField, data.erosionField, data.climateField,
         config.bounds, data.effectiveWaterLevelMeters,
-        config.surfaceFormation, geoState);
+        config.surfaceFormation, erosionProvider, hydroEvolution);
     if (!surface || !surface->valid()) {
         error = "surface formation field unavailable";
         return false;
@@ -657,11 +789,16 @@ bool buildEnvironmentPrepStage(
     const GeologicalState* geoState = nullptr;
     if (data.geologicalEvolution && data.geologicalEvolution->finalState)
         geoState = data.geologicalEvolution->finalState.get();
+    const HydrologyEvolutionField* hydroEvolution =
+        data.hydrologicalEvolution && data.hydrologicalEvolution->field
+            ? data.hydrologicalEvolution->field.get()
+            : nullptr;
     std::shared_ptr<EnvironmentalField> finalEnv;
     if (!buildEnvironmentalField(config, height, data.geologicalSurface,
                                  data.climateField, data.hydrologyField,
                                  finalEnv, error,
-                                 data.effectiveWaterLevelMeters, geoState))
+                                 data.effectiveWaterLevelMeters, geoState,
+                                 hydroEvolution))
         return false;
     data.environmentField = finalEnv;
     auto vegetation = std::make_shared<VegetationDensityField>(
@@ -727,6 +864,9 @@ void copyReusedStageOutput(WorldGenerationStage stage,
             data.erodedSurface = previous.erodedSurface;
             data.geologicalEvolution = previous.geologicalEvolution;
             data.geologicalEvolvedSurface = previous.geologicalEvolvedSurface;
+            data.hydrologicalEvolution = previous.hydrologicalEvolution;
+            data.hydrologicalEvolvedSurface =
+                previous.hydrologicalEvolvedSurface;
             data.effectiveWaterLevelMeters =
                 previous.effectiveWaterLevelMeters;
             data.hydrologyField = previous.hydrologyField;
@@ -761,7 +901,7 @@ bool runStage(WorldGenerationStage stage, const WorldGenerationConfig& config,
               WorldGenerationData& data,
               std::shared_ptr<const HeightFunction>& height,
               std::shared_ptr<const SignedDistanceFunction>& distance,
-              std::string& error) {
+              std::string& error, const std::atomic<bool>* cancel = nullptr) {
     switch (stage) {
         case WorldGenerationStage::Foundation:
             return buildFoundStage(config, data, error);
@@ -772,7 +912,8 @@ bool runStage(WorldGenerationStage stage, const WorldGenerationConfig& config,
         case WorldGenerationStage::Hydrology:
             return buildHydrologyStage(config, height, data, error);
         case WorldGenerationStage::LandscapeEvolution:
-            return buildErosionStage(config, height, distance, data, error);
+            return buildErosionStage(config, height, distance, data, error,
+                                     cancel);
         case WorldGenerationStage::SurfaceFormation:
             return buildSurfaceStage(config, height, data.geologicalSurface,
                                      data, error);
@@ -822,6 +963,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.geologicalTime.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::LandscapeEvolution,
         config.geologicalTime.seed, 2u);
+    config.hydrologicalEvolution.seed = worldGenerationStageSeed(
+        worldSeed, WorldGenerationStage::LandscapeEvolution,
+        config.hydrologicalEvolution.seed, 3u);
     config.linearFeatures.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::LinearFeatures,
         config.linearFeatures.seed, 0u);
@@ -854,6 +998,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.geologicalTime.enabled =
         stageEnabled(mask, WorldGenerationStage::LandscapeEvolution) &&
         raw.geologicalTime.enabled;
+    config.hydrologicalEvolution.enabled =
+        stageEnabled(mask, WorldGenerationStage::LandscapeEvolution) &&
+        raw.hydrologicalEvolution.enabled;
     config.surfaceFormation.enabled =
         stageEnabled(mask, WorldGenerationStage::SurfaceFormation);
     config.ecosystem.enabled =
@@ -874,6 +1021,11 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.geologicalTime.resolutionMeters = clampf(
         raw.geologicalTime.resolutionMeters * scale, 32.0f, 1024.0f);
     config.geologicalTime.waterLevelMeters = config.waterLevelMeters;
+    config.hydrologicalEvolution.resolutionMeters = clampf(
+        raw.hydrologicalEvolution.resolutionMeters * scale, 8.0f, 128.0f);
+    config.hydrologicalEvolution.channelSampleSpacingMeters = clampf(
+        raw.hydrologicalEvolution.channelSampleSpacingMeters, 2.0f,
+        config.hydrologicalEvolution.resolutionMeters);
     config.surfaceFormation.resolutionMeters = clampf(
         raw.surfaceFormation.resolutionMeters * scale, 8.0f, 512.0f);
     config.ecosystem.resolutionMeters = clampf(
@@ -1116,21 +1268,29 @@ WorldGenerationResult WorldGenerationCoordinator::regenerateStages(
                           data.geologicalSurface)
                     : data.baseDistanceSurface;
             } else if (stage == WorldGenerationStage::LandscapeEvolution) {
-                currentHeight = data.geologicalEvolvedSurface
+                currentHeight = data.hydrologicalEvolvedSurface
                     ? std::static_pointer_cast<const HeightFunction>(
-                          data.geologicalEvolvedSurface)
-                    : (data.erodedSurface
+                          data.hydrologicalEvolvedSurface)
+                    : (data.geologicalEvolvedSurface
                            ? std::static_pointer_cast<const HeightFunction>(
-                                 data.erodedSurface)
-                           : currentHeight);
-                currentDistance = data.geologicalEvolvedSurface
+                                 data.geologicalEvolvedSurface)
+                           : (data.erodedSurface
+                                  ? std::static_pointer_cast<
+                                        const HeightFunction>(
+                                        data.erodedSurface)
+                                  : currentHeight));
+                currentDistance = data.hydrologicalEvolvedSurface
                     ? std::static_pointer_cast<const SignedDistanceFunction>(
-                          data.geologicalEvolvedSurface)
-                    : (data.erodedSurface
+                          data.hydrologicalEvolvedSurface)
+                    : (data.geologicalEvolvedSurface
                            ? std::static_pointer_cast<
                                  const SignedDistanceFunction>(
-                                 data.erodedSurface)
-                           : currentDistance);
+                                 data.geologicalEvolvedSurface)
+                           : (data.erodedSurface
+                                  ? std::static_pointer_cast<
+                                        const SignedDistanceFunction>(
+                                        data.erodedSurface)
+                                  : currentDistance));
             } else if (stage == WorldGenerationStage::LinearFeatures) {
                 currentHeight = data.roadSurface
                     ? std::static_pointer_cast<const HeightFunction>(
@@ -1157,9 +1317,23 @@ WorldGenerationResult WorldGenerationCoordinator::regenerateStages(
             const auto stageStart = Clock::now();
             std::string stageError;
             const bool ok = runStage(stage, config, data, currentHeight,
-                                     currentDistance, stageError);
+                                     currentDistance, stageError, cancel);
             entry.durationMs = msSince(stageStart);
             if (!ok) {
+                if (cancelled(cancel)) {
+                    entry.status = WorldGenerationStageStatus::Failed;
+                    entry.message = "cancelled";
+                    manifest.rebuiltStages |= stageBit;
+                    result.cancelled = true;
+                    result.error = "world generation cancelled";
+                    result.progress.running = false;
+                    result.progress.cancelled = true;
+                    result.progress.failedStages |= stageBit;
+                    result.progress.error = result.error;
+                    result.progress.message = result.error;
+                    if (progress) progress(result.progress);
+                    return result;
+                }
                 entry.status = WorldGenerationStageStatus::Failed;
                 entry.message = stageError.empty()
                                     ? "stage build failed"
@@ -1210,21 +1384,29 @@ WorldGenerationResult WorldGenerationCoordinator::regenerateStages(
                           data.geologicalSurface)
                     : data.baseDistanceSurface;
             } else if (stage == WorldGenerationStage::LandscapeEvolution) {
-                currentHeight = data.geologicalEvolvedSurface
+                currentHeight = data.hydrologicalEvolvedSurface
                     ? std::static_pointer_cast<const HeightFunction>(
-                          data.geologicalEvolvedSurface)
-                    : (data.erodedSurface
+                          data.hydrologicalEvolvedSurface)
+                    : (data.geologicalEvolvedSurface
                            ? std::static_pointer_cast<const HeightFunction>(
-                                 data.erodedSurface)
-                           : currentHeight);
-                currentDistance = data.geologicalEvolvedSurface
+                                 data.geologicalEvolvedSurface)
+                           : (data.erodedSurface
+                                  ? std::static_pointer_cast<
+                                        const HeightFunction>(
+                                        data.erodedSurface)
+                                  : currentHeight));
+                currentDistance = data.hydrologicalEvolvedSurface
                     ? std::static_pointer_cast<const SignedDistanceFunction>(
-                          data.geologicalEvolvedSurface)
-                    : (data.erodedSurface
+                          data.hydrologicalEvolvedSurface)
+                    : (data.geologicalEvolvedSurface
                            ? std::static_pointer_cast<
                                  const SignedDistanceFunction>(
-                                 data.erodedSurface)
-                           : currentDistance);
+                                 data.geologicalEvolvedSurface)
+                           : (data.erodedSurface
+                                  ? std::static_pointer_cast<
+                                        const SignedDistanceFunction>(
+                                        data.erodedSurface)
+                                  : currentDistance));
             } else if (stage == WorldGenerationStage::LinearFeatures) {
                 currentHeight = data.roadSurface
                     ? std::static_pointer_cast<const HeightFunction>(

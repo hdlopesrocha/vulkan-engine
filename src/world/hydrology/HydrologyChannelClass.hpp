@@ -10,6 +10,7 @@ enum class HydrologyChannelClass : std::uint8_t {
     Tributary = 2,
     River = 3,
     MainRiver = 4,
+    Distributary = 5,
     Count
 };
 
