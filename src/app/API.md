@@ -280,3 +280,17 @@ revision change, and builds shared dynamic-SDF bodies through
 `WildlifeRenderer::build()`. `MyApp::syncOpenWorldTerrainWidget()` publishes
 the active builder's `wildlifeWorld()` via
 `OpenWorldTerrainWidget::setWildlifeWorld()` (cleared when inactive).
+
+
+## Phase 16 insect ecology additions
+
+- `void MyApp::updateInsectEcologyRuntime(float deltaTime);` — active Open World
+  insect ecology stepping/snapshot/batcher update.
+- `MyApp` members: `InsectRenderer insectRenderer_`,
+  `std::vector<DynamicSdfBodyGpu> insectRenderBodies_`,
+  `std::shared_ptr<const InsectRenderSnapshot> insectRuntimeSnapshot_`,
+  `insectSnapshotRevision_`, `insectRuntimeTab_`, `insectStepAccumulator_`,
+  and `combinedAnimalRenderBodies_` (wildlife + insect bodies capped to
+  `kDynamicSdfMaxBodies`).
+- `syncOpenWorldTerrainWidget()` calls
+  `OpenWorldTerrainWidget::setInsectEcologyWorld()`.

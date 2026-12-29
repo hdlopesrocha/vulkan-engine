@@ -114,3 +114,16 @@ ecosystem state and before forest/grass placement, exposes
 `BiomeForestBuildSettings`; `SceneContentBuilder`/`SceneDocumentScene` forward
 both getters to `MyApp`/widget. See
 `docs/specs/persistent-living-worlds.md`.
+
+
+## Phase 16 insect ecology
+
+`OpenWorldTerrainSettings::insectEcology` (`InsectEcologyConfig`, default
+disabled, `terrainConfiguration.insectEcology` JSON codec and
+`toWorldGenerationConfig()` forwarding); `OpenWorldTerrain` builds the
+persistent insect/pollinator/soil/fungal world via World Genesis Stage G or
+the legacy loader after the ecological world and before wildlife (wiring the
+wildlife food provider), exposes `insectEcologyWorld()` and
+`insectRenderSnapshot()`, and `SceneContentBuilder`/`SceneDocumentScene`
+forward both getters to `MyApp`/widget. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

@@ -122,3 +122,11 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
   previews use `refreshWildlifeDebugMap()` (12 `WildlifeDebugChannel` values).
   Buttons include focus/reset/pause/resume/step/advance 1 or 5 years; Apply /
   Regenerate publishes a new renderer snapshot.
+
+
+## Phase 16 insect ecology additions
+
+- `void setInsectEcologyWorld(std::shared_ptr<InsectEcologyWorld> world);`
+- `const std::shared_ptr<InsectEcologyWorld>& insectEcologyWorld() const;`
+- Private `drawInsectEcologyControls(bool&)` and `refreshInsectDebugMap()`;
+  cached channel/resolution/map state and sample XZ inspection controls.

@@ -25,6 +25,13 @@
 #include "src/world/wildlife/WildlifeInspection.hpp"
 #include "src/world/wildlife/WildlifeSample.hpp"
 #include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
+#include "src/world/insects/InsectInspection.hpp"
+#include "src/world/insects/InsectSample.hpp"
+#include "src/world/insects/InvertebrateBehavior.hpp"
+#include "src/world/insects/InvertebrateCategory.hpp"
+#include "src/world/insects/InvertebrateRepresentation.hpp"
+#include "src/world/insects/InvertebrateSpeciesCatalog.hpp"
+#include "src/world/insects/InvertebrateSpeciesProfile.hpp"
 #include "src/world/linear/LinearFeatureMaterialResolver.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
@@ -3720,6 +3727,22 @@ void OpenWorldTerrainWidget::refreshWildlifeDebugMap() {
     }
 }
 
+void OpenWorldTerrainWidget::refreshInsectDebugMap() {
+    insectDebugMap_.clear();
+    insectDebugWorld_ = nullptr;
+    insectDebugChannelLast_ = insectDebugChannel_;
+    insectDebugResolutionLast_ = insectDebugResolution_;
+    insectDebugMapDirty_ = false;
+    if (!insectEcologyWorld_ || !insectEcologyWorld_->valid()) return;
+    const auto channel = static_cast<InsectDebugChannel>(
+        std::clamp(insectDebugChannel_, 0,
+                   static_cast<int>(kInsectDebugChannelCount) - 1));
+    if (InsectDebugMap::render(*insectEcologyWorld_, channel,
+                               insectDebugResolution_, insectDebugMap_)) {
+        insectDebugWorld_ = insectEcologyWorld_.get();
+    }
+}
+
 void OpenWorldTerrainWidget::drawWildlifeControls(bool& changed) {
     if (!ImGui::CollapsingHeader(
             "Persistent Wildlife and Animal Ecosystem (Phase 15)"))
@@ -4052,6 +4075,432 @@ void OpenWorldTerrainWidget::drawWildlifeControls(bool& changed) {
         ImGui::Dummy(ImVec2(mapSize, mapSize));
     }
     if (changed) wildlifeDebugMapDirty_ = true;
+}
+
+void OpenWorldTerrainWidget::drawInsectEcologyControls(bool& changed) {
+    if (!ImGui::CollapsingHeader(
+            "Insect, Pollination, Soil and Fungal Ecology (Phase 16)"))
+        return;
+    InsectEcologyConfig& insect = draft_.insectEcology;
+    ImGui::TextWrapped(
+        "Persistent CPU insect/pollinator/decomposer/soil-organism and "
+        "mycorrhizal-network ecology independent of rendering: data-driven "
+        "invertebrate profiles, flowering/pollination service integrated with "
+        "the existing ecological world, individual/colony/spatial-population/"
+        "soil-field/fungal-network representations, herbivory, decomposition, "
+        "nutrient mineralization, bounded wildlife food-web transfer and "
+        "hierarchical region persistence.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Enable Insect Ecology", &insect.enabled,
+        "Run Phase 16 after the optional ecological world and before wildlife; "
+        "default off preserves exact legacy behavior.");
+    if (!insect.enabled) {
+        if (changed) insectDebugMapDirty_ = true;
+        return;
+    }
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Initial Simulation (years)", &insect.initialSimulationYears,
+        0.0f, 50.0f, "%.1f yr",
+        "Deterministic warm-up years simulated before the snapshot is "
+        "published.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Simulation Speed", &insect.simulationSpeed, 0.05f, 16.0f,
+        "%.2f", "Runtime accelerated observation multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Runtime Time Scale", &insect.runtimeTimeScale, 0.0001f, 5.0f,
+        "%.4f", "Simulated years advanced per real second at speed 1.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Pollinator Density", &insect.pollinatorDensity, 0.0f, 4.0f, "%.2f",
+        "Initial pollinator/colony density multiplier (0 removes pollinators).");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Population Scale", &insect.insectPopulationScale, 0.0f, 4.0f,
+        "%.2f", "Initial non-pollinator insect population density multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Colony Density", &insect.colonyDensity, 0.0f, 4.0f, "%.2f",
+        "Initial social bee/ant colony density multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Soil Organism Activity Scale", &insect.soilActivityScale, 0.0f, 4.0f,
+        "%.2f", "Scales soil organism/fungal initial biomass and activity.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Decomposition Scale", &insect.decompositionScale, 0.0f, 4.0f,
+        "%.2f", "Scales litter/deadwood decomposition demand.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Herbivory Scale", &insect.herbivoryScale, 0.0f, 4.0f, "%.2f",
+        "Scales leaf/flower/fruit/root herbivory demand.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Fungal Activity Scale", &insect.fungalActivityScale, 0.0f, 4.0f,
+        "%.2f", "Scales saprotrophic and mycorrhizal fungal activity.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Mycorrhizal Network Scale", &insect.mycorrhizalNetworkScale, 0.0f,
+        4.0f, "%.2f",
+        "Scales mycorrhizal network colonization/biomass and connectivity.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Insect Movement Enabled", &insect.movementEnabled,
+        "Deterministic local locomotion/foraging movement.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Pollination Enabled", &insect.pollinationEnabled,
+        "Flower visitation and pollen transfer/pollination service.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Pollination Gating Enabled", &insect.pollinationGating,
+        "Gates ecological seed production for insect-pollinated species on "
+        "pollination service (self/wind strategies remain distinct).");
+    changed |= ImGuiComponents::CheckboxField(
+        "Colonies Enabled", &insect.coloniesEnabled,
+        "Social bee/ant colony aggregation, foraging, brood and swarming.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Soil Processes Enabled", &insect.soilProcessesEnabled,
+        "Litter/deadwood decomposition, mineralization, organic carbon and "
+        "soil organism fields.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Mycorrhizal Network Enabled", &insect.mycorrhizalEnabled,
+        "Spatial compatible-host mycorrhizal network nodes/edges and bounded "
+        "nutrient/health exchange proxies.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Food Web Enabled", &insect.foodWebEnabled,
+        "Predator-prey and wildlife insect/decomposer biomass transfer.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Max Individuals", &insect.maxIndividuals, 16, 20000, "%d",
+        "Hard bound on detailed individual insects.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Max Colonies", &insect.maxColonies, 4, 4000, "%d",
+        "Hard bound on persistent social colonies.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Max Populations", &insect.maxPopulations, 8, 50000, "%d",
+        "Hard bound on spatial aggregate populations.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Max Network Nodes", &insect.maxNetworkNodes, 8, 50000, "%d",
+        "Hard bound on mycorrhizal network nodes.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Max Network Edges", &insect.maxNetworkEdges, 8, 200000, "%d",
+        "Hard bound on mycorrhizal network edges.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Flower Update Interval (years)", &insect.flowerUpdateIntervalYears,
+        0.004f, 5.0f, "%.3f yr", "Flowering resource update interval.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Soil Update Interval (years)", &insect.soilUpdateIntervalYears,
+        0.004f, 5.0f, "%.3f yr",
+        "Configurable aggregated soil-process update interval.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Network Update Interval (years)", &insect.networkUpdateIntervalYears,
+        0.004f, 5.0f, "%.3f yr",
+        "Configurable mycorrhizal graph update interval.");
+    const char* renderQualityNames[] = {"Reduced", "Standard", "Full"};
+    int renderQuality = std::clamp(insect.renderQuality, 0, 2);
+    if (ImGui::Combo("Insect Render Quality", &renderQuality,
+                     renderQualityNames, 3)) {
+        insect.renderQuality = renderQuality;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Near LOD Distance (m)", &insect.nearLodDistanceMeters, 2.0f,
+        4096.0f, "%.0f m", "Distance for full procedural insect body.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Far LOD Distance (m)", &insect.farLodDistanceMeters, 2.0f,
+        16384.0f, "%.0f m", "Distance for far simplified/aggregate marker.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Max Render Bodies", &insect.maxRenderBodies, 32, 2048, "%d",
+        "Cap on shared dynamic-SDF body records per frame.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Climate Response", &insect.climateResponse, 0.0f, 4.0f,
+        "%.2f", "Temperature/moisture/wind/precipitation/snow response.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Climate Temperature Shift (C)",
+        &insect.climateTemperatureOffsetC, -25.0f, 25.0f, "%.1f C",
+        "Applied climate forcing offset for insect activity/habitat.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Climate Precipitation Scale",
+        &insect.climatePrecipitationScale, 0.1f, 4.0f, "%.2f",
+        "Applied precipitation multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Climate Moisture Scale", &insect.climateMoistureScale, 0.1f,
+        4.0f, "%.2f", "Applied moisture multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Insect Drought Stress", &insect.climateDroughtStress, 0.0f, 1.0f,
+        "%.2f", "Extra drought stress forcing.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Hierarchical Insect Simulation", &insect.hierarchicalSimulation,
+        "Detailed individuals near focus and aggregate populations in "
+        "distant/unloaded regions; transitions preserve counts and biomass.");
+    if (insect.hierarchicalSimulation) {
+        changed |= ImGuiComponents::SliderFloatField(
+            "Insect Detailed Radius (m)", &insect.detailedRadiusMeters, 0.0f,
+            8192.0f, "%.0f m", "Detailed individual radius around focus.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Insect Cohort Radius (m)", &insect.cohortRadiusMeters, 0.0f,
+            16384.0f, "%.0f m", "Aggregate population radius around focus.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Insect Detail Focus X", &insect.detailCenterX, -65536.0f,
+            65536.0f, "%.0f m", "World X of the detailed focus center.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Insect Detail Focus Z", &insect.detailCenterZ, -65536.0f,
+            65536.0f, "%.0f m", "World Z of the detailed focus center.");
+    }
+    if (ImGui::TreeNode("Selected Invertebrate Species and Population Scales")) {
+        const auto& profiles = defaultInvertebrateSpeciesProfiles();
+        for (std::size_t i = 0; i < profiles.size() && i < 32u; ++i) {
+            bool enabled = ((insect.enabledSpeciesMask >> i) & 1u) != 0u;
+            const std::string label = profiles[i].commonName + " [" +
+                invertebrateCategoryName(profiles[i].category) + "]";
+            if (ImGui::Checkbox(label.c_str(), &enabled)) {
+                if (enabled)
+                    insect.enabledSpeciesMask |=
+                        (1u << static_cast<std::uint32_t>(i));
+                else
+                    insect.enabledSpeciesMask &=
+                        ~(1u << static_cast<std::uint32_t>(i));
+                changed = true;
+            }
+            if (enabled) {
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(120.0f);
+                if (ImGui::SliderFloat(
+                        ("##insectscale" + std::to_string(i)).c_str(),
+                        &insect.speciesPopulationScale[i], 0.0f, 5.0f,
+                        "x%.2f")) {
+                    changed = true;
+                }
+            }
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::Separator();
+    if (insectEcologyWorld_ && insectEcologyWorld_->valid()) {
+        InsectEcologyWorld& world = *insectEcologyWorld_;
+        const InsectMetrics metrics = world.computeMetrics();
+        ImGui::Text(
+            "Applied: %.2f yr | %zu individuals | %zu colonies | %zu "
+            "populations | total %zu | step %.4f yr %s",
+            world.currentTimeYears(), world.individualCount(),
+            world.colonyCount(), world.populationCount(),
+            world.totalInsectPopulation(), world.effectiveTimeStepYears(),
+            world.paused() ? "paused" : "ready");
+        ImGui::Text(
+            "Biomass %.3f kg | pollinators %.3f kg | richness %.0f | "
+            "diversity %.2f | colony density %.2f/km2",
+            metrics.insectBiomassKg, metrics.pollinatorBiomassKg,
+            metrics.insectRichness, metrics.insectDiversity,
+            metrics.colonyDensity);
+        ImGui::Text(
+            "Pollination: activity %.2f | service %.2f | success %.2f | "
+            "flowers %.2f | visits %.0f (%.1f/yr) | plant repro %.2f",
+            metrics.pollinatorActivity, metrics.pollinationService,
+            metrics.pollinationSuccess, metrics.flowerAvailability,
+            metrics.flowerVisits, metrics.flowerVisitationRate,
+            metrics.plantReproductiveSuccess);
+        ImGui::Text(
+            "Herbivory %.3f | leaf %.3f kg flower/fruit %.3f kg | "
+            "predation %.3f kg | wildlife consumed %.3f kg",
+            metrics.herbivoryPressure, metrics.leafConsumedKg,
+            metrics.flowerConsumedKg, metrics.predationBiomassKg,
+            metrics.wildlifeConsumedBiomassKg);
+        ImGui::Text(
+            "Soil: microbes %.2f kg | fungi %.2f kg | earthworms %.2f kg | "
+            "mycorrhiza %.2f kg | activity %.2f | decomposition %.2f kg "
+            "(%.2f kg/yr) | mineralized %.2f kg",
+            metrics.microbialBiomassKg, metrics.fungalBiomassKg,
+            metrics.earthwormBiomassKg, metrics.mycorrhizalBiomassKg,
+            metrics.soilOrganismActivity, metrics.decompositionKg,
+            metrics.decompositionRate, metrics.nutrientMineralizationKg);
+        ImGui::Text(
+            "Carbon accumulation %.2f kg | turnover %.2f | network %0.f "
+            "nodes/%0.f edges | connectivity %.2f | food web links %.0f "
+            "(%.2f)",
+            metrics.organicCarbonAccumulationKg, metrics.organicMatterTurnover,
+            metrics.mycorrhizalNodes, metrics.mycorrhizalEdges,
+            metrics.mycorrhizalConnectivity, metrics.foodWebLinks,
+            metrics.foodWebConnectivity);
+        ImGui::Text(
+            "Regions detailed %zu | aggregate %zu | births %zu | deaths %zu | "
+            "swarms %zu | world %s",
+            metrics.detailedRegions, metrics.aggregateRegions, metrics.births,
+            metrics.deaths, metrics.colonySwarms, world.worldId().c_str());
+        if (ImGuiComponents::ButtonField(
+                "Focus Insect Detail Here", ImVec2(170.0f, 0.0f),
+                "Move the hierarchical insect detailed focus to the inspection "
+                "location and convert region representations.")) {
+            world.setDetailFocus(glm::vec2(insectSampleXZ_[0],
+                                           insectSampleXZ_[1]),
+                                 insect.detailedRadiusMeters,
+                                 insect.cohortRadiusMeters);
+            insectDebugMapDirty_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Reset Insect Ecology", ImVec2(150.0f, 0.0f),
+                "Restore deterministic initial insect/soil state.")) {
+            if (world.reset()) insectDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Pause Insects", ImVec2(120.0f, 0.0f),
+                "Pause runtime insect ecology stepping.")) {
+            world.pause();
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Resume Insects", ImVec2(120.0f, 0.0f),
+                "Resume runtime insect ecology stepping.")) {
+            world.resume();
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Step Insects", ImVec2(120.0f, 0.0f),
+                "Advance one deterministic insect ecology step.")) {
+            if (world.step()) insectDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Advance Insects 1 Year", ImVec2(170.0f, 0.0f),
+                "Accelerated observation: simulate one year deterministically.")) {
+            if (world.simulateYears(1.0f)) insectDebugMapDirty_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Advance Insects 5 Years", ImVec2(170.0f, 0.0f),
+                "Accelerated observation: simulate five years deterministically.")) {
+            if (world.simulateYears(5.0f)) insectDebugMapDirty_ = true;
+        }
+        if (world.paused())
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f),
+                               "Insect ecology simulation paused");
+        ImGui::SliderFloat("Insect Sample X", &insectSampleXZ_[0], -4096.0f,
+                           4096.0f, "%.0f m");
+        ImGui::SliderFloat("Insect Sample Z", &insectSampleXZ_[1], -4096.0f,
+                           4096.0f, "%.0f m");
+        InsectSample sample;
+        if (world.sample(insectSampleXZ_[0], insectSampleXZ_[1], sample) &&
+            sample.valid) {
+            ImGui::Text(
+                "Sample %s | T %.1f C moisture %.2f season %.2f | flowers "
+                "%.2f nectar %.2f pollen %.2f",
+                invertebrateRepresentationName(
+                    static_cast<InvertebrateRepresentation>(
+                        sample.representation)),
+                sample.temperatureC, sample.moisture, sample.season,
+                sample.flowerAvailability, sample.nectarAvailability,
+                sample.pollenAvailability);
+            ImGui::Text(
+                "Insects %u individuals / %u populations / %u colonies "
+                "(workers %.0f) | biomass %.3f kg | pollinators %.3f kg | "
+                "activity %.2f | visitation %.1f | pollination %.2f/%.2f",
+                sample.insectIndividuals, sample.insectPopulations,
+                sample.colonies, sample.colonyWorkers, sample.insectBiomassKg,
+                sample.pollinatorBiomassKg, sample.pollinatorActivity,
+                sample.flowerVisitation, sample.pollinationService,
+                sample.pollinationSuccess);
+            ImGui::Text(
+                "Herbivory %.3f | soil activity %.2f | decomp %.2f kg/yr | "
+                "microbes %.2f fungi %.2f worms %.2f mycorrhiza %.2f | "
+                "turnover %.2f | carbon %.2f kg",
+                sample.herbivoryPressure, sample.soilOrganismActivity,
+                sample.decompositionRate, sample.microbialBiomassKg,
+                sample.fungalBiomassKg, sample.earthwormBiomassKg,
+                sample.mycorrhizalBiomassKg, sample.organicMatterTurnover,
+                sample.organicCarbonKg);
+            ImGui::Text(
+                "Mycorrhizal connectivity %.2f | food web %.2f | plant "
+                "reproductive success %.2f | local richness %.1f",
+                sample.mycorrhizalConnectivity, sample.foodWebConnectivity,
+                sample.plantReproductiveSuccess, sample.insectRichness);
+        }
+        InsectInspection inspection;
+        if (world.inspectNearest(insectSampleXZ_[0], insectSampleXZ_[1],
+                                 4096.0f, inspection) && inspection.valid) {
+            const InvertebrateSpeciesProfile* p =
+                world.profileAt(inspection.speciesIndex);
+            const char* kindName = inspection.entityKind == 0u
+                ? "Individual" : inspection.entityKind == 1u
+                ? "Colony" : inspection.entityKind == 2u
+                ? "Population" : "Soil/Network";
+            ImGui::Text(
+                "Nearest [%s]: %s | id %llu | %s | age %.2f yr | health %.2f "
+                "energy %.2f hydration %.2f stress %.2f",
+                kindName, p ? p->commonName.c_str() : "soil/network",
+                static_cast<unsigned long long>(inspection.entityId),
+                invertebrateBehaviorName(
+                    static_cast<InvertebrateBehavior>(inspection.behavior)),
+                inspection.ageYears, inspection.health, inspection.energy,
+                inspection.hydration, inspection.stress);
+            ImGui::Text(
+                "Workers %.1f brood %.1f food %.1f count %.0f biomass %.3f kg "
+                "| visits %.1f pollen %.3f | feeding %.3f",
+                inspection.workers, inspection.brood,
+                inspection.foodReserves, inspection.count,
+                inspection.biomassKg, inspection.flowerVisits,
+                inspection.pollinationDeposited, inspection.feedingPressureKg);
+            ImGui::Text(
+                "Env T %.1f C moisture %.2f habitat %.2f | flowers %.2f "
+                "pollination %.2f | soil act %.2f/%.2f/%.2f decomp %.2f "
+                "carbon %.2f | mycorrhiza %.2f/%.2f",
+                inspection.temperatureC, inspection.moisture,
+                inspection.habitatSuitability,
+                inspection.flowerAvailability,
+                inspection.pollinationService, inspection.microbialActivity,
+                inspection.fungalActivity, inspection.earthwormActivity,
+                inspection.decompositionRate, inspection.organicCarbonKg,
+                inspection.mycorrhizalColonization,
+                inspection.mycorrhizalConnectivity);
+            ImGui::Text(
+                "Roles: pollinator %s | herbivore %s | predator %s | "
+                "decomposer %s",
+                inspection.isPollinator ? "yes" : "no",
+                inspection.isHerbivore ? "yes" : "no",
+                inspection.isPredator ? "yes" : "no",
+                inspection.isDecomposer ? "yes" : "no");
+        }
+    } else {
+        ImGui::TextDisabled(
+            "No applied insect ecology simulation. Enable it and press "
+            "Apply / Regenerate Terrain.");
+    }
+
+    ImGui::Separator();
+    const int channelCount = static_cast<int>(kInsectDebugChannelCount);
+    std::vector<const char*> channelNames;
+    for (int i = 0; i < channelCount; ++i)
+        channelNames.push_back(insectDebugChannelName(
+            static_cast<InsectDebugChannel>(i)));
+    int debugChannel = std::clamp(insectDebugChannel_, 0, channelCount - 1);
+    if (ImGui::Combo("Insect Ecology Debug Channel", &debugChannel,
+                     channelNames.data(), channelCount)) {
+        insectDebugChannel_ = debugChannel;
+        insectDebugMapDirty_ = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Insect Debug Resolution", &insectDebugResolution_, 16, 96, "%d",
+        "CPU diagnostic map resolution.");
+    if (insectDebugMapDirty_ ||
+        insectDebugWorld_ !=
+            (insectEcologyWorld_ ? insectEcologyWorld_.get() : nullptr) ||
+        insectDebugChannelLast_ != insectDebugChannel_ ||
+        insectDebugResolutionLast_ != insectDebugResolution_) {
+        refreshInsectDebugMap();
+    }
+    if (!insectDebugMap_.empty()) {
+        const int resolution = std::clamp(insectDebugResolution_, 8, 96);
+        const float cell = 120.0f / static_cast<float>(resolution);
+        const float mapSize = cell * resolution;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        for (int row = 0; row < resolution; ++row) {
+            for (int col = 0; col < resolution; ++col) {
+                const std::uint32_t rgba = insectDebugMap_[
+                    static_cast<std::size_t>(row) *
+                        static_cast<std::size_t>(resolution) +
+                    static_cast<std::size_t>(col)];
+                const ImU32 color = IM_COL32(
+                    static_cast<int>(rgba & 0xffu),
+                    static_cast<int>((rgba >> 8u) & 0xffu),
+                    static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                const ImVec2 a(origin.x + col * cell, origin.y + row * cell);
+                draw->AddRectFilled(
+                    a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f), color);
+            }
+        }
+        draw->AddRect(origin, ImVec2(origin.x + mapSize, origin.y + mapSize),
+                      IM_COL32(160, 170, 184, 255));
+        ImGui::Dummy(ImVec2(mapSize, mapSize));
+    }
+    if (changed) insectDebugMapDirty_ = true;
 }
 
 void OpenWorldTerrainWidget::drawEcosystemControls(bool& changed) {
@@ -6311,6 +6760,8 @@ void OpenWorldTerrainWidget::render() {
     drawEcologicalControls(changed);
     ImGui::Separator();
     drawWildlifeControls(changed);
+    ImGui::Separator();
+    drawInsectEcologyControls(changed);
     ImGui::Separator();
     drawPhase9AtmosphereControls();
 

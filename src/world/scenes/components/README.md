@@ -37,3 +37,14 @@ deltas, consumes the resulting provider in the final environment field,
 exposes `hydrologicalEvolution()`/`hydrologyEvolutionField()`/
 `hydrologicalEvolvedSurface()` and logs channels/lakes/deltas/waterfalls/
 sediment accounting/memory/simulation time.
+
+
+## Phase 16 insect ecology
+
+`OpenWorldTerrain` includes and exposes `insectEcologyWorld()` and
+`insectRenderSnapshot()`, resets/assigns them from `WorldGenerationData` or
+the legacy loader, builds `InsectEcologyWorld` after the ecological world and
+before wildlife, wires `WildlifeWorld::setInsectFoodProvider()` when both are
+enabled, logs insect metrics, and includes `settings.insectEcology.enabled` in
+environment-field build/cache/log gating. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

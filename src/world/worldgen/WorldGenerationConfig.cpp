@@ -214,6 +214,7 @@ void WorldGenerationConfig::sanitize() {
     ecosystem.sanitize();
     ecologicalEvolution.sanitize();
     wildlife.sanitize();
+    insectEcology.sanitize();
     waterLevelMeters = clampFinite(waterLevelMeters, 0.0f, -512.0f, 512.0f);
     terrainTileSize = clampFinite(terrainTileSize, 16.0f, 1.0f, 128.0f);
 }
@@ -249,6 +250,7 @@ geojson::Value WorldGenerationConfig::toJson() const {
     documentJsonSetMember(root, "ecologicalEvolution",
                           ecologicalEvolution.toJson());
     documentJsonSetMember(root, "wildlife", wildlife.toJson());
+    documentJsonSetMember(root, "insectEcology", insectEcology.toJson());
     geojson::Value boundsValue;
     boundsValue.type = geojson::Value::Type::Object;
     setNumber(boundsValue, "minX", bounds.getMin().x);

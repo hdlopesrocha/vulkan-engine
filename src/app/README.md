@@ -233,3 +233,15 @@ an immutable snapshot when `stateRevision()` changes, and calls
 `WildlifeRenderer::build()` into a reusable shared `DynamicSdfBodyGpu` vector.
 The existing dynamic-SDF override selects wildlife bodies only when no brick
 text/human character override is active; no new GPU pass/allocation is added.
+
+
+## Phase 16 insect ecology runtime
+
+`MyApp` owns `InsectRenderer`, insect runtime snapshot/revision/accumulator
+state, and combined animal dynamic-SDF bodies. `updateInsectEcologyRuntime()`
+steps the active Open World's persistent insect/soil/fungal world with a
+bounded accumulator, republishes immutable snapshots on revision change and
+builds insect bodies; wildlife and insect bodies are combined under the shared
+2048-record dynamic-SDF override. `syncOpenWorldTerrainWidget()` publishes the
+active builder's `insectEcologyWorld()`. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

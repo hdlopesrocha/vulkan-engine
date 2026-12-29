@@ -21,6 +21,7 @@
 #include "src/world/erosion/ErodedTerrainSurface.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/geotime/GeologicalTimeMachine.hpp"
+#include "src/world/insects/InsectEcologyWorld.hpp"
 #include "src/world/geotime/GeologicalEvolvedTerrainSurface.hpp"
 #include "src/world/hydrology/HydrologyEvolutionSimulator.hpp"
 #include "src/world/hydrology/HydrologyEvolvedTerrainSurface.hpp"
@@ -197,6 +198,8 @@ geojson::Value stageConfigJson(const WorldGenerationConfig& config,
             documentJsonSetMember(obj, "ecologicalEvolution",
                                   config.ecologicalEvolution.toJson());
             documentJsonSetMember(obj, "wildlife", config.wildlife.toJson());
+            documentJsonSetMember(obj, "insectEcology",
+                                  config.insectEcology.toJson());
             break;
         case WorldGenerationStage::LinearFeatures:
             documentJsonSetMember(obj, "linearFeatures",
@@ -743,6 +746,29 @@ bool buildEcosystemStage(const WorldGenerationConfig& config,
         data.ecologicalWorld = world;
         data.ecologicalRenderSnapshot = world->createRenderSnapshot();
     }
+    if (config.insectEcology.enabled) {
+        auto insects = std::make_shared<InsectEcologyWorld>();
+        InsectEcologyConfig insectConfig = config.insectEcology;
+        const float warmupYears = insectConfig.initialSimulationYears;
+        insectConfig.initialSimulationYears = 0.0f;
+        if (!insects->initialize(insectConfig, data.environmentField,
+                                 data.surfaceFormationField.get(),
+                                 data.ecologicalWorld.get())) {
+            error = "insect ecology initialization failed: " +
+                    insects->lastError();
+            return false;
+        }
+        if (warmupYears > 0.0f &&
+            !insects->simulateYears(warmupYears, cancel)) {
+            error = (insects->cancelled()
+                         ? "insect ecology cancelled: "
+                         : "insect ecology failed: ") +
+                    insects->lastError();
+            return false;
+        }
+        data.insectEcologyWorld = insects;
+        data.insectRenderSnapshot = insects->createRenderSnapshot();
+    }
     if (config.wildlife.enabled) {
         auto wildlife = std::make_shared<WildlifeWorld>();
         WildlifeConfig wildlifeConfig = config.wildlife;
@@ -755,6 +781,8 @@ bool buildEcosystemStage(const WorldGenerationConfig& config,
                     wildlife->lastError();
             return false;
         }
+        if (data.insectEcologyWorld)
+            wildlife->setInsectFoodProvider(data.insectEcologyWorld.get());
         if (warmupYears > 0.0f &&
             !wildlife->simulateYears(warmupYears, cancel)) {
             error = (wildlife->cancelled()
@@ -1028,6 +1056,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.wildlife.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::Ecosystems,
         config.wildlife.seed, 2u);
+    config.insectEcology.seed = worldGenerationStageSeed(
+        worldSeed, WorldGenerationStage::Ecosystems,
+        config.insectEcology.seed, 3u);
     config.vegetationDensity.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::EnvironmentPreparation,
         config.vegetationDensity.seed, 1u);
@@ -1068,6 +1099,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.wildlife.enabled =
         stageEnabled(mask, WorldGenerationStage::Ecosystems) &&
         raw.wildlife.enabled;
+    config.insectEcology.enabled =
+        stageEnabled(mask, WorldGenerationStage::Ecosystems) &&
+        raw.insectEcology.enabled;
     config.linearFeatures.enabled =
         stageEnabled(mask, WorldGenerationStage::LinearFeatures);
     config.vegetationDensity.enabled =
@@ -1099,6 +1133,11 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
         raw.wildlife.resolutionMeters * scale, 8.0f, 256.0f);
     config.wildlife.regionSizeMeters = std::max(
         config.wildlife.regionSizeMeters, config.wildlife.resolutionMeters);
+    config.insectEcology.resolutionMeters = clampf(
+        raw.insectEcology.resolutionMeters * scale, 8.0f, 256.0f);
+    config.insectEcology.regionSizeMeters = std::max(
+        config.insectEcology.regionSizeMeters,
+        config.insectEcology.resolutionMeters);
     if (config.environment.enabled && config.environment.cacheCapacity == 0u)
         config.environment.cacheCapacity = 8192u;
     config.sanitize();

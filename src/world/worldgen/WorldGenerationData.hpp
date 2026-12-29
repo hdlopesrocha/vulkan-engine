@@ -11,6 +11,8 @@
 #include "src/world/ecology/EcologicalRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeWorld.hpp"
+#include "src/world/insects/InsectEcologyWorld.hpp"
+#include "src/world/insects/InsectRenderSnapshot.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/erosion/ErodedTerrainSurface.hpp"
@@ -60,6 +62,8 @@ struct WorldGenerationData {
     std::shared_ptr<const EcologicalRenderSnapshot> ecologicalRenderSnapshot;
     std::shared_ptr<WildlifeWorld> wildlifeWorld;
     std::shared_ptr<const WildlifeRenderSnapshot> wildlifeRenderSnapshot;
+    std::shared_ptr<InsectEcologyWorld> insectEcologyWorld;
+    std::shared_ptr<const InsectRenderSnapshot> insectRenderSnapshot;
     std::shared_ptr<const VegetationDensityField> vegetationDensityField;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatures;
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution;

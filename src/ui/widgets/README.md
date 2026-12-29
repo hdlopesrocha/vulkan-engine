@@ -214,3 +214,15 @@ controls, world X/Z sample and nearest-animal inspection (species/age/health/
 energy/hunger/hydration/behaviour/group/environment), and a 12-channel cached
 CPU debug map. Driven by `OpenWorldTerrainWidget::setWildlifeWorld()`; no new
 GPU preview/texture.
+
+
+## Phase 16 insect ecology controls
+
+`OpenWorldTerrainWidget` adds `setInsectEcologyWorld()`/
+`insectEcologyWorld()`, a collapsible Phase 16 section with enable/warm-up/
+runtime controls, pollinator/insect/colony/soil/decomposition/herbivory/fungal/
+mycorrhizal scales and toggles, caps/intervals, render quality/LOD/body cap,
+climate forcing, hierarchy radii/focus, species mask/scales, applied metrics,
+reset/pause/resume/step/advance 1/5 years/focus detail, location/entity
+inspection, and all 14 `InsectDebugChannel` CPU debug maps. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

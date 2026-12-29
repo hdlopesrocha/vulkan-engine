@@ -271,3 +271,18 @@ Definitions live under `src/world/environment/`:
   environment/surface/ecology inputs and runs optional warm-up years with the
   cancellation token, creates the immutable snapshot, and reuses cached outputs
   when the stage hash/config is unchanged.
+
+
+## Phase 16 additions
+
+- `WorldGenerationConfig` adds `InsectEcologyConfig insectEcology;` (JSON
+  `insectEcology`, Stage G config hash, effective seed stream 3,
+  quality-scaled resolution 8--256 m, enabled only with Stage G).
+- `WorldGenerationData` adds
+  `std::shared_ptr<InsectEcologyWorld> insectEcologyWorld;` and
+  `std::shared_ptr<const InsectRenderSnapshot> insectRenderSnapshot;` plus
+  memory accounting.
+- `WorldGenerationCoordinator` Stage G builds insects after optional ecology
+  and before wildlife, wires the wildlife food provider, runs optional warm-up
+  with cancellation, and reuses cached outputs when stage hash/config is
+  unchanged.

@@ -187,3 +187,18 @@ when configured (passing environment/surface/ecological inputs, optional
 `WorldGenerationData::wildlifeWorld` and `wildlifeRenderSnapshot`, reports
 their memory, and includes the config in Stage G hash/invalidation/cache
 reuse. See `docs/specs/wildlife-ecosystem-simulation.md`.
+
+
+## Phase 16 insect ecology Stage G integration
+
+`WorldGenerationConfig`/`OpenWorldTerrainSettings` add default-disabled
+`insectEcology` (`InsectEcologyConfig`, serialized under
+`terrainConfiguration.insectEcology`, stage seed stream 3, quality-scaled
+resolution 8--256 m, enabled only with Stage G). Stage G creates
+`InsectEcologyWorld` after the optional ecological world and before wildlife
+when configured (passing environment/surface/ecological inputs and running
+optional warm-up years with cancellation), stores
+`WorldGenerationData::insectEcologyWorld` and `insectRenderSnapshot`, reports
+memory, wires `WildlifeWorld::setInsectFoodProvider()` when both are enabled,
+and includes the config in Stage G hash/invalidation/cache reuse. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

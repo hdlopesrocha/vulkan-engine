@@ -21,6 +21,10 @@
 #include "src/world/wildlife/WildlifeDebugMap.hpp"
 #include "src/world/wildlife/WildlifeDebugChannel.hpp"
 #include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
+#include "src/world/insects/InsectEcologyWorld.hpp"
+#include "src/world/insects/InsectDebugMap.hpp"
+#include "src/world/insects/InsectDebugChannel.hpp"
+#include "src/world/insects/InvertebrateSpeciesCatalog.hpp"
 #include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
@@ -187,6 +191,20 @@ public:
         return wildlifeWorld_;
     }
 
+    // Phase 16 persistent insect/pollinator/soil/fungal ecology simulation
+    // owner for controls, inspection, accelerated observation and CPU debug
+    // maps. Renderers consume only the immutable snapshot published by the
+    // active scene.
+    void setInsectEcologyWorld(std::shared_ptr<InsectEcologyWorld> world) {
+        if (insectEcologyWorld_.get() != world.get()) {
+            insectEcologyWorld_ = std::move(world);
+            insectDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<InsectEcologyWorld>& insectEcologyWorld() const {
+        return insectEcologyWorld_;
+    }
+
     // Read-only Phase 11 surface formation field/debug and manifest/progress.
     void setSurfaceFormationField(
         std::shared_ptr<const SurfaceFormationField> field) {
@@ -274,6 +292,7 @@ private:
     void drawEcosystemControls(bool& changed);
     void drawEcologicalControls(bool& changed);
     void drawWildlifeControls(bool& changed);
+    void drawInsectEcologyControls(bool& changed);
     void drawWorldGenesisControls(bool& changed);
     void drawPhase9AtmosphereControls();
     void refreshGeologicalDebugMap();
@@ -285,6 +304,7 @@ private:
     void refreshEcosystemDebugMap();
     void refreshEcologicalDebugMap();
     void refreshWildlifeDebugMap();
+    void refreshInsectDebugMap();
     void refreshWorldGenesisDebugMap();
     void refreshGeotimeDebugMap();
     void refreshHydroEvoDebugMap();
@@ -366,6 +386,15 @@ private:
     int wildlifeDebugResolutionLast_ = -1;
     bool wildlifeDebugMapDirty_ = true;
     float wildlifeSampleXZ_[2] = {0.0f, 0.0f};
+    std::shared_ptr<InsectEcologyWorld> insectEcologyWorld_;
+    int insectDebugChannel_ = 0;
+    int insectDebugResolution_ = 48;
+    std::vector<std::uint32_t> insectDebugMap_;
+    const InsectEcologyWorld* insectDebugWorld_ = nullptr;
+    int insectDebugChannelLast_ = -1;
+    int insectDebugResolutionLast_ = -1;
+    bool insectDebugMapDirty_ = true;
+    float insectSampleXZ_[2] = {0.0f, 0.0f};
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
     std::shared_ptr<const WorldGenerationManifest> worldGenerationManifest_;
     std::shared_ptr<const WorldGenerationProgress> worldGenerationProgress_;

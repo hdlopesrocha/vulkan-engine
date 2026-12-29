@@ -33,3 +33,9 @@ inspect timeline checkpoints, cross-sections and location history.
 Phase 13: `SceneDocumentScene` also forwards
 `hydrologicalEvolution()`, `hydrologyEvolutionField()` and
 `hydrologicalEvolvedSurface()` to the widget/app.
+
+
+## Phase 16 insect ecology
+
+`SceneDocumentScene` forwards `insectEcologyWorld()` and
+`insectRenderSnapshot()` from the active scene component to `MyApp`/widget.

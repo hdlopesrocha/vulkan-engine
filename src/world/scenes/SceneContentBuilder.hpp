@@ -21,6 +21,8 @@ class EcosystemField;
 class EcologicalWorld;
 class EcologicalRenderSnapshot;
 class WildlifeWorld;
+class InsectEcologyWorld;
+class InsectRenderSnapshot;
 class WildlifeRenderSnapshot;
 class SurfaceFormationField;
 class WorldGenerationManifest;
@@ -169,6 +171,15 @@ public:
     }
     virtual std::shared_ptr<const WildlifeRenderSnapshot>
     wildlifeRenderSnapshot() const {
+        return {};
+    }
+    // Optional Phase 16 persistent insect/pollinator/soil/fungal ecology
+    // simulation owner and immutable renderer snapshot.
+    virtual std::shared_ptr<InsectEcologyWorld> insectEcologyWorld() const {
+        return {};
+    }
+    virtual std::shared_ptr<const InsectRenderSnapshot>
+    insectRenderSnapshot() const {
         return {};
     }
 

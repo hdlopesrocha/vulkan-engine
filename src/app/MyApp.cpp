@@ -5688,6 +5688,56 @@ void MyApp::updateWildlifeRuntime(float deltaTime) {
                             camera.getPosition(), wildlifeRenderBodies_);
 }
 
+void MyApp::updateInsectEcologyRuntime(float deltaTime) {
+    scene::SceneTab* tab = activeSceneIsOpenWorld() ? activeSceneTab()
+                                                    : nullptr;
+    std::shared_ptr<InsectEcologyWorld> insectWorld;
+    std::shared_ptr<const InsectRenderSnapshot> snapshot;
+    if (tab && tab->builder()) {
+        insectWorld = tab->builder()->insectEcologyWorld();
+        snapshot = tab->builder()->insectRenderSnapshot();
+    }
+    if (!insectWorld || !insectWorld->valid()) {
+        insectRenderBodies_.clear();
+        insectRuntimeSnapshot_.reset();
+        insectSnapshotRevision_ = 0u;
+        insectRuntimeTab_ = nullptr;
+        insectStepAccumulator_ = 0.0f;
+        insectRenderer_.reset();
+        return;
+    }
+    if (tab != insectRuntimeTab_) {
+        insectRuntimeTab_ = tab;
+        insectStepAccumulator_ = 0.0f;
+        insectSnapshotRevision_ = 0u;
+        insectRenderer_.reset();
+    }
+    const InsectEcologyConfig& cfg = insectWorld->config();
+    if (!insectWorld->paused() && deltaTime > 0.0f) {
+        insectStepAccumulator_ +=
+            deltaTime * cfg.simulationSpeed * cfg.runtimeTimeScale;
+        const double stepYears = std::max(
+            1.0e-6, insectWorld->effectiveTimeStepYears());
+        int steps = 0;
+        while (insectStepAccumulator_ >= stepYears && steps < 2) {
+            if (!insectWorld->step()) break;
+            insectStepAccumulator_ -= static_cast<float>(stepYears);
+            ++steps;
+        }
+        insectStepAccumulator_ = std::min(insectStepAccumulator_,
+                                          static_cast<float>(stepYears) * 2.0f);
+    }
+    if (!snapshot ||
+        insectWorld->stateRevision() != insectSnapshotRevision_) {
+        snapshot = insectWorld->createRenderSnapshot();
+        insectSnapshotRevision_ = insectWorld->stateRevision();
+    }
+    insectRuntimeSnapshot_ = snapshot;
+    insectRenderer_.build(*snapshot, insectWorld->profiles(),
+                          camera.getViewProjectionMatrix(),
+                          camera.getPosition(), insectRenderBodies_);
+}
+
 void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
     if (!openWorldTerrainWidget || !sceneManager_) return;
     const bool openWorld = activeSceneIsOpenWorld();
@@ -5704,6 +5754,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setEcosystemField(nullptr);
         openWorldTerrainWidget->setEcologicalWorld(nullptr);
         openWorldTerrainWidget->setWildlifeWorld(nullptr);
+        openWorldTerrainWidget->setInsectEcologyWorld(nullptr);
         openWorldTerrainWidget->setSurfaceFormationField(nullptr);
         openWorldTerrainWidget->setGeologicalEvolution(nullptr);
         openWorldTerrainWidget->setHydrologicalEvolution(nullptr);
@@ -5749,6 +5800,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->ecologicalWorld() : nullptr);
     openWorldTerrainWidget->setWildlifeWorld(
         tab->builder() ? tab->builder()->wildlifeWorld() : nullptr);
+    openWorldTerrainWidget->setInsectEcologyWorld(
+        tab->builder() ? tab->builder()->insectEcologyWorld() : nullptr);
     openWorldTerrainWidget->setSurfaceFormationField(
         tab->builder() ? tab->builder()->surfaceFormationField() : nullptr);
     openWorldTerrainWidget->setGeologicalEvolution(

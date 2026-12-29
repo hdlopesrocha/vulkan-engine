@@ -42,6 +42,8 @@
 #include "src/world/ecology/EcologicalRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeWorld.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
+#include "src/world/insects/InsectEcologyWorld.hpp"
+#include "src/world/insects/InsectRenderSnapshot.hpp"
 #include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/world/worldgen/WorldGenerationCoordinator.hpp"
@@ -225,6 +227,13 @@ public:
     std::shared_ptr<const WildlifeRenderSnapshot>
     wildlifeRenderSnapshot() const override {
         return wildlifeRenderSnapshot_;
+    }
+    std::shared_ptr<InsectEcologyWorld> insectEcologyWorld() const override {
+        return insectEcologyWorld_;
+    }
+    std::shared_ptr<const InsectRenderSnapshot>
+    insectRenderSnapshot() const override {
+        return insectRenderSnapshot_;
     }
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField()
         const override {
@@ -513,6 +522,8 @@ public:
         ecologicalRenderSnapshot_.reset();
         wildlifeWorld_.reset();
         wildlifeRenderSnapshot_.reset();
+        insectEcologyWorld_.reset();
+        insectRenderSnapshot_.reset();
         surfaceFormationField_.reset();
         geologicalEvolution_.reset();
         geologicalEvolvedSurface_.reset();
@@ -586,6 +597,8 @@ public:
             ecologicalRenderSnapshot_ = result.data->ecologicalRenderSnapshot;
             wildlifeWorld_ = result.data->wildlifeWorld;
             wildlifeRenderSnapshot_ = result.data->wildlifeRenderSnapshot;
+            insectEcologyWorld_ = result.data->insectEcologyWorld;
+            insectRenderSnapshot_ = result.data->insectRenderSnapshot;
             vegetationDensityField_ = result.data->vegetationDensityField;
             linearFeatureNetwork_ = result.data->linearFeatures;
             generatedByWorldGenesis = true;
@@ -636,6 +649,23 @@ public:
                       << ", canopy=" << metrics.meanCanopyDensity
                       << ", species=" << metrics.speciesRichness
                       << ", memory=" << ecologicalWorld_->memoryBytes()
+                      << " B)" << std::endl;
+        }
+        if (generatedByWorldGenesis && insectEcologyWorld_ &&
+            insectEcologyWorld_->valid()) {
+            const InsectMetrics metrics = insectEcologyWorld_->computeMetrics();
+            std::cout << "\tOpenWorld.loadScene: insect ecology ("
+                      << "worldId=" << insectEcologyWorld_->worldId()
+                      << ", regionId=" << insectEcologyWorld_->regionId()
+                      << ", individuals=" << insectEcologyWorld_->individualCount()
+                      << ", colonies=" << insectEcologyWorld_->colonyCount()
+                      << ", populations=" << insectEcologyWorld_->populationCount()
+                      << ", total=" << insectEcologyWorld_->totalInsectPopulation()
+                      << ", time=" << insectEcologyWorld_->currentTimeYears()
+                      << " yr, biomass=" << metrics.insectBiomassKg << " kg"
+                      << ", pollination=" << metrics.pollinationSuccess
+                      << ", decomposition=" << metrics.decompositionKg
+                      << " kg, memory=" << insectEcologyWorld_->memoryBytes()
                       << " B)" << std::endl;
         }
         if (generatedByWorldGenesis && wildlifeWorld_ &&
@@ -1270,6 +1300,7 @@ public:
              settings.ecosystem.enabled ||
              settings.ecologicalEvolution.enabled ||
              settings.wildlife.enabled ||
+             settings.insectEcology.enabled ||
              settings.geologicalTime.enabled ||
              settings.hydrologicalEvolution.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
@@ -1290,6 +1321,7 @@ public:
                 settings.ecosystem.enabled ||
                 settings.ecologicalEvolution.enabled ||
                 settings.wildlife.enabled ||
+                settings.insectEcology.enabled ||
                 settings.geologicalTime.enabled ||
                 settings.hydrologicalEvolution.enabled,
             legacyGeoState, legacyHydroEvolution);
@@ -1439,6 +1471,7 @@ public:
             settings.ecosystem.enabled ||
             settings.ecologicalEvolution.enabled ||
             settings.wildlife.enabled ||
+            settings.insectEcology.enabled ||
             settings.geologicalTime.enabled ||
             settings.hydrologicalEvolution.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
@@ -1561,6 +1594,42 @@ public:
             }
         }
 
+        // Optional Phase 16 persistent insect/pollinator/soil/fungal ecology.
+        // Runs after the ecological world and before wildlife so wildlife can
+        // consume actual insect/soil-organism biomass through the food-web
+        // provider; immutable render snapshot feeds the shared dynamic-SDF
+        // insect renderer without owning simulation state.
+        if (settings.insectEcology.enabled) {
+            const auto insectStart = std::chrono::steady_clock::now();
+            auto world = std::make_shared<InsectEcologyWorld>();
+            if (world->initialize(settings.insectEcology, environmentField_,
+                                  surfaceFormationField_.get(),
+                                  ecologicalWorld_.get())) {
+                const double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - insectStart).count();
+                insectEcologyWorld_ = world;
+                insectRenderSnapshot_ = world->createRenderSnapshot();
+                const InsectMetrics metrics = world->computeMetrics();
+                std::cout << "\tOpenWorld.loadScene: insect ecology ("
+                          << "worldId=" << world->worldId()
+                          << ", regionId=" << world->regionId()
+                          << ", individuals=" << world->individualCount()
+                          << ", colonies=" << world->colonyCount()
+                          << ", populations=" << world->populationCount()
+                          << ", total=" << world->totalInsectPopulation()
+                          << ", time=" << world->currentTimeYears()
+                          << " yr, biomass=" << metrics.insectBiomassKg
+                          << " kg, pollination=" << metrics.pollinationSuccess
+                          << ", decomposition=" << metrics.decompositionKg
+                          << " kg, memory=" << world->memoryBytes()
+                          << " B, " << ms << " ms)" << std::endl;
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: insect ecology "
+                          << "unavailable: " << world->lastError()
+                          << std::endl;
+            }
+        }
+
         // Optional Phase 15 persistent wildlife/animal ecosystem simulation.
         // Runs after the optional ecological world and before placement;
         // immutable render snapshot is consumed by the shared dynamic-SDF
@@ -1571,6 +1640,8 @@ public:
             if (world->initialize(settings.wildlife, environmentField_,
                                   surfaceFormationField_.get(),
                                   ecologicalWorld_.get())) {
+                if (insectEcologyWorld_ && insectEcologyWorld_->valid())
+                    world->setInsectFoodProvider(insectEcologyWorld_.get());
                 const double ms = std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - wildlifeStart).count();
                 wildlifeWorld_ = world;
@@ -1943,6 +2014,8 @@ private:
     std::shared_ptr<const EcologicalRenderSnapshot> ecologicalRenderSnapshot_;
     std::shared_ptr<WildlifeWorld> wildlifeWorld_;
     std::shared_ptr<const WildlifeRenderSnapshot> wildlifeRenderSnapshot_;
+    std::shared_ptr<InsectEcologyWorld> insectEcologyWorld_;
+    std::shared_ptr<const InsectRenderSnapshot> insectRenderSnapshot_;
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution_;
     std::shared_ptr<const GeologicalEvolvedTerrainSurface>

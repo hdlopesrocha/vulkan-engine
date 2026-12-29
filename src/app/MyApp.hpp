@@ -96,6 +96,8 @@
 #include "src/ui/widgets/SdfCompressionWidget.hpp"
 #include "src/ui/widgets/OpenWorldTerrainWidget.hpp"
 #include "src/render/passes/wildlife/WildlifeRenderer.hpp"
+#include "src/render/passes/insects/InsectRenderer.hpp"
+#include "src/world/insects/InsectRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/ui/widgets/HumanCharacterStudioWidget.hpp"
@@ -659,6 +661,13 @@ public:
     std::uint64_t wildlifeSnapshotRevision_ = 0u;
     const scene::SceneTab* wildlifeRuntimeTab_ = nullptr;
     float wildlifeStepAccumulator_ = 0.0f;
+    InsectRenderer insectRenderer_;
+    std::vector<DynamicSdfBodyGpu> insectRenderBodies_;
+    std::shared_ptr<const InsectRenderSnapshot> insectRuntimeSnapshot_;
+    std::uint64_t insectSnapshotRevision_ = 0u;
+    const scene::SceneTab* insectRuntimeTab_ = nullptr;
+    float insectStepAccumulator_ = 0.0f;
+    std::vector<DynamicSdfBodyGpu> combinedAnimalRenderBodies_;
     std::shared_ptr<WorldGenerationCache> worldGenerationCache_ =
         std::make_shared<WorldGenerationCache>();
     const scene::SceneTab* lastOpenWorldWidgetTab_ = nullptr;
@@ -4217,6 +4226,7 @@ public:
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
     void updateWildlifeRuntime(float deltaTime);
+    void updateInsectEcologyRuntime(float deltaTime);
     // Phase 8 spatial climate runtime bridge: applies the active Open World
     // climate config to the active scene WeatherSystem once per applied field
     // and publishes compact climate parameters for snow/wetness shading.
@@ -4712,6 +4722,19 @@ public:
             refreshCompressedTable(frameIndex);
         }
         updateWildlifeRuntime(simDelta);
+        updateInsectEcologyRuntime(simDelta);
+        combinedAnimalRenderBodies_.clear();
+        if (!wildlifeRenderBodies_.empty() || !insectRenderBodies_.empty()) {
+            const std::size_t cap = kDynamicSdfMaxBodies;
+            for (const DynamicSdfBodyGpu& b : wildlifeRenderBodies_) {
+                if (combinedAnimalRenderBodies_.size() >= cap) break;
+                combinedAnimalRenderBodies_.push_back(b);
+            }
+            for (const DynamicSdfBodyGpu& b : insectRenderBodies_) {
+                if (combinedAnimalRenderBodies_.size() >= cap) break;
+                combinedAnimalRenderBodies_.push_back(b);
+            }
+        }
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
             OctreeRaymarchRenderer* r = sceneRenderer->octreeRaymarchRenderer.get();
             r->setDynamicSdfSimulation(wallDestructionRenderActive_
@@ -4724,8 +4747,8 @@ public:
                 dynamicBodiesOverride = &brickTextRuntime_.bodies();
             } else if (activeSceneHasHumanCharacter()) {
                 dynamicBodiesOverride = &humanCharacterController_.bodies();
-            } else if (!wildlifeRenderBodies_.empty()) {
-                dynamicBodiesOverride = &wildlifeRenderBodies_;
+            } else if (!combinedAnimalRenderBodies_.empty()) {
+                dynamicBodiesOverride = &combinedAnimalRenderBodies_;
             }
             r->setDynamicSdfBodiesOverride(dynamicBodiesOverride);
             r->setDynamicSdfCharacterWordsOverride(

@@ -87,3 +87,9 @@ Phase 13: `SceneDocumentScene::hydrologicalEvolution()`,
 `SceneDocumentScene::hydrologyEvolutionField()` and
 `SceneDocumentScene::hydrologicalEvolvedSurface()` override the
 `SceneContentBuilder` forwarding methods from the active component.
+
+
+## Phase 16 additions
+
+- `std::shared_ptr<InsectEcologyWorld> SceneDocumentScene::insectEcologyWorld() const override;`
+- `std::shared_ptr<const InsectRenderSnapshot> SceneDocumentScene::insectRenderSnapshot() const override;`

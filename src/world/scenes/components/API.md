@@ -41,3 +41,11 @@ field) and `hydrologicalEvolvedSurface()`; `createMutableEnvironmentField`/
 `const HydrologicalLandscapeProvider* hydrologicalProvider = nullptr`;
 legacy mode runs dynamic evolution after optional geotime and before final
 environment/hydrology/water/forest, skipping direct Phase 6 erosion.
+
+
+## Phase 16 additions
+
+- `OpenWorldTerrain::insectEcologyWorld()` → `std::shared_ptr<InsectEcologyWorld>`
+- `OpenWorldTerrain::insectRenderSnapshot()` → `std::shared_ptr<const InsectRenderSnapshot>`
+- Legacy loader constructs insects after `ecologicalWorld_` and before
+  `wildlifeWorld_`, then calls `wildlifeWorld_->setInsectFoodProvider(insectEcologyWorld_.get())`.

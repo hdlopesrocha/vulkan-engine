@@ -17,6 +17,8 @@
 // class dispatches those generic components in deterministic order.
 class WildlifeWorld;
 class WildlifeRenderSnapshot;
+class InsectEcologyWorld;
+class InsectRenderSnapshot;
 class SceneDocumentScene : public SceneContentBuilder,
                            public sceneforest::SceneForestLateBinding {
 public:
@@ -51,6 +53,9 @@ public:
     std::shared_ptr<WildlifeWorld> wildlifeWorld() const override;
     std::shared_ptr<const WildlifeRenderSnapshot>
     wildlifeRenderSnapshot() const override;
+    std::shared_ptr<InsectEcologyWorld> insectEcologyWorld() const override;
+    std::shared_ptr<const InsectRenderSnapshot>
+    insectRenderSnapshot() const override;
     std::shared_ptr<const SurfaceFormationField>
     surfaceFormationField() const override;
     std::shared_ptr<const WorldGenerationManifest>

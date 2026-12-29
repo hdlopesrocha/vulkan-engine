@@ -170,3 +170,13 @@ ecologicalEvolution` codec and `toWorldGenerationConfig()` forwarding);
 `SceneDocumentScene` add the same virtual forwarding methods;
 `BiomeForestBuildSettings` adds `std::shared_ptr<const EcologicalRenderSnapshot>
 ecologicalSnapshot`.
+
+
+Phase 16: `OpenWorldTerrainSettings::insectEcology` (`InsectEcologyConfig`,
+default disabled, `terrainConfiguration.insectEcology` codec and
+`toWorldGenerationConfig()` forwarding); `OpenWorldTerrain::insectEcologyWorld()`
+(`std::shared_ptr<InsectEcologyWorld>`) and `insectRenderSnapshot()`
+(`std::shared_ptr<const InsectRenderSnapshot>`); `SceneContentBuilder`/
+`SceneDocumentScene` add matching virtual forwarding methods. World Genesis
+Stage G creates insects after ecology and before wildlife and wires the
+wildlife `WildlifeInsectFoodProvider`.
