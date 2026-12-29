@@ -1,0 +1,126 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 11: Vehicle Creator and Customization}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Vehicle Creator workflow}
+The creator builds on the definition/instance split from Phase 10 and the
+component library from Phase 12. The Vehicle Creator section of the Vehicle
+Lab widget exposes: current vehicle identity/status; rename; save/update the
+active user definition; choose a built-in template from a combo and create a
+new editable custom vehicle (\code{beginCustomization}, cloning the template
+into a new user id with variant \code{Custom} without touching the built-in);
+save active as a new user vehicle/variant; restore complete vehicle
+configuration. Custom copies can be further customized through component
+library parts, paint/material roles and appearance sections, then saved to
+independent user \code{.vkvehicle} files.
+
+\section{Supported configuration areas}
+The definition configuration record and UI expose the fields the
+implementation genuinely supports:
+\begin{itemize}
+\item \textbf{Structure}: category, body style, length, width, height,
+  wheelbase, track width, ground clearance, wheel radii/tyre width, door and
+  seat counts (chosen via template/variant; the UI browses definitions rather
+  than editing arbitrary dimensions that geometry cannot regenerate).
+\item \textbf{Wheels/brakes}: reusable wheel/tyre/rim assemblies and brake
+  assemblies installed through sockets, with compatibility-checked wheel
+  diameters and vehicle categories.
+\item \textbf{Interior}: seat packages (sport bucket, luxury comfort, fabric
+  touring) installed into seat sockets; leather/fabric colours and trim
+  through materials and variants.
+\item \textbf{Exterior}: front grille package through the grille socket; body
+  paint HSV and procedural base; variant-specific trim/roof details.
+\item \textbf{Mechanical}: drivetrain layout, engine and transmission
+  configuration are definition-level parameters (FWD transverse, RWD
+  longitudinal V6, AWD transfer case); variants and templates provide real
+  mechanical differences without pretending a free-form engine editor is
+  implemented.
+\end{itemize}
+Unsupported options are not exposed in the widget.
+
+\section{Compatibility system}
+\code{VehicleCompatibility::check} evaluates declarative part metadata against
+the vehicle configuration: compatible vehicle category list, required config
+keys (for exact/string/array values, e.g. drive layout or seat count) and
+numeric bounds via \code{<key>Min}/\code{<key>Max} (e.g.
+\code{wheelRadiusMin}/\code{wheelRadiusMax}). Before installing a part the
+controller verifies the slot exists on the vehicle, the part supports the
+slot pattern (\code{wheel.*}, \code{brake.*}, \code{seat.*}, \code{grille.front}),
+and compatibility passes; otherwise it returns a clear reason (for example
+wheel radius outside range or wrong vehicle category) and refuses the action.
+The UI shows compatibility status for the selected part and disables/refuses
+invalid installs with the reason. There is no general constraint solver.
+
+\section{Real-time preview and variants}
+Configuration changes update the active vehicle instance immediately;
+\code{MyApp::syncVehicleLabRuntime} sees the controller revision change and
+re-stamps the vehicle layer through the existing octree raymarch dirty path.
+Replacing a part removes only components in that socket (slot), keeps all
+unrelated components/hierarchy/transforms, and prefixed part materials/
+components do not collide with other systems. Built-in variants (Standard,
+Sport, Luxury, Performance, Off-road) are real definitions with different
+wheels, brakes, suspension/clearance, body dimensions, drivetrains, engines,
+interiors and paint—not merely recolours. The creator can clone them and
+apply further part/material changes, then save as independent user variants.
+
+\section{Persistence and protection}
+User vehicles are saved as versioned \code{.vkvehicle} JSON in the user
+directory; reloading restores components, materials, transforms, sockets and
+configuration; saved custom paint/parts persist. Built-in definitions are
+immutable: save attempts on a built-in automatically branch to a new user
+copy, delete refuses built-ins, and user files are uniquely named by id.
+Duplicate/save-as creates independent documents; editing one does not affect
+another. Deleting a user vehicle that is currently loaded replaces affected
+instances with a built-in fallback rather than leaving dangling references.
+
+\section{Validation and limitations}
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+CPU tests create a custom vehicle from a template, verify it gets a new user
+id and is not built-in, change paint, save, reload the library from disk to
+verify persistence, save as a second independent variant, add an independent
+SUV instance, verify edits on one instance do not affect another, verify
+incompatible wheel part rejection with reason, verify compatible wheel/
+brake/seat/grille part installation and check built-in deletion/overwrite
+protection.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+Visual validation of customized configurations and loading multiple created
+vehicles in the scene remains queued.
+
+\section{Limitations and future improvements}
+The creator uses templates/variants plus socket parts rather than arbitrary
+parametric body/chassis regeneration from sliders; changing dimensions beyond
+built-in templates is not exposed because geometry/suspension/engine placement
+would need re-derivation. Part parameter overrides (beyond variants) are not
+exposed in the UI. Future work could add parametric dimension editing with
+validation-driven panel/wheelbase regeneration and package dependency graphs.
+
+\end{document}
