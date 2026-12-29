@@ -143,7 +143,7 @@
         "posturalSwayAmplitude": 0.25,
         "microMotionEnabled": true,
         "visualizationMode": "complete",
-        "visibleLayerMask": 32767
+        "visibleLayerMask": 2097151
       },
       "regions": {
         "head": {

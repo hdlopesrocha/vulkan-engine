@@ -96,6 +96,14 @@ public:
     const CharacterAnatomyProfile& editProfile() const { return editProfile_; }
     bool commitAnatomyEdit(uint64_t dirtyRegionMask =
                                kAllCharacterRegionsMask);
+    // Applies a centralized skeletal morphology preset (Male/Female/Custom),
+    // rebuilds the authoritative skeleton/landmarks/geometry and persists the
+    // resulting profile through the normal edit pipeline.
+    bool applySkeletalProfilePreset(SkeletalProfilePreset preset);
+    // Optional single-bone inspection filter (index into the skeleton or -1
+    // for all bones), applied on top of the active visualization mode.
+    void setInspectedBone(int boneIndexOrMinusOne);
+    int inspectedBone() const { return inspectedBone_; }
     // Lightweight commit for persistent movement-only edits: validates and
     // updates the character profile without rebuilding anatomy geometry.
     bool commitMovementEdit();
@@ -412,6 +420,7 @@ private:
     bool configured_ = false;
     bool poseDirty_ = true;
     bool profileDirty_ = false;
+    int inspectedBone_ = -1;
     bool activationDirty_ = false;
     bool bodiesDirty_ = true;
     bool breathingDriven_ = false;

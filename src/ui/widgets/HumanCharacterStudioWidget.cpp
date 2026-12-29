@@ -76,6 +76,7 @@ const char* kSections[] = {
     "Voice & Speech",
     "Anatomy Explorer",
     "Validation Cameras",
+    "Skeletal Profile, Dentition & Brain",
     "Character Diagnostics",
 };
 
@@ -207,7 +208,8 @@ void HumanCharacterStudioWidget::render() {
         case 19: renderVoiceEditor(); break;
         case 20: renderAnatomyExplorer(); break;
         case 21: renderValidationCameras(); break;
-        case 22: renderDiagnostics(); break;
+        case 22: renderSkeletalAnatomyEditor(); break;
+        case 23: renderDiagnostics(); break;
         default: renderDiagnostics(); break;
     }
 }
@@ -221,6 +223,8 @@ void HumanCharacterStudioWidget::renderOverview() {
     ImGui::Text("Body type: %s   Height: %.2f m",
                 bodyTypePresetDisplayName(profile.bodyType),
                 profile.proportions.height);
+    ImGui::Text("Skeletal profile: %s",
+                skeletalProfilePresetDisplayName(profile.skeletal.preset));
     ImGui::Separator();
     ImGui::Text("Regions: %u / %u visible", diag.visibleRegionCount,
                 diag.regionCount);
@@ -2932,6 +2936,237 @@ void HumanCharacterStudioWidget::renderVoiceEditor() {
                     controller_->speechRecognition().finalCount());
         if (!speechTranscript_.empty())
             ImGui::Text("Transcript: %s", speechTranscript_.c_str());
+    }
+}
+
+
+void HumanCharacterStudioWidget::renderSkeletalAnatomyEditor() {
+    CharacterAnatomyProfile& profile = controller_->editProfile();
+    ImGui::TextWrapped(
+        "Shared adult skeletal morphology: Male, Female and Custom profiles "
+        "drive the authoritative skeleton, landmarks, bone geometry, dentition, "
+        "brain envelope and soft-tissue warp with centralized anthropometric "
+        "reference measurements.");
+    SkeletalMorphology& sk = profile.skeletal;
+    if (ImGui::BeginCombo("Skeletal Profile",
+                          skeletalProfilePresetDisplayName(sk.preset))) {
+        for (size_t i = 0; i < kSkeletalProfilePresetCount; ++i) {
+            const auto preset = static_cast<SkeletalProfilePreset>(i);
+            if (ImGui::Selectable(skeletalProfilePresetDisplayName(preset),
+                                  sk.preset == preset)) {
+                controller_->applySkeletalProfilePreset(preset);
+                break;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled(
+        "Reference stature: %.2f m (preset); current profile stature %.2f m",
+        skeletalProfileReferenceStatureMeters(sk.preset),
+        profile.proportions.height);
+    bool changed = false;
+    if (ImGui::CollapsingHeader("Girdle, Limb & Robusticity")) {
+        changed |= ImGui::SliderFloat("Robusticity", &sk.robusticity, 0.80f, 1.20f);
+        changed |= ImGui::SliderFloat("Shoulder Breadth Scale",
+                                      &sk.shoulderBreadthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Clavicle Length Scale",
+                                      &sk.clavicleLengthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Thoracic Width Scale",
+                                      &sk.thoracicWidthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Thoracic Depth Scale",
+                                      &sk.thoracicDepthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Rib Cage Length Scale",
+                                      &sk.ribcageLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Humerus Length Scale",
+                                      &sk.humerusLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Forearm Length Scale",
+                                      &sk.forearmLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Femur Length Scale",
+                                      &sk.femurLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Tibia Length Scale",
+                                      &sk.tibiaLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Hand Length Scale",
+                                      &sk.handLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Foot Length Scale",
+                                      &sk.footLengthScale, 0.88f, 1.12f);
+    }
+    if (ImGui::CollapsingHeader("Pelvic Morphology")) {
+        changed |= ImGui::SliderFloat("Pelvic Width Scale",
+                                      &sk.pelvicWidthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Pelvic Depth Scale",
+                                      &sk.pelvicDepthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Inlet AP Scale",
+                                      &sk.pelvicInletApScale, 0.80f, 1.20f);
+        changed |= ImGui::SliderFloat("Inlet Transverse Scale",
+                                      &sk.pelvicInletTransverseScale, 0.80f, 1.20f);
+        changed |= ImGui::SliderFloat("Subpubic Angle (deg)",
+                                      &sk.subpubicAngleDeg, 55.0f, 110.0f);
+        changed |= ImGui::SliderFloat("Iliac Flare (deg)",
+                                      &sk.iliacFlareDeg, 4.0f, 28.0f);
+        changed |= ImGui::SliderFloat("Sacrum Width Scale",
+                                      &sk.sacrumWidthScale, 0.80f, 1.20f);
+        changed |= ImGui::SliderFloat("Sacrum Length Scale",
+                                      &sk.sacrumLengthScale, 0.80f, 1.20f);
+        changed |= ImGui::SliderFloat("Sacrum Tilt (deg)",
+                                      &sk.sacrumTiltDeg, 20.0f, 55.0f);
+        changed |= ImGui::SliderFloat("Ischial Spacing Scale",
+                                      &sk.ischialTuberositySpacingScale, 0.80f, 1.20f);
+        changed |= ImGui::SliderFloat("Acetabular Spacing Scale",
+                                      &sk.acetabularSpacingScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Acetabular Anteversion (deg)",
+                                      &sk.acetabularAnteversionDeg, 5.0f, 35.0f);
+        changed |= ImGui::SliderFloat("Femoral Neck Angle (deg)",
+                                      &sk.femoralNeckAngleDeg, 110.0f, 140.0f);
+        changed |= ImGui::SliderFloat("Femoral Head Scale",
+                                      &sk.femoralHeadScale, 0.85f, 1.15f);
+        ImGui::TextDisabled(
+            "Measured inlet %.0f x %.0f mm, outlet %.0f x %.0f mm, "
+            "ischial spacing %.0f mm, acetabular spacing %.0f mm",
+            sk.pelvicInletApM(profile.proportions.height) * 1000.0f,
+            sk.pelvicInletTransverseM(profile.proportions.height) * 1000.0f,
+            sk.pelvicOutletApM(profile.proportions.height) * 1000.0f,
+            sk.pelvicOutletTransverseM(profile.proportions.height) * 1000.0f,
+            sk.ischialTuberositySpacingM(profile.proportions.height) * 1000.0f,
+            sk.acetabularSpacingM(profile.proportions.height) * 1000.0f);
+    }
+    if (ImGui::CollapsingHeader("Craniofacial & Brain")) {
+        changed |= ImGui::SliderFloat("Cranial Length Scale",
+                                      &sk.cranialLengthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Cranial Width Scale",
+                                      &sk.cranialWidthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Cranial Height Scale",
+                                      &sk.cranialHeightScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Facial Width Scale",
+                                      &sk.facialWidthScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Facial Height Scale",
+                                      &sk.facialHeightScale, 0.88f, 1.12f);
+        changed |= ImGui::SliderFloat("Forehead Slope (deg)",
+                                      &sk.foreheadSlopeDeg, 4.0f, 26.0f);
+        changed |= ImGui::SliderFloat("Brow Ridge Scale",
+                                      &sk.browRidgeScale, 0.65f, 1.35f);
+        changed |= ImGui::SliderFloat("Chin Projection Scale",
+                                      &sk.chinProjectionScale, 0.75f, 1.25f);
+        changed |= ImGui::SliderFloat("Brain Length Scale",
+                                      &sk.brainLengthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Brain Width Scale",
+                                      &sk.brainWidthScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Brain Height Scale",
+                                      &sk.brainHeightScale, 0.85f, 1.15f);
+        changed |= ImGui::SliderFloat("Brain Volume Scale",
+                                      &sk.brainVolumeScale, 0.85f, 1.15f);
+        const glm::vec3 br = sk.brainDimensionsM(profile.proportions.height);
+        ImGui::TextDisabled(
+            "Brain %.0f W x %.0f L x %.0f H mm, %.2f L; "
+            "cranial vault %.0f W x %.0f L x %.0f H mm",
+            br.x * 1000.0f, br.z * 1000.0f, br.y * 1000.0f,
+            sk.brainVolumeLitres(profile.proportions.height),
+            sk.neurocraniumDimensionsM(profile.proportions.height).x * 1000.0f,
+            sk.neurocraniumDimensionsM(profile.proportions.height).z * 1000.0f,
+            sk.neurocraniumDimensionsM(profile.proportions.height).y * 1000.0f);
+    }
+    if (ImGui::CollapsingHeader("Individual Variation & Age")) {
+        changed |= ImGui::SliderFloat("Asymmetry", &sk.asymmetry, -1.0f, 1.0f);
+        changed |= ImGui::SliderFloat("Age (years)", &sk.ageYears, 18.0f, 85.0f);
+    }
+    if (changed) {
+        profile.sanitize();
+        controller_->commitAnatomyEdit(kAllCharacterRegionsMask);
+    }
+    ImGui::Separator();
+    ImGui::Text("Dentition");
+    CharacterDentalProfile& dental = profile.dental;
+    bool dentalChanged = false;
+    dentalChanged |= ImGui::Checkbox("Permanent Dentition",
+                                     &dental.permanentDentition);
+    dentalChanged |= ImGui::Checkbox("Primary Dentition",
+                                     &dental.primaryDentition);
+    dentalChanged |= ImGui::Checkbox("Third Molars Present",
+                                     &dental.thirdMolarsPresent);
+    dentalChanged |= ImGui::SliderFloat("Arch Width Scale",
+                                        &dental.archWidthScale, 0.85f, 1.15f);
+    dentalChanged |= ImGui::SliderFloat("Tooth Size Scale",
+                                        &dental.toothSizeScale, 0.85f, 1.15f);
+    dentalChanged |= ImGui::SliderFloat("Spacing Scale",
+                                        &dental.spacingScale, 0.90f, 1.10f);
+    dentalChanged |= ImGui::SliderFloat("Rotation Variation (deg)",
+                                        &dental.rotationVariationDeg, 0.0f, 12.0f);
+    dentalChanged |= ImGui::SliderFloat("Overjet (mm)",
+                                        &dental.overjetMm, 0.0f, 6.0f);
+    dentalChanged |= ImGui::SliderFloat("Overbite (mm)",
+                                        &dental.overbiteMm, 0.0f, 5.0f);
+    if (ImGui::CollapsingHeader("Individual Tooth Visibility")) {
+        selectedTooth_ = std::clamp(selectedTooth_, 0,
+                                    static_cast<int>(kDentalToothCount) - 1);
+        const auto tooth = static_cast<DentalToothId>(selectedTooth_);
+        ImGui::Text("Selected tooth: %s (FDI %d)",
+                    dentalToothDisplayName(tooth),
+                    dentalToothFdiNumber(tooth));
+        for (size_t i = 0; i < kDentalToothCount; ++i) {
+            const auto id = static_cast<DentalToothId>(i);
+            bool visible = (dental.visibleTeethMask &
+                            (1u << static_cast<uint32_t>(id))) != 0u;
+            ImGui::PushID(static_cast<int>(i) + 3000);
+            if (ImGui::Checkbox(dentalToothDisplayName(id), &visible)) {
+                if (visible)
+                    dental.visibleTeethMask |= (1u << static_cast<uint32_t>(id));
+                else
+                    dental.visibleTeethMask &= ~(1u << static_cast<uint32_t>(id));
+                dentalChanged = true;
+            }
+            ImGui::PopID();
+        }
+    }
+    if (dentalChanged) {
+        profile.sanitize();
+        controller_->commitAnatomyEdit(
+            characterRegionBit(CharacterRegion::Mouth));
+    }
+    ImGui::Separator();
+    ImGui::Text("Anatomical Inspection");
+    struct ModeButton { const char* label; CharacterVisualizationMode mode; };
+    const ModeButton buttons[] = {
+        {"Complete Character", CharacterVisualizationMode::Complete},
+        {"Complete Skeleton", CharacterVisualizationMode::Skeleton},
+        {"Skull", CharacterVisualizationMode::Skull},
+        {"Spine", CharacterVisualizationMode::Spine},
+        {"Rib Cage", CharacterVisualizationMode::RibCage},
+        {"Shoulder Girdle", CharacterVisualizationMode::ShoulderGirdle},
+        {"Pelvis", CharacterVisualizationMode::Pelvis},
+        {"Dentition", CharacterVisualizationMode::Dentition},
+        {"Dental Enamel", CharacterVisualizationMode::DentalEnamel},
+        {"Dental Dentin", CharacterVisualizationMode::DentalDentin},
+        {"Dental Pulp", CharacterVisualizationMode::DentalPulp},
+        {"Dental Cementum", CharacterVisualizationMode::DentalCementum},
+        {"Periodontal Ligament", CharacterVisualizationMode::DentalLigament},
+        {"Brain / Cranial", CharacterVisualizationMode::Brain},
+    };
+    for (const ModeButton& button : buttons) {
+        if (ImGui::Button(button.label))
+            controller_->setVisualizationLayers(button.mode, 0u);
+        if (&button != &buttons[sizeof(buttons) / sizeof(buttons[0]) - 1] &&
+            ((&button - buttons) % 4) != 3)
+            ImGui::SameLine();
+    }
+    ImGui::Separator();
+    ImGui::Text("Individual Bone Inspection");
+    const CharacterSkeleton& skeleton = controller_->character().skeleton();
+    const int inspected = controller_->inspectedBone();
+    ImGui::TextDisabled("Active filter: %s",
+                        inspected >= 0 && inspected < static_cast<int>(
+                            skeleton.boneCount())
+                            ? characterBoneDisplayName(
+                                  skeleton.boneAt(static_cast<size_t>(inspected)).id)
+                            : "All bones");
+    if (ImGui::Button("Show All Bones")) controller_->setInspectedBone(-1);
+    if (ImGui::BeginCombo("Inspect Single Bone", "Select bone")) {
+        for (size_t i = 0; i < skeleton.boneCount(); ++i) {
+            const CharacterBoneId id = skeleton.boneAt(i).id;
+            if (ImGui::Selectable(characterBoneDisplayName(id),
+                                  inspected == static_cast<int>(i))) {
+                controller_->setInspectedBone(static_cast<int>(i));
+            }
+        }
+        ImGui::EndCombo();
     }
 }
 

@@ -42,6 +42,7 @@ private:
     void renderVoiceEditor();
     void renderAnatomyExplorer();
     void renderValidationCameras();
+    void renderSkeletalAnatomyEditor();
     void renderDiagnostics();
 
     HumanCharacterStudioController* controller_ = nullptr;
@@ -49,6 +50,7 @@ private:
     int faceSubPage_ = 0;
     int selectedRegion_ = 0;
     int selectedBone_ = 0;
+    int selectedTooth_ = 0;
     int selectedMuscle_ = 0;
     int selectedTendon_ = 0;
     int selectedFascia_ = 0;

@@ -11,6 +11,7 @@
 #include "src/geometry/character/CharacterSurfaceGroup.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <chrono>
 #include <cctype>
@@ -135,6 +136,16 @@ bool regionAllowedByVisualization(CharacterVisualizationMode mode,
                    region == CharacterRegion::RightFoot ||
                    region == CharacterRegion::LeftLowerLeg ||
                    region == CharacterRegion::RightLowerLeg;
+        case CharacterVisualizationMode::Dentition:
+        case CharacterVisualizationMode::DentalEnamel:
+        case CharacterVisualizationMode::DentalDentin:
+        case CharacterVisualizationMode::DentalPulp:
+        case CharacterVisualizationMode::DentalCementum:
+        case CharacterVisualizationMode::DentalLigament:
+            return region == CharacterRegion::Mouth;
+        case CharacterVisualizationMode::Brain:
+            return region == CharacterRegion::Head ||
+                   region == CharacterRegion::Neck;
         default:
             return true;
     }
@@ -388,7 +399,8 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               const SkeletonPose& pose, float timeSeconds,
                               std::vector<glm::vec4>& words,
                               std::vector<DynamicSdfBodyGpu>& bodies,
-                              PackedCharacterBodyInfo* outInfo) {
+                              PackedCharacterBodyInfo* outInfo,
+                              int inspectedBone = -1) {
     if (!instance.initialized()) return false;
     const uint32_t layerMask = profile.effectiveLayerMask();
     const CharacterVisualizationMode mode = profile.visualizationMode;
@@ -409,6 +421,13 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
         if ((layerMask & anatomicalLayerBit(prim.layer)) == 0u) continue;
         if (!instance.isRegionVisible(prim.region)) continue;
         if (!regionAllowedByVisualization(mode, prim.region)) continue;
+        if (!characterVisualizationBoneAllowed(
+                mode, static_cast<uint32_t>(prim.bone)))
+            continue;
+        if (inspectedBone >= 0 &&
+            static_cast<uint32_t>(prim.bone) !=
+                static_cast<uint32_t>(inspectedBone))
+            continue;
         if (mode == CharacterVisualizationMode::DeepMuscles &&
             (prim.layer != AnatomicalLayer::Muscle || prim.depthLayer == 0u))
             continue;
@@ -651,6 +670,18 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
 
     editProfile_ = character_.anatomyProfile();
     editProfile_.sanitize();
+    if (const char* profileEnv = std::getenv("VULKAN_HUMAN_ANATOMY_PROFILE")) {
+        SkeletalProfilePreset preset = SkeletalProfilePreset::Custom;
+        if (skeletalProfilePresetFromKey(profileEnv, preset)) {
+            editProfile_.applySkeletalPreset(preset);
+            std::string profileError;
+            if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                              kAllCharacterRegionsMask)) {
+                std::cerr << "[HumanCharacter] profile override failed: "
+                          << profileError << std::endl;
+            }
+        }
+    }
     // Load furniture, walls/benches and dynamic interaction props from the
     // scene document (static document objects + sceneConfiguration.interaction
     // metadata). Ground/terrain remains the analytic CharacterGroundSurface.
@@ -1837,6 +1868,25 @@ bool HumanCharacterStudioController::commitMovementEdit() {
     return true;
 }
 
+void HumanCharacterStudioController::setInspectedBone(int boneIndexOrMinusOne) {
+    inspectedBone_ = boneIndexOrMinusOne >= 0 &&
+        boneIndexOrMinusOne < static_cast<int>(kCharacterBoneCount)
+        ? boneIndexOrMinusOne : -1;
+    if (configured_) commitAnatomyEdit(0);
+}
+
+bool HumanCharacterStudioController::applySkeletalProfilePreset(
+    SkeletalProfilePreset preset) {
+    if (!configured_) return false;
+    editProfile_.applySkeletalPreset(preset);
+    const bool ok = commitAnatomyEdit(kAllCharacterRegionsMask);
+    if (ok) {
+        landmarks_ = AnatomicalLandmarkCatalogue::createDefaultHuman(
+            character_.skeleton());
+    }
+    return ok;
+}
+
 bool HumanCharacterStudioController::commitAnatomyEdit(
     uint64_t dirtyRegionMask) {
     if (!configured_) return false;
@@ -1852,6 +1902,9 @@ bool HumanCharacterStudioController::commitAnatomyEdit(
                   << error << std::endl;
         return false;
     }
+    if (configured_)
+        landmarks_ = AnatomicalLandmarkCatalogue::createDefaultHuman(
+            character_.skeleton());
     jawOpen_ = editProfile_.face.jawOpen;
     leftEyeBlink_ = editProfile_.face.blinkLeft;
     rightEyeBlink_ = editProfile_.face.blinkRight;
@@ -3889,7 +3942,7 @@ void HumanCharacterStudioController::rebuildBodies() {
     PackedCharacterBodyInfo primaryInfo;
     appendCharacterFieldBody(character_, profile, character_.pose(),
                              sceneTimeSeconds_, characterWords_, bodies_,
-                             &primaryInfo);
+                             &primaryInfo, inspectedBone_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

@@ -71,6 +71,16 @@ bool CharacterInstance::initialize(const CharacterDefinition& definition,
     shutdown();
     if (!definition.validate(error)) return false;
     definition_ = definition;
+    // The viewer's authoritative rest hierarchy follows the persisted
+    // skeletal morphology/stature profile (identity for neutral defaults),
+    // preserving any joint constraints authored on the incoming definition.
+    {
+        CharacterSkeleton built(definition_.anatomy.skeletal,
+                                definition_.anatomy.proportions.height);
+        for (const SkeletonBone& oldBone : definition_.skeleton.bones())
+            built.setJointConstraint(oldBone.id, oldBone.joint);
+        definition_.skeleton = built;
+    }
     library_ = &library;
     regionVisible_.fill(true);
     for (size_t i = 0; i < kCharacterRegionCount; ++i) {
@@ -221,6 +231,18 @@ bool CharacterInstance::setAnatomyProfile(const CharacterAnatomyProfile& profile
                                           std::string* error,
                                           uint64_t dirtyRegionMask) {
     if (!profile.validate(error)) return false;
+    const bool skeletonChanged =
+        !definition_.anatomy.skeletal.sameAs(profile.skeletal) ||
+        std::abs(definition_.anatomy.proportions.height -
+                 profile.proportions.height) > 1.0e-6f;
+    if (skeletonChanged) {
+        CharacterSkeleton next(profile.skeletal, profile.proportions.height);
+        for (const SkeletonBone& oldBone : definition_.skeleton.bones())
+            next.setJointConstraint(oldBone.id, oldBone.joint);
+        definition_.skeleton = next;
+        anatomyDeformer_.setSkeleton(definition_.skeleton);
+        dirtyRegionMask = kAllCharacterRegionsMask;
+    }
     definition_.anatomy = profile;
     anatomyDeformer_.setProfile(profile, dirtyRegionMask);
     return true;
