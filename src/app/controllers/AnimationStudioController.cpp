@@ -2162,6 +2162,58 @@ void AnimationStudioController::applyCameraValue(const std::unordered_map<std::s
 
 void AnimationStudioController::applyValues(const std::unordered_map<std::string, AnimationValue>& values) {
     if (!app_) return;
+    // Live SDF brush preview tracks: drive the same BrushEntry consumed by
+    // BrushPreviewController and the solid PAINT/REMOVE test, without UI.
+    if (!values.empty()) {
+        std::vector<BrushEntry>& entries = app_->brushManager.entries;
+        if (entries.empty()) app_->brushManager.addEntry();
+        BrushEntry* preview = app_->brushManager.getSelectedEntry();
+        if (preview) {
+            for (const auto& [id, value] : values) {
+                if (id.rfind("brush.preview.", 0) != 0) continue;
+                if (id == "brush.preview.enabled") { preview->renderEnabled = value.boolValue(); continue; }
+                if (id == "brush.preview.position") { preview->translate = value.vec3(); continue; }
+                if (id == "brush.preview.rotation") { preview->rot = glm::normalize(value.quat()); continue; }
+                if (id == "brush.preview.scale") {
+                    preview->scale = glm::max(value.vec3(), glm::vec3(0.01f));
+                    continue;
+                }
+                if (id == "brush.preview.sdfType") {
+                    preview->sdfType = std::clamp(value.intValue(), 0, 12);
+                    continue;
+                }
+                if (id == "brush.preview.brushMode") {
+                    preview->brushMode = std::clamp(value.intValue(), 0, 2);
+                    continue;
+                }
+                if (id == "brush.preview.materialIndex") {
+                    preview->materialIndex = value.intValue();
+                    continue;
+                }
+                if (id == "brush.preview.opacity") {
+                    preview->opacity = std::clamp(value.component(0), 0.0f, 1.0f);
+                    continue;
+                }
+                if (id == "brush.preview.hsv") { preview->hsv = value.vec3(); continue; }
+                if (id == "brush.preview.minSize") {
+                    preview->minSize = std::max(0.05f, value.component(0));
+                    continue;
+                }
+                if (id == "brush.preview.useEffect") { preview->useEffect = value.boolValue(); continue; }
+                if (id == "brush.preview.effectType") {
+                    preview->effectType = std::clamp(value.intValue(), 0, 5);
+                    continue;
+                }
+                if (id == "brush.preview.effectAmplitude") { preview->effectAmplitude = value.component(0); continue; }
+                if (id == "brush.preview.effectFrequency") { preview->effectFrequency = std::max(1.0e-6f, value.component(0)); continue; }
+                if (id == "brush.preview.effectThreshold") { preview->effectThreshold = std::clamp(value.component(0), 0.0f, 1.0f); continue; }
+                if (id == "brush.preview.effectCellSize") { preview->effectCellSize = std::max(0.1f, value.component(0)); continue; }
+                if (id == "brush.preview.effectContrast") { preview->effectContrast = value.component(0); continue; }
+                if (id == "brush.preview.sweep") { preview->sweepMode = value.boolValue(); continue; }
+                if (id == "brush.preview.sweepStart") { preview->previousTranslate = value.vec3(); continue; }
+            }
+        }
+    }
     applyAnimationEffects(values);
     app_->humanCharacterController_.applyAnimationValues(values);
     // Weather selection changes first (they rewrite weather-driven blocks),

@@ -424,6 +424,80 @@ void testImagesTextAndOrdering() {
     check(hasBlueGlyph, "top-most layer wins in bottom-to-top compositing order");
 }
 
+
+void testTimedTextWindow() {
+    OverlayLayer caption;
+    caption.id = "timed-caption";
+    caption.type = OverlayLayerType::Text;
+    caption.text = "TIMED";
+    caption.fontPath = "assets/fonts/Rajdhani-SemiBold.ttf";
+    caption.fontSize = 32.0f;
+    caption.lineHeight = 32.0f;
+    caption.x = 200.0f;
+    caption.y = 40.0f;
+    caption.opacity = 1.0f;
+    caption.color = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
+    caption.shadow = false;
+    caption.startTimeSeconds = 1.0;
+    caption.endTimeSeconds = 3.0;
+    caption.fadeInSeconds = 0.5f;
+    caption.fadeOutSeconds = 0.5f;
+    check(caption.validate(nullptr), "timed text overlay validates");
+
+    OverlayCompositor compositor({caption});
+    std::string err;
+    check(compositor.prepare(&err), "timed text overlay prepares");
+    auto frameBefore = makeBaseFrame();
+    const auto base = makeBaseFrame();
+    check(compositor.composite(frameBefore, kWidth, kHeight, 0.99, &err) &&
+              frameBefore == base,
+          "timed text is absent before its start time");
+    auto framePeak = makeBaseFrame();
+    check(compositor.composite(framePeak, kWidth, kHeight, 2.0, &err),
+          "timed text composites inside its window");
+    check(boxDifferenceCount(framePeak, base, 190, 250, 420, 330) > 20,
+          "timed text is visible at full opacity inside the window");
+    auto frameFade = makeBaseFrame();
+    check(compositor.composite(frameFade, kWidth, kHeight, 1.15, &err),
+          "timed text composites during fade-in");
+    const int midDiff = boxDifferenceCount(framePeak, base, 190, 250, 420, 330);
+    const int fadeDiff = boxDifferenceCount(frameFade, base, 190, 250, 420, 330);
+    check(fadeDiff > 0 && fadeDiff < midDiff,
+          "fade-in produces partial opacity below the full-window layer");
+    auto frameDuringFadeOut = makeBaseFrame();
+    check(compositor.composite(frameDuringFadeOut, kWidth, kHeight, 2.85, &err),
+          "timed text composites during fade-out");
+    const int fadeOutDiff = boxDifferenceCount(frameDuringFadeOut, base, 190, 250, 420, 330);
+    check(fadeOutDiff > 0 && fadeOutDiff < midDiff,
+          "fade-out produces partial opacity below the full-window layer");
+    auto frameAfter = makeBaseFrame();
+    check(compositor.composite(frameAfter, kWidth, kHeight, 3.0, &err) &&
+              frameAfter == base,
+          "timed text is absent at and after its end time");
+}
+
+void testTimedOverlayValidation() {
+    OverlayLayer layer;
+    layer.type = OverlayLayerType::Text;
+    layer.text = "x";
+    layer.startTimeSeconds = -1.0;
+    std::string err;
+    check(!layer.validate(&err), "negative overlay start time rejected");
+    layer.startTimeSeconds = 2.0;
+    layer.endTimeSeconds = 2.0;
+    check(!layer.validate(&err), "overlay end time <= start time rejected");
+    layer.endTimeSeconds = 1.0;
+    check(!layer.validate(&err), "overlay end before start rejected");
+    layer.endTimeSeconds = 4.0;
+    layer.fadeInSeconds = -0.1f;
+    check(!layer.validate(&err), "negative overlay fade-in rejected");
+    layer.fadeInSeconds = 0.2f;
+    layer.fadeOutSeconds = -0.1f;
+    check(!layer.validate(&err), "negative overlay fade-out rejected");
+    layer.fadeOutSeconds = 0.2f;
+    check(layer.validate(&err), "valid timed overlay window validates");
+}
+
 }  // namespace
 
 int main() {
@@ -431,6 +505,8 @@ int main() {
     testBrandingVideoComposite();
     testBlendModeMath();
     testImagesTextAndOrdering();
+    testTimedTextWindow();
+    testTimedOverlayValidation();
     std::printf("animation overlay test: %d checks, %d failure(s)\n",
                 gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

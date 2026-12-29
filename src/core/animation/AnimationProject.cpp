@@ -600,6 +600,18 @@ void writeOverlayLayers(JsonWriter& w, const std::vector<OverlayLayer>& layers) 
         w.key("y"); w.number(layer.y);
         w.key("width"); w.number(layer.width);
         w.key("height"); w.number(layer.height);
+        if (layer.startTimeSeconds > 0.0) {
+            w.key("startTimeSeconds"); w.number(layer.startTimeSeconds);
+        }
+        if (layer.endTimeSeconds >= 0.0) {
+            w.key("endTimeSeconds"); w.number(layer.endTimeSeconds);
+        }
+        if (layer.fadeInSeconds > 0.0f) {
+            w.key("fadeInSeconds"); w.number(layer.fadeInSeconds);
+        }
+        if (layer.fadeOutSeconds > 0.0f) {
+            w.key("fadeOutSeconds"); w.number(layer.fadeOutSeconds);
+        }
         w.key("imagePath"); w.string(layer.imagePath);
         w.key("videoPath"); w.string(layer.videoPath);
         w.key("videoLoop"); w.boolean(layer.videoLoop);
@@ -663,6 +675,10 @@ bool readOverlayLayers(const geojson::Value* node, std::vector<OverlayLayer>& ou
             if (const auto* v = ln.find(key); v && v->type == geojson::Value::Type::Number)
                 dst = static_cast<float>(v->number);
         };
+        auto getDouble = [&](const char* key, double& dst) {
+            if (const auto* v = ln.find(key); v && v->type == geojson::Value::Type::Number)
+                dst = v->number;
+        };
         getStr("id", layer.id);
         getStr("name", layer.name);
         if (const auto* v = ln.find("type")) {
@@ -697,6 +713,10 @@ bool readOverlayLayers(const geojson::Value* node, std::vector<OverlayLayer>& ou
         getFloat("y", layer.y);
         getFloat("width", layer.width);
         getFloat("height", layer.height);
+        getDouble("startTimeSeconds", layer.startTimeSeconds);
+        getDouble("endTimeSeconds", layer.endTimeSeconds);
+        getFloat("fadeInSeconds", layer.fadeInSeconds);
+        getFloat("fadeOutSeconds", layer.fadeOutSeconds);
         getStr("imagePath", layer.imagePath);
         getStr("videoPath", layer.videoPath);
         getBool("videoLoop", layer.videoLoop);

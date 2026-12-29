@@ -748,6 +748,15 @@ void testOverlayLayers() {
     badText.text = "bad";
     badText.fontSize = 0.0f;
     check(!badText.validate(&err), "text overlay zero font size rejected");
+    OverlayLayer badWindow;
+    badWindow.type = OverlayLayerType::Text;
+    badWindow.text = "bad window";
+    badWindow.startTimeSeconds = 3.0;
+    badWindow.endTimeSeconds = 2.0;
+    check(!badWindow.validate(&err), "overlay end before start rejected");
+    badWindow.endTimeSeconds = 4.0;
+    badWindow.fadeInSeconds = -1.0f;
+    check(!badWindow.validate(&err), "overlay negative fade rejected");
 
     AnimationProject project;
     project.addSequence("Overlay Test");
@@ -767,6 +776,10 @@ void testOverlayLayers() {
     caption.x = 32.0f;
     caption.y = 32.0f;
     caption.blendMode = MaterialBlendMode::Multiply;
+    caption.startTimeSeconds = 1.5;
+    caption.endTimeSeconds = 4.5;
+    caption.fadeInSeconds = 0.25f;
+    caption.fadeOutSeconds = 0.40f;
     active.overlayLayers.push_back(caption);
 
     const std::string json = project.serialize();
@@ -805,6 +818,13 @@ void testOverlayLayers() {
               "custom overlay blend mode round-trips");
         check(text.text == "line one\nline two", "overlay text round-trips");
         checkNear(text.lineHeight, 32.0f, 1e-5f, "overlay font metrics round-trip");
+        check(std::abs(text.startTimeSeconds - 1.5) < 1e-9 &&
+                  std::abs(text.endTimeSeconds - 4.5) < 1e-9,
+              "timed overlay start/end round-trip");
+        checkNear(text.fadeInSeconds, 0.25f, 1e-5f,
+                  "timed overlay fade-in round-trips");
+        checkNear(text.fadeOutSeconds, 0.40f, 1e-5f,
+                  "timed overlay fade-out round-trips");
     }
     const uint64_t hashBefore = project.contentHash();
     project.activeSequence().overlayLayers[0].opacity = 0.25f;

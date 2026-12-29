@@ -99,6 +99,16 @@ bool OverlayLayer::validate(std::string* error) const {
         return fail(error, "overlay position/size must be finite");
     if (width < 0.0f || height < 0.0f)
         return fail(error, "overlay width/height must be non-negative");
+    if (!std::isfinite(startTimeSeconds) || startTimeSeconds < 0.0)
+        return fail(error, "overlay startTimeSeconds must be finite and non-negative");
+    if (!std::isfinite(endTimeSeconds) || endTimeSeconds < -1.0)
+        return fail(error, "overlay endTimeSeconds must be finite and >= -1");
+    if (endTimeSeconds >= 0.0 && endTimeSeconds <= startTimeSeconds)
+        return fail(error, "overlay endTimeSeconds must be greater than startTimeSeconds");
+    if (!finite(fadeInSeconds) || fadeInSeconds < 0.0f)
+        return fail(error, "overlay fadeInSeconds must be non-negative");
+    if (!finite(fadeOutSeconds) || fadeOutSeconds < 0.0f)
+        return fail(error, "overlay fadeOutSeconds must be non-negative");
     if (!finite3(chromaKeyColor) || chromaKeyColor.x < 0.0f ||
         chromaKeyColor.x > 1.0f || chromaKeyColor.y < 0.0f ||
         chromaKeyColor.y > 1.0f || chromaKeyColor.z < 0.0f ||

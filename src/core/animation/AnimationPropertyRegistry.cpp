@@ -746,4 +746,50 @@ void AnimationPropertyRegistry::registerBuiltins() {
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
     add("masonry.debrisAmount", "Debris Amount", "Real Brick Destruction",
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    // ── Live brush preview ────────────────────────────────────────────────
+    // These properties drive the engine's real SDF brush preview (BrushEntry
+    // in MyApp::brushManager) before the corresponding ApplyBrush command
+    // lands. Values map one-to-one onto BrushEntry fields; the preview itself
+    // is rendered by the existing BrushSdfRenderer/PostProcess pass.
+    const char* brushCategory = "Brush Preview";
+    add("brush.preview.enabled", "Preview Enabled", brushCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("brush.preview.position", "Preview Position", brushCategory,
+        AnimationValueType::Vec3, InterpolationMode::Linear);
+    add("brush.preview.rotation", "Preview Rotation", brushCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("brush.preview.scale", "Preview Scale", brushCategory,
+        AnimationValueType::Vec3, InterpolationMode::Linear);
+    add("brush.preview.sdfType", "Preview SDF Type", brushCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 12.0f);
+    add("brush.preview.brushMode", "Preview Operation", brushCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 2.0f);
+    add("brush.preview.materialIndex", "Preview Material", brushCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 112.0f);
+    add("brush.preview.opacity", "Preview Opacity", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("brush.preview.hsv", "Preview HSV", brushCategory,
+        AnimationValueType::Vec3, InterpolationMode::Linear);
+    add("brush.preview.minSize", "Preview Min Size", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 4096.0f);
+    add("brush.preview.useEffect", "Preview Effect Enabled", brushCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("brush.preview.effectType", "Preview Effect Type", brushCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 5.0f);
+    add("brush.preview.effectAmplitude", "Preview Effect Amplitude", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4096.0f);
+    add("brush.preview.effectFrequency", "Preview Effect Frequency", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0001f, 1.0f);
+    add("brush.preview.effectThreshold", "Preview Effect Threshold", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("brush.preview.effectCellSize", "Preview Effect Cell Size", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 1.0f, 4096.0f);
+    add("brush.preview.effectContrast", "Preview Effect Contrast", brushCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, -4.0f, 4.0f);
+    add("brush.preview.sweep", "Preview Sweep Mode", brushCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("brush.preview.sweepStart", "Preview Sweep Start", brushCategory,
+        AnimationValueType::Vec3, InterpolationMode::Linear);
+
+
 }

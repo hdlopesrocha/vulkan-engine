@@ -38,6 +38,15 @@ struct OverlayLayer {
     float width = 0.0f;
     float height = 0.0f;
 
+    // Optional sequence-local visibility window (seconds). Defaults keep the
+    // historical behaviour: visible from time zero for the whole sequence.
+    // endTimeSeconds < 0 means "until the end of the sequence". Fade ramps
+    // are applied to the layer opacity inside the window.
+    double startTimeSeconds = 0.0;
+    double endTimeSeconds = -1.0;
+    float fadeInSeconds = 0.0f;
+    float fadeOutSeconds = 0.0f;
+
     // Image layer.
     std::string imagePath;
 

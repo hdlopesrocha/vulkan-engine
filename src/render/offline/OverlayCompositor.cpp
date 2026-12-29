@@ -697,23 +697,41 @@ bool OverlayCompositor::composite(std::vector<uint8_t>& rgba, uint32_t width,
     for (size_t i = 0; i < impl_->layers.size(); ++i) {
         const OverlayLayer& layer = impl_->layers[i];
         if (!layer.enabled || layer.opacity <= 0.0f) continue;
-        if (layer.type == OverlayLayerType::Image) {
+        if (timeSeconds < layer.startTimeSeconds) continue;
+        if (layer.endTimeSeconds >= 0.0 && timeSeconds >= layer.endTimeSeconds)
+            continue;
+        float envelope = 1.0f;
+        if (layer.fadeInSeconds > 1.0e-6f) {
+            envelope *= static_cast<float>(std::clamp(
+                (timeSeconds - layer.startTimeSeconds) /
+                    static_cast<double>(layer.fadeInSeconds), 0.0, 1.0));
+        }
+        if (layer.fadeOutSeconds > 1.0e-6f && layer.endTimeSeconds >= 0.0) {
+            envelope *= static_cast<float>(std::clamp(
+                (layer.endTimeSeconds - timeSeconds) /
+                    static_cast<double>(layer.fadeOutSeconds), 0.0, 1.0));
+        }
+        if (envelope <= 1.0e-4f) continue;
+        OverlayLayer visible = layer;
+        visible.opacity = std::clamp(layer.opacity * envelope, 0.0f, 1.0f);
+        if (visible.opacity <= 1.0e-4f) continue;
+        if (visible.type == OverlayLayerType::Image) {
             const ImageBitmap& image = impl_->prepared[i].image;
-            compositeBitmap(rgba, width, height, layer, image.rgba.data(),
+            compositeBitmap(rgba, width, height, visible, image.rgba.data(),
                             image.width, image.height);
-        } else if (layer.type == OverlayLayerType::Video) {
+        } else if (visible.type == OverlayLayerType::Video) {
             OverlayVideoDecoder* decoder = impl_->prepared[i].video.get();
             if (!decoder) continue;
             const uint8_t* pixels = nullptr;
             int videoWidth = 0, videoHeight = 0;
-            const double localTime = timeSeconds - static_cast<double>(layer.videoStartSeconds);
-            if (!decoder->frameAt(localTime, layer.videoLoop, pixels, videoWidth,
+            const double localTime = timeSeconds - static_cast<double>(visible.videoStartSeconds);
+            if (!decoder->frameAt(localTime, visible.videoLoop, pixels, videoWidth,
                                   videoHeight, error)) {
                 return false;
             }
-            compositeBitmap(rgba, width, height, layer, pixels, videoWidth, videoHeight);
+            compositeBitmap(rgba, width, height, visible, pixels, videoWidth, videoHeight);
         } else {
-            compositeText(rgba, width, height, layer, impl_->prepared[i].text);
+            compositeText(rgba, width, height, visible, impl_->prepared[i].text);
         }
     }
     return true;
