@@ -1145,3 +1145,28 @@ plant biomass/flower potential, deposits same-species pollination service and
 flushes bounded impacts once per step; \code{EcosystemSpeciesProfile} gains
 flowering/pollination traits. See chapter 18 and
 \fpath{src/world/insects/README.md}.
+
+\paragraph{Botanical engine foundation (Tasks 12--26).}
+An additive botanical module under \fpath{src/world/botanical/} sits beside
+the existing tree generator/profile pipeline without replacing SDF rendering
+or legacy \code{TreeParameters}. \code{BotanicalSpeciesDefinition},
+\code{BotanicalPlant}, stable hierarchical seeds and typed invalidation masks
+form species/individual/layer state while \code{BotanicalPlantBridge} maps
+default configurations bit-identically to \code{treeSpecimenParameters}.
+Species-aware procedural models cover bark/wood, analytic leaf morphology and
+distribution, branch hierarchy, root systems, reproductive structures,
+deterministic growth playback, hierarchical wind, ground cover/litter,
+ecological communities/succession, multi-scale LOD streaming, leaf optics/
+canopy light, forest atmosphere, planetary coordinates/tiles and coherent
+environmental fields adapted from existing \code{EnvironmentFieldSample},
+\code{ClimateSample} and \code{WorldGenerationChunkSample} structures.
+GLSL helpers live in \fpath{shaders/includes/botanical/}; additive hooks wire
+bark/wood recipes, leaf-cluster shape encoding, foliage wind, foliage
+transmission and canopy helpers into existing shaders. The existing Tree Lab
+embeds \code{BotanicalLabPanel} as the ``Botanical engine labs'' section for
+presets, previews and diagnostics. All 15 standalone CPU test suites (32,906
+checks) pass; deeper world-generation/renderer wiring, dedicated GPU
+atmosphere/LOD passes, full reference-scene benchmarks and GPU validation
+remain incremental follow-up work. See
+\fpath{docs/botanical_engine_implementation.tex} and
+\fpath{src/world/botanical/README.md}.
