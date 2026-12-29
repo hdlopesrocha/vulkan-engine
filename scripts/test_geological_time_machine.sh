@@ -117,6 +117,24 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/geotime/GeologicalCrossSection.cpp \
     src/world/geotime/GeologicalDebugMap.cpp \
     src/world/geotime/GeologicalTimeMachine.cpp \
+    src/world/geotime/GeologicalRockType.cpp \
+    src/world/geotime/GeologicalRockCatalog.cpp \
+    src/world/geotime/GeologicalWeatheringModel.cpp \
+    src/core/memory/MemoryCategory.cpp \
+    src/core/memory/MemorySubsystem.cpp \
+    src/core/memory/MemoryRegionId.cpp \
+    src/core/memory/MemoryPressureLevel.cpp \
+    src/core/memory/MemoryAllocationOutcome.cpp \
+    src/core/memory/MemoryRequestPriority.cpp \
+    src/core/memory/HostMemoryInfo.cpp \
+    src/core/memory/MemoryBudgetConfig.cpp \
+    src/core/memory/MemoryAccounting.cpp \
+    src/core/memory/MemoryReservation.cpp \
+    src/core/memory/GpuResourceKind.cpp \
+    src/core/memory/GpuMemoryAccounting.cpp \
+    src/core/memory/MemoryRegionResidency.cpp \
+    src/core/memory/MemoryBudgetController.cpp \
+    src/core/memory/MemoryDiagnostics.cpp \
     src/core/io/DocumentJson.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/GeoJsonValue.cpp \
