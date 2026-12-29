@@ -1,0 +1,123 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Cloud and World Environmental Interaction\\\large Phase 6: Dynamic Cloud Shadows, Precipitation and Surface Weather Effects}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Cloud and World Environmental Interaction: Phase 6 Dynamic Cloud Shadows, Precipitation and Surface Weather Effects},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} environmental coupling layer connecting the existing Phase~1--5 clouds, Phase~3 deterministic weather evolution, shared atmosphere, GPU precipitation/surface-water simulation and solid/water/vegetation shading. The same scene-owned weather state and shared GPU data drive atmosphere and surface; no parallel weather, shadow or surface-material system is introduced.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase; build, Maximum-mode GPU captures and measurements await release of the shared render-worktree lock. No unmeasured results are claimed.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing world/weather coupling audit}
+
+\begin{itemize}
+\item \code{Clouds.glsl} exposes \code{cloudSunTransmittanceEx()}, \code{cloudShadowAt()} and \code{cloudLightTransmittance()}. Solid terrain (\code{SolidSurface.glsl}), octree SDF raymarch (\code{RaymarchShadeBody.glsl}, \code{RaymarchDynamicShade.glsl}), grass/vegetation/tree impostors/foliage and water shading already consume this shared cloud-shadow term; cloud lighting uses the same LUT transmittance for sun/Moon.
+\item Cloud shadows are projected through the tier slab from the surface point to the probe height (\code{cloudShadowFieldEx()}) using the SDF/coverage/bump field, with authored softness and strength. Dense overcast/storm response is coarse: weights are fixed per tier and there is no explicit optical-depth integration, slant path or transmittance floor.
+\item \code{WeatherEvolution} (Phase~3) maintains deterministic atmospheric state (humidity, temperature, pressure, stability, vertical motion, convection, cloud water/development, precipitation potential/rate, storm intensity, wind/shear, front and storm cell) and packs it into \code{SkyUniform::cloudDynamicsA..F}; \code{Clouds.glsl::cloudWeatherMods()} turns this into spatial cloud modulators (front/storm/humidity fields).
+\item GPU rain/snow in \code{PostProcessRenderer.frag} is a procedural depth-layered overlay driven uniformly by \code{sky.precipitationFx} and camera/wind; it is not spatially distributed according to the actual precipitating cloud/storm/front regions.
+\item The sparse GPU surface-water simulation (\code{SurfaceWaterSim}, \code{SurfaceWaterGround/Accumulate/Redistribute}, \code{RainParticles}) already stores world-space depth, wetness film, ripple energy and material proxy per metrically-sized cell, applies rain/impacts, evaporation/drainage/runoff and wet material shading in \code{SolidSurface.glsl}. Its rainfall input is uniform across the window, and its material proxy is a coarse brush-id hash rather than a full material response.
+\item \code{WeatherEvolution} already reduces visibility with precipitation/humidity, but surface wetness does not feed back into humidity or local mist; fog is global/planet haze plus a terrain fog map, not coupled to wet surfaces after rain.
+\item Dynamic world lighting already uses cloud shadow on direct sun and Moon; ambient, water reflections and lightning have separate paths. Storm cloud brightness/lightning now use Phase~2 transport, and storm/overcast tint/darkness come from weather presets/evolution.
+\end{itemize}
+
+\section{Shared environmental state and spatial precipitation}
+
+The authoritative shared state remains \code{WeatherEvolutionState} / \code{CloudDynamicsSettings} (global atmospheric fields and moving front/storm cell) plus the existing climate and precipitation blocks. No duplicate environment state is created. Phase~6 adds:
+\begin{itemize}
+\item \code{CloudWeatherMod.precip} (in \code{Clouds.glsl}) derived from the same local weather field (humidity, cloud water, convection, front band, storm cell) so atmosphere/sky/post/cloud renderer all query the same local precipitation distribution.
+\item A compact spatial weather snapshot for the surface-water compute shaders appended to \code{SurfaceWaterParams}: time, humidity, cloud water, storm intensity/centre/radius and front normal/position/strength. The controller fills these from the scene's \code{CloudDynamicsSettings}; the compute shader evaluates the same analytic front/storm/humidity field per cell at its world coordinate.
+\item \code{WeatherEvolutionState} gains \code{surfaceWetness} and \code{evaporationPotential}: precipitation wets the surface state, temperature/solar/wind/humidity control evaporation, and the state feeds back a small humidity/visibility/mist contribution. Weather bundle format extends to 9 with prefix-compatible reading of earlier formats.
+\end{itemize}
+All fields are deterministic, spatially continuous (world-space kilometres/terrain cells) and persisted in the existing bundles.
+
+\section{Dynamic cloud shadows with optical depth}
+
+\subsection{Optical-depth shadow model}
+The existing tier probe evaluates coverage at the profile-dependent probe height, gated by the conservative LOD-aware SDF. Phase~6 treats the projected cloud column as an absorbing/scattering layer:
+\begin{equation}
+  \tau_\mathrm{cloud} = \kappa_s
+  \sum_{\mathrm{tier\ enabled}} w_\mathrm{tier}\, C_\mathrm{tier}(x,z)\,
+  \rho_\mathrm{tier}\,\Big(0.7 + 0.3\,\frac{H_\mathrm{tier}}{600\,\mathrm{m}}\Big)\,
+  \Big(1 + 0.35\big(\tfrac{1}{\max(\hat s_y,0.15)}-1\big)\Big),
+\end{equation}
+where $C_\mathrm{tier}$ is the SDF/coverage/density-modulated shadow coverage proxy, $\rho_\mathrm{tier}$ the tier density multiplier (including weather enhancement), $H_\mathrm{tier}$ slab thickness and $\hat s_y$ the sun elevation component. The slant factor makes lower sun illuminate a longer cloud path while the thickness factor makes deep layers attenuate more than thin wisps. The final transmittance is
+\begin{equation}
+  T_\mathrm{cloud} = \max\!\Big(F_\mathrm{floor},\,\exp(-\tau_\mathrm{cloud})\Big),
+\end{equation}
+with an authored transmittance floor $F_\mathrm{floor}$ preventing completely black terrain under stacked overcast/storm layers while preserving strong storm darkening. Low/medium/high layer weights retain their relative contribution (and remain cheap; the world shaders still call one shared function).
+
+\subsection{Softness, multi-layer and coherence}
+\code{cloudSunTransmittanceEx} scales the authored penumbra softness by cloud altitude above the surface and slab thickness (geometric sun-disc/altitude smear), capped, and applies it consistently to each tier's projected field. Multi-layer contributions accumulate optical depth before the single exponential, so overlapping layers darken smoothly without double-black artifacts. The shadow probe uses the Phase~5 stable \code{shadowDetail} LOD (macro/meso silhouette, no camera-dependent micro/fine), so moving the camera never changes cast shadows, while weather/front/storm evolution and cloud wind drift move the shadow field with the visible formation. Terrain, water, vegetation, foliage, trees, SDF raymarch and grass all already consume the shared transmittance; improving this one junction keeps them spatially consistent, including broad overcast direct attenuation and diffuse ambient separation.
+
+\section{Spatially coherent precipitation and surface rainfall}
+
+\subsection{Visible precipitation}
+In \code{PostProcessRenderer.frag}, when evolution is active, the rain/snow overlay samples \code{cloudWeatherMods} at the approximate low-cloud interaction point along the view ray (or a near-cloud probe fallback) and multiplies the local rain/snow amount by the local precipitation factor (clamped, with global \code{precipitationFx} still controlling total intensity). Rain therefore forms patchy shafts/regions under precipitating cloud water, fronts and storm cells rather than uniform screen-space rain; wind tilt/fall/streak motion remain the existing coherent wind-driven path. When evolution is disabled the factor is exactly 1 and legacy behavior is unchanged.
+
+\subsection{Sparse surface-water compute}
+\code{SurfaceWaterAccumulate.comp} derives its cell world coordinate from the tile/local index and evaluates \code{swSpatialPrecipAt(worldXZ)} from the packed weather snapshot: Gaussian front band plus storm cell plus regional humidity/cloud-water bias, clamped smoothly. Rain depth/wetness accumulation and ripple energy in each cell scale by this local factor, so wet ground forms under the actual precipitation region and dries first in clear/dry gaps. \code{RainParticles.comp} rejection-samples spawn positions by the same factor so drop impacts spatially agree with cell wetness. Because the simulation is already a toroidal world-space sparse pool with bilinear fragment lookup, wetness/rainfall remain seamless across chunk boundaries and large-world traversal; no per-frame allocations or CPU readbacks are added.
+
+\subsection{Material-specific wetness and drying}
+\code{SurfaceWaterGround.comp} and \code{Accumulate.comp} already provide per-cell terramechanics proxy, slope, retention and evaporation; Phase~6 improves the response in \code{SolidSurface.glsl} using the dry material state:
+\begin{itemize}
+\item Porous/rough surfaces (soil, grass, organic ground) darken more and retain a higher wet roughness; dense stone/rock/sand-like surfaces take a more specular wet film and shed water via slope/drainage. The existing material mix weights blend the response per contribution, preserving terrain identity and material mixing.
+\item Standing-water puddles retain the existing smooth mirror/reflection blend; wet films remain distinct from puddles and from intrinsic water materials.
+\item Drying is gradual: the GPU cell wetness decays with \code{wetnessDryingRate}/evaporation and runoff; \code{WeatherEvolution} tracks an aggregated surface-wetness/evaporation potential that persists after rain stops, feeds humidity/visibility and dries slower in cool/humid/calm conditions, faster in warm/sunny/windy conditions.
+\end{itemize}
+
+\section{Humidity, fog, visibility and evaporation feedback}
+
+\code{WeatherEvolution} adds a simple aggregated surface-water reservoir:
+\begin{equation}
+  \dot W_s = k_\mathrm{wet}\,r_p(1-W_s) - k_\mathrm{evap}(T, d, |\vec w|, H)\,W_s,
+\end{equation}
+with evaporation growing with temperature/daylight/wind and decreasing with relative humidity. $W_s$ increases the target humidity slightly and contributes to a low-lying mist term; \code{CloudDynamicsSettings} packs it (plus evaporation potential) in the reserved \code{atmosphereOptics.z/w} channels without growing the UBO. \code{Atmosphere.glsl} adds a bounded low-height humidity/wetness mist extinction when weather evolution is active (height scale ~120\,m, strength scaling with humidity, surface wetness and storm/precip), and visibility-derived haze scales the local/planet fog term. Thus fog/haze increases after rain in humid/cool conditions, thins as wetness dries and visibility recovers, and follows precipitation/front/storm evolution rather than independent fog controls. Existing local terrain fog, cloud shadows and atmospheric LUT scattering remain intact.
+
+\section{Dynamic lighting and storm coupling}
+
+Cloud direct/ambient lighting already follows the Phase~2 transport and Phase~4 planetary LUT; Phase~3 storm/overcast/front fields change cloud coverage, morphology, density, precipitation and lightning. Phase~6 closes the world side: cloud shadow optical depth responds to storm density/thickness, precipitation wets/darkens surfaces and raises water ripples, humidity/wetness raises mist/visibility loss, lightning still illuminates cloud volumes (Phase~2) and surfaces through the existing lightning shading, and clear gaps retain warm direct sunlight against darker cloud-shadowed ground. Surface water receives the same cloud shading/reflections through its existing shading; no second shadow or lighting model is introduced.
+
+\section{Controls, diagnostics and persistence}
+The existing Cloud/Atmosphere/Precipitation/Surface Water widgets remain the control surface. New user-owned controls appended to \code{CloudSettings}: \code{cloudShadowOpticalDepth} (0..2, default 1), \code{cloudShadowOverlapFloor} (0..0.5, default 0.10), plus Phase~6 weather controls already exposed in CloudWidget (humidity/convection/precip/storm), while Surface Water widget exposes accumulation/evaporation/wetness/drying. \code{CloudWidget}'s Lighting/Cloud Shadows area or existing Weather tab exposes the new shadow optical depth/floor controls (absorbed into existing sections to avoid panel bloat). SceneEnvironment format becomes 16; WeatherSystem bundle format 9 (with prefix-compatible v5--8 reading). Headless env overrides (\code{VULKAN_CLOUD_SHADOW_DEPTH}, \code{VULKAN_CLOUD_SHADOW_FLOOR}, precipitation/wetness existing) support A/B captures.
+
+Debug views appended: cloud shadow optical-depth heat, per-layer shadow contribution/overlap, local precipitation distribution, surface wetness/material response (existing debug 114 extended with material flags), humidity/evaporation visibility and local weather state — implemented using the same shared functions; existing cloud/weather/atmosphere debug modes are preserved. Measurements/parameter readouts are in the UI (local conditions/readout text). Evidence/test outputs go to \code{logs/cloud-environment/} and \code{logs/cloud-weather/}.
+
+\section{Performance and validation}
+\code{SurfaceWaterParams} grows by three \code{vec4}s (160 to 208 bytes, header words 40 to 52), keeping the sparse simulation's dispatch count unchanged; spatial factors are a handful of analytic terms per cell/particle with no new buffers or CPU/GPU sync. Shadow evaluation adds a few multiplies/exponential per queried surface pixel (the coverage field probe already dominates), no extra SDF probes; terrain/vegetation/water reuse the single function. Precipitation local factor adds one weather-field evaluation per post pixel only when precipitation/evolution are active. CPU/static tests (\code{tests/cloud_world_interaction_test.cpp}) verify defaults/layout (SurfaceWaterParams 208 B, SkyUniform reserved packing), optical-depth shadow monotonicity/density response/floor/slant path/multi-layer accumulation, LUT spatial precipitation monotonicity and continuity, wetness accumulate/evaporate/dry equations, WeatherEvolution wetness/evaporation/humidity feedback and determinism, format versions and shader/UI source contracts; all cloud/weather/water shaders are statically compiled. GPU validation after lock release will compare old/new captures for scattered cumulus shadows, cloud over water, overcast, approaching/departing storm, localised rain, wet materials/drying, rain on water, fog after rain, large-world traversal and performance. No performance numbers are claimed without measurement.
+
+\section{Limitations}
+The environmental state remains a bounded approximation: one aggregated surface-wetness reservoir feeds humidity/mist rather than a per-material soil hydrology; wetness is spatially explicit in the GPU sparse pool around the camera and temporally aggregated globally for weather feedback; precipitation in the sky overlay is localised by the weather field rather than simulated as 3D shaft geometry; shadows use a projected coverage/optical-depth proxy rather than per-ray volumetric shadow integration. All are deterministic, continuous and designed to reuse existing infrastructure; visual/performance validation awaits lock release.
+\end{document}
