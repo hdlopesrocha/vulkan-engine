@@ -1089,7 +1089,8 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                                               charNoiseHigh.y * 0.012) +
                               nailDorsal * (charNoiseHigh.w * 0.008));
             }
-        } else if (style == RM_CHAR_STYLE_CARTILAGE) {
+        } else if (style == RM_CHAR_STYLE_CARTILAGE ||
+                   style == RM_CHAR_STYLE_NUCLEUS_PULPOSUS) {
             albedo *= 0.92 + 0.12 * rmDynUnitHash(rmDynHashCell(
                 int(floor(local.x * 260.0)), int(floor(local.y * 240.0)),
                 body.meta.x ^ 0x55u));
@@ -1099,6 +1100,51 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             subsurfaceWrap = 0.30;
             subsurfaceStrength = 0.20;
             subsurfaceColor = vec3(0.70, 0.82, 0.84);
+            if (style == RM_CHAR_STYLE_NUCLEUS_PULPOSUS) {
+                albedo = mix(albedo, vec3(0.68, 0.78, 0.84), 0.55);
+                roughness = 0.20;
+                specStrength = 0.50;
+            }
+        } else if (style == RM_CHAR_STYLE_BRAIN) {
+            const float gyri = 0.5 + 0.5 * sin(local.x * 170.0 +
+                                               local.y * 140.0 +
+                                               local.z * 120.0);
+            albedo *= 0.90 + 0.14 * gyri;
+            roughness = 0.46 + 0.06 * gyri;
+            specStrength = 0.24;
+            envStrength = 0.09;
+            subsurfaceWrap = 0.42;
+            subsurfaceStrength = 0.26;
+            subsurfaceColor = vec3(0.72, 0.45, 0.42);
+        } else if (style == RM_CHAR_STYLE_DENTAL_ENAMEL) {
+            albedo *= 0.96 + 0.05 * rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 520.0)), int(floor(local.y * 480.0)),
+                body.meta.x ^ 0x77u));
+            roughness = 0.16;
+            specStrength = 0.62;
+            envStrength = 0.24;
+        } else if (style == RM_CHAR_STYLE_DENTAL_DENTIN ||
+                   style == RM_CHAR_STYLE_DENTAL_CEMENTUM ||
+                   style == RM_CHAR_STYLE_ALVEOLAR_BONE) {
+            albedo *= 0.92 + 0.12 * rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 420.0)), int(floor(local.y * 390.0)),
+                body.meta.x ^ 0x79u));
+            roughness = style == RM_CHAR_STYLE_ALVEOLAR_BONE ? 0.72 : 0.38;
+            specStrength = style == RM_CHAR_STYLE_ALVEOLAR_BONE ? 0.16 : 0.28;
+            envStrength = style == RM_CHAR_STYLE_ALVEOLAR_BONE ? 0.06 : 0.10;
+        } else if (style == RM_CHAR_STYLE_DENTAL_PULP) {
+            albedo *= 0.94;
+            roughness = 0.24;
+            specStrength = 0.42;
+            envStrength = 0.15;
+            subsurfaceWrap = 0.36;
+            subsurfaceStrength = 0.22;
+            subsurfaceColor = vec3(0.62, 0.15, 0.16);
+        } else if (style == RM_CHAR_STYLE_PERIODONTAL_LIGAMENT) {
+            albedo *= 0.90 + 0.10 * sin(local.y * 640.0 + local.x * 90.0);
+            roughness = 0.58;
+            specStrength = 0.18;
+            envStrength = 0.06;
         }
     } else if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
         // Damp lime mortar with coarse per-cell grain and recessed-joint
