@@ -21,7 +21,8 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 | [`environment/`](environment/README.md) | Scene-local CPU `EnvironmentalField`, geological formation/surface wrappers, geological/soil classes and property masks (Phases 1–2). |
 | `climate/` | Optional Phase 8 deterministic spatial `ClimateField`, terrain orography/wind/moisture/snow/season queries, presets and config/codec. |
 | [`worldgen/`](worldgen/README.md) | Optional Phase 11 integrated world-generation coordinator: `WorldGenerationStage` dependency DAG, `WorldGenesisConfig`/`WorldGenerationConfig`, deterministic stage streams, `WorldIdentity`/`WorldGenerationManifest`, `WorldGenerationCache`, selective/regional regeneration, chunk sampler, debug channels and `WorldGenerationData` over existing terrain/environment/climate/hydrology/erosion/surface/ecosystem/linear/vegetation systems. |
-| [`ecosystem/`](ecosystem/README.md) | Optional Phase 10 deterministic CPU `EcosystemField`: species profiles/niches, competition, succession, disturbance/recovery, forest structure/floor, root/soil outputs, continuous biomes and placement-debug queries. |
+| [`ecosystem/`](ecosystem/README.md) | Optional Phase 10 deterministic CPU `EcosystemField`: species profiles/niches, competition, succession, disturbance/recovery, forest structure/floor, root/soil outputs, continuous biomes and placement-debug queries; Phase 14 adds life-history traits to the immutable species profiles. |
+| [`ecology/`](ecology/README.md) | Optional Phase 14 persistent living worlds/long-term ecological evolution: `EcologicalWorld` (individual trees/shrubs + cohorts, growth/stress/competition, deterministic dispersal/regeneration, mortality/deadwood/litter/decomposition/recycling, climate/disturbance response, emergent succession, hierarchical representation, metrics/cache, incremental region refresh, versioned serialization/checkpoints/replay, stable world/region IDs), immutable `EcologicalRenderSnapshot`, configuration/codec and 12-channel CPU debug maps. |
 | `erosion/` | Optional Phase 6 `ErosionField` hydraulic/thermal/weathering/sediment solver and `ErodedTerrainSurface` conservative wrapper. |
 | [`hydrology/`](hydrology/README.md) | Optional Phase 5 terrain-aware hydrology routing/rivers/lakes/wetlands, water stamping and road interaction, extended with Phase 13 deterministic dynamic river/flood/sediment/lake/wetland/delta/waterfall evolution and conservative `HydrologyEvolvedTerrainSurface`. |
 | `linear/` | Optional Phase 4 terrain-aware road/path curves, profiles, route planning and `RoadModifiedTerrainSurface`. |
@@ -61,3 +62,17 @@ growth. `environment/` adds `HydrologicalLandscapeProvider`; `geotime/` adds
 Stage E after geological time when `terrainConfiguration.hydrologicalEvolution`
 is enabled; legacy Open World/widget/runtime integrate the same pass. See
 [`docs/specs/dynamic-hydrological-landscapes.md`](../../docs/specs/dynamic-hydrological-landscapes.md).
+
+## Phase 14 persistent living worlds
+
+[`ecology/`](ecology/README.md) adds the optional Vulkan-free persistent
+long-term ecological evolution module (`EcologicalWorld`,
+`EcologicalRenderSnapshot`, `EcologicalEvolutionConfig`, organism/cohort/
+disturbance/metrics/checkpoint records and 12-channel CPU debug maps). It
+reuses existing environmental/climate/hydrology/surface/ecosystem/species-
+catalogue state and the existing tree/grass placement pipelines through an
+immutable snapshot; default-off preserves prior behavior. `ecosystem/` extends
+`EcosystemSpeciesProfile` with default-preserving life-history traits.
+`worldgen/` Stage G and legacy Open World create/simulate the world and
+snapshot; `trees/`/`scenes/`/`app/`/`ui/` consume and expose it. See
+[`docs/specs/persistent-living-worlds.md`](../../docs/specs/persistent-living-worlds.md).

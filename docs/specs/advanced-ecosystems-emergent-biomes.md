@@ -309,3 +309,13 @@ are CPU preview/offline maps; no per-frame GPU ecosystem simulation or new
 renderer; Phase 7 geological material formation remains unimplemented. Host
 performance is documented for 1280×720 only; 1920×1080 headless runs hang on
 the reference host and are not claimed here.
+
+## Phase 14 life-history extension
+
+`EcosystemSpeciesProfile` gains default-preserving life-history fields used by
+the persistent individual/cohort simulator in
+[`persistent-living-worlds.md`](persistent-living-worlds.md); the Phase 10
+`EcosystemField` aggregate model and its defaults are unchanged. The catalogue
+supplies differentiated max age/maturity/growth exponent/water/nutrient
+requirements/litter/wood/decomposition/mortality/stress threshold/resprout/
+dispersal/seasonal amplitude for all 12 profiles.

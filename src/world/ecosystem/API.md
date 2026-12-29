@@ -238,3 +238,20 @@ public:
   `const std::shared_ptr<const EcosystemField>& ecosystemField() const;`
   private `drawEcosystemControls(bool&)` / `refreshEcosystemDebugMap()` plus
   cached debug channel/resolution/profile state.
+
+## Phase 14 profile additions
+
+`EcosystemSpeciesProfile` adds default-preserving fields:
+`float maxAgeYears = 120.0f; float maturityAgeYears = 8.0f;
+float heightGrowthExponent = 0.65f; float waterRequirement = 0.50f;
+float nutrientRequirement = 0.50f; float litterFraction = 0.30f;
+float woodFraction = 0.45f; float decompositionRate = 0.08f;
+float baseMortalityRate = 0.02f; float stressMortalityThreshold = 0.78f;
+float resproutProbability = 0.0f;
+EcologicalDispersalMode dispersalMode = EcologicalDispersalMode::Wind;
+float seasonalGrowthAmplitude = 0.35f;`. `sanitize()` clamps finite ranges
+(age `[0.5,5000]` years, maturity `[0.05,maxAge]`, exponent `[0.15,2]`,
+water/nutrient `[0,2]`, fractions `[0,1]`, decomposition `[0.001,4]`,
+mortality `[0,1]`, threshold `[0.05,1]`, seasonal `[0,1]`) and repairs invalid
+dispersal modes. Catalogue values differentiate long-lived high-wood trees from
+short-lived high-litter grasses/ground cover.

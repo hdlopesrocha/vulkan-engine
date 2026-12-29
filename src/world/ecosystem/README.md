@@ -27,7 +27,7 @@ rendering behavior.
 | `EcosystemDisturbanceType.hpp` | `EcosystemDisturbanceType` (none, mortality, windthrow, drought, optional future-extensible fire mortality mode) and names. |
 | `EcosystemDebugChannel.hpp` | `EcosystemDebugChannel` CPU preview/offline map channel enum, count and names. |
 | `EcosystemPreset.hpp/.cpp` | `EcosystemPreset` (nine ecological configuration bundles), names/parser, `applyEcosystemPreset`, existing `TreeSpeciesId` family mapping (`ecosystemPresetTreeSpeciesId`). |
-| `EcosystemSpeciesProfile.hpp/.cpp` | `EcosystemSpeciesProfile`: ecological niche ranges, structural/visual/colour description, root/soil attributes, competition/growth/reproduction parameters, biome/geological/soil/formation affinities, tree-family mapping and `sanitize()`. |
+| `EcosystemSpeciesProfile.hpp/.cpp` | `EcosystemSpeciesProfile`: ecological niche ranges, structural/visual/colour description, root/soil attributes, competition/growth/reproduction parameters, biome/geological/soil/formation affinities, tree-family mapping, Phase 14 life-history traits (`maxAgeYears`, `maturityAgeYears`, `heightGrowthExponent`, water/nutrient requirements, litter/wood fractions, decomposition/base mortality/stress threshold, resprout, dispersal mode, seasonal amplitude) and `sanitize()`. |
 | `EcosystemSpeciesCatalog.hpp/.cpp` | Immutable 12-profile representative species catalogue (`defaultEcosystemSpeciesProfiles()`) spanning tree, small-tree, shrub, grass and ground-cover/forest-floor layers, plus `ecosystemSpeciesIndexById()`. |
 | `EcosystemConfig.hpp/.cpp` | Default-disabled scene-local configuration, `sanitize()`, `terrainConfiguration.ecosystem` JSON codec. |
 | `EcosystemSpeciesSample.hpp` | Per-species world sample POD: niche/suitability, succession/competition/canopy/disturbance/seasonal factors, density, placement multiplier, scale/generation guidance, foliage tint. |
@@ -101,3 +101,14 @@ regenerate structure; root/soil feedback is bounded, one-way and staged; fire is
 an optional mortality mode only; no new renderer or per-frame GPU ecosystem
 simulation is introduced. Phase 7 geological material formation remains
 unimplemented and is not claimed or consumed.
+
+## Phase 14 life-history extension
+
+`EcosystemSpeciesProfile` carries default-preserving Phase 14 traits
+(`maxAgeYears`, `maturityAgeYears`, `heightGrowthExponent`,
+`waterRequirement`, `nutrientRequirement`, `litterFraction`, `woodFraction`,
+`decompositionRate`, `baseMortalityRate`, `stressMortalityThreshold`,
+`resproutProbability`, `dispersalMode`, `seasonalGrowthAmplitude`) with
+sanitize bounds; all 12 catalogue profiles carry differentiated values. The
+Phase 10 aggregate `EcosystemField` is unchanged; the new persistent
+individual/cohort simulator lives in `src/world/ecology/`.

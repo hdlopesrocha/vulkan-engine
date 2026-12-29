@@ -1355,6 +1355,72 @@ std::vector<EcosystemSpeciesProfile> buildCatalog() {
     heath.sanitize();
     profiles.push_back(heath);
 
+    // Phase 14 life-history values are data-driven per profile. Defaults keep
+    // the catalogue valid if additional profiles are appended by callers.
+    struct Life { const char* id; float maxAge; float maturity; float exponent;
+                  float waterReq; float nutrientReq; float litter;
+                  float wood; float decomposition; float mortality;
+                  float stressThreshold; float resprout;
+                  EcologicalDispersalMode dispersal; float seasonalAmp; };
+    const std::array<Life, 12> lives{{
+        {"mediterranean_cork_oak", 320.0f, 26.0f, 0.62f, 0.55f, 0.55f,
+         0.24f, 0.58f, 0.045f, 0.012f, 0.78f, 0.28f,
+         EcologicalDispersalMode::Animal, 0.22f},
+        {"temperate_broadleaf_oak", 300.0f, 24.0f, 0.66f, 0.68f, 0.62f,
+         0.25f, 0.60f, 0.055f, 0.014f, 0.76f, 0.20f,
+         EcologicalDispersalMode::Animal, 0.42f},
+        {"montane_conifer", 260.0f, 20.0f, 0.60f, 0.38f, 0.40f,
+         0.22f, 0.56f, 0.038f, 0.016f, 0.80f, 0.05f,
+         EcologicalDispersalMode::Wind, 0.26f},
+        {"riparian_willow", 130.0f, 10.0f, 0.72f, 0.82f, 0.65f,
+         0.28f, 0.50f, 0.075f, 0.030f, 0.74f, 0.55f,
+         EcologicalDispersalMode::Water, 0.48f},
+        {"alpine_juniper", 150.0f, 14.0f, 0.70f, 0.28f, 0.30f,
+         0.25f, 0.44f, 0.050f, 0.020f, 0.82f, 0.08f,
+         EcologicalDispersalMode::Animal, 0.30f},
+        {"mediterranean_holm_oak", 240.0f, 22.0f, 0.64f, 0.46f, 0.48f,
+         0.24f, 0.55f, 0.048f, 0.013f, 0.78f, 0.32f,
+         EcologicalDispersalMode::Animal, 0.24f},
+        {"mediterranean_scrub", 55.0f, 5.0f, 0.74f, 0.34f, 0.32f,
+         0.34f, 0.32f, 0.095f, 0.035f, 0.72f, 0.45f,
+         EcologicalDispersalMode::Animal, 0.36f},
+        {"grassland_meadow", 7.0f, 0.8f, 0.86f, 0.44f, 0.38f,
+         0.55f, 0.12f, 0.22f, 0.10f, 0.80f, 0.65f,
+         EcologicalDispersalMode::Wind, 0.55f},
+        {"wetland_sedge", 9.0f, 1.0f, 0.84f, 0.82f, 0.50f,
+         0.52f, 0.10f, 0.24f, 0.085f, 0.82f, 0.70f,
+         EcologicalDispersalMode::Water, 0.58f},
+        {"forest_fern", 12.0f, 2.0f, 0.80f, 0.64f, 0.48f,
+         0.48f, 0.08f, 0.26f, 0.08f, 0.80f, 0.72f,
+         EcologicalDispersalMode::Wind, 0.50f},
+        {"forest_moss", 16.0f, 2.0f, 0.78f, 0.70f, 0.40f,
+         0.46f, 0.05f, 0.28f, 0.06f, 0.82f, 0.60f,
+         EcologicalDispersalMode::Water, 0.30f},
+        {"alpine_heath", 26.0f, 3.0f, 0.76f, 0.28f, 0.24f,
+         0.38f, 0.24f, 0.11f, 0.045f, 0.78f, 0.36f,
+         EcologicalDispersalMode::Animal, 0.25f},
+    }};
+    for (EcosystemSpeciesProfile& profile : profiles) {
+        for (const Life& life : lives) {
+            if (profile.id != life.id) continue;
+            profile.maxAgeYears = life.maxAge;
+            profile.maturityAgeYears = life.maturity;
+            profile.heightGrowthExponent = life.exponent;
+            profile.waterRequirement = life.waterReq;
+            profile.nutrientRequirement = life.nutrientReq;
+            profile.litterFraction = life.litter;
+            profile.woodFraction = life.wood;
+            profile.decompositionRate = life.decomposition;
+            profile.baseMortalityRate = life.mortality;
+            profile.stressMortalityThreshold = life.stressThreshold;
+            profile.resproutProbability = life.resprout;
+            profile.dispersalMode = life.dispersal;
+            profile.seasonalGrowthAmplitude = life.seasonalAmp;
+            profile.sanitize();
+            break;
+        }
+    }
+
     return profiles;
 }
 

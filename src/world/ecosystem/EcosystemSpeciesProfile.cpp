@@ -165,4 +165,29 @@ void EcosystemSpeciesProfile::sanitize() {
     clustering = clampFinite(clustering, 0.50f, 0.0f, 1.0f);
     preferredScaleMeters =
         clampFinite(preferredScaleMeters, 160.0f, 4.0f, 20000.0f);
+
+    maxAgeYears = clampFinite(maxAgeYears, 120.0f, 0.5f, 5000.0f);
+    maturityAgeYears =
+        clampFinite(maturityAgeYears, 8.0f, 0.05f, maxAgeYears);
+    heightGrowthExponent =
+        clampFinite(heightGrowthExponent, 0.65f, 0.15f, 2.0f);
+    waterRequirement = clampFinite(waterRequirement, 0.50f, 0.0f, 2.0f);
+    nutrientRequirement =
+        clampFinite(nutrientRequirement, 0.50f, 0.0f, 2.0f);
+    litterFraction = clampFinite(litterFraction, 0.30f, 0.0f, 1.0f);
+    woodFraction = clampFinite(woodFraction, 0.45f, 0.0f, 1.0f);
+    decompositionRate =
+        clampFinite(decompositionRate, 0.08f, 0.001f, 4.0f);
+    baseMortalityRate =
+        clampFinite(baseMortalityRate, 0.02f, 0.0f, 1.0f);
+    stressMortalityThreshold = clampFinite(
+        stressMortalityThreshold, 0.78f, 0.05f, 1.0f);
+    resproutProbability =
+        clampFinite(resproutProbability, 0.0f, 0.0f, 1.0f);
+    if (static_cast<int>(dispersalMode) >=
+        static_cast<int>(EcologicalDispersalMode::Count)) {
+        dispersalMode = EcologicalDispersalMode::Wind;
+    }
+    seasonalGrowthAmplitude =
+        clampFinite(seasonalGrowthAmplitude, 0.35f, 0.0f, 1.0f);
 }

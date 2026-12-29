@@ -12,6 +12,7 @@
 #include "src/world/environment/GeologicalFormationClass.hpp"
 #include "src/world/environment/SoilClass.hpp"
 #include "src/world/vegetation/VegetationLayer.hpp"
+#include "src/world/ecology/EcologicalDispersalMode.hpp"
 
 // Data-driven ecological species profile for Phase 10 ecosystems. The struct
 // describes environmental tolerances, structure, visual traits and
@@ -165,6 +166,23 @@ struct EcosystemSpeciesProfile {
     float maxDensity = 1.0f;
     float clustering = 0.50f;
     float preferredScaleMeters = 160.0f;
+
+    // ── Phase 14 life-history traits (defaults preserve Phase 10) ───────
+    // Long-term individual/cohort processes use these explicit data-driven
+    // traits; none are renderer handles or derived runtime values.
+    float maxAgeYears = 120.0f;
+    float maturityAgeYears = 8.0f;
+    float heightGrowthExponent = 0.65f;
+    float waterRequirement = 0.50f;
+    float nutrientRequirement = 0.50f;
+    float litterFraction = 0.30f;
+    float woodFraction = 0.45f;
+    float decompositionRate = 0.08f;
+    float baseMortalityRate = 0.02f;
+    float stressMortalityThreshold = 0.78f;
+    float resproutProbability = 0.0f;
+    EcologicalDispersalMode dispersalMode = EcologicalDispersalMode::Wind;
+    float seasonalGrowthAmplitude = 0.35f;
 
     // Clamps/repairs invalid or inverted ranges; idempotent.
     void sanitize();
