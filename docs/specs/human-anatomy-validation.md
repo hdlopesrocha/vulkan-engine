@@ -225,7 +225,7 @@ The validation contract accepts FOV 8--45 deg and target distances
 builds a clean (empty `overlayLayers`, no branding banner) PNG `ImageSequence`
 project with constant `camera.position`/`camera.target`/`camera.fov` tracks:
 
-- empty `viewKey`: 121 frames (`frame_000000.png`..`frame_000086.png`), one per
+- empty `viewKey`: 121 frames (`frame_000000.png`..`frame_000120.png`), one per
   catalogue view in catalogue order, project duration `121/30 s` at 30 FPS;
 - one catalogue key: 1 frame, duration `1/30 s`; unknown keys return an empty
   project.

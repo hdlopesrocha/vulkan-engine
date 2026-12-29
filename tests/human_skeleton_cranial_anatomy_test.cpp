@@ -1546,6 +1546,30 @@ void testBuilderBudgetsParityAndPerformance() {
               words.size() * sizeof(glm::vec4) <= 1024u * 1024u,
           "packed character word buffer fits 65,536 vec4 / 1 MiB budget (" +
               std::to_string(words.size()) + " words)");
+    // Primitive word 3.w packs style + 64 * layer so all 35 styles (including
+    // styles 32..34) survive packing; the legacy 5-bit field wrapped those.
+    std::set<uint32_t> packedStyles;
+    bool packedStyleLayerValid = true;
+    for (uint32_t i = 0u; i < field.primitiveCount; ++i) {
+        const float encoded =
+            words[field.primitiveOffset + i * 7u + 3u].w;
+        const uint32_t packed =
+            static_cast<uint32_t>(encoded + 0.5f);
+        const uint32_t style = packed % 64u;
+        const uint32_t layer = packed / 64u;
+        if (style >= kCharacterMaterialStyleCount ||
+            layer >= kAnatomicalLayerCount)
+            packedStyleLayerValid = false;
+        packedStyles.insert(style);
+    }
+    check(packedStyleLayerValid,
+          "packed primitive style/layer fields survive 64-slot packing");
+    bool allNewStylesPacked = true;
+    for (uint32_t style = 27u; style <= 34u; ++style)
+        if (packedStyles.find(style) == packedStyles.end())
+            allNewStylesPacked = false;
+    check(allNewStylesPacked,
+          "brain/dental styles 27..34 present in packed GPU words");
     // CPU/GPU packed parity on probes through all layers (including new
     // dental/brain domains).
     const glm::vec3 probes[] = {
