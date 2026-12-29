@@ -1,0 +1,3085 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  showstringspaces=false
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\verified}{\textcolor{green!42!black}{\textbf{[verified]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\newcommand{\decision}{\textcolor{violet!70!black}{\textbf{[decision]}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=2pt,topsep=3pt}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Unified Botanical Engine\\[0.35em]
+\large Master Architecture, Data Contracts, Serialization and Incremental Implementation Roadmap}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Unified Botanical Engine: Master Architecture and Incremental Implementation Roadmap},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\small
+\begin{tabular}{ll}
+\toprule
+Document type & Authoritative master architecture and implementation plan (documentation only) \\
+Task & Task 11 --- Unified Botanical Pipeline and Incremental Implementation Roadmap \\
+Scope status & No source, shader, asset, test, build script or runtime change is applied by this task \\
+Master deliverable & \fpath{docs/botanical_engine_master_architecture_roadmap.tex} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Authority, scope and method}
+\label{sec:authority}
+
+This document is the single authoritative integration plan for the Botanical
+Engine programme. It consolidates the ten prerequisite specifications, resolves
+their naming and ownership conflicts, maps every subsystem onto the existing
+Vulkan Engine and defines an incremental, independently testable implementation
+order. It deliberately references the companion reports for full algorithms and
+derivations instead of copying their contents:
+\begin{itemize}[nosep]
+  \item Task 01: \fpath{docs/botanical_vegetation_architecture_audit.tex}
+        (repository audit and gap register);
+  \item Task 02: \fpath{docs/layered_botanical_architecture.tex}
+        (six layered systems A--F, assembly, caches, invalidation and wind pose);
+  \item Task 03: \fpath{docs/procedural_botanical_material_system.tex}
+        (procedural botanical surface frames, material profiles, channel
+        contract and shader integration);
+  \item Task 04: \fpath{docs/species_morphology_growth_engine.tex}
+        (species morphology programs, persistent ontogeny, checkpoints and
+        materialization);
+  \item Task 05: \fpath{docs/vegetation_wind_weather_response.tex}
+        (hierarchical wind motion, seasonal phenology and wet/snow response);
+  \item Task 06: \fpath{docs/forest_ecosystem_biome_generator.tex}
+        (biome, habitat, community, stand, individual and layer hierarchy);
+  \item Task 07: \fpath{docs/ground_cover_microvegetation_system.tex}
+        (Layer F ground cover, microvegetation, forest-floor debris and mats);
+  \item Task 08: \fpath{docs/botanical_lod_multiscale_representation.tex}
+        (multi-scale representation, LOD policy, hand-offs and streaming);
+  \item Task 09: \fpath{docs/unified_botanical_lab_editor.tex}
+        (shared lab model, controller, workspace, documents and UI);
+  \item Task 10: \fpath{docs/botanical_validation_benchmark_suite.tex}
+        (reference dataset, metrics, hard gates, benchmarks and scoring).
+\end{itemize}
+All companion reports are documentation-only proposals. At the time of writing,
+the repository is the source of truth: the durable foundation in
+\fpath{src/world/botanical/} and \fpath{shaders/includes/botanical/} has
+already landed through implementation commits (notably \code{de2d1873},
+\code{d0d3db70}, \code{4d68c58c}, \code{82552901}, and any later commits before
+the master baseline recorded in Table~\ref{tab:baseline}), while the remaining
+systems described here are not implemented. Nothing in a companion report or
+in this plan is evidence that a feature has been built.
+
+\paragraph{Evidence conventions.}
+\verified{} denotes a capability or file checked directly in the working tree.
+\proposed{} denotes planned architecture not yet present. \decision{} marks a
+normative choice made by this master document where companion reports disagree
+or remain open. Numeric limits in \Cref{sec:performance} are either explicit
+hard limits or provisional initial targets; none is a measured result of this
+task.
+
+\paragraph{Hard constraints.}
+\begin{enumerate}[nosep]
+  \item \textbf{Documentation only.} This task edits only this master document
+        and compiles its PDF under
+        \fpath{logs/reports/botanical-master-roadmap/}.
+  \item \textbf{SDF-first, one renderer.} Solid plant form remains
+        conservative SDF capsules, ellipsoids and existing SDF vegetation
+        primitives stamped into the existing octree/raymarch path. Foliage and
+        reproduction use SDF primitives or the existing card/impostor paths.
+        No QEF, Marching Cubes, Surface Nets, Dual Contouring, general
+        triangle-mesh reconstruction or second rendering pipeline is allowed.
+  \item \textbf{Reuse before invention.} Existing tree/species, document,
+        procedural-material, SDF, card, impostor, grass, ecosystem, climate,
+        weather, world-generation, scene, widget and test infrastructure is
+        extended or adapted. A parallel species registry, material generator,
+        renderer, ecosystem solver, scene format or editor framework is
+        prohibited.
+  \item \textbf{Configuration is not runtime state.} Authored documents store
+        configuration, stable identities, seeds, references and version
+        information. Octrees, SDF arrays, cards, impostor atlases, grids,
+        caches and GPU buffers are derived data and are not serialized as a
+        substitute for botanical configuration. Existing \code{.vktree} v2/v3
+        authored snapshots are a documented compatibility exception
+        (\Cref{sec:serialization}).
+  \item \textbf{Performance and determinism are gates.} Every phase leaves the
+        engine working, deterministically testable and validation-clean in
+        Maximum graphics mode when GPU verification is possible. All timing
+        and memory claims must be measured on matched hardware/scenes.
+\end{enumerate}
+
+\section{Baseline truth and resolved conflicts}
+\label{sec:baseline}
+
+\subsection{Verified current implementation}
+
+\verified{} The repository already contains a substantial vegetation stack that
+the master plan must preserve:
+\begin{itemize}[nosep]
+  \item \textbf{Tree/species stack:} 30 immutable \code{tree::TreeSpeciesProfile}
+        entries (27 botanical + 3 generic) with five age stages, root/bark/
+        trunk/crown/branching/foliage/feature/variation blocks; deterministic
+        \code{TreeGenerator}; \code{TreeHandler}/\code{TreeGeometry} capsule SDF
+        union; \code{.vktree} v2, \code{.vkfoliage} v2 and \code{.vkmodel} v1
+        export; 150-entry validation library; \code{TreeLabValidationScene}.
+  \item \textbf{Live representations:} octree SDF branches/roots; default
+        \code{SDF_PRIM_LEAF_CLUSTER} foliage and \code{SDF_PRIM_GRASS}/pitch
+        scenes; instanced leaf cards with 80-byte \code{FoliageInstance}; far
+        tree impostors (12 yaw $\times$ 4 pitch atlas); bladed-grass legacy path
+        and grass impostors; four Fibonacci desert plant families; shared
+        \code{WindField} UBO and weather/season global foliage tint.
+  \item \textbf{Procedural material engine:} 113-base 3D procedural catalogue,
+        288-byte GPU records, 3D SDF/shading evaluator, procedural-material
+        generator/cache, surface-effect stacks, procedural graph interpreter
+        and hierarchical material mixing.
+  \item \textbf{World/ecology stack:} \code{EnvironmentalField},
+        \code{ClimateField}, \code{HydrologyField}, \code{ErosionField},
+        \code{SurfaceFormationField}, \code{EcosystemField} (12 profiles, nine
+        presets), persistent \code{EcologicalWorld}, wildlife/insect ecology,
+        \code{WorldGenerationCoordinator} stages A--I, world/chunk identity,
+        cache and manifest infrastructure, and default-disabled Open World
+        blocks.
+  \item \textbf{Documents/UI:} \code{.vkscene} v1 with forbidden generated-state
+        keys, scene/widget/command patterns, \code{TreeWidget},
+        \code{FoliageWidget}, \code{GrassWidget},
+        \code{ProceduralMaterialsWidget}, \code{OpenWorldTerrainWidget},
+        profiling and validation scripts.
+  \item \textbf{Durable botanical foundation already landed:} CPU-only
+        \fpath{src/world/botanical/} with \code{BotanicalLayerType} (six stable
+        layers), \code{BotanicalChange}, \code{BotanicalInvalidation},
+        \code{BotanicalSeed}, \code{BotanicalLayerConfig},
+        \code{BotanicalSpeciesDefinition}, \code{BotanicalSpeciesCatalog},
+        \code{BotanicalPlant}, \code{BotanicalPlantRuntime},
+        \code{BotanicalPlantBridge}; species bark/wood profiles and shader
+        filters (\code{BotanicalBark.glsl}/\code{BotanicalWood.glsl});
+        leaf morphology/distribution and \code{BotanicalLeaf.glsl};
+        branch hierarchy/life-stage rules; root systems; reproductive
+        structures and \code{BotanicalReproductive.glsl}; deterministic growth
+        curves/timeline/player modules; and wind species field/profile/solver/
+        deformation modules with \code{BotanicalWind.glsl}. The foundation
+        still does not cover all 30 species, ground cover, full weather/
+        phenology runtime, complete renderer/UI wiring for every layer,
+        LOD/forest generators or the unified lab.
+\end{itemize}
+
+\subsection{Repository commits recorded at finalization}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Baseline information for this master document. The master commit adds
+only this file; concurrent work by other agents remains owned by those tasks.}
+\label{tab:baseline}
+\begin{tabularx}{\linewidth}{L{3.6cm}Y}
+\toprule
+Item & Value at master finalization \\
+\midrule
+Documentation baseline commit &
+\code{8d2cf48246015280945b8b2f1312c36e7ffb2fe2} (common baseline of the
+prerequisite reports); HEAD changed during concurrent work, so the exact
+pre-master HEAD is the parent of this document's commit. \\
+Verified botanical foundation commits &
+\code{de2d1873} (species identity, layers, invalidation core),
+\code{d0d3db70} (bark/wood profiles and filters),
+\code{4d68c58c} (leaf morphology, procedural leaf SDF, distribution),
+\code{82552901} (branch architecture, hierarchy and growth rules),
+\code{6b88c0f9} (root systems, terrain interaction and exposure),
+\code{db743650} (reproductive morphology, seasons and feature integration),
+\code{fe45515a} (deterministic growth curves, life-cycle timeline/playback),
+\code{33ebd36c} (coherent wind field, species wind profiles and hierarchical
+deformation). These are CPU/shader foundations and do not mean the full
+weather/LOD/forest/lab phases in this roadmap are complete. \\
+Prerequisite documents read &
+All ten companion \code{.tex} files listed in \Cref{sec:authority} existed as
+completed documents (committed, or complete in the shared worktree for the
+untracked validation report) and were reviewed before this master was
+finalized; none was fabricated or edited by this task. \\
+Documentation-only statement &
+No code, shader, asset, test, build script or runtime behaviour was modified by
+this task. The master document integrates proposals; it does not claim that
+proposed phases are implemented. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Conflicts between reports and actual code, and decisions}
+\label{sec:conflicts}
+
+The following conflicts were found by comparing the reports with the source
+and with each other. The actual source and existing public contracts win unless
+this document explicitly sets a migration decision.
+
+\begin{longtable}{L{2.5cm}L{4.6cm}L{4.2cm}L{4.5cm}}
+\caption{Resolved conflicts and truth corrections.}
+\label{tab:conflicts}\\
+\toprule
+Area & Report assumption / inconsistency & Verified repository state & Master decision \\
+\midrule
+\endfirsthead
+\toprule
+Area & Report assumption / inconsistency & Verified repository state & Master decision \\
+\midrule
+\endhead
+Prerequisite completion &
+Task 10's final companion appendix still says species morphology, wind, forest
+ecosystem and LOD reports were unavailable at its freeze, and its tables omit
+Task 06/08 alignment entries; several reports quote earlier foundation
+snapshots. &
+All ten prerequisite files now exist complete; LOD/forest/ground/wind/
+species/lab reports were completed and committed or present in the shared
+worktree; newer botanical commits added root/reproductive/growth modules. &
+\decision{} This master reads and integrates all ten final documents and the
+latest source state. Stale appendix paragraphs in Task 10 do not mean those
+reports are missing; Task 06/08 contracts are included in this plan and must
+be added to Task 10's alignment table when the validation report is next
+updated by its owner. \\
+Module path &
+Tasks 02/03 propose \fpath{src/world/botany/} and
+\fpath{src/geometry/procedural/botanical/}; Task 04/05/07 note the mismatch. &
+Actual landed domain is \fpath{src/world/botanical/};
+shader filters are in \fpath{shaders/includes/botanical/}; existing
+procedural math lives under \fpath{shaders/includes/procedural/}. &
+\decision{} One botanical domain path:
+\fpath{src/world/botanical/}. No \fpath{src/world/botany/} folder. Extend
+existing procedural directories/shader includes; do not fork a second material
+shader library. \\
+Layer/type names &
+Task 02 uses \code{BotanicalLayerKind}, \code{BotanicalLayerId},
+\code{BotanicalAssembly}, \code{BotanicalSpeciesProfile},
+\code{BotanicalLayerEngine}. Tasks 09/10 sometimes call the lab model
+\code{BotanicalAssembly}. &
+Actual core exposes \code{BotanicalLayerType} (Roots, StructuralSystem,
+BarkSurface, Foliage, Reproductive, SecondaryVegetation),
+\code{BotanicalLayerConfig}, \code{BotanicalSpeciesDefinition},
+\code{BotanicalPlant}, \code{BotanicalPlantRuntime}, \code{BotanicalSeed},
+\code{BotanicalInvalidation}, \code{BotanicalPlantBridge}. &
+\decision{} Adopt actual core names. ``Assembly'' is a prose synonym for the
+plant configuration + runtime pair; do not add a duplicate class. E1/E2 are
+sublayers/organ phases inside \code{Reproductive}, not new top-level enums. \\
+Foundation coverage &
+Some companion text implies layered core/cold start still needs initial
+implementation. &
+Core modules and several species bark/wood/leaf/branch/root/reproductive/
+growth modules have landed and wired some shader hooks, but not all 30
+species, ground cover, full growth/weather runtime, LOD/forest generators,
+UI or complete renderer integration. Earlier companion snapshots describe an
+even smaller foundation. &
+\decision{} Treat the latest landed foundation as Phase 1/3--5 baseline and
+extend it. Reports' dated "not yet consumed" statements are superseded where
+source now hooks bark/wood filters into existing recipes and leaf shapes into
+SDF leaves. Remaining implementation starts from actual gaps, not from a
+blank module. \\
+Document extensions &
+Task 01/02 mention \code{.vkbotany} or \code{.vktree} v3; Task 09 uses
+\code{.vkbotany}, \code{.vkbotmat}, \code{.vkbotcond}, \code{.vkbotlab}; actual
+code uses formats \code{vulkan-botanical-species} and
+\code{vulkan-botanical-plant} without file-extension constants. &
+\code{BotanicalSpeciesDefinition} v1 and \code{BotanicalPlant} v1 have
+versioned JSON codecs, decimal-string 64-bit seeds and future-version
+rejection. &
+\decision{} Keep the actual format identifiers. Assign
+\code{.vkspecies} to \code{vulkan-botanical-species} and \code{.vkbotany} to
+\code{vulkan-botanical-plant}; \code{.vkbotmat},
+\code{.vkbotcond}, \code{.vkbotlab} follow Task 09. \code{.vktree} v3 is an
+optional derived compatibility projection, not the authoritative source. \\
+Photographic atlas &
+Tasks 01/02/03/07 require the new layered botanical path to be wholly
+procedural with no photographic leaf atlas or image-pack dependency. &
+Current cards/impostors load AmbientCG leaf atlases and many default stamps use
+plain image material indices (e.g.\ material 30); general engine materials
+still load 113 source packs. & \decision{} Keep legacy paths working during
+migration. The \emph{layered botanical path} must be self-contained and
+atlas-free, and default cutover occurs only after procedural parity gates.
+Do not delete general material packs or legacy assets in this plan; retire only
+the legacy botanical atlas default after the gate. \\
+Material architecture &
+Task 03 proposes sidecar tables/bindings 51--54, a separate botanical material
+cache and files under \code{src/geometry/procedural/botanical/}. &
+Current implementation adds species bark/wood filters in
+\fpath{shaders/includes/botanical/} invoked by existing bark/wood recipes,
+and leaf helpers invoked by \code{SdfVegetation.glsl}; no sidecar table/binding
+exists yet. & \decision{} Extend the existing procedural evaluator and
+material generator first; the sidecar/material table is an optimization/
+extension only after verifying the current next-free binding and profiling.
+Never create a parallel material generator or noise/effect evaluator. \\
+Wind and static branches &
+Task 02/05 describe a shared pose driving layer anchors and optional dynamic
+near SDF branches; current branch octree is static. &
+Only cards, SDF leaf/grass envelopes and impostors move; octree branch SDF is
+baked world-space and must not be rebuilt per frame. & \decision{} Never warp
+an octree sampling domain or restamp branches for wind. Runtime pose drives
+rig-transformed clusters/cards/features/grass and optional near-LOD dynamic
+thin-branch SDF proxies; static branch core is the default and the visual
+limitation is reported honestly. \\
+Existing invalidation core &
+Task 02/09 require enable/visibility and runtime environment to rebuild no
+canonical geometry and require a shared collar contract without cycles. &
+\code{BotanicalInvalidation.cpp} currently sends \code{Environment} to
+roots/structural geometry (including dependents), \code{EnableState} to
+geometry change and lets \code{StructuralSystem} invalidate
+\code{Roots}; root edits do not invalidate structural collar. &
+\decision{} Correct the core matrix in Phase 1: split growth environment from
+runtime environment; enable/visibility is a render/export mask; introduce
+\code{BasalCollar} change that invalidates A and B together; fine-root edits
+affect A only. Keep existing tests but migrate them to the corrected contract. \\
+Ecosystem authority &
+Tasks 06/07 add hierarchical forest and ground-cover generators, while
+\code{EcosystemField}, \code{EcologicalWorld}, \code{VegetationDensityField}
+and existing worldgen already own related ecological data. &
+Existing worldgen Stage G owns ecosystem/ecological fields; persistent
+\code{EcologicalWorld} provides individual/cohort snapshots and stable IDs. &
+\decision{} Single-authority rule: existing immutable fields are read-only
+inputs; if a valid \code{EcologicalWorld} snapshot exists it is authoritative
+for persistent individuals; the procedural forest generator is used only for
+cells without that provider (or explicitly requested preview). No second
+per-frame ecological simulation. \\
+Species/ecology catalogues &
+Tasks 04/06/07 note missing taxa and mismatched IDs; Task 10 requires Cistus
+and rosemary among ten reference taxa. &
+Existing tree registry has 30 entries but no Cistus/rosemary; ecosystem
+catalogue has 12 profiles; ground species catalogue is separate/proposed;
+Task 06 notes a \code{holm_oak_scrub} id mismatch and coastal pine mismatch. &
+\decision{} Phase 2 makes one canonical species registry with projections to
+tree/ecosystem/vegetation/ground profiles; add the missing real species and
+fix IDs with migrations/alias tests before using them in validation scenarios. \\
+Material appearance in caches &
+The user/tasks require bark roughness or colour edits to be material-only. &
+\code{treeGenerationConfig()} hashes bark/foliage material fields and season,
+so material edits currently miss model caches. &
+\decision{} New layer/material keys separate geometry from material; legacy
+\code{treeGenerationConfig} remains for legacy cache compatibility until
+adapted, and new paths never invalidate geometry for material-only changes. \\
+Common data/config capabilities &
+Task 11 requires stable species/plant IDs, versioned species/material/ecosystem
+configs, migrations and cache keys. &
+Species/plant docs have v1 versioning and reject future versions; ecosystem
+configs are embedded blocks without per-block schema versions; no generic
+migration chain exists yet. & \decision{} Add additive schema versions and
+explicit migration functions for each authored document/embedded block; keep
+format rejection for unsupported future versions; test v1 loads and v1$\to$v2
+migrations. \\
+\bottomrule
+\end{longtable}
+
+\section{Consolidated target architecture}
+\label{sec:architecture}
+
+\subsection{One pipeline, six biological layers, existing renderer}
+
+The Botanical Engine is a Vulkan-free deterministic plant domain plus thin
+adapters into existing engine systems. It is not a second engine. It has five
+orthogonal concerns:
+\begin{enumerate}[nosep]
+  \item \textbf{Biological configuration} --- what a plant is
+        (\code{BotanicalSpeciesDefinition}, morphology/growth programs,
+        layer profiles, material profiles, phenology/ecology traits, LOD
+        preferences).
+  \item \textbf{Instance state} --- which individual exists and its condition
+        (\code{BotanicalPlant}, stable IDs and seeds, continuous age/growth
+        state/checkpoints, placement transform, overrides).
+  \item \textbf{Procedural generation} --- how data is produced
+        (deterministic \code{GrowthEngine}, layer/material builders,
+        distribution fields, chunk/forest/ground-cover generators, content
+        caches).
+  \item \textbf{Rendering representation} --- how it is displayed
+        (\code{TreeGeometry}/octree capsules, SDF foliage/grass/ground primitives
+        and side descriptors, 80-byte cards, generated impostors, continuous
+        surface layers).
+  \item \textbf{Runtime state} --- temporary per-frame or per-scene state
+        (\code{BotanicalWindPose}/rig buffers, \code{WindField} and
+        \code{VegetationEnvironmentState}, per-instance
+        \code{BotanicalInstanceGpu} environment/phenology, LOD selection and
+        debug readouts). Never serialized as authored configuration.
+\end{enumerate}
+These concerns stay in separate records and caches; no single
+``BotanicalEverything'' structure carries profiles, growth, geometry, materials
+and GPU state.
+
+\subsection{Six stable biological layers (A--F)}
+
+\decision{} The persistent layer enum is the actual
+\code{BotanicalLayerType} in \fpath{src/world/botanical/}: \code{Roots}(A),
+\code{StructuralSystem}(B), \code{BarkSurface}(C), \code{Foliage}(D),
+\code{Reproductive}(E), \code{SecondaryVegetation}(F). The lab presents seven
+inspector rows by splitting stems/branches inside B and exposing C epiphytes
+separately; E exposes E1 flowers and E2 fruits/seeds/cones as sub-organ phases.
+No seventh persisted layer type is added unless an implementation phase proves
+an independent cache/ownership need.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Ownership and coordination of the six layers.}
+\label{tab:layers}
+\begin{tabularx}{\linewidth}{L{0.55cm}L{1.85cm}L{3.6cm}L{4.3cm}Y}
+\toprule
+ID & Layer & Owns & Key dependencies (hard/soft) & Existing implementation anchors \\
+\midrule
+A & Roots &
+Root graph, root classes (primary/secondary/fine), collar/buttress, exposure,
+root terrain response. &
+Depends on profile/age/soil and shared \code{BasalCollarSpec} (shared with B,
+not a cycle); passes root surfaces to C; soft scene inputs. &
+\code{RootProfile}, \code{RootNode}, \code{TreeGenerator::generateRoots},
+\code{treeSpecimenParameters}. \\
+B & Structure &
+Trunk/stems, branch hierarchy, taper, damage, cavities, attachment frames,
+basal collar; SDF capsule source. &
+Depends on A/B collar contract and growth env; passes surfaces to C, anchors
+to D/E. &
+\code{TreeNode}, \code{TreeSegment}, \code{TreeGeometry}, growth programs and
+landed \code{BotanicalBranchHierarchy}. \\
+C & Bark/surface &
+Bark, root bark, exposed wood, scars, procedural epiphyte masks (moss/lichen);
+material-region bindings. &
+Hard surface dependency on A/B; visual env wetness/season runtime-only. &
+\code{BarkProfile}, landed \code{BotanicalBarkProfile/WoodProfile},
+procedural material bases, \code{SurfaceEffectStack}. \\
+D & Foliage &
+Leaf/needle/scale morphology, phyllotaxis, clusters/anchors, seasonal
+presence, representation choice. &
+Depends on B anchors and light; soft canopy summary to F. &
+\code{FoliageParameters}, landed leaf profile/catalog/distribution,
+\code{FoliageCluster}, \code{SdfVegetationSceneBuilder}, \code{FoliageSystem}. \\
+E & Reproduction &
+E1 flowers/inflorescences; E2 fruits/seeds/cones linked to E1, maturity, sex
+and season. &
+Depends on B anchors; E2 depends on E1 structure/maturity/phenology. &
+\code{BotanicalFeatureProfile}, \code{BotanicalFeature},
+\code{TreeGenerator::generateFeatures}. \\
+F & Secondary vegetation &
+Scene-level ground cover, shrubs, grasses, ferns, herbs, moss/lichen mats,
+litter/debris and ground-cover material layers. &
+Depends softly on canopy/litter summaries; hard on its own species/patch
+config; never rebuilds tree A--E. &
+\code{VegetationDistribution}, \code{VegetationDensityField},
+\code{GrassPlacement}, \code{SdfVegetationSceneBuilder}, \code{PlantGenerator}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Component architecture}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.85cm,
+              inner sep=3pt, text width=2.9cm},
+  core/.style={box, fill=blue!5},
+  new/.style={box, fill=cyan!6, draw=blue!50!black},
+  existing/.style={box, fill=green!6, draw=green!45!black},
+  render/.style={box, fill=orange!8, draw=orange!55!black},
+  runtime/.style={box, fill=red!5, draw=red!45!black},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  soft/.style={arr, dashed, draw=black!55},
+  grp/.style={draw=black!30, dashed, rounded corners=4pt, inner sep=6pt}
+]
+% Authorship row
+\node[new] (species) at (0,8.2) {\textbf{Species library}\\definitions, traits, morphology/growth programs, layer recipes, provenance};
+\node[new] (mat) at (3.45,8.2) {\textbf{Botanical material profiles}\\procedural recipes, overlays, response rules};
+\node[new] (eco) at (6.9,8.2) {\textbf{Community / ground-cover profiles}\\biome/community/ground species, layer configs};
+% CPU generation
+\node[new] (identity) at (0,5.85) {\textbf{Identity and seeds}\\\code{BotanicalPlant}, IDs, layer/organ seed hierarchy};
+\node[new] (growth) at (3.45,5.85) {\textbf{Growth and morphology}\\\code{GrowthEngine}, checkpoints, materializer};
+\node[new] (layers) at (6.9,5.85) {\textbf{Layer builders/caches}\\A--F results, dependency DAG, invalidation};
+\node[new] (dist) at (10.35,5.85) {\textbf{Distribution / ecosystem}\\\code{ForestEcosystemField}, chunks, \code{GroundCoverSolver}};
+% Existing/ref data
+\node[existing] (fields) at (10.35,3.45) {\textbf{Existing worldgen/fields}\\terrain, environment, climate, hydrology, surface, \code{EcosystemField}, \code{EcologicalWorld}, \code{WorldGenerationCoordinator}};
+\node[existing] (matgen) at (3.45,3.45) {\textbf{Existing procedural materials}\\\code{ProceduralMaterialGenerator}, graph, surface effects, material mix};
+\node[runtime] (env) at (0,3.45) {\textbf{Runtime weather/wind}\\\code{WeatherSystem}, \code{WindSettings}, \code{VegetationEnvironmentState}};
+\node[existing] (legacy) at (6.9,3.45) {\textbf{Legacy tree/plant paths}\\\code{TreeGenerator}, \code{TreeDocument} v2, \code{PlantGenerator}, v2 assets};
+% Representation
+\node[render] (sdf) at (0,1.05) {\textbf{SDF representations}\\octree capsules, SDF leaf/grass/ground primitives, feature proxies};
+\node[render] (cards) at (3.45,1.05) {\textbf{Procedural cards / impostors}\\existing card + impostor paths, generated textures/masks};
+\node[render] (surf) at (6.9,1.05) {\textbf{Continuous surface layers}\\moss/lichen/litter mats via existing shading/effects};
+\node[runtime] (lod) at (10.35,1.05) {\textbf{Runtime LOD / pose}\\existing renderers, LOD selector, wind pose buffers, profiler};
+% Consumers bottom/top
+\node[existing] (consumers) at (5.2,-1.35) {\textbf{Existing scene/renderer/UI/test consumers}: \code{SceneDocumentScene}, \code{BiomeForestBuilder}, \code{VegetationSampler}, \code{SdfRenderer}, \code{FoliageRenderer}, \code{TreeImpostorRenderer}, future \code{BotanicalLab}, CPU/GPU validation};
+% Edges
+\draw[arr] (species) -- (identity);
+\draw[arr] (species) -- (growth);
+\draw[arr] (mat) -- (layers);
+\draw[arr] (eco) -- (dist);
+\draw[arr] (identity) -- (growth);
+\draw[arr] (growth) -- (layers);
+\draw[arr] (layers) -- (dist);
+\draw[soft] (fields) -- (dist);
+\draw[soft] (fields) -- (growth);
+\draw[soft] (legacy) -- (growth);
+\draw[arr] (matgen) -- (mat);
+\draw[soft] (env) -- (growth);
+\draw[soft] (env) -- (lod);
+\draw[arr] (layers) -- (sdf);
+\draw[arr] (layers) -- (cards);
+\draw[arr] (layers) -- (surf);
+\draw[soft] (dist) -- (sdf);
+\draw[arr] (matgen) -- (sdf);
+\draw[arr] (matgen) -- (cards);
+\draw[arr] (matgen) -- (surf);
+\draw[arr] (sdf) -- (consumers);
+\draw[arr] (cards) -- (consumers);
+\draw[arr] (surf) -- (consumers);
+\draw[arr] (lod) -- (consumers);
+\draw[soft] (env) -- (cards);
+\draw[soft] (env) -- (sdf);
+\begin{scope}[on background layer]
+  \node[grp, fit=(species)(mat)(eco), label={[font=\tiny]above:Authored biological configuration (versioned, immutable library)}] {};
+  \node[grp, fit=(identity)(growth)(layers)(dist), label={[font=\tiny]above:Deterministic CPU generation (Vulkan-free, background workers, content-addressed caches)}] {};
+  \node[grp, fit=(sdf)(cards)(surf)(lod), label={[font=\tiny]above:Existing rendering representations and runtime state}] {};
+\end{scope}
+\end{tikzpicture}}
+\caption{Consolidated component architecture. Blue/cyan boxes are new or
+extended botanical modules; green boxes are existing reused systems; orange
+boxes are existing renderer paths fed by new descriptors. No new renderer,
+material evaluator, ecosystem solver or species registry is created.}
+\label{fig:components}
+\end{figure}
+
+\subsection{Anti-duplication and responsibility consolidation}
+
+\begin{longtable}{L{2.7cm}L{4.0cm}L{4.1cm}L{4.5cm}}
+\caption{Overlapping systems and the single-owner resolution.}
+\label{tab:dedupe}\\
+\toprule
+Overlapping area & Existing pieces & Duplication risk & Consolidated owner \\
+\midrule
+\endfirsthead
+\toprule
+Overlapping area & Existing pieces & Duplication risk & Consolidated owner \\
+\midrule
+\endhead
+Species/traits &
+\code{TreeSpeciesRegistry}, \code{EcosystemSpeciesCatalog},
+\code{VegetationProfileCatalog}, \code{ForestSpecies}, proposed
+\code{GroundSpeciesProfile}, \code{SpeciesMorphologyProfile}. &
+Independent trait copies drift; IDs differ; ground species absent. &
+\code{BotanicalSpeciesDefinition} is the canonical species identity/traits
+hub. Existing catalogues become versioned projections/adapters keyed by the
+same stable ID; ecology/suitability blocks may remain in their owning
+ecosystem files but are referenced, never duplicated. Ground species extend the
+same catalog with \code{SecondaryForm}/ground blocks. \\
+Materials &
+\code{BarkProfile}/\code{FoliageParameters} palettes, \code{TreeParameters}
+bark/foliage fields, \code{ProceduralTextureSettings},
+\code{SurfaceEffectStack}, Task 03 material profiles, landed
+\code{BotanicalBarkProfile}/\code{BotanicalLeafProfile}. &
+Two material parameter models, image atlas vs procedural; species edits not
+reaching shaders. &
+Existing procedural material infrastructure remains the evaluator/generator.
+Botanical organ profiles (bark/wood/leaf/flower/fruit/colony) store
+authoring coefficients and reference existing procedural bases/graphs/
+overlays. Geometry keys exclude material fields. Legacy palettes project into
+material profiles. \\
+Growth/morphology &
+\code{TreeGenerator}, \code{PlantGenerator} (desert), landed branch/leaf
+builders, proposed Task 04 \code{GrowthEngine}. &
+Several generators with different species coverage and caches. &
+One temporal \code{GrowthEngine}/program architecture for canonical growth;
+\code{TreeGenerator} stays as the legacy/default backend adapter until gates
+pass; desert Fibonacci families become habit builders; materialization maps
+growth state to existing \code{TreeNode}/\code{TreeSegment}/\code{FoliageCluster}/
+\code{BotanicalFeature} contracts. \\
+Ground cover &
+SDF grass/pitch, bladed grass, desert plants, vegetation rules,
+\code{VegetationDensityField}, proposed Layer F solver and new ground SDF
+primitives. &
+Multiple grass/plant systems and duplicate placement. &
+Layer F owns scene-level ground distribution; it reuses
+\code{VegetationSampler}/\code{VegetationDistribution}/
+\code{VegetationDensityField} and places via one deterministic patch solver.
+Existing grass/SDF/bladed paths remain compatible renderers; new
+\code{GroundCover}/\code{GroundDebris} primitives extend the existing
+\code{SdfScene}, not a new renderer. \\
+Ecosystem/biome &
+\code{EcosystemField}, \code{EcologicalWorld}, \code{VegetationDensityField},
+World Genesis Stage G, proposed \code{ForestEcosystemField}/\code{ForestStand}
+and \code{GroundCoverSolver}. &
+Three overlapping ecology/suitability layers or competing authorities. &
+Existing fields remain read-only inputs; \code{EcologicalWorld} is the optional
+authoritative persistent provider; the new forest generator is a deterministic
+procedural synthesis layer for cells without that provider, with explicit
+per-cell authority and cache keys. No duplicate climate/hydrology/noise
+solvers. \\
+Wind/season &
+\code{WindField}, \code{WeatherSystem}, global foliage tint, Task 05
+hierarchical wind/phenology, Task 03 material weather state. &
+Multiple wind/environment uniform blocks or duplicate response formulas. &
+One \code{WindField} UBO extension plus one
+\code{VegetationEnvironmentState} projection; weather stays authority; one
+shared shader helper set for motion and one for wet/snow/phenology consumed by
+all representations. Wind/season never invalidates geometry caches. \\
+LOD/rendering &
+Tree generation LOD, SDF leaf envelope, card rank LOD, impostor hand-off,
+grass impostors, Task 08 LOD policy, Task 06 stand/cluster LOD. &
+Competing thresholds and duplicate selectors/renderers. &
+\code{BotanicalSpeciesLodPolicy}/\code{BotanicalLodSelection} are the single authored policy and per-view selection contract;
+existing shader/renderer mechanisms execute it. Forest stand/cluster LOD
+supplies distribution summaries; it does not create a renderer. \\
+Editors/UI &
+\code{TreeWidget}, \code{FoliageWidget}, \code{GrassWidget},
+\code{ProceduralMaterialsWidget}, \code{OpenWorldTerrainWidget}, proposed
+\code{BotanicalLabWidget}/Controller/Model and ecosystem editor. &
+Two labs and duplicated parameter panels. &
+One shared \code{BotanicalLabModel} + \code{BotanicalLabController} +
+\code{BotanicalLabWidget} (Task 09). Existing controls are extracted into
+reusable sections and feed the same controller model; existing panels remain
+available during migration and share code. \\
+Documents &
+\code{.vktree}/\code{.vkfoliage} v2, proposed \code{.vkspecies}/
+\code{.vkbotany}/\code{.vkbotmat}, \code{.vkbotlab}/condition docs and
+embedded scene blocks. &
+Duplicate source-of-truth documents and generated data in scenes. &
+Authored source family = species/plant/material profiles + scenes/ecosystem
+blocks + optional lab workspace/condition docs. \code{.vktree}/\code{.vkfoliage}
+v2 are compatibility/derived authored snapshots; \code{.vktree} v3 is an
+optional projection. Caches are separate. \\
+\bottomrule
+\end{longtable}
+
+\section{Core data model and identities}
+\label{sec:model}
+
+\subsection{Record categories (no oversized structure)}
+
+\begin{longtable}{L{2.0cm}L{3.2cm}L{4.9cm}L{4.7cm}}
+\caption{Data categories, owners, persistence and rebuild/version rules.}
+\label{tab:datamodel}\\
+\toprule
+Category & Core records (actual / proposed) & Owns & Persistence and lifecycle \\
+\midrule
+\endfirsthead
+\toprule
+Category & Core records (actual / proposed) & Owns & Persistence and lifecycle \\
+\midrule
+\endhead
+Biological configuration &
+\code{BotanicalSpeciesDefinition} (actual), \code{BotanicalLayerConfig}
+(actual), species morphology/growth programs (planned),
+\code{BotanicalMaterialProfile} (planned organ records; actual bark/wood/leaf
+profiles), phenology/ecology traits, \code{BotanicalSpeciesLodPolicy}/
+\code{BotanicalLodBand} (Task 08 proposed). &
+What a species/layer/organ is: taxonomy, traits, morphology programs,
+layer composition, material bindings, seasonal windows, ecological tolerances,
+LOD preference. Immutable library records, copied into per-instance overrides
+only when explicitly authored. &
+Versioned JSON library documents; immutable built-ins; user presets separate;
+content hashes; never store generated geometry. \\
+Instance configuration and state &
+\code{BotanicalPlant} (actual persistent config) + additive continuous age/
+growth override; \code{BotanicalPlantRuntime} (actual generated revisions);
+planned \code{GrowthState}/\code{GrowthCheckpoint} (persistent ontogeny state);
+placement record \code{BotanicalPlantInstance} (planned: id, speciesId,
+entity/seed/transform/layer/position/health/sourceEntityId). &
+Which individual exists, stable identity, seed, species revision, stage/age,
+variation, per-layer overrides, growth lineage/damage history, placement.
+Mutable only through edit/growth commands; overrides never mutate species. &
+Plant config + checkpoints are saveable state; runtime dirty revisions and
+derived models are not. Placement snapshots are immutable scene/chunk
+artifacts with revisions. \\
+Procedural generation and caches &
+\code{BotanicalSeed}, \code{GrowthConfigKey}, layer geometry/material/
+representation keys, \code{BotanicalLayerResult} (planned payload union),
+\code{GrowthCheckpoint}, compiled models, distribution fields/chunks. &
+How canonical outputs are produced and reused. Immutable, content-addressed,
+worker-built, reference-counted; derived from configuration/state. &
+Never authored source. Rebuildable; LRU eviction safe. Each cache stores
+hashes and dependency versions. \\
+Rendering representation &
+\code{TreeGeometry}/\code{MultiUnionDistanceFunction} capsules (actual), SDF
+scene descriptors/\code{SDF_PRIM_LEAF_CLUSTER}/\code{SDF_PRIM_GRASS}/
+\code{PitchGrass} (actual), planned \code{GroundCover}/\code{GroundDebris}
+primitives, \code{FoliageCluster} (actual), 80-byte \code{FoliageInstance}
+(actual), planned procedural-card sidecar, generated impostor atlases
+(actual), planned surface-layer descriptors and Task 08 LOD/identity records
+(\code{BotanicalLodTier}, \code{BotanicalRepresentation},
+\code{BotanicalIdentitySignature}, \code{BotanicalCoverageStats},
+\code{BotanicalLodSelection}, \code{BotanicalSdfProxyTemplate}). &
+How canonical layers become drawable SDF/raster descriptors and baked
+fallbacks. Consumes geometry/material keys; carries renderer feature set and
+view-role LOD selection/identity/coverage hints; produces per-view selection
+state only. &
+Uploaded/prepared on demand outside frame recording; deferred destruction;
+not source data. Legacy atlas remains only for legacy mode. \\
+Runtime temporary &
+\code{BotanicalWindPose}/rig buffers (planned), \code{WindField} (actual),
+\code{VegetationEnvironmentState} (planned), \code{BotanicalInstanceGpu}
+(planned), per-view \code{BotanicalLodSelection}/role state,
+\code{BotanicalChunkLodState} (Task 08 proposed, view state not canonical),
+freeze/debug state, profiler counters. &
+Frame-time deformation, weather/season/phenology state, visibility/LOD
+selection, diagnostics. Never alters authored configuration or canonical
+geometry. &
+Rebuilt each scene/frame from environment + cached descriptors;
+uniform/buffer updates only; no persistence. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Relationship model}
+
+\begin{itemize}[nosep]
+  \item \code{BotanicalSpeciesDefinition::id} is the stable species key;
+        \code{legacySpecies} and optional aliases map old
+        \code{TreeSpeciesId} values (0--29) and ecosystem/vegetation IDs.
+        Existing aliases remain valid; IDs never reorder or get reused.
+  \item A \code{BotanicalPlant} references one species ID/version revision and
+        owns per-layer \code{BotanicalLayerConfig}s, a 64-bit seed (decimal
+        string on disk), variation block and stage/age. Adding an individual
+        never edits the species definition. Multiple instances share species,
+        material, growth-template and model caches; only identity/transform/
+        overrides differ.
+  \item Biological layer outputs are immutable per layer and content-addressed
+        (\code{BotanicalLayerResult}); \code{FoliageLayerData} references
+        structural segment/anchor IDs; \code{ReproductiveLayerData} links E2
+        records to E1 structures and maturity/sex/season. Layer F owns
+        scene-level occurrences/patches and never lives inside tree layers
+        A--E.
+  \item Material bindings attach to layer/organ slots
+        (\code{BotanicalLayerConfig::materialProfile/materialIndex/...});
+        resolved profiles and overrides are cached by content hash and never
+        enter geometry keys when purely palette/shading.
+  \item Rendering representations reference canonical layer hashes and
+        material hashes; they never become the source for regenerating the
+        plant. Generated impostors derive from the full visible layer set.
+        \decision{} Task 08's multi-scale ladder is adopted: tiers
+        \code{R0} organ/branch detail, \code{R1} simplified individual,
+        \code{R2} detailed plant/tree, \code{R3} simplified SDF proxy template,
+        \code{R4} foliage cluster/crown envelope or impostor, \code{R5}
+        patches/clusters, \code{R6} forest stands, \code{R7} distant
+        canopy/biome coverage, with \code{BotanicalRepresentation} selecting
+        SDF direct/proxy, procedural or legacy cards, leaf-cluster envelope,
+        ground SDF, impostor, cluster/stand aggregate or biome coverage.
+        Every tier carries \code{BotanicalRepresentationIdentity} (species,
+        age, seed, assembly/chunk ID, material-profile hash, identity signature,
+        tier/representation, phenology bucket); per-view
+        \code{BotanicalLodSelection} stores visual/shadow/reflection/GI/
+        volumetric tiers and blend weights as transient state. Not all
+        species support all tiers (ground cover starts at cell/patch tiers and
+        never uses a tree impostor atlas).
+  \item Runtime environment/phenology is a read-only view over existing
+        weather/climate/wetness/snow/season state. Long-term growth inputs
+        (light/wind/soil/neighbours) are an explicit, versioned
+        \code{GrowthEnvironment} configuration; runtime weather changes never
+        silently alter the growth state.
+\end{itemize}
+
+\subsection{Identity, seeds and reproducibility rules}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Species identity.} Stable string key (e.g.\
+        \code{quercus-suber}) plus frozen legacy numeric mapping; names/slugs
+        never derive identity automatically for new species without an
+        explicit assigned key. Renaming adds a common-name/synonym alias;
+        never changes the key. Reading accepts a defined alias table, writing
+        always writes the canonical key.
+  \item \textbf{Individual identity.} Explicit persistent string ID
+        (\code{BotanicalPlant::id}), created once and stored in documents;
+        generated placement IDs use a deterministic encoding of world identity,
+        layer, chunk/cell and ordinal, or an explicit source ID from
+        \code{EcologicalWorld}. They are not process counters or address
+        hashes. Growth nodes/root axes use stable path/order IDs so older-stage
+        nodes keep identity across stages and chunks.
+  \item \textbf{Hierarchical seeds.} The actual
+        \code{BotanicalSeed::fromIdentity/forLayer} seeds every layer; growth,
+        material, placement and animation derive further streams through
+        domain salts (\code{speciesSalt}, \code{assemblySeed}, \code{layerSalt},
+        \code{organSalt}, \code{organId}, \code{channelSalt}, growth step).
+        CPU uses SplitMix64/explicit integer mixing; GLSL uses integer
+        bit-mix hashes. No shared mutable RNG, traversal-order-dependent seed,
+        frame-time seed or camera-derived pattern seed.
+  \item \textbf{One-plant locality.} Changing one plant's identity/seed,
+        overrides, growth age or material changes only that plant's derived
+        variant (and explicitly declared shared cache entries). Placement
+        membership depends on placement inputs, not morphology seeds; no
+        sequential RNG cursor spans plants or chunks. Deterministic spacing
+        resolves conflicts from world-space cell priorities. Neighbour
+        placement changes only when density/spacing/community/ecosystem inputs
+        change, never because a neighbouring plant's seed changed.
+  \item \textbf{Reproducibility class.} Same binary, platform, inputs,
+        generator version and seed reproduce bit-identical CPU structures and
+        content hashes. Cross-platform or cross-version reproduction is
+        reported via version hash/tolerance policy, never assumed bit-identical
+        when libm/floating-point or algorithm version changes.
+\end{enumerate}
+
+\section{Unified generation and ecosystem pipelines}
+\label{sec:pipelines}
+
+\subsection{Plant generation pipeline}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  stage/.style={draw, rounded corners=2pt, align=center, minimum height=1.0cm,
+                text width=2.25cm, inner sep=3pt},
+  cfg/.style={stage, fill=blue!6, draw=blue!50!black},
+  cpu/.style={stage, fill=green!6, draw=green!45!black},
+  gpu/.style={stage, fill=orange!8, draw=orange!55!black},
+  runtime/.style={stage, fill=red!5, draw=red!45!black},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  soft/.style={arr, dashed, draw=black!55},
+  lbl/.style={font=\tiny, align=center, fill=white, inner sep=1pt}
+]
+\node[cfg] (species) at (0,4.8) {\textbf{Species definition}\\identity, morphology, ecology, layer + material refs, LOD policy};
+\node[cpu] (identity) at (2.6,4.8) {\textbf{Individual identity}\\stable plant ID, species ID, seeds, placement/overrides};
+\node[cpu] (growth) at (5.2,4.8) {\textbf{Growth + morphology}\\deterministic programs, checkpoint/state, organ IDs};
+\node[cpu] (layers) at (7.8,4.8) {\textbf{Botanical layers}\\A--F canonical payloads; anchors, masks, caches};
+\node[cfg] (materials) at (10.4,4.8) {\textbf{Procedural materials}\\organ profile + overrides compile to existing material records};
+\node[runtime] (env) at (10.4,2.55) {\textbf{Environmental response}\\shared wind/weather/season state; runtime only};
+\node[gpu] (render) at (7.8,2.55) {\textbf{Rendering representation}\\SDF capsules/primitives, cards, impostor, surface layers};
+\node[gpu] (lod) at (5.2,2.55) {\textbf{LOD selection}\\existing LOD mechanisms driven by botanical policy};
+\node[cpu] (chunk) at (2.6,2.55) {\textbf{Incremental publication}\\dirty layer/chunk/instance upload, caches, deferred GPU destruction};
+\draw[arr] (species) -- (identity);
+\draw[arr] (identity) -- (growth);
+\draw[arr] (growth) -- (layers);
+\draw[arr] (materials) -- (layers);
+\draw[arr] (layers) -- (render);
+\draw[arr] (materials) -- (render);
+\draw[arr] (env) -- (render);
+\draw[arr] (render) -- (lod);
+\draw[arr] (lod) -- (chunk);
+\draw[soft] (env) -- (growth);
+\draw[soft] (species) -- (materials);
+\node[lbl, below=0.15cm of layers] {geometry/material keys separated};
+\node[lbl, below=0.15cm of render] {no per-frame regeneration};
+\node[lbl, below=0.15cm of lod] {policy/data only; no cache invalidation};
+\end{tikzpicture}}
+\caption{Unified plant generation pipeline. Blue = authored config, green =
+CPU generation/cache, orange = GPU/render structures, red = transient
+environment. Arrows show data flow, not every cache/API call.}
+\label{fig:plant-pipeline}
+\end{figure}
+
+\begin{longtable}{L{1.9cm}L{3.2cm}L{4.0cm}L{4.1cm}}
+\caption{Execution split: CPU, GPU, asynchronous, cached or incremental.}
+\label{tab:execution}\\
+\toprule
+Stage & Main operation & CPU / GPU / async / cache & Incremental regeneration scope \\
+\midrule
+\endfirsthead
+\toprule
+Stage & Main operation & CPU / GPU / async / cache & Incremental regeneration scope \\
+\midrule
+\endhead
+Species definition &
+Load/validate immutable profiles and referenced material/morphology blocks. &
+CPU synchronous on load, cached immutable registry; validation deterministic. &
+Corrupted/changed source reloads affected definitions; runtime validates
+revision compatibility. \\
+Individual identity &
+Assign stable ID/seed, species revision, transform/overrides. &
+CPU $O(1)$, deterministic; persisted in plant/scene docs. &
+Only affected plant identity/seed/state. No neighbour change. \\
+Growth + morphology &
+Run discrete growth steps, checkpoints, materialize organ payloads. &
+CPU background workers; checkpoint and state content-addressed; no GPU. &
+Per plant or shared growth key; forward stages extend from checkpoint; material/
+display edits do not rerun growth. \\
+Botanical layers &
+Assemble A--F payloads from growth/state, species, env; resolve anchors/masks. &
+CPU background; immutable layer cache keyed by layer geometry key. &
+Dirty layer + hard dependents; geometry changes only when geometry key changes. \\
+Procedural materials &
+Compile organ authoring profiles/overrides into existing procedural material
+records; evaluate surface channels. &
+CPU compile/serialize on edit (async/coalesced); GPU bake via existing
+generator (throttled) and GPU per-hit evaluation. &
+Material/profile/override cache only; no geometry; GPU texture/record update
+only for affected bases. \\
+Environmental response &
+Sample shared wind/weather/season, compute pose/phenology/wet/snow. &
+CPU coarse scene state/UBO once per frame/transition; GPU closed-form per
+instance/vertex/cluster cached per ray/instance. No per-plant CPU loop. &
+Uniforms and runtime buffers only; zero geometry/cache invalidation on time,
+wind, season scrub or camera change. \\
+Rendering representation &
+Prepare SDF capsules/primitives, card templates, surface layers, impostor
+descriptors; upload. &
+CPU build/stamp/upload on content or dirty scope; GPU render with existing
+passes; deferred destruction. &
+Only affected layer/chunk/model representation; shared templates reused across
+instances. \\
+LOD selection &
+Resolve representation/tier/threshold/hysteresis and streaming ring. &
+GPU projected-size/card/instance selection; CPU chunk/LOD planning; cached
+baked tiers separate. &
+Representation cache entries and GPU descriptor selection; changing policy/
+distance never alters canonical geometry/material. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Ecosystem and distribution pipeline}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  ebox/.style={draw, rounded corners=2pt, align=center, minimum height=1.05cm,
+               text width=2.15cm, inner sep=3pt},
+  src/.style={ebox, fill=green!6, draw=green!45!black},
+  proc/.style={ebox, fill=blue!5},
+  outbox/.style={ebox, fill=orange!8, draw=orange!55!black},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  soft/.style={arr, dashed, draw=black!55},
+  lbl/.style={font=\tiny, align=center, fill=white, inner sep=1pt}
+]
+\node[src] (fields) at (0,3.3) {\textbf{World fields}\\terrain, environment, climate, hydrology, surface; World Genesis A--I};
+\node[proc] (biome) at (2.35,4.6) {\textbf{Biome}\\continuous weights, ecological condition envelopes};
+\node[proc] (habitat) at (4.7,4.6) {\textbf{Habitat}\\site conditions + hard/soft terrain/hydrology gates};
+\node[proc] (suit) at (7.05,4.6) {\textbf{Species suitability}\\niche + community traits, succession/competition factors};
+\node[proc] (spatial) at (9.4,4.6) {\textbf{Spatial distribution}\\density fields, patches, blue-noise/cluster chunks};
+\node[proc] (plants) at (9.4,2.45) {\textbf{Individual plants}\\stable IDs, growth/model cache, transforms, health/age};
+\node[proc] (ground) at (7.05,2.45) {\textbf{Ground cover (F)}\\patches, clumps, colonies, debris, tissue/litter masks};
+\node[outbox] (render) at (4.7,2.45) {\textbf{Rendering paths}\\SDF tree/impostor, SDF ground/grass, cards, surface layers};
+\node[outbox] (interact) at (2.35,2.45) {\textbf{Environmental interaction}\\wind/weather/season runtime; canopy/litter/soil summaries};
+\node[src] (provider) at (0,0.95) {\textbf{Optional persistent provider}\\EcologicalWorld stable IDs/state + render snapshot (single authority where valid)};
+\draw[arr] (fields) -- (biome);
+\draw[arr] (biome) -- (habitat);
+\draw[arr] (habitat) -- (suit);
+\draw[arr] (suit) -- (spatial);
+\draw[arr] (spatial) -- (plants);
+\draw[arr] (plants) -- (ground);
+\draw[arr] (ground) -- (render);
+\draw[arr] (render) -- (interact);
+\draw[soft] (interact) -- (plants);
+\draw[soft] (provider) -- (spatial);
+\draw[soft] (provider) -- (plants);
+\draw[soft] (plants) -- (suit);
+\draw[soft] (habitat) -- (ground);
+\end{tikzpicture}}
+\caption{Ecosystem generation flow. Solid arrows are the canonical data flow.
+Dashed edges are optional authority/feedback inputs (bounded, not per-frame
+simulation). The persistent \code{EcologicalWorld} snapshot supplies stable
+individual state where present; procedural stand/chunk synthesis fills the
+remaining cells.}
+\label{fig:ecosystem-flow}
+\end{figure}
+
+Execution rules for the ecosystem flow:
+\begin{itemize}[nosep]
+  \item Fields (biome/habitat/suitability/density) are CPU-baked immutable
+        grids with $O(1)$ queries and regional rebuild, cached by world
+        identity/config/seed/algorithm version and provider revision.
+  \item Spatial distribution is CPU world-space sampling with fixed halos and
+        sorted publish order; chunks are generated asynchronously on worker
+        threads, cancellable, and published atomically. Incremental
+        \code{rebuildRegion} must equal full rebuild in the edited region and
+        preserve outside cells bit-identically.
+  \item Species distribution chooses individuals/clumps from density fields;
+        model geometry is resolved from the shared botanical model cache (by
+        species/morphology/age/LOD), never regenerated per placement. Sparse
+        hero/Lab plants may materialize full unique growth state; dense forest
+        uses shared age/variation classes by default.
+  \item Ground cover runs as Layer F after canopy/litter/shade summaries are
+        available. Dense mats use continuous masks/surface layers; countable
+        plants use sparse clumps/tokens and SDF cell primitives.
+  \item Environmental interaction is runtime-only for animation/appearance;
+        long-term ecological feedback (mortality/growth/litter) belongs to
+        explicit simulation steps or the optional persistent provider, never
+        per-frame renderer work.
+\end{itemize}
+
+\section{Dependencies, invalidation and caching}
+\label{sec:invalidation}
+
+\subsection{Dependency graph}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  nodebox/.style={draw, rounded corners=2pt, align=center, minimum height=0.75cm,
+                  text width=2.3cm, inner sep=2.5pt},
+  cfg/.style={nodebox, fill=blue!6, draw=blue!50!black},
+  gen/.style={nodebox, fill=green!6, draw=green!45!black},
+  rep/.style={nodebox, fill=orange!8, draw=orange!55!black},
+  rt/.style={nodebox, fill=red!5, draw=red!45!black},
+  arr/.style={-{Latex[length=1.8mm]}, line width=0.5pt},
+  soft/.style={arr, dashed, draw=black!55},
+  lbl/.style={font=\tiny, fill=white, inner sep=1pt}
+]
+\node[cfg] (prof) at (0,5.9) {Species / layer / material / LOD profiles};
+\node[cfg] (ctx) at (2.7,5.9) {Plant config + ID/seed + growth env};
+\node[gen] (collar) at (0,4.35) {Basal collar spec};
+\node[gen] (A) at (-1.8,2.7) {A Roots};
+\node[gen] (B) at (0.6,2.7) {B Structure};
+\node[gen] (C) at (3.0,2.7) {C Bark / surface};
+\node[gen] (D) at (5.4,2.7) {D Foliage};
+\node[gen] (E1) at (7.8,2.7) {E1 Flowers};
+\node[gen] (E2) at (7.8,0.9) {E2 Fruits / cones};
+\node[gen] (F) at (5.4,0.9) {F Secondary vegetation\\scene level};
+\node[rt] (mat) at (3.0,0.9) {Material compile / GPU records};
+\node[rt] (render) at (0.6,0.9) {Rendering repr. / cache};
+\node[rt] (env) at (-1.8,0.9) {Runtime wind / weather / LOD};
+\draw[arr] (prof) -- (collar);
+\draw[arr] (ctx) -- (collar);
+\draw[arr] (collar) -- (A);
+\draw[arr] (collar) -- (B);
+\draw[arr] (A) -- node[lbl,above]{root surface} (C);
+\draw[arr] (B) -- node[lbl,above]{carrier} (C);
+\draw[arr] (B) -- node[lbl,above]{anchors} (D);
+\draw[arr] (B) -- node[lbl,above]{anchors} (E1);
+\draw[arr] (E1) -- node[lbl,right]{structure + maturity} (E2);
+\draw[soft] (D) -- node[lbl,right]{canopy summary} (F);
+\draw[soft] (prof) -- (mat);
+\draw[arr] (mat) -- (render);
+\draw[arr] (C) -- (render);
+\draw[arr] (D) -- (render);
+\draw[arr] (E2) -- (render);
+\draw[soft] (env) -- (render);
+\draw[soft] (ctx) -- (env);
+\draw[soft] (C) -- (mat);
+\draw[soft] (D) -- (mat);
+\draw[soft] (E2) -- (mat);
+\end{tikzpicture}}
+\caption{Hard dependency DAG and non-invalidating runtime edges. Solid arrows
+propagate canonical geometry/surface dependencies; dashed arrows are material,
+soft-summary or runtime edges. Basal collar is a shared computed contract so
+root edits do not feed the full root graph into structure and vice versa.
+Material, representation, LOD and environment nodes never invalidate upstream
+geometry.}
+\label{fig:dependency}
+\end{figure}
+
+Hard dependency rules:
+\begin{itemize}[nosep]
+  \item Shared \code{BasalCollarSpec} is derived from profile basal parameters
+        (origin, base radius, flare, stem count). Only collar-affecting root
+        edits invalidate both A and B; fine/deep root density changes affect A
+        only. No direct A$\leftrightarrow$B cycle.
+  \item B edits that change attachment frames/region hashes invalidate D, E1
+        and (via E1) E2; they propagate to C surface patches and to F only if
+        the quantized canopy/litter summary bucket changes.
+  \item C bark physical roughness/crevice/orientation can change epiphyte
+        masks but not D/roots/structure. C/B material palette edits change
+        material only.
+  \item E1 structure changes invalidate E2; E2 seasonal visibility/presence
+        flags are derived from E1/maturity/season and do not rebuild B/D.
+  \item F consumes only quantized canopy/litter/environment summaries, never
+        leaf geometry/material internals.
+\end{itemize}
+
+\subsection{Cache keys and ownership}
+
+\begin{longtable}{L{2.5cm}L{6.2cm}L{5.6cm}}
+\caption{Content-addressed cache keys. Hashes cover explicit fields, not raw
+struct bytes; they include algorithm/schema versions.}
+\label{tab:keys}\\
+\toprule
+Cache / object & Key inputs & Excludes / notes \\
+\midrule
+\endfirsthead
+\toprule
+Cache / object & Key inputs & Excludes / notes \\
+\midrule
+\endhead
+Growth checkpoint/state &
+species stable ID, morphology program/profile hash + version, plant seed/ID,
+growth-relevant environment hash, target stage/continuous age, growth engine
+version. &
+Material/palette, display foliage density, season display, LOD, camera,
+runtime weather. \\
+Layer geometry result &
+layer type/sublayer/organ, geometry parameters hash, schema version, hard
+dependency hashes (collar/structural surface/anchor/floral), layer seed,
+generation LOD; maturity topology hash for E when feature topology depends on
+maturity. &
+Palette/shading-only material fields, enable/visibility, runtime env, LOD
+policy unless a prebuilt LOD variant is requested. \\
+Layer material / compiled material &
+organ/profile or override content hash, physical-surface hash only when masks
+depend on it (e.g.\ epiphytes), material compiler/graph version, seed,
+environment quantization bucket if physically baked. &
+Geometry parameters, runtime time/wind, camera distance (patterns static in
+organ space; distance attenuates octaves only). \\
+Model / stamp /
+representation cache &
+growth state hash, layer hashes, generation LOD, renderer feature key;
+stamp additionally includes model transform, target octree/layer, meshMinSize,
+uv scale, material-region partition. &
+Material palette, camera, representation/LOD policy (separate representation
+cache). \\
+Impostor / card template bake &
+full visible layer hashes + material keys + representation keys + bake tier/
+resolution + generator version; card template also card settings/seed. &
+Per-instance transform (shared template); LOD policy selects/ranks at runtime. \\
+Plant material override / resolved profile &
+base profile ID + override hash. &
+Instance transform/ID unless override is per-instance; palette does not touch
+geometry key. \\
+Distribution field / chunk /
+forest snapshot &
+world identity + config hash + seed + algorithm version + resolution; chunk
+also chunk coordinates + provider revision + community/ground config hash +
+layer config hash. &
+Camera, runtime wind/season display, renderer LOD selection; providers not
+declared authoritative. \\
+Saved snapshot / document hash &
+canonical serialized authored fields + referenced doc hashes + format/schema
+version + generator/material version when claiming reproduction. &
+Wall-clock timestamps, host paths, GPU handles, runtime caches/timings. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Invalidation matrix (normative examples)}
+
+The following matrix is a contract for build-counter tests. ``Nothing
+geometric'' means no canonical layer geometry or SDF/card template changes;
+material/runtime/surface layers may refresh. Scope is per individual/layer or
+affected chunk unless stated.
+
+\begin{longtable}{L{2.75cm}L{3.15cm}L{2.3cm}L{2.3cm}L{3.3cm}}
+\caption{Dependency and invalidation matrix.}
+\label{tab:invalidation}\\
+\toprule
+Change & Regenerates & Refreshes only & Scope & Must not invalidate / notes \\
+\midrule
+\endfirsthead
+\toprule
+Change & Regenerates & Refreshes only & Scope & Must not invalidate / notes \\
+\midrule
+\endhead
+Species ID, species definition version, morphology program set &
+All dependent plant growth/morphology/layers; revalidate incompatible layer
+configs/overrides; model/stamp/cards/impostors for using assets. &
+Material resolution, placement metadata validation. &
+All plants/assets using that species; dependent chunks for placement if
+species traits changed. &
+Other species' models; unchanged worlds/chunks not referencing species. Incompatible
+config must be explicitly migrated or rejected, never applied silently. \\
+Taxonomy/common names/references/notes only &
+Nothing. &
+Species browser/library metadata and document canonical text. &
+Library/UI. &
+Growth, materials, geometry, placement, caches. \\
+Age stage/continuous age or growth-environment biological drivers &
+Growth checkpoint replay/target state; affected A/B and dependent C/D/E1/E2
+layer geometry. &
+Phenology/season material state; representation caches for changed layers. &
+That individual/growth cache entry; shared growth/config cache by key. &
+Material-only fields, LOD policy, wind time, runtime weather, unrelated
+plants. Stage change preserves individual ID/seed. \\
+Plant seed / identity override &
+That plant's growth streams/layers/models/card template if individual model. &
+Animation phase (if seed used); LOD selection. &
+That plant only. &
+Neighbour placement/transforms, other models, chunk ownership; no sequential
+RNG coupling. \\
+Root architecture/collar/buttress change &
+\code{BasalCollarSpec}, A roots, B basal zone; then hard dependents C/D/E1/E2
+only if their dependency hashes change. &
+A/B surface material; canopy summary to F if quantized bucket changes. &
+Plant/layer cache entries. &
+Fine root details only? No: collar change genuinely affects B. Unchanged D/E
+anchors stay cached; F if bucket unchanged. \\
+Fine/deep root density, spread or root seed (collar unchanged) &
+A root geometry only; root-surface patches in C as declared. &
+A/C root-bark material; representation. &
+That layer/plant. &
+B structure, D/E, F, other plants. \\
+Branch topology, crown, branching angles, damage/taper (B geometry) &
+B; C surface patches; D leaf anchors/morphology clusters; E1 anchors; E2 via
+E1; model/stamp/card/impostor bakes. &
+Materials; canopy summary to F; LOD representations. &
+Plant layers; shared model cache entries. &
+Roots A unless collar changed; F species geometry unless canopy bucket
+changes; other plants/unchanged chunks. \\
+Leaf density, phyllotaxis, leaf morphology/shape/veins geometry (D) &
+D anchors/clusters/morphology descriptors, D leaf SDF/card templates, model/
+stamp and impostor. &
+D material/representation; canopy summary to F. &
+D layer/model. &
+A, B, C, E; leaf colour/wax edits separately; other species. \\
+Leaf/bark/petal/fruit colour, roughness, wax, transmission, normal strength
+(palette/shading material only) &
+Nothing geometric. &
+Affected material profile/override compile, material cache/shader table,
+card/impostor material parameters (or derived bake only if albedo is baked;
+prefer runtime tint/parameter binding to avoid rebake). &
+Material cache entries; render material table. &
+Any layer geometry, anchors, card layout, SDF stamp, placement, LOD policy. \\
+Bark physical morphology (fissure depth/type, cork, peeling, epiphyte
+affinity) &
+C surface patches/epiphyte masks as declared; C material. &
+C material/representation; derived impostor if baked appearance changes. &
+C layer/material. &
+D foliage, A roots (unless collar), B topology; no geometry change to
+capsules. \\
+Epiphyte environment change (moisture/shade/orientation) &
+Nothing structural. &
+C epiphyte masks/material or runtime mask parameters per chosen model.
+&
+C epiphytes / forest floor F colonies. &
+B/D/E and all canonical geometry; no full regeneration for weather scrub. \\
+E1 flower structure/morphology change &
+E1 structures and E2 records linked by maturity/season (if E1 anchor/layout
+changed). &
+E1/E2 materials; representation/impostor. &
+E layer/plant. &
+B/D/A/C; E1 material color alone does not change E1 structure. \\
+E2 fruit/cone season, persistence, maturity gate or fruit colour &
+No B/E1 change; E2 visibility flags/season state; if fruit morphology changed
+then E2 only. &
+E2 material/phenology masks; impostor if visible baked. &
+E2/plant runtime + material. &
+E1 structures, A/B/C/D. \\
+Season/phenology runtime (scrub/transition) &
+Nothing. &
+Foliage/foliage-material seasonal colour/density masks, leaf visibility/flush,
+flower/fruit visibility, wet/snow/lighting response. &
+Runtime scene/instance/environment uniforms/buffers. &
+All canonical geometry/growth caches, placements, LOD assets; no scene rebuild. \\
+Wind speed/direction/gust/turbulence/animation clock &
+Nothing. &
+Per-frame wind pose/rig transforms, grass/leaf/card/impostor motion, flutter,
+particles/debug. &
+Runtime only, GPU uniform/pose buffers. &
+Static SDF branch geometry and octree, materials/patterns, card layout,
+placements, LOD selection; zero persistent cache invalidation. \\
+Rain/wetness/snow/temperature/sun/lighting runtime &
+Nothing. &
+Wet/snow/phenology shading and physical response parameters; lighting. &
+Runtime environment state/uniforms. &
+Geometry, material source profiles, placements, LOD caches; growth only under
+explicit simulation step. \\
+Ground cover species/config/density/clustering/patch seed &
+F ground species/patch distribution for affected patches/chunks; ground SDF/
+card/instance descriptors; ground material bindings if species changed. &
+F materials, representation, ground LOD. &
+F/Layer F patches/chunks only. &
+Tree layers A--E, tree models/atlases, tree placement, species definitions,
+unrelated F cells/species. \\
+Forest ecosystem community composition, stand age, disturbance, density,
+seed, regeneration or patch edit &
+Affected forest field cells/stand/chunks; placement records/transforms and
+derived ground/litter/canopy summaries; affected tree/ground instance
+descriptors. &
+Ecosystem debug fields, LOD/cluster summaries, render instances. &
+Affected region/chunk/patch (plus declared influence halo). &
+Species definitions, shared growth/material caches, unrelated chunks; outside
+cells must remain bit-identical. \\
+Terrain/environment/climate/hydrology/surface field change &
+Affected worldgen stages and derived habitat/suitability/density/chunk
+placement; root contact/position and SDF restamp for affected placed plants. &
+Environment debug maps, material wetness/season visuals. &
+Affected region/chunks and declared worldgen dependents. &
+Unrelated chunks; species/material profiles; cameras; runtime-only weather
+display if not a growth/field input. \\
+Representation override, LOD policy, distance, freeze, visibility/enable &
+No canonical geometry/material. &
+Representation cache entry, runtime selection/handoff, visibility/render gate,
+debug view. &
+Renderer/representation cache; scene/instance state. &
+Canonical geometry, growth state, material source, distribution, placement. \\
+Shared material profile edit / layer material slot reassignment &
+No geometry. &
+All referencing compiled material records/overrides, GPU tables/textures
+(existing throttled generator), derived bakes only if baked albedo requires. &
+Material caches/referencing instances. &
+Morphology, foliage anchors, placements, LOD policies. \\
+Authored snapshot \code{.vktree} edit / pin &
+That asset's restored geometry/layers and its derived cards/impostors/stamps. &
+Material bindings if changed. &
+Asset/model cache and scenes using it. &
+Other assets; canonical species definitions unless explicitly promoted. Report
+snapshot as pinned/stale when generator version differs. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Normative required cases.} (1) Bark roughness/colour edit affects
+material data only (and epiphyte mask only when classified physical surface),
+never leaf/tree geometry. (2) Leaf colour change affects no tree geometry,
+anchors or card layout. (3) Branch topology update regenerates dependent
+foliage attachments, cards and impostor, not neighbour plants. (4) Species
+identity change invalidates incompatible botanical configs and requires
+explicit migration/rejection. (5) Wind speed/time changes no static geometry.
+(6) Ecosystem density changes no unrelated chunks. (7) LOD/camera/visibility
+never regenerates botanical content. (8) Runtime weather/season changes no
+canonical cache. These are build-counter assertions, not implementation
+assumptions.
+
+\section{Serialization, versioning and deterministic regeneration}
+\label{sec:serialization}
+
+\subsection{Authored documents versus derived data}
+
+\begin{longtable}{L{2.8cm}L{2.5cm}L{5.5cm}L{3.8cm}}
+\caption{Document family and ownership. Actual format IDs are retained; file
+extensions marked \decision{} complete the missing constants.}
+\label{tab:documents}\\
+\toprule
+Document & Format / version & Authoritative contents & Not stored / notes \\
+\midrule
+\endfirsthead
+\toprule
+Document & Format / version & Authoritative contents & Not stored / notes \\
+\midrule
+\endhead
+Species definition &
+\code{vulkan-botanical-species} v1, \code{.vkspecies} &
+Stable ID, scientific/common names, legacy mapping, growth stages, layer
+configs, version; future growth/morphology program refs and material/LOD
+binding refs. &
+No generated geometry, runtime caches, GPU data, or mutable instance state. \\
+Individual plant config &
+\code{vulkan-botanical-plant} v1 + additive v2, \code{.vkbotany} &
+Stable plant ID, species ID, 64-bit seed (decimal string), stage/age, variation,
+per-layer configs (geometry vs material separation), optional layer overrides,
+optional growth/morphology override refs and checkpoint block (v2). &
+No generated skeleton/cluster/SDF/card/atlas arrays. Existing minimal v1 loads
+with defaults; future versions rejected. \\
+Botanical material profile &
+\code{vulkan-botanical-material} v1, \code{.vkbotmat} &
+Organ/domain, recipe module, procedural parameters/references to existing
+procedural base/graph/overlay, response/phenology coefficients, seed, version. &
+No image paths/texture atlases/compiled GPU records; derived previews only. \\
+Ground/community/ecosystem &
+Existing \code{.vkscene} embedded blocks; versioned
+\code{terrainConfiguration.groundCover} and \code{forestEcosystem} wrappers;
+existing \code{ecosystem}, \code{vegetationDensity}, \code{ecologicalEvolution},
+\code{worldGenesis}. &
+Authored species references, community/patch rules, density/stand/regeneration/
+disturbance settings, seeds, enabled masks, schema version; existing blocks
+remain authoritative for their owned fields. &
+No derived fields, chunks, placed plants, grids, SDF/card buffers. Default
+disabled preserves legacy. \\
+Environment condition / lab workspace &
+\code{vulkan-botanical-condition} v1 \code{.vkbotcond};
+\code{vulkan-botanical-lab} v1 \code{.vkbotlab} &
+Named deterministic weather/wind/season/sun test conditions; workspace
+references/overrides/comparison/playback/camera/presentation; authored config
+only. &
+No runtime snapshots/derived geometry; independent conditions use existing
+weather docs or tiled scenes when global state cannot vary. \\
+Scene / existing assets &
+\code{.vkscene} v1; \code{.vktree} v2 / \code{.vkfoliage} v2;
+\code{.vkmodel} v1; \code{.vkprocedural} v1; \code{.vkeco} state v1. &
+Scene recipe/config; legacy authored snapshots and derived exports; existing
+procedural catalogues; optional persistent ecological state. &
+\code{.vkspecies}/\code{.vkbotany}/\code{.vkbotmat}/\code{.vkbotcond}/
+\code{.vkbotlab} forbid generated state keys. \code{.vktree} snapshots are the
+documented compatibility exception (\Cref{sec:snapshot}); \code{.vktree} v3 is
+optional derived projection, not source of truth. \code{.vkeco} state may
+persist mutable population state but no derived caches. \\
+Runtime cache &
+Internal in-memory/LRU or cache files with content manifest &
+Content keys, algorithm/schema versions, source document hashes, derived
+models/atlases/chunks. &
+Never an input replacing authored config; stale/missing cache regenerates from
+source. Not scene content; no octree serialized into scene documents. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Authored snapshot compatibility exception}
+\label{sec:snapshot}
+
+The existing \code{.vktree} v2/\code{.vkfoliage} v2 formats store a
+precomputed skeleton/clusters/roots/features/cavities snapshot so scenes load
+authored library assets without running generation. This is an authored asset
+by compatibility, not the canonical botanical source. Rules:
+\begin{itemize}[nosep]
+  \item \code{.vktree} documents record the generator version/config hashes
+        where available; loading validates structure/hashes and reports
+        pinned/stale state instead of silently treating a snapshot as current
+        species output.
+  \item Editing species/morphology/material defaults never rewrites existing
+        snapshots silently. Users may keep an intentional pinned snapshot or
+        explicitly regenerate/export it; the derived \code{.vktree} v3
+        projection references layer hashes and may include layer overrides.
+  \item The lab, new source documents and runtime caches never store octrees,
+        SDF arrays, cards, atlases or grids. Scene forbidden-key validation
+        and equivalent validation for all new botanical docs remain mandatory.
+\end{itemize}
+
+\subsection{Versioning and migration strategy}
+
+Each versioned document has an explicit format identifier, integer version,
+metadata (engine/tool version), schema/generator version where applicable and
+deterministic canonical serialization with content hash. Rules:
+\begin{enumerate}[nosep]
+  \item Unsupported future versions are rejected with an actionable error
+        (already true in \code{BotanicalSpeciesDefinition} and
+        \code{BotanicalPlant}; extend to all new documents).
+  \item Older versions migrate through explicit chained migrators
+        \code{vN -> vN+1} that preserve all authored fields, using defaults for
+        added fields and explicit mappings for renamed/moved fields. Silent
+        dropping or guessing is forbidden.
+  \item Legacy adapters map \code{TreeSpeciesProfile},
+        \code{FoliageParameters}, \code{EcosystemSpeciesProfile},
+        \code{VegetationProfile} and \code{TreeDocument/FoliageDocument} v2
+        to/from canonical botanical records deterministically (Task 02 field
+        map is the starting contract). Adapters live at the seam, not inside
+        shader/runtime code.
+  \item Embedded scene blocks (\code{ecosystem}, \code{vegetationDensity},
+        \code{ecologicalEvolution}, new \code{forestEcosystem}/\code{groundCover})
+        gain explicit block \code{schemaVersion} fields with defaults for
+        existing absent-field scenes. Migration is invoked on load and tested
+        against all built-in \code{.vkscene} documents.
+  \item Content hashes are computed over canonical authored fields and
+        referenced document hashes; timings/paths/host state are excluded.
+        When a generator/material compiler version changes, documents report
+        whether the previously recorded hash still reproduces; no false
+        bit-identical claim across versions.
+  \item IDs are never reused or renumbered by migration. Alias tables map old
+        slugs/legacy numeric IDs to canonical IDs, preserving old files.
+        Stable IDs and 64-bit seeds are stored as decimal strings where JSON
+        numbers cannot represent them exactly (already done in core).
+  \item Atomic save (temporary file + rename), unknown-field preservation
+        where the shared JSON convention supports it, duplicate-ID rejection,
+        reference resolution and portable export follow existing
+        \code{TreeDocument}/\code{SceneDocument} patterns.
+\end{enumerate}
+
+\subsection{Deterministic regeneration and cache operation}
+
+\begin{itemize}[nosep]
+  \item Every cache lookup is a pure function of its key in
+        \Cref{tab:keys}; background workers receive immutable snapshots and
+        never read live UI state. Results are published atomically with
+        revisions and generational lifetimes (renderer holds shared immutable
+        pointers; GPU replacement deferred until fences).
+  \item Changing one plant rewrites only its cache entries and derived
+        representation; shared species/material/growth checkpoints remain
+        resident. Deterministic worker ordering uses sorted publish order, not
+        unordered iteration.
+  \item Regeneration from authored configuration + seed + versions must
+        reproduce the same canonical layer/material content hash; optional
+        cached snapshots/checkpoints accelerate and are verified against
+        hashes, never trusted blindly after a version/key mismatch.
+  \item Derived caches (compiled material programs, GPU textures/tables,
+        cards, impostor atlases, distribution fields/chunks, rendered
+        previews) are evictable LRU/ref-counted; eviction never invalidates
+        source data.
+\end{itemize}
+
+\section{Existing-system integration map}
+\label{sec:integration}
+
+\subsection{Disposition rules}
+
+\verified{} The engine already has working consumers for all solid and
+vegetation representations. The integration therefore uses four dispositions:
+\textbf{Reuse} (no or minimal signature changes), \textbf{Extend} (additive
+fields/overloads preserving old behaviour), \textbf{Refactor} (move logic to a
+shared owner without changing contracts) and \textbf{Replace/Retire only at a
+specific seam} (with a compatibility mode and rollback). No component below is
+reimplemented in parallel.
+
+\begin{longtable}{L{3.1cm}L{1.65cm}L{5.2cm}L{4.4cm}}
+\caption{Integration map from the Botanical Engine to existing engine systems.}
+\label{tab:integration}\\
+\toprule
+Existing system / files & Disposition & Botanical Engine use & Preservation / constraints \\
+\midrule
+\endfirsthead
+\toprule
+Existing system / files & Disposition & Botanical Engine use & Preservation / constraints \\
+\midrule
+\endhead
+\textbf{Botanical core} \newline
+\fpath{src/world/botanical/} (landed) &
+Extend &
+Canonical species/layer configs, identity, seeds, invalidation, plant runtime;
+extend with typed layer blocks, growth, ground cover, ecology adapters, LOD
+policy. &
+Keep existing actual names and APIs; one domain path only; fix current
+invalidation matrix gaps; no duplicate \fpath{src/world/botany/}. \\
+\textbf{Tree species/generator} \newline
+\fpath{src/world/trees/species/}, \code{TreeGenerator.*},
+\code{TreeHandler.*}, \code{TreeGeometry.*}, \code{TreeParameters.hpp},
+\code{TreePresets.hpp} &
+Reuse + extend; replace orchestration eventually &
+Legacy backend and compatibility presets; growth materializer emits
+\code{TreeNode}/\code{TreeSegment}; layered compiler partitions SDF regions
+and attaches layer/organ IDs. &
+Preserve 30 IDs, aliases, paper/Cork presets, \code{.vktree} v2 and
+\code{.vkmodel} v1; \code{TreeGenerator::generate()} remains legacy path until
+gates; no second geometry generator or mesh path. \\
+\textbf{Tree documents} \newline
+\fpath{src/world/trees/document/} &
+Extend / adapter &
+Read v1/v2; adapt to canonical species/plant/layer records; optional v3
+projection and layer-aware exports. &
+Generated snapshots remain compatibility exception; new source docs never
+store octree/card/atlas/SDF arrays; deterministic JSON/hash. \\
+\textbf{SDF primitives and octree} \newline
+\fpath{src/geometry/sdf/}, \fpath{src/geometry/octree/},
+\code{TaperedCapsuleDistanceFunction},
+\code{MultiUnionDistanceFunction}, \code{Octree::apply} &
+Reuse + extend &
+Solid roots/trunks/branches/details/optional feature primitives remain
+capsule/ellipsoid SDFs; add additive primitives (botanical leaf, ground cover,
+ground debris) after existing ids; optional material-region stamping overload. &
+No QEF/Marching Cubes/Surface Nets/mesh extraction; conservative bounds and
+Lipschitz; single tree SDF union/apply legacy unchanged; no octree warp for
+wind. \\
+\textbf{Octree raymarch/SDF renderer} \newline
+\fpath{src/render/passes/octree/}, \fpath{src/render/passes/sdf/},
+\fpath{src/geometry/sdf/types/SdfScene.*} &
+Extend &
+Evaluate new SDF vegetation/ground primitives, botanical material frames,
+wind poses and LOD inside the existing march/shading passes. &
+No new renderer/pass for botany; dynamic rendering/Synchronization2; preserve
+SPIR-V guards and ABI sizes; secondary rays share pose/material state. \\
+\textbf{Foliage cards/impostors} \newline
+\fpath{src/world/trees/foliage/}, \fpath{src/render/passes/foliage/},
+\fpath{src/render/passes/tree/}, \fpath{src/world/trees/TreeImpostor.*},
+\fpath{src/world/layers/LayerImpostor*.hpp} &
+Extend; retire atlas only from new path &
+Keep 80-byte \code{FoliageInstance}, 48-byte tree transforms, shared card
+templates, rank LOD, 12$\times$4 impostor atlases; add procedural card/
+material path and shared wind pose; bake impostors from procedural appearance
+in layered mode. &
+Legacy atlas path remains selectable during migration; no per-instance atlas;
+no new leaf renderer; card/impostor ABIs unchanged unless versioned and
+measured. \\
+\textbf{Vegetation/ground cover} \newline
+\fpath{src/world/vegetation/}, \fpath{src/world/plants/},
+\fpath{src/app/controllers/VegetationSampler.*},
+\code{SdfVegetationSceneBuilder.*}, \fpath{src/render/passes/vegetation/},
+\code{GrassPlacement}, \code{SdfPitchGrass} &
+Reuse + extend &
+Layer F wraps existing placement/suitability/material rules; ground cover
+solver emits patches/tokens/SDF descriptors; desert plants become habit
+builders; bladed/SDF grass stay renderers. &
+Keep default-off parity and existing grass/pitch/desert paths; no duplicate
+terrain sampler or vegetation renderer; new ground SDF primitives use generic
+SDF path. \\
+\textbf{Procedural materials} \newline
+\fpath{src/geometry/procedural/}, \fpath{src/geometry/materials/},
+\fpath{src/render/gpu/resources/procedural/},
+\fpath{shaders/includes/botanical/},
+\fpath{shaders/includes/procedural/} &
+Extend /
+refactor hooks; reuse unchanged evaluator &
+Botanical organ profiles reference/compile into existing
+\code{ProceduralTextureSettings}/graph/overlays; species bark/wood/leaf
+filters extend existing recipes; shared botanical surface frame and channel
+response. &
+No second noise/evaluator/material generator; existing 288-byte record and
+113 bases stay valid; new channels are additive; 256-profile sidecar/binding
+is conditional on layout/profiling; non-botanical materials unchanged. \\
+\textbf{Material mixing/terrain} \newline
+\fpath{src/geometry/materials/MaterialMix*},
+\code{SceneMaterialTable}, \code{SurfaceEffectStack} &
+Reuse &
+Terrain material-driven density/tint and existing surface effects feed ground
+cover suitability and moss/lichen overlays. &
+Keep material group IDs and existing mixers; no vegetation biome depends on
+color alone; shared moss/lichen core avoids double evaluation. \\
+\textbf{Weather/wind} \newline
+\fpath{src/world/weather/}, \fpath{src/world/climate/},
+\code{WindSettings}, \code{WindField} UBO, \code{WindFieldCpu},
+\fpath{src/render/passes/wind/}, \code{shaders/includes/weather/} &
+Extend additively &
+Weather remains sole environment authority; add directional mean flow/gust/
+turbulence/environment tail, shared species/rig helpers, wet/snow/season
+response for vegetation. &
+Keep legacy zero-mean output when new terms zero; keep CPU/GLSL mirrors in
+sync; no second weather simulation or per-frame CPU plant loop; no geometry
+regeneration from wind/season. \\
+\textbf{World fields/worldgen} \newline
+\fpath{src/world/environment/}, \code{terrain/}, \code{hydrology/},
+\code{erosion/}, \code{linear/}, \code{worldgen/} &
+Reuse &
+Read-only biome/habitat/suitability inputs; Stage G integration for
+ecosystem/forest/ground snapshots; world/chunk identity/cache/invalidation. &
+Query existing fields only; no new \code{EnvironmentProperty} bits; preserve
+Stage A--I manifests/determinism; default-disabled forest block; failed/
+cancelled jobs publish nothing. \\
+\textbf{Ecosystem/ecology} \newline
+\fpath{src/world/ecosystem/}, \fpath{src/world/ecology/},
+\fpath{src/world/wildlife/}, \fpath{src/world/insects/} &
+Reuse + reference &
+Canonical species projections link to existing ecological traits, stable
+organism IDs, render snapshots and community providers; procedural forest
+generator consumes but does not replace persistent simulation. &
+One authority per cell; no duplicate ecological simulation; existing presets/
+catalogs remain loadable; fix data gaps via versioned catalogs. \\
+\textbf{Desert plants} \newline
+\fpath{src/world/plants/} &
+Extend / adapt &
+Reuse Fibonacci phyllotaxis and whole-plant generation as habit builders
+behind botanical species/layer contracts. &
+Existing desert scene/plants remain; photo-atlas cards confined to legacy
+mode; no duplicate succulent generator. \\
+\textbf{Scene/document pipeline} \newline
+\fpath{src/world/scenes/}, \code{SceneDocument*},
+\code{SceneDocumentScene}, \code{LocalScene}, \code{SceneManager},
+\code{GlobalTrees}, \code{BiomeForestBuilder}, \code{BiomeTreeCache} &
+Reuse + extend &
+New doc loaders for species/plant/material; optional embedded
+\code{forestEcosystem}/\code{groundCover} blocks; new botanical-lab scene
+document/runtime component; shared model cache keys. &
+Keep \code{.vkscene} v1 compatibility and forbidden-state validation; no second
+scene format/loader; cache keyed by layer/material/growth keys; default
+placement parity when disabled. \\
+\textbf{UI/widgets} \newline
+\fpath{src/ui/widgets/Widget*}, \code{TreeWidget},
+\code{FoliageWidget}, \code{GrassWidget}, \code{ProceduralMaterialsWidget},
+\code{OpenWorldTerrainWidget}, \fpath{src/commands/}, \fpath{src/events/} &
+Extend / refactor reusable sections &
+Future Unified Botanical Lab uses shared model/controller/widget; extract
+controls from existing panels; command/event scopes drive invalidation. &
+No tabbed windows per repository convention; no inert controls; no duplicate
+material/terrain/tree editors; existing panels keep working. \\
+\textbf{Camera/weather/profiler} \newline
+\fpath{src/core/math/Camera.*}, camera commands, \code{GpuProfiler},
+\code{StatsOverlayData}, \code{OctreeExplorerWidget}, \code{ImpostorWidget},
+\code{ProfilingWidget} &
+Reuse &
+Lab orbit/zoom/focus/presets, deterministic playback/capture, LOD and cost
+diagnostics read existing profiler/stats/inspectors. &
+No new profiler/renderer; read-only diagnostics never dirty authored state. \\
+\textbf{Validation/tests} \newline
+\fpath{tests/}, \fpath{scripts/}, \fpath{docs/} &
+Extend / refactor hooks &
+CPU contract tests, headless Maximum-mode validation, benchmarks, reference
+dataset per Task 10, docs/handbook updates. &
+Keep existing runner conventions and log folders; no fabricated measurements;
+commit through sanctioned process; docs updates part of each phase. \\
+\bottomrule
+\end{longtable}
+
+\subsection{SDF-first and compatibility invariants}
+
+\begin{itemize}[nosep]
+  \item \textbf{One solid representation owner.} Branches, trunks, roots,
+        details and optional large feature/cavity geometry remain conservative
+        SDFs stamped through the existing octree path (or material-region
+        partitions of that same path). SDF leaf clusters, grass, ground cover
+        and debris extend the existing \code{SdfScene}/\code{SdfRenderer}
+        contract with additive primitive ids and compact side data.
+  \item \textbf{No QEF/Marching Cubes/Surface Nets/Dual Contouring.} No code
+        path reconstructs meshes from SDFs or introduces a second triangle
+        plant pipeline. Existing bladed grass and cards are legacy/selectable
+        raster representations, not a justification for a new mesh path.
+  \item \textbf{Material-only edits never restamp geometry.} New cache keys
+        separate geometry, material, representation and runtime environment.
+        Rendering resolves material changes through the existing material
+        profile/generator path without touching octree/cards/SDF instances.
+  \item \textbf{No per-frame content regeneration.} Growth, layer building,
+        distribution, carbon/simulation steps and impostor bakes run on
+        content/worker threads or explicit simulation steps. Per-frame work is
+        limited to uniform/state updates and existing GPU rendering.
+  \item \textbf{Deterministic fallback.} Every new optional path (botanical
+        materials, ground primitives, forest generator, lab) has a documented
+        fallback to the current legacy output when disabled or on unsupported
+        hardware; feature detection is queried rather than assumed.
+\end{itemize}
+
+\section{Implementation ordering and phases}
+\label{sec:phases}
+
+\subsection{Ordering evaluation and adopted sequence}
+
+The requested initial ordering was: (1) unified data model; (2) species + layer
+composition; (3) procedural material integration; (4) morphological
+improvements; (5) growth + deterministic regeneration; (6) environmental
+animation; (7) ground cover; (8) ecosystem distribution; (9) botanical LOD;
+(10) Unified Botanical Lab; (11) validation + optimisation. The master adopts
+one justified change: \textbf{ground cover (Phase 6) and ecosystem distribution
+(Phase 7) precede environmental animation (Phase 8)}. Reasons:
+\begin{enumerate}[nosep]
+  \item Environmental response must be implemented once across \emph{all}
+        plant representations, including Layer F ground cover, ferns, moss mats,
+        debris and forest-scale distribution. Doing animation before Layer F
+        would force reopening the wind/environment contract, shader helpers and
+        budget tests in a later phase.
+  \item Ecosystem distribution consumes both tree species/layers and Layer F
+        ground-cover/community definitions. Ground cover must have stable
+        species/layer identities and placement outputs before the forest
+        generator's community wiring can be tested.
+  \item Suitability/distribution uses immutable environment/climate/hydrology
+        fields, not animated wind/season visuals, so distribution is not
+        blocked on Phase 8.
+  \item LOD (Phase 9) needs final representational set (trees, cards/SDF
+        leaves, ground cover, impostors) and runtime wind/pose hooks so
+        transition continuity can be evaluated; the Lab (Phase 10) needs
+        stable controls/effects for every underlying phase and must not expose
+        inert controls.
+\end{enumerate}
+Validation/benchmark tooling is developed incrementally inside each phase; the
+standalone Task 10 reference dataset and full scorecard are completed and
+enforced in Phase 11 rather than deferred to a big-bang first test.
+
+\subsection{Phase summary}
+
+\begin{longtable}{L{0.55cm}L{2.05cm}L{2.0cm}L{5.2cm}L{4.1cm}}
+\caption{Adopted phases; each phase leaves the engine building, working and
+independently testable with legacy paths preserved.}
+\label{tab:phase-summary}\\
+\toprule
+\# & Phase & Depends on & Primary outcome & Principal regression/rollback gate \\
+\midrule
+\endfirsthead
+\toprule
+\# & Phase & Depends on & Primary outcome & Principal regression/rollback gate \\
+\midrule
+\endhead
+1 & Unified data model and compatibility core &
+Landing core + companion contracts &
+One canonical species/layer/material identity model, corrected invalidation,
+typed layer configs, adapters. &
+Legacy generator/docs unchanged; feature flag/adapters removable. \\
+2 & Species and layer composition &
+1 &
+Canonical multi-layer species library (trees + ground/understory species),
+versioned species documents, ecology projections. &
+Existing 30 IDs/aliases/v2 assets load; new species opt-in only. \\
+3 & Procedural material integration &
+1, 2 &
+Organ-level procedural botanical materials wired to existing material engine;
+layered path atlas-free; geometry-neutral updates. &
+Legacy atlas/material paths preserved behind explicit mode. \\
+4 & Morphological improvements &
+1--3 &
+Layered morphology builders (roots/trunk/branches/foliage/reproduction/
+attachments) compiling to existing SDF/cards. &
+Legacy \code{TreeGenerator} default; per-layer/legacy mode. \\
+5 & Growth state and deterministic regeneration &
+4 &
+Persistent ontogeny, checkpoints, stable lineages, incremental per-plant/
+layer regeneration, versioned docs/migrations. &
+Legacy snapshots and generator path; disable growth backend. \\
+6 & Ground cover and microvegetation &
+2--5 &
+Layer F ground species, patches, SDF ground/debris primitives, mats/litter,
+deterministic chunk placement. &
+Default-disabled \code{groundCover}; existing grass/pitch/bladed paths. \\
+7 & Ecosystem distribution and forest generation &
+2, 5, 6 &
+Hierarchical biome$\to$habitat$\to$community$\to$stand$\to$plant$\to$layer
+synthesis integrated with worldgen/ecological providers/chunk caches. &
+Default-disabled \code{forestEcosystem}; existing placement/worldgen parity. \\
+8 & Environmental animation, phenology and weather response &
+3, 4, 6 (7 optional) &
+Shared wind/weather state, species rig/pose, motion/phenology/wet/snow across
+all representations without geometry invalidation. &
+Zero new terms reproduces legacy; disable response per layer/mode. \\
+9 & Botanical LOD and multiscale representation &
+5--8 &
+Unified LOD policy across tree layers, ground cover and forest stand/cluster/
+chunk selection, transitions and streaming using existing renderers. &
+Default legacy thresholds/policies retained; policy changes never regenerate. \\
+10 & Unified Botanical Lab and editor &
+1--9 &
+One shared model/controller/widget workspace and lab scene exposing only wired
+controls, comparison, deterministic playback and authoring documents. &
+Lab is scene-local/removable; existing panels continue working. \\
+11 & Validation, integration and optimisation &
+1--10 &
+Fresh measured reference/benchmark/visual evidence, hard-gate closure,
+calibration and final documentation/report updates. &
+No unmeasured claims; phase flags retain rollback. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Phase 1 --- Unified data model and compatibility core}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Consolidate canonical biological configuration,
+        instance identity/state, generation keys/caches and representation
+        descriptors in \fpath{src/world/botanical/}; adapt all existing
+        tree/ecosystem/vegetation registries and documents; fix the known
+        invalidation/core issues. Do not alter visuals or replace the default
+        generator. The landed core (species/layer/seed/invalidation/plant/
+        bridge/bark/wood/leaf/branch modules) is the starting implementation,
+        not a blank slate.
+  \item \textbf{Dependencies.} Current landed \fpath{src/world/botanical/}
+        commits and existing tree/ecosystem/material/document code; companion
+        contracts Tasks 02--07 as design input.
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/world/botanical/*}, \fpath{src/world/trees/species/*},
+        \code{TreeDocument}/\code{FoliageDocument},
+        \fpath{src/world/ecosystem/}, \fpath{src/world/vegetation/},
+        \code{TreeGenerationConfig}, \fpath{shaders/includes/botanical/}.
+  \item \textbf{New interfaces/data.} Complete canonical species definitions
+        for the existing 30 species with stable IDs/aliases; typed/
+        field-classified \code{BotanicalLayerConfig} schema (geometry vs
+        physics vs palette vs placement vs phenology vs representation vs LOD
+        vs enable); corrected \code{BotanicalInvalidation} (separate growth
+        environment from runtime environment; visibility/enable non-geometric;
+        shared BasalCollar change; fine-root-only path); explicit cache-key
+        structs; extension constants (\code{.vkspecies}, \code{.vkbotany}) and
+        document migration skeleton; one shared conflict/error type.
+  \item \textbf{Deliverables.} Extended CPU core and adapters, header/API docs
+        and tests; no renderer/UI behavior change.
+  \item \textbf{Automated tests.} Existing
+        \code{tests/botanical_core_test.cpp} (and landed bark/wood/leaf/branch
+        tests) plus new adapter/profile/invalidation-counter tests: all 30
+        legacy IDs/aliases map; v2 docs load; serialization round-trips and
+        future-version rejection; build counters prove exact dirty masks;
+        enable/visibility/runtime wind create zero geometry builds; shared
+        collar edits dirty A+B without cycles; one-plant seed change leaves
+        neighbour records byte-identical.
+  \item \textbf{Performance benchmarks.} CPU profile lookup $O(1)$ (target
+        $<1\,\mu$s), full-library adaptation target $<5$~ms, botanical metadata
+        target $<2$~MiB CPU; regression suites. All targets are provisional
+        until measured (Table~\ref{tab:budgets}).
+  \item \textbf{Acceptance criteria.} One canonical owner for species/layer/
+        material identity; all existing IDs, aliases and documents still load;
+        existing tests/visual behaviour unchanged; invalidation matrix matches
+        \Cref{tab:invalidation} exactly; no duplicated core under
+        \fpath{src/world/botany/}; docs/build warning-free.
+  \item \textbf{Risks and rollback.} Risk: existing core semantics/tests change
+        and concurrent agents add overlapping types. Mitigation: additive
+        adapters, field-class table, ownership review. Rollback: retain old
+        direct registry/generator paths; new adapters are opt-in and can be
+        bypassed without editing assets.
+\end{itemize}
+
+\subsection{Phase 2 --- Species and layer composition}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Make the canonical species library authoritative for
+        all tree and secondary/ground species; express each species as composed
+        layers A--F with morphology descriptors, phenology, ecological trait
+        references, material bindings and LOD hints; add missing required taxa
+        (e.g.\ Cistus and rosemary from Task 10; real ground species from Task
+        07) and fix catalogue inconsistencies (Task 06 holm/coastal pine
+        references). Preserve legacy registry APIs as projections.
+  \item \textbf{Dependencies.} Phase 1.
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/world/trees/species/}, \fpath{src/world/ecosystem/},
+        \fpath{src/world/vegetation/VegetationProfileCatalog.*},
+        \code{ForestSpecies}, \fpath{src/world/botanical/},
+        \code{TreeDocumentLibrary}, UI species lists.
+  \item \textbf{New interfaces/data.} \code{.vkspecies} loader/writer/
+        validator; canonical species library with supported-layer matrix;
+        morphology/growth program references; \code{SecondarySpeciesProfile}/
+        ground profile blocks referencing the same species IDs;
+        projection/adapters to \code{tree::TreeSpeciesProfile},
+        \code{EcosystemSpeciesProfile}, \code{VegetationProfile}; alias/
+        provenance registry; deterministic species content hash.
+  \item \textbf{Deliverables.} Built-in canonical species documents/data,
+        projections with parity tests, missing species definitions, layer
+        composition recipes/templates, migration report, docs/API.
+  \item \textbf{Automated tests.} Schema/range/provenance validation; all 30
+        existing IDs and aliases unchanged; every existing profile projects
+        losslessly to/from canonical data (bijective for authored fields);
+        v2 \code{.vktree}/\code{.vkfoliage} adapters; new species validate and
+        have distinct trait/program signatures; layer-mask operations and
+        unsupported-layer rejection; no built-in mutation from specimen edits.
+  \item \textbf{Performance benchmarks.} Load/validate full built-in library
+        target $<50$~ms CPU and $<4$~MiB metadata; determinism/hash repeat;
+        no scene-load regression beyond existing baseline noise.
+  \item \textbf{Acceptance criteria.} One source of truth for species data
+        with ecology/vegetation/tree consumers using common IDs; all legacy
+        assets remain loadable; new species only opt-in; no duplicated tolerance/
+        morphology arrays between catalogues after migration; Task 10 required
+        taxa are present as provisional records (not claimed scientifically
+        verified).
+  \item \textbf{Risks and rollback.} Risk: data drift from legacy generated
+        values; provenance gaps. Mitigation: goldens for legacy projection,
+        explicit generated/provisional flags, source notes. Rollback: legacy
+        registries remain intact for default scenes; canonical use can be gated
+        by config and reverted.
+\end{itemize}
+
+\subsection{Phase 3 --- Procedural botanical material integration}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Complete the organ-level procedural material contract
+        on the existing procedural evaluator for bark, root bark, exposed wood,
+        leaves/needles/fronds, petals/flowers, fruits/seeds/cones, herbaceous
+        stems, moss/lichen and ground/litter surfaces. Wire species profiles to
+        live tree/vegetation shading, card/impostor procedural appearance and
+        shared wet/snow/phenology response. All botanical surfaces in the
+        layered path are procedural with no photographic atlas/source pack
+        dependency. Legacy material/atlas paths remain selectable.
+  \item \textbf{Dependencies.} Phases 1--2; existing procedural material
+        system.
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/geometry/procedural/}, \fpath{src/geometry/materials/},
+        \fpath{src/render/gpu/resources/procedural/},
+        \fpath{shaders/includes/botanical/} (landed bark/wood/leaf filters),
+        \fpath{shaders/includes/procedural/},
+        \fpath{shaders/includes/surfaceeffects/},
+        \code{TreeDocument::toModel}, \code{SdfVegetationSceneBuilder},
+        \code{FoliageRenderer}, \code{TreeImpostor},
+        \fpath{src/render/passes/octree/} shading.
+  \item \textbf{New interfaces/data.} \code{BotanicalMaterialProfile} (organ,
+        domain, recipe module, reused procedural base/graph/overlay, sidecar
+        response channels, phenology coefficients, version), material library
+        and \code{.vkbotmat} document; \code{BotanicalSurfaceFrame} provider
+        for bark/wood (nearest segment) and leaves/features/ground cells;
+        resolved override/profile cache; optional compact material/instance
+        tables and any new descriptor binding only after verifying current
+        layout and profiling; symbiotic shared moss/lichen core with existing
+        surface effects.
+  \item \textbf{Deliverables.} Complete material profiles, shader modules,
+        material-region/vegetation material resolution, procedural card
+        synthesis/evaluation and impostor appearance path, CPU reference
+        sampling/packing, documentation. No new renderer.
+  \item \textbf{Automated tests.} CPU profile schema/serialization/override
+        merge/seed determinism; GPU layout static asserts if any; packed
+        channel/range tests; no-image/reference audit (layered material shader
+        path has no botanical image/atlas reads); material-only edit keeps
+        geometry hashes bit-identical; procedural appearance parity across
+        near SDF/card/impostor for same profile/seed; existing procedural/
+        surface-effect/material-mix tests pass; shader compile warnings clean.
+  \item \textbf{Performance benchmarks.} CPU profile pack/merge target
+        $<0.1$~ms/profile; material edit updates only affected records via
+        existing throttled generator; no extra per-frame compute dispatch;
+        fixed-camera Maximum shader-cost delta target $\le 5\%$ on matched
+        baseline and prologue/SPIR-V guards intact; memory target within
+        sidecar budget (\Cref{sec:performance}).
+  \item \textbf{Acceptance criteria.} Every required organ domain has a
+        deterministic procedural recipe; default layered tree/bark/leaf/
+        flower/fruit/ground path renders without image inputs; near/far
+        material identity consistent; material edits geometry-neutral; legacy
+        procedural/image behaviour preserved outside new path.
+  \item \textbf{Risks and rollback.} Risks: shader register/SPIR-V growth,
+        branch-frame lookup cost, procedural card fidelity/overdraw. Mitigation:
+        shared helpers/table-driven profiles, frame query only for botanical
+        hits, LOD octave attenuation, measured gates. Rollback: per-mode
+        Legacy/ParallelCompare/Layered switch and per-profile fallback to
+        existing material bases; no data loss.
+\end{itemize}
+
+\subsection{Phase 4 --- Morphological improvements and layered builders}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Implement species-distinct morphology programs and
+        layered geometry builders for roots (classes/collar), structure
+        (program-driven branch/crown/twigs/damage), foliage anchors/leaf
+        morphology, E1/E2 reproductive structures, optional runtime cavities
+        and material-region SDF compilation. Outputs remain existing SDF
+        capsules/ellipsoids/primitives and cluster/card records. This phase
+        covers static morphological composition and species programs; Phase 5
+        adds persistent temporal growth/checkpoints.
+  \item \textbf{Dependencies.} Phases 1--3; landed branch/root/leaf modules.
+  \item \textbf{Existing files/systems involved.}
+        \code{TreeGenerator}, \code{TreeGeometry}, \code{TreeHandler},
+        \code{FoliageCluster}, \code{BotanicalFeature},
+        \fpath{src/world/botanical/} branch/root/leaf modules,
+        \fpath{src/geometry/sdf/}, \fpath{src/geometry/octree/},
+        \code{TreeDocument::toModel}, \code{BiomeTreeCache}.
+  \item \textbf{New interfaces/data.} \code{SpeciesMorphologyProfile},
+        branching/crown/root program IDs, \code{BotanicalLayerResult}
+        payloads, \code{BasalCollarSpec}, structural attachment/region IDs,
+        leaf anchors/morphology descriptors, E1/E2 structures linked to
+        \code{BotanicalFeature} projection, \code{BotanicalSdfCompiler}/
+        \code{BotanicalSurfaceBinding} material-region partition, optional
+        bounded cavity subtraction and feature SDF proxies behind feature
+        gates. New SDF primitives only where capsules/ellipsoids are
+        insufficient (botanical leaf/feature); ids additive and ABI-bounded.
+  \item \textbf{Deliverables.} Working layered builders for required species
+        and generic families; layer/region/material bindings; updated exports/
+        previews; docs/tests.
+  \item \textbf{Automated tests.} Determinism and stable IDs across repeated
+        builds; 30 legacy species and required taxa resolve distinct program
+        signatures; root/branch hierarchy invariants/parent ordering/caps;
+        partition zero-set equals unpartitioned union (sample comparisons);
+        conservative bounds cover all primitives; legacy preset outputs
+        bit-identical in Legacy mode; no QEF/mesh symbols/paths; v2 document
+        read and v2 projection valid.
+  \item \textbf{Performance benchmarks.} Cold/warm layer builder and SDF
+        union/stamp times versus legacy at same leaf size; node/root/primitive
+        caps enforced; target canonical Full tree build p95 $\le 250$~ms
+        single core and SDF node/primitive count within $+10\%$ of matched
+        legacy baseline (provisional, calibrated in Phase 11); memory estimate
+        from counts; no per-frame build.
+  \item \textbf{Acceptance criteria.} Morphological differences are real
+        (programs/architecture, not scalar recolours); layers independently
+        inspectable/editable; SDF-first and legacy compatibility preserved;
+        required organ layers can be represented near/far; no new renderer.
+  \item \textbf{Risks and rollback.} Risks: shape visual regressions, increased
+        SDF primitive count/raymarch cost, material partition over-stamping.
+        Mitigation: per-layer opt-in, LOD caps, bounded partitions (default
+        forest fallback to one region), zero-set/bounds tests. Rollback:
+        Legacy generator backend and legacy single-union stamp remain default
+        until explicit cutover gates; flags restore prior output.
+\end{itemize}
+
+\subsection{Phase 5 --- Growth state and deterministic regeneration}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Add the persistent biological growth model: canonical
+        \code{GrowthState} with stable node/root IDs, discrete species growth
+        schedule (3--5 bounded steps per stage), pipe-model thickening,
+        branching/root programs, damage/cavities persistence, reproductive
+        maturity, stage checkpoints and continuous age; materialize layers from
+        cached state without rerunning growth. Add per-plant/local incremental
+        regeneration, layer/geometry/material/representation cache keys,
+        neighbor-isolation guarantees, versioned migration and checkpoint
+        restore; map stable \code{EcologicalWorld} individuals when a valid
+        provider exists.
+  \item \textbf{Dependencies.} Phase 4 (and 1--3).
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/world/botanical/},
+        \fpath{src/world/trees/species/TreeSpeciesPresets.*},
+        \code{TreeGenerationConfig}, \code{BiomeTreeCache},
+        \code{TreeDocument}/\code{BotanicalPlant} docs,
+        \fpath{src/world/ecology/EcologicalWorld.*},
+        \code{WorldGenerationCoordinator}, \code{BotanicalPlantRuntime}.
+  \item \textbf{New interfaces/data.} \code{SpeciesMorphologyProfile}/
+        \code{GrowthSchedule}, \code{GrowthEngine}, \code{GrowthState},
+        \code{GrowthNode}/\code{GrowthRootAxis}/damage records,
+        \code{GrowthCheckpoint}, \code{GrowthConfigKey}/
+        \code{GrowthMaterializationKey}, growth stream salts, growth
+        materializer to existing structures; additive v2 \code{.vkbotany}
+        growth/checkpoint block and explicit migrators; cache/store API for
+        immutable states and dirty layers.
+  \item \textbf{Deliverables.} Working growth/checkpoint/materialization
+        backend and caches for trees/shrubs; migration of existing plant config
+        v1 and snapshot path; deterministic replay/compare; docs/tests.
+  \item \textbf{Automated tests.} Identical species/seed/env/stage gives
+        bit-identical state/geometry across repeats and worker counts; older
+        stage node IDs/positions are preserved in later stages, living
+        ancestor radii non-decreasing, old damage persists, no uniform-scale
+        fake stage; forward/backward stage selection is deterministic via
+        checkpoint/replay; checkpoint restore equals replay; material/display
+        foliage edits leave growth hash/state bit-identical; one plant change
+        rebuilds only its affected variant; malformed/stale/future checkpoints
+        rejected; v1$\to$v2 migrations; legacy v2 docs load.
+  \item \textbf{Performance benchmarks.} Cold/warm growth replay and
+        materialization times for representative species; checkpoint creation/
+        restore; cache hit rates; node/root caps; initial targets from Task 04:
+        Mature $\le 1200$ structural nodes, Ancient $\le 3000$, root cap 512,
+        checkpoints mostly $<200$~KiB Mature/$<600$~KiB Ancient; single-plant
+        presentation regeneration p95 target $\le 100$~ms (background, Medium
+        LOD reference) and exactly one model variant rebuilt for a local edit;
+        no per-frame growth calls.
+  \item \textbf{Acceptance criteria.} Biological stages are cumulative states
+        of one individual, not independent rescales; deterministic seeds and
+        stable lineage; material/palette/display edits never rerun growth;
+        growth/checkpoint persistence is versioned and reproducible; neighbor
+        isolation and cache matrix pass; SDF/card contracts preserved.
+  \item \textbf{Risks and rollback.} Risks: checkpoint memory growth, state/
+        config leakage into invalidation, float/platform determinism drift.
+        Mitigation: bounded stages/caps, compact latest state + replay, strict
+        key separation, same-platform bit tests and versioned hash reporting.
+        Rollback: growth backend is opt-in behind a mode/profile gate; legacy
+        \code{TreeGenerator} and v2 snapshot loading remain default/available.
+\end{itemize}
+
+\subsection{Phase 6 --- Ground cover and microvegetation (Layer F)}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Deliver scene-level Layer F: real ground species
+        catalogue (grasses, wildflowers, ferns, mosses/lichens, low plants,
+        forest-floor debris), community composition, deterministic suitability/
+        competition/blue-noise/cluster distribution with chunk halo exactness,
+        ground-cover patches and sparse tokens, new bounded
+        \code{SDF_PRIM_GROUND_COVER} and \code{SDF_PRIM_GROUND_DEBRIS}
+        primitives, continuous surface layers for moss/lichen/litter mats,
+        material/phenology integration, default-disabled scene block and
+        legacy grass/pitch/bladed compatibility.
+  \item \textbf{Dependencies.} Phases 2--5 and existing vegetation/environment
+        systems; Task 07 species/placement contracts.
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/world/vegetation/},
+        \fpath{src/app/controllers/VegetationSampler.*},
+        \code{SdfVegetationSceneBuilder.*}, \code{GrassPlacement},
+        \fpath{src/world/plants/}, \fpath{src/geometry/sdf/},
+        \fpath{src/render/passes/sdf/}, \fpath{src/world/scenes/},
+        \fpath{src/world/environment/}, \fpath{src/world/climate/},
+        \fpath{src/world/ecosystem/}, \fpath{src/world/ecology/}.
+  \item \textbf{New interfaces/data.} \code{GroundCategory}/\code{GroundHabit}/
+        \code{GroundLifeStage}, \code{GroundSpeciesProfile} (projected into
+        the canonical species registry), \code{GroundCommunityProfile},
+        \code{GroundCoverConfig} (embedded
+        \code{terrainConfiguration.groundCover}, schema-versioned),
+        \code{GroundCoverPatch}/\code{GroundClumpRecord}/\code{GroundDebrisRecord}/
+        \code{GroundSurfaceLayerDesc}, \code{GroundSeedKey}, descriptor table
+        and SDF parameter blocks/GLSL evaluators, scene builder extension.
+        Types live under \fpath{src/world/botanical/groundcover/} (CPU) and
+        existing geometry/SDF/render folders; no duplicate registry/renderer.
+  \item \textbf{Deliverables.} Ground species definitions/catalogues, solver,
+        chunk/patch persistence cache, SDF/surface representation builders,
+        scene codec/default-off integration, debug CPU maps and tests.
+  \item \textbf{Automated tests.} Taxonomy/provenance validation and habitat
+        plausibility; distribution monotonicity/hard gates; blue-noise spacing
+        and no-lattice invariants; chunk seam/order/parallel exactness; scoped
+        rebuild equals full region; material/density edits invalidate only
+        affected ground cells/species; tree layers/models untouched by ground
+        edits; SDF bounds/cell containment/zero-set and no per-blade CPU
+        instance; legacy grass/pitch/bladed parity when disabled; species
+        stage/phenology windows.
+  \item \textbf{Performance benchmarks.} Per-patch CPU placement target
+        $\le 16$~ms for a 64\,m reference patch (provisional); descriptor/
+        patch memory linear in cells not blades; patch/token caps; SDF/grass
+        GPU pass delta target $\le 10\%$ at fixed Maximum scene; no frame hitch
+        $\ge 2$~ms from synchronous patch generation; ground material/profile
+        caches bounded.
+  \item \textbf{Acceptance criteria.} Layer F owns ground vegetation and never
+        rebuilds trees A--E; ground cover is species-aware, deterministic,
+        chunk-seamless, SDF-first near and surface-layer far; dense mats do
+        not allocate per-shoot geometry; prior grass/pitch/desert paths remain
+        available; no new renderer or ecological solver.
+  \item \textbf{Risks and rollback.} Risks: overdraw/SDF raymarch cost, scope
+        creep into a new vegetation engine, seam gaps, data provenance.
+        Mitigation: category caps, cell envelope early-outs, density-fallback/
+        max-patch limits, existing placement/container infrastructure, explicit
+        provisional labels. Rollback: \code{groundCover.enabled=false} restores
+        exact existing grass/SDF output and allocates no ground state.
+\end{itemize}
+
+\subsection{Phase 7 --- Ecosystem distribution and forest generation}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Implement the hierarchical
+        biome$\to$habitat$\to$community$\to$stand$\to$individual$\to$layer
+        synthesis over existing immutable fields: continuous biome/habitat
+        fields, species suitability/community mixtures, deterministic
+        variable-radius blue-noise/cluster distribution, terrain/hydrology/
+        clearance gates, stand age/structure/damage/deadwood/regeneration/
+        disturbance approximations, scalable chunk cache/incremental
+        invalidation/background jobs, and adapters for existing tree/ground
+        placement/render paths. Use persistent \code{EcologicalWorld} only as
+        an explicit single-authority provider where valid.
+  \item \textbf{Dependencies.} Phases 2, 5, 6; existing worldgen/ecology/
+        terrain systems; Task 06/07 contracts.
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/world/environment/}, \code{terrain/}, \code{climate/},
+        \code{hydrology/}, \code{erosion/}, \code{linear/},
+        \fpath{src/world/ecosystem/}, \fpath{src/world/ecology/},
+        \fpath{src/world/vegetation/}, \fpath{src/world/worldgen/},
+        \code{BiomeForestBuilder}, \code{BiomeTreeCache}, \code{TreeImpostor},
+        \code{VegetationSampler}, \code{OpenWorldTerrain},
+        \fpath{src/world/scenes/}.
+  \item \textbf{New interfaces/data.} \code{ForestBiomeDefinition},
+        \code{ForestCommunityDefinition}, \code{ForestStand},
+        \code{ForestPlant}/\code{BotanicalPlantInstance} records with stable
+        IDs/species/morphology/material refs, \code{BiomeSample}/\code{HabitatSample}/
+        \code{CommunitySample}, \code{ForestEcosystemConfig} (embedded
+        \code{terrainConfiguration.forestEcosystem}, schema version, default
+        off), \code{ForestEcosystemField}, \code{ForestEcosystemSnapshot},
+        chunk key/cache and deterministic \code{rebuildRegion}; authority
+        record selecting persistent provider vs procedural synthesis per cell;
+        adapters to \code{BuildSettings}/\code{EcologicalRenderSnapshot}.
+  \item \textbf{Deliverables.} Forest/ecosystem field/generator, chunk
+        cache/LRU and background job coordinator, fixed built-in community/
+        biome catalogs and missing species mappings, existing placement/
+        worldgen integration, debug maps and tests.
+  \item \textbf{Automated tests.} Config sanitize/codec/default-off parity;
+        continuous biome weights sum/normalize and are not colour aliases;
+        suitability monotonic and hard gates exact; spacing/blue-noise/
+        cluster/no-lattice checks; terrain/water/road hard gates; seed source/
+        dispersal/regeneration/disturbance contrast fixtures; chunk coordinate/
+        seam/order/parallel determinism; full vs incremental region equality
+        preserving outside; provider authority/precedence and provider revision
+        in keys; old configs/IDs migrated; Task 06 S1--S6 fixtures mapped to
+        Task 10 scenarios; no tree model regeneration on density edit.
+  \item \textbf{Performance benchmarks.} Coarse field bake time/memory by
+        resolution; chunk synthesis time/memory/cache hit rate; background job
+        latency/cancel; incremental region rebuild (initial target $\le 5$~ms
+        for a small reference region, and matched worldgen Stage G/placement
+        regression target $\le +10\%$ even at reference density); deterministic
+        workload counters; measured with Task 10 W7 protocol. No performance
+        number is claimed before measurement.
+  \item \textbf{Acceptance criteria.} One explicit authority per ecological
+        cell; deterministic chunk/region results; existing fields never
+        mutated; default-disabled parity and zero new GPU resources; existing
+        tree/ground renderers consume snapshots without a new renderer; local
+        edits/regional changes touch only affected chunks/halo; catalog gaps/
+        ID mismatches fixed and tested.
+  \item \textbf{Risks and rollback.} Risks: duplicate ecological solver,
+        chunk seam/performance explosion, approximate ecology mistaken for
+        validated science, provider/synthesis conflicts. Mitigation: read-only
+        inputs, single-authority keys, bounded halos/caps/LRU, explicit
+        provisional labels and fixtures. Rollback:
+        \code{forestEcosystem.enabled=false} restores current placement and
+        worldgen byte-for-byte; no existing scene data rewritten.
+\end{itemize}
+
+\subsection{Phase 8 --- Environmental animation, phenology and weather response}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Implement runtime environmental response without
+        geometry regeneration: additive mean-flow/gust/turbulence/environment
+        extension of the shared \code{WindField} and CPU mirror; weather/
+        climate/season bridge; species wind profiles and compact rig/
+        attachments; coherent pose for cards, SDF foliage/grass/ground cover,
+        bladed grass, impostors, flowers/fruits and optional near-LOD dynamic
+        thin-branch SDF proxies; wet/rain/snow/drought/phenology response across
+        all representations; deterministic playback and LOD phase/amplitude
+        continuity. Static branch octree remains core; no octree domain warp.
+  \item \textbf{Dependencies.} Phases 3, 4, 6 (and existing weather/wind/
+        renderers); Phase 7 optional for spatial shelter/exposure fields.
+  \item \textbf{Existing files/systems involved.}
+        \code{src/world/weather/WindSettings.hpp}, \code{WeatherSystem},
+        \code{WeatherSimulation}, \code{ClimateField},
+        \fpath{src/render/gpu/ubo/WindField.hpp}, \code{WindFieldCpu},
+        \fpath{shaders/includes/weather/WindField.glsl},
+        \fpath{shaders/includes/botanical/}, \code{shaders/includes/sdf/SdfVegetation.glsl},
+        \code{shaders/includes/foliage/}, \fpath{shaders/renderer/{foliage,tree,vegetation}/},
+        \code{SdfRenderer.frag}, \code{VegetationRenderer},
+        \code{FoliageRenderer}, \code{TreeImpostorRenderer},
+        \code{AnimationSimulationConfig}/\code{AnimationPropertyRegistry}.
+  \item \textbf{New interfaces/data.} \code{WindSpeciesProfile} (derived from
+        species/morphology plus authored overrides), \code{WindRigNode}/
+        \code{WindAttachment}/\code{BotanicalWindPose}, \code{WindRigBuilder},
+        \code{VegetationEnvironmentState}, \code{BotanicalInstanceGpu}
+        environment/phenology fields, additive \code{WindField} tail and
+        shared \code{WindSpecies}/\code{WindRig}/\code{VegetationResponse}
+        shader helpers; optional bounded \code{VegetationWind.comp} pose
+        buffer only if profiling requires; test-only pose/environment readout.
+        No second weather authority or wind uniform block.
+  \item \textbf{Deliverables.} Extended wind/environment UBO and shader
+        helpers, rig/pose runtime for trees/ground cover, wet/snow/phenology
+        helpers across representations, deterministic season curve, optional
+        pose buffer decision, tests/debug readouts.
+  \item \textbf{Automated tests.} CPU mirror/field continuity and legacy
+        zero-mean parity; species profile order/distinctness and clamps;
+        environment/snow/wetness/phenology monotonicity, season wrap
+        continuity, deterministic element thresholds; rig root-fixed/joint
+        invariants/bounded displacement/no NaN; same element ID/phase across
+        representations; CPU/GLSL documented hash vectors; existing tests;
+        future GPU captures under Maximum mode verify no detachment, clipping,
+        double motion, shadow/reflection shifts or LOD popping.
+  \item \textbf{Performance benchmarks.} Task 05 A/B matrix (single plant,
+        small group, dense forest, LOD sweep, high wind, fine foliage, weather
+        envelope): initial targets one plant $\le 0.1$~ms GPU/frame, small
+        group $\le 0.3$~ms, dense forest incremental GPU $\le 10\%$, SDF
+        traversal steps $\le +10\%$, card/impostor vertex cost $\le +20\%$,
+        CPU update $\le 0.05$~ms with zero per-plant loop/allocations, wind
+        metadata $\le 32$~B/tree, species table $\le 4$~KiB, rig tables
+        $\le 0.5$~MiB for shipped forest models; all provisional targets
+        requiring measurement.
+  \item \textbf{Acceptance criteria.} Wind/season/weather changes invalidate no
+        canonical geometry/material; all representations move coherently from
+        the one shared field/pose with identical season/phenology; static
+        octree limitation explicitly reported; zero wind/rest pose equals
+        static; bounded deterministic playback across frame rates; validation
+        clean in Maximum mode; legacy neutral behavior preserved.
+  \item \textbf{Risks and rollback.} Risks: shader/UBO cost, bound inflation
+        increasing SDF stepping, near/far phase mismatch, global weather
+        misused for independent comparisons. Mitigation: per-instance/cluster
+        cached sampling, LOD octave budgets, optional compute pose pass,
+        conservative bounds, tiled scenes/time-locked A/B for different global
+        weather. Rollback: disable response per layer/mode; zero new terms
+        reproduces legacy output; pose buffer optional.
+\end{itemize}
+
+\subsection{Phase 9 --- Botanical LOD and multiscale representation}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Adopt Task 08's species-preserving multi-scale ladder
+        R0--R7 and its unified view-role selection contract over existing
+        rendering mechanisms:
+        R0 organ/branch/leaf detail; R1 pruned individual; R2 detailed
+        plant/octree SDF; R3 simplified shared SDF proxy template (pruned
+        capsules plus species crown envelopes, optionally using existing SDF
+        compression template/LOD/blend and scene-root path); R4 foliage
+        cluster/crown envelope or re-baked impostor; R5 ground/tree patches
+        and clusters; R6 forest stands; R7 distant canopy/biome coverage.
+        Add deterministic identity signatures/coverage statistics,
+        screen-space error/footprint selection with per-species/quality/role
+        budgets, hysteresis and boundary consistency, continuous
+        coverage-preserving thinning/size compensation, bounded
+        cross-representation overlap only where validated, shadow/reflection/
+        GI/volumetric proxy roles, chunk-level LOD state/streaming, and
+        Lab diagnostics/freeze hooks. Existing renderers execute the
+        representation; no new renderer pass. LOD/camera/policy changes never
+        regenerate canonical content or invalidate geometry/material/growth
+        caches; prebuilt LOD variants are separately keyed caches.
+  \item \textbf{Dependencies.} Phases 5--8; existing octree/raymarch/SDF
+        compression LOD, card/impostor/grass/ground paths, culling/profiler,
+        and Task 08 contracts (including its R0--R7 tables, identity/coverage
+        metrics, transition rules and phase gates L0--L7).
+  \item \textbf{Existing files/systems involved.}
+        \code{TreeGenerationLod}, landed \code{BotanicalBranchLod}/
+        \code{BotanicalRootLod}/\code{BotanicalLeafDistribution},
+        \code{SdfCompressionConfig}/\code{SdfLodSelector}/\code{SdfLodBlend}/
+        \code{SdfTemplateLod}/\code{SdfCompressedGpuLod},
+        \code{FoliageCardLod}, \code{LayerImpostor},
+        \code{FoliageRenderer}, \code{TreeImpostorRenderer},
+        \code{VegetationRenderer}/\code{ImpostorCapture},
+        \code{SdfRenderer}/\code{SdfVegetation.glsl}, octree raymarch root/
+        node caps and per-view visibility, \code{VegetationDensityConfig::lodDistanceMeters},
+        \code{GlobalTrees}, \code{BiomeForestBuilder}, cache keys,
+        \fpath{shaders/includes/octree/}, \fpath{shaders/includes/botanical/},
+        \code{GpuProfiler} buckets.
+  \item \textbf{New interfaces/data.} Vulkan-free LOD/identity/coverage/policy
+        types under \fpath{src/world/botanical/} (one type per header):
+        \code{BotanicalLodTier} (R0--R7), \code{BotanicalRepresentation}
+        (SdfDirect, SdfProxyTemplate, LeafCard, LeafClusterEnvelope,
+        GroundPatchSdf, ImpostorAtlas, ClusterAggregate, StandAggregate,
+        BiomeCoverage, LegacyAtlas), \code{BotanicalViewRole} (Primary,
+        Shadow, Reflection, GI, Volumetric), \code{BotanicalRepresentationIdentity},
+        \code{BotanicalIdentitySignature}, \code{BotanicalCoverageStats},
+        \code{BotanicalSpeciesLodPolicy}/\code{BotanicalLodBand},
+        \code{BotanicalLodSelection}, \code{BotanicalChunkLodState} (view
+        state only), \code{BotanicalSdfProxyTemplate}; selector/planner API
+        reusing \code{SdfLodSelector} formulas; per-species policy registry
+        defaulting to legacy thresholds; deterministic workload/diagnostic
+        snapshot writer. Renderer glue stays in existing passes/shaders.
+  \item \textbf{Deliverables.} Unified selection core/hysteresis/boundary
+        rules, identity/coverage extraction and validation, R3 proxy template
+        builder/fallback, density-conserving card/leaf/ground transitions,
+        per-view shadow/reflection/GI proxies, chunk/stand/cluster LOD state
+        and streaming hooks, diagnostics/freeze, tests and calibration hooks.
+  \item \textbf{Automated tests.} Threshold/monotonicity/hysteresis/
+        boundary-consistency/determinism tests; decent default policy
+        reproduces existing thresholds/behaviour; policy/distance/freeze edits
+        leave canonical growth/layer/material/snapshot hashes unchanged;
+        identity/coverage tests reject generic species substitution; coverage
+        ratio $R_C$ has no systematic downward distance trend (initial target
+        band 0.90--1.10 pending calibration); R2/R3 partition/zero-set and
+        conservative wind-expanded bounds; R3 falls back explicitly and logs
+        when compression/root/node caps are unavailable; chunk seam/serial-
+        parallel equality and LOD moment preservation; continuous thinning
+        keeps stable element IDs/phase; overlap bands bounded and
+        complementary (no long double rendering); existing default paths/
+        tests pass; future Maximum GPU sweeps per Task 10 L1--L9 verify no
+        popping, shadow gaps/crawl, double image or validation errors.
+  \item \textbf{Performance benchmarks.} Task 10 W6 LOD workload and Task 08
+        sweeps: per-tier GPU/pass time, SDF traversal/field evaluations/nodes/
+        steps, card/cell emitted vs drawn counts, proxy/shadow-proxy counts,
+        root/node table usage, overlap-band work, cache/atlas/template bytes
+        and peak memory; tier cost target monotonically non-increasing within
+        noise; shadow/reflection cost bounded; initial transient hitch target
+        $\le 2$~ms on the reference host while final gates use calibrated
+        Task 10 matched-baseline budgets (W1--W6 GPU median $\le +5\%$,
+        memory $\le +5\%$, no workload $>+10\%$); no per-instance template/
+        atlas duplication; no default second impostor atlas tier; diagnostic
+        readouts must match actual counters/timings.
+  \item \textbf{Acceptance criteria.} Task 08 hard gates hold: no forbidden
+        reconstruction/photo foundation; deterministic selection and no
+        canonical rebuilds on LOD; conservative SDF/bounds and coherent
+        shadow contract; species identity preserved at all supported tiers;
+        no density collapse/visible gaps/unbounded overlap; Maximum-mode
+        validation clean; docs/API/specs updated. Single policy drives all
+        existing representations; R3/R4/R5/R6/R7 operate through existing
+        renderer infrastructure with explicit fallback where compression/node
+        capacity is unavailable; default legacy policy remains available.
+  \item \textbf{Risks and rollback.} Risks: popping/ghosting, shadow proxy
+        mismatch or cost, atlas/root/node memory pressure, aggressive coverage
+        compensation distorting leaves, chunk streaming unavailable early,
+        deterministic-vs-adaptive pressure. Mitigation: Task 08's staged
+        L0--L7 order (policy-only first, then proxy/streaming), hysteresis/
+        bounded cross-dither, identity/coverage tests, conservative capsule+
+        envelope shadow proxies, explicit fallback and caps, deterministic
+        budgets (no wall-clock adaptive LOD), measured W6/L1--L9 gates.
+        Rollback: default policy replicates legacy thresholds/representations;
+        flags disable proxy/shadow/continuity paths and restore prior hand-offs
+        without mutating assets or caches.
+\end{itemize}
+
+\subsection{Phase 10 --- Unified Botanical Lab and editor}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Deliver the single shared Botanical Lab workspace over
+        the Phase 1--9 model/controller: built-in \code{botanical-lab} scene;
+        species browser; seven inspector rows mapped to six layer systems;
+        per-layer editing/visibility/solo/regenerate; procedural material
+        editor and close-up preview; growth/stage comparison preserving
+        identity; environmental condition editor/playback; community/ecosystem/
+        ground-cover editing with patches and pinned individuals; LOD
+        diagnostics/freeze/comparison; authoring serialization/import/export;
+        only wired controls (disabled with reasons if dependency unavailable).
+        Reuse/extract existing panel sections; no new renderer/material
+        system/scene format.
+  \item \textbf{Dependencies.} Phases 1--9 (only expose controls implemented
+        in those phases; Phase 10 cannot fake missing effects).
+  \item \textbf{Existing files/systems involved.}
+        \fpath{src/ui/widgets/Widget*}, \code{TreeWidget},
+        \code{FoliageWidget}, \code{GrassWidget},
+        \code{ProceduralMaterialsWidget}, \code{OpenWorldTerrainWidget},
+        \code{SurfaceEffectStackEditor}, \code{ProceduralTextureLabWidget}
+        layout pattern, \fpath{src/commands/}, \fpath{src/events/},
+        \fpath{src/app/scenes/SceneManager*}, \code{SceneDocumentScene},
+        \code{TreeLabValidationScene}, camera/weather/profiler widgets.
+  \item \textbf{New interfaces/data.} \code{BotanicalLabModel},
+        \code{BotanicalLabController}, \code{BotanicalLabWidget},
+        \code{BotanicalLabScene} runtime component/controller; edit commands
+        with declared \code{BotanicalEditScope} (material-only, appearance,
+        layer geometry, dependency refresh, assembly identity, community
+        placement, scene apply); draft/applied snapshots with coalesced
+        background builds; \code{.vkbotcond} environment condition,
+        \code{.vkbotlab} workspace/comparison/playback/camera docs; shared
+        species/plant/material document import/export. Reuse Task 09's logical
+        types and interfaces; no duplicate widget framework.
+  \item \textbf{Deliverables.} Lab scene document/component, shared model/
+        controller, non-tabbed widget layout, reusable editor sections,
+        documents/codecs/migrations, deterministic playback/capture hooks,
+        docs/tests.
+  \item \textbf{Automated tests.} Every registered control maps to a command/
+        field/effect and enabled rule (no direct widget mutation, no inert
+        controls); draft/applied/coalescing behavior; invalidation scopes exact
+        for all editors; material-only edits geometry hash invariant; stage
+        switch preserves identity; environmental scrub rebuilds nothing;
+        condition/workspace round-trip/migration/forbidden-state validation;
+        legacy v2 asset import; screenplay/headless scenario tests invoke same
+        controller; future Maximum captures verify lab scene/isolations/A-B.
+  \item \textbf{Performance benchmarks.} UI frame work budget: no synchronous
+        geometry/material generation on render thread (hard limit); background
+        compile/rebuild timings measured; single-layer preview regeneration
+        initial target p95 $\le 1$~s at Medium LOD and material-only update
+        coalesced within existing debounce/GPU budget (provisional); no scene
+        reload for material/LOD/camera edits; shared cache reuse/counters;
+        memory/root budget enforced. Measurements recorded by Task 11.
+  \item \textbf{Acceptance criteria.} Task 09 L1--L15 criteria met: one shared
+        model/controller, all required modes/controls effectful, layer/material
+        independence proven, honest shared-global weather comparison behavior,
+        authored config separated from caches, preset/workspace round-trip,
+        root/layer budgets respected, legacy Tree Lab/panels still usable, SDF
+        pipeline unchanged, docs updated.
+  \item \textbf{Risks and rollback.} Risks: UI complexity/inert controls,
+        render-thread stalls, duplicate parameter logic, scope creep into full
+        world editor. Mitigation: command registry/source binding tests,
+        immutable snapshots and background jobs, extraction of existing
+        sections, community preview bounded to patches/shared config, explicit
+        disabled reasons. Rollback: lab is an opt-in scene/controller/widget;
+        existing panels remain functional if lab is disabled/unregistered.
+\end{itemize}
+
+\subsection{Phase 11 --- Validation, integration and optimisation}
+
+\begin{itemize}[nosep]
+  \item \textbf{Scope.} Complete and execute the Task 10 reference dataset,
+        CPU/GPU contract suites, deterministic visual regression, six ecosystem
+        scenarios, LOD sweeps, seven performance workloads W1--W7, matched
+        baseline comparisons and eight separate quality/performance scores;
+        calibrate provisional reference envelopes/budgets, resolve or record
+        open decisions, run optimisation only where measured evidence demands
+        it, update folder README/API/specs/handbook/charts/validation reports
+        and archive evidence per repository rules.
+  \item \textbf{Dependencies.} Phases 1--10; existing test/benchmark scripts
+        and validation infrastructure; running app only when not owned by
+        another user/agent session.
+  \item \textbf{Existing files/systems involved.}
+        \fpath{tests/}, \fpath{scripts/}, \fpath{docs/reports/},
+        \fpath{docs/handbook/}, \code{VULKAN_GRAPHICS_QUALITY=maximum},
+        \code{VULKAN_BENCH_REPORT=1}/\code{check_bench_log.py},
+        \code{GpuProfiler}, \code{StatsOverlayData}, \code{TreeWidget}
+        validation scene, \code{EcosystemField}/\code{WorldGenerationCoordinator}
+        debug/benchmark tools, procedural material lab/test hooks.
+  \item \textbf{New interfaces/data.} Task 10 schema-v1 reference dataset under
+        \fpath{tests/reference/botany/} (source-provenanced taxa, organs,
+        ecosystems, imagery policy); test-only metric drivers
+        (\code{BotanicalMetricRecord}, M1--M9, G1--G8, E1--E8, EC1--EC8,
+        L1--L9, Q1--Q8) and benchmark harness; baseline/tolerance manifests;
+        captured logs/captures under designated \code{logs/<task>/} folders
+        (not committed raw if convention forbids; committed summaries/data as
+        rules require); no runtime dependency on reference dataset.
+  \item \textbf{Deliverables.} Executed acceptance report(s), fresh logs/
+        captures and benchmark JSON, docs/handbook updates, resolved defect
+        list and measured budget table; final recommendations/limits.
+  \item \textbf{Automated tests.} Full Task 10 hard gates: zero validation/
+        sync/device-loss errors; deterministic CPU reproduction and correct
+        layer invalidation; procedural-only audit; reference integrity and full
+        required coverage; no uncontrolled randomness; performance budgets on
+        matched host; repository warning-free build/docs/regression discipline;
+        all existing botanical/tree/ecosystem/worldgen/procedural/grass tests
+        pass; parameterised minimum cross-representation and cross-species
+        checks from Phases 1--10.
+  \item \textbf{Performance benchmarks.} Task 10 W1--W7 and Q8 on matched
+        host/build/scene/seed/resolution/quality: at least 5 repetitions, ready-
+        frame guards (minimum 60 ready frames for steady state), record median/
+        IQR/p95, peak RSS/GPU memory, workload counters; candidate/baseline
+        same session; initial gates: GPU median $\le +5\%$ for W1--W6, chunk/
+        load $\le +10\%$, memory $\le +5\%$, no workload $>+10\%$; hard limits
+        and provisional absolute targets in \Cref{sec:performance} are
+        calibrated or explicitly revised with evidence. No validation-
+        instrumented run is mixed into timings; no cross-host claims.
+  \item \textbf{Acceptance criteria.} All Task 10 hard gates and required
+        coverage satisfied or candidate explicitly reported incomplete (not
+        accepted); templates/reference evidence auditable; all budgets met or
+        revised transparently; all phase acceptance criteria/rollback flags
+        verified; documentation and handbook built; no uncommitted task files.
+  \item \textbf{Risks and rollback.} Risks: resource-heavy full sweep,
+        provisional data mistaken for verified science, hidden performance
+        regressions, test gaming/incomplete coverage. Mitigation: staged
+        fast CPU/compact mandatory visual/full benchmark tiers, explicit
+        verified vs provisional labels, fixed workload/count guards, raw logs,
+        no aggregate hiding failures. Rollback: per-phase feature flags/profile
+        modes remain; any failed cutover gate returns default to prior stage
+        without asset loss.
+\end{itemize}
+
+\section{Performance budgets and measurement contracts}
+\label{sec:performance}
+
+\subsection{Reference setup and classification}
+
+All budgets are measured on a \emph{matched baseline} with the same host,
+build flags, driver, commit context, scene, camera, seed, resolution and
+graphics quality. The existing reports use an AMD Ryzen 9 6900HX
+(8 cores/16 threads) with Radeon 680M integrated graphics as a reference host
+and 1280$\times$720 Maximum-mode captures for correctness runs. That host is a
+reference point, not an architectural dependency: the system must remain
+vendor-portable and query feature support at runtime. Timings for correctness/
+visual runs use Maximum quality with validation layers; timing comparisons use
+a documented non-instrumented build (never mix debug/validation-instrumented
+timings with release/timing runs). Benchmarks require at least five process
+repetitions, a ready-frame window (minimum 60 ready frames for steady state),
+median/IQR/p95 reporting and unchanged workload counters, following Task 10.
+
+\noindent\textbf{Hard limits} are non-negotiable correctness/resource
+invariants. \textbf{Initial targets} are provisional design gates that must be
+measured in Phase 11 and either met or explicitly revised with evidence; they
+are not claimed measured results.
+
+\begin{longtable}{L{1.95cm}L{4.0cm}L{1.0cm}L{6.4cm}}
+\caption{Performance and resource budget contract. Initial targets are
+provisional and require Phase 11 measurement.}
+\label{tab:budgets}\\
+\toprule
+Category & Metric / condition & Class & Value, protocol or evidence status \\
+\midrule
+\endfirsthead
+\toprule
+Category & Metric / condition & Class & Value, protocol or evidence status \\
+\midrule
+\endhead
+Botanical generation &
+Cold/warm growth and layer materialization, SDF union/stamp, card/impostor
+bake; per-plant local edit rebuild count. &
+Hard limit &
+No growth/layer generation on the render thread or per frame; hard caps on
+nodes/roots/clusters/attachments; exactly the affected plant/layer/chunk builds
+for a local edit (build counters); deterministic repeated output. \\
+& Canonical Full tree build and presentation regeneration. &
+Initial target &
+p95 single-core canonical Full tree layer build $\le 250$~ms; single-plant
+presentation regeneration p95 $\le 100$~ms at Medium LOD; growth bounded to
+3--5 coarse steps/stage (Task 04 caps: Mature $\le 1200$ structural nodes,
+Ancient $\le 3000$, roots $\le 512$, checkpoints mostly $<200$/$<600$\,KiB);
+SDF primitive/octree node counts within $+10\%$ of matched legacy baseline at
+equal leaf size. Measure cold/warm separately. \\
+Material evaluation &
+Organ profile compile/merge/pack, live material edits, per-hit shading cost. &
+Hard limit &
+No second material generator/evaluator; material-only edits never rebuild
+geometry/cards/SDF/placement; no per-frame compute basis bake; existing
+SPIR-V size guards and 288-byte base ABI unchanged; unsupported ids resolve to
+neutral fallback without validation errors. \\
+& Profile compile and fixed-camera shading regression. &
+Initial target &
+Profile/override pack/merge $<0.1$~ms/profile CPU; material edit update only
+affected records via existing throttle; fixed-camera Maximum botanical
+material shading cost $\le +5\%$ versus matched baseline (Task 10 Q8); optional
+sidecar tables bounded (Task 03 estimate 256 profiles $\times$ 544\,B
+$=136$\,KiB base+sidecar) and no per-frame table rebuild. \\
+CPU memory &
+Botanical metadata, caches, growth checkpoints, distribution fields/chunks,
+wind metadata. &
+Hard limit &
+All caches bounded/LRU/reference-counted; no per-instance impostor atlases;
+no unbounded global per-plant state; existing forest host-memory guard
+\code{memorySafeTreesPerFamily()} remains active; no OOM growth under repeated
+edits/chunk streaming; disabled features allocate nothing. \\
+& Matched fixed-scene peak RSS and metadata sizes. &
+Initial target &
+Species/material metadata $\le 8$~MiB CPU for built-ins; per-tree wind
+metadata $\le 32$\,B/tree, species table $\le 4$~KiB, rig tables
+$\le 0.5$~MiB for shipped forest models; total fixed-scene RSS regression
+$\le +5\%$ (Task 10 Q8); field/chunk caches bounded by configured LRU bytes;
+one existing impostor model remains approximately 19~MiB CPU+GPU estimate
+(historical source constant, shared across instances, not duplicated). \\
+GPU memory &
+New botanical buffers/textures/cards/impostor atlases. &
+Hard limit &
+No new render pass/renderer; no per-instance atlas or per-plant GPU
+allocation; descriptor/buffer limits queried and clamped with logged fallback;
+deferred destruction/no leaks; default-off path creates zero new GPU resources;
+GPU-assisted validation clean where supported. \\
+& Added GPU buffers and memory regression. &
+Initial target &
+Total new botanical GPU resources bounded and recorded (e.g.\ Task 03
+provisional $<15$~MiB typical added buffer budget plus existing shared
+impostor atlases); fixed-scene GPU memory regression $\le +5\%$ (Task 10 Q8);
+wind pose buffer only if bounded fixed budget and measured benefit; no
+increase in per-model impostor atlas count beyond needed unique models;
+historical nine-layer forest atlas estimate $\approx171$~MiB/side is a
+reference, not a target to grow. \\
+Vegetation animation &
+Per-frame CPU wind/environment update, GPU motion cost, bounds/traversal. &
+Hard limit &
+CPU updates only shared state/UBO, never iterates every plant/branch/leaf;
+zero allocations/descriptor writes per frame; zero wind/rest pose equals
+static; deterministic fixed-time pose across frame rates; SDF bounds include
+all displacement and keep conservative distance; no octree domain warp. \\
+& Task 05 A/B workloads (single plant, group, dense forest, LOD sweep,
+high wind, fine foliage, weather envelope). &
+Initial target &
+Single plant incremental GPU cost $\le 0.1$~ms/frame at 1080p Maximum;
+6--12 plant group $\le 0.3$~ms; dense 15k-class forest incremental GPU total
+$\le 10\%$, SDF wind-bound traversal step increase $\le 10\%$, card/impostor
+vertex cost increase $\le 20\%$; CPU update $\le 0.05$~ms with no per-instance
+loop. All provisional until measured. \\
+SDF ray marching &
+Static botanical branch/root/detail geometry cost, material region partitions,
+per-hit botanical material frame. &
+Hard limit &
+Conservative SDF/Lipschitz preserved; partition zero-set equals unpartitioned
+union; no extra 3D fBm sample or octree query per sphere-trace step; material
+frame resolved once per shaded hit (cached per instance/ray); secondary rays
+share syntax/pose/material state; no mesh reconstruction path. \\
+& Fixed Maximum scene traversal/SDF pass cost vs matched legacy. &
+Initial target &
+SDF traversal/shading cost regression within Task 10 Q8 budgets (GPU median
+$\le +5\%$ for W1--W6, no workload $>+10\%$); traversal step increase from
+wind bounds $\le 10\%$; partition count bounded (default forest may fall back
+to one procedural region); no per-step new field sample. \\
+LOD transitions &
+Threshold/hysteresis behaviour, near/mid/far hand-offs, freeze/streaming. &
+Hard limit &
+LOD policy/camera changes never regenerate canonical content or invalidate
+geometry/material/growth keys; deterministic tier selection; no gaps, double
+transforms, detached shadows or representation swaps; existing legacy
+thresholds/defaults preserved when policy not overridden. \\
+& Task 10 W6 / Task 08 R0--R7 distance and moving-camera sweeps. &
+Initial target &
+No transient transition frame spike $>2$~ms on reference host (provisional;
+final gates calibrated); tier cost monotonically non-increasing within noise;
+coverage ratio $R_C$ target 0.90--1.10 with no systematic downward distance
+trend; identity/shadow stability/silhouette continuity within calibrated
+Task 10 Q7 tolerances; bounded overlap band with no long double rendering; R3
+proxy/fallback explicit and measured; no second impostor atlas tier by
+default; shadow/reflection/GI proxy cost reported separately; card LOD
+defaults remain 16/8/4 ranks unless a separate measured decision changes them.
+Archived metrics must match actual counters/timings. \\
+Large-world chunk updates &
+Field bake, chunk synthesis, incremental region rebuild, background jobs,
+cache hit/reuse, streaming. &
+Hard limit &
+World-space deterministic ownership with fixed halo; scoped rebuild equals full
+rebuild in region; outside cells bit-identical; local edit invalidates only
+affected chunks + declared dependent halo; failed/cancelled jobs never publish
+partial data; no per-frame world generation; provider revision in key. \\
+& Task 10 W7 + targeted region/chunk latency. &
+Initial target &
+Matched worldgen Stage G/load and chunk/load regression $\le +10\%$ (Task 10
+Q8); initial small reference region rebuild $\le 5$~ms CPU and 64\,m ground
+patch solve $\le 16$~ms CPU pending measurement; chunk synthesis non-blocking
+(cancel/progress; no render-thread generation); cache hit/memory bounded LRU;
+exact full-region equality. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Historical reference values (not new measurements).} Existing
+repository reports document, among others: 19~MiB per tree impostor model
+(16~MiB colour+mips, 3~MiB shading), nine forest models about 171~MiB per side;
+shared leaf cards 13,472 cards $=1.03$~MiB plus 15,000 tree transforms
+$=0.69$~MiB; dense-forest historical memory guard rationale (15,000 trees
+around 10.5--11.7~GiB RSS and 6,264~MB VRAM in earlier runs; 3.06~FPS on the
+reference 680M host); Phase 10/14 CPU benchmarks (ecosystem field megabytes/ms,
+region rebuild sub-millisecond to few-ms; world fields hundreds of ms at test
+resolution). These are historical, scene/build-specific points used only to
+motivate budgets and measurement protocols; they must not be mixed with new
+botanical measurements.
+
+\section{Testing strategy}
+\label{sec:testing}
+
+\subsection{Test layers and ownership}
+
+Tests follow existing repository conventions: standalone CPU C++ programs
+using \code{check(condition, message)} compiled by
+\fpath{scripts/test_*.sh} with logs under \fpath{logs/<task>/}, plus headless
+Maximum-quality GPU validation/captures for future implementation. Task 10
+owns reference data, metric definitions, score normalization and benchmark
+protocol; this master does not duplicate them. Each phase adds focused tests
+before cutover and runs existing regressions.
+
+\begin{longtable}{L{2.8cm}L{4.1cm}L{6.5cm}}
+\caption{Master test matrix and required assertions.}
+\label{tab:tests}\\
+\toprule
+Suite group & Scope / proposed files & Required assertions \\
+\midrule
+\endfirsthead
+\toprule
+Suite group & Scope / proposed files & Required assertions \\
+\midrule
+\endhead
+Core/adapters &
+Existing landed \code{botanical_core_test}, bark/wood, leaf and branch tests;
+new \code{botanical_profile_test} (all 30 IDs, aliases, adapters, projections,
+\texttt{.vkspecies} round-trip/migration). &
+All legacy IDs/aliases/data preserved; v1/v2 documents load; future versions
+rejected; deterministic canonical hashing; no duplicate registry; migrations
+preserve fields; one-plant locality for seed/ID. \\
+Invalidation/cache &
+\code{botanical_invalidation_test} (or extension of core/cache tests) with
+builder spies and serialization/load fixtures. &
+Every row of \Cref{tab:invalidation} proven with build counters: material
+edits zero geometry builds; bark palette vs physical surface distinction;
+leaf geometry vs colour; E1$\to$E2; enable/visibility/runtime env/wind/season/
+LOD/camera zero canonical builds; cached results stable; cache keys match
+\Cref{tab:keys}; stale checkpoints ignored; cache eviction safe. \\
+Materials &
+\code{botanical_material_test}, existing procedural/surface-effect/lab tests;
+procedural card/impostor micro-tests. &
+Schema/range/pack/layout; deterministic seeds/CPU-GPU hash vectors; no image
+sampler/asset path in layered botanical materials; organ/channel responses
+(cork/fissure/peel/veins/rings/petals/scales/colony) bounded/distinct;
+geometry hashes invariant across material edits; near/far identity; GPU
+validation clean in Maximum mode. \\
+Growth/layers/SDF &
+\code{species_morphology_test}, \code{growth_determinism_test},
+\code{growth_ontogeny_test}, \code{growth_branching_test},
+\code{growth_roots_test}, \code{growth_environment_test},
+\code{growth_cache_edit_test}, \code{growth_sdf_test}. &
+Distinct program signatures for required species; deterministic repeat/worker
+order; append-only lineage/ID preservation/non-uniform stages; root/branch
+constraints and caps; material/display edits no growth; partition zero-set/
+bounds match; no QEF/Marching Cubes/Surface Nets symbols; legacy output
+bit-identical in Legacy mode; checkpoints/restore equals replay. \\
+Ground cover &
+\code{ground_cover_test}, \code{ground_cover_benchmark}; existing grass/plant
+tests; SDF primitive CPU parity tests. &
+Species/category validation; habitat gates; blue-noise/no-lattice; chunk
+seams/order/parallel equality; scoped==full; pattern/phenology determinism;
+no tree invalidation; SDF cell containment/bounds/early-out; legacy
+grass/pitch/bladed/desert parity when disabled; surface-layer suitability/
+no z-fighting contract tests. \\
+Ecosystem/forest &
+Tasks 06/07 test groups: \code{forest_ecosystem_test},
+\code{forest_ecosystem_generation_test}, existing
+\code{ecosystem_field_test}, \code{world_generation_test},
+\code{persistent_living_worlds_test}; chunk/cache tests. &
+Config codec/default-off; continuous biome/habitat/suitability monotonicity and
+hard gates; distribution spacing/cluster/non-lattice; layer ordering/deadwood
+contact; regeneration/disturbance contrast; chunk determinism/parallel/seams;
+regional equality/outside bit-identical; provider authority; species ID fixes;
+W7-compatible benchmark/debug maps. \\
+Wind/environment &
+\code{vegetation_wind_test} with CPU reference/mirror, rig/phase tests;
+climate/weather existing tests; Task 05 C1--C6, future GPU G1--G9. &
+Legacy zero-term parity; CPU/GLSL mirror tolerance; species profile order/
+clamps; wet/snow/phenology monotonic/season-wrap; root-fixed/rig joint/bounds;
+no NaN; same IDs/phases across representations; wind/season no rebuild;
+captures no detachment/double motion/shadow mismatch/LOD pop. \\
+LOD/rendering &
+\code{botanical_lod_test} (policy/selector/identity/moments), existing
+card/impostor/forest tests; future Task 10 L1--L9/W6 capture driver. &
+Threshold/hysteresis determinism; policy change zero content regen; same
+content keys across tiers; moment preservation; chunk/seam continuity; freeze/
+compare; default legacy policy unchanged; no new renderer pass; template/card/
+atlas sharing. \\
+Lab/UI &
+\code{botanical_lab_test} (model/controller/commands/serialization/source
+binding), headless controller scenario runner; future Maximum lab capture. &
+One shared model/controller; every control has command/effect/tooltip/enabled
+rule and no direct widget mutation; edit scopes correct; draft/applied;
+material-only geometry hash invariant; stage identity preserved; environment
+scrub no rebuild; documents round-trip/migrate/forbid runtime state; legacy
+panel compatibility; root budget enforced; no inert controls. \\
+Validation/benchmark &
+Task 10 \code{tests/reference/botany/} schema + dataset checks, metric
+drivers, visual regression, performance harness; existing scripts
+\code{test_tree_botanical*.sh}, \code{test_tree_documents.sh},
+\code{test_procedural_tree_framework.sh}, \code{test_grass.sh},
+\code{test_ecosystem_field.sh}, \code{test_world_generation.sh},
+\code{test_procedural_materials.sh}, \code{test_vegetation_density_fields.sh},
+\code{bench_forest_scaling.sh}. &
+Reference provenance/coverage integrity; separate Q1--Q8 scores and hard
+gates; zero validation errors/sync/device loss; validation-clean Maximum
+captures; deterministic CPU hashes; W1--W7 matched baseline with repetitions/
+stats/workload guards; existing suites green; documentation/handbook built;
+no fabricated numbers or screenshots. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Testing rules}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Fast CPU gates first.} Every phase must have CPU-only contract
+        tests that do not require Vulkan, a window or \code{bin/app}. GPU tests
+        are added/executed only when the implementation task is permitted to
+        build/run and no other session owns the single app instance.
+  \item \textbf{Build counters, not assertions of intent.} Invalidation tests
+        instrument builders/caches and fail on both over-invalidation and
+        stale reuse. Serialization tests include malformed/future-version/
+        forbidden-state documents. Determinism tests include repeated runs,
+        worker-count variations and local edit locality.
+  \item \textbf{LOD/visual regressions are calibrated.} Hard threshold values
+        for silhouette IoU, popping, spatial clustering etc.\ are provisional
+        until Task 11 calibrates them from repeat noise/verified references;
+        missing coverage is reported \emph{not evaluable}/incomplete, never
+        passed silently.
+  \item \textbf{Maximum graphics mode.} Any future gameplay/render validation
+        must run with \code{VULKAN_GRAPHICS_QUALITY=maximum}, save logs/captures
+        under the task log folder, use the existing validation/GPU-assist
+        options where practical and scan for validation errors, warnings and
+        device loss. Minimal-preset isolation runs must be paired with a
+        Maximum run.
+  \item \textbf{No fake results.} This documentation task performed no build,
+        application, GPU or benchmark run. Tests named as future/planned are
+        not claimed executed; numeric tables in this document are targets or
+        historical references only.
+\end{enumerate}
+
+\section{Risks, unresolved decisions and open questions}
+\label{sec:risks}
+
+\begin{longtable}{L{3.1cm}L{5.4cm}L{6.4cm}}
+\caption{Principal risks and mandated mitigation/decision gates.}
+\label{tab:risks}\\
+\toprule
+Risk / unresolved topic & Consequence & Mitigation / decision rule \\
+\midrule
+\endfirsthead
+\toprule
+Risk / unresolved topic & Consequence & Mitigation / decision rule \\
+\midrule
+\endhead
+Report/code API drift and concurrent work &
+Companion reports use \code{botany} paths, older type names or assumed
+foundation; landed code evolves during tasks. &
+Actual source is authoritative; canonical names/paths fixed in
+\Cref{sec:conflicts}; re-audit at each phase start; additive adapters, no
+duplicate modules. Master phases account for already-landed foundation. \\
+Procedural replacement scope &
+Replacing photo atlas/material packs in layered path could break legacy assets
+or general material features. &
+Keep Legacy/ParallelCompare/Layered modes; no deletion of legacy assets or
+general packs without a separate approved cutover; new layered path passes
+no-image audit; rollback flag. \\
+Shader/UBO/descriptor growth &
+New surface frames, sidecar tables, wind pose, phenology, ground primitives
+may exceed SPIR-V size/descriptor/uniform budgets or conflict with concurrent
+layouts. &
+Verify actual next-free bindings at implementation time; extensions additive
+with static asserts and neutral fallbacks; keep guards; table-driven/shared
+helpers; measure per-hit cost; sidecar/compute pass only with measured need. \\
+Unmeasured performance &
+Most budgets in companion specs are estimates/targets; full system adds
+geometry, fine materials, rig pose and ground cover. &
+Phase 11 matched-host W1--W7/Q8 protocol; hard limits enforced immediately;
+absolute targets provisional; optimize/revise with evidence; no cross-host or
+mixed-build claims. \\
+Branch wind vs static SDF octree &
+Near branch motion cannot be achieved by warping baked octree; rig-anchored
+leaf/card/cluster motion may show static branches underneath. &
+No octree warp/restamp; optional near-LOD dynamic thin-branch SDF proxies only
+if bounds/performance/validation pass; report static core limitation honestly;
+otherwise accept visual sway approximation. \\
+Ecosystem authority overlap &
+\code{EcosystemField}, \code{EcologicalWorld}, \code{VegetationDensityField},
+procedural forest generator and ground-cover solver could compete or double
+place. &
+Per-cell single authority with provider revision key; procedural synthesis
+fallback only where provider invalid/absent; Stage G manifest/cache update;
+disabled default parity; explicit tests. \\
+Species/taxa coverage and data truth &
+30 tree entries lack Cistus/rosemary; 12 ecosystem profiles/ground species
+incomplete or mismatched; Task 10 references provisional. &
+Canonical species catalog migration and missing real taxa in Phase 2; fix
+IDs; provenance/provisional labels; no unverified scientific claims; Task 10
+coverage hard gate. \\
+Per-plant growth memory/scale &
+Full growth states/checkpoints per tree at 15k scale would be enormous; unique
+impostor atlases already cost ~19~MiB each. &
+Shared cached growth/model variants for dense forest, unique detailed state
+only for hero/Lab/pinned organisms; bounded checkpoint/LRU; unique atlas count
+limited; memory guard; measure W3/W6. \\
+Current core invalidation/collar gaps &
+Landed invalidation over-invalidates environment/enable and lacks granular
+collar/sublayer edges; typed parameters are free-form maps. &
+Phase 1 corrects matrix/field classes; migrate tests; typed blocks with
+extension map; build-counter property tests; no silent semantic changes to
+existing consumer APIs. \\
+Determinism across platforms/threads &
+Bit-identical claims can fail across libm/compiler/GPU or unordered iteration. &
+Same-binary/platform reproducibility guaranteed/tested; explicit versioned
+hashes and tolerance policy cross-platform; sorted publishing, integer hashes,
+documented GPU/non-determinism limits. \\
+Serialization/legacy snapshot confusion &
+\code{.vktree} snapshots contain generated geometry; users may treat them as
+current species configuration. &
+Authored source docs vs snapshots distinction; version/hash/pinned-stale
+reporting; no generated data in new source docs; explicit v3 projections; v2
+load tests. \\
+Scope/UI creep &
+Botanical Lab could become a second application/world editor or expose inert
+legacy fields. &
+Single shared model/controller/widget, command/effect registry tests,
+disabled controls with reasons, bounded lab scene/patch, existing panels
+reused; lab optional/removable. \\
+Ground cover geometry/overdraw &
+Millions of blades/shoots if individual SDF/instances; SDF marching cost and
+patch seams. &
+Bounded cell evaluators, caps, continuous mats/surface layers, coarse clumps +
+GPU cell detail; chunk halo tests; density/tier fallback; W4/W7 measurements. \\
+Compile/validation discipline &
+Large shader/header changes can introduce warnings, validation errors or
+resource leaks. &
+Warning-free requirement, sync2 barriers documented, deferred destroy,
+Maximum-mode validation, GPU-assisted where practical; phase rollback flags;
+no merge with warnings/errors. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Explicit unresolved decisions}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Final document names/extensions and legacy projection.}
+        \decision{} The base plan fixes \code{.vkspecies} for
+        \code{vulkan-botanical-species}, \code{.vkbotany} for
+        \code{vulkan-botanical-plant}, \code{.vkbotmat}, \code{.vkbotcond},
+        \code{.vkbotlab}; implementation must add/confirm extension constants.
+        Whether an additional \code{.vktree} v3 is needed or v2 plus layered
+        sidecar projection suffices is decided in Phase 1/4 based on
+        compatibility tests.
+  \item \textbf{Layer schema strictness.} How quickly free-form
+        \code{BotanicalLayerConfig::parameters} maps are replaced by typed
+        versioned blocks, while preserving forward-compatible extension fields,
+        must be decided in Phase 1; field-class metadata is mandatory
+        regardless of representation.
+  \item \textbf{Material table architecture.} Whether full botanical material
+        sets need dedicated sidecar tables/bindings beyond the existing
+        procedural material system is a measured Phase 3 decision; binding
+        numbers from Task 03 (51--54) are provisional and must be checked
+        against the actual descriptor layout. No duplicate evaluator is
+        permitted either way.
+  \item \textbf{Dynamic wind SDF proxies.} Whether near hero/Lab trees can
+        afford dynamic thin-branch SDF proxies (and optional compute pose pass)
+        is decided by Phase 8 profiling/validation; static octree branch core
+        plus anchored foliage/feature motion is the default fallback, and
+        octree domain warping is prohibited.
+  \item \textbf{Unique growth vs shared forest variants.} The threshold at
+        which an individual gets unique GrowthState/checkpoints instead of a
+        shared species/age/seed-variant model plus per-instance variation must
+        be calibrated in Phase 5/7/11 against W3 memory/time and visual needs.
+  \item \textbf{Persistent provider authority thresholds.} Which cells use
+        \code{EcologicalWorld} stable individuals versus procedural forest
+        synthesis, and how mixed cells/seams/IDs reconcile, must be specified
+        operationally in Phase 7 using provider revision and single-authority
+        tests.
+  \item \textbf{Botanical material appearance baking vs runtime parameters.}
+        Whether impostor/card albedo is always baked or retains base albedo
+        with runtime tint parameters affects whether palette edits need a
+        rebake. Phase 3/8 should prefer runtime parameter/tint paths where
+        feasible so pure colour edits remain geometry- and bake-neutral; if
+        baking is required, the invalidation matrix must record that bake cost
+        as a material-only derived refresh, never geometry.
+  \item \textbf{Calibrated thresholds/reference truth.} Task 10's reference
+        envelopes, Q1--Q8 thresholds, silhouette/continuity tolerances and all
+        absolute performance targets are provisional until verified references
+        and repeat-noise measurements exist in Phase 11; no document may
+        present them as measured/validated science before then.
+  \item \textbf{Retirement of legacy atlas path.} After the layered path passes
+        parity and no-image gates across required scenes, whether the legacy
+        atlas path/files are retained as an explicit compatibility tool or
+        eventually removed is a separate approved decision; this master
+        preserves them during migration and does not authorize asset deletion.
+  \item \textbf{Exact required new species list and provenance.} Cistus and
+        rosemary are required reference taxa; the final ground/understory
+        species set and verified botanical references must be completed under
+        Task 10 provenance rules, not invented in code or docs.
+  \item \textbf{LOD proxy/shadow implementation and overlap width.} Task 08
+        leaves open whether botanical R3 templates use the SDF compression
+        scene-root path directly or a separate proxy root/template path,
+        whether shadow proxies are compressed template instances or dedicated
+        coarse capsule/envelope roots, the largest acceptable overlap-band
+        width/dither pattern, and whether far ground cover/stands use proxy
+        envelopes, generated impostors or surface/coverage layers. These are
+        decided by Phase 9 profiling/coverage/root-budget gates; the identity,
+        coverage, determinism, SDF-first and no-reconstruction contracts are
+        fixed regardless.
+\end{enumerate}
+
+\section{Companion documents and implementation references}
+\label{sec:references}
+
+\paragraph{Prerequisite specifications (normative for their owned domains).}
+\begin{itemize}[nosep]
+  \item \fpath{docs/botanical_vegetation_architecture_audit.tex} --- verified
+        repository audit, gap register and acceptance criteria.
+  \item \fpath{docs/layered_botanical_architecture.tex} --- six layers A--F,
+        assembly, dependency/caching/invalidation, rendering and wind pose,
+        migration phases.
+  \item \fpath{docs/procedural_botanical_material_system.tex} --- botanical
+        surface frames, material profiles/channels, shader and caching
+        strategy, material-specific phases/validation.
+  \item \fpath{docs/species_morphology_growth_engine.tex} --- species
+        morphology programs, persistent ontogeny, root/branch/reproduction
+        models, checkpoints, phases and tests.
+  \item \fpath{docs/vegetation_wind_weather_response.tex} --- hierarchical
+        wind/species response, phenology, wet/snow weather, GPU strategy and
+        performance/validation gates.
+  \item \fpath{docs/forest_ecosystem_biome_generator.tex} --- six-level
+        ecosystem hierarchy, fields, distribution, interactions, chunks/LOD,
+        lab controls and acceptance matrix.
+  \item \fpath{docs/ground_cover_microvegetation_system.tex} --- Layer F
+        species, distribution, SDF ground/debris primitives, surface layers,
+        materials, environment and tests.
+  \item \fpath{docs/botanical_lod_multiscale_representation.tex} ---
+        multi-scale representation, LOD policy, transitions, streaming and
+        validation for the LOD domain.
+  \item \fpath{docs/unified_botanical_lab_editor.tex} --- shared lab model/
+        controller/widget, workspace layout, documents, phases and UI tests.
+  \item \fpath{docs/botanical_validation_benchmark_suite.tex} --- reference
+        dataset, M/G/E/EC/L metrics, hard gates, Q1--Q8 scoring, W1--W7
+        performance workloads and benchmark methodology.
+\end{itemize}
+
+\paragraph{Existing repository authorities.}
+\fpath{AGENTS.md} and \fpath{docs/specs/coding-rules.md} (coding, docs,
+commits, build/validation rules); \fpath{docs/specs/tree-document.md},
+\fpath{docs/specs/foliage.md}, \fpath{docs/specs/foliage_variations.md},
+\fpath{docs/specs/procedural_tree.md},
+\fpath{docs/specs/procedural_tree_framework.tex},
+\fpath{docs/specs/scene-document.md},
+\fpath{docs/specs/material_mixing.md},
+\fpath{docs/specs/procedural_materials.md},
+\fpath{docs/specs/vegetation-density-fields.md},
+\fpath{docs/specs/advanced-ecosystems-emergent-biomes.md},
+\fpath{docs/specs/persistent-living-worlds.md},
+\fpath{docs/specs/integrated-world-generation.md};
+\fpath{src/world/botanical/README.md}/\code{API.md},
+\fpath{src/world/trees/README.md}/\code{API.md},
+\fpath{src/world/ecosystem/README.md}, \fpath{src/world/vegetation/README.md},
+\fpath{src/render/passes/{sdf,octree,foliage,tree,vegetation}/README.md},
+\fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex} and
+\fpath{docs/handbook/chapters/materials/} / procedural-material chapters.
+
+\paragraph{Index note.}
+This task creates only this master specification and does not edit shared
+documentation indexes (\fpath{docs/README.md}, handbook, other reports or
+timeline) to avoid conflicts with concurrent owners. When implementation or a
+final integration task is performed, add this document and the completed
+companion reports to the appropriate index/report archive following repository
+documentation rules.
+
+\end{document}
