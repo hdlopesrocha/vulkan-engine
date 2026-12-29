@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Build and run the Phase 11 CPU benchmark for integrated deterministic
+# world generation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT="${TMPDIR:-/tmp}/world_generation_benchmark"
+LOG_DIR="logs/integrated-world-generation/measurement"
+mkdir -p "$LOG_DIR"
+
+g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
+    tests/world_generation_benchmark.cpp \
+    src/world/hydrology/HydrologyField.cpp \
+    src/world/hydrology/HydrologyConfig.cpp \
+    src/world/hydrology/HydrologyFlowAlgorithm.cpp \
+    src/world/hydrology/HydrologyDepressionMode.cpp \
+    src/world/hydrology/HydrologyFlowDirection.cpp \
+    src/world/hydrology/HydrologyChannelClass.cpp \
+    src/world/hydrology/HydrologyLakeClass.cpp \
+    src/world/hydrology/HydrologyWetnessClass.cpp \
+    src/world/hydrology/HydrologyRoadInteraction.cpp \
+    src/world/environment/EnvironmentalField.cpp \
+    src/world/ecosystem/EcosystemConfig.cpp \
+    src/world/ecosystem/EcosystemPreset.cpp \
+    src/world/ecosystem/EcosystemSpeciesProfile.cpp \
+    src/world/ecosystem/EcosystemSpeciesCatalog.cpp \
+    src/world/ecosystem/EcosystemField.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
+    src/world/climate/ClimateField.cpp \
+    src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
+    src/world/environment/GeologicalClass.cpp \
+    src/world/environment/SoilClass.cpp \
+    src/world/terrain/TerrainColumnGrid.cpp \
+    src/world/terrain/OpenWorldSurface.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/terrain/FibonacciTerrainCurve.cpp \
+    src/world/terrain/FibonacciCurveNetwork.cpp \
+    src/world/terrain/FibonacciTerrainSurface.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/terrain/GeologicalTerrainSurface.cpp \
+    src/world/erosion/ErodedTerrainSurface.cpp \
+    src/world/linear/RoadModifiedTerrainSurface.cpp \
+    src/world/worldgen/WorldGenerationStage.cpp \
+    src/world/worldgen/WorldGenerationSeed.cpp \
+    src/world/worldgen/WorldGenerationDependencyGraph.cpp \
+    src/world/worldgen/WorldGenerationChunkGrid.cpp \
+    src/world/worldgen/WorldGenerationManifest.cpp \
+    src/world/worldgen/WorldIdentity.cpp \
+    src/world/worldgen/WorldGenerationData.cpp \
+    src/world/worldgen/WorldChunkSampler.cpp \
+    src/world/worldgen/WorldGenerationCache.cpp \
+    src/world/worldgen/WorldGenerationCoordinator.cpp \
+    src/world/environment/SurfaceFormationConfig.cpp \
+    src/world/worldgen/WorldGenesisConfig.cpp \
+    src/world/worldgen/WorldGenerationQuality.cpp \
+    src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/environment/SurfaceFormationField.cpp \
+    src/world/erosion/ErosionConfig.cpp \
+    src/world/erosion/ErosionField.cpp \
+    src/world/linear/LinearFeatureType.cpp \
+    src/world/linear/LinearFeatureSurface.cpp \
+    src/world/linear/LinearFeatureStyle.cpp \
+    src/world/linear/LinearFeature.cpp \
+    src/world/linear/LinearFeatureConfig.cpp \
+    src/world/linear/LinearRouteRequest.cpp \
+    src/world/linear/LinearFeatureCurve.cpp \
+    src/world/linear/LinearFeatureVerticalProfile.cpp \
+    src/world/linear/LinearRoutePlanner.cpp \
+    src/world/linear/LinearFeatureNetwork.cpp \
+    src/world/vegetation/VegetationLayer.cpp \
+    src/world/vegetation/VegetationProfile.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
+    src/world/vegetation/VegetationProfileCatalog.cpp \
+    src/world/vegetation/VegetationDensityField.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/math/Perlin2D.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/Math.cpp \
+    -lstb -lz \
+    -o "$OUT"
+
+
+mkdir -p "$LOG_DIR/compiler"
+date -u +%Y-%m-%dT%H:%M:%SZ > "$LOG_DIR/compiler/date.txt"
+g++ --version | head -1 > "$LOG_DIR/compiler/gxx.txt"
+uname -a > "$LOG_DIR/compiler/uname.txt"
+{
+    echo "host: $(hostname)"
+    grep -m1 'model name' /proc/cpuinfo || true
+    nproc
+} > "$LOG_DIR/host.txt"
+"$OUT" --output-dir "$LOG_DIR" "$@" 2>&1 | tee "$LOG_DIR/world_generation_benchmark.log"

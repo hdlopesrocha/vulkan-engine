@@ -69,6 +69,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/core/character/SkeletonPose.cpp \
     src/core/character/JointConstraint.cpp \
     src/core/io/DocumentJson.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/Math.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \
@@ -103,6 +109,10 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/weather/SnowSettings.cpp \
     src/world/weather/DustSettings.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/environment/SurfaceFormationConfig.cpp \
+    src/world/worldgen/WorldGenesisConfig.cpp \
+    src/world/worldgen/WorldGenerationQuality.cpp \
+    src/world/worldgen/WorldGenerationConfig.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
     src/world/erosion/ErosionConfig.cpp \
@@ -129,6 +139,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/environment/GeologicalFormationConfig.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/terrain/FibonacciTerrainParameters.cpp \
+    -lz \
     -o "$OUT"
 
 "$OUT" | tee logs/stadium-human-walk/cpu_test.log

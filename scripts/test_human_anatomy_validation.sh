@@ -28,6 +28,10 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/scenes/document/SceneDocumentLibrary.cpp \
     src/world/scenes/document/GeoReferenceDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/environment/SurfaceFormationConfig.cpp \
+    src/world/worldgen/WorldGenesisConfig.cpp \
+    src/world/worldgen/WorldGenerationQuality.cpp \
+    src/world/worldgen/WorldGenerationConfig.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
     src/world/erosion/ErosionConfig.cpp \
@@ -61,7 +65,14 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     $ANIMATION_SRCS \
     src/core/io/DocumentJson.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/Math.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
+    -lz \
     -o "$OUT"
 "$OUT" | tee logs/human-anatomy/human_anatomy_validation_test.log

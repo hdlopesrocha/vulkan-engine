@@ -21,11 +21,21 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/landmarks/document/ModelDocument.cpp \
     src/world/landmarks/document/ModelDocumentLibrary.cpp \
     src/core/io/DocumentJson.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/Math.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \
     src/world/scenes/document/SceneDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/environment/SurfaceFormationConfig.cpp \
+    src/world/worldgen/WorldGenesisConfig.cpp \
+    src/world/worldgen/WorldGenerationQuality.cpp \
+    src/world/worldgen/WorldGenerationConfig.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
     src/world/erosion/ErosionConfig.cpp \

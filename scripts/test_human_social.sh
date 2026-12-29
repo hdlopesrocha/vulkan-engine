@@ -103,6 +103,12 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/core/settings/SdfMasonryWallDestructionSettings.cpp \
         src/core/settings/MatrixSphereSettings.cpp \
         src/core/io/DocumentJson.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/Math.cpp \
         src/core/io/GeoJsonValue.cpp \
         src/core/io/JsonWriter.cpp \
         src/app/controllers/HumanCharacterStudioController.cpp \
@@ -130,6 +136,10 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/weather/MoonSettings.cpp \
         src/world/weather/AuroraSettings.cpp \
         src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/environment/SurfaceFormationConfig.cpp \
+    src/world/worldgen/WorldGenesisConfig.cpp \
+    src/world/worldgen/WorldGenerationQuality.cpp \
+    src/world/worldgen/WorldGenerationConfig.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
     src/world/erosion/ErosionConfig.cpp \
