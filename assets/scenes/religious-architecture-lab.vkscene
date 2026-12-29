@@ -1,0 +1,90 @@
+{
+  "format": "vulkan-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Religious Architecture Lab",
+    "description": "Procedural European religious architecture laboratory comparing Portuguese Romanesque, Baroque, French Gothic and Byzantine churches generated from the historical database.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "religious-architecture-lab",
+  "sceneName": "Religious Architecture Lab",
+  "worldSize": 512,
+  "chunkSize": 32,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Religious Architecture Lab",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [25, 35, 70],
+    "yawDeg": 0,
+    "pitchDeg": -15,
+    "rollDeg": 0,
+    "farPlane": 4096
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [1.0, 0.96, 0.88],
+      "intensity": 1.1,
+      "direction": [-0.4, -0.65, -0.65]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "religious-architecture-lab",
+    "painterScale": 1.0,
+    "religiousLab": {
+      "spacingMeters": 8.0,
+      "includeGround": true,
+      "entries": [
+        {
+          "regionId": "portugal-minho",
+          "styleId": "portuguese-romanesque",
+          "typologyId": "parish-church",
+          "periodId": "portuguese-romanesque",
+          "year": 1150,
+          "seed": 201
+        },
+        {
+          "regionId": "portugal-estremadura",
+          "styleId": "portuguese-baroque",
+          "typologyId": "parish-church",
+          "periodId": "portuguese-baroque",
+          "year": 1720,
+          "seed": 204
+        },
+        {
+          "regionId": "france",
+          "styleId": "gothic",
+          "typologyId": "cathedral",
+          "periodId": "late-middle-ages",
+          "year": 1250,
+          "seed": 205
+        },
+        {
+          "regionId": "byzantium",
+          "styleId": "byzantine",
+          "typologyId": "orthodox-church",
+          "tradition": "orthodox",
+          "periodId": "byzantine-era",
+          "year": 1050,
+          "seed": 206
+        }
+      ]
+    }
+  },
+  "requiredFeatures": ["scene-document-v1", "religious-architecture-lab"],
+  "assets": [],
+  "objects": [],
+  "dynamicLayers": []
+}

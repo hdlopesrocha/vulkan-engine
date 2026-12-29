@@ -58,6 +58,8 @@
 #include "src/world/scenes/components/DesertBiome.hpp"
 #include "src/world/civilizations/ArchitectureLabRecipe.hpp"
 #include "src/world/civilizations/ArchitectureLabScene.hpp"
+#include "src/world/civilizations/ReligiousLabRecipe.hpp"
+#include "src/world/civilizations/ReligiousLabScene.hpp"
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/WaterEnvironmentsScene.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
@@ -175,6 +177,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<TreeLabValidationScene> treeLabValidation;
     std::unique_ptr<DesertBiome> desert;
     std::unique_ptr<ArchitectureLabScene> architectureLab;
+    std::unique_ptr<ReligiousLabScene> religiousLab;
     SceneContentBuilder* activeComponent = nullptr;
 
     // Test scene foliage binding.
@@ -186,7 +189,7 @@ struct SceneDocumentScene::Impl {
                          std::shared_ptr<const SceneDocument> sharedDoc) {
         if (document == doc && (program || heightmap || openWorld || lisbon ||
                                 madeira || madeiraCinematic ||
-                                treeLabValidation || desert || architectureLab))
+                                treeLabValidation || desert || architectureLab || religiousLab))
             return;
         document = doc;
         program.reset();
@@ -198,6 +201,7 @@ struct SceneDocumentScene::Impl {
         treeLabValidation.reset();
         desert.reset();
         architectureLab.reset();
+        religiousLab.reset();
         activeComponent = nullptr;
         if (!doc) return;
         if (doc->configObject("program") ||
@@ -280,6 +284,10 @@ struct SceneDocumentScene::Impl {
             architectureLab = std::make_unique<ArchitectureLabScene>();
             if (sharedDoc) architectureLab->setSceneDocument(sharedDoc);
             activeComponent = architectureLab.get();
+        } else if (kind == ReligiousLabRecipe::kSceneKind) {
+            religiousLab = std::make_unique<ReligiousLabScene>();
+            if (sharedDoc) religiousLab->setSceneDocument(sharedDoc);
+            activeComponent = religiousLab.get();
         }
     }
 

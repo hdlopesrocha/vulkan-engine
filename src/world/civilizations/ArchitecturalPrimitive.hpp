@@ -12,7 +12,7 @@
 // toModelOperation() matches the generic `.vkmodel` operations schema so a
 // plan can be stamped through the existing ModelDocument interpreter.
 struct ArchitecturalPrimitive {
-    enum class ShapeKind { Box, RoundedBox, Cylinder, Prism, Pyramid, Torus, Capsule };
+    enum class ShapeKind { Box, RoundedBox, Cylinder, Prism, Pyramid, Torus, Capsule, Ellipsoid };
     enum class Operation { Add, Cut };
 
     ShapeKind shape = ShapeKind::Box;

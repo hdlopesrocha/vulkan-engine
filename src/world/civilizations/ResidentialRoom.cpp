@@ -21,6 +21,21 @@ const char* residentialRoomFunctionName(ResidentialRoom::Function f) {
         case ResidentialRoom::Function::Attic: return "attic";
         case ResidentialRoom::Function::Bath: return "bath";
         case ResidentialRoom::Function::Service: return "service";
+        case ResidentialRoom::Function::Nave: return "nave";
+        case ResidentialRoom::Function::Aisle: return "aisle";
+        case ResidentialRoom::Function::Choir: return "choir";
+        case ResidentialRoom::Function::Sanctuary: return "sanctuary";
+        case ResidentialRoom::Function::Sacristy: return "sacristy";
+        case ResidentialRoom::Function::Cloister: return "cloister";
+        case ResidentialRoom::Function::ChapterHouse: return "chapter-house";
+        case ResidentialRoom::Function::Refectory: return "refectory";
+        case ResidentialRoom::Function::Dormitory: return "dormitory";
+        case ResidentialRoom::Function::Crypt: return "crypt";
+        case ResidentialRoom::Function::BellTower: return "bell-tower";
+        case ResidentialRoom::Function::MonasticCell: return "monastic-cell";
+        case ResidentialRoom::Function::Library: return "library";
+        case ResidentialRoom::Function::Gallery: return "gallery";
+        case ResidentialRoom::Function::AltarSpace: return "altar-space";
         default: return "service";
     }
 }

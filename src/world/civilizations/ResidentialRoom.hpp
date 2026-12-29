@@ -10,7 +10,10 @@
 struct ResidentialRoom {
     enum class Function {
         Living, Kitchen, Bedroom, Hall, Stable, Storage, Cellar, Workshop,
-        Shop, Chapel, Courtyard, Byre, Attic, Bath, Service, Count
+        Shop, Chapel, Courtyard, Byre, Attic, Bath, Service,
+        Nave, Aisle, Choir, Sanctuary, Sacristy, Cloister, ChapterHouse,
+        Refectory, Dormitory, Crypt, BellTower, MonasticCell, Library,
+        Gallery, AltarSpace, Count
     };
     std::string id;
     std::string name;

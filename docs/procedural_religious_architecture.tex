@@ -1,0 +1,110 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{booktabs,longtable,array,tabularx,enumitem,listings,tikz,url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\title{Vulkan Engine --- Procedural Religious Architecture: Churches, Monasteries and Cathedrals}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+\section{Scope and implementation}
+This report documents Prompt~4: complete procedural religious architecture
+built on the historical database (Prompt~2) and shared architectural component
+kit (Prompt~3). The system lives in \fpath{src/world/civilizations/} and
+generates exterior and interior architecture for chapels, parish churches,
+Romanesque/Gothic/Manueline/Baroque churches, cathedrals, basilicas,
+Orthodox cross-in-square churches, Mud\'ejar and Islamic buildings,
+synagogues, Italian Renaissance dome churches and monasteries/convents/abbeys
+with cloisters and monastic ranges. Generated plans use the existing SDF
+primitive vocabulary serialized to `.vkmodel` and stamped by
+\code{ModelDocument::stamp()}; no new renderer or primitive family was added.
+
+\section{Typologies, traditions and styles}
+\code{ReligiousBuildingConfig} keeps typology (rural-chapel, parish-church,
+cathedral, basilica, monastery, convent, abbey, pilgrimage-church,
+collegiate-church, orthodox-church, mosque, synagogue), religious tradition
+(Catholic, Orthodox, Protestant, Islamic, Jewish), style, region, period,
+year, culture and dimensions/feature overrides independent.
+\code{ReligiousStyleCatalog::resolve()} turns the database style record and
+region/typology into a \code{ReligiousArchitectureProfile} (plan kind:
+Chapel, RomanesqueParish, GothicCathedral, ManuelineChurch, BaroqueChurch,
+OrthodoxCrossInSquare, MudejarChurch, ItalianRenaissanceChurch,
+MonasteryComplex, MosqueHypostyle, SynagogueHall; vault kind: timber, barrel,
+groin, rib, star, pendentive dome, artesonado; tower form; apse form;
+materials and feature flags). Historical style/period/region compatibility and
+material availability come from \code{HistoricalDatabase}; Portuguese
+Romanesque, Gothic, Manueline, Mannerist, Baroque and Pombaline profiles
+differ in wall/roof materials, granite vs.\ whitewash/azulejo/gilded retable,
+twin towers vs.\ bell gable, rib/star/barrel vaults, rose windows, Manueline
+ornament and ambulatory/cloister expectations.
+
+\section{Architectural and interior generation}
+\code{ReligiousBuildingGenerator} emits foundations/plinth/floors, west
+fa\c{c}ade, nave walls, arcade piers and aisle walls with lower lean-to
+roofs, transept arms/roofs, apse with optional ambulatory ring/columns, main
+gable roof, vault ceilings (barrel/groin/artesonado with timber beams) and
+rib vaults (transverse, diagonal, lierne ribs), domes (drum with windows,
+cornice, ellipsoid shell, lantern and cross), west portal
+(archivolt/jambs/tympanum/finials/timber leaves/steps), rose windows
+(cut/glass/tracery spokes), stained/pointed windows along nave, aisles,
+clerestory and transept, bell towers (belfry openings/louvers/stringcourses/
+spires/crosses), bell gables, minarets, buttresses and flying buttresses for
+Gothic profiles, altars with dais, table, retable, columns, pediment,
+crucifix and azulejo wainscot, choir stalls, side altars, pulpits, pews,
+baptismal fonts, crypts, sacristies, crossing piers, iconostasis with royal
+doors and icon panels, hypostyle mosque columns/horseshoe arches, mihrab,
+minbar, minaret and sahn courtyard with fountain, synagogue bimah, Torah ark,
+women's gallery and benches. Monasteries add cloister walkways, arcades,
+garth herb beds and well, plus ranges for dormitory, refectory with tables,
+chapter house with bench, library/scriptorium, kitchen with chimney and
+cellar/storage. Rooms are recorded with functions (Nave, Aisle, Choir,
+Sanctuary, Sacristy, Cloister, ChapterHouse, Refectory, Dormitory, Crypt,
+BellTower, Library, Gallery, etc.) for validation and future furnishing.
+
+\section{Validation}
+\code{ReligiousArchitectureValidator} checks primitive/bounds validity, wall/
+floor/roof presence, main roof coverage and support over the nave, opening
+validity and matching wall cuts, room validity/non-overlap (bell towers
+exempt), required profile features (dome, flying buttresses, buttresses, rose
+window, glazing, cloister, monastic ranges, iconostasis, minaret, bimah,
+pointed/horseshoe arches, Manueline portal), nave/altar/sanctuary presence,
+style/region/year compatibility, material availability windows, anachronism,
+typology-style links, Orthodox dome and Islamic minaret consistency, and
+provenance.
+
+\section{Architecture Lab and integration}
+\fpath{assets/scenes/religious-architecture-lab.vkscene} declares
+\code{sceneKind: "religious-architecture-lab"} and
+\code{sceneConfiguration.religiousLab} entries (default: Portuguese
+Romanesque church, Portuguese Baroque church, French Gothic cathedral,
+Byzantine church). \code{ReligiousLabRecipe} handles serialization and
+\code{ReligiousLabScene} (a \code{SceneContentBuilder} wired into
+\code{SceneDocumentScene}) generates all entries, places them side-by-side
+with ground slab, merges into one `.vkmodel` and stamps it through
+\code{ModelDocument::stamp()}. Interactive ImGui widget controls and
+Maximum-mode screenshots were not wired/captured because the shared worktree's
+\code{MyApp} files are under concurrent edit and the parent render lock
+forbids app/GPU runs; the lab recipe/builder are syntax-checked.
+
+\section{Tests and limitations}
+\code{scripts/test_religious_architecture.sh} builds and runs
+\code{tests/religious_architecture_test.cpp} on CPU: \textbf{118 checks, 0
+failures}, covering the nine required scenarios (Portuguese Romanesque rural
+church, Portuguese Gothic church, Manueline religious building, Portuguese
+Baroque church, French Gothic cathedral, Byzantine church, Spanish Mud\'ejar
+church, Italian Renaissance church, European medieval monastery) plus chapel,
+mosque and synagogue smoke tests, deterministic seed variation and
+\code{.vkmodel} export with procedural-only materials. Limitations:
+sculpture, fresco/mosaic imagery, organ pipes and exact vault curvature are
+approximated with SDF primitives; lab widget controls and Maximum-mode GPU
+captures remain for the shared build follow-up.
+\end{document}

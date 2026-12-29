@@ -15,6 +15,7 @@ std::string shapeName(ArchitecturalPrimitive::ShapeKind s) {
         case ArchitecturalPrimitive::ShapeKind::Pyramid: return "pyramid";
         case ArchitecturalPrimitive::ShapeKind::Torus: return "torus";
         case ArchitecturalPrimitive::ShapeKind::Capsule: return "capsule";
+        case ArchitecturalPrimitive::ShapeKind::Ellipsoid: return "ellipsoid";
     }
     return "box";
 }
@@ -25,6 +26,7 @@ ArchitecturalPrimitive::ShapeKind shapeFromName(const std::string& s) {
     if (s == "pyramid") return ArchitecturalPrimitive::ShapeKind::Pyramid;
     if (s == "torus") return ArchitecturalPrimitive::ShapeKind::Torus;
     if (s == "capsule") return ArchitecturalPrimitive::ShapeKind::Capsule;
+    if (s == "ellipsoid" || s == "sphere") return ArchitecturalPrimitive::ShapeKind::Ellipsoid;
     return ArchitecturalPrimitive::ShapeKind::Box;
 }
 }  // namespace
@@ -36,10 +38,7 @@ glm::vec3 ArchitecturalPrimitive::boundsMin() const {
         // Pyramid origin is its base centre; height extends upward.
         return center - glm::vec3(half.x, 0.0f, half.z);
     }
-    if (shape == ShapeKind::Prism) {
-        return center - half;
-    }
-    // Rotation-aware conservative bound for yaw/pitch/roll boxes.
+    // Rotation-aware conservative bound for yaw/pitch/roll boxes/prisms.
     const glm::vec3 r = glm::radians(rotationDeg);
     const float cy = std::cos(r.x), sy = std::sin(r.x);
     const float cp = std::cos(r.y), sp = std::sin(r.y);
@@ -62,7 +61,6 @@ glm::vec3 ArchitecturalPrimitive::boundsMax() const {
     if (shape == ShapeKind::Pyramid) {
         return center + glm::vec3(half.x, std::abs(size.y), half.z);
     }
-    if (shape == ShapeKind::Prism) return center + half;
     const glm::vec3 r = glm::radians(rotationDeg);
     const float cy = std::cos(r.x), sy = std::sin(r.x);
     const float cp = std::cos(r.y), sp = std::sin(r.y);
@@ -153,6 +151,10 @@ geojson::Value ArchitecturalPrimitive::toModelOperation(
             setVec("a", center - glm::vec3(0.0f, 0.5f * size.y, 0.0f));
             setVec("b", center + glm::vec3(0.0f, 0.5f * size.y, 0.0f));
             historyjson::setNumber(shape, "radius", 0.5f * size.x);
+            break;
+        case ShapeKind::Ellipsoid:
+            setVec("center", center);
+            setVec("radii", 0.5f * size);
             break;
     }
     historyjson::setMember(op, "shape", std::move(shape));

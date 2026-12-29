@@ -67,3 +67,38 @@ only uses the generic SceneContentBuilder/ModelDocument/Document APIs).
 `ArchitectureLabScene.cpp` is excluded from the CPU test binary because it
 links the scene/ModelDocument stack; it is syntax-checked with g++ and wired
 into `SceneDocumentScene` for the normal build.
+
+## Religious architecture
+
+- `ReligiousTradition`: `Catholic`, `Orthodox`, `Protestant`, `Islamic`,
+  `Jewish`, `Other`; `religiousTraditionName/FromName`.
+- `ReligiousBuildingConfig`: typologyId, styleId, periodId, regionId,
+  cultureIds, tradition, year, seed, towers, naveBays, aisles, transept,
+  choir, dome, monastery, cloister, crypt, width, length, naveHeight,
+  decorationDensity, detailLevel, includeInterior; JSON codec.
+- `ReligiousArchitectureProfile`: planKind (Chapel, RomanesqueParish,
+  GothicCathedral, ManuelineChurch, BaroqueChurch, OrthodoxCrossInSquare,
+  MudejarChurch, ItalianRenaissanceChurch, MonasteryComplex,
+  MosqueHypostyle, SynagogueHall), vaultKind (TimberRoof, Barrel, Groin,
+  RibVault, StarVault, DomeOnPendentiive [sic], PendentiveDome, Artesonado),
+  towerKind, apseKind, material roles and feature flags.
+- `ReligiousStyleCatalog`: `resolve(db, config)`, `supportedConfigurations()`.
+- `ReligiousComponents`: `addPortal`, `addRoseWindow`, `addStainedWindow`,
+  `addButtress`, `addFlyingButtress`, `addTower`, `addBellGable`, `addDome`,
+  `addVaultRibs`, `addAltar`, `addChoirStalls`, `addPulpit`, `addPews`,
+  `addCloister`, `addMonasticRange`.
+- `ReligiousBuilding`: config, profile, plan, validation, resolved ids/year,
+  evidence; `valid()`.
+- `ReligiousBuildingGenerator`: `generate(db, config, error)`,
+  `resolveYear(db, config, style)`.
+- `ReligiousArchitectureValidator`: `validate(db, config, profile, plan,
+  year)`.
+- `ReligiousLabRecipe` (`kSceneKind = "religious-architecture-lab"`) and
+  `ReligiousLabScene` (`SceneContentBuilder`, `error()`, `combinedPlan()`).
+
+## Test
+
+`scripts/test_religious_architecture.sh` builds/runs
+`tests/religious_architecture_test.cpp` (CPU only, 118 checks): all nine
+required scenarios plus chapel, mosque, synagogue smoke tests, determinism,
+seed variation and `.vkmodel` export.

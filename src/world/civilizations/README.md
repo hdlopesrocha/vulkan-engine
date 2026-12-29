@@ -64,3 +64,20 @@ required scenarios (Minho, Trás-os-Montes, Alentejo, Algarve, Madeira, Roman
 Iberian domus, medieval half-timbered house, Renaissance residence), extra
 Portuguese regions, deterministic seeds, overrides, JSON/.vkmodel export and
 historical constraints.
+
+## Religious architecture (Prompt 4)
+
+- `ReligiousTradition`, `ReligiousBuildingConfig`, `ReligiousArchitectureProfile`,
+  `ReligiousStyleCatalog`, `ReligiousComponents`, `ReligiousBuilding`,
+  `ReligiousBuildingGenerator`, `ReligiousArchitectureValidator`:
+  procedural chapels, Romanesque/Gothic/Manueline/Baroque churches,
+  cathedrals, Orthodox cross-in-square churches with dome/iconostasis,
+  Mudéjar/Islamic hypostyle mosques with minaret/sahn, synagogues with
+  bimah/gallery, Italian Renaissance dome churches and monastic complexes
+  (cloister, chapter house, refectory, dormitory, kitchen, library, cellar,
+  herb garth, well/fountain). Reuses `ArchitecturalComponents` and the same
+  `.vkmodel`/`ModelDocument` stamping path.
+- `ReligiousLabRecipe`, `ReligiousLabScene`: `religious-architecture-lab`
+  scene kind and built-in `assets/scenes/religious-architecture-lab.vkscene`.
+- Report: [docs/procedural_religious_architecture.tex](../../../docs/procedural_religious_architecture.tex);
+  test: `scripts/test_religious_architecture.sh`.
