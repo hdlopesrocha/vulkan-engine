@@ -52,3 +52,5 @@ Real-time streaming speech engine: [streaming/README.md](streaming/README.md) (r
 Coarticulation and phonetic transitions: [coarticulation/README.md](coarticulation/README.md) (report: [docs/real_time_speech_coarticulation.tex](../../../docs/real_time_speech_coarticulation.tex)).
 
 Glottal source and excitation model: [glottal/README.md](glottal/README.md) (report: [docs/real_time_speech_glottal_source.tex](../../../docs/real_time_speech_glottal_source.tex)).
+
+Vocal-tract and articulatory model: [tract/README.md](tract/README.md) (report: [docs/real_time_speech_vocal_tract_articulation.tex](../../../docs/real_time_speech_vocal_tract_articulation.tex)).

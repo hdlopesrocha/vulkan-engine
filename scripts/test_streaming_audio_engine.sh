@@ -12,7 +12,7 @@ if [ ! -f "$BUILD_DIR/flags.txt" ] || [ "$(cat "$BUILD_DIR/flags.txt")" != "$FLA
     mkdir -p "$BUILD_DIR"
     printf '%s\n' "$FLAGS" > "$BUILD_DIR/flags.txt"
 fi
-SRCS=(src/core/voice/phoneme/*.cpp src/core/voice/prosody/*.cpp src/core/voice/coarticulation/*.cpp src/core/voice/formant/*.cpp src/core/voice/glottal/*.cpp src/core/voice/streaming/*.cpp)
+SRCS=(src/core/voice/phoneme/*.cpp src/core/voice/prosody/*.cpp src/core/voice/coarticulation/*.cpp src/core/voice/formant/*.cpp src/core/voice/glottal/*.cpp src/core/voice/tract/*.cpp src/core/voice/streaming/*.cpp)
 OBJS=()
 for src in "${SRCS[@]}"; do
     obj="$BUILD_DIR/$(basename "${src%.cpp}").o"

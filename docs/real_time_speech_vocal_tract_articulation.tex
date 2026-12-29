@@ -1,0 +1,205 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage{booktabs}\usepackage{longtable}\usepackage{array}\usepackage{xcolor}\usepackage{listings}\usepackage{amsmath}\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Vocal-Tract and Articulatory Model},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.35em}
+\title{\textbf{Vulkan Engine --- Vocal-Tract and Articulatory Model}\\[3pt]
+\large Articulatory Targets, Acoustic Mapping, Nasal Coupling and Gesture Trajectories}
+\author{Henrique Lopes Rocha\\[2pt]\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Audit of existing speech pipeline}
+At the start of this task the engine had a stable 39-phoneme English
+inventory with feature records, deterministic frontend/prosody, coarticulation
+target blending, an LF-inspired glottal source, voice identity profiles and a
+streaming audio engine. Acoustic targets lived in
+\code{EnglishFormantTable} (four formants, bandwidths, voicing/noise levels,
+noise center/bandwidth, closure/burst, nasal weight); the renderer was a
+four-resonator cascade plus one bandpass noise branch and a simple nasal
+attenuation only (no nasal acoustic branch/anti-formant modeling).
+There was no compact articulatory/vocal-tract configuration separate from
+filter parameters. The practical integration point selected was: keep the
+existing schedule/prosody/source/coarticulation/streaming architecture, add a
+language-independent articulatory target representation and map it onto the
+existing acoustic parameter fields, and add an approximate nasal tract branch
+in the renderer without adding a new playback path or subsystem.
+
+\section{Articulatory representation}
+\code{ArticulatoryTarget} (\fpath{src/core/voice/tract/}) stores 13 normalized
+[0,1] dimensions (documented in the header and API):
+\begin{itemize}
+\item \code{tongueHeight} (0 low $\rightarrow$ 1 high), \code{tongueBackness}
+(0 front $\rightarrow$ 1 back): tongue-body vowel place.
+\item \code{tongueTip}, \code{tongueBlade}: tip/blade advancement for
+alveolar/dental vs postalveolar/palatal gestures.
+\item \code{lipRounding}, \code{lipProtrusion}, \code{jawOpen}.
+\item \code{velum}: 0 oral $\rightarrow$ 1 nasal coupling.
+\item \code{constrictionLocation}: 0 glottal, 0.25 velar, 0.45
+postalveolar/palatal, 0.60 alveolar, 0.75 dental, 0.88 labiodental, 1.0
+bilabial; \code{constrictionDegree}: 0 open $\rightarrow$ 1 closure.
+\item \code{sibilance} (0 non-sibilant $\rightarrow$ 1 strident/sibilant),
+\code{lateral} (L), \code{rhotic} (ER/R).
+\end{itemize}
+Targets are sanitized to bounds, validated, linearly interpolated
+(\code{ArticulatoryTarget::interpolate}) and compared with a Euclidean feature
+distance for gesture tests. \code{ArticulatoryTable} contains explicit
+project-authored targets for all 39 General American English phonemes plus
+end targets for the five diphthongs (\code{AW/AY/EY/OW/OY}); values are
+linguistic/engineering starting estimates, not measured subject geometry.
+High/front vs low/back vowels, rounded vs unrounded, rhotic \code{ER}, bilabial
+vs alveolar vs velar closures and sibilant vs non-sibilant fricatives are
+explicitly distinct.
+
+\section{Articulatory-to-acoustic model}
+\code{VocalTractModel::acousticParamsFor} maps an articulatory target (and
+optional diphthong end target) onto a \code{FormantPhonemeParams} baseline:
+\begin{itemize}
+\item \textbf{Formants}: articulatory coupling adjusts F1 with jaw/tongue-body
+height, F2 with tongue backness and lip rounding/protrusion, F3 with rhotic
+gesture and rounding, F4 with rounding/velum; start and diphthong end targets
+are mapped consistently. Values stay finite, monotonic ($F_1<F_2<F_3<F_4$)
+and clamped to safe ranges. The existing calibrated acoustic table supplies
+the baseline anchors so mapping improves articulation awareness without
+discarding tuned vowel/consonant values.
+\item \textbf{Bandwidths}: jaw/velum/rounding/rhotic couple into formant
+bandwidths (clamped positive), giving nasal/rounded damping behavior.
+\item \textbf{Nasal coupling}: \code{velum} maps to \code{target.nasal}; the
+renderer implements an approximate nasal pole branch (a resonator at
+$\approx$260\,Hz, bandwidth 150\,Hz, driven by source plus reduced
+upper-tract radiation when nasal$>0$). This is an approximation; no true
+antiformant zero network or variable nasal tract geometry is implemented.
+\item \textbf{Noise shaping}: constriction location, degree and sibilance map
+to a piecewise log-frequency noise center (glottal $\approx$1500, velar 1900,
+postalveolar 2900, alveolar 3200 or 4800 for sibilants, dental 3000,
+labiodental 2200, bilabial 1000\,Hz) and bandwidth; lip rounding lowers the
+center by up to 10\%; coupling strengths are configurable. Source/timing
+definitions (closure, burst, voiced, noise, amplitude, duration) are explicitly
+preserved from the baseline, so stop closures/releases and fricative levels
+are not overwritten by the tract pass.
+\item \code{VocalTractConfig} bounds all coupling controls ([0,1.5]),
+sanitizes/validates them and can disable the pass; \code{VocalTractDiagnostics}
+reports segments/vowels/consonants/diphthongs/nasals/noise-shaped segments and
+max/mean formant/noise shifts.
+\end{itemize}
+
+\section{Vowels and consonants}
+Vowels (15) keep distinct articulatory targets and acoustic mappings: high vs
+low (IY/UW vs AA/AE), front vs back (IY vs AA/UW), rounded vs unrounded
+(UW/AO/OW vs IY/AA), rhotic (ER lowers F3), and diphthong start/end targets
+(AW/AY/EY/OW/OY). The baseline acoustic table remains the calibrated anchor
+while articulation adjusts formants/bandwidths and nasal/rounding coupling;
+this avoids blindly replacing tuned values with an unvalidated tube formula.
+Consonants are handled by class:
+\begin{itemize}
+\item plosives P/B, T/D, K/G: complete constriction targets at bilabial,
+alveolar and velar locations; closure/burst fields and place-mapped burst
+noise center are preserved;
+\item affricates CH/JH: postalveolar constriction target, closure/burst/noise
+parameters from the table;
+\item fricatives F/V, TH/DH, S/Z, SH/ZH, HH: constriction degree/location and
+sibilance map to noise center/bandwidth; voiced/unvoiced source noise/voicing
+levels remain from the table/glottal model;
+\item nasals M/N/NG: oral closure plus velum opening maps to full nasal
+coupling and nasal pole branch;
+\item approximants/glides/liquids L/R/W/Y: voiced targets with lateral, rhotic,
+front/rounding articulation shaping formants/bandwidths.
+\end{itemize}
+The vocal-tract pass runs in \code{ProsodyEngine::applyToFormantPlan} before
+\code{CoarticulationModel::apply}; coarticulation then blends acoustic targets
+across adjacent phonemes with its feature lookahead, while preserving the
+tract-mapped landmarks. Gesture trajectories use the existing synthesizer
+per-sample smoothing and per-segment transition scales (from coarticulation),
+so targets interpolate continuously without reseting filter/glottal state.
+Voice identity (formant scale/bandwidth, brightness, breathiness, roughness)
+applies in the renderer on top of the tract-mapped targets, preserving
+phoneme definitions. Streaming workers/rings/callback are unchanged; all
+work occurs during plan construction on the producer side.
+
+\section{Real-time, numerical and integration safeguards}
+The tract model is a deterministic plan pass (no allocation in audio callback;
+only vectors already present in the plan). \code{FormantSynthesizer} adds one
+extra resonator state for the nasal branch; all coefficients are clamped,
+states reset on non-finite values, output still passes the DC blocker and
+soft limiter, and block boundaries preserve filter/glottal/nasal state.
+Coarticulation, glottal source, glottal/voice parameter smoothing,
+cancellation/replacement and per-character independent instances continue to
+work. No external data, recordings, dependencies or unrelated engine systems
+were added.
+
+\section{Tests and actual results}
+Runner: \code{scripts/test_vocal_tract.sh} compiles frontend, prosody,
+coarticulation, tract, formant, glottal, identity, streaming, JSON and WAV
+modules with \code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread} and runs
+\fpath{tests/vocal_tract_test.cpp}. Actual result:
+\begin{lstlisting}
+PASS checks=88 failures=0
+\end{lstlisting}
+Objective coverage: articulatory target validity/bounds/interpolation/
+sanitization; vowel height/backness/rounding/rhotic/distance distinctions;
+diphthong end distinctions; all 39 phoneme acoustic mappings finite/monotonic
+with source fields preserved; vowel acoustic distinctions (high lower F1,
+front/back/rounded F2, rhotic lower F3); noise centers ordered S $>$ SH $>$
+F and place differences for P/T/K; velum/nasal coupling and config
+enable/disable; plan-level tract diagnostics and silence untouched; sustained
+vowel stability (RMS/centroid); block-size invariance 64/480/one-shot; stop
+closure quieter than burst/release; fricative spectral centroid ordering
+S $>$ SH $>$ F; affricate closure/tail; nasal coupling shifts spectrum toward
+low frequencies; distinct approximants/glides and voiced/unvoiced fricatives;
+full-pipeline determinism, coarticulation transition scales, streaming
+production/finite output, replacement/cancel; extreme filter/voice settings
+stable; independent concurrent speakers; cancellation/restart deterministic;
+5-second sustained synthesis stable.
+
+\paragraph{Offline listening material and status.}
+61 diagnostic WAVs were generated under
+\fpath{logs/real-time-speech-vocal-tract/diagnostic/}: sustained vowels
+(\code{vowel\_iy.wav} ... \code{vowel\_oy.wav}), CV sequences
+(\code{consonant\_p\_aa.wav}, etc.\ for stops/fricatives/affricate/nasals/
+approximants), sentences (\code{sentence\_vowels\_sentence.wav},
+\code{sentence\_quick\_brown\_fox.wav}, \code{sentence\_questions.wav}) and
+rate variants (\code{rate\_slow.wav}, \code{rate\_fast.wav}). All are
+project-synthesized; no external recordings. Listening evaluation has not
+been performed by the automated test: humans should listen blind to vowels,
+minimal pairs, consonant classes and connected speech, checking vowel
+contrasts, consonant place/closure clarity and pauses, and record subjective
+observations separately from these signal-level measurements.
+
+\paragraph{Measured performance (host-specific).}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2},
+single-threaded, 9 iterations, 48\,kHz, 480-frame synthesis blocks/plan with
+70 segments and 6755.83\,ms audio. Median vocal-tract plan pass 0.0094\,ms;
+median synthesis 39.52\,ms; total real-time factor 0.00585 (about
+171$\times$ faster than real time on this host). The tract pass adds
+microsecond-scale planning cost; the renderer adds one extra resonator
+operation per sample. Streaming memory is unchanged from the previous phase
+(61,856 bytes ring+metadata per voice; 989,696 bytes for 16 voices).
+
+\section{Known limitations and next step}
+\begin{itemize}
+\item The acoustic model is a practical articulatory-guided formant/noise
+parameter mapper, not a physical vocal-tract simulation: no tube geometry,
+no true nasal antiformant/zero pair, no fluid/turbulence model, simplified
+bursts and no lip radiation geometry beyond the existing differentiator.
+Coefficient values remain engineering estimates requiring listening tuning;
+signal tests do not prove naturalness.
+\item Formant adjustments are anchored on the existing table with bounded
+couplings; this preserves quality/contrasts but does not fully capture
+articulatory saturation or speaker-specific anatomy. Diphthong end targets
+reuse the end vowel's articulatory target.
+\item Coarticulation still operates on acoustic targets with the previous
+feature-derived blending; an explicit gesture-score trajectory model would be
+the next refinement, alongside listening evaluation and intelligibility
+measurement with the Prompt 10 test corpus.
+\item Recommended next step: integrate an intelligibility baseline/refinement
+pass (Prompt 10) using these diagnostic WAVs, then tune articulatory coupling/
+nasal/bandwidth parameters from listening results and consider a true
+antiformant filter if nasal quality remains weak.
+\end{itemize}
+\end{document}

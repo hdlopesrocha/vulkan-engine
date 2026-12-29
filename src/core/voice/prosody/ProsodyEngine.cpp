@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "src/core/voice/coarticulation/CoarticulationModel.hpp"
+#include "src/core/voice/tract/VocalTractModel.hpp"
 #include "src/core/voice/formant/EnglishFormantTable.hpp"
 #include "src/core/voice/phoneme/EnglishBoundaryKind.hpp"
 #include "src/core/voice/phoneme/EnglishPhoneme.hpp"
@@ -790,6 +791,7 @@ bool ProsodyEngine::applyToFormantPlan(const ProsodyPlan& prosody,
         if (error) *error = "prosody bridge produced invalid synthesis plan";
         return false;
     }
+    VocalTractModel::apply(out);
     CoarticulationModel::apply(out);
     if (!out.valid()) {
         if (error) *error = "prosody bridge produced invalid synthesis plan";

@@ -94,6 +94,7 @@ struct FormantSynthesizer::State {
     double dcY1 = 0.0;
 
     Resonator r1, r2, r3, r4;
+    Resonator nasalRes;
     Resonator noiseRes;
     uint32_t noiseRng = 0x1234567u;
 
@@ -165,7 +166,9 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     s.voiced = 0.0; s.noise = 0.0; s.amplitude = 0.0; s.nasal = 0.0;
     s.previousCascade = 0.0; s.dcX1 = 0.0; s.dcY1 = 0.0;
     s.r1.reset(); s.r2.reset(); s.r3.reset(); s.r4.reset();
-    s.noiseRes.reset(); s.lastCoefficientUpdate = 0xFFFFFFFFFFFFFFFFull;
+    s.nasalRes.reset(); s.noiseRes.reset();
+    s.nasalRes.set(260.0, 150.0, static_cast<double>(config_.sampleRate));
+    s.lastCoefficientUpdate = 0xFFFFFFFFFFFFFFFFull;
     s.alphaSegmentIndex = 0xFFFFFFFFFFFFFFFFull;
     cancelled_.store(false, std::memory_order_release);
     frameIndex_ = 0;
@@ -367,8 +370,8 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             // Nasal approximation: reduced upper-tract energy/amplitude; no
             // antiformant in this phase (documented limitation).
             if (targetNasal > 0.0) {
-                targetVoiced *= 1.0 - 0.22 * targetNasal;
-                targetAmplitude *= 1.0 - 0.12 * targetNasal;
+                targetVoiced *= 1.0 - 0.12 * targetNasal;
+                targetAmplitude *= 1.0 - 0.05 * targetNasal;
             }
         }
 
@@ -417,8 +420,14 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
         cascade = s.r2.process(cascade);
         cascade = s.r3.process(cascade);
         cascade = s.r4.process(cascade);
+        // Approximate nasal coupling: low-frequency nasal pole branch driven
+        // by the source plus reduced upper-tract energy (nasalization).
+        const double nasalBranch =
+            s.nasalRes.process(cascadeIn) * s.nasal * 0.85;
         // Lip radiation/high-pass approximation.
-        double voicedOut = (cascade - 0.90 * s.previousCascade) * 0.65;
+        double voicedOut = (cascade - 0.90 * s.previousCascade) * 0.65 *
+                               (1.0 - 0.25 * s.nasal) +
+                           nasalBranch;
         s.previousCascade = cascade;
 
         // Frication/burst/aspiration noise branch through a dedicated
