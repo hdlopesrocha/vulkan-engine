@@ -1,0 +1,103 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 4: Wheels, Tyres, Rims and Braking Systems}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Wheel assembly architecture}
+Four corner groups under \code{wheels} are positioned at
+$(\pm\text{track}/2,\\,R,\\,\pm\text{wheelbase}/2)$ and expose the exact
+wheel centre pivot. Front corner groups carry the \code{steer-corner} tag
+and vertical steering axis; spinning components carry \code{wheel-spin}
+with a local X rotation axis. Every wheel assembly participates in the same
+generic component schema and can be replaced through socket-based parts.
+
+\section{Tyres}
+Tyre geometry is a widened torus carcass oriented around the X axle, with
+raised sidewall rings and 20 circumferential tread blocks plus alternate
+shoulder blocks. The gaps between blocks form longitudinal/lateral grooves;
+blocks are rotated around the axle with explicit orbit transforms. Each tyre
+is its own \code{Wheels} component with a \code{rubber.tyre} material role,
+independent tile size and spin pivot. The sidewall rings give a rounded
+profile instead of a plain smooth torus.
+
+\section{Rims, hubs and fasteners}
+The rim component combines a hollow cylindrical barrel (outer cylinder minus
+inner bore) and five or seven radial spokes spanning hub to barrel. Separate
+components provide the wheel hub (hub flange and barrel seat), centre cap
+(both outer faces plus raised centre), and five lug bolts arranged on a bolt
+circle. Materials use alloy, steel and chrome procedural roles. Rim spokes
+leave open windows through which the brake disc and caliper are visible.
+
+\section{Braking systems}
+Each corner exposes independent \code{Braking} components:
+\begin{itemize}
+\item rotating brake disc (ventilated thickness; eight or six drilled holes
+  subtracted from the disc face, plus hat and hub interface), tagged
+  \code{wheel-spin};
+\item stationary brake caliper (two joined rounded boxes straddling the disc
+  edge), brake pads (two pad slabs), caliper mounting bracket and a brake line
+  routing inward/upward;
+\item central hub/fastener components shared conceptually with the wheel but
+  independently selectable.
+\end{itemize}
+The caliper/pads/bracket/line are children of the steering corner group but
+do not carry the spin tag, so steering rotates them with the wheel while wheel
+rotation/spin leaves them stationary in the corner frame. The performance
+brake option enlarges the disc and uses a different caliper material (red).
+
+\section{Materials and pivots}
+Material roles cover rubber, alloy/chrome/steel/cast metal, disc steel, pad
+composite and caliper coating. Pivots are authored per spinning component
+(origin at wheel centre, axis X); steering corners use origin at the corner
+pivot and Y axis. Front/rear sizes are parameterised (sports performance uses
+distinct front/rear wheel radii; SUV uses larger wheels and discs).
+
+\section{UI and validation}
+The existing hierarchy/component sections select individual wheels, tyres,
+rims, hubs and brake components; visibility and enabled toggles work per
+component or per corner; the interaction section rotates all spin-tagged
+components and steers front corners while testing that calipers remain fixed
+relative to the corner. CPU tests verify four wheel assemblies, exact corner
+positions, spinning/stationary tags, part installation into wheel/brake
+sockets, performance brake installation, wheel-spin behaviour (caliper
+position/rotation unchanged) and steering isolation to front corners.
+
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+Close-range visual checks of tyre tread, spoke openings, caliper visibility
+and arch clearance remain pending GPU rendering.
+
+\section{Limitations and next phase}
+Tread is a procedural block pattern rather than a scanned/manufactured tyre
+profile; brake hydraulic internals and pad wear mechanisms are intentionally
+omitted. Phase 5 connects these wheel corners to suspension, steering and the
+drivetrain.
+
+\end{document}
