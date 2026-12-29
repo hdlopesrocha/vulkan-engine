@@ -1,0 +1,1288 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,shapes.geometric}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\verified}{\textcolor{green!45!black}{\textbf{[verified]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 0: Architecture Audit and Technical Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+%=============================================================================
+\section{Executive summary}
+\label{sec:summary}
+%=============================================================================
+
+This report is the Phase 0 deliverable for a dedicated \textbf{Clothes Lab} in
+Vulkan Engine: an isolated scene in which a user inspects the existing human
+character and browses, equips, removes and combines reusable clothing items
+while the renderer evaluates realistic garments in real time. The primary
+requirements are multiple garment categories with several genuinely distinct
+designs each, realistic silhouettes and cloth thickness, skeleton-driven
+motion, independent tightness/volume controls, layered outfits, independent
+per-garment materials, reusable assets and a graphical catalogue.
+
+\paragraph{Phase boundaries.} This is an architecture and specification phase.
+No C++ source, GLSL shader, test, build script, scene/character asset or
+existing documentation file was modified. Only this report and the concise
+contract \fpath{docs/specs/clothes-lab.md} are deliverables. Every capability
+marked \verified{} was checked by reading the actual source at baseline commit
+\code{a94e4f8362540567c573c3704c6a8a527060d50c} (branch \code{master});
+every capability marked \proposed{} is new design and is not implemented. The
+shared worktree also contained unrelated in-progress edits from other tasks at
+audit time; baseline facts are taken from committed files unless a current
+working-tree detail is explicitly named.
+
+\paragraph{Audit findings.} The repository already contains a mature, reusable
+foundation \verified{}: a 133-bone calibrated human skeleton and 36 independently
+editable anatomical regions; shared, immutable, content-hashed and
+reference-counted character geometry templates with copy-on-write variants; an
+analytic multilayer anatomy deformer that rebuilds only dirty regions from
+bone-dependency bitsets; six organic SDF primitive kinds (tapered capsule,
+ellipsoid, sphere, rounded box, swept tube, curved plate) with grouped
+polynomial smooth-union domains, conservative per-primitive bounds and a
+two-level BVH; compact CPU/GPU packed SDF words (112\,B primitives, 64\,B swept
+segments/groups/BVH nodes) with a CPU reference decoder; a 192\,B dynamic SDF
+body record whose \code{kCharacterField} type packs one whole character field
+into a shared 65\,536-word GPU buffer; and a dedicated Human Character Studio
+controller/widget plus a data-driven \code{.vkscene}/\code{.vkmodel}/
+\code{.vkprocedural} document and template architecture. Existing
+\code{CharacterMaterialStyle::Shirt/Pants/Shoes} values and
+\code{AnatomicalLayer::HairClothing} are only shading/silhouette tags (the
+latter is used for scalp/facial hair); they do not constitute a garment
+catalogue, garment instances, fit/volume model, layering or garment assets.
+
+\paragraph{Recommended architecture.} Introduce a clothing subsystem that is
+conceptually separate from anatomical tissue data but reuses existing character,
+SDF, library, skeleton, document and renderer infrastructure:
+\begin{enumerate}
+\item a Vulkan-free \textbf{clothing core} of stable semantic IDs, garment
+  definitions, reusable component descriptors, fit profiles, fabric/material
+  profiles, layer/coverage rules and versioned \code{.vkclothing}/\code{.vkoutfit}
+  documents;
+\item an immutable, content-hashed \textbf{GarmentGeometryLibrary} of compiled
+  procedural SDF garment templates shared across characters and instances,
+  analogous to \code{CharacterGeometryLibrary}, with per-character fitted
+  variants cached by body/fit key;
+\item a \textbf{GarmentInstance} and per-character wardrobe holding equipped
+  items with independent fit, material and variation selections, where
+  replacement is scoped to a coverage slot so changing a shirt never removes
+  trousers or shoes;
+\item a \textbf{SDF-first garment evaluator}: garments are composed from
+  reusable procedural components (torso shell, sleeve, leg, collar/cuff/hem,
+  hood, shoe upper/sole, accessory components) into grouped SDF domains with
+  conservative bounds/BVH and hollow shells/openings, packed with the same
+  compact word conventions as \code{CharacterSdfModel}; existing primitive
+  kinds are reused wherever efficient and garment-specific shell/panel kinds
+  are added only where needed;
+\item compact \textbf{skeleton-aware deformation} at the component/station
+  level (bone bindings with smooth joint blends, volume-preserving corrective
+  parameters and dirty-bone updates) with no full cloth simulation and no
+  per-frame full garment rebuild;
+\item an isolated \textbf{Clothes Lab} \code{.vkscene} plus controller and
+  non-tabbed ImGui catalogue/editor, reusing the existing character renderer
+  and procedural material system (one additive garment material sidecar,
+  no second material graph and no per-garment shader).
+\end{enumerate}
+
+\paragraph{Key decision.} The recommendation is a \textbf{hybrid SDF-first}
+approach: analytic procedural SDF geometry for silhouette, thickness, openings
+and layering; material-space procedural weave/knit/grain/normal detail for
+surface richness; and no skinned triangle mesh or cloth physics in the primary
+representation. A single character field currently allows up to 65\,536 words
+(1\,MiB at 16\,B/word) shared across character bodies and a 2\,048 dynamic-body
+cap; adding garments must therefore be budgeted, conservative, and measured.
+No performance improvement is claimed without benchmarks.
+
+%=============================================================================
+\section{Repository audit: method and baseline}
+\label{sec:audit}
+%=============================================================================
+
+The audit inspected the actual C++/GLSL/JSON sources and build/test rules rather
+than relying only on older reports. The repository baseline is branch
+\code{master}, commit \code{a94e4f8362540567c573c3704c6a8a527060d50c}. The
+working tree contained unrelated concurrent modifications (including additional
+skeleton/material entries and other subsystem edits); this report cites the
+committed baseline for existing-system claims and does not attribute those
+in-progress edits to Clothes Lab. No clothing module, garment document, garment
+catalogue or garment shader path exists at baseline \verified{}.
+
+\begin{longtable}{L{0.31\textwidth}L{0.63\textwidth}}
+\toprule
+\textbf{Audited area} & \textbf{Inspected sources} \\
+\midrule
+\endhead
+Repository rules & \fpath{AGENTS.md}, \fpath{docs/specs/coding-rules.md} \\
+Skeleton, pose and anatomy profile &
+\fpath{src/core/character/CharacterBoneId.hpp/.cpp},
+\fpath{CharacterRegion.hpp/.cpp}, \fpath{CharacterSkeleton.hpp/.cpp},
+\fpath{SkeletonBone.hpp}, \fpath{SkeletonPose.hpp},
+\fpath{CharacterAnatomyProfile.hpp/.cpp},
+\fpath{CharacterDefinition.hpp/.cpp}, \fpath{GeometryTemplateKey.hpp} \\
+Anatomy construction/deformation &
+\fpath{src/geometry/character/CharacterAnatomyBuilder.hpp},
+\fpath{CharacterAnatomyDeformer.hpp/.cpp},
+\fpath{src/world/characters/CharacterInstance.hpp/.cpp} \\
+Character geometry templates &
+\fpath{src/geometry/character/CharacterGeometryTemplate.hpp/.cpp},
+\fpath{CharacterGeometryLibrary.hpp/.cpp},
+\fpath{CharacterPrimitive.hpp}, \fpath{CharacterPrimitiveKind.hpp},
+\fpath{CharacterSweepSample.hpp} \\
+Character SDF model and packing &
+\fpath{CharacterSdfModel.hpp/.cpp}, \fpath{CharacterSurfaceGroup.hpp},
+\fpath{CharacterSdfGpuPrimitive.hpp}, \fpath{CharacterSdfGpuSweepSegment.hpp},
+\fpath{CharacterSdfGpuGroup.hpp}, \fpath{CharacterSdfGpuBvhNode.hpp},
+\fpath{CharacterSdfPackedField.hpp}, \fpath{CharacterSkinGpuSidecar.hpp} \\
+Character Studio runtime/UI &
+\fpath{src/app/controllers/HumanCharacterStudioController.hpp/.cpp},
+\fpath{src/ui/widgets/HumanCharacterStudioWidget.hpp/.cpp},
+\fpath{assets/scenes/human-character.vkscene},
+\fpath{src/world/characters/CharacterPropertyChannels.hpp/.cpp} \\
+Dynamic SDF rendering &
+\fpath{src/render/passes/octree/DynamicSdfRecord.hpp},
+\fpath{OctreeRaymarchRenderer.cpp},
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl},
+\fpath{CharacterMaterialStyle.hpp/.cpp} \\
+Materials and procedural textures &
+\fpath{src/geometry/materials/SceneMaterialTable.hpp},
+\fpath{MaterialVariation.hpp}, \fpath{src/core/types/MaterialProperties.hpp},
+\fpath{src/geometry/sdf/types/SdfMaterial.hpp},
+\fpath{src/geometry/procedural/ProceduralTextureDocument.hpp},
+\fpath{ProceduralTextureSettings.hpp}, \fpath{ProceduralMaterialRecipeCatalog.hpp},
+\fpath{ProceduralTextureParamsGpu.hpp},
+\fpath{docs/specs/procedural_materials.md} \\
+Scene documents/builder/labs &
+\fpath{src/world/scenes/document/SceneDocument.hpp/.cpp},
+\fpath{SceneDocumentLibrary.hpp/.cpp},
+\fpath{SceneDocumentScene.cpp}, \fpath{src/app/scenes/SceneTypeRegistry.cpp},
+\fpath{src/world/landmarks/document/ModelDocument.hpp/.cpp},
+\fpath{src/app/MyApp.cpp/.hpp},
+\fpath{src/ui/widgets/Widget.hpp}, \fpath{WidgetManager.hpp/.cpp},
+\fpath{WidgetCategory.hpp}, \fpath{src/commands/lab/} \\
+Tests and conventions &
+\fpath{tests/human_character_test.cpp}, \fpath{tests/README.md},
+\fpath{scripts/test_human_character.sh}, \fpath{Makefile},
+\fpath{docs/specs/human-anatomy-validation.md} \\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Verified existing functionality}
+\label{sec:verified}
+%=============================================================================
+
+\subsection{Character anatomy, skeleton and instance model}
+
+\verified{} \code{CharacterBoneId} contains 133 bones at baseline, with values
+0--17 reserved for the original vertical-slice skeleton (\code{kCharacterLegacyBoneCount = 18}),
+hierarchical parent links, joint types/limits, and stable string keys
+(\code{src/core/character/CharacterBoneId.hpp/.cpp},
+\code{CharacterSkeleton.hpp/.cpp}, \code{SkeletonBone.hpp}). \code{SkeletonPose}
+holds root position/rotation plus per-bone local rotation and local offset
+arrays; \code{CharacterSkeleton::evaluateWorld} clamps the pose, propagates the
+hierarchy and produces bone world matrices, and \code{CharacterAnatomyBuilder::effectivePose}
+adds profile-driven posture/proportion/micro-motion adjustments
+(\code{src/core/character/SkeletonPose.hpp}, \code{CharacterSkeleton.cpp},
+\code{src/geometry/character/CharacterAnatomyBuilder.hpp}).
+
+\verified{} \code{CharacterRegion} contains 36 regions at baseline: 17 legacy
+whole/limb regions plus granular face, eye, ear, mouth, nose, finger and toe
+regions (\code{src/core/character/CharacterRegion.hpp}). \code{CharacterInstance}
+owns a \code{CharacterDefinition}, a \code{SkeletonPose}, a pointer to a shared
+\code{CharacterGeometryLibrary}, 36 acquired region template keys and a
+\code{CharacterAnatomyDeformer}; it exposes CPU SDF/normal evaluation and
+anatomy update/evaluation (\code{src/world/characters/CharacterInstance.hpp/.cpp}).
+
+\verified{} \code{CharacterDefinition} is a versioned deterministic JSON
+document with stable id/name, height scale, skeleton, anatomy profile, voice
+and per-region template key entries; it validates required region templates and
+round-trips unknown defaults for older definitions
+(\code{src/core/character/CharacterDefinition.hpp/.cpp}).
+
+\subsection{Shared geometry templates and primitive vocabulary}
+
+\verified{} \code{CharacterGeometryTemplate} stores an immutable list of
+\code{CharacterPrimitive} records plus bounds and a \code{CharacterSdfModel};
+\code{CharacterGeometryLibrary} owns immutable \code{shared_ptr<const>}
+templates keyed by a \code{GeometryTemplateKey} (namespace, name, schema
+version, content hash), with duplicate-content detection, reference counts,
+lookup/resolution and \code{cloneForEdit} (new schema version)
+(\code{src/geometry/character/CharacterGeometryTemplate.hpp/.cpp},
+\code{CharacterGeometryLibrary.hpp/.cpp}).
+
+\verified{} \code{CharacterPrimitive} supports six kinds
+(\code{CharacterPrimitiveKind}): tapered capsule (local Y axis,
+bottom/top radii and half length), ellipsoid, sphere, rounded box (half extents
+plus bevel), swept tube (up to 32 ordered \code{CharacterSweepSample} stations
+with variable elliptical/superelliptical sections, profile power and cap
+scale) and curved plate (half width/length/thickness, transverse/longitudinal
+curvature, superellipse planform power, taper and bevel). Each primitive also
+carries centre/rotation/radii, style, anatomical layer, owning bone/region,
+smooth blend radius, explicit \code{surfaceGroup}, depth layer, sub-id and a
+\code{subtractive} CSG flag (\code{src/geometry/character/CharacterPrimitive.hpp},
+\code{CharacterPrimitiveKind.hpp}, \code{CharacterSweepSample.hpp}).
+
+\verified{} \code{CharacterSdfModel} groups primitives deterministically by
+\code{(anatomicalLayer, materialStyle, surfaceGroup)}. Inside a domain,
+additive primitives are combined in fixed tree order by an ordered polynomial
+smooth union; subtractive primitives are appended after additive leaves and
+applied by smooth maximum (at most 8 cuts per domain, and cut starts must stay
+below 65\,536). Domains combine by hard minimum, preserving crisp material
+boundaries. The model builds two BVHs (primitives and domains) with conservative
+AABB lower bounds and per-primitive cull slopes/minimum field values; CPU
+evaluation uses a nearest-first pass plus exact ordered-smooth-union pass with
+pruning (\code{src/geometry/character/CharacterSdfModel.hpp/.cpp}).
+
+\verified{} \code{CharacterSdfModel::packGpuWords} packs compact 16-byte-word
+records: 7 words (112\,B) per primitive, 4 words (64\,B) per swept segment,
+4 words per group and 4 words per BVH node; it emits a
+\code{CharacterSdfPackedField} offset descriptor and provides
+\code{evaluatePackedWords} for CPU/GPU representation-parity tests
+(\code{CharacterSdfModel.cpp}, \code{CharacterSdfGpuPrimitive.hpp},
+\code{CharacterSdfGpuSweepSegment.hpp}, \code{CharacterSdfGpuGroup.hpp},
+\code{CharacterSdfGpuBvhNode.hpp}, \code{CharacterSdfPackedField.hpp}).
+
+\verified{} \code{CharacterAnatomyDeformer} builds a per-region bone dependency
+bitset from static/anatomical primitives, muscle/tendon/fascia attachments and
+joint-bridge neighbors. On \code{update()} it resolves effective pose/activation
+once, compares pose bone transforms against the previous frame, rebuilds only
+dirty or bone-affected regions (a full pass when all regions are dirty),
+supports a rigid root-motion transform shortcut for cache primitives, and
+rebuilds the \code{CharacterSdfModel} from the updated primitives
+(\code{src/geometry/character/CharacterAnatomyDeformer.hpp/.cpp}). It records
+measured diagnostics (version, update counts, rebuilt regions, timings)
+(\code{src/geometry/character/CharacterAnatomyDeformerDiagnostics.hpp}).
+
+\subsection{Garment-like tags, materials and shading}
+
+\verified{} The 15-value \code{AnatomicalLayer} includes \code{HairClothing};
+\code{CharacterAnatomyBuilder} uses it for scalp/eyebrow/eyelash hair
+primitives, and it does not define garment categories, garment instances,
+fitting or layering (\code{src/core/character/AnatomicalLayer.hpp},
+\code{src/geometry/character/CharacterAnatomyBuilder.cpp}).
+
+\verified{} \code{CharacterMaterialStyle} baseline values 0..26 include legacy
+\code{Shirt = 1}, \code{Pants = 2}, \code{Shoes = 3} plus skin, eye, hair,
+tissue and dental styles. The legacy geometry library default templates use
+those three styles on simplistic body envelopes
+(\code{src/geometry/character/CharacterGeometryLibrary.cpp}). In
+\code{shaders/includes/octree/RaymarchDynamicSdf.glsl} these styles map to
+hard-coded flat albedos (e.g.\ shirt blue, pants dark blue, shoes dark grey) and
+generic character surface detail; there is no per-garment material parameter
+record, weave/normal pattern or material sidecar for clothing. The skin path
+uses a 212-word v2 \code{CharacterSkinGpuSidecar} (8 header + $36\times4$ region
++ $20\times3$ nail-frame words) appended after character words
+(\code{src/geometry/character/CharacterSkinGpuSidecar.hpp/.cpp}).
+
+\verified{} The engine already has a substantial material stack: a stable
+\code{SceneMaterialTable} of texture triples, per-material
+\code{MaterialProperties}, \code{SdfMaterial} (96\,B canonical material record
+with base colour, roughness, metallic, emission and texture layer/tiling
+fields), material mix/variation records and a procedural material system
+(\fpath{.vkprocedural} v1 catalogue, \code{ProceduralTextureSettings},
+288\,B std430 \code{ProceduralTextureParamsGpu}, curated recipe catalogues and
+categorized GLSL material files, live 3D procedural evaluation integrated in
+ray-marching/shading) (\code{src/geometry/materials/SceneMaterialTable.hpp},
+\code{src/geometry/sdf/types/SdfMaterial.hpp},
+\code{src/geometry/procedural/ProceduralTextureDocument.hpp},
+\code{ProceduralTextureSettings.hpp},
+\code{ProceduralTextureParamsGpu.hpp},
+\code{src/geometry/procedural/ProceduralMaterialRecipeCatalog.hpp},
+\code{docs/specs/procedural_materials.md}).
+
+\subsection{Dynamic SDF rendering and Human Character Studio}
+
+\verified{} \code{DynamicSdfBodyGpu} is a 192\,B std430-compatible record; its
+type tag \code{kCharacterField = 12} describes one combined character field per
+body record. Layout counts/offsets reuse otherwise-unused fields
+(\code{shape}, \code{cutMin}, \code{cutMax}); \code{kCharacterSdfMaxWords =
+65536} and \code{kDynamicSdfMaxBodies = 2048}. The character words live in the
+set 2 binding 7 storage buffer; groups/primitive BVH nodes/primitives/sweeps
+are all addressed through word offsets. The renderer uploads the override
+body/word vectors from the app each frame via \code{uploadDynamicSdf}; the
+water-only shader module is intentionally frozen with old-safe character
+encoding (\code{src/render/passes/octree/DynamicSdfRecord.hpp},
+\code{OctreeRaymarchRenderer.cpp}, \code{shaders/includes/octree/RaymarchDynamicSdf.glsl}).
+
+\verified{} The GLSL combined-field evaluator mirrors \code{CharacterSdfModel}:
+domain/group BVH nearest-first traversal with conservative bounds, hard minimum
+across domains, ordered smooth union within primitive BVH leaves, subtractive
+custom primitives, swept-tube and curved-plate distance functions, tetrahedral
+normal evaluation, and skin/material style lookup; it reports the nearest
+primitive's region/sub-id and style (\code{RaymarchDynamicSdf.glsl}).
+
+\verified{} \code{HumanCharacterStudioController} owns a
+\code{CharacterGeometryLibrary}, a primary \code{CharacterInstance}, optional
+social participants sharing the library, a mutable edit profile, packed word
+and body vectors and diagnostics. Its \code{configure()} reads the
+\code{sceneConfiguration.character} JSON into a \code{CharacterDefinition},
+builds default legacy templates, initializes the instance, applies relaxed rest
+pose and loads interaction/social/speech configuration. \code{update()}
+advances runtimes, calls \code{updateAnatomy}, and when the deformer version or
+dirty state changes calls \code{rebuildBodies()}: it filters visible layer/
+region/visualization-mode primitives, builds and packs a
+\code{CharacterSdfModel}, appends the skin sidecar, and emits a
+\code{DynamicSdfBodyGpu} with \code{kCharacterField}. It also emits analytic
+bodies for interaction props, exposes validation cameras/landmarks/bone world
+queries, animation property application/readback and measured diagnostics
+(\code{src/app/controllers/HumanCharacterStudioController.hpp/.cpp},
+\code{src/world/characters/CharacterDiagnostics.hpp}).
+
+\verified{} \code{HumanCharacterStudioWidget} is a \code{Widget} with
+non-tabbed sections selected by a section index (overview, visualization,
+body, skeleton, joint, muscle/tendon/fascia/fat/skin, face, hand, foot, pose,
+biomechanics, locomotion, interaction, social, voice, anatomy explorer,
+validation cameras, diagnostics), editing the live controller. It is created
+and registered in \code{MyApp}; the base \code{Widget}/\code{WidgetManager}
+provide availability, visibility and categorized Panels menus
+(\code{src/ui/widgets/HumanCharacterStudioWidget.hpp/.cpp},
+\code{Widget.hpp}, \code{WidgetManager.cpp}, \code{MyApp.cpp/.hpp}).
+
+\verified{} Stable \code{Character.<CompactBoneName>.Rotation} animation
+property channels are defined by \code{CharacterPropertyChannels} and consumed
+by \code{HumanCharacterStudioController::applyAnimationValues}; animation
+projects and validation builders drive character poses/profiles through these
+channels (\code{src/world/characters/CharacterPropertyChannels.hpp/.cpp},
+\code{HumanCharacterStudioController.cpp}, \code{docs/specs/human-anatomy-validation.md}).
+
+\subsection{Scene/document/widget/test infrastructure}
+
+\verified{} \code{SceneDocument} is the validated \code{.vkscene}
+(\code{vulkan-scene} v1) recipe document; it explicitly rejects generated
+state keys (octree, GPU buffers, caches) and owns scene type/configuration,
+objects, dynamic layers, presentation/camera/lights, asset manifest and
+required features (\code{src/world/scenes/document/SceneDocument.hpp/.cpp}).
+\code{SceneDocumentLibrary} enumerates all \code{*.vkscene} documents in a
+directory sorted by path, rejects duplicate scene types and resolves the
+built-in scene directory (\code{SceneDocumentLibrary.cpp}).
+\code{SceneTypeRegistry::builtins} derives one \code{SceneType} per document
+using the generic \code{SceneDocumentScene} builder; new scenes need a
+document, not a new C++ scene class (\code{src/app/scenes/SceneTypeRegistry.cpp},
+\code{SceneDocumentScene.cpp}). The \code{human-character} scene combines a
+\code{sceneConfiguration.character} recipe, camera/lights and authored objects;
+\code{MyApp} activates the Human Character Studio controller/widget for that
+scene kind and routes its bodies/words into the dynamic SDF override
+(\code{assets/scenes/human-character.vkscene}, \code{MyApp.cpp/.hpp}).
+
+\verified{} \code{ModelDocument} is a validated/round-trippable
+\code{.vkmodel} (\code{vulkan-model} v1) document for reusable procedural SDF
+model recipes. \code{SceneDocument} has an \code{AnimationAssetManifest} for
+referenced/portable assets. Existing documents follow explicit format
+identifiers/version numbers, validation errors, deterministic JSON, atomic
+saves and content hashes (\code{src/world/landmarks/document/ModelDocument.hpp/.cpp},
+\code{src/core/animation/AnimationAssetManifest.hpp},
+\code{SceneDocument.cpp}).
+
+\verified{} Existing lab scenes (Procedural Texture Lab, Tree Lab, Human
+Character Studio, etc.) use a \code{.vkscene} plus application-side
+controller/widget; UI widgets are non-tabbed sections under the shared
+categorized Panels menu. CPU contract tests are standalone \code{g++}
+programs with custom \code{check()} counts, compiled by \code{scripts/test_*.sh}
+and logged under \code{logs/<task>/} (\code{tests/README.md},
+\code{tests/human_character_test.cpp}, \code{scripts/test_human_character.sh}).
+
+%=============================================================================
+\section{Missing functionality}
+\label{sec:missing}
+%=============================================================================
+
+At baseline the following do not exist \verified{}:
+\begin{itemize}
+\item garment categories/subcategories, a garment catalogue, garment design
+  metadata or a garment definition/asset format;
+\item reusable garment geometry components, garment shells/openings, garment
+  geometry templates/library or garment SDF evaluation/packing (existing
+  character primitives are body envelopes and tissue geometry only);
+\item a garment instance attached to a character, fit profiles (fitted/regular/
+  loose/oversized), thickness/skin-clearance/ease/volume parameters, air-gap
+  modeling or local clearance correction;
+\item inter-garment layering, coverage slots, compatibility rules, replacement
+  semantics, outfit definitions or outfit management;
+\item per-garment material slots, fabric profiles (cotton/denim/wool/leather/
+  linen/polyester/knit/rubber), garment material sidecar/parameter packing,
+  garment weave/knit/grain patterns or garment material attribution in shading;
+\item garment skeleton deformation (bone bindings, joint blends, volume
+  preservation, garment dirty tracking) or garment GPU word packing/upload;
+\item a Clothes Lab scene/controller/widget/catalogue UI;
+\item garment-focused validation cameras/poses, CPU tests or performance
+  diagnostics for garment counts.
+\end{itemize}
+
+%=============================================================================
+\section{Proposed architecture}
+\label{sec:architecture}
+%=============================================================================
+
+\subsection{Layers and ownership}
+
+The subsystem is organized like existing character code: pure data/codecs in
+core, procedural geometry and SDF models in geometry, per-character state in
+world, and scene/controller/widget wiring in app/UI. Figure~\ref{fig:layers}
+shows the proposed dependency direction; clothing never owns a second skeleton
+or a second renderer.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\small,
+              minimum width=3.4cm, minimum height=0.9cm},
+  arr/.style={-{Latex[length=2.2mm]}, thick},
+  node distance=0.55cm and 0.8cm]
+  \node[box] (assets) {Assets\\\code{assets/clothing/*.vkclothing}\\
+    \code{assets/outfits/*.vkoutfit}\\\code{assets/scenes/clothes-lab.vkscene}};
+  \node[box, below=of assets] (core) {Core (Vulkan-free)\\
+    \code{src/core/clothing/}\\IDs, definitions, fit/layer/\\material data, codecs};
+  \node[box, below left=0.7cm and 1.4cm of core] (geom) {Geometry\\
+    \code{src/geometry/clothing/}\\components, templates,\\garment SDF model, fitter, deformer};
+  \node[box, below right=0.7cm and 1.4cm of core] (reuse) {Existing reusable\\character systems\\
+    \code{CharacterPrimitive}, \code{CharacterSdfModel},\\\code{CharacterSkeleton}, \code{CharacterInstance}};
+  \node[box, below=0.8cm of geom] (world) {World\\
+    \code{src/world/clothing/}\\garment instances, wardrobe,\\layer/outfit resolution};
+  \node[box, below=0.8cm of reuse] (render) {Renderer (additive)\\
+    dynamic SDF body/words,\\\code{GarmentMaterialSidecar},\\Clothes Lab scene/controller/widget};
+  \draw[arr] (assets) -- (core);
+  \draw[arr] (core) -- (geom);
+  \draw[arr] (core) -- (world);
+  \draw[arr] (geom) -- (reuse);
+  \draw[arr] (world) -- (render);
+  \draw[arr] (geom) -- (world);
+  \draw[arr, dashed] (reuse) -- (render);
+\end{tikzpicture}
+\caption{Proposed Clothes Lab module boundaries. Clothing reuses existing
+character geometry/SDF, skeleton and renderer infrastructure; anatomical tissue
+data stays separate from garment assets.}
+\label{fig:layers}
+\end{figure}
+
+Module ownership \proposed{}:
+\begin{itemize}
+\item \fpath{src/core/clothing/}: \code{GarmentCategory}, \code{GarmentLayer},
+  \code{GarmentFitProfile}, \code{GarmentMaterialProfile},
+  \code{GarmentDefinition}, \code{GarmentComponentDescriptor},
+  \code{GarmentVariation}, \code{GarmentCompatibility},
+  \code{GarmentDocument} (\code{.vkclothing}) and \code{OutfitDocument}
+  (\code{.vkoutfit}). Pure data, validation, deterministic JSON and hashes; no
+  Vulkan, renderer, octree or GPU state.
+\item \fpath{src/geometry/clothing/}: reusable component builders (torso,
+  sleeves, legs, collars, cuffs, waists, hems, hood, openings, pockets,
+  footwear, accessories, details), \code{GarmentGeometryTemplate},
+  \code{GarmentGeometryLibrary}, \code{GarmentSdfModel} (reusing or extending
+  \code{CharacterSdfModel} words), \code{GarmentBodyFitter} and
+  \code{GarmentDeformer}. Vulkan-free; consumes public character geometry/
+  skeleton/SDF headers.
+\item \fpath{src/world/clothing/}: \code{GarmentInstance},
+  \code{ClothingWardrobe} (equip/remove/replace, slot and layer resolution,
+  outfit instance) and per-character fitted-variant caching. No separate
+  character model.
+\item \fpath{src/app/controllers/ClothesLabController.*} and
+  \fpath{src/ui/widgets/ClothesLabWidget.*}: scene activation, catalogue
+  browsing, garment editing/outfit controls, viewport/pose/camera validation.
+\item \fpath{assets/clothing/}, \fpath{assets/outfits/} and a new
+  \fpath{assets/scenes/clothes-lab.vkscene}: versioned reusable garments,
+  saved outfits and the isolated scene document. No placeholder garment assets
+  are created in Phase 0.
+\item Renderer extension (later implementation phase, additive): garment fields
+  packed into the existing character word layout or a separate
+  \code{kGarmentField} body type sharing the existing binding and BVH
+  evaluation conventions; a compact garment material sidecar (per-slot fabric
+  parameters/recipe index) decoded alongside the existing character styles.
+\end{itemize}
+
+\subsection{Reuse decision summary}
+
+\begin{longtable}{L{0.25\textwidth}L{0.35\textwidth}L{0.34\textwidth}}
+\toprule
+\textbf{Existing system} & \textbf{Reuse} & \textbf{Extension required} \\
+\midrule
+\endhead
+\code{CharacterBoneId}/\code{CharacterSkeleton}/\code{SkeletonPose} &
+Stable bone keys, hierarchy, pose evaluation, joint limits; all garment
+bindings reference these IDs. & Garment binding weights/rest frames and
+per-bone dirty masks in clothing module; no new skeleton. \\
+\code{CharacterRegion}/landmarks &
+Regional attachment/association for fitting and component authoring. &
+Garment semantic regions map onto existing region/bone keys and landmarks. \\
+\code{CharacterPrimitive}/\code{CharacterSdfModel} &
+Primitive kinds, bounds, smooth union/subtraction, BVH, conservative SDF,
+packed word layout and CPU parity decoder. & Garment-specific shell/panel
+primitive kinds only if existing primitives are insufficient; garment group
+IDs/material slots; optional separate garment field record. \\
+\code{CharacterGeometryLibrary} pattern &
+Immutable content-hashed templates, ref-counting, duplicate detection, COW. &
+\code{GarmentGeometryLibrary} with fitted-variant cache keyed by body/fit. \\
+\code{CharacterAnatomyDeformer} pattern &
+Dirty-region rebuilds, root transform shortcut, dependency masks, measured
+diagnostics. & Garment component/station deformation with joint blends and
+volume preservation; no anatomy rebuild per garment. \\
+\code{CharacterMaterialStyle}/procedural materials &
+Existing character shading fallback, \code{ProceduralTextureSettings}/\code{ProceduralTextureParamsGpu}
+recipes and material table indices. & Garment material profile/slot sidecar
+resolved into existing shader inputs; fabric weave/knit/grain patterns;
+preserve legacy style IDs. \\
+\code{SceneDocument}/\code{SceneTypeRegistry} &
+Data-driven \code{.vkscene} scene registration, validation and lab pattern. &
+New \code{clothes-lab} document, scene kind wiring in \code{MyApp}, optional
+manifest references to clothing/outfit libraries. \\
+\code{Widget}/\code{WidgetManager} &
+Categorized panels, availability, non-tabbed section UI. & \code{ClothesLabWidget}
+and catalogue/equipped editors; reuse existing widget category unless an
+appended category is justified. \\
+Dynamic SDF body/words &
+192\,B body record, bindings 3/4/5/7, \code{kCharacterField} packing and
+renderer upload. & Additive garment field/material sidecar decoding in GLSL
+and controller wiring; preserve existing body size/type IDs and water module. \\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Garment geometry and deformation}
+\label{sec:geometry}
+%=============================================================================
+
+\subsection{Why not an enlarged skin surface}
+
+Real garments have their own silhouette independent of the skin: a T-shirt has a
+neck opening, shoulder seams, sleeve tubes and a hem; a hoodie adds a hood and
+drop volume; a jacket has lapels, front opening, structured shoulders and
+cuffs; trousers have two independent legs with a pelvis/waistband transition;
+shoes have a sole, upper and opening. Simply inflating the body SDF outward
+would inherit body anatomy (no garment openings, impossible to distinguish
+jacket from T-shirt, no air gaps, layering collisions at edges, and fabric would
+stick to every body contour). The design therefore builds garments as their own
+procedural SDF component assemblies on a body-relative reference frame, with
+explicit hollow thickness, inner clearance, outer silhouette and openings.
+
+\subsection{Garment definition, template and instance}
+
+\proposed{} \textbf{Garment definition}: authored recipe with stable semantic ID
+(\code{garment.top.tshirt.crew}), category/subcategory, attachment regions,
+body-relative rest reference (metres, 1.75\,m reference stature, +Y up, +Z
+forward), ordered reusable component descriptors with metric parameters,
+material slots, layer/coverage metadata, default fit, variation groups,
+compatibility and dependencies. It contains no world transforms, fitted
+geometry, GPU data or octree state.
+
+\proposed{} \textbf{Garment geometry template}: immutable compiled artifact
+created from a definition and a canonical body/fit key. It contains primitive
+components (existing \code{CharacterPrimitive} records where sufficient plus
+garment-specific shell/panel records if added), per-component bounds, grouped
+SDF/BVH metadata and material-slot bindings. Templates live in
+\code{GarmentGeometryLibrary}, keyed by content hash with reference counts and
+duplicate detection: the same template is shared by every character and
+instance that needs the same geometry, without duplicating geometry per
+character.
+
+\proposed{} \textbf{Garment instance}: one equipped item on one character,
+holding definition/template keys, structural variation selection, fit profile
+and regional overrides, material-slot overrides/variations, layer override if
+allowed, enabled/visible state, and a fitted-variant cache key. A character can
+wear several instances simultaneously; unrelated items stay equipped when one
+is replaced.
+
+\subsection{Reusable procedural components}
+
+\proposed{} Components are parameterized builders producing SDF primitives,
+not one-off SDF programs per garment:
+\begin{itemize}
+\item \textbf{torso shell}: multi-station superelliptical loft/shell with
+  shoulder slope, chest/waist/hip cross-sections, hollow inner boundary and
+  fabricated thickness, top/neck and bottom/hem openings; accepts fit volume,
+  ease, shoulder clearance, hem shape and front-opening parameters.
+\item \textbf{sleeve}: swept shell along shoulder/upper-arm/forearm stations
+  with variable elliptical cross-sections, shoulder cap transition, cuff/opening
+  subtraction; supports short/long/sleeveless variants and sleeve volume.
+\item \textbf{leg}: independent left/right swept shell with hip/thigh/knee/
+  calf/ankle stations, rise/crotch connection, hem/ankle opening; shorts and
+  trouser lengths are parameters; pelvis/waistband component joins legs.
+\item \textbf{neckline/opening}: subtractive curved cutters/rim shapes for
+  crew/V-neck/turtleneck/open fronts and armholes; explicit collar component
+  (stand, folded, lapel, hood edge, rib).
+\item \textbf{cuff, waistband, hem}: ribbed/structured bands expressed as
+  swept tube or rounded-box rings with explicit thickness, width and tightness;
+  belts use band+buckle components.
+\item \textbf{hood}: curved shell/dome built from swept/curved-plate/ellipsoid
+  components with face opening and neck attachment; visibly distinct from a
+  collar.
+\item \textbf{pockets, plackets, zippers, buttons}: lightweight optional
+  components (curved plate/rounded box/small sphere/swept strip) used sparingly;
+  seams/stitching remain material-level.
+\item \textbf{footwear}: separate sole (including heel/arch/outsole contour),
+  upper/toe box/vamp, tongue/collar and boot shaft components with foot/ankle
+  attachment and an opening for the leg; footwear geometry is not an inflated
+  foot ellipsoid.
+\item \textbf{accessories}: hat/cap crowns and brims, glove palm/fingers/thumb
+  with cuff, scarf loops/tails, belt band/buckle.
+\end{itemize}
+
+Composition \proposed{}: additive union inside a component/domain; smooth union
+with bounded millimetre-scale radii at seams/transitions where needed (small
+enough not to erase collars/cuffs/hems); subtraction for openings/cutouts;
+intersection for clipping panels to regions. Distinct material slots use
+separate hard-min domains so material attribution is exact. Every component
+computes tight bounds and a conservative lower-bound slope for BVH pruning.
+No marching cubes, surface nets, QEF or triangle reconstruction is used.
+Folds are low-frequency shape parameters/extra shell stations; weave, stitching
+and fine wrinkles are material-space detail, not thousands of primitives.
+
+\subsection{SDF evaluation and GPU data path}
+
+\proposed{} The preferred initial implementation compiles component primitives
+into the existing \code{CharacterPrimitive} vocabulary (including subtractive
+CSG for shells/openings) and evaluates them with \code{CharacterSdfModel}: this
+directly reuses exact/conservative distance functions, BVH pruning, fixed-order
+smooth union, CPU/GPU word packing and the GLSL evaluator. Where a real cloth
+shell/open boundary cannot be represented cleanly by solid primitives plus at
+most 8 cuts/domain, add garment-specific primitive kinds append-only to
+\code{CharacterPrimitiveKind} with documented conservative SDF, bounds, cull
+slopes and GLSL/CPU parity tests---for example a hollow multi-station
+\code{GarmentShell} or thin \code{GarmentPanel}. Never assume an arbitrary
+deformation preserves exact distance; deformation functions must carry
+conservative Lipschitz scaling/bounds.
+
+GPU budget \verified{}: one character field body points into the shared 65\,536
+word buffer; primitives cost 7 words, sweep segments/group/BVH nodes 4 words.
+Prefer packing visible garment fields with compact primitives and sharing
+immutable template data; only world-space deformed/fitted primitives are
+rebuilt when body/fit/pose changes. An additive \code{kGarmentField} body type
+(or extending the character field with garment domains/group ranges) can reuse
+the same word decoding and BVH traversal. Legacy \code{kCharacterField = 12},
+192\,B body layout, character style IDs and the frozen water shader path must
+not change. A compact garment material sidecar (resolved later against existing
+procedural materials) supplies per-slot fabric data without a new material
+graph. Diagnostics must report per-garment primitive/word/BVH counts and
+fitting/deformation timings; no speedup is asserted before measurement.
+
+\subsection{Skeleton-driven deformation}
+
+\proposed{} Garments never get a second skeleton. Each component/station carries
+a compact binding: primary stable bone, optional secondary bones, normalized
+weights/equivalent influence parameters, rest-space local transform/frame and
+anatomical region association. Torso shells bind primarily to pelvis/spine/
+chest with shoulder influence; sleeves bind shoulder/upper-arm/forearm (and
+wrist for cuffs); hoods bind head/neck/chest; trousers bind pelvis/thigh/
+lower-leg; footwear binds foot/ankle; accessories bind their attachment bones.
+Component types may use different strategies: cuffs/waistbands are largely
+rigid to one bone; sleeves/torso use multi-bone smooth blends; accessories use
+anchored rigid attachment. Deformation updates transform bound primitive
+stations/frames using final skeleton world transforms with compact joint
+correctives (volume compensation at elbows/knees/shoulders, bounded shoulder
+wrap, chest/waist bridges), and local clearance corrections run only where
+needed. Updates are incremental by dirty bones/garment components and reuse
+cached fitted geometry and transforms; pure root motion can be rigidly
+transformed like \code{CharacterAnatomyDeformer}. No cloth simulation is used
+for the first architecture. Tests must cover shoulders raised/rotated, elbows
+bent, wrists rotated, torso bend/twist, hips, knees/ankles, squatting, walking
+and running, verifying connection, volume and clearance.
+
+%=============================================================================
+\section{Fit, clearance, air gaps and layering}
+\label{sec:fit}
+%=============================================================================
+
+\subsection{Independent fit parameters}
+
+\proposed{} All parameters are metric world-space values in rest/character
+space (clamped by validation/sanitization), not a single global scale factor.
+The design separates four concepts: (1) skin clearance from body surface to
+garment inner wall, (2) fabric thickness between inner and outer wall,
+(3) additional volume/ease shaping the garment silhouette, and (4) designed air
+gaps in loose/structured regions. Fabric thickness is independent of skin
+clearance.
+
+\begin{longtable}{L{0.22\textwidth}L{0.42\textwidth}L{0.28\textwidth}}
+\toprule
+\textbf{Parameter} & \textbf{Meaning and independence} & \textbf{Representative range}\\
+\midrule
+\endhead
+\code{fabricThickness} & Inner-to-outer shell thickness at walls/collars/cuffs/
+  waistbands/hems; independent of body fit. & 0.5--8\,mm (T-shirt
+  $\sim$1\,mm; knit/hoodie $\sim$3--6\,mm; jacket/leather $\sim$2--5\,mm;
+  footwear 2--6\,mm) \\
+\code{skinClearance} & Per-region minimum normal gap from body surface to
+  garment inner wall (per-side, metres). & 1--120\,mm; fitted 1--6\,mm, regular
+  6--20\,mm, loose 20--50\,mm, oversized 40--90\,mm \\
+\code{easeAllowance} & Additional regional girth/width/depth allowance beyond
+  skin clearance; increases silhouette without inflating neighbors. & 0--150\,mm
+  per side, data-driven per region \\
+\code{volume} & Torso/garment fullness multiplier applied to designed cross-
+  sections around body-relative base shape. & 1.00--1.60 \\
+\code{sleeveVolume} & Additional sleeve cross-section fullness independent of
+  torso volume. & 1.00--1.70 \\
+\code{waistHipAllowance} & Additional waist/hip girth allowance affecting
+  waistband and upper trouser volume (not calves). & 0--120\,mm per side \\
+\code{shoulderClearance} & Outward/vertical shoulder allowance; drop-shoulder
+  construction also uses shoulder-drop parameter. & 0--60\,mm \\
+\code{hemShape} & Hem flare/taper/drop/curve parameters. & normalized
+  0--1, drop $\pm$0.25\,m \\
+\code{collarShape} & Collar type/height/fold/openness (crew, V, stand, fold,
+  lapel, hood edge). & 10--120\,mm height, 0--90$^\circ$ \\
+\code{airGap} & Resulting/designed separation in relaxed regions (hoodie torso,
+  sleeves, loose legs, structured jacket); derived from fit/volume, never
+  negative. & 0--70\,mm, region-specific \\
+\bottomrule
+\end{longtable}
+
+\proposed{} Fit profiles are data presets for the regional parameter vector
+(chest, abdomen, waist, hips, shoulders, upper arms, forearms, wrists, thighs,
+knees, calves, ankles, hems) plus garment defaults:
+\textbf{Fitted} follows contours with small clearance/minimal volume, preserving
+recognizable construction; \textbf{Regular} adds natural wearing ease and
+relaxed silhouette without inflation; \textbf{Loose} adds body/sleeve/hip/thigh
+volume and deliberate air gaps; \textbf{Oversized} adds pronounced torso/upper
+sleeve width, lower/dropped shoulders, longer or boxier silhouettes and larger
+waist/hip allowance. New profiles are added as data rows, not new code paths.
+
+\subsection{Body-relative construction, air gaps and intersection control}
+
+\proposed{} Fitting runs at template compile/update time, not per ray-march
+sample. A body-measurement cache derives regional measurements from the existing
+skeleton/landmarks/body profile (heights, segment lengths, shoulder/chest/waist/
+hip widths/depths, limb girths) and optionally from cached body anatomy SDF
+probes/clearance fields. Components are authored in body-relative coordinate
+frames (bone/region anchored), so a wider chest changes torso width/depth but
+not sleeve length; longer arms extend sleeve stations but not the torso; wider
+hips change trouser waist/hip volume but not calves/thigh taper. Left/right
+components are computed independently to allow asymmetric inputs.
+
+Air gaps are geometric: hollow shells have an inner wall and outer wall; the
+space between the inner wall and body/inner garment is empty volume. Ray
+marching through an opening enters real empty space and can see the body or
+inner garment. Designed gaps emerge from construction (base body-relative
+cross-section + regional clearance + volume/ease + collar/cuff/hem allowance)
+rather than uniform offsetting the body SDF. Local corrections check clearance
+against the body SDF/clearance field at component stations and apply bounded
+local pushes/relaxation where penetration or excessive closure is detected; they
+must not collapse intended volume or globally inflate the garment.
+
+\subsection{Layering and compatibility}
+
+\proposed{} Garments declare a layer class (Base/undershirt, Inner upper body,
+Mid, Outer, Lower body, Footwear, Accessories) with explicit priority and
+coverage slots, plus per-region overlap/relationship metadata. Layering is not
+a single global sort: belt sits over the trouser waistband; a scarf may be
+inside or outside a jacket collar; shirt cuffs/collar may show beyond an outer
+garment; a hood lies over/under outer collars coherently; trouser hems interact
+with boot shafts. Each outer layer accumulates inner garment thickness plus
+explicit inter-garment clearance region-by-region: skin$\to$inner clearance,
+inner fabric thickness, inter-garment clearance, outer fabric thickness, outer
+visible boundary. Compatibility rules are data-driven:
+\emph{allowed}, \emph{allowed with adjustment} (e.g.\ fit/clearance increase or
+open front), \emph{incompatible} (coverage/slot conflict or insufficient
+clearance) and optional \emph{requires confirmation}. Replacement removes only
+the existing item occupying the same primary coverage slot/layer role, never
+unrelated garments (replacing a shirt preserves trousers, shoes, hat).
+Rendering correctness relies on genuine geometric clearance and outer surfaces
+being nearer than inner ones; optional visibility masks for covered layers are
+optimization/debug only.
+
+%=============================================================================
+\section{Materials and appearance}
+\label{sec:materials}
+%=============================================================================
+
+\proposed{} Fabric/material profiles are independent data from geometry and fit:
+\textbf{Cotton} (lightweight T-shirt and heavier sweatshirt variants),
+\textbf{Denim} (diagonal twill weave, moderate roughness, optional fading/
+abrasion), \textbf{Wool} (soft high-roughness diffuse, fibre irregularity,
+optional knit patterns), \textbf{Leather} (grain, variable roughness, subtle
+creases/wear, configurable smooth/textured finish), \textbf{Linen} (visible
+woven structure, matte, thread irregularity), \textbf{Polyester/synthetic}
+(controlled sheen, fine woven/synthetic pattern, configurable roughness),
+\textbf{Knitted fabric} (stitch/rib scales and patterns), and
+\textbf{Rubber/footwear} (soles and synthetic uppers). Each profile provides
+physically plausible dielectric defaults for base colour, roughness, metallic
+(0 for ordinary fabrics; optional controlled values for synthetic/leather
+trims), specular/F0 response, normal/bump strength, AO/crevice modulation and
+micro-variation. Per-garment material slots can override colour, roughness,
+weave scale, normal detail, pattern, seams/stitching, buttons/zippers/details
+independently; the same fabric profile is reusable across garments and the same
+garment can switch fabric/colour without rebuilding its geometry.
+
+\proposed{} Reuse the existing procedural material system rather than building a
+second material engine: garment profiles map to existing
+\code{ProceduralTextureSettings}-\code{ProceduralTextureParamsGpu} recipe
+parameters or a compact garment material sidecar resolved to the same shader
+inputs. New reusable procedural pattern functions cover plain weave, twill,
+knit, rib knit, fine synthetic weave, leather grain and fibre irregularity,
+with configurable scale/orientation/contrast/intensity/normal-bump/roughness
+variation. Pattern coordinates should be garment/component-local body-relative
+(consistent across torso, sleeves, legs, collars, cuffs, footwear) so weave
+does not swim or abruptly change across component boundaries; world-space
+triplanar or garment-relative coordinates are chosen to avoid seams and scale
+inflation. Detail LOD attenuates micro-detail with distance without changing
+the material's base colour/roughness identity. Geometric folds (authoring
+shape: cuffs, hood, waistband, hem, elbow/knee bunching) stay separate from
+material-space wrinkles/weave/stitching; buttons/zippers/buckles may be small
+geometric components where needed. Legacy \code{CharacterMaterialStyle} values
+and the existing character skin sidecar remain untouched; garment primitives
+carry garment material-slot attribution decoded additively in the shader.
+
+%=============================================================================
+\section{Clothes Lab scene and interface}
+\label{sec:ui}
+%=============================================================================
+
+\proposed{} The Clothes Lab is a new isolated \code{.vkscene}
+(\code{sceneType}/\code{sceneKind} \code{clothes-lab}) discovered through
+\code{SceneDocumentLibrary}/\code{SceneTypeRegistry}, using the existing
+\code{SceneDocumentScene} builder and \code{MyApp} scene-kind wiring like other
+labs. It displays one default existing human mannequin built through the
+existing character definition/anatomy/skeleton stack; no separate character
+system. The scene document holds the character reference/recipe, camera/lights,
+optional outfit/catalogue references and validation presets.
+
+\proposed{} Layout and behaviour:
+\begin{itemize}
+\item \textbf{Centre viewport}: large 3D view of the character, freely
+  rotatable/orbitable with existing camera controls; quick front/rear/side/
+  three-quarter view presets; optional validation pose and animation playback
+  presets.
+\item \textbf{Left panel}: category selector/tabs or sections, search field and
+  scrollable garment catalogue with visual thumbnails, name/category/tags and
+  multiple structurally distinct designs per category; selection previews the
+  item and offers equip/layer action.
+\item \textbf{Right panel}: equipped garment list with remove/replace controls,
+  fit profile selector and independent fit sliders (thickness, skin clearance,
+  ease/volume, sleeve volume, waist/hip allowance, shoulder clearance, hem and
+  collar shape), material/fabric profile selector, colour/pattern options,
+  garment-specific parameters (collar/cuff/hem/pocket/closure etc.), layer
+  order and compatibility diagnostics; outfit controls (clear, save, load,
+  replace individual items, combine compatible items).
+\item All edits update the viewport immediately through the controller and use
+  existing ImGui theme/components and non-tabbed section conventions; the
+  \code{ClothesLabWidget} is registered in \code{WidgetManager}, available only
+  in the Clothes Lab scene.
+\end{itemize}
+
+%=============================================================================
+\section{Initial asset catalogue plan}
+\label{sec:catalogue}
+%=============================================================================
+
+\proposed{} The catalogue is data-driven from \code{.vkclothing} assets (one
+asset per garment or a library catalogue index referencing assets) so new
+designs add JSON + reusable component parameter sets without engine code. Each
+category contains multiple genuinely different structures---colour/material
+changes are not counted as designs. Initial implementation should provide at
+least the following; semantic IDs are examples of the planned stable naming
+scheme.
+
+\begin{longtable}{L{0.20\textwidth}L{0.37\textwidth}L{0.35\textwidth}}
+\toprule
+\textbf{Category / subcategory} & \textbf{Designs} & \textbf{Structural distinction}\\
+\midrule
+\endhead
+Upper body --- T-shirts &
+Crew-neck, V-neck, slim-fit, relaxed/boxy, oversized, longline, pocket T &
+Neckline shape, sleeve length/width, shoulder drop, torso width/length,
+hem shape, fit default. \\
+Upper body --- Shirts &
+Classic button-up, casual shirt, long-sleeve shirt, short-sleeve shirt, dress
+shirt, Oxford button-down, linen shirt &
+Collar type/stand, placket/buttons, cuff style, front opening, curved/straight
+hem, fit. \\
+Upper body --- Sweaters/knitwear &
+Crew-neck, V-neck, turtleneck, cardigan, chunky oversized knit, cable sweater &
+Neckline/ribbing, thickness/volume, knit pattern, button/front opening for
+cardigan, sleeve width, hem/ribbing. \\
+Upper body --- Hoodies \& sweatshirts &
+Pullover hoodie, zip hoodie, crew sweatshirt, oversized hoodie, cropped
+sweatshirt &
+Real hood geometry and opening, kangaroo/zip front, ribbed cuffs/waistband,
+shoulder drop, body volume/length. \\
+Upper body --- Jackets \& coats &
+Denim jacket, leather jacket, bomber, varsity, lightweight casual jacket,
+hooded jacket, long winter coat, trench/overcoat &
+Collar/lapel geometry, front closure/zip/buttons, structured shoulders, sleeve
+width, cuffs/hem, pockets, thickness/volume, short vs long coat length. \\
+Lower body --- Shorts &
+Casual, denim, athletic, cargo &
+Leg length/opening, waistband (rib/button), fit, cargo pocket placement,
+fabric volume. \\
+Lower body --- Trousers &
+Slim jeans, regular jeans, straight-leg trousers, loose trousers, cargo
+trousers, formal trousers, joggers &
+Two independent legs, waist/hip/rise, thigh/knee/calf taper, leg opening, hem
+length, waistband/fly, pocket construction, crease/pleat. \\
+Footwear &
+Low-top sneaker, high-top sneaker, running shoe, casual shoe/loafer, formal
+shoe/oxford, ankle boot, work boot &
+Sole height/profile, upper/panels, toe box/heel, collar/opening, tongue/laces,
+ankle shaft height. \\
+Accessories &
+Baseball cap, beanie, wide-brim/fedora hat, bucket hat, belt, gloves, scarf &
+Crown/brim shape, knit fit, band/buckle, finger coverage/cuff, loop/tails,
+head/waist/hand/neck attachment. \\
+\bottomrule
+\end{longtable}
+
+Catalogue metadata includes stable ID, display name, category/subcategory,
+description/design ID, default/supported fit profiles, material compatibility,
+attachment regions/bones, layer/coverage/compatibility, optional details and
+schema version. Catalogue loading validates unique IDs, dependencies and
+references; runtime queries filter by category/subcategory/tags/fit/material.
+
+%=============================================================================
+\section{Serialization and asset library}
+\label{sec:serialization}
+%=============================================================================
+
+\proposed{} Two new versioned JSON document types follow existing repository
+conventions (format string, explicit version, deterministic serialization,
+validation errors, atomic save, content hash, unknown-field preservation,
+rejection of generated state):
+
+\paragraph{\code{.vkclothing} v1} (format \code{vulkan-clothing}):
+metadata (stable ID, name, category/subcategory, description, engine/creation
+info), schema version, coordinate reference (metres, reference stature, axis
+convention), attachment (semantic body regions, stable bone keys, primary
+coverage slots), layer (class, priority, slot, compatible layers), fit defaults
+(profile + regional metric parameters), variation groups (structural options),
+material slots (profile IDs, optional existing material references), ordered
+component list (component id/type, attachment, metric parameters, material slot,
+bone bindings), compatibility rules (requires/conflicts/supported body types),
+asset dependencies and extension fields. It never stores fitted/world geometry,
+GPU buffers, octree nodes or caches.
+
+\paragraph{\code{.vkoutfit} v1} (format \code{vulkan-outfit}): stable outfit ID,
+name/description/version, optional target character reference metadata, ordered
+list of equipped garment references (stable garment asset ID + optional content
+hash + instance configuration: variation selection, fit profile/overrides,
+material/colour overrides, layer/visibility overrides) and optional accessory
+configuration. Outfits reference reusable garment assets and reconstruct
+deterministically for another compatible character; no world transforms or
+generated geometry are stored.
+
+\paragraph{IDs and versioning.} Existing stable enum numeric values and
+serialization formats are never changed or repurposed; new enums/ranges append
+with stable string keys. Garment/category/layer/material/component IDs are
+semantic namespaced strings. Document \code{formatVersion}/schema versions are
+validated (future versions rejected with a clear error; older versions
+migrated/defaulted explicitly). Compiled geometry templates use content-hash
+keys analogous to \code{GeometryTemplateKey}, so runtime dense indices never
+appear in files and duplicate content is deduplicated.
+
+\paragraph{Loading/validation.} \code{GarmentDocumentLibrary} scans
+\code{assets/clothing} deterministically, rejects duplicate stable IDs and
+invalid references, compiles/caches templates on demand and exposes catalogue
+metadata. Dependency resolution supports built-in/library assets and optional
+asset manifest entries in \code{.vkscene}. Only deterministic source data is
+committed; transient acceleration data and GPU objects are rebuilt at load.
+
+%=============================================================================
+\section{Performance analysis}
+\label{sec:performance}
+%=============================================================================
+
+\paragraph{Verified baseline costs.} \verified{} Character field cost is
+explicit in packed words: 7 words/primitive, 4 words/sweep segment, 4 words/group
+and 4 words/BVH node, with a 65\,536-word shared buffer (1\,MiB) and 2\,048
+dynamic body cap. The current controller rebuilds/packs its field when anatomy
+version/time changes and the renderer uploads override bodies/words through
+mapped buffers each frame; character evaluation uses two-level conservative BVH
+pruning and fixed-order smooth unions. These facts bound the design; this
+report makes no performance improvement claims.
+
+\paragraph{Algorithmic comparison.}
+\begin{itemize}
+\item \emph{Fully analytic SDF garments}: no mesh reconstruction, arbitrary
+  silhouette/opening/thickness/layer queries, direct reuse of character BVH/
+  word packing and shader, conservative stepping. Cost: more SDF primitives for
+  cloth construction, smooth-union/domain evaluation per sample, need care for
+  cheap/simple shells and limited 8 cuts/domain with existing model. Best fit
+  for the existing SDF engine and ray-marching pipeline.
+\item \emph{Skinned triangle meshes}: cheap per-triangle skinning and
+  rasterization, but introduces a second geometry pipeline (mesh assets,
+  skinning, cloth/material shading integration, collision/layering against SDF
+  body, ray-march intersection), losing unified analytic distance/layering
+  queries and violating the SDF-first direction. Not recommended as primary
+  representation.
+\item \emph{Hybrid SDF garments with compact procedural surface detail}:
+  analytic SDF components for silhouette, thickness, openings, fit and
+  layering; procedural material-space weave/knit/grain/normal/wrinkle detail
+  (existing procedural material infrastructure) for fabric richness; optional
+  small geometric details only where silhouette requires. Avoids turning every
+  seam/stitch into a primitive, preserves conservative SDF and keeps detail
+  reusable/inexpensive. Recommended (ADR-1).
+\end{itemize}
+
+\paragraph{Budget rules and diagnostics.} \proposed{} Reuse immutable templates
+and fitted variants; cache body measurements; only update dirty garments/
+components on fit or pose changes; keep per-frame CPU work allocation-free in
+hot paths (reused scratch buffers/packed word storage); avoid one GPU object per
+primitive (shared word storage and body records); limit visible garment
+primitives/with LOD and hide fully covered inner layers only as optimization;
+pack garments in compact words with conservative BVH pruning so additional
+garments scale with local ray-domain hits rather than a linear walk of every
+primitive. Diagnostics should count compiled templates, active/fitted garment
+instances, garment primitives/words/BVH nodes, fitting/deformation/pack times
+and GPU words per character; benchmarks must compare garment counts, fit
+profiles, layer stacks and detail on/off on the same scene/hardware before any
+performance claim is made.
+
+%=============================================================================
+\section{Testing and validation strategy}
+\label{sec:testing}
+%=============================================================================
+
+\proposed{} CPU tests follow repository conventions (standalone \code{g++}
+\code{tests/*.cpp} with \code{check()} counters and \code{scripts/test_*.sh},
+logs under \code{logs/<task>/}) and cover:
+\begin{itemize}
+\item garment definition/component validation, parameter clamping, invalid and
+  incomplete definitions/entries, duplicate/missing IDs;
+\item compiled component SDF evaluation, bounds, normals/gradients, conservative
+  steps, smooth-union/subtraction behaviour and CPU/GPU packed-word parity;
+\item garment template library dedup/reuse/ref-count/COW and determinism;
+\item catalogue loading/filtering, distinct structural configurations per
+  category, default fit/material/attachment rules;
+\item body measurements and fit profiles, regional independence, thickness vs
+  clearance independence, air-gap presence and local intersection corrections,
+  extreme valid body proportions;
+\item skeleton binding resolution, invalid bone refs/missing attachment data,
+  hierarchical transforms, joint blends, continuity/volume/clearance across
+  arms raised, elbows bent, wrists rotated, torso bend/twist, squatting, knees
+  bent, walking/running, repeated-pose determinism;
+\item layering compatibility/replacement, inter-garment clearance accumulation,
+  outfit validation/editing/serialization/reconstruction/cloning/cross-character
+  reuse, animation coherence of multi-layer outfits;
+\item fabric profile registration/defaults/parameter ranges, procedural
+  pattern parameter ranges, material assignment/switching without geometry
+  rebuild, garment material sidecar packing;
+\item performance scaling with increasing garment counts/fit profiles (measured,
+  reported with hardware/context; never fabricated).
+\end{itemize}
+\verified{} Future visual validation uses Maximum graphics quality and
+established capture conventions (\code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{logs/<task>/}): front/rear/side/three-quarter views; T-shirt, hoodie,
+jacket, trousers and boots in Fitted/Regular/Loose/Oversized; poses with arms
+raised, elbows bent, torso rotation/bending, squatting, walking and running;
+close-ups of neck/shoulders/chest/waist/hips/elbows/knees/ankles; fabric
+comparisons under neutral illumination; complete outfits (casual, winter,
+sport, urban, formal). Visual claims require real GPU captures after the shared
+worktree lock is released; compile-only success is not visual validation.
+
+%=============================================================================
+\section{Risks and limitations}
+\label{sec:risks}
+%=============================================================================
+
+\begin{itemize}
+\item \textbf{SDF shell complexity and budget}: hollow cloth shells, openings
+  and layered clearance can consume many primitives/words; additive
+  garment-specific shell primitives and/or separate garment field bodies may be
+  required if existing solid primitives + 8 cuts/domain are insufficient.
+  Local Lipschitz/conservative bounds must be proved for any new primitive and
+  deformation.
+\item \textbf{Shared word buffer limit}: \code{kCharacterSdfMaxWords = 65536}
+  is shared across characters; several layered garments on multiple characters
+  can exhaust it. Mitigations: compact components, LOD/inner-layer
+  visibility, separate garment field words, diagnostics and benchmarks; no
+  silent fallback that breaks rendering.
+\item \textbf{Deformation artifacts}: linear skinning can collapse elbows/
+  knees/shoulders; compact corrective profiles must be tuned and tested across
+  poses; transparent/front-opening garments expose inner surfaces; extreme
+  poses may still clip without cloth simulation. This is an explicit
+  limitation of the first architecture.
+\item \textbf{Layering intersections}: guaranteeing non-penetration across all
+  combinations/poses is hard; local clearance corrections and validation
+  diagnostics report residual intersections rather than pretending they are
+  solved; difficult cases may require manual fit adjustments or marking
+  incompatible.
+\item \textbf{Material integration}: mapping garment fabric profiles to existing
+  procedural materials and adding garment sidecar decoding touches shaders/
+  descriptors; must preserve legacy character styles, water shader freeze,
+  parameters/buffers and validation-clean execution. Pattern continuity across
+  components needs garment-local coordinates.
+\item \textbf{Asset authoring scale}: dozens of genuinely distinct designs
+  require careful component parameter authoring and visual validation; this
+  report plans the catalogue, Phase 0 creates no placeholder assets.
+\item \textbf{Performance unknowns}: no measurements exist yet for garment
+  evaluation on the target hardware; primitive counts/word budgets and shader
+  branching must be measured and optimized after implementation.
+\item \textbf{Shared worktree}: concurrent character/anatomy changes may add
+  bones/regions/styles or alter shared files; integrations must be additive,
+  preserve stable IDs and re-inspect shared files before touching them.
+\end{itemize}
+
+%=============================================================================
+\section{Phased implementation roadmap}
+\label{sec:roadmap}
+%=============================================================================
+
+\begin{longtable}{L{0.08\textwidth}L{0.30\textwidth}L{0.54\textwidth}}
+\toprule
+\textbf{Phase} & \textbf{Deliverable} & \textbf{Exit criteria}\\
+\midrule
+\endhead
+0 & Architecture audit + spec (this document and spec) & Documentation only;
+  verified vs proposed clear; LaTeX compiles; baseline commit recorded.\\
+1 & Core garment geometry engine & Reusable components compile T-shirt,
+  hoodie, jacket, trousers/boots silhouettes; grouped garment SDF evaluation,
+  bounds, conservative stepping, library dedup/reuse and CPU tests;
+  rendering scene hook prepared.\\
+2 & Body fitting, clearance and air gaps & Regional body measurements;
+  Fitted/Regular/Loose/Oversized profiles; independent thickness/tolerance/
+  volume controls; hollow shells/air gaps; local penetration corrections;
+  layered clearance foundations; CPU tests and validation scene.\\
+3 & Skeleton/skinning and animation integration & Bone bindings, joint blends,
+  corrective volume/clearance, incremental updates; pose validation; CPU/GPU
+  packing compatibility and tests.\\
+4 & Procedural clothing catalogue & Multiple genuinely distinct designs per
+  required category; data-driven definitions/catalogue loading; validation
+  and distinct-geometry tests.\\
+5 & Fabric materials and procedural textile appearance & Reusable fabric
+  profiles/patterns and garment material assignment; existing material
+  integration/sidecar packing; CPU tests and shader validation when available.\\
+6 & Layering, outfits and Clothes Lab UI & Layer hierarchy/relationships,
+  compatibility, inter-garment clearance, outfit editing/serialization,
+  presets and Clothes Lab scene/controller/widget; Maximum-mode visual
+  validation and benchmark evidence.\\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Architecture decision records}
+\label{sec:adr}
+%=============================================================================
+
+\paragraph{ADR-01 --- SDF-first hybrid representation.}
+Status: recommended. Decision: represent garment silhouettes, thickness,
+openings and layering with analytic procedural SDF components evaluated through
+the existing SDF/BVH/word infrastructure; keep fine textile detail in
+material-space procedural shading; do not use skinned triangle meshes as the
+primary representation. Rationale: existing engine is SDF/ray-march first, and
+this preserves unified analytic evaluation, deterministic CPU/GPU parity,
+conservative stepping and reuse of character libraries/studio/renderer. Trade-off:
+cloth shells need careful component design/budgeting; no full cloth simulation,
+so complex dynamic folds are approximated parametrically.
+
+\paragraph{ADR-02 --- Separate garment library, shared conventions.}
+Status: recommended. Decision: add an independent clothing core/geometry/world
+module with its own \code{GarmentDefinition}/\code{GarmentGeometryTemplate}/
+\code{GarmentInstance} types and \code{GarmentGeometryLibrary}, while reusing
+\code{CharacterPrimitive}/\code{CharacterSdfModel} words/evaluation where
+efficient and keeping anatomical tissue/character assets untouched. Rationale:
+garments are reusable portable assets with their own catalogue, fitting and
+layering lifecycle; mixing them into anatomy templates would confuse regional
+anatomy deformer dependencies and serialization. Existing character templates
+and stable IDs remain backward compatible; any new primitive kinds are
+append-only.
+
+\paragraph{ADR-03 --- Immutable templates and cached fitted variants.}
+Status: recommended. Decision: share immutable garment geometry templates by
+content key across characters/instances; compute per-character fitted variants
+keyed by body-profile/fit parameters and cache them; do not duplicate template
+geometry per character/outfit. Rationale: consistency with
+\code{CharacterGeometryLibrary} and avoidance of redundant compilation/GPU
+data while allowing same garment to adapt to different bodies.
+
+\paragraph{ADR-04 --- New versioned garment/outfit documents.}
+Status: recommended. Decision: define \code{.vkclothing} v1 and optional
+\code{.vkoutfit} v1 JSON documents following \code{.vkmodel}/\code{.vkscene}
+conventions; keep existing formats and enum IDs unchanged; reference assets by
+stable IDs + optional content hashes; store body-relative data only. Rationale:
+reusable asset catalogue and saved outfits need independent versioned
+documents; embedding complete geometry per character/outfit would duplicate
+data and violate existing document-state rules.
+
+\paragraph{ADR-05 --- Clearance-based layering with slot-scoped replacement.}
+Status: recommended. Decision: use layer classes, per-region relationship
+metadata, coverage slots and accumulated inter-garment clearance; replacement
+removes only the item occupying the same primary slot/role; correctness comes
+from real hollow geometry/clearance, with visibility masks optional. Rationale:
+prevents cross-category replacement bugs and z-fighting/material misattribution
+while supporting real combinations such as belt over waistband or scarf inside/
+outside collars.
+
+\paragraph{ADR-06 --- Reuse procedural material infrastructure.}
+Status: recommended. Decision: fabric profiles and patterns compile to existing
+procedural material parameters/recipes plus an additive garment material-slot
+sidecar; no per-garment shader and no second material graph. Rationale: existing
+engine already has 288\,B procedural material records, recipes, pattern
+functions and shader integration; reuse keeps material authoring/validation
+consistent and avoids duplication.
+
+\paragraph{ADR-07 --- Compact bone-bound component deformation, no cloth sim.}
+Status: recommended. Decision: deform garment components/stations through
+skeleton bone bindings with joint-blend correctives, volume preservation and
+local clearance corrections, using dirty-bone incremental updates and cached
+static geometry. Rationale: existing anatomy deformer proves incremental
+bone-dependency rebuilds work; component-level deformation is dramatically
+smaller than cloth simulation and fits the SDF representation. Trade-off:
+extreme motion/folds are approximated and require validation diagnostics.
+
+\paragraph{ADR-08 --- Budgeted performance with measured evidence only.}
+Status: recommended. Decision: pack compact words/BVHs, share templates, limit
+visible primitives, report diagnostics, and require real measurements before
+claiming performance benefits or selecting fallback budgets. Rationale: shared
+character word budget and dynamic body cap are hard constraints; no benchmarks
+exist yet for garments.
+
+\appendix
+\section{Audited baseline quick reference}
+\label{app:baseline}
+
+\begin{itemize}
+\item Baseline commit: \code{a94e4f8362540567c573c3704c6a8a527060d50c},
+  branch \code{master}. Working tree contained unrelated in-progress edits
+  from other tasks at audit time; no Clothes Lab implementation exists.
+\item Character: 133 bones, 36 regions, 15 anatomical layers, 6 primitive kinds,
+  27 baseline material styles (values 0..26).
+\item SDF model: domains keyed by (layer, style, surface group); ordered smooth
+  union within domains, hard min across domains; max 8 subtractive cuts per
+  domain; max 32 sweep stations; 7 words/primitive, 4 words/sweep segment,
+  4 words/group, 4 words/node.
+\item Dynamic renderer: 192\,B \code{DynamicSdfBodyGpu}, \code{kCharacterField = 12},
+  65\,536-word character word buffer, 2\,048 body cap; skin sidecar 212 words
+  (v2, 36 regions, 20 nail frames); frozen water shader path.
+\item Tests: standalone \code{g++} CPU tests in \code{tests/} with
+  \code{check()} counters and \code{scripts/test_*.sh} runners; logs under
+  \code{logs/<task>/}.
+\item This report's claims distinguish \verified{} (inspected implementation)
+  from \proposed{} (design only). The Phase 0 deliverables are documentation
+  only; no source, shader, test, build script, scene or asset was modified.
+\end{itemize}
+
+\end{document}
