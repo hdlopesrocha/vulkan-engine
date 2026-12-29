@@ -7,6 +7,7 @@
 #include "src/world/botanical/BotanicalAtmosphereSettings.hpp"
 #include "src/world/botanical/BotanicalBarkProfile.hpp"
 #include "src/world/botanical/BotanicalBranchProfile.hpp"
+#include "src/world/botanical/BotanicalEnvironmentalSample.hpp"
 #include "src/world/botanical/BotanicalEnvironmentalSettings.hpp"
 #include "src/world/botanical/BotanicalGrowthEnvironment.hpp"
 #include "src/world/botanical/BotanicalGrowthPlayer.hpp"
@@ -81,6 +82,13 @@ private:
     BotanicalHabitatSample habitat_;
     BotanicalSuccessionState succession_;
     BotanicalEnvironmentalSettings environmentSettings_;
+    BotanicalEnvironmentalSample environmentSample_;
+    BotanicalEnvironmentalSample baselineEnvironmentSample_;
+    bool hasEnvironmentBaseline_ = false;
+    float environmentSeasonProgress_ = 0.35f;
+    float environmentX_ = 600.0f;
+    float environmentZ_ = 400.0f;
+    int environmentSoilIndex_ = 2; // BotanicalSoilType::Loam
     BotanicalAtmosphereSettings atmosphere_;
     float seasonalProgress_ = 0.40f;
     float growthTime_ = 0.0f;

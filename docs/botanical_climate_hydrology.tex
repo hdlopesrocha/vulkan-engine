@@ -1,0 +1,412 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Botanical Climate, Hydrology and Environmental Fields:\\
+Integrated Environmental Foundation (Task 26)}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Botanical Climate, Hydrology and Environmental Fields: Integrated Environmental Foundation (Task 26)},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Scope & Task 26 coherent climate, hydrology, soil, seasonal and \\
+ & vegetation-suitability environmental foundation \\
+Module & \fpath{src/world/botanical/} (CPU value fields) \\
+Lab & \code{BotanicalLabPanel} environmental diagnostics in Tree Lab \\
+Rendering & No new renderer; existing SDF-first/weather/water systems preserved \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Status and scope}
+
+This report distinguishes implemented, tested CPU work from deferred
+GPU/rendering and migration work.
+
+\paragraph{Implemented and CPU-tested.}
+The unified environmental value model, deterministic standalone field,
+continuous climate-zone weights, configurable soil classes, seasonal
+evaluation, lightweight orographic precipitation and surface-hydrology
+proxies, bounded disturbance stresses, adapters to existing engine climate/
+hydrology/world-generation samples, regional summaries with compact JSON,
+bounded tile cache, Tree Lab diagnostics, and automated CPU tests are
+implemented in \fpath{src/world/botanical/}. All tests are in
+\fpath{tests/botanical_environment_field_test.cpp}. No new terrain, weather,
+water, biome or SDF system was introduced; existing engine systems remain
+authoritative.
+
+\paragraph{Deferred / explicitly not claimed.}
+The standalone flow accumulation, watershed partition, rivers/lakes/wetlands
+and orographic model are deterministic procedural approximations, not a
+meteorological model, D8 watershed solver or computational fluid dynamics
+simulation. Where the engine provides \code{EnvironmentFieldSample},
+\code{ClimateSample} and \code{HydrologySample}, the adapters reuse their
+values. Integrating this foundation into every world-generation coordinator,
+biome placement path, GPU environmental texture/froxel pass and authored visual
+validation scene remains incremental migration work. GPU visual captures and
+GPU timings are not claimed by this report; CPU measurements are labelled as
+such.
+
+\section{Reused existing architecture}
+
+Before implementation the repository's existing systems were inspected so the
+foundation would not duplicate them:
+\begin{itemize}[nosep]
+  \item \code{EnvironmentFieldSample} / \code{EnvironmentField} supply
+        elevation, slope, normal, aspect, rock exposure, soil class/depth,
+        static moisture, optional \code{ClimateSample} and optional
+        \code{HydrologySample}.
+  \item \code{ClimateSample} already contains seasonal temperature offset,
+        precipitation annual/hourly/relative/orographic/windward/rain-shadow,
+        humidity, moisture availability, surface wetness, cloud, wind
+        exposure, solar exposure, snow and rainfall/snowmelt runoff.
+  \item \code{HydrologySample} already contains flow accumulation, watershed/
+        basin ids, Strahler order, channels/rivers/lakes/wetlands, water
+        proximity, runoff potential, moisture and flood/drainage/erosion
+        proxies.
+  \item \code{WorldGenerationChunkSample} supplies chunk-deterministic
+        elevation, slope, temperature, precipitation, moisture, organic
+        matter, forest soil potential, canopy/grass coverage, water/wetland,
+        watershed id and substrate.
+  \item \code{BotanicalHabitatSample} and the Task 21 ecology catalogue/
+        community generator consume climate/moisture/soil/water/proximity and
+        disturbance values for biome scoring, community composition and
+        succession.
+\end{itemize}
+The Task 26 adapters map these existing records into one compact unified
+sample, preserve their values when available, and compute only missing
+consistency fields. The engine terrain, weather, water, erosion and ecology
+simulations were not rewritten.
+
+\section{Unified environmental field model}
+
+\code{BotanicalEnvironmentalSample} is the single shared value model (192
+bytes on the tested host, including padding/alignment). Plants and chunks
+sample/reference it instead of duplicating environmental fields.
+
+\begin{longtable}{L{3.4cm}L{5.2cm}L{5.6cm}}
+\toprule
+Field group & Values & Units / bounds / scale \\
+\midrule
+Terrain & elevation, slope, aspect radians/degrees, drainage direction XZ &
+metres, rise/run $\ge 0$, azimuth $[0,2\pi)$; local-to-regional; per query/cached tile \\
+Climate & season phase, temperature/mean/seasonal offset, precipitation
+annual/intensity/seasonal factor/variation, orographic factor, windward
+factor, rain shadow, humidity, cloud, solar exposure, wind speed/exposure,
+snow & $^\circ$C, mm/year, bounded fractions; regional climate scales to
+local slope aspect; refreshed per season/weather update or sampled
+deterministically \\
+Hydrology & surface water, lake, wetland, water proximity, runoff, flow
+accumulation, watershed id, stream order, river strength & fractions
+$[0,1]$, runoff proxy $[0,1.5]$, watershed id nonzero, order $0\ldots4$;
+local catchment to regional basin; existing hydrology or deterministic
+fallback \\
+Soil & soil type, depth, fertility, moisture, retention, drainage,
+infiltration, rock coverage & depth metres/normalized, fractions $[0,1]$;
+local soil patch; static texture with dynamic moisture \\
+Season / vegetation / stress & seasonal moisture factor, vegetation
+suitability, drought/flood/saturation/scarcity/wind/disturbance stress &
+bounded $[0,1]$ (seasonal moisture factor $0.15\ldots1.7$); seasonal/event
+scale; derived from the other groups \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Update and caching policy.}
+All field evaluation is a pure function of world $(x,z)$, settings and
+explicit season phase. There is no per-frame global simulation and no daily
+history loop. Static settings/seasonal tiles can be cached with
+\code{BotanicalEnvironmentalTileCache}; weather/climate changes update through
+replacement/invalidation rather than recomputing global climate each frame.
+\code{sin} seasonal evaluation lets diagnostics request arbitrary phase/time
+directly.
+
+\section{Procedural climate distribution}
+
+Temperature uses a configurable base, latitude offset, linear X/Z gradient,
+elevation lapse (6~$^\circ$C/km by default above sea level), smooth spatial
+anomaly and hemisphere-aware seasonal amplitude:
+\begin{equation}
+T = T_{\mathrm{base}} - 0.30(|lat|-35) + g_x x + g_z z
+  - \Gamma \frac{\max(0,H)}{1000} + A_{\mathrm{noise}}
+  + A_{\mathrm{season}}(\phi)\cos\!\bigl(2\pi(s-s_{\mathrm{summer}})\bigr)
+\end{equation}
+where $s\in[0,1)$ is the annual phase and the amplitude scales with latitude.
+Southern-hemisphere latitude flips the thermal cycle. Solar exposure combines
+cloud attenuation, terrain slope/normal orientation and hemisphere-aware
+aspect; wind exposure combines slope, windward exposure and relative
+elevation.
+
+\paragraph{Continuous climate zones.}
+\code{BotanicalClimateWeights} scores nine zones --- Mediterranean,
+temperate, continental, oceanic, arid, semi-arid, tropical, alpine and
+boreal --- using smooth Gaussian/smoothstep memberships of temperature,
+precipitation, elevation and seasonality. Weights are normalized to sum to
+one with a positive floor, so transitions are continuous and every zone
+remains present. Callers can inspect the dominant zone and normalized entropy.
+This is a procedural approximation, not a Köppen--Geiger classification or
+global climatology map.
+
+\section{Orographic precipitation}
+
+Lightweight terrain-influenced precipitation follows the configured
+prevailing wind. The field samples elevation one regional relief distance
+upwind, computes local along-wind slope and regional rise, and derives:
+\begin{itemize}[nosep]
+  \item \code{windwardFactor} from smooth $\tanh$ of local along-wind slope,
+        upwind regional rise and relative relief;
+  \item \code{rainShadow} from descending leeward slope and an upwind barrier
+        higher than the sample;
+  \item \code{orographicFactor} combining windward lift, rain shadow and
+        relative elevation; annual precipitation multiplies the base/
+        spatial-noise/latitude/weather factors by this factor.
+\end{itemize}
+This produces plausible windward/leeward contrasts without numerical weather
+prediction. The engine's own attached climate/orographic fields are preserved
+verbatim by the adapter.
+
+\section{Surface hydrology and soil moisture}
+
+\paragraph{Runoff, infiltration and drainage.}
+Precipitation excess is routed through soil infiltration capacity reduced by
+rock cover and slope. Soil classes (\code{BotanicalSoilType}) define bounded
+retention, drainage and infiltration coefficients:
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Soil & Retention & Drainage & Infiltration \\
+\midrule
+Sand & 0.18 & 0.92 & 0.86 \\
+SandyLoam & 0.36 & 0.76 & 0.70 \\
+Loam & 0.55 & 0.55 & 0.54 \\
+SiltLoam & 0.66 & 0.40 & 0.42 \\
+Clay & 0.80 & 0.18 & 0.18 \\
+Peat & 0.88 & 0.24 & 0.30 \\
+Rocky & 0.12 & 0.86 & 0.74 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Runoff increases with precipitation excess, slope, surface water and low
+infiltration; soil moisture combines stored base moisture, water
+proximity/diffusion, retained precipitation, drainage/evaporation losses and
+seasonal wetting/drying. Clay retains more moisture and produces more runoff
+and saturation than sand, while sand drains faster.
+
+\paragraph{Flow, drainage, watersheds and surface water.}
+Drainage direction is the normalized negative terrain gradient. The standalone
+fallback derives concavity from neighbouring heights, combines it with
+channel noise, precipitation and slope into bounded \code{flowAccumulation},
+assigns stream order from bands, and partitions a deterministic coarse
+world-space watershed id from quantized coordinates and seed. Channel/valley
+noise with river threshold and banded smoothstep yields river strength,
+lowland lake fractions and flat, wet wetland fractions; surface-water fraction
+is the bounded maximum of its river/lake/wetland components. These are
+lightweight deterministic proxies, explicitly not a D8/MFD network solve.
+When \code{EnvironmentFieldSample} includes \code{HydrologySample}, its
+watershed id, flow accumulation (log-normalized), Strahler order, relative
+flow strength, lake/water body, wetland and hydrology moisture are preserved
+and surface water is reconciled.
+
+\paragraph{Atmosphere and evaporation.}
+Cloud cover responds to relative precipitation and weather intensity;
+humidity combines base humidity, soil moisture, cloud, water proximity,
+solar exposure and seasonal precipitation; evaporation scales with configured
+strength and bounded temperature. Snow coverage appears below freezing.
+
+\section{Seasonal evaluation and disturbances}
+
+\code{sampleAtSeason(x,z,s)} evaluates an arbitrary annual phase directly;
+\code{sampleAtTime(x,z,dayOfYear)} maps day-of-year modulo 365 to phase.
+Seasonal precipitation factor and soil-moisture factor use phase-shifted
+cosines; summer warming increases evaporative loss and decreases moisture in
+Mediterranean-type regimes. Consequently winter tests show higher moisture/
+precipitation and summer tests show higher drought/water-scarcity stress
+without simulating prior days. Southern-hemisphere temperatures invert.
+
+Bounded disturbance proxies are exposed as drought, flood, saturation,
+seasonal water scarcity, wind and combined disturbance stress. High rainfall/
+winter conditions raise flood stress; clay/low-drainage and wetland terrain
+raise saturation; dry/hot conditions raise drought/scarcity; wind speed and
+exposure raise wind stress. \code{toHabitatSample()} maps
+\code{disturbanceStress} into the existing habitat disturbance field consumed
+by Task 21 ecology damage/growth/regeneration routes. No separate fire or
+fluid simulator was added.
+
+\section{Vegetation, biome and ecological integration}
+
+Suitability combines soil moisture, fertility, rock coverage, temperature
+fitness, solar exposure, drainage, surface-water penalty and drought/
+saturation stress reductions. Wetter, fertile, moderate-temperature,
+well-drained sites score higher than dry or rocky sites; arid settings produce
+markedly lower suitability than moist temperate settings. Habitat conversion
+preserves temperature, annual precipitation, moisture, soil depth/fertility,
+elevation, slope, solar, rock, water proximity and disturbance, so
+\code{BotanicalCommunityGenerator} can immediately score continuous biome
+weights, community composition and succession. Existing species profiles and
+suitability rules remain authoritative; Task 26 supplies environmental inputs
+rather than replacing them.
+
+\section{Large-world hierarchy, serialization and caching}
+
+\begin{itemize}[nosep]
+  \item All samples are deterministic functions of world coordinates and
+        settings; chunk request order and worker scheduling cannot change them.
+  \item \code{BotanicalEnvironmentalTileCache} stores bounded inclusive-grid
+        tiles keyed by tile X/Z and a quantized 64-bin seasonal bucket.
+        Neighbouring tiles share exact world-space boundary samples. It tracks
+        hits/misses/evictions/resident bytes, supports incremental
+        \code{invalidateTile}, full invalidation and settings replacement.
+  \item \code{BotanicalEnvironmentalRegionSummary} aggregates bounded regional
+        samples into compact means, stress maxima, dominant climate/soil/
+        watershed and coordinates, with versioned JSON v1 round-trip.
+  \item \code{BotanicalEnvironmentalSettings} provides validated JSON
+        serialization of all climate/hydrology/soil/season controls. Invalid
+        finite/range/soil/type values are rejected.
+  \item The field does not allocate global grids or accumulate per-frame
+        state. Cache memory is proportional to resident tile count and
+        resolution.
+\end{itemize}
+
+\section{Tree Lab diagnostics}
+
+\code{BotanicalLabPanel} embeds environmental diagnostics in the existing
+Tree Lab without a separate editor. Controls expose weather intensity, water
+level, latitude, base temperature/precipitation/humidity, wind speed, season
+phase, sample X/Z and soil type. Readouts show:
+temperature/mean, precipitation and seasonal factor, humidity/cloud; water
+proximity/surface/flow/watershed/stream order/runoff; soil type, moisture,
+retention/drainage/infiltration and rock; dominant continuous climate zone and
+entropy, aspect/slope/wind/snow; bounded drought/flood/saturation/scarcity/
+wind/disturbance stress and vegetation suitability; and winter-vs-summer
+temperature/moisture/suitability/scarcity. ``Set environmental baseline'' and
+``Compare environment change'' report suitability/moisture/humidity deltas and
+dominant biome before/after.
+
+\section{Validation scenarios and tests}
+
+\fpath{scripts/test_botanical_environment_field.sh} builds
+\fpath{tests/botanical_environment_field_test.cpp} plus the relevant botanical
+sources with \code{g++ -std=c++23 -O2 -Wall -Wextra}. Latest execution:
+\textbf{1036 checks, 0 failures} and zero compiler warnings.
+
+\paragraph{Seven reproducible CPU landscape scenarios.}
+The automated suite asserts the following deterministic scenarios (these are
+CPU field/ecology checks, not yet authored GPU visual scenes):
+\begin{enumerate}[nosep]
+  \item Mountain range windward/leeward: windward samples have higher
+        orographic factor and precipitation than rain-shadow samples.
+  \item Mediterranean catchment seasonal water scarcity: winter moisture
+        exceeds summer, summer drought/scarcity rises.
+  \item River valley riparian vegetation: downslope river/riparian samples
+        carry more moisture than dry surrounding terrain.
+  \item Wetland and surrounding dry terrain: wetlands have higher water
+        proximity and saturation stress than dry ground.
+  \item Arid region sparse vegetation: lower precipitation, higher drought and
+        clearly lower suitability than moist temperate woodland.
+  \item Moist temperate woodland: sustained suitability and positive
+        hydrology/vegetation response.
+  \item Landscape soil-drainage contrast: clay terrain produces more runoff
+        than sandy terrain while sand drains faster.
+\end{enumerate}
+
+\paragraph{Additional automated checks.}
+Settings/JSON validation and round trips; determinism and spatial coherence;
+all sample bounds; elevation lapse ($\approx 6~^\circ$C per 1000~m); nine
+continuous climate zone dominance/transition/entropy checks; southern
+hemisphere and day-of-year seasonality; downslope drainage direction; flow
+accumulation/stream order/watershed consistency and local watershed
+stability; snow/cloud/humidity coupling; weather intensity; soil
+retention/drainage/infiltration; disturbance bounds and coupling; tile
+boundary equality/hit-miss-eviction/invalidation/memory; region summary JSON;
+adapters for environment/climate/world samples and bare-field fallback;
+habitat/ecology seam conversion.
+
+\section{Measured CPU performance}
+
+Measured on the host with the standalone \code{-O2} test executable (not GPU
+timings; values are representative single-run measurements):
+
+\begin{center}
+\begin{tabular}{L{8.2cm}r}
+\toprule
+Measurement & Result \\
+\midrule
+Environmental field, 4000 samples & 2.57 ms (0.6 $\mu$s/sample) \\
+Seasonal field, 4000 samples & 2.61 ms (0.7 $\mu$s/sample) \\
+Regional summary, 289 samples (17$\times$17) & 0.21 ms \\
+Tile cache, 64 tiles of $9\times9$, capacity 16 & 3.52 ms, 248{,}832 B resident \\
+World size 2048 m, 2000 samples & 1.31 ms \\
+World size 4096 m, 2000 samples & 1.33 ms \\
+World size 8192 m, 2000 samples & 1.28 ms \\
+World size 16384 m, 2000 samples & 1.27 ms \\
+World size 32768 m, 2000 samples & 1.26 ms \\
+Tile incremental invalidate+reload (2 tiles) & 0.10 ms \\
+Unified sample size on host & 192 bytes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Per-sample cost is effectively constant with world extent for the deterministic
+coordinate field; cache memory scales with resolution squared and capacity
+(81 samples/tile at resolution 9). This CPU field is not a per-frame global
+recompute; tile/region reuse and invalidation bound update work.
+
+\section{Limitations and remaining work}
+
+\begin{itemize}[nosep]
+  \item Standalone orographic precipitation, flow accumulation, watershed
+        partition, stream order, lake/wetland and climate-zone membership are
+        bounded procedural approximations designed for ecological plausibility
+        and determinism, not calibrated meteorology/hydrology.
+  \item The standalone field's hydrology is not a grid-based D8/MFD flow
+        solver; the engine adapter preserves real \code{HydrologySample}
+        values where attached. Full integration into world-generation,
+        ecosystem placement and regional conservation checks remains
+        incremental migration work.
+  \item No GPU environmental texture, volumetric pass, renderer wiring or
+        authored visual scenario captures were added or measured here.
+        Maximum-mode GPU validation is recorded in the final implementation
+        verification section below when executed.
+  \item Scientific parameter values are configurable procedural defaults,
+        not field measurements; soil coefficients are retention/drainage
+        classes, not soil-survey tables.
+\end{itemize}
+
+\section{Verification status}
+
+CPU contract suite: executed, 1036 checks passed, zero failures.
+Debug project build and Maximum-mode verification status are appended after
+the shared build/GPU lock batch completes.
+
+\end{document}

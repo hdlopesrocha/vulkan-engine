@@ -342,13 +342,27 @@ identity and deterministic view-visible tile selection.  This is a descriptor/
 streaming-precision layer, not a full spherical terrain renderer.
 
 \paragraph{Task 26.}
-\code{BotanicalEnvironmentalField} produces coherent elevation, temperature,
-precipitation, cloud/solar, surface water, water proximity, runoff, soil depth/
-fertility/moisture, drought stress and vegetation suitability samples, and
-provides adapters consuming the existing \code{EnvironmentFieldSample},
-\code{ClimateSample} and \code{WorldGenerationChunkSample} structures.  Habitat
-outputs feed the Task 21 ecology layer.  No duplicate climate, hydrology or
-weather simulation is introduced.
+\code{BotanicalEnvironmentalField} produces a compact unified sample
+(elevation/slope/aspect, temperature/mean/seasonal offset, precipitation
+annual/intensity/seasonal/orographic/windward/rain-shadow, humidity, cloud,
+solar, wind exposure/speed, snow, lake/wetland/surface water, water proximity,
+runoff, flow accumulation, drainage direction, watershed id, stream order,
+river strength, soil type/depth/fertility/moisture/retention/drainage/
+infiltration/rock, seasonal moisture factor, vegetation suitability and
+bounded drought/flood/saturation/scarcity/wind/disturbance stresses).
+Deterministic direct seasonal evaluation (\code{sampleAtSeason}/
+\code{sampleAtTime}) avoids day-by-day simulation; nine continuous climate
+zones (\code{BotanicalClimateWeights}), seven configurable soil texture classes
+(\code{BotanicalSoilType}), regional summaries with JSON and a bounded
+seasonal tile cache (\code{BotanicalEnvironmentalTileCache}) support
+large-world hierarchical sampling. Adapters consume existing
+\code{EnvironmentFieldSample}, \code{ClimateSample} and
+\code{WorldGenerationChunkSample}/\code{HydrologySample} values without
+duplicating engine systems, and habitat output feeds Task 21 ecology.
+Standalone flow/watershed/orographic behaviour is an explicitly documented
+procedural approximation; dedicated details and CPU measurements are in
+\fpath{docs/botanical_climate_hydrology.tex}. No duplicate terrain, weather or
+water simulation is introduced.
 
 \section{Tree Lab integration}
 
@@ -391,7 +405,7 @@ release-like \code{-O2} standalone harnesses; GPU cost not measured):
 \toprule
 Measurement & Result \\
 \midrule
-Botanical tests (15 suites) & 32{,}906 checks, 0 failures \\
+Botanical tests (15 suites) & 33{,}522 checks, 0 failures \\
 Seed derivation (2{,}000 ops) & 0.0088 ms \\
 Bark CPU sampling (4{,}000 samples) & 2.744 ms \\
 Leaf distribution (100 cluster sets) & 3.693 ms \\
@@ -406,7 +420,7 @@ Vegetation streaming (200 updates) & 3.686 ms \\
 Canopy light (200{,}000 evaluations) & 11.666 ms (58 ns/eval) \\
 Forest atmosphere (2{,}000 sample + 8-step depth) & 1.078 ms \\
 Planetary tile descriptors (300 tiles) & 1.319 ms \\
-Environmental field (4{,}000 samples) & 1.527 ms (0.4 $\mu$s/sample) \\
+Environmental field (4{,}000 samples) & 2.570 ms (0.6 $\mu$s/sample) \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -418,6 +432,13 @@ Environmental field (4{,}000 samples) & 1.527 ms (0.4 $\mu$s/sample) \\
   \item The Task 12 catalogue is the seven-species milestone; extending it to
         all 30 legacy species and full alias/provenance documents aligns with
         roadmap Phases 1--2 follow-up work.
+  \item Task 26 standalone flow accumulation, watershed partitioning,
+        rivers/lakes/wetlands and orographic precipitation are lightweight
+        deterministic approximations for ecological plausibility and chunk
+        continuity, not a calibrated atmospheric or D8/MFD hydrology solver;
+        engine hydrology/climate samples are preserved where attached.
+        Integration into every world-generation/placement path and GPU
+        environmental fields remains migration work.
   \item Botanical CPU modules are additive and tested; the existing tree
         generator/scene pipeline still owns actual forest rendering.  The
         bridge intentionally preserves legacy generation bit-for-bit by

@@ -826,12 +826,102 @@ void BotanicalLabPanel::drawEnvironmentAndPlanet() {
                        "%.2f");
     ImGui::SliderFloat("Water level", &environmentSettings_.waterLevelMeters,
                        0.0f, 250.0f, "%.0f m");
+    ImGui::SliderFloat("Latitude", &environmentSettings_.latitudeDegrees, -75.0f,
+                       75.0f, "%.1f deg");
+    ImGui::SliderFloat("Base temperature", &environmentSettings_.baseTemperatureC,
+                       -10.0f, 32.0f, "%.1f C");
+    ImGui::SliderFloat("Mean precipitation",
+                       &environmentSettings_.basePrecipitationMm, 60.0f, 2400.0f,
+                       "%.0f mm");
+    ImGui::SliderFloat("Base humidity", &environmentSettings_.baseHumidity, 0.1f,
+                       0.95f, "%.2f");
+    ImGui::SliderFloat("Wind speed", &environmentSettings_.windSpeedMps, 0.0f,
+                       16.0f, "%.1f m/s");
+    ImGui::SliderFloat("Environmental season", &environmentSeasonProgress_, 0.0f,
+                       0.999f, "%.2f");
+    ImGui::SliderFloat("Sample X", &environmentX_, -4000.0f, 4000.0f, "%.0f m");
+    ImGui::SliderFloat("Sample Z", &environmentZ_, -4000.0f, 4000.0f, "%.0f m");
+    std::array<const char*, 7> soilNames{};
+    for (int i = 0; i < 7; ++i)
+        soilNames[i] =
+            botanicalSoilTypeName(static_cast<BotanicalSoilType>(i));
+    environmentSoilIndex_ =
+        std::clamp(environmentSoilIndex_, 0, 6);
+    if (ImGui::Combo("Base soil type", &environmentSoilIndex_,
+                     soilNames.data(), 7)) {
+        environmentSettings_.baseSoilType =
+            static_cast<BotanicalSoilType>(environmentSoilIndex_);
+    }
     const BotanicalEnvironmentalField field(environmentSettings_);
-    const auto env = field.sample(600.0f, 400.0f);
-    ImGui::TextDisabled("Env sample: T %.1f C, precip %.0f mm, moisture %.2f, runoff %.2f, veg %.2f",
-                        env.temperatureC, env.precipitationMmPerYear,
-                        env.soilMoisture, env.runoff,
-                        env.vegetationSuitability);
+    const auto env = field.sampleAtSeason(environmentX_, environmentZ_,
+                                          environmentSeasonProgress_);
+    environmentSample_ = env;
+    const auto weights = BotanicalEnvironmentalField::climateWeights(env);
+    ImGui::TextDisabled(
+        "Env: T %.1f C (mean %.1f), precip %.0f mm x%.2f, humidity %.2f, cloud %.2f",
+        env.temperatureC, env.meanTemperatureC, env.precipitationMmPerYear,
+        env.seasonalPrecipitationFactor, env.humidity, env.cloudCover);
+    ImGui::TextDisabled(
+        "Water: prox %.2f, surface %.2f, flow %.2f, watershed %u, order %u, runoff %.2f",
+        env.waterProximity, env.surfaceWaterFraction, env.flowAccumulation,
+        env.watershedId, static_cast<unsigned>(env.streamOrder), env.runoff);
+    ImGui::TextDisabled(
+        "Soil: %s, moisture %.2f, retention %.2f, drainage %.2f, infiltration %.2f, rock %.2f",
+        botanicalSoilTypeName(env.soilType), env.soilMoisture, env.soilRetention,
+        env.soilDrainage, env.soilInfiltration, env.rockCoverage);
+    ImGui::TextDisabled(
+        "Climate: %s (entropy %.2f), aspect %.0f deg, slope %.2f, wind %.2f/%.2f, snow %.2f",
+        botanicalClimateZoneName(weights.dominant()),
+        weights.normalizedEntropy(), env.aspectDegrees, env.slope,
+        env.windSpeedMps, env.windExposure, env.snowCoverage);
+    ImGui::TextDisabled(
+        "Stress: drought %.2f, flood %.2f, sat %.2f, scarcity %.2f, wind %.2f, disturbance %.2f, veg %.2f",
+        env.droughtStress, env.floodStress, env.saturationStress,
+        env.waterScarcityStress, env.windStress, env.disturbanceStress,
+        env.vegetationSuitability);
+    const auto winter =
+        field.sampleAtSeason(environmentX_, environmentZ_, 0.0f);
+    const auto summer =
+        field.sampleAtSeason(environmentX_, environmentZ_, 0.5f);
+    ImGui::TextDisabled(
+        "Seasonal: winter T %.1f moisture %.2f veg %.2f | summer T %.1f moisture %.2f veg %.2f scarcity %.2f",
+        winter.temperatureC, winter.soilMoisture,
+        winter.vegetationSuitability, summer.temperatureC,
+        summer.soilMoisture, summer.vegetationSuitability,
+        summer.waterScarcityStress);
+    if (ImGui::Button("Set environmental baseline")) {
+        baselineEnvironmentSample_ = env;
+        hasEnvironmentBaseline_ = true;
+        statusText_ = "Environment baseline captured";
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Compare environment change")) {
+        if (hasEnvironmentBaseline_) {
+            const BotanicalBiome beforeBiome =
+                BotanicalCommunityGenerator::dominantBiome(
+                    baselineEnvironmentSample_.toHabitatSample());
+            const BotanicalBiome afterBiome =
+                BotanicalCommunityGenerator::dominantBiome(
+                    env.toHabitatSample());
+            statusText_ =
+                std::string("Environment delta: veg ") +
+                std::to_string(env.vegetationSuitability -
+                               baselineEnvironmentSample_.vegetationSuitability)
+                    .substr(0, 6) +
+                ", moisture " +
+                std::to_string(env.soilMoisture -
+                               baselineEnvironmentSample_.soilMoisture)
+                    .substr(0, 6) +
+                ", humidity " +
+                std::to_string(env.humidity -
+                               baselineEnvironmentSample_.humidity)
+                    .substr(0, 6) +
+                ", biome " + botanicalBiomeName(beforeBiome) + " -> " +
+                botanicalBiomeName(afterBiome);
+        } else {
+            statusText_ = "Set a baseline first";
+        }
+    }
     ImGui::SliderFloat("Planet latitude", &planetaryLat_, -85.0f, 85.0f,
                        "%.1f");
     ImGui::SliderFloat("Planet longitude", &planetaryLon_, -180.0f, 180.0f,
