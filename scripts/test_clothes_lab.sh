@@ -65,6 +65,10 @@ case "$phase" in
         CLOTHES_EXPORT_CATALOGUE=1 build_and_run \
             tests/clothes_lab_catalogue_test.cpp clothes_lab_catalogue_test
         ;;
+    phase5)
+        build_and_run tests/clothes_lab_fabric_test.cpp \
+            clothes_lab_fabric_test
+        ;;
     all)
         build_and_run tests/clothes_lab_geometry_test.cpp \
             clothes_lab_geometry_test
@@ -74,6 +78,8 @@ case "$phase" in
             clothes_lab_animation_test
         build_and_run tests/clothes_lab_catalogue_test.cpp \
             clothes_lab_catalogue_test
+        build_and_run tests/clothes_lab_fabric_test.cpp \
+            clothes_lab_fabric_test
         ;;
     *)
         echo "Unknown Clothes Lab test phase: $phase" >&2

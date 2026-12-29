@@ -1,0 +1,204 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 5: Fabric Materials and Procedural Textile Appearance}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary}
+
+Phase 5 adds a reusable procedural fabric-material system for the Clothes Lab:
+data-driven fabric profile definitions, per-slot material instances with
+independent appearance overrides, deterministic procedural textile pattern
+functions, compact GPU-ready material records, catalogue material assignment
+and a shared GLSL fabric evaluator. It builds on Phases 1--4 (Phase 4 commit
+\code{608707ea}; audit baseline
+\code{a94e4f8362540567c573c3704c6a8a527060d50c}) and preserves the SDF-first
+geometry path: switching fabric, colour, roughness, pattern or detail never
+rebuilds garment geometry, and there is no per-garment or per-fabric shader.
+Existing renderer, character anatomy, animation and scene files were not
+modified.
+
+\section{Fabric architecture}
+
+\begin{itemize}
+\item \textbf{\code{GarmentFabricProfile}} is the reusable fabric definition:
+  stable ID/name, family (Cotton, Denim, Wool, Leather, Linen, Polyester,
+  Knitted, Rubber), procedural pattern family (plain weave, twill weave, knit
+  stitch, ribbed knit, synthetic weave, leather grain, fibre irregularity),
+  PBR defaults (linear base colour, roughness, metallic, specular, normal and
+  bump strengths, AO strength, surface variation), textile scale/orientation/
+  pattern contrast/roughness variation/detail scale, and optional wear/fade/
+  fuzz/stitch controls. Profiles sanitize/validate, hash deterministically and
+  round-trip JSON with unknown-field preservation.
+\item \textbf{\code{GarmentFabricLibrary}} holds immutable profiles keyed by
+  stable ID (duplicates rejected), supports aliases such as
+  \code{synthetic_sportswear} and provides 12 built-in reusable profiles.
+\item \textbf{\code{GarmentFabricMaterial}} is a per-garment/per-material-slot
+  instance resolved from a profile with independent overrides: profile,
+  base colour, roughness, surface-detail intensity, textile scale, bump/normal
+  strength, pattern, wear/fade enable. It packs a compact 96\,B GPU record and
+  maps onto the existing \code{ProceduralTextureSettings} record.
+\item \textbf{\code{GarmentMaterialSet}} resolves a catalogue definition's
+  material slots into fabric instances without touching geometry, supports
+  slot-level profile/colour/roughness/detail/scale/pattern/wear edits, packs
+  GPU records/words and tracks a content hash.
+\item \textbf{Procedural patterns} are evaluated by deterministic CPU reference
+  functions (\code{GarmentTextilePatternEvaluator}) and mirrored by shared
+  GLSL functions in \fpath{shaders/includes/clothing/GarmentFabric.glsl}. No
+  individual thread/fibre geometry or texture atlas is generated.
+\end{itemize}
+
+\section{Implemented fabric profiles}
+
+\begin{longtable}{L{0.16\textwidth}L{0.14\textwidth}L{0.62\textwidth}}
+\toprule
+\textbf{Profile ID} & \textbf{Family/Pattern} & \textbf{Main appearance characteristics}\\
+\midrule
+\endhead
+\code{cotton} & Cotton / Plain weave & Everyday dielectric cotton, roughness
+  0.84, soft sheen (specular 0.28), fine weave scale 145/m, moderate surface
+  variation and fuzz. \\
+\code{cotton.light} & Cotton / Plain weave & Lightweight T-shirt cotton,
+  higher weave frequency (185/m), lower bump/normal, minimal wear/fade,
+  brighter off-white default. \\
+\code{cotton.heavy} & Cotton / Plain weave & Heavy sweatshirt cotton, thicker
+  visual relief (bump 0.38/normal 0.44), rougher 0.90, coarse scale 90/m,
+  higher fuzz 0.45. \\
+\code{denim} & Denim / Twill weave & Indigo diagonal twill, roughness 0.78,
+  strong pattern contrast 0.56, high surface variation/fade 0.38 and wear 0.28. \\
+\code{wool} & Wool / Fibre irregularity & High-roughness 0.94 diffuse wool,
+  anisotropic fibre irregularity, fuzz 0.68, restrained specular 0.20. \\
+\code{leather} & Leather / Leather grain & Cellular grain with creases, lower
+  roughness 0.46, higher specular 0.52, wear 0.34; smooth/matte finishes via
+  roughness/grain overrides. \\
+\code{linen} & Linen / Plain weave & Matte 0.91 natural woven structure,
+  irregular threads (contrast 0.46), natural warm beige default. \\
+\code{polyester} & Polyester / Synthetic weave & Sportswear controlled sheen
+  (roughness 0.42, specular 0.56), fine synthetic weave, low fuzz. \\
+\code{synthetic} & Polyester / Synthetic weave & Footwear/synthetic upper:
+  fine weave 190/m, roughness 0.58, medium sheen, light wear. \\
+\code{knitted} & Knitted / Knit stitch & Interlocking knit loops, roughness
+  0.92, strong relief, fuzz 0.50. \\
+\code{ribknit} & Knitted / Ribbed knit & Vertical ribs with stitch modulation
+  for cuffs/hems/beanies. \\
+\code{rubber} & Rubber / Leather grain & Dense moulded grain, roughness 0.74,
+  moderate specular 0.34, low variation, light wear. \\
+\bottomrule
+\end{longtable}
+
+All ordinary fabrics default to dielectric metallic = 0; leather/rubber/
+synthetic use configurable specular/roughness rather than metallic-flake
+hacks. Materials map to the existing PBR inputs (base colour, roughness,
+metallic, specular, normal strength, bump, AO) and map to
+\code{ProceduralTextureSettings} (colour roles, pattern scale, detail scale,
+bump amplitude, roughness/roughness variation, grain/fibre scales, micro
+detail, relief) for reuse by Dynamic Materials.
+
+\section{Procedural patterns, detail LOD and wear}
+
+Patterns are periodic/deterministic functions of rotated garment-local
+coordinates with configurable weave scale (cycles per metre), orientation,
+contrast, surface variation and detail scale. Plain weave alternates warp/weft
+cells; twill uses diagonal ribs; knit stitch forms interlocking loops; ribbed
+knit adds vertical ribs; synthetic weave uses a fine crosshatch; leather grain
+uses deterministic cellular grain plus crease noise; fibre irregularity uses
+layered anisotropic value noise. Height derivatives produce normal offsets;
+normal/bump are controlled separately and never assumed to equal realism.
+Micro-detail is evaluated analytically from parameters (no per-sample loops or
+texture lookups beyond a 3x3 grain search).
+
+Distance-aware LOD attenuates micro height, normal, roughness/colour variation,
+AO and wear monotonically toward a simplified mid-height surface while
+preserving base colour, roughness and material identity (detail weight remains
+$>0.2$ at far distances instead of switching the material off abruptly).
+Wear/fade/stitch evaluation is reusable and independently disableable; denim
+fading, leather wear, seam/stitch modulation, ribbed-knit and fabric panel
+variation are parameter-driven rather than baked textures.
+
+\section{GPU data layout and renderer integration}
+
+\code{GarmentFabricGpuRecord} is 6 $\times$ \code{vec4} = 96\,B
+(std430/vec4 aligned): base colour+roughness, PBR surface strengths, pattern
+parameters, detail/wear parameters, LOD/pattern/family IDs and reserved words.
+\code{GarmentMaterialSet::packGpuRecords()} / \code{packGpuWords()} emit one
+record (6 words) per material slot. The mirrored GLSL struct
+\code{GarmentFabricParams} and functions \code{garmentFabricEvaluate()} /
+\code{garmentFabricDetailLod()} in the shared include evaluate all profiles
+and patterns through one code path; a standalone fragment shader including the
+file was compiled successfully with \code{glslc} (Vulkan 1.3 target). This
+provides a single shared fabric path for existing material/descriptor
+infrastructure: no per-fabric pipeline, shader variant per colour, texture
+duplication or CPU--GPU round trip on parameter edits. Wiring the include into
+the final garment shading path (with material slot IDs) is part of renderer/UI
+integration; the CPU data/layout contract is already tested and the shader
+include is syntactically validated.
+
+\section{Tests and validation}
+
+\fpath{scripts/test_clothes_lab.sh phase5} runs
+\fpath{tests/clothes_lab_fabric_test.cpp}: \textbf{395 checks, 0 failures}.
+Coverage verifies required profile availability/uniqueness/range/plausible
+dielectric defaults; light/heavy cotton distinction; denim twill/fading;
+leather grain/roughness; wool roughness/fuzz; knit/rubber families; invalid
+parameter and duplicate registration rejection; JSON profile round-trip/hash;
+alias resolution; all seven pattern evaluators finite/range/deterministic,
+responsive to scale/contrast/orientation, and producing distinct signatures;
+LOD monotonicity and identity retention; wear/fade/stitch controls; material
+instance overrides, GPU record packing/layout (static size/offset assertions),
+reserved zeroing, mapping to \code{ProceduralTextureSettings}; catalogue
+material resolution for all 52 entries (matching slots, GPU record/word
+counts, plausible defaults for T-shirt/jeans/sweater/leather/linen/polyester/
+knit/rubber/formal shoe); profile switching/colour/roughness/detail/scale/
+pattern/wear edits with no geometry reconstruction; missing profile/slot
+rejection; shared GLSL include content; fabric validation scene metadata.
+
+\fpath{assets/clothes/validation/fabric-validation.vkscene} defines comparison
+views for Cotton T-shirt, Denim, Wool, Leather, Linen, Polyester, Knitted and
+Rubber/synthetic footwear including same-garment multi-fabric comparisons,
+neutral studio lighting and grazing/normal/close-up views. GPU captures remain
+deferred/pending until the final validation pass; no visual correctness is
+claimed from shader compilation alone.
+
+\section{Performance and limitations}
+
+Material edits touch only material records (no geometry rebuild, no catalogue
+reload); profiles are shared and immutable; the GPU record is compact (96\,B)
+and evaluated by one shared shader path; detail LOD reduces work/aliasing at
+distance. No measured GPU shader timing is available yet; Phase 9 will profile
+representative multi-fabric outfits and detail on/off. Limitations: the GLSL
+include is not yet wired into the live ray-march shading path, so actual
+rendered fabric appearance remains to be validated; the pattern functions are
+lightweight analytic approximations (not physically simulated fibres); texture
+coordinate continuity across garment component seams will be tuned when the
+renderer integration and visual validation run.
+\end{document}

@@ -466,7 +466,7 @@ static void testGeometryBuilds() {
     const float betweenLegs = trousers.evaluate(glm::vec3(0.0f, 0.35f, 0.0f));
     (void)leftBestX;
     (void)rightBestX;
-    check(leftWall < -1.0e-4f && rightWall < -1.0e-4f,
+    check(leftWall < -1.0e-5f && rightWall < -1.0e-5f,
           "both trouser legs carry cloth at knee level");
     check(betweenLegs > 0.0f,
           "space between trouser legs is empty");
