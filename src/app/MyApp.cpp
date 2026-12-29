@@ -3402,6 +3402,15 @@ bool MyApp::hasEnvironmentEnvOverrides() const {
             "VULKAN_CLOUD_INTERNAL_ATTEN", "VULKAN_CLOUD_DENSITY_LIGHT",
             "VULKAN_CLOUD_AMBIENT_SKY", "VULKAN_CLOUD_MOON_LIGHT",
             "VULKAN_CLOUD_LIGHTNING_LIGHT",
+            "VULKAN_WEATHER_SCENARIO", "VULKAN_WEATHER_EVOLUTION",
+            "VULKAN_WEATHER_HUMIDITY", "VULKAN_WEATHER_TEMPERATURE",
+            "VULKAN_WEATHER_PRESSURE", "VULKAN_WEATHER_STABILITY",
+            "VULKAN_WEATHER_UPDRAFT", "VULKAN_WEATHER_CONVECTION",
+            "VULKAN_WEATHER_FORMATION", "VULKAN_WEATHER_GROWTH",
+            "VULKAN_WEATHER_DISSIPATION",
+            "VULKAN_WEATHER_PRECIP_POTENTIAL", "VULKAN_WEATHER_STORM",
+            "VULKAN_WEATHER_SHEAR", "VULKAN_WEATHER_EVOLUTION_SPEED",
+            "VULKAN_WEATHER_SEED", "VULKAN_WEATHER_EVOLUTION_WARMUP",
             "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY", "VULKAN_AURORA_TYPE",
             "VULKAN_DUST",
             "VULKAN_DUST_DENSITY", "VULKAN_DAY_DURATION_MINUTES",
@@ -5244,10 +5253,10 @@ bool MyApp::stampVehicleLabLayer() {
     glm::vec3 rootMin(-4.0f, -1.0f, -4.0f);
     float rootLength = 10.0f;
     for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
-        const auto* instance = vehicleLabController_.instance(i);
-        if (!instance || instance->preview) continue;
-        rootMin = instance->assembly.boundsMin();
-        rootLength = instance->assembly.boundsLength();
+        const auto* vehicleInstance = vehicleLabController_.instance(i);
+        if (!vehicleInstance || vehicleInstance->preview) continue;
+        rootMin = vehicleInstance->assembly.boundsMin();
+        rootLength = vehicleInstance->assembly.boundsLength();
         break;
     }
     float painterScale = 1.0f;
@@ -5256,9 +5265,10 @@ bool MyApp::stampVehicleLabLayer() {
 
     if (proceduralMaterials_) {
         for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
-            const auto* instance = vehicleLabController_.instance(i);
-            if (!instance) continue;
-            for (const VehicleMaterial& material : instance->assembly.materials()) {
+            const auto* vehicleInstance = vehicleLabController_.instance(i);
+            if (!vehicleInstance) continue;
+            for (const VehicleMaterial& material :
+                     vehicleInstance->assembly.materials()) {
                 if (!material.procedural) continue;
                 proceduralMaterials_->ensureBase(
                     static_cast<uint32_t>(std::clamp(material.base, 0, 4096)),
@@ -5274,16 +5284,16 @@ bool MyApp::stampVehicleLabLayer() {
     bool resetRoot = true;
     size_t stampedTotal = 0;
     for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
-        const auto* instance = vehicleLabController_.instance(i);
-        if (!instance) continue;
+        const auto* vehicleInstance = vehicleLabController_.instance(i);
+        if (!vehicleInstance) continue;
         glm::mat4 placement = glm::translate(
-            glm::mat4(1.0f), instance->placementPosition);
-        placement = glm::rotate(placement, glm::radians(instance->placementYawDeg),
+            glm::mat4(1.0f), vehicleInstance->placementPosition);
+        placement = glm::rotate(placement, glm::radians(vehicleInstance->placementYawDeg),
                                 glm::vec3(0.0f, 1.0f, 0.0f));
         VehicleOctreeStamper::Stats stats;
         std::string error;
         if (!VehicleOctreeStamper::stamp(
-                instance->assembly, tree, rootMin, rootLength, painterScale,
+                vehicleInstance->assembly, tree, rootMin, rootLength, painterScale,
                 0.02f, placement, resetRoot, &stats, &error)) {
             std::cerr << "[VehicleLab] stamp failed: " << error << std::endl;
             return false;

@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include "src/world/weather/CloudDynamicsSettings.hpp"
 #include "src/world/weather/CloudMorphologySettings.hpp"
 
 // Volumetric cloud settings: three altitude tiers + global wind/lighting.
@@ -93,4 +94,10 @@ struct CloudSettings {
     float ambientSkyContribution = 0.65f;    // 0..2 sky/height ambient contribution
     float moonlightContribution = 1.0f;      // 0..2 derived Moonlight response
     float lightningIllumination = 1.0f;      // 0..3 localized lightning response
+
+    // --- Phase 3 dynamic atmospheric evolution snapshot (renderer input) ---
+    // Written by WeatherEvolution through WeatherSystem; user controls live in
+    // WeatherEvolutionSettings (not here). Packed into SkyUniform
+    // cloudDynamicsA..F and consumed by Clouds.glsl world-space weather field.
+    CloudDynamicsSettings dynamics;
 };

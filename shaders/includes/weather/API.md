@@ -304,6 +304,14 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 - `CloudMorphParams cloudTierMorphology(int tier)` — sanitised morphology
   parameters from `sky.lowMorphology`/`lowMorphologyDetail` (and mid/high).
 - `vec2 cloudTierDomain(vec2 xz, int tier, vec4 t)` — tier wind/time domain.
+- `struct CloudWeatherMod` / `CloudWeatherMod cloudWeatherMods(vec2 xz, int tier)`
+  — Phase 3 world-space weather field from `sky.cloudDynamicsA..F`: regional
+  wind-advected noise, moving front band/behind-front clearing and storm cell
+  produce `coverage`, `growth`, `anvilAdd`, `density`, `erosion` modulators
+  (neutral when `cloudDynamicsA.x < 0.5`). Consumed by `cloudPuffSDFCore`,
+  `cloudSlabDensityFromSdf`, `cloudShadowFieldEx` and new debug lighting/debug
+  probes; `cloudVerticalProfileForProfileG(h01, profile, growth)` opens the
+  upper density plateau smoothly with growth.
 - `float cloudSmoothUnion(float a, float b, float k)` — cloud-local
   polynomial smooth union in world metres (k not clamped to 2), always
   `<= min(a,b)` and exact outside `|a-b| < k`.

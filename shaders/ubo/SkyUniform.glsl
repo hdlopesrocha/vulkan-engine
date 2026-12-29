@@ -3,7 +3,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/rain/surface-water UBO
-// (std140, 1408 B), set=0 binding=6.
+// (std140, 1504 B), set=0 binding=6.
 // Single definition shared with the CPU: src/render/gpu/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -55,8 +55,9 @@
 // Phase 1 cloud morphology appended after the precipitation block:
 //   lowMorphology 1280, lowMorphologyDetail 1296, midMorphology 1312,
 //   midMorphologyDetail 1328, highMorphology 1344, highMorphologyDetail 1360.
-// Phase 2 cloud lighting tail: cloudLightingA 1376, cloudLightingB 1392
-//   (1408 B = 88 x vec4, std140 block size).
+// Phase 2 cloud lighting tail: cloudLightingA 1376, cloudLightingB 1392.
+// Phase 3 weather-evolution tail: cloudDynamicsA 1408 .. cloudDynamicsF 1488
+//   (1504 B = 94 x vec4, std140 block size).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -323,6 +324,20 @@ struct SkyUniform {
     // moonlightContribution, lightningIllumination, reserved 0).
     vec4 cloudLightingA;           // offset 1376
     vec4 cloudLightingB;           // offset 1392
+
+    // ── Phase 3 dynamic weather/evolution snapshot (CloudDynamicsSettings) ──
+    // A = (enabled, simTime, humidity, temperatureC)
+    // B = (pressureHpa, stability, verticalMotion, convection)
+    // C = (cloudDevelopment, precipitationPotential, stormIntensity, windShear)
+    // D = (frontDirX, frontDirZ, frontPositionKm, frontWidthKm)
+    // E = (frontStrength, stormCenterXKm, stormCenterZKm, stormRadiusKm)
+    // F = (windX, windZ, cloudWater, visibilityKm)
+    vec4 cloudDynamicsA;           // offset 1408
+    vec4 cloudDynamicsB;           // offset 1424
+    vec4 cloudDynamicsC;           // offset 1440
+    vec4 cloudDynamicsD;           // offset 1456
+    vec4 cloudDynamicsE;           // offset 1472
+    vec4 cloudDynamicsF;           // offset 1488
 };
 
 #endif // SKY_UNIFORM_GLSL

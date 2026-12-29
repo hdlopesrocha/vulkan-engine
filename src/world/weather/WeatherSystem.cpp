@@ -183,6 +183,7 @@ void WeatherSystem::configure(Targets targets) {
     targets_ = std::move(targets);
     initializePalettes();
     configured_ = true;
+    syncWeatherEvolutionDynamics();
 }
 
 void WeatherSystem::initializePalettes() {
@@ -241,6 +242,7 @@ void WeatherSystem::rebindTargets(Targets targets) {
     transitionT_ = 1.0f;
     from_ = State{};
     to_ = State{};
+    syncWeatherEvolutionDynamics();
 }
 
 State WeatherSystem::builtInSeason(Season value) { return builtInSeasonState(value); }
@@ -711,6 +713,71 @@ void WeatherSystem::applyEnvOverrides() {
         }
     }
 
+    // Phase 3 dynamic weather/cloud evolution overrides. A scenario selects
+    // initial conditions (evolving, not frozen); mode/parameters override after.
+    {
+        bool evChanged = false;
+        WeatherEvolutionSettings ev = evolution_.settings();
+        if (const char* v = std::getenv("VULKAN_WEATHER_SCENARIO")) {
+            WeatherScenario scenario;
+            if (weatherScenarioFromString(v, scenario)) {
+                applyWeatherScenario(scenario, ev);
+                evChanged = true;
+            }
+        }
+        auto readFloatEnv = [&](const char* name, float& field) {
+            if (const char* v = std::getenv(name)) {
+                field = static_cast<float>(std::atof(v));
+                evChanged = true;
+            }
+        };
+        readFloatEnv("VULKAN_WEATHER_HUMIDITY", ev.humidity);
+        readFloatEnv("VULKAN_WEATHER_TEMPERATURE", ev.temperatureOffsetC);
+        readFloatEnv("VULKAN_WEATHER_PRESSURE", ev.pressureOffsetHpa);
+        readFloatEnv("VULKAN_WEATHER_STABILITY", ev.stability);
+        readFloatEnv("VULKAN_WEATHER_UPDRAFT", ev.verticalMotion);
+        readFloatEnv("VULKAN_WEATHER_CONVECTION", ev.convectiveActivity);
+        readFloatEnv("VULKAN_WEATHER_FORMATION", ev.cloudFormationRate);
+        readFloatEnv("VULKAN_WEATHER_GROWTH", ev.cloudGrowthRate);
+        readFloatEnv("VULKAN_WEATHER_DISSIPATION", ev.cloudDissipationRate);
+        readFloatEnv("VULKAN_WEATHER_PRECIP_POTENTIAL", ev.precipitationPotential);
+        readFloatEnv("VULKAN_WEATHER_STORM", ev.stormDevelopment);
+        readFloatEnv("VULKAN_WEATHER_SHEAR", ev.windShear);
+        readFloatEnv("VULKAN_WEATHER_EVOLUTION_SPEED", ev.timeScale);
+        if (const char* v = std::getenv("VULKAN_WEATHER_EVOLUTION")) {
+            WeatherEvolutionMode mode;
+            if (weatherEvolutionModeFromString(v, mode)) {
+                ev.mode = mode;
+            } else {
+                ev.mode = std::atoi(v) != 0 ? WeatherEvolutionMode::Natural
+                                            : WeatherEvolutionMode::Disabled;
+            }
+            evChanged = true;
+        }
+        if (const char* v = std::getenv("VULKAN_WEATHER_SEED")) {
+            ev.seed = static_cast<uint64_t>(std::strtoull(v, nullptr, 10));
+            evChanged = true;
+        }
+        if (evChanged) {
+            if (ev.mode == WeatherEvolutionMode::Disabled &&
+                (std::getenv("VULKAN_WEATHER_SCENARIO") != nullptr)) {
+                ev.mode = WeatherEvolutionMode::Natural;
+            }
+            applyWeatherEvolutionSettings(ev, true);
+            // Advance a small deterministic warm-up so captures show the
+            // evolving initial conditions rather than t=0 (optional).
+            if (const char* warm = std::getenv("VULKAN_WEATHER_EVOLUTION_WARMUP")) {
+                const float seconds = std::max(0.0f,
+                    static_cast<float>(std::atof(warm)));
+                if (seconds > 0.0f) {
+                    evolution_.update(seconds, 15.0f, ev.humidity, 3.0f, 0.0f,
+                                      1.0f, false);
+                    syncWeatherEvolutionDynamics();
+                }
+            }
+        }
+    }
+
     // Dust overrides target the live block (like snow/aurora): enabling with a
     // zero extinction would render nothing, so lift it to the authored baseline.
     if (const char* v = std::getenv("VULKAN_DUST")) {
@@ -1006,11 +1073,93 @@ void WeatherSystem::setSimulationPaused(bool paused) {
         applyClimateToTargets(true);
 }
 
+void WeatherSystem::syncWeatherEvolutionDynamics() {
+    if (!targets_.clouds) return;
+    evolution_.writeCloudDynamics(targets_.clouds->dynamics);
+}
+
+void WeatherSystem::applyWeatherEvolutionSettings(
+    const WeatherEvolutionSettings& settings, bool resetState) {
+    if (resetState) {
+        evolution_.configure(settings);
+    } else {
+        evolution_.settings() = settings;
+        evolution_.settings().sanitize();
+    }
+    syncWeatherEvolutionDynamics();
+}
+
+void WeatherSystem::resetWeatherEvolution() {
+    evolution_.reset();
+    syncWeatherEvolutionDynamics();
+}
+
+void WeatherSystem::applyWeatherEvolutionForcingAndEffects(float deltaTime) {
+    // Gather forcing from the existing climate snapshot / wind / sun. When no
+    // climate profile is loaded, use neutral ambient conditions plus the
+    // authored wind amplitude so evolution still works in local scenes.
+    float ambientTempC = 15.0f;
+    float ambientHumidity = 0.5f;
+    float windX = 3.0f;
+    float windZ = 0.0f;
+    if (weatherProfileLoaded_) {
+        const WeatherClimateSnapshot& snap = climateSnapshot();
+        ambientTempC = snap.temperatureC;
+        ambientHumidity = snap.relativeHumidity;
+        const float dirRad = snap.windDirectionDeg * 0.017453292519943295f;
+        windX = snap.windSpeedMps * std::cos(dirRad);
+        windZ = snap.windSpeedMps * std::sin(dirRad);
+    } else {
+        if (targets_.wind) windX = std::max(targets_.wind->fbmAmplitude, 0.0f);
+        static constexpr float kSeasonTempC[kSeasonCount] = {12.0f, 24.0f,
+                                                            14.0f, 2.0f};
+        ambientTempC = kSeasonTempC[std::clamp(static_cast<int>(season_), 0,
+                                               kSeasonCount - 1)];
+        ambientHumidity = 0.5f;
+    }
+    float dayFactor = 1.0f;
+    if (targets_.lights) {
+        targets_.lights->withFirstDirectional([&](const lighting::DirectionalLight& light) {
+            const glm::vec3 dirToSun = -light.getDirection();
+            const float y = dirToSun.y;
+            dayFactor = std::clamp((y + 0.05f) / 0.23f, 0.0f, 1.0f);
+            dayFactor = dayFactor * dayFactor * (3.0f - 2.0f * dayFactor);
+        });
+    }
+    const float safeDt = std::max(deltaTime, 0.0f);
+    evolution_.update(safeDt, ambientTempC, ambientHumidity, windX, windZ,
+                      dayFactor, simulation_.paused());
+    syncWeatherEvolutionDynamics();
+    if (targets_.clouds) {
+        targets_.clouds->dynamics.visibilityKm = evolution_.state().visibilityKm;
+    }
+    const WeatherEvolutionSettings& ev = evolution_.settings();
+    if (ev.mode == WeatherEvolutionMode::Disabled || !ev.autoPrecipitation ||
+        !precipitation_.automatic) {
+        return;
+    }
+    const WeatherEvolutionState& st = evolution_.state();
+    precipitation_.enabled = true;
+    precipitationTarget_.enabled = true;
+    precipitationTarget_.rainIntensity =
+        std::clamp(st.precipitationRate, 0.0f, 4.0f);
+    const float storm = std::clamp(st.stormIntensity, 0.0f, 1.0f);
+    const float lightningFreq = storm > 0.35f
+        ? (0.08f + 0.75f * storm) * std::clamp(st.precipitationPotential, 0.0f, 1.0f)
+        : 0.0f;
+    precipitationTarget_.lightningFrequency = lightningFreq;
+    precipitation_.lightningFrequency = lightningFreq;
+    precipitationTarget_.lightningIntensity = 0.45f + storm;
+    precipitation_.lightningIntensity = precipitationTarget_.lightningIntensity;
+}
+
 void WeatherSystem::resetSimulation() {
     if (weatherProfileLoaded_)
         simulation_.reset(weatherDocument_);
     else
         simulation_.resetClock();
+    evolution_.reset();
+    syncWeatherEvolutionDynamics();
     climateSnapshotValid_ = false;
     if (weatherProfileLoaded_ && enabled_)
         applyClimateToTargets(true);
@@ -1143,15 +1292,22 @@ void WeatherSystem::applyImmediately() {
 }
 
 void WeatherSystem::update(float deltaTime) {
+    if (enabled_) {
+        // Climate forces the evolution layer first so automatic weather for
+        // this frame sees the latest simulated time/temperature/humidity.
+        if (weatherProfileLoaded_ && !simulation_.paused()) {
+            simulation_.advance(deltaTime, weatherDocument_);
+            climateSnapshotValid_ = false;
+            if (simulation_.autoWeather() || simulation_.autoAstronomy()) {
+                applyClimateToTargets(false);
+            }
+        }
+        applyWeatherEvolutionForcingAndEffects(deltaTime);
+    }
     updateWeatherEffects(deltaTime);
     if (!enabled_) return;
     if (weatherProfileLoaded_) {
-        simulation_.advance(deltaTime, weatherDocument_);
-        climateSnapshotValid_ = false;
-        if (!simulation_.paused() &&
-            (simulation_.autoWeather() || simulation_.autoAstronomy())) {
-            applyClimateToTargets(false);
-        }
+        // Simulation was advanced above; nothing further here.
     }
 
     // Continuous moon orbit. The phase is live state on SkySettings (not a
@@ -1453,7 +1609,7 @@ void WeatherSystem::save(std::ostream& out) const {
     // streams remain readable with Mediterranean/24-minute defaults; other
     // older documents are rejected instead of being misread with the wrong
     // block size.
-    constexpr uint32_t kSaveVersion = 7;
+    constexpr uint32_t kSaveVersion = 8;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -1504,6 +1660,9 @@ void WeatherSystem::save(std::ostream& out) const {
     writeBlock(out, lightning_);
     writeValue(out, effectClock_);
     writeValue(out, lightningTimer_);
+    // Version 8: Phase 3 dynamic weather/cloud evolution settings + state.
+    writeBlock(out, evolution_.settings());
+    writeBlock(out, evolution_.state());
 }
 
 bool WeatherSystem::load(std::istream& in) {
@@ -1525,7 +1684,9 @@ bool WeatherSystem::load(std::istream& in) {
     float foliageTintStrength = 0.0f;
 
     if (!readValue(in, version) ||
-        (version != 5 && version != 6 && version != 7)) return false;
+        (version != 5 && version != 6 && version != 7 && version != 8)) {
+        return false;
+    }
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
@@ -1657,7 +1818,7 @@ bool WeatherSystem::load(std::istream& in) {
     lightning_ = LightningRuntime{};
     effectClock_ = 0.0f;
     lightningTimer_ = 0.0f;
-    if (version == 7) {
+    if (version >= 7) {
         if (!readBlock(in, precipitation_) ||
             !readBlock(in, precipitationTarget_) ||
             !readBlock(in, surfaceWater_) ||
@@ -1672,6 +1833,19 @@ bool WeatherSystem::load(std::istream& in) {
     } else {
         syncPresetPrecipitationTarget();
     }
+    evolution_.configure(WeatherEvolutionSettings{});
+    if (version >= 8) {
+        WeatherEvolutionSettings evSettings;
+        WeatherEvolutionState evState;
+        if (!readBlock(in, evSettings) || !readBlock(in, evState)) {
+            return false;
+        }
+        evSettings.sanitize();
+        evolution_.configure(evSettings);
+        evolution_.state() = evState;
+        evolution_.updateStage();
+    }
+    syncWeatherEvolutionDynamics();
     return true;
 }
 

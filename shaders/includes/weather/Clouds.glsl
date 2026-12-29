@@ -152,6 +152,89 @@ vec2 cloudTierDomain(vec2 xz, int tier, vec4 t) {
     return sp;
 }
 
+// ── Phase 3 dynamic weather field ──────────────────────────────────────────
+// Renderer-facing modulators derived from SkyUniform cloudDynamicsA..F. The
+// field lives in world-space kilometres, is advected by the simulated wind and
+// carries a moving front line and an advected storm cell. Disabled -> neutral.
+struct CloudWeatherMod {
+    float coverage;
+    float growth;
+    float anvilAdd;
+    float density;
+    float erosion;
+};
+
+CloudWeatherMod cloudWeatherMods(vec2 xz, int tier) {
+    CloudWeatherMod m;
+    m.coverage = 1.0;
+    m.growth = 1.0;
+    m.anvilAdd = 0.0;
+    m.density = 1.0;
+    m.erosion = 1.0;
+    if (sky.cloudDynamicsA.x < 0.5) return m;
+
+    float time = max(sky.cloudDynamicsA.y, 0.0);
+    float humidity = clamp(sky.cloudDynamicsA.z, 0.0, 1.0);
+    float stability = clamp(sky.cloudDynamicsB.y, 0.0, 1.0);
+    float convection = clamp(sky.cloudDynamicsB.w, 0.0, 1.0);
+    float cloudDev = clamp(sky.cloudDynamicsC.x, 0.0, 1.0);
+    float storm = clamp(sky.cloudDynamicsC.z, 0.0, 1.0);
+    float windX = sky.cloudDynamicsF.x;
+    float windZ = sky.cloudDynamicsF.y;
+    float cloudWater = clamp(sky.cloudDynamicsF.z, 0.0, 1.0);
+
+    vec2 windKm = vec2(windX, windZ) * time * 0.001;
+    vec2 wkm = xz * 0.001 - windKm;
+    float tierSeed = float(tier) * 3.7;
+    float regional = sdfNoise(vec3(wkm * 0.35 + vec2(11.3, 4.7),
+                                   tierSeed + 2.0));
+    float convNoise = sdfNoise(vec3(wkm * 0.61 + vec2(-7.1, 9.2),
+                                    tierSeed + 7.0));
+
+    vec2 fdir = vec2(sky.cloudDynamicsD.x, sky.cloudDynamicsD.y);
+    fdir /= max(length(fdir), 1.0e-4);
+    float fDist = dot(xz * 0.001, fdir) - sky.cloudDynamicsD.z;
+    float fWidth = max(sky.cloudDynamicsD.w, 10.0);
+    float frontBand = clamp(sky.cloudDynamicsE.x, 0.0, 1.0) *
+                      exp(-(fDist / fWidth) * (fDist / fWidth));
+    float behind = (1.0 - smoothstep(-fWidth * 2.5, -fWidth * 0.2, fDist)) *
+                   clamp(sky.cloudDynamicsE.x, 0.0, 1.0);
+
+    vec2 stormDelta = xz * 0.001 -
+                      vec2(sky.cloudDynamicsE.y, sky.cloudDynamicsE.z);
+    float stormRadius = max(sky.cloudDynamicsE.w, 20.0);
+    float stormGauss = storm * exp(-dot(stormDelta, stormDelta) /
+                                   (stormRadius * stormRadius));
+
+    float localHum = clamp(humidity + 0.30 * frontBand + 0.20 * stormGauss +
+                           (regional - 0.5) * 0.26 - 0.14 * behind, 0.0, 1.3);
+    float localConv = clamp(convection + 0.30 * frontBand + 0.35 * stormGauss +
+                            (convNoise - 0.5) * 0.24 * (0.35 + convection),
+                            0.0, 1.5);
+    float localDev = clamp(cloudDev + 0.20 * stormGauss + 0.10 * frontBand,
+                           0.0, 1.0);
+    float localWater = clamp(cloudWater + 0.25 * frontBand + 0.20 * stormGauss,
+                             0.0, 1.0);
+    float instability = 1.0 - stability;
+
+    float cov = (0.30 + 1.05 * localHum) * (0.65 + 0.65 * localDev);
+    cov += 0.25 * frontBand + 0.30 * stormGauss;
+    m.coverage = clamp(cov, 0.15, 1.65);
+    m.growth = clamp(0.62 + 0.75 * localConv * (0.35 + 0.65 * localHum) +
+                     0.45 * stormGauss +
+                     0.25 * max(localDev - 0.3, 0.0) +
+                     0.15 * instability, 0.45, 2.0);
+    m.anvilAdd = clamp(stormGauss * 0.85 +
+                       max(localConv - 0.55, 0.0) * 0.35 +
+                       localDev * 0.20 * smoothstep(0.5, 0.9, localWater),
+                       0.0, 1.0);
+    m.density = clamp(0.55 + 0.55 * localHum + 0.35 * localDev +
+                      0.35 * stormGauss + 0.15 * frontBand, 0.45, 1.7);
+    m.erosion = clamp(1.15 - 0.45 * (1.0 - localHum) + 0.25 * stormGauss,
+                      0.5, 1.5);
+    return m;
+}
+
 // ── Conservative cloud SDF helpers ─────────────────────────────────────────
 
 // Cloud-local polynomial smooth union in world metres. Unlike the generic
@@ -183,7 +266,7 @@ float cloudEllipsoidBound(vec3 p, vec3 center, vec3 radii, vec2 cs) {
 
 // Profile-dependent vertical density profile (flat convective bases, higher
 // tops for developed convection). h01 in [0,1].
-float cloudVerticalProfileForProfile(float h01, int profile) {
+float cloudVerticalProfileForProfileG(float h01, int profile, float growth) {
     float bottomEnd = 0.07;
     float topStart = 0.62;
     if (profile == CLOUD_PROFILE_TOWERING_CUMULUS) {
@@ -202,9 +285,16 @@ float cloudVerticalProfileForProfile(float h01, int profile) {
         bottomEnd = 0.10;
         topStart = 0.55;
     }
+    // Dynamic vertical growth opens the upper density plateau smoothly
+    // (taller towers/anvil) without changing the flat convective base.
+    topStart = mix(topStart, 0.95, clamp((growth - 1.0) * 0.6, 0.0, 0.75));
     float bottom = smoothstep(0.0, bottomEnd, h01);
     float top = 1.0 - smoothstep(topStart, 1.0, h01);
     return bottom * top;
+}
+
+float cloudVerticalProfileForProfile(float h01, int profile) {
+    return cloudVerticalProfileForProfileG(h01, profile, 1.0);
 }
 
 // Legacy wrapper (debug / external callers): resolves the tier profile.
@@ -442,6 +532,11 @@ float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp) {
     float thickness = max(geom.y, 1.0);
     if (p.y <= geom.x || p.y >= geom.x + thickness) return 1e5;
     CloudMorphParams m = cloudTierMorphology(tier);
+    CloudWeatherMod wm = cloudWeatherMods(p.xz, tier);
+    m.verticalDevelopment = clamp(m.verticalDevelopment * wm.growth, 0.0, 1.5);
+    m.anvil = clamp(m.anvil + wm.anvilAdd, 0.0, 1.0);
+    m.lobeScale = clamp(m.lobeScale * (0.90 + 0.10 * wm.growth), 0.4, 1.8);
+    m.edgeErosion = clamp(m.edgeErosion * wm.erosion, 0.0, 1.0);
     float scale = max(t.z, 1e-7);
     float fs = clamp(m.formationScale, 0.35, 2.0);
     float scaleEff = scale / fs;
@@ -460,7 +555,7 @@ float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp) {
     warp.x = (sdfNoise(vec3(sp * 0.31, tSeed + 31.0)) - 0.5) * 0.32;
     warp.y = (sdfNoise(vec3(sp * 0.31, tSeed + 37.0)) - 0.5) * 0.32;
 
-    float cov = clamp(t.x, 0.0, 1.0);
+    float cov = clamp(t.x * wm.coverage, 0.0, 1.0);
     float emptyFrac = (1.0 - cov) * 0.55 - region * 0.4;
     if (m.profile == CLOUD_PROFILE_TOWERING_CUMULUS) emptyFrac *= 0.85;
     else if (m.profile == CLOUD_PROFILE_CUMULONIMBUS) emptyFrac *= 0.72;
@@ -532,27 +627,30 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
     if (sdfW >= 0.0) return 0.0;
     float scale = max(t.z, 1e-7);
     CloudMorphParams m = cloudTierMorphology(tier);
+    CloudWeatherMod wm = cloudWeatherMods(pos.xz, tier);
+    float effCoverage = clamp(t.x * wm.coverage, 0.0, 1.0);
     float fs = clamp(m.formationScale, 0.35, 2.0);
     float scaleEff = scale / fs;
     float tSeed = float(tier) * 7.3;
     vec2 sp = cloudTierDomain(pos.xz, tier, t);
-    float coreBand = cloudCoreBand(thickness, m.verticalDevelopment, scaleEff);
+    float coreBand = cloudCoreBand(thickness, m.verticalDevelopment * wm.growth, scaleEff);
     float core = clamp(-sdfW / coreBand, 0.0, 1.0);
     float interior = smoothstep(0.0, 1.0, core);
-    float vp = cloudVerticalProfileForProfile(h01, m.profile);
+    float vp = cloudVerticalProfileForProfileG(h01, m.profile, wm.growth);
     if (vp <= 1e-5) return 0.0;
 
     if (cheap) {
         vec2 spCheap = sp;
         float base = sdfFbmOct(vec3(spCheap, tSeed), 3);
         float field = base * 0.55 + interior * 0.45;
-        float cov = cloudShapeCoverage(field, clamp(t.x, 0.0, 1.0));
+        float cov = cloudShapeCoverage(field, effCoverage);
         if (tier == 2) cov *= cov;
         float inside = smoothstep(0.0, thickness * 0.06, -sdfW);
         float coreMix = mix(0.84, 1.06, interior);
         float cheapVar = mix(1.0, coreMix,
                              clamp(m.internalVar, 0.0, 1.0) * 0.6);
-        float dens = cov * inside * vp * cheapVar * max(t.y, 0.0);
+        float dens = cov * inside * vp * cheapVar * wm.density *
+                     max(t.y, 0.0);
         return max(dens, 0.0);
     }
 
@@ -561,7 +659,7 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
     int octs = (tier == 0) ? 5 : 4;
     float base = sdfFbmOct(vec3(warped, tSeed), octs);
     float field = base * 0.55 + interior * 0.45;
-    float cov = cloudShapeCoverage(field, clamp(t.x, 0.0, 1.0));
+    float cov = cloudShapeCoverage(field, effCoverage);
     if (tier == 2) cov *= cov;
     float dens = cov;
     if (sky.detailStrength > 0.001) {
@@ -570,7 +668,7 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
                    clamp(sky.detailStrength, 0.0, 1.0));
     }
     // Inward-only fine edge erosion: positive density requires sdfW < 0.
-    float erosion = clamp(m.edgeErosion, 0.0, 1.0);
+    float erosion = clamp(m.edgeErosion * wm.erosion, 0.0, 1.0);
     float erW = thickness * (0.020 + 0.085 * erosion);
     float fine = sdfNoise(vec3(warped * 7.3, tSeed + 9.0));
     float carve = min(fine - 0.5, 0.0) * 2.0 * erW * erosion;
@@ -585,7 +683,7 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
         float medium = mix(0.78, 1.22, varNoise);
         variation = mix(1.0, coreFactor * medium, clamp(m.internalVar, 0.0, 1.0));
     }
-    dens *= edge * variation * vp * max(t.y, 0.0);
+    dens *= edge * variation * vp * wm.density * max(t.y, 0.0);
     return max(dens, 0.0);
 }
 
@@ -1017,6 +1115,7 @@ float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap) {
     if (!enabled) return 0.0;
     float thickness = max(geom.y, 1.0);
     CloudMorphParams m = cloudTierMorphology(tier);
+    CloudWeatherMod wm = cloudWeatherMods(xz, tier);
     float probeY = geom.x + cloudShadowProbeHeight(thickness, m.profile);
     vec3 probe = vec3(xz.x, probeY, xz.y);
     float sdfW = cloudPuffSDF(probe, tier);
@@ -1030,12 +1129,15 @@ float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap) {
     float coreBand = cloudCoreBand(thickness, m.verticalDevelopment, scaleEff);
     float interior = smoothstep(0.0, 1.0, clamp(-sdfW / coreBand, 0.0, 1.0));
     float field = base * 0.55 + interior * 0.45;
-    float lo = 1.0 - clamp(t.x, 0.0, 1.0) * 0.92;
+    float effCoverage = clamp(t.x * wm.coverage, 0.0, 1.0);
+    float lo = 1.0 - effCoverage * 0.92;
     float w = clamp(softness01, 0.0, 1.0) * 0.45;
     float cov = smoothstep(lo - w, lo + 0.35 + w, field);
     if (tier == 2) cov *= cov;
     float probeH01 = (probeY - geom.x) / thickness;
-    cov *= cloudVerticalProfileForProfile(probeH01, m.profile);
+    cov *= cloudVerticalProfileForProfileG(probeH01, m.profile, wm.growth);
+    cov *= wm.density;
+    cov = clamp(cov, 0.0, 1.35);
     if (!cheap && sky.detailStrength > 0.001) {
         float d = sdfFbmOct(vec3(sp * 3.7 + 13.1, tSeed + 5.0), 3);
         cov = mix(cov, cov * (0.55 + 0.9 * d),

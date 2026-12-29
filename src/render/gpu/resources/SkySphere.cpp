@@ -230,6 +230,21 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             std::clamp(cloudSettings->moonlightContribution, 0.0f, 2.0f),
             std::clamp(cloudSettings->lightningIllumination, 0.0f, 3.0f),
             0.0f);
+        CloudDynamicsSettings dyn = cloudSettings->dynamics;
+        dyn.sanitize();
+        out.cloudDynamicsA = glm::vec4(dyn.enabled ? 1.0f : 0.0f, dyn.time,
+                                       dyn.humidity, dyn.temperatureC);
+        out.cloudDynamicsB = glm::vec4(dyn.pressureHpa, dyn.stability,
+                                       dyn.verticalMotion, dyn.convection);
+        out.cloudDynamicsC = glm::vec4(dyn.cloudDevelopment,
+                                       dyn.precipitationPotential,
+                                       dyn.stormIntensity, dyn.windShear);
+        out.cloudDynamicsD = glm::vec4(dyn.frontDirX, dyn.frontDirZ,
+                                       dyn.frontPositionKm, dyn.frontWidthKm);
+        out.cloudDynamicsE = glm::vec4(dyn.frontStrength, dyn.stormCenterXKm,
+                                       dyn.stormCenterZKm, dyn.stormRadiusKm);
+        out.cloudDynamicsF = glm::vec4(dyn.windX, dyn.windZ, dyn.cloudWater,
+                                       dyn.visibilityKm);
     } else {
         out.cloudsEnabled = 0u;
     }

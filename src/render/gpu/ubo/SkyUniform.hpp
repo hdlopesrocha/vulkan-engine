@@ -6,7 +6,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
-// (std140, 1408 B), set=0 binding=6.
+// (std140, 1504 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -288,8 +288,22 @@ struct alignas(16) SkyUniform {
     // moonlightContribution, lightningIllumination, reserved 0).
     alignas(16) glm::vec4 cloudLightingA{0.0f};                    // offset 1376
     alignas(16) glm::vec4 cloudLightingB{0.0f};                    // offset 1392
+
+    // ── Phase 3 dynamic weather/evolution snapshot (CloudDynamicsSettings) ──
+    // A = (enabled 0/1, simTime s, humidity 0..1, temperatureC)
+    // B = (pressureHpa, stability 0..1, verticalMotion -1..1, convection 0..1)
+    // C = (cloudDevelopment, precipitationPotential, stormIntensity, windShear)
+    // D = (frontDirX, frontDirZ, frontPositionKm, frontWidthKm)
+    // E = (frontStrength, stormCenterXKm, stormCenterZKm, stormRadiusKm)
+    // F = (windX m/s, windZ m/s, cloudWater 0..1, visibilityKm)
+    alignas(16) glm::vec4 cloudDynamicsA{0.0f};                    // offset 1408
+    alignas(16) glm::vec4 cloudDynamicsB{0.0f};                    // offset 1424
+    alignas(16) glm::vec4 cloudDynamicsC{0.0f};                    // offset 1440
+    alignas(16) glm::vec4 cloudDynamicsD{0.0f};                    // offset 1456
+    alignas(16) glm::vec4 cloudDynamicsE{0.0f};                    // offset 1472
+    alignas(16) glm::vec4 cloudDynamicsF{0.0f};                    // offset 1488
 };
-static_assert(sizeof(SkyUniform) == 1408, "SkyUniform must be 1408 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1504, "SkyUniform must be 1504 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -450,3 +464,9 @@ static_assert(offsetof(SkyUniform, highMorphology) == 1344, "highMorphology offs
 static_assert(offsetof(SkyUniform, highMorphologyDetail) == 1360, "highMorphologyDetail offset");
 static_assert(offsetof(SkyUniform, cloudLightingA) == 1376, "cloudLightingA offset");
 static_assert(offsetof(SkyUniform, cloudLightingB) == 1392, "cloudLightingB offset");
+static_assert(offsetof(SkyUniform, cloudDynamicsA) == 1408, "cloudDynamicsA offset");
+static_assert(offsetof(SkyUniform, cloudDynamicsB) == 1424, "cloudDynamicsB offset");
+static_assert(offsetof(SkyUniform, cloudDynamicsC) == 1440, "cloudDynamicsC offset");
+static_assert(offsetof(SkyUniform, cloudDynamicsD) == 1456, "cloudDynamicsD offset");
+static_assert(offsetof(SkyUniform, cloudDynamicsE) == 1472, "cloudDynamicsE offset");
+static_assert(offsetof(SkyUniform, cloudDynamicsF) == 1488, "cloudDynamicsF offset");

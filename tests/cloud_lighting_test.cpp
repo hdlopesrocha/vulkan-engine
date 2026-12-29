@@ -86,7 +86,7 @@ void testSettingsAndUniform() {
               offsetof(CloudSettings, highMorphology),
           "lighting fields appended after morphology");
 
-    check(sizeof(SkyUniform) == 1408, "SkyUniform size 1408 bytes");
+    check(sizeof(SkyUniform) >= 1408, "SkyUniform lighting tail present");
     check(offsetof(SkyUniform, cloudLightingA) == 1376,
           "cloudLightingA offset");
     check(offsetof(SkyUniform, cloudLightingB) == 1392,
@@ -264,7 +264,7 @@ void testShaderContracts() {
               contains(skyFrag, "DEBUG_MODE_CLOUD_LIGHT_FINAL"),
           "sky pass dispatches lighting debug modes");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 12"),
+    check(contains(env, "kSceneEnvironmentSaveVersion = 13"),
           "SceneEnvironment format 12");
 }
 } // namespace

@@ -348,7 +348,7 @@ void testShaderContracts() {
           "CloudWidget morphology controls present");
     const std::string env =
         readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 12") &&
+    check(contains(env, "kSceneEnvironmentSaveVersion = 13") &&
               contains(env, "T loaded = value;"),
           "SceneEnvironment current version + default-preserving compat reader");
 }

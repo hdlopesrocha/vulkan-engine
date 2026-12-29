@@ -118,6 +118,41 @@ Debug modes 11–15 expose morphology components, profile identity, continuous S
 distance, density structure and SDF/density consistency. Full design and proof are in
 [`../../cloud_morphology_upgrade.tex`](../../cloud_morphology_upgrade.tex).
 
+## Dynamic weather and cloud evolution (Phase 3)
+
+`WeatherEvolution` (owned by scene `WeatherSystem`, format 8 in the weather
+bundle; `SceneEnvironment` format 13 carries `CloudSettings::dynamics`) is a
+deterministic fixed-step low-order atmospheric model. Authored
+`WeatherEvolutionSettings` cover interaction mode (Disabled/Natural/Assisted/
+DirectOverride), time scale, fixed step, seed, auto precipitation, humidity,
+temperature/pressure offsets, stability, vertical motion, convective activity,
+wind shear, formation/growth/dissipation rates, precipitation potential, storm
+development and an optional moving front + storm cell. The state evolves
+temperature, pressure, humidity, stability, vertical motion, convection, cloud
+water/development, precipitation potential/rate, storm intensity, wind vector/
+shear, front position/strength, storm centre/radius, visibility and classified
+stage; forcing uses the existing climate snapshot/wind/sun day factor. Fixed
+steps are accumulator-driven with a bounded catch-up budget and pause support.
+
+`WeatherSystem::update()` updates the evolution layer, writes
+`CloudDynamicsSettings` into the target `CloudSettings` (packed into
+`SkyUniform::cloudDynamicsA..F`), and drives the existing automatic
+precipitation/lightning targets when enabled. `Clouds.glsl` evaluates
+`cloudWeatherMods(xz, tier)` in world kilometres: wind-advected regional noise,
+a moving front band with clearing behind it and a Gaussian storm cell modulate
+effective coverage, vertical growth, anvil development, density and erosion
+consistently in SDF occupancy, density, cheap density and shadow fields; the
+Phase 1 conservative SDF and Phase 2 lighting contracts are unchanged.
+`CloudWidget` exposes the Weather Evolution controls, nine evolving scenarios
+(Clear, Fair Cumulus, Overcast, Incoming Cold Front, Warm and Humid, Developing
+Thunderstorms, Mature Thunderstorm, Widespread Rain, Clearing After Rain) and
+live readouts. Headless env overrides (`VULKAN_WEATHER_SCENARIO`,
+`VULKAN_WEATHER_EVOLUTION`, humidity/temperature/pressure/stability/updraft/
+convection/formation/growth/dissipation/precip/storm/shear/speed/seed/warmup)
+drive deterministic captures. Tests: [`../tests/cloud_weather_evolution_test.cpp`](../tests/cloud_weather_evolution_test.cpp),
+[`../scripts/test_cloud_weather_evolution.sh`](../scripts/test_cloud_weather_evolution.sh);
+design: [`../dynamic_weather_cloud_evolution.tex`](../dynamic_weather_cloud_evolution.tex).
+
 ## Cloud lighting and light transport (Phase 2)
 
 `Clouds.glsl` uses one density-to-extinction constant
@@ -350,7 +385,7 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
 is false. `SkySphere::fillSkyUniform` packs the twelve `atmSdf*` `vec4` fields
-into the 1408-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+into the 1504-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
@@ -538,7 +573,7 @@ adds ozone/Chappuis absorption to sun transmittance and view optical depth;
 `SkyUniform` appends `atmosphereModel` @1168, `atmosphereLighting` @1184,
 `atmosphereQualityParams` @1200, `atmosphereFog` @1216, `atmosphereFogMap`
 @1232, `atmosphereFogMapRect` @1248 and `precipitationParams` @1264 (1168 →
-1408 B after the Phase 1/2 tails). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
+1504 B after the Phase 1/2/3 tails). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
 quality profile, multiplies cloud-tier coverages by
 `PrecipitationSettings::cloudCoverage` and darkens `cloudTint` by
 `cloudDarkness`.
@@ -665,7 +700,7 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation), plus the Phase 2 lighting tail `cloudLightingA` 1376 (direct, multipleScattering, internalAttenuation, densityResponse) and `cloudLightingB` 1392 (ambientSky, moonlight, lightning, reserved). Total `SkyUniform` size is 1408 bytes (88 × `vec4`; the atmospheric
+  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation), plus the Phase 2 lighting tail `cloudLightingA` 1376 (direct, multipleScattering, internalAttenuation, densityResponse) and `cloudLightingB` 1392 (ambientSky, moonlight, lightning, reserved), plus the Phase 3 weather-evolution tail `cloudDynamicsA` 1408, `cloudDynamicsB` 1424, `cloudDynamicsC` 1440, `cloudDynamicsD` 1456, `cloudDynamicsE` 1472, `cloudDynamicsF` 1488 (enabled/time/humidity/temperature; pressure/stability/verticalMotion/convection; cloudDevelopment/precipPotential/stormIntensity/windShear; frontDirX/Z/frontPositionKm/frontWidthKm; frontStrength/stormCenterX/ZKm/stormRadiusKm; windX/Z/cloudWater/visibilityKm). Total `SkyUniform` size is 1504 bytes (94 × `vec4`; the atmospheric
   SDF `atmSdfMotion` @800, `atmSdfMask` @816 and `atmSdfMaskParams` @832
   fields follow the dust block, then the Moon appearance block 848..960,
   thunderstorm/surface-water tail 976..1088, spatial-climate tail 1104..1152

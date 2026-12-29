@@ -1,11 +1,20 @@
 #include "src/ui/widgets/weather/components/CloudWidget.hpp"
 #include "src/ui/widgets/components/ColumnLayout.hpp"
 #include "src/ui/widgets/components/ColumnSection.hpp"
+#include "src/world/weather/WeatherEvolution.hpp"
+#include "src/world/weather/WeatherSystem.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 
-CloudWidget::CloudWidget(CloudSettings& settingsRef)
-    : Widget("Cloud Layers", WidgetCategory::World, u8"\uf0c2"), settings(settingsRef) {}
+CloudWidget::CloudWidget(CloudSettings& settingsRef,
+                         weather::WeatherSystem* weatherSystem)
+    : Widget("Cloud Layers", WidgetCategory::World, u8"\uf0c2"),
+      settings(settingsRef), weather(weatherSystem) {}
+
+void CloudWidget::setWeatherSystem(weather::WeatherSystem* weatherSystem) {
+    weather = weatherSystem;
+}
 
 namespace {
 // Full-width controls line up with the shared column packer.
@@ -24,7 +33,7 @@ void CloudWidget::renderContent() {
     // ---- Sections: each must be self-contained (header + controls) so it can
     // ---- be moved as a whole into another column when the current one fills up.
     std::vector<ColumnSection> sections;
-    sections.reserve(6);
+    sections.reserve(7);
 
     auto drawMorphology = [this](const char* tableId,
                                  CloudMorphologySettings& morphology) {
@@ -255,9 +264,175 @@ void CloudWidget::renderContent() {
             "Localized storm-lightning illumination inside cloud volumes.");
     });
 
+    // 6: Dynamic weather / cloud evolution (Phase 3)
+    sections.emplace_back([this]() {
+        ImGui::Text("Weather Evolution");
+        ImGuiComponents::ColSeparator();
+        if (!weather) {
+            ImGui::TextWrapped(
+                "Bind a scene WeatherSystem to edit dynamic cloud evolution.");
+            return;
+        }
+        WeatherEvolution& evolution = weather->weatherEvolution();
+        WeatherEvolutionSettings& es = evolution.settings();
+        const WeatherEvolutionState& st = evolution.state();
+        ImGui::PushID("weather-evolution");
+
+        const char* modeNames[kWeatherEvolutionModeCount]{};
+        for (int i = 0; i < kWeatherEvolutionModeCount; ++i) {
+            modeNames[i] = weatherEvolutionModeDisplayName(
+                static_cast<WeatherEvolutionMode>(i));
+        }
+        int modeIndex = std::clamp(static_cast<int>(es.mode), 0,
+                                   kWeatherEvolutionModeCount - 1);
+        ImGuiComponents::FieldLabel(
+            "Mode",
+            "Disabled = legacy weather; Natural = conditions evolve from the\n"
+            "boundary conditions; Assisted = include user interventions;\n"
+            "Direct Override = forced experimental conditions.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::Combo("##Evolution Mode", &modeIndex, modeNames,
+                         kWeatherEvolutionModeCount)) {
+            es.mode = static_cast<WeatherEvolutionMode>(modeIndex);
+            weather->applyWeatherEvolutionSettings(es, false);
+        }
+
+        static int scenarioChoice = 0;
+        scenarioChoice = std::clamp(scenarioChoice, 0,
+                                    kWeatherScenarioCount - 1);
+        ImGuiComponents::FieldLabel(
+            "Scenario",
+            "Select evolving starting conditions (not a frozen look).");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::Combo("##Weather Scenario", &scenarioChoice,
+                     kWeatherScenarioNames,
+                     kWeatherScenarioCount);
+        if (ImGui::SmallButton("Apply Scenario (Reset)")) {
+            WeatherEvolutionSettings next = es;
+            applyWeatherScenario(
+                static_cast<WeatherScenario>(scenarioChoice), next);
+            weather->applyWeatherEvolutionSettings(next, true);
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Apply the selected scenario as evolving initial conditions\n"
+            "and reset the evolution state.");
+
+        ImGuiComponents::SliderFloatField(
+            "Evo Time Scale", &es.timeScale, 0.0f, 20.0f, "%.2fx",
+            "Simulated seconds per real second for the fixed-step evolution.");
+        ImGuiComponents::SliderFloatField(
+            "Fixed Step", &es.fixedStepSeconds, 0.05f, 2.0f, "%.2fs",
+            "Fixed deterministic evolution step (frame-rate independent).");
+        bool paused = weather->simulationPaused();
+        if (ImGui::Checkbox("Pause Simulation", &paused)) {
+            weather->setSimulationPaused(paused);
+        }
+        if (ImGui::SmallButton("Reset Evolution")) {
+            weather->resetWeatherEvolution();
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Reset altitude/cloud/front/storm state to the current settings'\n"
+            "initial conditions.");
+        int seedLow = static_cast<int>(es.seed & 0x7fffffffull);
+        ImGuiComponents::FieldLabel("Seed", "Deterministic evolution RNG seed.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::InputInt("##Evolution Seed", &seedLow)) {
+            es.seed = static_cast<uint64_t>(
+                          static_cast<uint32_t>(seedLow) & 0x7fffffffu) |
+                      1ull;
+            weather->applyWeatherEvolutionSettings(es, false);
+        }
+
+        ImGui::TextDisabled("Atmospheric Conditions");
+        ImGuiComponents::SliderFloatField(
+            "Humidity", &es.humidity, 0.0f, 1.0f, "%.2f",
+            "Relative humidity boundary condition (0 dry, 1 saturated).");
+        ImGuiComponents::SliderFloatField(
+            "Temp Offset", &es.temperatureOffsetC, -20.0f, 20.0f, "%.1f C",
+            "Offset added to the ambient/climate temperature.");
+        ImGuiComponents::SliderFloatField(
+            "Pressure Offset", &es.pressureOffsetHpa, -80.0f, 80.0f, "%.0f hPa",
+            "Offset added to standard pressure (1013 hPa).");
+        ImGuiComponents::SliderFloatField(
+            "Stability", &es.stability, 0.0f, 1.0f, "%.2f",
+            "Atmospheric stability: 0 unstable/convective, 1 stable.");
+        ImGuiComponents::SliderFloatField(
+            "Vertical Motion", &es.verticalMotion, -1.0f, 1.0f, "%.2f",
+            "Manual vertical-motion bias (updraft > 0, downdraft < 0).");
+        ImGuiComponents::SliderFloatField(
+            "Convection", &es.convectiveActivity, 0.0f, 1.5f, "%.2f",
+            "Convective activity driving towers and storm growth.");
+        ImGuiComponents::SliderFloatField(
+            "Wind Shear", &es.windShear, 0.0f, 1.5f, "%.2f",
+            "Vertical wind shear/outflow parameter.");
+
+        ImGui::TextDisabled("Development & Precipitation");
+        ImGuiComponents::SliderFloatField(
+            "Formation Rate", &es.cloudFormationRate, 0.1f, 4.0f, "%.2f",
+            "Cloud-water formation rate.");
+        ImGuiComponents::SliderFloatField(
+            "Growth Rate", &es.cloudGrowthRate, 0.1f, 4.0f, "%.2f",
+            "Cloud development / vertical organisation growth rate.");
+        ImGuiComponents::SliderFloatField(
+            "Dissipation Rate", &es.cloudDissipationRate, 0.1f, 4.0f, "%.2f",
+            "Evaporation / structural dissipation rate.");
+        ImGuiComponents::SliderFloatField(
+            "Precip Potential", &es.precipitationPotential, 0.0f, 1.0f,
+            "%.2f", "Precipitation efficiency potential (requires cloud water).");
+        ImGuiComponents::SliderFloatField(
+            "Storm Development", &es.stormDevelopment, 0.0f, 1.0f, "%.2f",
+            "Convective storm development potential.");
+        ImGui::Checkbox("Auto Precipitation", &es.autoPrecipitation);
+        ImGuiComponents::TooltipOnHover(
+            "Let the evolution drive the existing precipitation/lightning\n"
+            "targets when automatic precipitation is active.");
+
+        ImGui::TextDisabled("Front / Storm Cell");
+        ImGui::Checkbox("Front Enabled", &es.frontEnabled);
+        if (es.frontEnabled) {
+            ImGuiComponents::SliderFloatField(
+                "Front Dir", &es.frontDirectionDeg, -180.0f, 180.0f, "%.0f deg",
+                "Front normal direction in world XZ (degrees).");
+            ImGuiComponents::SliderFloatField(
+                "Front Speed", &es.frontSpeedKmh, 0.0f, 150.0f, "%.0f km/h",
+                "Front propagation speed along its normal.");
+            ImGuiComponents::SliderFloatField(
+                "Front Width", &es.frontWidthKm, 10.0f, 600.0f, "%.0f km",
+                "Front influence half-width.");
+            ImGuiComponents::SliderFloatField(
+                "Front Strength", &es.frontStrength, 0.0f, 1.0f, "%.2f",
+                "Front humidity/convection/coverage influence.");
+        }
+        ImGui::Checkbox("Storm Enabled", &es.stormEnabled);
+        if (es.stormEnabled) {
+            ImGuiComponents::SliderFloatField(
+                "Storm Radius", &es.stormRadiusKm, 20.0f, 800.0f, "%.0f km",
+                "Storm-cell spatial influence radius.");
+            ImGuiComponents::SliderFloatField(
+                "Storm Init", &es.stormInitialStrength, 0.0f, 1.0f, "%.2f",
+                "Initial storm strength on reset (then evolves).");
+        }
+        es.sanitize();
+
+        ImGui::TextWrapped(
+            "Stage: %s | H %.0f%% | T %.1f C | P %.0f hPa",
+            weatherEvolutionStageDisplayName(st.stage),
+            st.humidity * 100.0f, st.temperatureC, st.pressureHpa);
+        ImGui::TextWrapped(
+            "Wind %.1f,%.1f m/s | Conv %.2f | Dev %.2f | Rain %.2f | Storm %.2f | Vis %.1f km",
+            st.windX, st.windZ, st.convection, st.cloudDevelopment,
+            st.precipitationRate, st.stormIntensity, st.visibilityKm);
+        ImGui::TextWrapped(
+            "Front %.0f km / %.2f | Storm cell %.0f,%.0f km",
+            st.frontPositionKm, st.frontStrength,
+            st.stormCenterXKm, st.stormCenterZKm);
+        ImGui::PopID();
+    });
+
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {260.0f, 720.0f, 720.0f,
-                                                 720.0f, 220.0f, 540.0f};
+                                                 720.0f, 220.0f, 540.0f,
+                                                 760.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }
