@@ -104,7 +104,11 @@ Implemented:
 
 Explicitly excluded: full meteorological or Navier-Stokes atmospheric
 simulation, real-time external weather APIs, planetary climate, ocean currents/
-tides, full ecosystem growth/mortality/succession, replacement material/
+tides, full ecosystem growth/mortality/succession (Phase 10 now provides an
+optional, deterministic CPU ecosystem layer over these climate/Hydrology/
+environmental inputs; its contract is
+[`advanced-ecosystems-emergent-biomes.md`](advanced-ecosystems-emergent-biomes.md)),
+replacement material/
 hydrology/terrain renderers, new volumetric cloud simulation, erosion or
 geological-material simulation (missing prerequisites), and high-resolution
 weather textures/SSBOs.

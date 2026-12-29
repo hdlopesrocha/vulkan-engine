@@ -95,6 +95,21 @@ AtmosphereFogDensity, AtmosphereExtinction, PrecipitationDensity). These live
 controls are wired by `MyApp::syncOpenWorldTerrainWidget()` through
 `OpenWorldTerrainWidget::setAtmosphereWeatherLive()`.
 
+It also includes the **Ecosystems, Ecological Niches and Emergent Biomes
+(Phase 10)** section when an applied Open World field is available: enable,
+nine ecological presets, simulation years/regeneration/species diversity/
+competition radius/intensity/forest density/canopy/disturbance/seasonal/
+root-soil/grid-step controls, initial succession stage, disturbance type/fire
+mortality mode, one-way root/soil feedback, seed, per-species toggles,
+12-channel cached CPU diagnostic preview map (species suitability/biome
+composition/species density/canopy/competition/root-soil/succession/
+disturbance/forest floor/ground cover/seasonal response/species richness),
+debug resolution/profile selection, world X/Z sample readout and applied
+field summary. `MyApp::syncOpenWorldTerrainWidget()` publishes the active
+builder's `ecosystemField()`; `setEcosystemField()` invalidates the cached
+preview. These are CPU diagnostic channels, not new GPU debug views or
+render passes.
+
 The default-open **Performance Stats** panel also shows a compact SDF
 compression summary for the active scene (ratio, original/compressed KiB,
 templates/instances/symbols/reuse, CPU ms, max/RMS error and GPU cost estimate)

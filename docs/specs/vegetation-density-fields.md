@@ -385,3 +385,12 @@ environmental gating rather than replacing their renderers. SDF grass density
 tiers are quantized; no new GPU density field, material sampler, water
 coupling or runtime LOD band switching exists. Disabled mode preserves the
 legacy behavior.
+
+## Phase 10 ecosystem consumption
+
+The optional Phase 10 `EcosystemField`
+([`advanced-ecosystems-emergent-biomes.md`](advanced-ecosystems-emergent-biomes.md))
+consumes this field read-only and multiplies its existing tree/ground-cover
+density by continuous ecosystem placement/spacing/generation guidance in the
+existing `TreeImpostor` placement and `VegetationSampler` grass sampling path;
+Phase 3 profiles, density formulas and default-off parity are unchanged.

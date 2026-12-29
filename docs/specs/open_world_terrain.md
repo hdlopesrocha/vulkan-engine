@@ -62,11 +62,12 @@ terrain-aware hydrology. Default
 construction chooses Classic fBM and initializes both terrain blocks from
 `OpenWorldTerrainConfig`. Editing one block never changes the others;
 `sanitize()` clamps/repairs invalid values, including the environment/formation,
-vegetation density, linear feature and climate blocks. The `.vkscene`
+vegetation density, linear feature, climate, erosion and Phase 10
+`ecosystem` (`EcosystemConfig`) blocks. The `.vkscene`
 `terrainConfiguration` codec reads optional `environmentField` (with optional
 `geologicalFormation` nested object), `vegetationDensity`, `linearFeatures`,
-`hydrology`, `climate` and `erosion` objects and writes them deterministically; documents without them
-keep the disabled defaults. The vegetation density contract is
+`hydrology`, `climate`, `erosion` and `ecosystem` objects and writes them
+deterministically; documents without them keep the disabled defaults. The vegetation density contract is
 [`vegetation-density-fields.md`](vegetation-density-fields.md); the Phase 4
 linear feature contract, curve/profile/route/terrain-grid/material/clearance
 rules and open-load order are
@@ -76,7 +77,9 @@ Phase 5 hydrology contract is
 climate/weather/seasonal contract is
 [`climate-weather-seasonal-systems.md`](climate-weather-seasonal-systems.md);
 the Phase 6 landscape evolution/erosion contract is
-[`landscape-evolution-erosion.md`](landscape-evolution-erosion.md).
+[`landscape-evolution-erosion.md`](landscape-evolution-erosion.md); the
+Phase 10 ecosystem/emergent-biome contract is
+[`advanced-ecosystems-emergent-biomes.md`](advanced-ecosystems-emergent-biomes.md).
 
 Per-tab ownership and build flow:
 
@@ -110,9 +113,10 @@ Per-tab ownership and build flow:
    selected/final surface, map box and selected generator water level through
    `OpenWorldTerrain::createEnvironmentField()` when `environment.enabled`,
    `formation.enabled`, `vegetationDensity.enabled`,
-   `linearFeatures.enabled`, `hydrology.enabled` or `climate.enabled` is active
+   `linearFeatures.enabled`, `hydrology.enabled`, `climate.enabled`,
+   `erosion.enabled` or `ecosystem.enabled` is active
    (sharing the formation evaluator, auto-building for vegetation/linear
-   features/hydrology/climate even when the standalone field is off, and adding
+   features/hydrology/erosion/ecosystem even when the standalone field is off, and adding
    an 8192-entry exact-point cache if the caller left capacity at zero); it is
    exposed by `SceneContentBuilder::environmentField()` and the field itself
    never mutates terrain/SDF. When `climate.enabled` is true, a pre-road
@@ -131,7 +135,18 @@ Per-tab ownership and build flow:
    `VegetationDensityField` evaluated from that same field and exposes it via
    `SceneContentBuilder::vegetationDensityField()`; the scene forest build
    receives it by shared pointer and the raymarch grass sampling job attaches
-   it for that build. The same network is exposed by
+   it for that build. When `ecosystem.enabled` is true, after the final
+   environmental/climate/hydrology state is built, `OpenWorldTerrain`
+   constructs one shared read-only `EcosystemField` from that field
+   (`createEcosystemField()`), exposes it via
+   `SceneContentBuilder::ecosystemField()`/`SceneDocumentScene`, logs cells,
+   grid step, profiles, preset, simulation steps, mean canopy/diversity,
+   disturbed cells, memory and build time, and maps the preset's three
+   renderer tree families through `useSpeciesProfiles`/`familySpecies`; the
+   existing tree placement multiplies Phase 3/8 density by ecosystem tree
+   family placement/spacing/generation/scale guidance and the raymarch grass
+   sampling job multiplies ground-cover density by the ecosystem field.
+   Disabled ecosystem allocates nothing and leaves existing placement exact. The same network is exposed by
    `SceneContentBuilder::linearFeatureNetwork()`, passed to the grass job and
    `BuildSettings::linearFeatures`, used for curved vegetation clearance, and
    painted onto the opaque terrain via `PaintSignedDistanceOperation` +
@@ -232,11 +247,17 @@ deterministic weather seed, latitude/base temperature/seasonal amplitude/lapse,
 annual precipitation/orographic/rain-shadow/elevation-gain strengths, regional
 moisture/humidity, wind shelter/gust, solar strength, snowline offset,
 hydrology influence, 10-channel cached CPU debug preview with world X/Z sample
-readout and applied field summary), and a read-only diagnostic sample readout
+readout and applied field summary), an **Ecosystems, Ecological Niches and
+Emergent Biomes (Phase 10)** section (enable, nine presets, simulation/
+regeneration/diversity/competition/forest-density/canopy/disturbance/seasonal/
+root-soil/grid-step controls, natural or forced succession stage, disturbance
+type/fire mortality mode, root/soil feedback toggle, seed, per-species profile
+toggles, 12-channel cached CPU preview with resolution/profile selection,
+world X/Z sample readout and applied summary), and a read-only diagnostic sample readout
 at an entered world X/Z plus a cached CPU geological debug-map preview
 (formation class, regional/ridge/valley/erosion influence, layer distribution,
 refinement band); the applied field, vegetation density field, linear-feature
-network, hydrology field and climate field pointers are passed on the main
+network, hydrology field, climate field and ecosystem field pointers are passed on the main
 thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
 `MyApp::syncActiveClimate()` applies the active Open World climate config once
 per applied field to the active scene WeatherSystem (existing presets/
@@ -384,6 +405,20 @@ from tab switching or mere draft edits.
   rebuilt final hydrology vs explicit reuse, existing road features are
   preserved/re-evaluated, and original terrain is restored when disabled.
 
+- `scripts/test_ecosystem_field.sh` (`tests/ecosystem_field_test.cpp`, 312
+  checks): Phase 10 ecosystem config/preset/sanitize/JSON/OpenWorld
+  `terrainConfiguration.ecosystem` codec and scene isolation, disabled/invalid
+  fields, 12 species profiles and sanitize, synthetic dry hillside/humid
+  valley/riverbank/alpine/grassland/shrubland/dense-forest fixtures, continuous
+  niches and biome weights, competition/canopy/shade/forest floor, bounded
+  root/soil outputs and source immutability, succession/disturbance/recovery,
+  seasonal no-rebake/no-regeneration, spatial coherence/clearings, large/
+  translated coordinates, non-finite/clamping, chunk boundaries, incremental
+  `rebuildRegion` and placement helpers. Companion `scripts/bench_ecosystem.sh`
+  and `scripts/generate_ecosystem_maps.sh` write fresh benchmark JSON and
+  12-channel both-generator maps under `logs/advanced-ecosystems-emergent-biomes/`;
+  Maximum-mode runtime evidence is under the same task folder; see
+  [`../reports/advanced_ecosystems_emergent_biomes.tex`](../reports/advanced_ecosystems_emergent_biomes.tex).
 - Maximum-mode Open World land-hole screenshots were fixed by restricting the
   global material-displacement activation scan in `MyApp::preRenderPass()` to
   materials referenced by the published raymarch table; SDF octree compression

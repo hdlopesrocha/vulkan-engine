@@ -1,0 +1,46 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=4.5cm] (config) at (2.2,7.2)
+    {\textbf{EcosystemConfig}\\\code{terrainConfiguration}\\\code{ecosystem}\\ disabled default, 9 presets, grid step, ecology controls, species mask};
+  \node[cpu,text width=4.5cm] (inputs) at (7.7,7.2)
+    {\textbf{Existing shared inputs}\\\code{EnvironmentalField}\\ Phases 1--6 geology/soil/rock,\\ hydrology, erosion context, Phase 8 climate/season};
+  \node[cpu,text width=4.5cm] (catalog) at (13.2,7.2)
+    {\textbf{12 species profiles}\\\code{EcosystemSpeciesCatalog}\\ niche/structure/reproduction/root-soil traits, biome affinities, preset tree families};
+  \node[phase,text width=4.5cm] (bake) at (2.2,3.9)
+    {\textbf{Deterministic bake}\\\code{EcosystemField}\\ one-time environment sample, continuous geometric-mean niches, 1--64 damped steps, local competition, succession, coherent disturbance/recovery};
+  \node[phase,text width=4.5cm] (state) at (7.7,3.9)
+    {\textbf{Per-cell state}\\\code{EcosystemSample}\\ canopy/structure/light, forest floor/clearings, diversity, 9 continuous biome weights, bounded one-way root/soil outputs};
+  \node[io,text width=4.5cm] (query) at (13.2,3.9)
+    {\textbf{O(1) queries + debug}\\\code{sampleSpecies}\\\code{sampleTreeFamily}\\\code{sampleGroundCover}\\ seasonal query (no rebake), \mbox{\code{rebuildRegion}}, 12 CPU channels};
+  \node[phase,text width=4.5cm] (trees) at (2.2,0.6)
+    {\textbf{Existing tree pipeline}\\\code{findBiomeForests},\\\code{BiomeForestBuilder}\\ density $\times$ multiplier, spacing/generation/scale guidance, existing 9-layer assets/impostors/LOD};
+  \node[phase,text width=4.5cm] (grass) at (7.7,0.6)
+    {\textbf{Existing grass/SDF}\\\code{buildVegetationSamples}\\ world-space seed, ground-cover density/gate $\times$ ecosystem, existing SDF vegetation renderer};
+  \node[io,text width=4.5cm] (diag) at (13.2,0.6)
+    {\textbf{Open World + evidence}\\\code{OpenWorldTerrainSettings}\\\code{OpenWorldTerrainWidget}\\ controls/species toggles/readout, 12-channel map; tests, benchmark, maps, Maximum runtime};
+  \draw[flow] (inputs) -- (bake);
+  \draw[flow] (catalog) -- (bake);
+  \draw[flow] (config) -- (bake);
+  \draw[flow] (config) -- (query);
+  \draw[flow] (bake) -- (state);
+  \draw[flow] (state) -- (query);
+  \draw[flow] (state) -- (trees);
+  \draw[flow] (state) -- (grass);
+  \draw[flow] (query) -- (trees);
+  \draw[flow] (query) -- (grass);
+  \draw[flow] (query) -- (diag);
+  \draw[flowd] (trees) -- (grass);
+  \node[note,anchor=west,text width=15.4cm] at (0.0,-1.95)
+    {Deterministic CPU approximation (grid competition/succession, lightweight disturbance, bounded one-way root/soil feedback); zero GPU resources, passes, textures or bindings are added};
+  \node[note,anchor=west,text width=15.4cm] at (0.0,-2.75)
+    {Disabled config allocates no field and preserves legacy placement; seasonal queries never rebake/regenerate structure, and source terrain/climate/hydrology/erosion fields are read-only};
+\end{tikzpicture}
+\caption{Phase 10 ecosystem and emergent-biome data flow. The optional
+scene-local CPU field samples the final Phase 1--8 environmental/climate/
+hydrology state once, evaluates continuous niches and deterministic
+competition/succession/disturbance/forest-floor/root-soil state, and answers
+\(\mathcal{O}(1)\) seasonal/placement/debug queries for the existing tree and
+grass/SDF placement pipelines without adding a second renderer.}
+\label{fig:ecosystem-emergent-biomes}
+\end{figure}

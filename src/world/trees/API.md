@@ -279,3 +279,8 @@ See [`species/API.md`](species/API.md) for the 30-entry enum, new profile blocks
 `RootArchitecture`, `RootMode`, `BotanicalFeatureProfile`), extended
 `TreeAgeProfile`/`TrunkProfile`/`VariationProfile` fields and the
 `treeSpecimenParameters` / `applyTreeSpeciesVariation` applicators.
+
+## Ecosystem placement parameters
+
+- `tree::findBiomeForests(const HeightMap&, const BoundingBox&, size_t, const ForestMask*, const MaterialVegetationContext*, bool, const VegetationDensityField* = nullptr, const LinearFeatureNetwork* = nullptr, const EcosystemField* ecosystemField = nullptr)` — optional Phase 10 placement/spacing/generation/scale guidance with default-off null parity.
+- `sceneforest::BuildSettings::ecosystem` (`std::shared_ptr<const EcosystemField>`) and `OpenWorldTerrain::createEcosystemField()`/`ecosystemField()`; see `src/world/trees/TreeImpostor.hpp` and `src/world/scenes/components/OpenWorldTerrain.hpp`.

@@ -163,6 +163,17 @@ ids, and returns the four forest archetypes. The companion
 `MaterialMixLibrary`. Scene-level details are documented in
 [`../scenes/README.md`](../scenes/README.md).
 
+## Phase 10 ecosystem coupling
+
+When the optional Phase 10 `EcosystemField` is shared with the live grass
+placement path (`app::buildVegetationSamples` optional last parameter), each
+candidate multiplies its existing Phase 3/8 environmental density by the
+ecosystem ground-cover `placementMultiplier` (or `density` when no Phase 3
+field is active), uses the ecosystem seed/world-space placement hash, and uses
+the ecosystem ground-cover gate for clump/spatial weighting and
+`bucket.densities`. The existing material/rule sampling, SDF grass primitive,
+clump field, scoped/full rebuild equality and default legacy path are unchanged
+when the pointer is null.
 ## Cross-links
 
 - Material evaluation: [`../materials/README.md`](../materials/README.md)

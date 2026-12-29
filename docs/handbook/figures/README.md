@@ -33,6 +33,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `geological-formation.tex` | Phase 2 four-band geological formation, final conservative heightfield wrapper, shared field metadata and diagnostics. | 18 |
 | `linear-features.tex` | Phase 4 variable-width curves/profiles, route planning, conservative road wrapper and existing-material/vegetation integration. | 18 |
 | `hydrology.tex` | Phase 5 deterministic terrain-derived hydrology: priority-flood/D8/MFD routing, watersheds, river/lake network, influence fields and existing-water/road/vegetation seams. | 18 |
+| `ecosystem-emergent-biomes.tex` | Phase 10 ecosystem/emergent-biome flow: optional `EcosystemConfig`/12-profile catalogue over shared Phase 1--8 fields, deterministic `EcosystemField` niches/competition/succession/disturbance/forest floor/root-soil/biomes, O(1) placement/seasonal/debug queries and existing tree/grass/SDF pipeline integration. | 18 |
 | `climate-weather-seasonal.tex` | Phase 8 spatial climate/weather/seasonal model: ClimateField bake + O(1) queries, existing weather mapping, hydrology/vegetation/field integration and SkyUniform snow/wetness reuse. | 18 |
 | `landscape-evolution-erosion.tex` | Phase 6 landscape evolution: deterministic hydraulic/thermal/weathering/sediment/deposition flow, preserved original/evolved heights and ErodedTerrainSurface conservative SDF wrapper. | 18 |
 | `weather-pipeline.tex` | Scene-environment weather inputs and output blocks. | 19 |

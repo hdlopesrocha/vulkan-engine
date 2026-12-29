@@ -1066,3 +1066,24 @@ ambient on cards/impostors remains as the base term multiplied by the shared
 sky tint. Vegetation placement, LOD, impostor capture and seasonal foliage
 tint are unchanged. See
 \fpath{docs/specs/physical-atmosphere-sky-volumetrics.md}.
+
+\paragraph{Phase 10 ecosystem and emergent-biome coupling.}
+When an optional scene-local \code{EcosystemField} is active, the existing
+tree placement in \code{findBiomeForests}/\code{findFamilyForest} multiplies
+its Phase 3/8 density by the continuous ecosystem tree-family placement
+multiplier, respects ecosystem profile spacing across candidate and cross-family
+checks, applies deterministic generation/scale guidance with profile age
+variation, and (through \code{OpenWorldTerrain}'s existing
+\code{BuildSettings::useSpeciesProfiles}/\code{familySpecies}) maps the three
+renderer families to the preset's existing \code{TreeSpeciesId} profiles. The
+existing nine canonical layers, authored \code{.vktree} assets, SDF tree
+unions, cards, facets and impostor atlases remain authoritative; null
+ecosystem preserves exact legacy placement. \code{app::buildVegetationSamples}
+accepts an optional shared \code{EcosystemField} through
+\code{PendingRaymarchSamples}/\code{MyApp}; it multiplies existing
+ground-cover density by the ecosystem placement multiplier/density, applies a
+world-space placement seed and spatial/clump gate, and records ecosystem-based
+SDF density weights while preserving scoped/full rebuild equality and the
+existing SDF vegetation builder/renderer. Phase 10 adds no new tree/grass
+renderer, per-frame global simulation or GPU resources. See
+\fpath{docs/specs/advanced-ecosystems-emergent-biomes.md}.

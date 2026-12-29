@@ -74,3 +74,18 @@ runtime.
 - `TreeDocument` v2 (`vulkan-tree`) and `FoliageDocument` v2 (`vulkan-foliage`) serialize botanical/root/feature/cavity/season/LOD metadata; v1 documents load transparently with neutral defaults. `.vkmodel` export remains `ModelDocument` v1: procedural materials, branch/root/trunk capsules, foliage/flower/fruit ellipsoid proxies, cavity `cut` operations, impostor solids, LOD summaries in `extraFields.tree.lods` and deterministic stats/hash via `TreeExportStats`.
 - `TreeValidationCatalog` exposes 30 entries x five stages (150) and seven camera presets with output paths under `assets/trees/library/<slug>/` and `assets/models/trees/library/<slug>/`; `scripts/generate_tree_assets.sh` (and `tests/tree_document_test.cpp --generate-assets/--generate-library/--generate-all`) runs the headless export pipeline without launching the app.
 - See `docs/specs/procedural_tree.md`, `docs/specs/tree-document.md`, `docs/specs/foliage.md` and `docs/tree_lab_botanical_evolution.tex`.
+
+## Phase 10 ecosystem guidance
+
+`tree::findBiomeForests` and `findFamilyForest` accept an optional shared
+`const EcosystemField*` (null by default) alongside the Phase 3 density field
+and Phase 4 linear-feature clearances. With an active ecosystem field, each
+candidate multiplies its existing density by the ecosystem tree-family
+placement multiplier, uses the strongest enabled tree/small-tree profile
+spacing, applies deterministic age-variation generation/scale guidance, and
+participates in cross-family spacing. `sceneforest::BuildSettings` carries the
+shared field and, when present, `OpenWorldTerrain` enables the existing
+species-profile path (`useSpeciesProfiles` + mapped `familySpecies` for the
+three renderer families). The nine canonical tree layers, authored `.vktree`
+library, SDF/impostor/card architecture and default legacy behavior are
+unchanged when the pointer is null.

@@ -94,8 +94,12 @@ See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
   extending the Main heightmap around the camera.
 - `OpenWorldTerrainConfig` (`OpenWorldTerrainConfig.hpp`): real-world scale
   constants and `terrainParameters()`/`fibonacciParameters()`.
-- `OpenWorldTerrainSettings` (`OpenWorldTerrainSettings.hpp`): per-tab
-  algorithm settings and `readConfiguration()`/`writeConfiguration()`.
+- `OpenWorldTerrainSettings` (`OpenWorldTerrainSettings.hpp`): per-tab algorithm
+  settings plus environment/vegetation/linear/hydrology/climate/erosion and
+  Phase 10 `EcosystemConfig ecosystem;` (default disabled; `sanitize()` calls
+  `ecosystem.sanitize()`; `readConfiguration()`/`writeConfiguration()`
+  read/write `terrainConfiguration.ecosystem` with
+  `EcosystemConfig::fromJson()/toJson()`).
 - `GlobalTrees` (`GlobalTrees.hpp`), `BiomeForestBuilder`/`BiomeForestAssets`/
   `BiomeForestBuildSettings`/`BiomeTreeCache`/`PlantCache`: shared forest and
   plant model caches/builders and late-binding drain assets.

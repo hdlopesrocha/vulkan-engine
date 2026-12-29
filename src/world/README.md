@@ -18,6 +18,12 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 | [`characters/`](characters/README.md) | Character instances, deterministic walking/running gait, procedural locomotion/balance/IK/gesture runtime, analytic ground surfaces and Human Walk/Locomotion Animation Studio project builders. |
 | [`layers/`](layers/README.md) | Scene `Layer` container, renderer type and impostor/foliage layer descriptors. |
 | [`terrain/`](terrain/README.md) | Open World terrain generators and shared heightfield/SDF helpers: Classic fBM `OpenWorldSurface`, independent `FibonacciTerrainSurface`/`FibonacciCurveNetwork`, parameters, and `TerrainColumnGrid`. |
+| `environment/` | Scene-local CPU `EnvironmentalField`, geological formation/surface wrappers, geological/soil classes and property masks (Phases 1–2). |
+| `climate/` | Optional Phase 8 deterministic spatial `ClimateField`, terrain orography/wind/moisture/snow/season queries, presets and config/codec. |
+| [`ecosystem/`](ecosystem/README.md) | Optional Phase 10 deterministic CPU `EcosystemField`: species profiles/niches, competition, succession, disturbance/recovery, forest structure/floor, root/soil outputs, continuous biomes and placement-debug queries. |
+| `erosion/` | Optional Phase 6 `ErosionField` hydraulic/thermal/weathering/sediment solver and `ErodedTerrainSurface` conservative wrapper. |
+| `hydrology/` | Optional Phase 5 terrain-aware hydrology routing/rivers/lakes/wetlands, water stamping and road interaction. |
+| `linear/` | Optional Phase 4 terrain-aware road/path curves, profiles, route planning and `RoadModifiedTerrainSurface`. |
 | [`scenes/`](scenes/README.md) | Scene documents (`Scene`, `LocalScene`, `RemoteScene`), generic document builders/components, `.vkmodel` landmark documents, forest builders/caches, test catalogue and offline Blender export. |
 
 `SceneManager`, `SceneTab`, `SceneTypeRegistry` and `SceneMaterialController`

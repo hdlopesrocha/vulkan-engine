@@ -1,0 +1,692 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Advanced Ecosystems, Ecological Niches and Emergent Biomes\\\large Phase 10 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Advanced Ecosystems, Ecological Niches and Emergent Biomes: Phase 10 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} deterministic, spatially coherent CPU ecosystem and
+emergent-biome layer over the existing Open World terrain, environmental,
+climate, hydrology, erosion, vegetation, tree, grass/SDF, material and weather
+systems, with default-off exact parity, Open World controls/debug maps,
+synthetic ecological tests, benchmark and Maximum-quality runtime evidence.\par
+\noindent\textbf{Prerequisite verification:} the repository, \fpath{AGENTS.md},
+Phases 1--6, 8 and 9 implementations and reports, the existing
+\code{VegetationDensityField}, tree/forest placement/impostor/LOD pipeline,
+\code{VegetationSampler} grass/SDF path, \code{OpenWorldTerrain},
+\code{OpenWorldTerrainWidget}, material/climate shading seams and script/test
+conventions were audited before editing. \textbf{Phase 7 geological material
+formation is still missing} (no specification, report or runtime): Phase 10
+uses only the existing Phase 1--2 geological/soil classes, rock exposure,
+hardness and formation metadata and does not fabricate a Phase 7 interface.
+All 32 existing \code{EnvironmentProperty} bits were already occupied, so Phase
+10 adds no new bit and no replacement environmental field.\par
+\noindent\textbf{Approximation boundary:} this is a procedural ecological
+approximation for landscape structure, composition and existing-placement
+guidance, not validated ecosystem science or an individual-based forest model.
+Grid-level competition, damped succession, deterministic disturbance/recovery
+and bounded one-way root/soil feedback are explicit approximations; the
+\code{Fire} disturbance entry is a simple mortality mode, not a wildfire
+model.\par
+\noindent\textbf{Evidence tags:} \code{[M]} measured engine/benchmark/log data,
+\code{[D]} decoded diagnostic maps, \code{[S]} source/build inspection,
+\code{[E]} bounded estimate. Host wall times are host-dependent and all GPU
+claims are 1280$\times$720 evidence on the reference Radeon 680M host (parallel
+1920$\times$1080 headless runs hang on this host and are not claimed).\par
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture audit and prerequisite verification}
+
+The live Open World already had a layered deterministic foundation that Phase
+10 extends rather than replaces:
+\begin{itemize}
+\item Phase 1--2 \code{EnvironmentalField} and \code{GeologicalTerrainSurface}
+provide selected-height-function sampling, geological/soil classes, rock
+exposure/hardness, soil depth, static moisture, formation class/structure,
+water proximity, climate/hydrology attachment and property masks.
+\item Phase 3 \code{VegetationDensityField} provides continuous profile
+suitability, world-space density and clearance; Phase 4 linear features supply
+curved vegetation clearance; Phase 5 hydrology supplies water proximity,
+wetland/flood/channel state; Phase 6 erosion supplies optional evolved terrain
+and erosion context; Phase 8 \code{ClimateField} supplies spatial temperature,
+precipitation, orographic/rain-shadow, wind, solar, snow, moisture and
+seasonal response.
+\item Existing tree placement lives in \code{src/world/trees/TreeImpostor.cpp}
+(\code{findBiomeForests}/\code{findFamilyForest}) with \code{BiomeForestBuilder}
+and \code{BiomeForestBuildSettings}, shared \code{BiomeTreeCache} models,
+nine canonical layers (three families $\times$ three generations), SDF tree
+unions, cards and impostor atlases. Existing species-profile selection already
+exists through \code{BuildSettings::useSpeciesProfiles}/\code{familySpecies}
+for the three renderer families.
+\item Existing grass/SDF placement lives in
+\code{src/app/controllers/VegetationSampler.cpp} over the raymarch table,
+sharing buckets with \code{PendingRaymarchSamples}/\code{MyApp} and driving
+the existing \code{SdfVegetationSceneBuilder}/SDF renderer.
+\item \code{OpenWorldTerrainSettings} already hosts independent
+environment/formation, vegetation density, linear feature, hydrology, climate
+and erosion blocks and serializes them under \code{terrainConfiguration};
+\code{OpenWorldTerrain} sequences the fields and forest, and
+\code{OpenWorldTerrainWidget} edits a per-tab draft with Apply/Reset.
+\item All 32 \code{EnvironmentProperty} bits (0--31) were already assigned by
+Phases 1, 2, 5 and 8; no free bit existed for an ecosystem mask.
+\end{itemize}
+Phase 7 geological material formation remains absent from the repository,
+git history and report archive; that missing dependency is recorded here and in
+the specification rather than fabricated. No previous ecosystem report,
+ecosystem module or ecosystem task log existed.
+
+\section{Scope, design boundaries and phased integration}
+
+Phase 10 adds one new Vulkan-free module at \fpath{src/world/ecosystem/} and
+optional hooks in existing Open World/tree/grass/widget files. The design
+follows the established Phase 1--9 pattern:
+\begin{enumerate}
+\item \textbf{Scene-local, deterministic CPU model.} \code{EcosystemField} is
+built once from the final shared \code{EnvironmentalField}; it owns no Vulkan
+objects, textures, descriptor bindings, SSBOs, pass or global mutable state.
+\item \textbf{Default-off exact legacy parity.} \code{EcosystemConfig::enabled}
+defaults to false. Disabled builds allocate no field (`valid()==false`, 1.5\,$\mu$s
+construction in the benchmark), log no ecosystem line and leave all existing
+tree/grass/render placement bit-for-bit on the legacy path.
+\item \textbf{No replacement placement/renderer.} Existing Phase 3/8 densities
+are multiplied by continuous ecosystem multipliers and each candidate uses
+ecosystem spacing/generation/scale guidance; existing SDF grass, tree asset,
+card/impostor/LOD and material/shader paths are retained. No separate tree or
+grass renderer is introduced.
+\item \textbf{Bounded work.} Simulation has at most 64 fixed deterministic
+steps, local neighbourhood competition within at most three grid cells,
+$\mathcal{O}(1)$ bilinear queries, offline incremental region rebuild, and no
+per-frame global simulation. Seasonal/weather queries are analytic and do not
+rebake or regenerate structure.
+\item \textbf{Explicit one-way feedback.} Root/soil effects are staged bounded
+outputs stored inside the ecosystem field and used for ecological suitability
+and placement/debug outputs; they never mutate source terrain, climate,
+hydrology, erosion or environmental fields.
+\item \textbf{Existing renderer species profiles.} Presets map the three
+existing renderer tree families to existing \code{TreeSpeciesId} profiles via
+\code{BuildSettings::useSpeciesProfiles}/\code{familySpecies}; the nine-layer
+asset/impostor architecture is unchanged.
+\item \textbf{Diagnostics as CPU channels.} The widget preview and offline
+generator expose 12 documented diagnostic channels by CPU resampling; they are
+not global GPU debug IDs and allocate no GPU resources.
+\end{enumerate}
+
+\section{Species profiles and ecological niches}
+
+\code{EcosystemSpeciesProfile} (one public type per header, matching
+\code{.cpp}) stores ecological, structural, visual, reproduction, succession
+and root/soil parameters:
+\begin{itemize}
+\item continuous niche ranges for temperature, precipitation, moisture,
+elevation, slope, solar exposure, understory light, wind exposure, water
+proximity, soil fertility, rock exposure and rock hardness, plus flooding,
+drought, snow and shade tolerance;
+\item structural/visual description (vegetation layer, structural layer,
+primary biome, tree family, mature height, crown/trunk/root dimensions,
+spacing, age variation, crown/branch density, growth/competitive ability,
+water use, deciduous flag, seasonal colours, variation, leaf/wind parameters);
+\item reproduction/succession/sensitivity fields (seed production/dispersal,
+germination moisture/temperature, establishment/regeneration, pioneer/climax
+affinity, succession range, fire/windthrow/drought sensitivity, base/max
+density, clustering, preferred scale/generation);
+\item fixed-size compatibility arrays for 7 geological classes, 6 soil classes,
+8 formation classes and all 9 biomes. \code{sanitize()} clamps ranges, repairs
+inverted bounds/arrays and fills missing identifiers.
+\end{itemize}
+The immutable catalogue \fpath{src/world/ecosystem/EcosystemSpeciesCatalog.cpp}
+defines 12 representative profiles across tree, small-tree, shrub, grass and
+ground-cover/forest-floor layers: Mediterranean cork oak, temperate broadleaf
+oak, montane conifer, riparian willow, alpine juniper, holm oak, Mediterranean
+scrub, grassland meadow, wetland sedge, forest fern, forest moss and alpine
+heath. Tests verify unique ids, ordered ranges, density/reproduction validity,
+biome-affinity array sizes and sanitize robustness.
+
+Niche suitability is a continuous response, evaluated at unit understory light
+during the base bake and re-evaluated with canopy light for each simulation
+step/query:
+\begin{equation}
+n(t) = \Big(\prod_k f_k(x)\Big)^{1/K}\cdot p_{\mathrm{drought}}\cdot p_{\mathrm{waterBody}},
+\end{equation}
+where each $f_k$ is a linear plateaus/smooth range response over the profile's
+minimum/preferred/maximum range (temperature, precipitation, moisture,
+elevation, slope, solar, wind, water proximity, fertility, rock exposure,
+hardness, light, snow tolerance and class-weight average), and
+$p_{\mathrm{drought}}$ only applies a bounded penalty for hot/dry stress.
+Shade-tolerant understory profiles relax the open-sky solar factor in favour
+of canopy light; no hard threshold mask is used. Understory-light, competition,
+succession, disturbance, canopy, seasonal and feedback multipliers then produce
+continuous per-species density, placement multiplier and relative suitability.
+The synthetic test fixtures confirm xeric scrub dominates a dry exposed hillside
+over mesic oak and fern; humid valley favours temperate oak/fern with canopy
+and litter; riverbank favours willow/sedge over upland oak/scrub; alpine favours
+juniper/heath over broadleaf oak; grassland favours meadow; and shrubland
+favours scrub over oak.
+
+\section{Deterministic ecosystem field and simulation model}
+
+\code{EcosystemField} samples the final \code{EnvironmentalField} with an
+explicit property mask (elevation, slope, orientation, geological/soil/
+formation classes, rock exposure/hardness, soil depth, moisture, formation/
+channel/water proximity/hydrology moisture/flood-wetland/erosion, climate
+temperature/precipitation/moisture/wind/solar/snow/rain shadow) on a
+world-space grid of step \code{resolutionMeters}:
+$W=\max(2,\lceil \mathrm{extent}_x/\mathrm{step}\rceil+1)$ (similarly $H$).
+Missing climate/hydrology uses deterministic finite fallbacks; water-body and
+water-proximity overrides are applied consistently. The field stores
+\code{CellEnvironment} plus per-species base suitability/density arrays and
+per-cell final arrays.
+
+The simulation is deterministic and order-independent:
+\begin{enumerate}
+\item \textbf{Base niche pass.} Compute base suitability without canopy light
+for every species/cell; initialize succession progress from
+\code{initialSuccessionStage} (natural bare start $-1 \rightarrow 0$), effective
+soil values and aggregate arrays.
+\item \textbf{Disturbance field.} When enabled, a deterministic blend of
+rotated and world-space value noise (seed XOR constants) is thresholded by
+intensity; type factors modulate windthrow by wind exposure, drought/fire by
+dryness and mortality neutrally; fire requires \code{fireEnabled}. Damage is
+bounded and spatially coherent, applied at one mid-simulation step.
+\item \textbf{Multi-step relaxation (1--64 steps).} At each step:
+(a) recompute canopy/light/crowding/root and local neighbour crowd/root using
+inverse-distance weights within $\pm$ at most 3 cells;
+(b) update continuous succession progress toward a thermal/water/soil/topography
+cap with a deterministic exponential approach modulated by
+\code{regenerationSpeed}; (c) update densities with geometric-mean niche,
+preset affinity weight, succession range factor, canopy light factor, local
+competition (crowding, root water stress and competitive ability),
+root/soil feedback, seasonal factor and woody density scale, using a damped
+fixed-point blend ($\alpha=0.35$ for multi-step updates) to avoid oscillation;
+(d) apply the bounded staged one-way effective soil moisture/fertility update
+derived from canopy/ground cover and root demand; (e) apply disturbance damage
+and reset disturbance age at the event step and increase age afterwards.
+\item \textbf{Finalize.} Recompute aggregate arrays and all final per-cell
+fields, summaries and mean biome coverage.
+\end{enumerate}
+Seasonal/weather query overloads accept \code{ClimateQueryState} and evaluate
+analytic modifiers only; they never write arrays or change memory. Non-finite
+coordinates are rejected, out-of-map queries clamp to finite boundary values,
+and \code{rebuildRegion()} recomputes final derived per-cell state from existing
+final species densities in an inclusive world XZ rectangle (rejecting invalid
+bounds) and is bit-identical to a full build in that region while preserving
+outside cells.
+
+\section{Emergent clustering, edges, clearings and forest structure}
+
+Emergent spatial structure comes from the interaction of continuous
+environmental gradients, deterministic grid noise/disturbance, local
+competition, species succession/competition traits and canopy light feedback:
+\begin{itemize}
+\item \textbf{Patches and edges:} species suitability varies continuously with
+terrain/climate/soil/water fields; competitive exclusion and local crowding
+create coherent stands and transition edges; spatial-coherence tests compare
+nearby vs distant canopy differences.
+\item \textbf{Clearings and open communities:} low canopy/grassland/shrubland
+presets keep low canopy coverage, high clearing fraction and exposed soil/rock,
+while dense Temperate Mixed Forest develops canopy height, heterogeneity and
+forest floor. Grassland can be compared directly against shrubland and forest.
+\item \textbf{Vertical structure:} per-cell \code{structuralCoverage[7]} stores
+emergent/canopy/sub-canopy/understory/shrub/ground/forest-floor cover derived
+from profile structural layers; canopy height is maturity-weighted woody height
+(young/succession-dependent); understory light is $\exp(-1.8\cdot\mathrm{canopy})$
+clamped to $[0.05,1]$.
+\item \textbf{Diversity and dominance:} Shannon effective species count/
+diversity and dominant species/suitability are computed over final densities;
+preset species diversity reduces single-species skew.
+\item \textbf{Expected Old World fixture contrast:} dry hillside canopy remains
+open ($<0.55$) with semi-arid composition; humid valley establishes oak/
+woodland canopy, fern/moss floor and temperate biome weight; riverbank has high
+water proximity and riparian/wetland weight; alpine canopy stays limited with
+alpine weight; dense forest develops canopy height, attenuated understory light,
+litter, moss/fern and diversity.
+\end{itemize}
+
+\section{Forest floor and canopy/understory representation}
+
+Final per-cell forest-floor outputs are explicit analytical functions of
+canopy, deciduous fraction, shrub/ground cover, effective moisture, profile
+height (moss vs fern), disturbance and recovery:
+\begin{itemize}
+\item leaf litter combines canopy and deciduous fraction/moisture plus shrub
+input; deadwood combines disturbance, unrecovered canopy mortality and canopy
+input; moss and fern combine their understory density with moisture and canopy
+cover (moss classified from profile height $<0.30$\,m, fern otherwise);
+\item exposed soil, rock coverage and clearing fraction derive from canopy
+openness, biomass, rock exposure/slope and grass/shrub cover;
+\item the aggregate \code{EcosystemSample} exposes canopy coverage/height,
+understory light, structural layer cover, shrub/grass/ground cover, leaf
+litter/deadwood/moss/fern/exposed soil/rock/clearing fractions, species
+diversity/dominance and dominant biome/weights;
+\item the existing SDF ground-cover/grass path consumes the ground-cover
+sample, while SDF tree/leaf-card/impostor rendering continues to use existing
+tree species/foliage pipelines; no replacement SDF forest-floor renderer is
+created.
+\end{itemize}
+The dense-forest fixture verifies canopy coverage $>0.35$, attenuated
+understory light, canopy height, litter/organic build-up and shade-tolerant
+fern/moss floor cover with fern structural layer \code{ForestFloor}.
+
+\section{Root/soil interactions and staged bounded feedback}
+
+Root/soil outputs are bounded and explicitly one-way:
+\begin{itemize}
+\item final \code{rootCohesion} comes from profile root radius/depth and
+water-use weighted final density; \code{soilMoistureRetention} combines canopy,
+litter and root cohesion; \code{runoffReduction} combines canopy, root cohesion
+and litter; \code{organicSoil} combines litter, deadwood and canopy;
+\code{erosionResistanceModifier} combines roots, canopy and litter; canopy
+shade exposes the canopy fraction;
+\item effective \code{soilMoisture} and \code{soilFertility} blend
+\code{env.moisture}/\code{env.baseSoilFertility} with bounded retention/organic
+gains minus bounded root demand scaled by \code{rootSoilInfluence}. The same
+staged values are updated inside each simulation step for subsequent ecological
+suitability, and again deterministically at cell finalisation;
+\item no write-back occurs to terrain, \code{EnvironmentalField},
+\code{ClimateField}, \code{HydrologyField} or \code{ErosionField}; tests sample
+the source environmental field before/after and verify unchanged moisture and
+bounded finite outputs, and root/soil-off tests verify different effective
+soil outputs while source fields remain immutable.
+\end{itemize}
+
+\section{Disturbance, succession and regeneration}
+
+Disturbance is lightweight and deterministic, not a physical wildfire or
+windthrow simulator:
+\begin{itemize}
+\item \code{EcosystemDisturbanceType}: None, Mortality, Windthrow, Drought and
+Fire. Fire is a future-extensible simple mortality mode enabled only when
+\code{fireEnabled=true}; \code{sanitize()} rewrites Fire without the flag and
+None with it. There is no ignition, fuel, spread, ember or smoke simulation.
+\item Damage is spatially coherent, scaled by intensity and type factor, applied
+at one mid-simulation step; woody species suffer windthrow-risk-weighted
+mortality, non-woody layers suffer lower mortality; succession is reduced,
+disturbance history recorded and age reset.
+\item Recovery is deterministic (\code{recoveryFactor} approaches 1 with
+regeneration-dependent time constant); deadwood inherits disturbance/unrecovered
+canopy; longer post-disturbance simulation time increases recovery and
+succession. Control/disturbed fixtures verify no canopy increase, suppressed
+succession, deterministic rebuild and higher recovery with longer time.
+\item Succession starts from natural bare ground or a forced stage; the
+succession progress advances toward a cap and reporting stages map continuous
+progress to Bare/Pioneer/Grass-Shrub/Young Woodland/Developing/Mature Forest.
+\end{itemize}
+
+\section{Continuous biome classification}
+
+Every cell stores nine normalized biome weights (Mediterranean woodland,
+temperate mixed forest, coniferous forest, alpine, grassland, shrubland,
+riparian woodland, wetland, semi-arid). A continuous environmental prior is
+evaluated from temperature, precipitation, moisture, elevation, water
+proximity/wetland, solar exposure, rock exposure, slope and wind, smoothed by a
+small $0.04$ floor. A species-affinity composition weights each enabled profile
+by density and climax affinity, sharpens/normalises affinity per species
+(squared affinity divided by its sum) and blends with the prior using a
+biomass-dependent blend factor. The dominant biome is the largest weight, never
+a hard classification boundary; `biomeCoverage()` reports spatial means.
+Tests compare wet/arid fields and verify meaningful composition shifts,
+normalized weights and continuous transitions, while the benchmark's nine
+presets show expected canopy/diversity/grass/root/organic differentiation.
+
+\section{Seasonal and climate coupling}
+
+Seasonal/climate coupling is analytic and non-destructive:
+\begin{itemize}
+\item \code{EcosystemField::baseQuery()} derives from the attached
+\code{ClimateField} config (or neutral defaults); \code{sample(...,
+ClimateQueryState, ...)}, \code{sampleSpecies(..., query, ...)},
+\code{sampleTreeFamily(..., query, ...)} and \code{sampleGroundCover(...,
+query, ...)} evaluate seasonal leaf drop, foliage tint, seasonal suitability,
+ground response, drought stress and snow coverage from the query;
+\item deciduous leaf loss follows winter drop scaled by
+\code{seasonalResponse}; tint blends spring/summer/autumn/winter profile
+colours and stays at summer colour when response is 0; ground/grass profiles
+modulate by climate seasonal factor/winter/snow; trees/woody profiles modulate
+more mildly; drought stress combines heat and dry stress;
+\item season/weather changes never rebake or modify species densities, canopy,
+canopy height, succession or root cohesion, and memory stays constant (tested
+by memory-before/after and structural equality checks); there is no forest
+regeneration triggered by season changes;
+\item with no attached climate field, the field uses deterministic terrain/
+elevation-derived fallback climate so ecosystem behavior remains well-defined
+when climate is disabled.
+\end{itemize}
+
+\section{Existing placement and rendering pipeline integration}
+
+\paragraph{Tree placement.} \code{sceneforest::BuildSettings} gains a shared
+immutable \code{EcosystemField} pointer forwarded by \code{BiomeForestBuilder}
+into \code{tree::findBiomeForests(..., const EcosystemField* = nullptr)}. In
+both coarse/lattice and fine forest paths, an active field multiplies the
+existing Phase 3/8 density by the ecosystem tree-family placement multiplier
+(or ecosystem density without Phase 3), applies profile spacing and
+cross-family spacing, and sets deterministic generation and scale guidance
+with profile age variation. \code{OpenWorldTerrain} enables existing
+\code{useSpeciesProfiles} and maps family 0/1/2 to the preset's existing
+\code{TreeSpeciesId}; the nine-layer forest asset/impostor/LOD architecture is
+unchanged. Null pointer preserves exact legacy behavior.
+
+\paragraph{Grass/SDF placement.} \code{app::buildVegetationSamples} accepts an
+optional shared \code{const EcosystemField*}; \code{PendingRaymarchSamples}
+and \code{MyApp} pass the active builder's field to the background sampling
+job. Each candidate multiplies existing environmental density by ecosystem
+ground-cover placement multiplier/density, uses ecosystem world-space seed,
+spatial/clump gate and SDF density weight, and retains existing stochastic
+rounding/scoped-full rebuild equality and SDF vegetation scene/renderer.
+
+\paragraph{Materials/weather.} No replacement material/renderer/shader path or
+new GPU binding is added. Existing Phase 8 climate/snow/wetness and Phase 9
+sky/fog/cloud/lighting paths continue to provide rendered appearance; the
+ecosystem preset adjusts renderer tree species profiles through the existing
+species system and placement through existing density/impostor/SDF paths.
+
+\paragraph{Scene plumbing.} \code{SceneContentBuilder::ecosystemField()} is
+forwarded by \code{SceneDocumentScene}, and \code{OpenWorldTerrain} builds/logs
+the field after the final environmental/climate/hydrology state, forcing the
+field cache when ecosystem is the only enabled layer. Widget sync in
+\code{MyApp} passes the active field and clears it outside Open World.
+
+\section{CPU/GPU responsibilities and memory consumption}
+
+Phase 10 adds \textbf{zero GPU resources}: no renderer, pass, buffer, texture,
+descriptor binding, SSBO, compute shader or per-frame global simulation. All
+ecosystem storage is CPU-side in \code{EcosystemField}, owned scene-locally
+and shared read-only with tree/grass workers:
+\begin{itemize}
+\item \code{CellEnvironment} inputs, per-species base suitability/density
+arrays ($12\times$cells at full catalogue), ~30 per-cell final float/vec3
+arrays, structural coverage ($7\times$cells) and biome weights ($9\times$cells),
+plus object/profiles/density-field overhead.
+\item Measured memory \code{[M]} from \code{ecosystem_benchmark.json}: 6,258,640\,B
+(16\,m, 16,641 cells), 1,590,224\,B (32\,m, 4,225 cells), 411,088\,B (64\,m,
+1,089 cells), 110,288\,B (128\,m, 289 cells); Open World 8.192\,km at 128\,m
+(4,225 cells) = 1,590,224\,B. Disabled field = no grid allocation (1.5\,$\mu$s
+construction, invalid).
+\item Fixed memory is linear in cell count and enabled proportional arrays;
+changing season/weather never reallocates; incremental region rebuild reuses
+storage.
+\end{itemize}
+
+\section{Performance measurements}
+
+All CPU timings below are fresh \code{[M]} values from
+\fpath{logs/advanced-ecosystems-emergent-biomes/measurement/ecosystem_benchmark.json}
+(run \fpath{scripts/bench_ecosystem.sh}, AMD Ryzen 9 6900HX with Radeon
+Graphics, g++ 13.3 \code{-O2}, 29 December 2026, host-dependent).
+Benchmark peak RSS = 18,484\,KiB. Synthetic fixture: 2,048\,m rolling terrain,
+attached Temperate/Spring climate at 32\,m, Temperate Mixed Forest preset
+(simulation 120\,yr, 24 steps) unless noted.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Phase 10 synthetic resolution sweep \code{[M]} (2,048\,m rolling
+fixture, 120\,yr Temperate Mixed Forest, 24 steps).}
+\label{tab:p10-sweep}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Cell (m) & Cells & Build (ms) & Memory (B) & Canopy & Diversity & Competition & Succession \\
+\midrule
+16 & 16,641 & 270.034 & 6,258,640 & 0.3935 & 3.1077 & 0.5583 & 3.9133 \\
+32 & 4,225 & 67.300 & 1,590,224 & 0.3919 & 3.0807 & 0.5615 & 3.9107 \\
+64 & 1,089 & 15.889 & 411,088 & 0.3921 & 3.0786 & 0.5659 & 3.9071 \\
+128 & 289 & 3.999 & 110,288 & 0.3913 & 3.0640 & 0.5657 & 3.9062 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Phase 10 CPU query/incremental/disabled costs \code{[M]}.}
+\label{tab:p10-queries}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Operation & Measured \\
+\midrule
+Community \code{sample} (4,096 queries) & 701.19\,ns/query \\
+\code{sampleSpecies} oak (4,096 queries) & 125.02\,ns/query \\
+\code{sampleTreeFamily} (4,096 queries) & 288.98\,ns/query \\
+\code{sampleGroundCover} (4,096 queries) & 786.49\,ns/query \\
+Seasonal \code{sample(query)} (4,096 queries) & 8,305.90\,ns/query \\
+Seasonal query changes memory / rebakes & no (\code{true}) \\
+Incremental \code{rebuildRegion} ($\pm$256\,m) & 0.7705\,ms \\
+Disabled field construction / validity & 0.0015\,ms / false \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Phase 10 nine-preset synthetic sweep \code{[M]} (1,024\,m at 32\,m,
+2 repeats median; ecological configuration bundles, not geographic maps).}
+\label{tab:p10-presets}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Preset & Build ms & Canopy & Diversity & Succession & Grass & Root/Organic \\
+\midrule
+Mediterranean & 49.139 & 0.3327 & 3.4946 & 3.7513 & 0.0930 & 0.1774 / 0.1325 \\
+Temperate Mixed & 65.869 & 0.3919 & 3.0807 & 3.9107 & 0.0691 & 0.1681 / 0.1753 \\
+Coniferous & 62.614 & 0.3695 & 3.3574 & 3.8975 & 0.0556 & 0.1478 / 0.1533 \\
+Alpine & 25.795 & 0.0372 & 2.0801 & 2.5611 & 0.2649 & 0.0395 / 0.0151 \\
+Grassland & 24.530 & 0.0105 & 1.1436 & 2.6598 & 0.5013 & 0.0298 / 0.0050 \\
+Shrubland & 29.154 & 0.0448 & 2.2944 & 3.0274 & 0.3166 & 0.0520 / 0.0197 \\
+Riparian & 60.682 & 0.3356 & 3.2994 & 3.8777 & 0.0629 & 0.1446 / 0.1487 \\
+Wetland & 45.977 & 0.1291 & 3.6257 & 3.6839 & 0.1707 & 0.0842 / 0.0553 \\
+Semi-arid & 24.403 & 0.0256 & 1.9640 & 2.6246 & 0.3361 & 0.0429 / 0.0115 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Phase 10 both Open World generators \code{[M]} (8.192\,km,
+128\,m ecosystem, Temperate/Spring climate 64\,m, 4,225 cells, 1,590,224\,B;
+surface/environment/climate/ecosystem times exclude stamping).}
+\label{tab:p10-generators}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Metric & Classic fBM & Fibonacci Curves \\
+\midrule
+Surface build (ms) & 572.491 & 149.697 \\
+Environment (ms) & 1.458 & 1.153 \\
+Climate (ms) & 2.157 & 2.120 \\
+Ecosystem build (ms) & 80.191 & 61.126 \\
+Mean canopy / diversity / succession & 0.3025 / 3.0748 / 3.9751 & 0.1637 / 1.5214 / 3.1962 \\
+Dominant biome & Temperate Mixed Forest & Temperate Mixed Forest \\
+Sample query (ns) & 728.82 & 733.70 \\
+Species / tree-family / ground query (ns) & 126.5 / 292.7 / 811.3 & 128.4 / 298.6 / 790.9 \\
+Seasonal query (ns) & 8,467.3 & 8,709.2 \\
+Incremental region rebuild (ms) & 0.4717 & 0.3980 \\
+Deterministic rebuild & true & true \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Validation and runtime verification}
+
+\paragraph{Automated CPU suites.} Fresh runs stored under
+\fpath{logs/advanced-ecosystems-emergent-biomes/tests/}:
+\begin{itemize}
+\item \fpath{scripts/test_ecosystem_field.sh} (\code{ecosystem_field_test.cpp}):
+\textbf{312 checks, 0 failures}. Coverage: config/preset/sanitize/JSON/Open
+World \code{terrainConfiguration.ecosystem} codec and scene isolation,
+disabled/invalid fields, 12 species profiles and sanitize, dry hillside/humid
+valley/riverbank/alpine/grassland/shrubland/dense-forest fixtures, continuous
+niches and normalized biome weights, competition/canopy/shade/forest floor,
+root/soil outputs and source-field immutability, succession/stage override,
+deterministic disturbance types/recovery, seasonal no-rebake/no-regeneration,
+spatial coherence/clearings, translated large coordinates, finite/clamping/
+non-finite safety, chunk-boundary continuity, incremental \code{rebuildRegion}
+and placement helpers.
+\item Regressions after integration: environment field 121 checks, vegetation
+density 76, scene documents 426, climate 157, erosion 84, hydrology 135+15,
+tree botanical 895, atmosphere Phase 9 92 --- all 0 failures; standalone
+scripts that link \code{OpenWorldTerrainSettings.cpp} were updated for the new
+ecosystem config/preset/field sources.
+\item \code{make -j8 debug}: succeeds with \textbf{zero compiler warnings} and
+validation-clean build; shader/GPU resources unchanged by Phase 10.
+\end{itemize}
+
+\paragraph{Maximum-quality runtime verification.} Headless scenes were created
+under \fpath{logs/advanced-ecosystems-emergent-biomes/scenes/} and run with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_BENCH_REPORT=1},
+\code{VULKAN_BENCH_EXIT_AFTER=3}, 1280$\times$720, static camera, clear weather
+profile, forest enabled after the previous Open World path, with
+\code{VULKAN_TREES_PER_FAMILY=300} for Temperate/disabled and 120 for other
+presets to bound host stamping time. All five logs contain \textbf{zero}
+\code{Validation Error}/\code{VUID}/\code{ERROR}/\code{DEVICE\_LOST} matches
+and exited 0:
+\begin{itemize}
+\item \emph{Temperate Mixed Forest} (Classic fBM): field built 4,225 cells at
+128\,m, 12 species, 24 steps, canopy 0.301022, diversity 3.02382, 3 disturbed
+cells, 1,590,224\,B in 936.126\,ms; forest placed 748 instances vs 900 in the
+disabled-control scene (ecosystem thinning), renderer model cache selected
+species profiles, SDF grass raymarch placed 17,607 patches from 8,584 samples;
+3-frame GPU mean 2302.095\,ms (host-dependent).
+\item \emph{Disabled parity}: no ecosystem log/field, 900 instances across
+3 families $\times$ 3 generations, GPU mean 2822.840\,ms, validation clean.
+\item \emph{Grassland}: 4,225 cells, 6 steps, canopy 0.008239, diversity
+1.04918, 173 disturbed cells, 587.962\,ms, 159 forest instances, GPU mean
+2363.173\,ms.
+\item \emph{Alpine}: 4,225 cells, 7 steps, canopy 0.018037, diversity 1.71961,
+3 disturbed cells, 633.569\,ms, 304 instances, GPU mean 2374.803\,ms.
+\item \emph{Fibonacci Curves Temperate Mixed Forest}: 4,225 cells, 24 steps,
+canopy 0.150938, diversity 1.33845, 3 disturbed cells, 518.885\,ms, 360
+instances, GPU mean 2084.276\,ms.
+\end{itemize}
+Screenshots and logs live alongside each scene under
+\fpath{logs/advanced-ecosystems-emergent-biomes/runtime/}. These GPU timings are
+integration smoke measurements, not ecosystem A/B performance claims; the
+ecosystem adds CPU preprocessing/query work only.
+
+\section{Debug views, offline maps and Open World controls}
+
+\paragraph{Widget.} \code{OpenWorldTerrainWidget} adds the **Ecosystems,
+Ecological Niches and Emergent Biomes (Phase 10)** section with enable, nine
+presets, simulation years, regeneration speed, species diversity, competition
+intensity/radius, forest density, canopy coverage limit, disturbance intensity,
+seasonal response, root/soil influence, grid step, natural/forced initial
+succession stage, disturbance type/fire mortality toggle, one-way root/soil
+feedback, seed, per-species toggles, 12-channel debug mode selector, debug
+resolution, species profile selector, refresh button, cached CPU map, world
+X/Z sample readout and applied field summary. The preview map caches on
+field/channel/profile/resolution/draft changes; `setEcosystemField()` is
+published by \code{MyApp::syncOpenWorldTerrainWidget()} and cleared outside
+Open World. No global DebugMode IDs or GPU passes are added.
+
+\paragraph{Channels and offline maps.} The 12 CPU channels are Species
+Suitability, Biome Composition, Species Density, Canopy Coverage, Competition
+Pressure, Soil and Root Influence, Succession Stage, Disturbance History,
+Forest Floor, Shrub and Ground Cover, Seasonal Response and Species Richness.
+\fpath{scripts/generate_ecosystem_maps.sh} generated 12 PPM maps plus
+\fpath{summary.json} into \fpath{logs/advanced-ecosystems-emergent-biomes/debug-maps/}
+and converted them to PNG with ffmpeg, for both Classic fBM and Fibonacci Curves,
+384$\times$384 pixels, 128\,m ecosystem grid, Temperate Mixed Forest preset,
+120\,yr, oak sample profile. Summary \code{[D/M]}: Classic 4,225 cells,
+1,590,224\,B, ecosystem 83.045\,ms, 12-map pixel resample 147.612\,ms, mean
+canopy 0.2958, diversity 0.4049, succession 3.9609, grass 0.0526, root 0.1377;
+Fibonacci 4,225 cells, 1,590,224\,B, ecosystem 63.747\,ms, resample 145.508\,ms,
+mean canopy 0.1668, diversity 0.2210, succession 3.2318, grass 0.0392, root
+0.0723; every channel had 147,456 nonzero pixels (384$^2$). Generated PPM/PNG
+maps, summaries and \fpath{generate.log} are under the same task folder.
+
+\section{Known limitations}
+
+\begin{itemize}
+\item \textbf{Procedural approximation, not calibrated ecology:} 12 built-in
+profiles are representative archetypes, not a botanical/ecophysiological
+database; niche factors, competition, succession, density, litter/soil outputs
+and biome weights are heuristic deterministic formulas. No validation against
+field measurements or ecosystem models is claimed.
+\item \textbf{Grid aggregate model:} competition and succession are per-cell
+aggregate relaxations with at most three-cell neighbourhood weights and up to 64
+steps; there is no individual tree growth/mortality, age-structure cohort,
+seed rain/bank, herbivory, disease, soil chemistry or groundwater model.
+\item \textbf{Root/soil feedback is bounded and one-way:} effective moisture/
+fertility and root outputs are derived inside the ecosystem field and never
+alter source terrain/climate/hydrology/erosion or trigger erosion feedback;
+there is no dynamic soil evolution/erosion coupling loop.
+\item \textbf{Disturbance is lightweight:} deterministic spatial noise damage
+with optional fire mortality mode only; no ignition, fuel load, spread,
+ember/smoke or post-fire physical simulation.
+\item \textbf{Seasonal coupling is analytic:} query modifiers update foliage/
+ground/drought/snow response without rebaking or regenerating structure; there
+is no time-dependent phenology calendar or multi-season accumulation history.
+\item \textbf{Placement guidance only:} existing tree/grass/SDF placement is
+modulated and guided, not replaced; ecosystem does not create a new tree/grass
+renderer or direct per-instance shader material; the existing nine-layer asset/
+impostor/LOD pipeline and tree species-profile system remain authoritative.
+\item \textbf{Phase 7 remains missing:} no geological-material formation
+classification/stratification runtime exists; Phase 10 consumes existing
+Phase 1--2 classes/metadata only and does not claim Phase 7.
+\item \textbf{Debug maps are CPU previews/offline files;} no new GPU debug
+views, textures or per-frame global simulation are introduced.
+\item \textbf{Evidence scope:} CPU timings are host-dependent; GPU runtime
+evidence is 1280$\times$720 only (1920$\times$1080 headless hangs on this host);
+no GPU ecosystem A/B cost exists because ecosystem adds no GPU resources.
+\end{itemize}
+
+\section{Future opportunities}
+
+\begin{itemize}
+\item Add multi-layer soil moisture/organic matter and erosion coupling only
+with an explicit bounded staged feedback contract and validation against
+existing hydrology/erosion fields; keep source-field immutability tests.
+\item Extend disturbance with optional per-profile fire/fuel susceptibility
+and multi-event disturbance history once a lightweight fire spread model is
+specified; keep current deterministic mortality mode as a low-cost tier.
+\item Add richer species profiles and biome catalogues (or data-driven species
+documents) while preserving the one-public-type-per-header module and existing
+renderer tree species mapping; expose species masks/traits in the widget.
+\item Consider chunked/streamed incremental ecosystem rebuilds and cached
+neighbourhood lists only if larger grids/real-time edits become a requirement;
+current offline build is tens to hundreds of milliseconds on the reference host
+and larger grids remain bounded by configurable grid step and 64 steps.
+\item If Phase 7 geological material formation is implemented, feed its
+stratigraphy/material classes into \code{CellEnvironment} class weights and
+existing material shading only through an explicit new spec/report, never by
+fabricating a Phase 7 interface here.
+\item Add a GPU visualization pass only if CPU diagnostic maps become
+insufficient; current CPU preview/offline maps avoid new GPU memory/bindings
+and preserve the existing renderer architecture.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{phase1} Vulkan Engine, \emph{Geological and Environmental Fields Implementation Report (Phase 1)}, 28 December 2026.
+\bibitem{phase3} Vulkan Engine, \emph{Vegetation Density Fields Report (Phase 3)}, 28 December 2026.
+\bibitem{phase6} Vulkan Engine, \emph{Landscape Evolution and Erosion Report (Phase 6)}, 28 December 2026.
+\bibitem{phase8} Vulkan Engine, \emph{Climate, Weather and Seasonal Landscape Systems Report (Phase 8)}, 28 December 2026.
+\bibitem{phase9} Vulkan Engine, \emph{Physically Based Atmosphere, Sky and Volumetric Weather Report (Phase 9)}, 28 December 2026.
+\end{thebibliography}
+
+\end{document}

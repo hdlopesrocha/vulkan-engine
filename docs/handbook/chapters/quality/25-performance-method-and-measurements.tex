@@ -977,6 +977,42 @@ Open World fog & 4 & 1931.044 & 1930.368 & 1938.508 & 17.060 & 44.271 & 1473.216
 \end{tabular}
 \end{table}
 
+\section{Ecological niche and emergent biome measurements (Phase 10)}
+
+The Phase 10 CPU benchmark \fpath{scripts/bench_ecosystem.sh}
+(\fpath{tests/ecosystem_benchmark.cpp}) writes
+\fpath{logs/advanced-ecosystems-emergent-biomes/measurement/ecosystem_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2},
+29 December 2026; host-dependent). On a 2,048\,m rolling terrain fixture with
+attached Temperate/Spring 32\,m climate, 120\,yr Temperate Mixed Forest
+(24 steps), 16/32/64/128\,m ecological grids build 16,641/4,225/1,089/289
+cells in 270.034/67.300/15.889/3.999\,ms using
+6,258,640/1,590,224/411,088/110,288\,B, with mean canopy
+0.3935/0.3919/0.3921/0.3913, diversity 3.108/3.081/3.079/3.064, competition
+0.558/0.562/0.566/0.566 and succession 3.913/3.911/3.907/3.906. Community
+sample/species/tree-family/ground-cover queries cost 701.2/125.0/289.0/786.5\,ns;
+seasonal query without rebake costs 8,305.9\,ns and leaves memory unchanged;
+incremental \code{rebuildRegion} ($\pm$256\,m) costs 0.7705\,ms; disabled field
+construction costs 0.0015\,ms and remains invalid. The nine-preset sweep
+(1,024\,m at 32\,m) measures 24.4--65.9\,ms build and distinct ecological
+signatures (e.g. Temperate Mixed canopy 0.3919/diversity 3.0807/organic 0.1753,
+Grassland grass 0.5013/canopy 0.0105, Alpine canopy 0.0372/grass 0.2649,
+Shrubland canopy 0.0448/grass 0.3166, Wetland diversity 3.6257, semi-arid
+canopy 0.0256/grass 0.3361), deterministic true. Open World 8.192\,km at
+128\,m builds 4,225 cells and 1,590,224\,B in 80.2\,ms Classic / 61.1\,ms
+Fibonacci (surface 572.5/149.7\,ms, environment 1.46/1.15\,ms, climate
+2.16/2.12\,ms), mean canopy 0.3025/0.1637, diversity 3.075/1.521, succession
+3.975/3.196, dominant biome Temperate Mixed Forest both, deterministic true;
+sample/species/tree-family/ground-cover/seasonal queries are
+728.8/126.5/292.7/811.3\,ns and 8.47\,$\mu$s Classic
+(733.7/128.4/298.6/790.9\,ns and 8.71\,$\mu$s Fibonacci), incremental rebuild
+0.472/0.398\,ms; benchmark peak RSS 18,484\,KiB. Phase 10 adds no GPU
+staging/texture/buffer/SSBO/binding; Maximum-quality runtime scenes confirm
+disabled parity and enabled Classic/Fibonacci/Grassland/Alpine placement and
+validation-clean execution under
+\fpath{logs/advanced-ecosystems-emergent-biomes/}, with full tables in
+\fpath{docs/reports/advanced_ecosystems_emergent_biomes.tex}.
+
 \section{Profiler, benchmark harness and log inventory}
 
 \begin{longtable}{@{}L{4.0cm}L{10.4cm}@{}}

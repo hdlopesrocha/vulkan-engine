@@ -129,6 +129,13 @@ struct VegetationSample {
 Plain result record; the forest pointer borrows the owning distribution's
 configuration (see contracts).
 
+## Phase 10 ecosystem coupling
+
+`app::buildVegetationSamples(..., const EcosystemField* ecosystemField = nullptr)`
+is the only grass-placement API extension. The ecosystem field is read-only and
+never owned by `src/world/vegetation/`; see
+[`../ecosystem/API.md`](../ecosystem/API.md) and
+[`docs/specs/advanced-ecosystems-emergent-biomes.md`](../../../docs/specs/advanced-ecosystems-emergent-biomes.md).
 ## Classes
 
 ### `VegetationDistribution` (`VegetationDistribution.hpp` / `.cpp`)
