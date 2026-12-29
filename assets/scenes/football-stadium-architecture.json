@@ -7024,6 +7024,143 @@
       "accessible": true,
       "required": true
     }
+,
+    {
+      "id": "route_ticket_to_concourse_accessible",
+      "category": "public",
+      "from": "ticket_hall",
+      "to": "concourse_ring",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_cafeteria_to_concourse_accessible",
+      "category": "public",
+      "from": "cafeteria_dining",
+      "to": "concourse_ring",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_seating_lower_east",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wing_east_lower",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_seating_lower_west",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wing_west_lower",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_wc_men_e",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_men_e1",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_wc_women_e",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_women_e1",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_wc_men_w",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_men_w2",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_wc_women_w",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_women_w2",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_vip_ground_wc_accessible",
+      "category": "vip",
+      "from": "vip_reception",
+      "to": "vip_accessible_wc",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_service_ground_accessible",
+      "category": "service",
+      "from": "exterior_plaza",
+      "to": "vip_service_ground",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_l1_kitchen_service",
+      "category": "service",
+      "from": "vip_service_ground",
+      "to": "vip_l1_kitchen",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_l2_pantry_service",
+      "category": "service",
+      "from": "vip_service_ground",
+      "to": "vip_l2_pantry",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_gate4_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "gate4_tunnel",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_gate5_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "gate5_tunnel",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_gate6_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "gate6_tunnel",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_gate8_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "gate8_tunnel",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_gate9_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "gate9_tunnel",
+      "accessible": true,
+      "required": true
+    }
   ],
   "site": {
     "forestMin": [

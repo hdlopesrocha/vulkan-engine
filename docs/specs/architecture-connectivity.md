@@ -66,7 +66,7 @@ returned as issue records `{id, type, attempted, reason}` with cumulative
 
 The stadium document declares the complete interior/exterior connectivity and
 site plan: 81 spaces, 78 portals, 2 corridors, 8 stairs, 22 ramps, 3 lifts, 52
-signs, 42 routes, 14 roads, 5 parking sections, 5 pedestrian paths and 20
+signs, 59 routes, 14 roads, 5 parking sections, 5 pedestrian paths and 20
 lighting zones. Geometry stays entirely in the existing data-driven
 `.vkmodel` scene programs. The test runner
 `scripts/test_football_stadium_architecture.sh` loads the built-in scene into
