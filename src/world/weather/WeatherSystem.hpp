@@ -31,6 +31,7 @@
 #include "src/world/weather/WeatherClimateSnapshot.hpp"
 #include "src/world/weather/WeatherSimulation.hpp"
 #include "src/world/weather/WeatherEvolution.hpp"
+#include "src/world/weather/WeatherLabModel.hpp"
 #include "src/world/weather/WeatherScenario.hpp"
 #include "src/world/weather/document/WeatherDocument.hpp"
 #include "src/world/weather/document/WeatherProfileReference.hpp"
@@ -274,6 +275,8 @@ public:
                                        bool resetState = true);
     void resetWeatherEvolution();
     void syncWeatherEvolutionDynamics();
+    WeatherLabModel& weatherLab() { return lab_; }
+    const WeatherLabModel& weatherLab() const { return lab_; }
     // Advances the smooth precipitation transition and deterministic
     // lightning/thunder state by deltaSeconds (called from update()).
     void updateWeatherEffects(float deltaTime);
@@ -322,6 +325,7 @@ private:
     SurfaceWaterSettings surfaceWater_{};
     LightningRuntime lightning_{};
     WeatherEvolution evolution_;
+    WeatherLabModel lab_;
     float effectClock_ = 0.0f;
     float lightningTimer_ = 0.0f;
     float precipitationSmoothTau_ = 1.2f;

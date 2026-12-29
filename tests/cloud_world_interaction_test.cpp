@@ -299,7 +299,7 @@ void testContracts() {
           "SkyUniform GLSL shadow-params tail present");
     const std::string weather =
         readText("src/world/weather/WeatherSystem.cpp");
-    check(contains(weather, "kSaveVersion = 9"),
+    check(contains(weather, "kSaveVersion = 10"),
           "WeatherSystem format 9 includes wetness state");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
     check(contains(env, "kSceneEnvironmentSaveVersion = 16"),

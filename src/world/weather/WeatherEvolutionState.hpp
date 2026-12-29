@@ -32,6 +32,15 @@ struct WeatherEvolutionState {
     float visibilityKm = 30.0f;
     float surfaceWetness = 0.0f;
     float evaporationPotential = 0.0f;
+    // External forcing from authored Weather Lab regions (summed targets).
+    float forcingPressureHpa = 0.0f;
+    float forcingTemperatureC = 0.0f;
+    float forcingHumidity = 0.0f;
+    float forcingVerticalMotion = 0.0f;
+    float forcingConvection = 0.0f;
+    float forcingWindX = 0.0f;
+    float forcingWindZ = 0.0f;
+    float forcingPrecipitation = 0.0f;
     uint64_t rngState = 0x9e3779b97f4a7c15ull;
     WeatherEvolutionStage stage = WeatherEvolutionStage::Clear;
 };

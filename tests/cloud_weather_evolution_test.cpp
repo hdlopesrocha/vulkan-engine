@@ -387,7 +387,7 @@ void testLayoutAndContracts() {
     const std::string weatherCpp = readText("src/world/weather/WeatherSystem.cpp");
     check(contains(weatherCpp, "applyWeatherEvolutionForcingAndEffects") &&
               contains(weatherCpp, "WeatherEvolution") &&
-              contains(weatherCpp, "kSaveVersion = 9"),
+              contains(weatherCpp, "kSaveVersion = 10"),
           "WeatherSystem integrates evolution and format 9");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
     check(contains(env, "kSceneEnvironmentSaveVersion = 16"),

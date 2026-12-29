@@ -1127,6 +1127,10 @@ void WeatherSystem::applyWeatherEvolutionForcingAndEffects(float deltaTime) {
         });
     }
     const float safeDt = std::max(deltaTime, 0.0f);
+    // Weather Lab regions apply external forcing to the shared evolution
+    // state before the fixed-step update; direct storm/front systems map into
+    // the evolution settings/state that the shader field consumes.
+    lab_.applyForcing(evolution_, simulation_.paused() ? 0.0f : safeDt);
     evolution_.update(safeDt, ambientTempC, ambientHumidity, windX, windZ,
                       dayFactor, simulation_.paused());
     syncWeatherEvolutionDynamics();
@@ -1609,7 +1613,7 @@ void WeatherSystem::save(std::ostream& out) const {
     // streams remain readable with Mediterranean/24-minute defaults; other
     // older documents are rejected instead of being misread with the wrong
     // block size.
-    constexpr uint32_t kSaveVersion = 9;
+    constexpr uint32_t kSaveVersion = 10;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -1665,6 +1669,8 @@ void WeatherSystem::save(std::ostream& out) const {
     // evolution state (older v8 state blocks read with prefix compat).
     writeBlock(out, evolution_.settings());
     writeBlock(out, evolution_.state());
+    // Version 10: Weather Lab regions/checkpoints/experiments JSON.
+    writeString(out, lab_.serialize(evolution_));
 }
 
 bool WeatherSystem::load(std::istream& in) {
@@ -1687,7 +1693,7 @@ bool WeatherSystem::load(std::istream& in) {
 
     if (!readValue(in, version) ||
         (version != 5 && version != 6 && version != 7 && version != 8 &&
-         version != 9)) {
+         version != 9 && version != 10)) {
         return false;
     }
     if (!readValue(in, enabled) || !readValue(in, season) ||
@@ -1841,11 +1847,12 @@ bool WeatherSystem::load(std::istream& in) {
         WeatherEvolutionSettings evSettings;
         if (!readBlock(in, evSettings)) return false;
         WeatherEvolutionState evState;
-        if (version >= 9) {
+        if (version >= 10) {
             if (!readBlock(in, evState)) return false;
         } else {
-            // v8 evolution state lacks the Phase 6 surface wetness fields:
-            // read the stored prefix onto the default-initialised state.
+            // Older evolution states lack later appended fields (Phase 6
+            // wetness / Phase 7 external forcing): read the stored prefix onto
+            // the default-initialised state.
             uint32_t size = 0;
             if (!readValue(in, size) || size > 16u * 1024u * 1024u) return false;
             const size_t copy = std::min<size_t>(size, sizeof(evState));
@@ -1860,6 +1867,15 @@ bool WeatherSystem::load(std::istream& in) {
         evolution_.configure(evSettings);
         evolution_.state() = evState;
         evolution_.updateStage();
+    }
+    lab_.resetAll();
+    if (version >= 10) {
+        std::string labJson;
+        if (!readString(in, labJson)) return false;
+        if (!labJson.empty()) {
+            std::string labError;
+            if (!lab_.deserialize(labJson, evolution_, &labError)) return false;
+        }
     }
     syncWeatherEvolutionDynamics();
     return true;

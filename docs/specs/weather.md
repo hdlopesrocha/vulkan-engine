@@ -118,6 +118,35 @@ Debug modes 11–15 expose morphology components, profile identity, continuous S
 distance, density structure and SDF/density consistency. Full design and proof are in
 [`../../cloud_morphology_upgrade.tex`](../../cloud_morphology_upgrade.tex).
 
+## Weather & Climate Laboratory (Phase 7)
+
+`WeatherLabModel` (owned by scene `WeatherSystem`, `weatherLab()`) stores up
+to 16 editable `WeatherRegion` systems in world-space kilometres: high/low
+pressure, cold/warm/stationary/occluded fronts (with up to 8 map polyline
+points and curvature), storm cells, convective cells, precipitation regions and
+wind zones. `applyForcing()` runs before the fixed-step evolution and sums
+region deltas into a new external-forcing block on `WeatherEvolutionState`
+(consumed by temperature/pressure/humidity/vertical/convection/wind/
+precipitation target equations); the strongest enabled front configures the
+shared front line/strength/speed and the strongest storm cell drives the
+shared storm centre/radius/strength, so map changes affect the actual cloud
+weather field/renderer. Fronts advance at their authored speed and storm cells
+advect with wind. `sampleAtmosphere()`/`sampleCrossSection()` compose live
+state + spatial region influence + altitude lapse into diagnostic fields with
+real units; checkpoints capture/restore settings, full state (RNG/wetness) and
+regions; A/B experiments capture/apply/compare configurations; versioned JSON
+`.vkweatherlab` save/load serializes settings/state/regions/checkpoints and
+rejects unsupported versions. `WeatherSystem` bundle format is 10 (older v8/v9
+evolution states read prefix-compatibly) and appends the lab JSON.
+`WeatherWidget` exposes the lab as the `Lab` page (`drawWeatherLabTab`):
+interactive map heatmaps/wind vectors/region selection/drag/extent/front
+drawing, atmospheric/timeline controls, system property editor, checkpoints,
+A/B numeric comparison, scenario path save/load and a 0–12 km cross-section
+plot, all bound to the active scene's live model. Tests:
+[`../tests/weather_lab_test.cpp`](../tests/weather_lab_test.cpp),
+[`../scripts/test_weather_climate_lab.sh`](../scripts/test_weather_climate_lab.sh);
+design: [`../weather_climate_laboratory.tex`](../weather_climate_laboratory.tex).
+
 ## Cloud and world environmental interaction (Phase 6)
 
 `CloudSettings` appends `cloudShadowOpticalDepth` (1.0) and

@@ -40,6 +40,7 @@ const char* WeatherWidget::pageName(WeatherPage page) {
         case WeatherPage::Water:          return "Water";
         case WeatherPage::Wind:           return "Wind";
         case WeatherPage::WindTrails:     return "Wind Trails";
+        case WeatherPage::Lab:            return "Weather & Climate Lab";
         default:                          return "Unknown";
     }
 }
@@ -138,6 +139,7 @@ void WeatherWidget::render() {
         case WeatherPage::Water:          weather_ui::drawWaterTab(ctx); break;
         case WeatherPage::Wind:           weather_ui::drawWindTab(ctx); break;
         case WeatherPage::WindTrails:     weather_ui::drawWindParticlesTab(ctx); break;
+        case WeatherPage::Lab:            weather_ui::drawWeatherLabTab(ctx); break;
         default: break;
     }
 }

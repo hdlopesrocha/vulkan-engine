@@ -26,5 +26,6 @@ void drawAtmosphericSdfTab(Context& ctx);
 void drawWaterTab(Context& ctx);
 void drawWindTab(Context& ctx);
 void drawWindParticlesTab(Context& ctx);
+void drawWeatherLabTab(Context& ctx);
 
 } // namespace weather_ui

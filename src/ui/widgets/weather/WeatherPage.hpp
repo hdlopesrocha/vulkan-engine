@@ -21,5 +21,6 @@ enum class WeatherPage {
     Water,
     Wind,
     WindTrails,
+    Lab,
     Count
 };

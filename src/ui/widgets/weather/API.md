@@ -92,7 +92,7 @@ void weather_ui::drawWindParticlesTab(Context&);
 `drawWaterTab`/`drawWindTab`/`drawWindParticlesTab` call the matching shared
 panel's `renderContent()` entry point in [`components/`](components/API.md).
 
-`drawAtmosphereTab` edits the live `AtmosphereSettings` block through
+`drawWeatherLabTab` draws the Weather & Climate Lab page: live weather map with field overlays/wind vectors/editable regions/fronts, atmospheric/timeline controls, checkpoints, A/B experiment compare, scenario save/load and a vertical diagnostic cross-section; it edits `WeatherSystem::weatherEvolution()`/`weatherLab()` directly. `drawAtmosphereTab` edits the live `AtmosphereSettings` block through
 `AtmosphereWidget::renderContent()`: atmospheric model (Artistic
 Gradient/Physical Scattering), Rayleigh/Mie/absorption/multi-scattering/sky
 exposure/sun attenuation/ambient sky light, terrain-aware local-fog

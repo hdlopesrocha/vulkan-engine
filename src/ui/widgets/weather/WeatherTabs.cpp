@@ -8,6 +8,8 @@
 #include "src/world/weather/PrecipitationSettings.hpp"
 #include "src/world/weather/SurfaceWaterSettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/WeatherLabModel.hpp"
+#include "src/world/weather/WeatherEvolution.hpp"
 #include "src/ui/widgets/components/FilePicker.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/world/weather/document/WeatherDocument.hpp"
@@ -1259,6 +1261,548 @@ void drawPrecipitationTab(Context& ctx) {
         "%d", "Toroidal tile pool depth (changes take effect on next reset).");
     weather::clampPrecipitationSettings(p);
     weather::clampSurfaceWaterSettings(w);
+}
+
+
+void drawWeatherLabTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
+    WeatherEvolution& evolution = weather.weatherEvolution();
+    WeatherEvolutionSettings& es = evolution.settings();
+    WeatherEvolutionState& st = evolution.state();
+    WeatherLabModel& lab = weather.weatherLab();
+
+    static float mapCenterX = 0.0f;
+    static float mapCenterZ = 0.0f;
+    static float mapZoom = 1.05f;
+    static int fieldMode = 4;
+    static int addType = static_cast<int>(WeatherRegionType::LowPressure);
+    static bool drawFrontMode = false;
+    static int dragRegion = -1;
+    static bool dragExtent = false;
+    static float probeX = 0.0f;
+    static float probeZ = 0.0f;
+    static char path[256] = "weather_lab.vkweatherlab";
+    static std::string status = "Ready";
+
+    const char* fieldNames[] = {
+        "Temperature", "Relative Humidity", "Pressure", "Wind Speed",
+        "Vertical Motion", "Convection", "Cloud Cover", "Precipitation",
+        "Storm Intensity", "Surface Wetness"};
+    const char* modeNames[kWeatherEvolutionModeCount]{};
+    for (int i = 0; i < kWeatherEvolutionModeCount; ++i) {
+        modeNames[i] = weatherEvolutionModeDisplayName(
+            static_cast<WeatherEvolutionMode>(i));
+    }
+
+    ImGui::TextWrapped(
+        "Weather & Climate Lab: edit atmospheric boundary conditions, weather "
+        "systems and evolving experiments. Regions below drive the shared "
+        "WeatherEvolution / cloud renderer; cloud morphology overrides live "
+        "in the Clouds tab (simulation retains ownership of natural clouds).");
+    ImGui::Separator();
+
+    // ── Top controls: mode / scenario / timeline ─────────────────────────
+    int modeIndex = std::clamp(static_cast<int>(es.mode), 0,
+                               kWeatherEvolutionModeCount - 1);
+    ImGui::SetNextItemWidth(150.0f);
+    if (ImGui::Combo("Mode", &modeIndex, modeNames,
+                     kWeatherEvolutionModeCount)) {
+        es.mode = static_cast<WeatherEvolutionMode>(modeIndex);
+        weather.applyWeatherEvolutionSettings(es, false);
+    }
+    ImGui::SameLine();
+    static int scenarioIndex = 0;
+    scenarioIndex = std::clamp(scenarioIndex, 0, kWeatherScenarioCount - 1);
+    ImGui::SetNextItemWidth(220.0f);
+    ImGui::Combo("Scenario", &scenarioIndex, kWeatherScenarioNames,
+                 kWeatherScenarioCount);
+    ImGui::SameLine();
+    if (ImGui::Button("Apply Scenario")) {
+        WeatherEvolutionSettings next = es;
+        applyWeatherScenario(
+            static_cast<WeatherScenario>(scenarioIndex), next);
+        weather.applyWeatherEvolutionSettings(next, true);
+        es = evolution.settings();
+        status = "Scenario applied (evolving)";
+    }
+    ImGui::SameLine();
+    bool paused = weather.simulationPaused();
+    if (ImGui::Checkbox("Pause", &paused)) weather.setSimulationPaused(paused);
+    ImGui::SameLine();
+    if (ImGui::Button("Reset")) {
+        weather.resetWeatherEvolution();
+        status = "Evolution reset";
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Step +1")) {
+        const float scale = std::max(es.timeScale, 0.01f);
+        evolution.update(es.fixedStepSeconds / scale, 15.0f, 0.5f, 4.0f, 1.0f,
+                         1.0f, false);
+        weather.syncWeatherEvolutionDynamics();
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110.0f);
+    ImGui::SliderFloat("Time Speed", &es.timeScale, 0.0f, 20.0f, "%.1fx");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SliderFloat("Fixed Step", &es.fixedStepSeconds, 0.05f, 2.0f, "%.2fs");
+
+    // ── Map + controls side by side ──────────────────────────────────────
+    const float mapPx = 460.0f;
+    ImGui::BeginChild("##WeatherLabMap", ImVec2(mapPx, mapPx), true,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float pxPerKm = mapZoom * 1.0f;
+        auto worldToScreen = [&](float x, float z) {
+            return ImVec2(origin.x + mapPx * 0.5f + (x - mapCenterX) * pxPerKm,
+                          origin.y + mapPx * 0.5f + (z - mapCenterZ) * pxPerKm);
+        };
+        auto screenToWorld = [&](ImVec2 p) {
+            return glm::vec2(mapCenterX + (p.x - origin.x - mapPx * 0.5f) / pxPerKm,
+                             mapCenterZ + (p.y - origin.y - mapPx * 0.5f) / pxPerKm);
+        };
+
+        ImGui::InvisibleButton("##mapCanvas", ImVec2(mapPx, mapPx));
+        const bool hovered = ImGui::IsItemHovered();
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+        // Field heatmap sampled from live simulation + regions (diagnostic).
+        const int grid = 20;
+        const float cell = mapPx / static_cast<float>(grid);
+        for (int gz = 0; gz < grid; ++gz) {
+            for (int gx = 0; gx < grid; ++gx) {
+                const glm::vec2 w = screenToWorld(
+                    ImVec2(origin.x + (gx + 0.5f) * cell,
+                           origin.y + (gz + 0.5f) * cell));
+                const WeatherLabSample s =
+                    lab.sampleAtmosphere(st, w.x, w.y, 0.0f);
+                float v = 0.0f;
+                switch (fieldMode) {
+                    case 0: v = std::clamp((s.temperatureC + 10.0f) / 45.0f, 0.0f, 1.0f); break;
+                    case 1: v = std::clamp(s.humidity, 0.0f, 1.0f); break;
+                    case 2: v = std::clamp((s.pressureHpa - 990.0f) / 45.0f, 0.0f, 1.0f); break;
+                    case 3: v = std::clamp(s.windSpeed / 20.0f, 0.0f, 1.0f); break;
+                    case 4: v = std::clamp(s.verticalMotion * 0.5f + 0.5f, 0.0f, 1.0f); break;
+                    case 5: v = std::clamp(s.convection / 1.2f, 0.0f, 1.0f); break;
+                    case 6: v = std::clamp(s.cloudCoverage, 0.0f, 1.0f); break;
+                    case 7: v = std::clamp(s.precipitationPotential, 0.0f, 1.0f); break;
+                    case 8: v = std::clamp(s.stormIntensity, 0.0f, 1.0f); break;
+                    default: v = std::clamp(s.surfaceWetness, 0.0f, 1.0f); break;
+                }
+                ImVec4 col;
+                if (fieldMode == 0) col = ImVec4(v, 0.25f + 0.35f * (1.0f - std::fabs(v - 0.5f)), 1.0f - v, 0.45f);
+                else if (fieldMode == 2) col = ImVec4(v, 0.35f + 0.3f * v, 1.0f - v, 0.45f);
+                else if (fieldMode == 4) col = ImVec4(v, 0.35f, 1.0f - v, 0.45f);
+                else col = ImVec4(0.12f + 0.55f * v, 0.18f + 0.65f * v,
+                                  0.35f + 0.55f * v, 0.45f);
+                ImVec2 a = ImVec2(origin.x + gx * cell, origin.y + gz * cell);
+                dl->AddRectFilled(a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f),
+                                  ImGui::GetColorU32(col));
+            }
+        }
+        // Wind vector arrows (8x8 = 64 samples).
+        for (int iz = 0; iz < 8; ++iz) {
+            for (int ix = 0; ix < 8; ++ix) {
+                ImVec2 sp(origin.x + (ix + 0.5f) * mapPx / 8.0f,
+                          origin.y + (iz + 0.5f) * mapPx / 8.0f);
+                glm::vec2 w = screenToWorld(sp);
+                WeatherLabSample s = lab.sampleAtmosphere(st, w.x, w.y, 0.0f);
+                if (s.windSpeed > 0.2f) {
+                    float rad = glm::radians(s.windDirDeg);
+                    float len = 7.0f + 10.0f * std::clamp(s.windSpeed / 15.0f, 0.0f, 1.4f);
+                    ImVec2 tip(sp.x + std::cos(rad) * len, sp.y + std::sin(rad) * len);
+                    dl->AddLine(sp, tip, IM_COL32(190, 235, 255, 200), 1.4f);
+                    dl->AddCircleFilled(tip, 2.0f, IM_COL32(230, 250, 255, 220));
+                }
+            }
+        }
+
+        // Regions (systems) and fronts.
+        for (int ri = 0; ri < static_cast<int>(lab.regions().size()); ++ri) {
+            const WeatherRegion& r = lab.regions()[static_cast<size_t>(ri)];
+            const bool sel = (lab.selectedIndex() == ri);
+            ImU32 col = IM_COL32(160, 200, 255, 230);
+            if (r.type == WeatherRegionType::HighPressure) col = IM_COL32(110, 180, 255, 230);
+            else if (r.type == WeatherRegionType::LowPressure) col = IM_COL32(255, 130, 110, 230);
+            else if (r.type == WeatherRegionType::ColdFront) col = IM_COL32(80, 160, 255, 255);
+            else if (r.type == WeatherRegionType::WarmFront) col = IM_COL32(255, 110, 90, 255);
+            else if (r.type == WeatherRegionType::StationaryFront) col = IM_COL32(220, 190, 120, 255);
+            else if (r.type == WeatherRegionType::OccludedFront) col = IM_COL32(200, 120, 255, 255);
+            else if (r.type == WeatherRegionType::StormCell) col = IM_COL32(230, 70, 230, 255);
+            else if (r.type == WeatherRegionType::ConvectiveCell) col = IM_COL32(255, 180, 90, 255);
+            else if (r.type == WeatherRegionType::PrecipitationRegion) col = IM_COL32(80, 210, 200, 255);
+            else if (r.type == WeatherRegionType::WindZone) col = IM_COL32(180, 240, 140, 255);
+            if (!r.enabled) col = (col & 0x00FFFFFFu) | (90u << 24);
+            const ImU32 selCol = sel ? IM_COL32(255, 245, 120, 255) : col;
+
+            if (weatherRegionIsFront(r.type)) {
+                // Draw polyline if points exist; otherwise a normal-aligned line
+                // with curvature bowing and width band.
+                if (r.pointCount >= 2) {
+                    for (int p = 0; p + 1 < r.pointCount; ++p) {
+                        ImVec2 a = worldToScreen(r.points[static_cast<size_t>(p)].x,
+                                                 r.points[static_cast<size_t>(p)].y);
+                        ImVec2 b = worldToScreen(r.points[static_cast<size_t>(p + 1)].x,
+                                                 r.points[static_cast<size_t>(p + 1)].y);
+                        dl->AddLine(a, b, selCol, sel ? 3.0f : 2.0f);
+                    }
+                    for (int p = 0; p < r.pointCount; ++p) {
+                        ImVec2 a = worldToScreen(r.points[static_cast<size_t>(p)].x,
+                                                 r.points[static_cast<size_t>(p)].y);
+                        dl->AddCircleFilled(a, 4.0f, selCol);
+                    }
+                } else {
+                    const float rad = glm::radians(r.directionDeg);
+                    const glm::vec2 n(std::cos(rad), std::sin(rad));
+                    const glm::vec2 t(-n.y, n.x);
+                    const int seg = 12;
+                    ImVec2 prev{};
+                    for (int i = 0; i <= seg; ++i) {
+                        const float u = (static_cast<float>(i) / seg - 0.5f) * 2.0f * r.extentKm;
+                        const float bow = r.curvature * 0.35f * r.extentKm *
+                                          (1.0f - u * u / std::max(r.extentKm * r.extentKm, 1.0f));
+                        const float px = r.xKm + t.x * u + n.x * bow;
+                        const float pz = r.zKm + t.y * u + n.y * bow;
+                        ImVec2 cur = worldToScreen(px, pz);
+                        if (i > 0) dl->AddLine(prev, cur, selCol, sel ? 3.0f : 2.0f);
+                        prev = cur;
+                    }
+                }
+                ImVec2 cs = worldToScreen(r.xKm, r.zKm);
+                dl->AddCircle(cs, 5.0f, selCol, 12, 2.0f);
+            } else {
+                const float radiusPx = r.extentKm * pxPerKm;
+                ImVec2 cs = worldToScreen(r.xKm, r.zKm);
+                dl->AddCircle(cs, radiusPx, selCol, 40, sel ? 2.6f : 1.5f);
+                if (r.type == WeatherRegionType::StormCell ||
+                    r.type == WeatherRegionType::ConvectiveCell) {
+                    dl->AddCircleFilled(cs, std::max(4.0f, radiusPx * 0.18f),
+                                        (selCol & 0x00FFFFFFu) | (70u << 24));
+                } else if (r.type == WeatherRegionType::HighPressure) {
+                    dl->AddLine(ImVec2(cs.x - 7, cs.y), ImVec2(cs.x + 7, cs.y), selCol, 2.0f);
+                    dl->AddLine(ImVec2(cs.x, cs.y - 7), ImVec2(cs.x, cs.y + 7), selCol, 2.0f);
+                } else if (r.type == WeatherRegionType::LowPressure) {
+                    dl->AddLine(ImVec2(cs.x - 7, cs.y), ImVec2(cs.x + 7, cs.y), selCol, 2.0f);
+                } else if (r.type == WeatherRegionType::WindZone) {
+                    float rad = glm::radians(r.directionDeg);
+                    float len = std::max(18.0f, r.extentKm * pxPerKm * 0.5f);
+                    dl->AddLine(cs, ImVec2(cs.x + std::cos(rad) * len,
+                                           cs.y + std::sin(rad) * len), selCol, 2.2f);
+                }
+            }
+            ImVec2 labelPos = worldToScreen(r.xKm, r.zKm);
+            labelPos.x += 8.0f; labelPos.y -= 8.0f;
+            char label[96];
+            std::snprintf(label, sizeof(label), "%s %.0f%%",
+                          weatherRegionTypeDisplayName(r.type),
+                          r.strength * 100.0f);
+            dl->AddText(ImVec2(labelPos.x + 1, labelPos.y + 1),
+                        IM_COL32(0, 0, 0, 200), label);
+            dl->AddText(labelPos, selCol, label);
+        }
+        // Map centre marker / probe cursor.
+        ImVec2 cc = worldToScreen(mapCenterX, mapCenterZ);
+        dl->AddLine(ImVec2(cc.x - 6, cc.y), ImVec2(cc.x + 6, cc.y),
+                    IM_COL32(255, 255, 255, 160), 1.0f);
+        dl->AddLine(ImVec2(cc.x, cc.y - 6), ImVec2(cc.x, cc.y + 6),
+                    IM_COL32(255, 255, 255, 160), 1.0f);
+        ImVec2 probeScreen = worldToScreen(probeX, probeZ);
+        dl->AddCircle(probeScreen, 7.0f, IM_COL32(255, 230, 60, 230), 16, 2.0f);
+
+        dl->AddRect(origin, ImVec2(origin.x + mapPx, origin.y + mapPx),
+                    IM_COL32(120, 130, 140, 255));
+        ImGui::SetCursorPos(ImVec2(8.0f, 6.0f));
+        ImGui::TextColored(ImVec4(1, 1, 1, 0.85f),
+                           "Map %.0f x %.0f km  (%.1f px/km)  overlay: %s",
+                           mapPx / pxPerKm, mapPx / pxPerKm, pxPerKm,
+                           fieldNames[std::clamp(fieldMode, 0, 9)]);
+
+        // Map interaction.
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            const glm::vec2 w = screenToWorld(mouse);
+            if (drawFrontMode) {
+                WeatherRegion* sel = lab.selected();
+                if (!sel || !weatherRegionIsFront(sel->type)) {
+                    const int idx = lab.addRegion(
+                        static_cast<WeatherRegionType>(addType), w.x, w.y);
+                    sel = lab.selected();
+                    (void)idx;
+                }
+                if (sel && sel->pointCount < 8) {
+                    sel->points[static_cast<size_t>(sel->pointCount)] = w;
+                    ++sel->pointCount;
+                    sel->sanitize();
+                    status = "Front point added";
+                }
+            } else {
+                int picked = -1;
+                bool pickedExtent = false;
+                for (int ri = static_cast<int>(lab.regions().size()) - 1; ri >= 0; --ri) {
+                    const WeatherRegion& r = lab.regions()[static_cast<size_t>(ri)];
+                    const float dx = w.x - r.xKm;
+                    const float dz = w.y - r.zKm;
+                    const float dist = std::sqrt(dx * dx + dz * dz);
+                    if (weatherRegionIsFront(r.type)) {
+                        const float rad = glm::radians(r.directionDeg);
+                        const glm::vec2 n(std::cos(rad), std::sin(rad));
+                        const glm::vec2 t(-n.y, n.x);
+                        const float dn = dx * n.x + dz * n.y;
+                        const float dt = dx * t.x + dz * t.y;
+                        if (std::fabs(dn) < std::max(r.widthKm * 0.5f, 12.0f) &&
+                            std::fabs(dt) < r.extentKm * 1.05f) {
+                            picked = ri;
+                            break;
+                        }
+                    } else {
+                        if (dist <= std::max(r.extentKm, 12.0f)) {
+                            picked = ri;
+                            pickedExtent = (dist > r.extentKm * 0.86f);
+                            break;
+                        }
+                    }
+                }
+                lab.select(picked);
+                dragRegion = picked;
+                dragExtent = pickedExtent;
+                if (picked < 0) {
+                    probeX = w.x;
+                    probeZ = w.y;
+                }
+            }
+        }
+        if (dragRegion >= 0 && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+            !drawFrontMode) {
+            if (dragRegion < static_cast<int>(lab.regions().size())) {
+                const glm::vec2 w = screenToWorld(mouse);
+                WeatherRegion& r = lab.regions()[static_cast<size_t>(dragRegion)];
+                if (dragExtent) {
+                    const float dx = w.x - r.xKm;
+                    const float dz = w.y - r.zKm;
+                    r.extentKm = std::max(5.0f, std::sqrt(dx * dx + dz * dz));
+                    r.widthKm = r.extentKm;
+                } else {
+                    const float dx = w.x - r.xKm;
+                    const float dz = w.y - r.zKm;
+                    r.xKm = w.x;
+                    r.zKm = w.y;
+                    for (int p = 0; p < r.pointCount; ++p) {
+                        r.points[static_cast<size_t>(p)].x += dx;
+                        r.points[static_cast<size_t>(p)].y += dz;
+                    }
+                }
+                r.sanitize();
+            }
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            dragRegion = -1;
+            dragExtent = false;
+        }
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            const glm::vec2 w = screenToWorld(mouse);
+            if (WeatherRegion* sel = lab.selected()) {
+                if (sel->pointCount > 0) {
+                    sel->pointCount = 0;
+                    status = "Front points cleared";
+                }
+            }
+            (void)w;
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+    ImGui::BeginChild("##WeatherLabControls", ImVec2(0, mapPx), true);
+    {
+        ImGui::TextUnformatted("Atmospheric Conditions");
+        ImGuiComponents::SliderFloatField("Humidity", &es.humidity, 0.0f, 1.0f, "%.2f");
+        ImGuiComponents::SliderFloatField("Temp Offset", &es.temperatureOffsetC, -20.0f, 20.0f, "%.1f C");
+        ImGuiComponents::SliderFloatField("Pressure Offset", &es.pressureOffsetHpa, -80.0f, 80.0f, "%.0f hPa");
+        ImGuiComponents::SliderFloatField("Stability", &es.stability, 0.0f, 1.0f, "%.2f");
+        ImGuiComponents::SliderFloatField("Updraft", &es.verticalMotion, -1.0f, 1.0f, "%.2f");
+        ImGuiComponents::SliderFloatField("Convection", &es.convectiveActivity, 0.0f, 1.5f, "%.2f");
+        ImGuiComponents::SliderFloatField("Wind Shear", &es.windShear, 0.0f, 1.5f, "%.2f");
+        ImGuiComponents::SliderFloatField("Precip Potential", &es.precipitationPotential, 0.0f, 1.0f, "%.2f");
+        ImGuiComponents::SliderFloatField("Storm Potential", &es.stormDevelopment, 0.0f, 1.0f, "%.2f");
+        es.sanitize();
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("Weather Systems");
+        ImGui::SetNextItemWidth(140.0f);
+        ImGui::Combo("Add Type", &addType, kWeatherRegionTypeNames,
+                     kWeatherRegionTypeCount);
+        ImGui::SameLine();
+        if (ImGui::Button("Add")) {
+            lab.addRegion(static_cast<WeatherRegionType>(addType),
+                          mapCenterX, mapCenterZ);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Duplicate")) lab.duplicateSelected();
+        ImGui::SameLine();
+        if (ImGui::Button("Delete")) lab.removeSelected();
+        ImGui::Checkbox("Draw Front (click map adds points)", &drawFrontMode);
+        ImGui::SameLine();
+        ImGui::Checkbox("Show Storm", &es.stormEnabled);
+        ImGui::SliderFloat("Zoom", &mapZoom, 0.15f, 4.0f, "%.2f px/km");
+        ImGui::SameLine();
+        if (ImGui::Button("Center Selected")) {
+            if (const WeatherRegion* sel = lab.selected()) {
+                mapCenterX = sel->xKm;
+                mapCenterZ = sel->zKm;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Center Origin")) { mapCenterX = 0.0f; mapCenterZ = 0.0f; }
+
+        if (WeatherRegion* sel = lab.selected()) {
+            ImGui::Separator();
+            ImGui::Text("Selected: %s", sel->name.c_str());
+            ImGui::Checkbox("Enabled", &sel->enabled);
+            ImGuiComponents::SliderFloatField("Pos X km", &sel->xKm, -1000.0f, 1000.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Pos Z km", &sel->zKm, -1000.0f, 1000.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Extent km", &sel->extentKm, 5.0f, 600.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Width km", &sel->widthKm, 5.0f, 600.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Strength", &sel->strength, 0.0f, 1.5f, "%.2f");
+            ImGuiComponents::SliderFloatField("Direction", &sel->directionDeg, -180.0f, 180.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Speed km/h", &sel->speedKmh, 0.0f, 150.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Temp Delta", &sel->temperatureDeltaC, -20.0f, 20.0f, "%.1f C");
+            ImGuiComponents::SliderFloatField("Humidity Delta", &sel->humidityDelta, -0.6f, 0.6f, "%.2f");
+            ImGuiComponents::SliderFloatField("Pressure Delta", &sel->pressureDeltaHpa, -40.0f, 40.0f, "%.0f hPa");
+            ImGuiComponents::SliderFloatField("Updraft Delta", &sel->verticalMotion, -1.0f, 1.0f, "%.2f");
+            ImGuiComponents::SliderFloatField("Convection Delta", &sel->convectionDelta, -0.5f, 1.0f, "%.2f");
+            ImGuiComponents::SliderFloatField("Precip Delta", &sel->precipitationDelta, -0.5f, 1.0f, "%.2f");
+            ImGuiComponents::SliderFloatField("Wind X", &sel->windX, -30.0f, 30.0f, "%.1f");
+            ImGuiComponents::SliderFloatField("Wind Z", &sel->windZ, -30.0f, 30.0f, "%.1f");
+            ImGuiComponents::SliderFloatField("Curvature", &sel->curvature, -1.0f, 1.0f, "%.2f");
+            sel->sanitize();
+        } else {
+            ImGui::TextDisabled("Click a system on the map or add one.");
+        }
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("Timeline / Experiments");
+        ImGui::SetNextItemWidth(100.0f);
+        int seedLow = static_cast<int>(es.seed & 0x7fffffffull);
+        if (ImGui::InputInt("Seed", &seedLow)) {
+            es.seed = static_cast<uint64_t>(
+                static_cast<uint32_t>(seedLow) & 0x7fffffffu) | 1ull;
+            weather.applyWeatherEvolutionSettings(es, false);
+        }
+        if (ImGui::Button("Capture Checkpoint")) {
+            lab.captureCheckpoint(evolution, "Checkpoint");
+            status = "Checkpoint captured";
+        }
+        ImGui::SameLine();
+        if (!lab.checkpoints().empty() && ImGui::Button("Restore Last")) {
+            lab.restoreCheckpoint(lab.checkpoints().size() - 1, evolution);
+            weather.syncWeatherEvolutionDynamics();
+            status = "Checkpoint restored";
+        }
+        if (ImGui::Button("Capture A")) { lab.captureExperiment(0, evolution); status = "Experiment A captured"; }
+        ImGui::SameLine();
+        if (ImGui::Button("Apply A")) { if (lab.applyExperiment(0, evolution)) { weather.syncWeatherEvolutionDynamics(); status = "Experiment A applied"; } }
+        ImGui::SameLine();
+        if (ImGui::Button("Capture B")) { lab.captureExperiment(1, evolution); status = "Experiment B captured"; }
+        ImGui::SameLine();
+        if (ImGui::Button("Apply B")) { if (lab.applyExperiment(1, evolution)) { weather.syncWeatherEvolutionDynamics(); status = "Experiment B applied"; } }
+        const WeatherLabExperiment& expA = lab.experiment(0);
+        const WeatherLabExperiment& expB = lab.experiment(1);
+        if (expA.valid && expB.valid) {
+            const WeatherLabSample a = lab.sampleAtmosphere(expA.state, 0.0f, 0.0f, 0.0f);
+            const WeatherLabSample b = lab.sampleAtmosphere(expB.state, 0.0f, 0.0f, 0.0f);
+            ImGui::Text("Compare (A | B | diff):");
+            ImGui::Text("  T %.1f | %.1f | %+.1f C", a.temperatureC, b.temperatureC, b.temperatureC - a.temperatureC);
+            ImGui::Text("  Humidity %.2f | %.2f | %+.2f", a.humidity, b.humidity, b.humidity - a.humidity);
+            ImGui::Text("  Cloud dev %.2f | %.2f | %+.2f", a.cloudDevelopment, b.cloudDevelopment, b.cloudDevelopment - a.cloudDevelopment);
+            ImGui::Text("  Convection %.2f | %.2f | %+.2f", a.convection, b.convection, b.convection - a.convection);
+            ImGui::Text("  Precip %.2f | %.2f | %+.2f", a.precipitationRate, b.precipitationRate, b.precipitationRate - a.precipitationRate);
+            ImGui::Text("  Storm %.2f | %.2f | %+.2f", a.stormIntensity, b.stormIntensity, b.stormIntensity - a.stormIntensity);
+            ImGui::Text("  Visibility %.1f | %.1f | %+.1f km", a.visibilityKm, b.visibilityKm, b.visibilityKm - a.visibilityKm);
+            ImGui::Text("  Wetness %.2f | %.2f | %+.2f", a.surfaceWetness, b.surfaceWetness, b.surfaceWetness - a.surfaceWetness);
+        } else {
+            ImGui::TextDisabled("Capture A and B to compare experiments numerically.");
+        }
+        ImGui::SetNextItemWidth(210.0f);
+        ImGui::InputText("Scenario Path", path, sizeof(path));
+        if (ImGui::Button("Save Scenario")) {
+            std::string err;
+            status = lab.saveScenario(path, evolution, &err) ? "Saved scenario" : ("Save failed: " + err);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Load Scenario")) {
+            std::string err;
+            status = lab.loadScenario(path, evolution, &err) ? "Loaded scenario" : ("Load failed: " + err);
+            weather.applyWeatherEvolutionSettings(evolution.settings(), false);
+            weather.syncWeatherEvolutionDynamics();
+        }
+        ImGui::TextDisabled("%s", status.c_str());
+    }
+    ImGui::EndChild();
+
+    // ── Diagnostics row: overlay selector + local sample + cross-section ──
+    ImGui::SetNextItemWidth(200.0f);
+    ImGui::Combo("Field Overlay", &fieldMode, fieldNames, 10);
+    ImGui::SameLine();
+    ImGui::Text("Stage: %s | H %.0f%% T %.1f C P %.0f hPa | Conv %.2f Dev %.2f Rain %.2f Storm %.2f Vis %.1f km",
+                weatherEvolutionStageDisplayName(st.stage),
+                st.humidity * 100.0f, st.temperatureC, st.pressureHpa,
+                st.convection, st.cloudDevelopment, st.precipitationRate,
+                st.stormIntensity, st.visibilityKm);
+    const WeatherLabSample probe =
+        lab.sampleAtmosphere(st, probeX, probeZ, 0.0f);
+    ImGui::Text("Probe (%.0f, %.0f km): T %.1f C  RH %.0f%%  P %.0f hPa  wind %.1f m/s @ %.0f deg  updraft %.2f  cloud %.2f  precip %.2f  vis %.1f km",
+                probeX, probeZ, probe.temperatureC, probe.humidity * 100.0f,
+                probe.pressureHpa, probe.windSpeed, probe.windDirDeg,
+                probe.verticalMotion, probe.cloudCoverage,
+                probe.precipitationRate, probe.visibilityKm);
+
+    // Vertical cross-section at probe XZ (0..12 km) drawn as diagnostic curves.
+    const float crossW = std::max(320.0f, ImGui::GetContentRegionAvail().x);
+    const float crossH = 180.0f;
+    ImGui::BeginChild("##WeatherLabCross", ImVec2(crossW, crossH), true);
+    {
+        ImVec2 o = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(o, ImVec2(o.x + crossW, o.y + crossH),
+                          IM_COL32(18, 22, 28, 255));
+        dl->AddRect(o, ImVec2(o.x + crossW, o.y + crossH),
+                    IM_COL32(90, 100, 110, 255));
+        const std::vector<WeatherLabSample> prof =
+            lab.sampleCrossSection(st, probeX, probeZ, 12000.0f, 48);
+        const ImU32 colT = IM_COL32(255, 170, 80, 255);
+        const ImU32 colH = IM_COL32(90, 190, 255, 255);
+        const ImU32 colC = IM_COL32(235, 235, 235, 255);
+        const ImU32 colP = IM_COL32(90, 235, 160, 255);
+        auto plot = [&](ImU32 col, auto valueFn) {
+            ImVec2 prev{};
+            for (size_t i = 0; i < prof.size(); ++i) {
+                const float u = static_cast<float>(i) /
+                                static_cast<float>(prof.size() - 1);
+                const float v = std::clamp(valueFn(prof[i]), 0.0f, 1.0f);
+                ImVec2 pt(o.x + u * crossW, o.y + (1.0f - v) * (crossH - 16.0f));
+                if (i > 0) dl->AddLine(prev, pt, col, 1.6f);
+                prev = pt;
+            }
+        };
+        plot(colT, [](const WeatherLabSample& s) {
+            return (s.temperatureC + 20.0f) / 60.0f;
+        });
+        plot(colH, [](const WeatherLabSample& s) {
+            return s.humidity;
+        });
+        plot(colC, [](const WeatherLabSample& s) {
+            return s.cloudCoverage;
+        });
+        plot(colP, [](const WeatherLabSample& s) {
+            return s.precipitationPotential;
+        });
+        dl->AddText(ImVec2(o.x + 8, o.y + 4),
+                    IM_COL32(240, 240, 240, 230),
+                    "Vertical cross-section (0..12 km): orange=Temp(-20..40C)  blue=RH  white=Cloud  green=PrecipPotential");
+        ImGui::Dummy(ImVec2(crossW, crossH));
+    }
+    ImGui::EndChild();
 }
 
 } // namespace weather_ui
