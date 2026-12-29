@@ -85,3 +85,67 @@ alluvial chronological layer, and an event record summarises impacted cells,
 height deltas and volumes. It is used by World Genesis Stage E and the legacy
 Open World loader when both geological time and dynamic hydrological evolution
 are enabled.
+
+
+## Task 28 geological structure / deep-time additions
+
+- `GeologicalRockType.hpp/.cpp` — simplified rock/lithology enum: Granite,
+  Limestone, Sandstone, Shale, Basalt, Metamorphic, UnconsolidatedSediment.
+- `GeologicalRockProperties.hpp` — normalized geological properties
+  (relative age rank, strength, porosity, permeability, weathering
+  susceptibility, fracture density, sediment character, erosion resistance,
+  water retention, drainage, existing `GeologicalClass` material mapping).
+- `GeologicalRockCatalog.hpp/.cpp` — static configurable rock presets and
+  deposit→rock mapping; material appearance remains mapped to the existing
+  `GeologicalClass`/`geologicalMaterialKey` procedural material path.
+- `GeologicalRockSample.hpp`, `GeologicalRockPropertiesProvider.hpp` —
+  read-only geological rock query interface exposing properties, soil depth,
+  drainage, water retention and weathering potential for environment/ecology.
+- `GeologicalWeatheringModel.hpp/.cpp` — practical deterministic weathering
+  potential / sediment release / soil formation proxy considering rock
+  properties, fracture, water, temperature variation, wet/dry cycling, slope
+  and exposure; separate from fast real-time weather/rendering updates.
+- `GeologicalSedimentBudget.hpp` — approximate removed/weathered/transported/
+  deposited/retained/exported sediment budget summary with explicit residual.
+- `GeologicalRegionProfile.hpp` — compact regional layer/rock/deformation
+  descriptor (no grid duplication); `GeologicalState::regionProfile()`.
+- `GeologicalLayer`/`GeologicalLayerSample`/`GeologicalSample`/`GeologicalColumnSample`
+  carry rock type/properties; `GeologicalState` implements
+  `GeologicalRockPropertiesProvider`, `sampleRockProperties()`,
+  `sedimentBudget()` and `regionProfile()`.
+- `GeologicalTimelineConfig::substrateRockType` (JSON `substrateRockType`)
+  selects the initial substrate rock preset.
+- `GeologicalDebugChannel` adds BedrockRockType, Porosity, Permeability and
+  WeatheringSusceptibility CPU diagnostic channels.
+- `GeologicalTimeMachine` integrates Task 27 `MemoryBudgetController`:
+  `setMemoryBudgetController()`, `memoryUsageBytes()`, admission for initial
+  state/checkpoints, accounting charged as ReconstructibleDerived/Geology and
+  released on destroy; denial fails cleanly with `lastBudgetDiagnostic()`.
+- Validation/tests: `tests/geological_structure_evolution_test.cpp` and
+  `scripts/test_geological_structure_evolution.sh`; report
+  `docs/geological_structures_deep_time.tex`.
+
+## Task 29 deterministic timeline / deep-time history additions
+
+- `GeologicalTimePoint.hpp/.cpp` — integer ticks (1 tick = 1/1000 year) time
+  model with deterministic conversions/comparison/interpolation.
+- `GeologicalEpochMarker.hpp` — named epoch markers (id/name/time/description).
+- `GeologicalHistoryDelta.hpp/.cpp` — compact per-event historical delta
+  metadata (region bounds, volumes, height deltas; no full grid copies).
+- `GeologicalHistoryCheckpoint.hpp` — shared immutable checkpoint state with
+  stable generation, resumable boundary flag and initial marker.
+- `GeologicalHistoryRegion.hpp` — compact region-local historical profile
+  cache descriptor.
+- `GeologicalHistoryTimeline.hpp/.cpp` — deterministic temporal architecture
+  over the existing `GeologicalTimeMachine`: integer time/age mapping, epochs,
+  branch-local event history editing with invalidation, shared checkpoints
+  (no state copy on branch creation), transactional random-access evaluation
+  from nearest resumable checkpoint, cancellation safety, spatial region
+  history filtering/caching, historical deltas, Task 27 budget accounting
+  (shared state charged once), versioned history serialization/restoration and
+  diagnostics counters (`evaluationCount/replayEventsTotal/checkpointsUsedTotal`).
+- `GeologicalTimeMachine::simulateFromStateToElapsedYears()` supports
+  checkpoint-assisted replay.
+- Validation/tests: `tests/geological_history_timeline_test.cpp` and
+  `scripts/test_geological_history_timeline.sh`; report
+  `docs/geological_timeline_deep_time.tex`.

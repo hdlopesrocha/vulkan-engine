@@ -86,8 +86,8 @@ their owning enum. Exact field lists are in the headers.
   `geologicalResistanceMultiplier/erosionRateScale/sampleErosion/
   sampleGeologicalExposure`, `maxHeightDifference`, `sameLayers`.
 - `GeologicalStateComparison`: valid/ages/max/mean/signed mean height diff/
-  max erosion diff/max glacier diff/sea-level diff/identical stratigraphy/
-  layer counts; `compareGeologicalStates(a,b)`.
+  max erosion/glacier/river-incision/soil-depth diff, mean resistance diff,
+  sea-level diff/identical stratigraphy/layer counts; `compareGeologicalStates(a,b)`.
 
 ## Simulation and surface
 
@@ -146,3 +146,40 @@ std::vector<GeologicalEvent> scheduledEvents() const;
   external dynamic hydrological height deltas (bilinearly sampled) to strata,
   heights, erosion/deposition fields, exposure and event records; returns
   false on invalid state/grids/bounds.
+
+
+## Task 28 additions
+
+- `enum class GeologicalRockType : uint8_t { Granite, Limestone, Sandstone, Shale, Basalt, Metamorphic, UnconsolidatedSediment, Count }`; `kGeologicalRockTypeCount`, `geologicalRockTypeName/Key/FromKey`.
+- `GeologicalRockProperties`: `rockType`, `relativeAgeRank`, `rockStrength`, `porosity`, `permeability`, `weatheringSusceptibility`, `fractureDensity`, `sedimentCharacter`, `erosionResistance`, `waterRetention`, `drainage`, `materialClass`.
+- `GeologicalRockCatalog`: `properties(type)`, `presetByKey(key)`, `materialKey(type)`, `rockTypeForDeposit(deposit)`, `propertiesForDeposit(deposit, overrideType, hasOverride)`.
+- `GeologicalRockSample`: `valid`, `properties`, `geologicalLayerId`, `elevationMeters`, `thicknessMeters`, `soilDepthMeters`, `weatheringPotential`, `drainage`, `waterRetention`.
+- `GeologicalRockPropertiesProvider`: `sampleRockProperties(x,z,elevation,out)`.
+- `GeologicalWeatheringModel`: static `weatheringPotential(rock, fracture, precipitation, temperatureVariation, wetDryCycles, slope, exposure)`, `sedimentReleaseFraction(rock, weathering)`, `soilFormationFraction(rock, weathering, waterRetention)`.
+- `GeologicalSedimentBudget`: `valid`, `cellAreaMeters2`, `erodedVolumeMeters3`, `weatheredVolumeMeters3`, `transportedVolumeMeters3`, `depositedVolumeMeters3`, `retainedTemporaryStorageMeters3`, `exportedVolumeMeters3`, `approxMassBalanceErrorMeters3`, `eventErodedVolumeMeters3`, `eventDepositedVolumeMeters3`, `eventCount`.
+- `GeologicalRegionProfile`: nested `LayerSummary`; fields `valid`, `bounds`, `cells`, `dominantRockType`, elevation/uplift/subsidence/folding/fault/resistance/porosity/permeability/weathering means, `foldCount`, `faultCount`, `eventCount`, `layers`; `memoryBytes()`.
+- `GeologicalState` additions: `sampleRockProperties(...)`, `sedimentBudget()`, `regionProfile(region)`; sample structs add `rockProperties`/`currentSurfaceRockProperties`/`surfaceRockProperties`.
+- `GeologicalTimelineConfig`: `substrateRockType`.
+- `GeologicalDebugChannel` adds `BedrockRockType`, `Porosity`, `Permeability`, `WeatheringSusceptibility`.
+- `GeologicalTimeMachine`: `setMemoryBudgetController`, `memoryBudgetController`, `memoryUsageBytes`, `lastBudgetDiagnostic`.
+
+## Task 29 additions
+
+- `GeologicalTimePoint` (`GeologicalTimeTicks`, `kGeologicalTimeTicksPerYear = 1000`): `fromTicks/fromYears/fromMillionYears`, `ticks/years/millionYears/valid/format`, arithmetic/comparison operators, `interpolate(a,b,t)`.
+- `GeologicalEpochMarker`: `id/name/time/description`.
+- `GeologicalHistoryDelta`: `eventId/label/type/startTime/endTime/recordedAt/region/hasRegion/impactedCells/min/maxHeightDelta/uplift,subsidence,eroded,deposited volumes/createdLayerId/createdStructureId`; `memoryBytes()`.
+- `GeologicalHistoryCheckpoint`: `name/time/ageMa/nextEventIndex/automatic/resumable/initial/state/generation`; `stateBytes()`.
+- `GeologicalHistoryRegion`: `id/bounds/branchId/time/reconstructible/generation/profile`; `memoryBytes()`.
+- `GeologicalHistoryTimeline`:
+  - nested `BranchInfo`, `EvaluationResult`.
+  - `setMemoryBudgetController`, `memoryBudgetController`, `initialize(config, terrain, bounds, inputs={}, error=nullptr)`, `initialized`, `rootConfig`, `bounds`, `lastError`, `lastBudgetDiagnostic`.
+  - time: `duration`, `timeFromAgeMa`, `ageMaFromTime`, `currentTime(branch)`, `currentState(branch)`.
+  - epochs: `addEpochMarker`, `epochMarkers`, `findEpochMarker`, `epochNameAt`.
+  - events: `events(branch)`, `setEventEnabled(branch,id,enabled)`, `setEventIntensity(branch,id,intensity)`, `addEvent(branch,event,error)`, `removeEvent(branch,id)`, `deltas(branch)`.
+  - branches: `createBranch(id,parent,forkTime,error)`, `deleteBranch(id,error)`, `hasBranch`, `branches`, `rootBranchId`.
+  - checkpoints: `createCheckpoint(branch,name,automatic=false,error)`, `removeCheckpoint(branch,name)`, `checkpoints(branch)`.
+  - evaluation: `evaluateAt(branch,time,cancel=nullptr,progress={})`, `evaluateAtAgeMa(branch,ageMa,cancel,progress)`.
+  - regions: `eventsAffectingRegion(branch,region)`, `regionProfileAt(branch,time,region,cancel=nullptr)`, `regionHistoryCount`.
+  - diagnostics/memory: `memoryUsageBytes`, `checkpointMemoryBytes(branch)`, `regionCacheMemoryBytes`, `historyStorageBytes`, `evaluationCount`, `replayEventsTotal`, `checkpointsUsedTotal`.
+  - serialization: `serializeHistory()`, `restoreHistory(document,terrain,bounds,inputs={},error=nullptr)`.
+- `GeologicalTimeMachine::simulateFromStateToElapsedYears(baseState, startEventIndex, elapsedYears, cancel=nullptr, progress={})`.
