@@ -14,6 +14,7 @@ class MaterialVegetationContext;
 class VegetationDensityField;
 class LinearFeatureNetwork;
 class EcosystemField;
+class EcologicalRenderSnapshot;
 
 namespace app {
 
@@ -47,6 +48,7 @@ bool buildVegetationSamples(
     const MaterialVegetationContext* vegetation,
     const VegetationDensityField* densityField = nullptr,
     const LinearFeatureNetwork* linearFeatures = nullptr,
-    const EcosystemField* ecosystemField = nullptr);
+    const EcosystemField* ecosystemField = nullptr,
+    const EcologicalRenderSnapshot* ecologicalSnapshot = nullptr);
 
 } // namespace app

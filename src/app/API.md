@@ -262,3 +262,12 @@ World builder's `hydrologicalEvolution()` result via
 `OpenWorldTerrainWidget::setHydrologicalEvolution()` (cleared when inactive);
 `SceneContentBuilder::hydrologicalEvolution()`/`hydrologyEvolutionField()`/
 `hydrologicalEvolvedSurface()` are forwarded through `SceneDocumentScene`.
+
+Phase 14: `MyApp::syncOpenWorldTerrainWidget()` publishes the active Open
+World builder's `ecologicalWorld()` via
+`OpenWorldTerrainWidget::setEcologicalWorld()` (cleared when inactive);
+`MyApp::refreshRaymarchTable()` copies
+`builder()->ecologicalRenderSnapshot()` into
+`PendingRaymarchSamples::ecologicalSnapshot`, which
+`startRaymarchSamples()` moves into the background job and passes to
+`buildVegetationSamples`.

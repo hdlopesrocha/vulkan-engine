@@ -216,3 +216,10 @@ World builder's `hydrologicalEvolution()` result to
 `OpenWorldTerrainWidget::setHydrologicalEvolution()` (and clears it for other
 scenes); Stage E/legacy dynamic evolution fields remain CPU preprocessing and
 do not add per-frame GPU work or resources.
+
+Phase 14: `MyApp` forwards the active Open World builder's
+`ecologicalWorld()` to `OpenWorldTerrainWidget::setEcologicalWorld()` (cleared
+on other scenes) and carries `SceneContentBuilder::ecologicalRenderSnapshot()`
+through `PendingRaymarchSamples` into `buildVegetationSamples` for the
+background grass/SDF placement job. No per-frame ecological simulation or GPU
+allocation is added.

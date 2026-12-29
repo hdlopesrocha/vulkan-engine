@@ -19,6 +19,7 @@ class MaterialVegetationContext;
 class VegetationDensityField;
 class LinearFeatureNetwork;
 class EcosystemField;
+class EcologicalRenderSnapshot;
 
 namespace tree {
 class TreeHandler;
@@ -68,7 +69,9 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                                   nullptr,
                               const LinearFeatureNetwork* linearFeatures =
                                   nullptr,
-                              const EcosystemField* ecosystemField = nullptr);
+                              const EcosystemField* ecosystemField = nullptr,
+                              const EcologicalRenderSnapshot* ecologicalSnapshot =
+                                  nullptr);
 
 // Rasterizes the generated tree into a view atlas. The atlas is independent
 // of the world placements, so one baked model can be shared by Main, Lisbon

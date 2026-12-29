@@ -35,7 +35,7 @@ Public header contracts for this module. Include the owning header directly.
 | `RaymarchSamplesResult.hpp` | `RaymarchSamplesResult` |
 | `SceneMaterialOverrides.hpp` | `VulkanApp`, `MaterialManager`, `SceneMaterialOverrides` |
 | `SingleInstanceLock.hpp` | `SingleInstanceLock` |
-| `VegetationSampler.hpp` | `MaterialVegetationContext`, `VegetationBucketData`, `VegetationBucket`, `buildVegetationSamples(..., const EcosystemField* = nullptr)`; `PendingRaymarchSamples.hpp` owns `std::shared_ptr<const EcosystemField> ecosystemField`. |
+| `VegetationSampler.hpp` | `MaterialVegetationContext`, `VegetationBucketData`, `VegetationBucket`, `buildVegetationSamples(..., const EcosystemField* = nullptr, const EcologicalRenderSnapshot* = nullptr)`; `PendingRaymarchSamples.hpp` owns `std::shared_ptr<const EcosystemField> ecosystemField` and `std::shared_ptr<const EcologicalRenderSnapshot> ecologicalSnapshot`. |
 
 ### Scene save integration
 

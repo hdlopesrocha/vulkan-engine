@@ -8,6 +8,7 @@
 #include "src/geometry/octree/raymarch/RaymarchDirtyRegion.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 #include "src/world/ecosystem/EcosystemField.hpp"
+#include "src/world/ecology/EcologicalRenderSnapshot.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 
@@ -22,6 +23,7 @@ struct PendingRaymarchSamples {
     std::shared_ptr<const VegetationDensityField> densityField;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatures;
     std::shared_ptr<const EcosystemField> ecosystemField;
+    std::shared_ptr<const EcologicalRenderSnapshot> ecologicalSnapshot;
     RaymarchDirtyRegion dirty;
     uint64_t generation = 0;
     bool scoped = false;

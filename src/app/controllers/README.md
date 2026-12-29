@@ -57,8 +57,8 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `SceneMaterialOverrides.hpp` | Applies the VULKAN_PATTERN_* / VULKAN_BLEND_TEST* A/B overrides to the |
 | `SingleInstanceLock.cpp` | Per-user lock file in /tmp, so every build, checkout or copied folder of the |
 | `SingleInstanceLock.hpp` | Cross-process guard that allows only one application instance at a time. |
-| `VegetationSampler.cpp` | Same placement rule as grass::kDensity (area-weighted slots), scaled up by Phase 3/8 environmental and optional Phase 10 ecosystem ground-cover placement multipliers/gates; world-space seed preserves scoped/full equality. |
-| `VegetationSampler.hpp` | One immutable bucket payload, shared between the published snapshot and the background/scoped jobs; optional `const EcosystemField*` parameter. |
+| `VegetationSampler.cpp` | Same placement rule as grass::kDensity (area-weighted slots), scaled up by Phase 3/8 environmental and optional Phase 10 ecosystem or Phase 14 ecological-snapshot ground-cover placement multipliers/gates; world-space seed preserves scoped/full equality. |
+| `VegetationSampler.hpp` | One immutable bucket payload, shared between the published snapshot and the background/scoped jobs; optional `const EcosystemField*` and `const EcologicalRenderSnapshot*` parameters. |
 
 ### Football stadium / offline environment notes
 - **Football pitch SDF grass** — `assets/scenes/football-stadium.vkscene` authors `sceneConfiguration.pitchGrass` (real 105 x 68 m pitch, `surfaceY` 0.1 m matching `pitchTopY`, `baseLift` 0.006 m, blade lengths 25-45 mm, blade widths 3-5 mm, 48 blades per 0.125 m cell = 3072 blades/m², coverage 1, mowing stripe colours/width 5.25 m, green variation, 12 cm white line paint with wear, subtle wind and 25/90 m blade LOD). The main stadium model no longer contains raised white line SDF boxes/capsules/torus (only the real-size pitch box remains); all markings are analytic and flush in the SDF pitch base and blades. Dedicated CPU support lives in `src/geometry/sdf/types/SdfPitchGrass.{hpp,cpp}` / `SdfPitchGrassConfig.hpp`, shader support in `shaders/includes/sdf/SdfPitchGrass.glsl`, and the scene builder in `SdfVegetationSceneBuilder::buildFootballPitchScene()`.
@@ -129,3 +129,11 @@ attenuation, listener pose, pause/resume/stop and graceful failure.
 enablement. `AnimationStudioController` implements speech clip generation,
 regeneration, preview, audio-track attachment and facial-track baking for the
 Speech & Dialogue editor. See `docs/specs/human-voice-and-speech.md`.
+
+Phase 14: `VegetationSampler` accepts an optional shared
+`const EcologicalRenderSnapshot*`; when valid its ground-cover density/tint/
+species/seed replace the Phase 10 ecosystem ground-cover source in the existing
+bucket/SDF placement path (environmental density still multiplies it when
+present). `PendingRaymarchSamples::ecologicalSnapshot` carries the active
+scene snapshot through `MyApp::startRaymarchSamples`; null preserves prior
+placement.

@@ -89,3 +89,16 @@ species-profile path (`useSpeciesProfiles` + mapped `familySpecies` for the
 three renderer families). The nine canonical tree layers, authored `.vktree`
 library, SDF/impostor/card architecture and default legacy behavior are
 unchanged when the pointer is null.
+
+## Phase 14 persistent ecological snapshot placement
+
+`tree::findBiomeForests` and `findFamilyForest` accept an optional shared
+`const EcologicalRenderSnapshot*` (null by default) after the Phase 10
+`EcosystemField*`. When valid, exact persistent snapshot tree instances are
+filtered by family/map volume/forest mask/slope/material/road clearance,
+deterministically capped by hash/ID and emitted through the existing nine-layer
+family/generation `Spot` assets and patch summaries; null preserves prior
+Phase 1--10 placement exactly. `sceneforest::BuildSettings::ecologicalSnapshot`
+forwards the shared snapshot from `OpenWorldTerrain` through
+`BiomeForestBuilder`. The renderer never owns or mutates the ecological
+simulation.

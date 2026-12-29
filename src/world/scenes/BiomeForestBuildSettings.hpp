@@ -15,6 +15,7 @@ class MaterialVegetationContext;
 class VegetationDensityField;
 class LinearFeatureNetwork;
 class EcosystemField;
+class EcologicalRenderSnapshot;
 
 namespace sceneforest {
 
@@ -66,6 +67,10 @@ struct BuildSettings {
     // Optional Phase 10 ecosystem modifier and structural guidance. Shared by
     // value for background workers; null preserves exact legacy placement.
     std::shared_ptr<const EcosystemField> ecosystem;
+    // Optional Phase 14 persistent ecological renderer snapshot. When valid,
+    // tree placement consumes stable organism/cohort render instances without
+    // owning the simulation; null preserves prior Phase 1--10 behavior.
+    std::shared_ptr<const EcologicalRenderSnapshot> ecologicalSnapshot;
 
     // Optional species-profile selection for the three biome family layers.
     // Disabled by default so the existing hand-tuned nine-layer forest stays

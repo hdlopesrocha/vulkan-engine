@@ -1,6 +1,7 @@
 #include "src/world/trees/TreeImpostor.hpp"
 
 #include "src/world/ecosystem/EcosystemField.hpp"
+#include "src/world/ecology/EcologicalRenderSnapshot.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/vegetation/MaterialVegetationContext.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
@@ -862,10 +863,123 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                               const VegetationDensityField* densityField,
                               const LinearFeatureNetwork* linearFeatures,
                               const EcosystemField* ecosystemField,
-                              std::vector<glm::vec3>* globalAccepted) {
+                              std::vector<glm::vec3>* globalAccepted,
+                              const EcologicalRenderSnapshot* ecologicalSnapshot) {
     FamilyForest layout;
     layout.family = family;
     if (maxTrees == 0) return layout;
+    if (ecologicalSnapshot != nullptr && ecologicalSnapshot->valid()) {
+        // Persistent ecological snapshot placement: consume the stable
+        // renderer-facing tree list rather than regenerating from grid noise.
+        // The existing nine-layer family/generation assets, heightmap slope/
+        // material routing and forest/road gates remain unchanged.
+        const auto* snapshot = ecologicalSnapshot;
+        const float innerR = std::max(0.0f, mapVolume.radius - 384.0f);
+        std::vector<const EcologicalRenderTree*> candidates;
+        for (const EcologicalRenderTree& t : snapshot->renderTrees()) {
+            if (t.dead || t.treeFamily != static_cast<int>(family)) continue;
+            const glm::vec2 offset(t.position.x - mapVolume.center.x,
+                                   t.position.y - mapVolume.center.z);
+            if (glm::dot(offset, offset) > innerR * innerR) continue;
+            if (forestMask != nullptr && !forestMask->empty() &&
+                !forestMask->contains(t.position.x, t.position.y))
+                continue;
+            const HeightFieldColumn column =
+                heightMap.sampleColumn(t.position.x, t.position.y);
+            if (column.normal.y < 0.72f) continue;
+            const glm::vec3 position(t.position.x, column.height,
+                                     t.position.y);
+            if (!mapVolume.contains(position)) continue;
+            const int material =
+                landbrush::materialIndex(position, column.normal);
+            if (material < 0 || position.y <= 0.5f) continue;
+            if (linearFeatures != nullptr && linearFeatures->valid()) {
+                const float clearance =
+                    linearFeatures->vegetationClearanceAt(position.x,
+                                                          position.z);
+                if (clearance <= 0.001f) continue;
+                const uint32_t h = hashU32(
+                    static_cast<uint32_t>(glm::round(t.position.x * 16.0f)) *
+                        73856093u ^
+                    static_cast<uint32_t>(glm::round(t.position.y * 16.0f)) *
+                        19349663u);
+                if (static_cast<float>(h & 0x00ffffffu) / 16777216.0f >
+                    clearance)
+                    continue;
+            }
+            candidates.push_back(&t);
+        }
+        if (candidates.size() > maxTrees) {
+            std::stable_sort(candidates.begin(), candidates.end(),
+                [](const EcologicalRenderTree* a,
+                   const EcologicalRenderTree* b) {
+                    const uint64_t ha = hashU32(
+                        static_cast<uint32_t>(a->organismId) ^
+                        static_cast<uint32_t>(a->organismId >> 32u) ^
+                        static_cast<uint32_t>(glm::round(a->position.x * 8.0f)) *
+                            73856093u ^
+                        static_cast<uint32_t>(glm::round(a->position.y * 8.0f)) *
+                            19349663u);
+                    const uint64_t hb = hashU32(
+                        static_cast<uint32_t>(b->organismId) ^
+                        static_cast<uint32_t>(b->organismId >> 32u) ^
+                        static_cast<uint32_t>(glm::round(b->position.x * 8.0f)) *
+                            73856093u ^
+                        static_cast<uint32_t>(glm::round(b->position.y * 8.0f)) *
+                            19349663u);
+                    if (ha != hb) return ha < hb;
+                    return a->organismId < b->organismId;
+                });
+            candidates.resize(maxTrees);
+        }
+        glm::vec2 centroid(0.0f);
+        float centroidHeight = 0.0f;
+        float meanScore = 0.0f;
+        for (const EcologicalRenderTree* t : candidates) {
+            const HeightFieldColumn column =
+                heightMap.sampleColumn(t->position.x, t->position.y);
+            Spot spot;
+            spot.position = glm::vec3(t->position.x, column.height,
+                                      t->position.y);
+            spot.normal = column.normal;
+            spot.material =
+                landbrush::materialIndex(spot.position, column.normal);
+            const uint64_t h = hashU32(
+                static_cast<uint32_t>(t->organismId) ^
+                static_cast<uint32_t>(t->organismId >> 32u) ^ 0x9E3779B9u);
+            spot.yaw = static_cast<float>(h & 0xffffu) / 65536.0f * kTwoPi;
+            spot.scale = std::clamp(t->scale *
+                (0.88f + 0.24f * (static_cast<float>((h >> 16u) & 0xffffu) /
+                                   65536.0f)), 0.45f, 2.2f);
+            spot.generation = std::clamp(t->generation, 0, 2);
+            layout.spots.push_back(spot);
+            centroid += t->position;
+            centroidHeight += column.height;
+            meanScore += t->health;
+        }
+        ForestPatch summary;
+        if (!layout.spots.empty()) {
+            const float inv = 1.0f / static_cast<float>(layout.spots.size());
+            centroid *= inv;
+            centroidHeight *= inv;
+            meanScore *= inv;
+            float radius = 0.0f;
+            for (const Spot& spot : layout.spots) {
+                const glm::vec2 d(spot.position.x - centroid.x,
+                                  spot.position.z - centroid.y);
+                radius = std::max(radius, glm::length(d));
+            }
+            summary.center = centroid;
+            summary.centerHeight = centroidHeight;
+            summary.radius = radius;
+            summary.material = layout.spots.front().material;
+            summary.cells = layout.spots.size();
+            summary.trees = layout.spots.size();
+            summary.meanScore = meanScore;
+            layout.patches.push_back(summary);
+        }
+        return layout;
+    }
     const bool environmental =
         densityField != nullptr && densityField->valid();
     const bool ecosystemActive =
@@ -1760,7 +1874,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               bool fullDensity,
                               const VegetationDensityField* densityField,
                               const LinearFeatureNetwork* linearFeatures,
-                              const EcosystemField* ecosystemField) {
+                              const EcosystemField* ecosystemField,
+                              const EcologicalRenderSnapshot* ecologicalSnapshot) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
@@ -1770,7 +1885,7 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
     const bool environmental = densityField != nullptr && densityField->valid();
     const bool ecosystemActive =
         ecosystemField != nullptr && ecosystemField->valid();
-    if (environmental || ecosystemActive)
+    if (environmental || ecosystemActive || ecologicalSnapshot != nullptr)
         environmentalAccepted.reserve(treebiome::kFamilyCount * treesPerFamily);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         layout[family] = findFamilyForest(
@@ -1778,7 +1893,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
             treesPerFamily, occupiedCenters, forestMask, vegetation,
             fullDensity, densityField, linearFeatures, ecosystemField,
             (environmental || ecosystemActive) ? &environmentalAccepted
-                                               : nullptr);
+                                               : nullptr,
+            ecologicalSnapshot);
     }
     return layout;
 }

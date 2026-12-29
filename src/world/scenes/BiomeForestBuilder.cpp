@@ -247,7 +247,8 @@ Assets build(const HeightFunction& heightFunction,
                                            settings.fullDensity,
                                            settings.vegetationDensity.get(),
                                            settings.linearFeatures.get(),
-                                           settings.ecosystem.get());
+                                           settings.ecosystem.get(),
+                                           settings.ecologicalSnapshot.get());
         const double placeSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - placeStart).count();
         std::cout << "[load] " << phase << " placement "

@@ -492,6 +492,7 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
     auto densityField = std::move(job->densityField);
     auto linearFeatures = std::move(job->linearFeatures);
     auto ecosystemField = std::move(job->ecosystemField);
+    auto ecologicalSnapshot = std::move(job->ecologicalSnapshot);
     const RaymarchDirtyRegion dirty = job->dirty;
     const bool scoped = job->scoped;
     const uint64_t generation = job->generation;
@@ -500,7 +501,8 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
         [table = std::move(table), previous = std::move(previous),
          densityField = std::move(densityField),
          linearFeatures = std::move(linearFeatures),
-         ecosystemField = std::move(ecosystemField), dirty, scoped,
+         ecosystemField = std::move(ecosystemField),
+         ecologicalSnapshot = std::move(ecologicalSnapshot), dirty, scoped,
          generation, vegContext = vegetationContext_.get()]() {
             RaymarchSamplesResult result;
             result.generation = generation;
@@ -512,7 +514,8 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
                                    result.reusedPrevious, vegContext,
                                    densityField.get(),
                                    linearFeatures.get(),
-                                   ecosystemField.get());
+                                   ecosystemField.get(),
+                                   ecologicalSnapshot.get());
             result.sampleMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - sampleStart).count();
             result.bucketCount = result.buckets ? result.buckets->size() : 0;
@@ -630,6 +633,8 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                     sampleTab->builder()->linearFeatureNetwork();
                 job->ecosystemField =
                     sampleTab->builder()->ecosystemField();
+                job->ecologicalSnapshot =
+                    sampleTab->builder()->ecologicalRenderSnapshot();
             }
             const bool samplesPending = static_cast<bool>(job->table);
             raymarchSamplesPublished_ = !samplesPending;
@@ -5647,6 +5652,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setClimateField(nullptr);
         openWorldTerrainWidget->setErosionField(nullptr);
         openWorldTerrainWidget->setEcosystemField(nullptr);
+        openWorldTerrainWidget->setEcologicalWorld(nullptr);
         openWorldTerrainWidget->setSurfaceFormationField(nullptr);
         openWorldTerrainWidget->setGeologicalEvolution(nullptr);
         openWorldTerrainWidget->setHydrologicalEvolution(nullptr);
@@ -5688,6 +5694,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->erosionField() : nullptr);
     openWorldTerrainWidget->setEcosystemField(
         tab->builder() ? tab->builder()->ecosystemField() : nullptr);
+    openWorldTerrainWidget->setEcologicalWorld(
+        tab->builder() ? tab->builder()->ecologicalWorld() : nullptr);
     openWorldTerrainWidget->setSurfaceFormationField(
         tab->builder() ? tab->builder()->surfaceFormationField() : nullptr);
     openWorldTerrainWidget->setGeologicalEvolution(

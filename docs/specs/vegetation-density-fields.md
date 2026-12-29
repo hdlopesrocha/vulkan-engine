@@ -394,3 +394,12 @@ consumes this field read-only and multiplies its existing tree/ground-cover
 density by continuous ecosystem placement/spacing/generation guidance in the
 existing `TreeImpostor` placement and `VegetationSampler` grass sampling path;
 Phase 3 profiles, density formulas and default-off parity are unchanged.
+
+## Phase 14 persistent snapshot consumption
+
+The optional Phase 14 `EcologicalRenderSnapshot`
+([`persistent-living-worlds.md`](persistent-living-worlds.md)) is consumed by
+the same existing placement pipelines: `TreeImpostor` places exact snapshot
+tree instances and `VegetationSampler`/SDF grass uses snapshot ground-cover
+density/tint/species/seed. When the snapshot is null the Phase 3/8/10 behavior
+is unchanged; no new renderer or density field is created.
