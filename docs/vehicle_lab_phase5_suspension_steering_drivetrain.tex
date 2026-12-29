@@ -1,0 +1,103 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 5: Suspension, Steering and Drivetrain}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Suspension architecture}
+Each of the four corners owns an independent suspension sub-group containing
+a shock absorber (body, rod and lower mount) oriented along the strut line,
+a coil spring represented by stacked torus rings around the damper axis, a
+strut top mount, a lower A-arm built from three capsule links between chassis
+bushes and the outer ball joint, front/rear arm bushes, a ball joint and a
+front or rear steering/hub knuckle parented into the wheel corner group so
+steering moves it coherently. Rear corners add an upper control link.
+\code{Suspension} also owns front and rear transverse anti-roll bars and four
+ARB link rods connecting the bars to the strut/arm region. Components carry
+named anchors for mounts, ball joints and link ends. The front geometry is a
+MacPherson-style layout; the rear uses a multi-link/coil-damper layout.
+
+\section{Steering assembly}
+The \code{steering} group contains a transverse rack housing with pinion
+boss and end caps, rubber rack boots, left/right tie rods with inner/outer
+ball ends, steering arms parented to the front wheel corner groups, a
+two-segment steering column/shaft with universal joints from pinion to the
+steering wheel socket, and a column shroud. The steering rack is rigidly
+mounted to the chassis/firewall region; tie rods visually connect rack ends
+to the steering arms on the front knuckles. Front wheel corner groups are
+tagged \code{steer-corner} with a vertical pivot, and the steering-wheel
+component group is tagged \code{steering-wheel} with its local torus axis
+as pivot axis for future rotation.
+
+\section{Drivetrain configuration}
+The base sedan is explicitly \textbf{front-engine front-wheel drive (FWD)}:
+a transverse engine/transaxle with bell housing, gearbox housing, integrated
+differential and front half-shafts with inner/outer CV joints to both front
+wheels. No rear differential or rear half-shafts are created. The Sports Coupé
+is \textbf{rear-wheel drive (RWD)} with a longitudinal bell housing/gearbox,
+propeller shaft, centre support, rear differential and rear half-shafts/CV
+joints. The SUV is \textbf{all-wheel drive (AWD)} with a transfer case, front
+half-shafts/CV joints, propeller shaft and rear differential/half-shafts. The
+selected layout is recorded in the definition configuration
+(\code{driveLayout}) and is consistent between engine/transmission,
+drivetrain and driven wheel positions. Transmission housings, mounts, external
+covers and selector linkage/cable are separate \code{Transmission} components.
+
+\section{Materials and hierarchy}
+Materials cover cast metal, forged/steel links, painted coil springs, rubber
+bushings/boots/CV bellows, dark housings and metallic shafts. The hierarchy
+keeps suspension, steering, drivetrain and transmission as distinct top-level
+systems while the wheel corner group contains steering knuckles and brake
+assemblies so corner steering rotation moves attached steering hardware
+without rotating suspension dampers or chassis-mounted arms.
+
+\section{Inspection and validation}
+Inspection modes provide separate \code{Suspension}, \code{Steering},
+\code{Drivetrain} and \code{Transmission} filters in addition to wheels,
+brakes, engine bay, interior and complete vehicle; all are reversible through
+the saved visibility snapshot. CPU tests check all four suspension assemblies,
+front/rear control-arm and spring/damper components, steering rack/column/tie
+rods/steering arms, and verify the three drivetrain layouts produce the
+appropriate present/absent half-shafts, differentials, driveshaft and transfer
+case. Interaction tests verify front steering rotates corner groups while
+rear wheels and stationary brake calipers remain unaffected.
+
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+Visual checks for arm-to-chassis connections, spring orientation, rack/tie-rod
+clearances and drivetrain routing under the floor remain pending GPU
+rendering.
+
+\section{Limitations and next phase}
+Suspension geometry is a visual assembly without kinematic travel or wheel
+alignment dynamics; no internal gearbox/clutch mechanism is modelled.
+Phase 6 completes the external engine, cooling, fuel/air, exhaust and
+transmission integration at the front and along the underbody.
+
+\end{document}
