@@ -226,6 +226,32 @@ variation data instead of duplicating it.
   field/sway/flutter helpers, included by the existing
   `shaders/includes/foliage/Wind.glsl` and compiled in isolation with `glslc`.
 
+## Ground cover and forest floor (Task 20)
+
+- `BotanicalGroundCategory.hpp` (grasses, ferns, mosses, lichens, wildflowers,
+  low shrubs, seedlings, litter), `BotanicalGroundEnvironment.hpp` and
+  `BotanicalGroundSeasonState.hpp` define the shared ground-cover contract.
+- `BotanicalGroundSpeciesProfile.hpp/.cpp` + `BotanicalGroundCatalog.hpp/.cpp`
+  provide 13 Mediterranean/Iberian species profiles (Cistus ladanifer, Erica
+  arborea, Erica australis, Lavandula stoechas, Salvia rosmarinus with
+  Rosmarinus officinalis synonym, Thymus mastichina, Genista spp., Pteridium
+  aquilinum, Asparagus acutifolius, Rubus ulmifolius, Dactylis glomerata,
+  Brachypodium retusum, Sedum sediforme) with morphology, habitat ranges,
+  continuous suitability, seasonal growth/dryness/flowering, wind parameters,
+  material references, validation and JSON.
+- `BotanicalGroundInstance.hpp` and `BotanicalGroundCover.hpp/.cpp` generate
+  deterministic world-cell-hashed, habitat-weighted, clumped, terrain-
+  conforming ground instances, with stable ids across chunk splits/order,
+  seasonal updates and deterministic LOD subset filtering.
+- `BotanicalForestLitter.hpp/.cpp` generates fallen broadleaf/needle/twig/bark
+  fragment/cone debris deterministically over terrain with decay colours.
+  Habitat suitability, clustering, chunk-boundary consistency, terrain
+  conformity, seasonal state, LOD and CPU performance are covered by
+  `tests/botanical_ground_cover_test.cpp`.
+- `shaders/includes/botanical/BotanicalGroundCover.glsl` provides procedural
+  grass/fern/moss/lichen/wildflower/litter colour helpers compiled in
+  isolation with `glslc`.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -283,3 +309,9 @@ response, species profiles, parent-child deformation inheritance, zero-wind
 stability, direction reversal, foliage flutter, LOD hierarchy and a CPU
 benchmark. GPU rendering/visual capture and bandwidth measurements remain
 deferred until the app lock is released.
+
+`scripts/test_botanical_ground_cover.sh` runs
+`tests/botanical_ground_cover_test.cpp` (13 species, suitability contrasts,
+deterministic chunk-split consistency, terrain conformity, jitter, seasonal
+change, LOD identity stability, forest-floor litter and a CPU benchmark). GPU
+rendering/scene captures and real GPU cost remain deferred.

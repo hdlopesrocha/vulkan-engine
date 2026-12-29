@@ -294,6 +294,37 @@
 - GLSL: `shaders/includes/botanical/BotanicalWind.glsl`
   (`botanicalWindField`, `botanicalBranchSway`, `botanicalLeafFlutter`).
 
+## Ground cover and forest floor (Task 20)
+
+- `enum class BotanicalGroundCategory` — `Grasses`, `Ferns`, `Mosses`,
+  `Lichens`, `Wildflowers`, `LowShrubs`, `Seedlings`, `Litter`, `Count`.
+- `struct BotanicalGroundEnvironment` — elevationMeters, slope, soilMoisture,
+  soilDepth, soilFertility, sunExposure, canopyShade, rockCoverage,
+  temperatureC, disturbance, seasonProgress.
+- `struct BotanicalGroundSeasonState` — growthScale, dryness,
+  flowerVisibility, litterFall, tint.
+- `struct BotanicalGroundSpeciesProfile` — identity/synonym/category,
+  morphology (height/spread/stems/leaves/flower/colours), habitat ranges,
+  density/clumping/blue-noise, seasonal/scale/drought/wind/LOD/material
+  controls; `validate`, `suitability(environment)`,
+  `seasonalState(yearProgress, soilMoisture)`, `toJson`, `fromJson`.
+- `class BotanicalGroundCatalog` — `profiles` (13 species), `find`,
+  `profileFor`, `validateAll`.
+- `struct BotanicalGroundInstance` — stable id, speciesIndex, category,
+  position, normal, scale, rotationYaw, phenologyScale, dryness,
+  flowerVisibility, tint, lod.
+- `class BotanicalGroundCover` — `generateRegion(minX, minZ, maxX, maxZ,
+  environment, terrain = {}, seed = 1, densityScale = 1, cellSize = 1,
+  lod = 0)`, `applySeason(instances, yearProgress, soilMoisture)`.
+- `class BotanicalForestLitter` — nested `Kind` (`Leaf`, `Needle`, `Twig`,
+  `BarkFragment`, `Cone`, `Count`), nested `Spec`/`Piece`; `specs()`,
+  `generateRegion(minX, minZ, maxX, maxZ, environment, terrain = {},
+  seed = 1, density = 1, cellSize = 0.75)`.
+- GLSL: `shaders/includes/botanical/BotanicalGroundCover.glsl`
+  (`botanicalGrassBladeColor`, `botanicalFernFrondColor`,
+  `botanicalMossLichenColor`, `botanicalWildflowerColor`,
+  `botanicalLitterColor`).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:
