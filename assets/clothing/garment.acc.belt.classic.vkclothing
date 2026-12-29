@@ -1,0 +1,150 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.acc.belt.classic",
+    "name": "Classic Belt",
+    "description": "Leather waist belt with rectangular buckle.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.acc.belt.classic",
+    "name": "Classic Belt",
+    "description": "Leather waist belt with rectangular buckle.",
+    "designId": "design.belt.classic",
+    "category": "accessories",
+    "subcategory": "belt",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "waist",
+      "hips"
+    ],
+    "layer": {
+      "class": "accessories",
+      "priority": 50,
+      "coverageSlots": [
+        "waist"
+      ],
+      "compatibleLayers": [
+        "accessories"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "regular",
+      "defaults": {
+        "fabricThickness": 0.002199999988079071,
+        "skinClearance": 0.00800000037997961,
+        "chestClearance": 0.009999999776482582,
+        "waistClearance": 0.009999999776482582,
+        "hipClearance": 0.012000000104308128,
+        "shoulderClearance": 0.006000000052154064,
+        "upperArmClearance": 0.007000000216066837,
+        "forearmClearance": 0.006000000052154064,
+        "thighClearance": 0.008999999612569809,
+        "kneeClearance": 0.008999999612569809,
+        "calfClearance": 0.00800000037997961,
+        "hemClearance": 0.009999999776482582,
+        "easeAllowance": 0.012000000104308128,
+        "volume": 1,
+        "sleeveVolume": 1,
+        "waistHipAllowance": 0.004000000189989805,
+        "hemFlare": 0,
+        "hemDrop": 0,
+        "collarHeight": 0.02500000037252903,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "leather",
+        "materialReference": "",
+        "baseColor": [
+          0.14000000059604645,
+          0.10000000149011612,
+          0.07000000029802322
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "band",
+        "type": "belt_band",
+        "materialSlot": "body",
+        "attachmentRegion": "waist",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.035999998450279236
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "buckle",
+        "type": "belt_buckle",
+        "materialSlot": "body",
+        "attachmentRegion": "waist",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {},
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "belt",
+      "design.belt.classic"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "leather",
+      "wool",
+      "knitted",
+      "cotton",
+      "synthetic"
+    ]
+  }
+}

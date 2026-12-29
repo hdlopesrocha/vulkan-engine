@@ -1,0 +1,308 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.top.hoodie.oversized",
+    "name": "Oversized Hoodie",
+    "description": "Oversized long-body hoodie with large hood, dropped shoulders and wide sleeves.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.top.hoodie.oversized",
+    "name": "Oversized Hoodie",
+    "description": "Oversized long-body hoodie with large hood, dropped shoulders and wide sleeves.",
+    "designId": "design.hoodie.oversized",
+    "category": "upper_body",
+    "subcategory": "hoodie",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "torso",
+      "neck",
+      "shoulders",
+      "upper_arm",
+      "forearm",
+      "wrist"
+    ],
+    "layer": {
+      "class": "mid",
+      "priority": 30,
+      "coverageSlots": [
+        "upper_torso",
+        "arms",
+        "head"
+      ],
+      "compatibleLayers": [
+        "mid"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "oversized",
+      "defaults": {
+        "fabricThickness": 0.004000000189989805,
+        "skinClearance": 0.03999999910593033,
+        "chestClearance": 0.05000000074505806,
+        "waistClearance": 0.052000001072883606,
+        "hipClearance": 0.04800000041723251,
+        "shoulderClearance": 0.029999999329447746,
+        "upperArmClearance": 0.03200000151991844,
+        "forearmClearance": 0.026000000536441803,
+        "thighClearance": 0.03799999877810478,
+        "kneeClearance": 0.03200000151991844,
+        "calfClearance": 0.02800000086426735,
+        "hemClearance": 0.04500000178813934,
+        "easeAllowance": 0.05999999865889549,
+        "volume": 1.2799999713897705,
+        "sleeveVolume": 1.25,
+        "waistHipAllowance": 0.03999999910593033,
+        "hemFlare": 0.02500000037252903,
+        "hemDrop": 0,
+        "collarHeight": 0.03200000151991844,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "cotton",
+        "materialReference": "",
+        "baseColor": [
+          0.5799999833106995,
+          0.5799999833106995,
+          0.5199999809265137
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      },
+      {
+        "slot": "rib",
+        "profile": "cotton",
+        "materialReference": "",
+        "baseColor": [
+          0.545199990272522,
+          0.545199990272522,
+          0.4887999892234802
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      },
+      {
+        "slot": "trim",
+        "profile": "polyester",
+        "materialReference": "",
+        "baseColor": [
+          0.23999999463558197,
+          0.23999999463558197,
+          0.25
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "torso",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 1.059999942779541,
+          "length": 0.699999988079071,
+          "widthScale": 1.0700000524520874
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "neck",
+        "type": "neck_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.1103999987244606,
+          "width": 0.11999999731779099
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "sleeve",
+        "type": "sleeve",
+        "materialSlot": "body",
+        "attachmentRegion": "upper_arm",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.5400000214576721,
+          "widthScale": 1.100000023841858
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "cuff",
+        "type": "cuff",
+        "materialSlot": "rib",
+        "attachmentRegion": "wrist",
+        "parentComponent": "sleeve",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.029999999329447746
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "rib",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.03799999877810478
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hood",
+        "type": "hood",
+        "materialSlot": "body",
+        "attachmentRegion": "head",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "volumeScale": 1.149999976158142
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.kangaroo",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 0,
+          "height": 0.11999999731779099,
+          "offsetX": 0,
+          "offsetY": 0.20000000298023224,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "hoodie",
+      "design.hoodie.oversized",
+      "oversized"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "cotton",
+      "knitted",
+      "polyester"
+    ]
+  }
+}

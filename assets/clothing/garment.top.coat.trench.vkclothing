@@ -1,0 +1,392 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.top.coat.trench",
+    "name": "Belted Trench Coat",
+    "description": "Long belted trench coat with lapels, double-breasted buttons, cuffs and waist belt.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.top.coat.trench",
+    "name": "Belted Trench Coat",
+    "description": "Long belted trench coat with lapels, double-breasted buttons, cuffs and waist belt.",
+    "designId": "design.coat.trench",
+    "category": "upper_body",
+    "subcategory": "coat",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "torso",
+      "neck",
+      "shoulders",
+      "upper_arm",
+      "forearm",
+      "wrist",
+      "waist"
+    ],
+    "layer": {
+      "class": "outer",
+      "priority": 40,
+      "coverageSlots": [
+        "upper_torso",
+        "arms"
+      ],
+      "compatibleLayers": [
+        "outer"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "regular",
+      "defaults": {
+        "fabricThickness": 0.003000000026077032,
+        "skinClearance": 0.00800000037997961,
+        "chestClearance": 0.009999999776482582,
+        "waistClearance": 0.009999999776482582,
+        "hipClearance": 0.012000000104308128,
+        "shoulderClearance": 0.006000000052154064,
+        "upperArmClearance": 0.007000000216066837,
+        "forearmClearance": 0.006000000052154064,
+        "thighClearance": 0.008999999612569809,
+        "kneeClearance": 0.008999999612569809,
+        "calfClearance": 0.00800000037997961,
+        "hemClearance": 0.009999999776482582,
+        "easeAllowance": 0.012000000104308128,
+        "volume": 1,
+        "sleeveVolume": 1,
+        "waistHipAllowance": 0.004000000189989805,
+        "hemFlare": 0,
+        "hemDrop": 0,
+        "collarHeight": 0.02500000037252903,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "cotton",
+        "materialReference": "",
+        "baseColor": [
+          0.6200000047683716,
+          0.5400000214576721,
+          0.3799999952316284
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      },
+      {
+        "slot": "trim",
+        "profile": "polyester",
+        "materialReference": "",
+        "baseColor": [
+          0.23999999463558197,
+          0.23999999463558197,
+          0.25
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "torso",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 1.0099999904632568,
+          "length": 0.9800000190734863,
+          "widthScale": 1.0199999809265137
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "neck",
+        "type": "neck_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.10672000050544739,
+          "width": 0.11599999666213989
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "sleeve",
+        "type": "sleeve",
+        "materialSlot": "body",
+        "attachmentRegion": "upper_arm",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.5299999713897705,
+          "widthScale": 1.0199999809265137
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "cuff",
+        "type": "cuff",
+        "materialSlot": "body",
+        "attachmentRegion": "wrist",
+        "parentComponent": "sleeve",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.02199999988079071
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.029999999329447746
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "collar",
+        "type": "collar",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.05999999865889549,
+          "style": 2
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "front",
+        "type": "front_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "width": 0.029999999329447746
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "buttons",
+        "type": "button_row",
+        "materialSlot": "trim",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "columnSpacing": 0.03200000151991844,
+          "radius": 0.008500000461935997,
+          "rows": 2,
+          "spacing": 0.10000000149011612,
+          "startOffset": 0.10000000149011612
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.trench",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 0,
+          "height": 0.11999999731779099,
+          "offsetX": 0,
+          "offsetY": 0.20000000298023224,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "belt",
+        "type": "belt_band",
+        "materialSlot": "body",
+        "attachmentRegion": "waist",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.03999999910593033
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "buckle",
+        "type": "belt_buckle",
+        "materialSlot": "trim",
+        "attachmentRegion": "waist",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {},
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "coat",
+      "design.coat.trench",
+      "trench",
+      "belt"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "leather",
+      "denim",
+      "wool",
+      "polyester",
+      "cotton"
+    ]
+  }
+}

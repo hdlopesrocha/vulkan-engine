@@ -23,6 +23,9 @@ const char* garmentComponentTypeKey(GarmentComponentType type) {
         case GarmentComponentType::HatBrim: return "hat_brim";
         case GarmentComponentType::GloveHand: return "glove_hand";
         case GarmentComponentType::ScarfLoop: return "scarf_loop";
+        case GarmentComponentType::ButtonRow: return "button_row";
+        case GarmentComponentType::PocketPatch: return "pocket_patch";
+        case GarmentComponentType::Zipper: return "zipper";
         case GarmentComponentType::Count: break;
     }
     return "unknown";
@@ -49,6 +52,9 @@ const char* garmentComponentTypeDisplayName(GarmentComponentType type) {
         case GarmentComponentType::HatBrim: return "Hat Brim";
         case GarmentComponentType::GloveHand: return "Glove Hand";
         case GarmentComponentType::ScarfLoop: return "Scarf Loop";
+        case GarmentComponentType::ButtonRow: return "Button Row";
+        case GarmentComponentType::PocketPatch: return "Pocket Patch";
+        case GarmentComponentType::Zipper: return "Zipper";
         case GarmentComponentType::Count: break;
     }
     return "Unknown";
@@ -81,6 +87,7 @@ bool garmentComponentIsPairedByDefault(GarmentComponentType type) {
         case GarmentComponentType::ShoeUpper:
         case GarmentComponentType::ShoeShaft:
         case GarmentComponentType::GloveHand:
+        case GarmentComponentType::PocketPatch:
             return true;
         default:
             return false;

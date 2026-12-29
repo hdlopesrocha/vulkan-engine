@@ -1,0 +1,346 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.top.jacket.denim",
+    "name": "Denim Jacket",
+    "description": "Structured denim jacket with folded collar, button front, chest pockets and cuffs.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.top.jacket.denim",
+    "name": "Denim Jacket",
+    "description": "Structured denim jacket with folded collar, button front, chest pockets and cuffs.",
+    "designId": "design.jacket.denim",
+    "category": "upper_body",
+    "subcategory": "jacket",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "torso",
+      "neck",
+      "shoulders",
+      "upper_arm",
+      "forearm",
+      "wrist"
+    ],
+    "layer": {
+      "class": "outer",
+      "priority": 40,
+      "coverageSlots": [
+        "upper_torso",
+        "arms"
+      ],
+      "compatibleLayers": [
+        "outer"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "regular",
+      "defaults": {
+        "fabricThickness": 0.00279999990016222,
+        "skinClearance": 0.00800000037997961,
+        "chestClearance": 0.009999999776482582,
+        "waistClearance": 0.009999999776482582,
+        "hipClearance": 0.012000000104308128,
+        "shoulderClearance": 0.006000000052154064,
+        "upperArmClearance": 0.007000000216066837,
+        "forearmClearance": 0.006000000052154064,
+        "thighClearance": 0.008999999612569809,
+        "kneeClearance": 0.008999999612569809,
+        "calfClearance": 0.00800000037997961,
+        "hemClearance": 0.009999999776482582,
+        "easeAllowance": 0.012000000104308128,
+        "volume": 1,
+        "sleeveVolume": 1,
+        "waistHipAllowance": 0.004000000189989805,
+        "hemFlare": 0,
+        "hemDrop": 0,
+        "collarHeight": 0.02500000037252903,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "denim",
+        "materialReference": "",
+        "baseColor": [
+          0.2199999988079071,
+          0.3199999928474426,
+          0.46000000834465027
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      },
+      {
+        "slot": "trim",
+        "profile": "polyester",
+        "materialReference": "",
+        "baseColor": [
+          0.23999999463558197,
+          0.23999999463558197,
+          0.25
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "torso",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 1.0099999904632568,
+          "length": 0.6000000238418579,
+          "widthScale": 1.0099999904632568
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "neck",
+        "type": "neck_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.10488000512123108,
+          "width": 0.11400000005960464
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "sleeve",
+        "type": "sleeve",
+        "materialSlot": "body",
+        "attachmentRegion": "upper_arm",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.5099999904632568,
+          "widthScale": 1.0199999809265137
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "cuff",
+        "type": "cuff",
+        "materialSlot": "body",
+        "attachmentRegion": "wrist",
+        "parentComponent": "sleeve",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.02199999988079071
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.019999999552965164
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "collar",
+        "type": "collar",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.04500000178813934,
+          "style": 1
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "front",
+        "type": "front_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "width": 0.026000000536441803
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "buttons",
+        "type": "button_row",
+        "materialSlot": "trim",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "columnSpacing": 0.03200000151991844,
+          "radius": 0.008500000461935997,
+          "rows": 1,
+          "spacing": 0.08500000089406967,
+          "startOffset": 0.10000000149011612
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.chest",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 0,
+          "height": 0.11999999731779099,
+          "offsetX": 0,
+          "offsetY": 0.20000000298023224,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "jacket",
+      "design.jacket.denim",
+      "denim"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "leather",
+      "denim",
+      "wool",
+      "polyester",
+      "cotton"
+    ]
+  }
+}

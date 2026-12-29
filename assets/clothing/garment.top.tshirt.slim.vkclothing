@@ -1,0 +1,208 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.top.tshirt.slim",
+    "name": "Slim-Fit T-Shirt",
+    "description": "Close-fitting slim T-shirt with narrower torso and shorter tight sleeves.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.top.tshirt.slim",
+    "name": "Slim-Fit T-Shirt",
+    "description": "Close-fitting slim T-shirt with narrower torso and shorter tight sleeves.",
+    "designId": "design.tshirt.slim",
+    "category": "upper_body",
+    "subcategory": "tshirt",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "torso",
+      "neck",
+      "shoulders",
+      "upper_arm",
+      "forearm",
+      "wrist"
+    ],
+    "layer": {
+      "class": "inner_upper",
+      "priority": 20,
+      "coverageSlots": [
+        "upper_torso",
+        "arms"
+      ],
+      "compatibleLayers": [
+        "inner_upper"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "fitted",
+      "defaults": {
+        "fabricThickness": 0.0010000000474974513,
+        "skinClearance": 0.003000000026077032,
+        "chestClearance": 0.004000000189989805,
+        "waistClearance": 0.004000000189989805,
+        "hipClearance": 0.004000000189989805,
+        "shoulderClearance": 0.003000000026077032,
+        "upperArmClearance": 0.003000000026077032,
+        "forearmClearance": 0.0020000000949949026,
+        "thighClearance": 0.003000000026077032,
+        "kneeClearance": 0.003000000026077032,
+        "calfClearance": 0.003000000026077032,
+        "hemClearance": 0.004000000189989805,
+        "easeAllowance": 0.0020000000949949026,
+        "volume": 1,
+        "sleeveVolume": 1,
+        "waistHipAllowance": 0,
+        "hemFlare": 0,
+        "hemDrop": 0,
+        "collarHeight": 0.02199999988079071,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "cotton",
+        "materialReference": "",
+        "baseColor": [
+          0.18000000715255737,
+          0.18000000715255737,
+          0.20000000298023224
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "torso",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 0.9300000071525574,
+          "length": 0.5600000023841858,
+          "widthScale": 0.9300000071525574
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "neck",
+        "type": "neck_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.09936000406742096,
+          "width": 0.1080000028014183
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "sleeve",
+        "type": "sleeve",
+        "materialSlot": "body",
+        "attachmentRegion": "upper_arm",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.17000000178813934,
+          "widthScale": 0.8999999761581421
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.01600000075995922
+        },
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "tshirt",
+      "design.tshirt.slim",
+      "slim",
+      "fitted"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "cotton",
+      "linen",
+      "polyester",
+      "knitted"
+    ]
+  }
+}

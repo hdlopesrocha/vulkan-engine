@@ -151,13 +151,13 @@ bool GarmentDocument::fromJson(const geojson::Value& root,
                 return fail("document schemaVersion does not match garment");
         }
     }
-    geojson::Value extras;
-    extras.type = geojson::Value::Type::Object;
+    if (!loaded.garment.extraFields.isObject()) {
+        loaded.garment.extraFields.type = geojson::Value::Type::Object;
+    }
     for (const auto& [key, value] : root.object) {
         if (!isKnownRootKey(key))
-            documentJsonSetMember(extras, key, value);
+            documentJsonSetMember(loaded.garment.extraFields, key, value);
     }
-    loaded.garment.extraFields = extras;
     loaded.sourcePath = sourcePath;
     std::string validationError;
     if (!loaded.validate(&validationError))

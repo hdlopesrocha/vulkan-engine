@@ -1,0 +1,308 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.bottom.trousers.cargo",
+    "name": "Cargo Trousers",
+    "description": "Utility cargo trousers with large bellows thigh pockets and relaxed leg volume.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.bottom.trousers.cargo",
+    "name": "Cargo Trousers",
+    "description": "Utility cargo trousers with large bellows thigh pockets and relaxed leg volume.",
+    "designId": "design.trousers.cargo",
+    "category": "lower_body",
+    "subcategory": "trousers",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "pelvis",
+      "waist",
+      "hips",
+      "thigh",
+      "knee",
+      "calf",
+      "ankle"
+    ],
+    "layer": {
+      "class": "lower_body",
+      "priority": 20,
+      "coverageSlots": [
+        "lower_body"
+      ],
+      "compatibleLayers": [
+        "lower_body"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "loose",
+      "defaults": {
+        "fabricThickness": 0.003000000026077032,
+        "skinClearance": 0.019999999552965164,
+        "chestClearance": 0.024000000208616257,
+        "waistClearance": 0.023000000044703484,
+        "hipClearance": 0.026000000536441803,
+        "shoulderClearance": 0.014000000432133675,
+        "upperArmClearance": 0.01600000075995922,
+        "forearmClearance": 0.013000000268220901,
+        "thighClearance": 0.02199999988079071,
+        "kneeClearance": 0.019999999552965164,
+        "calfClearance": 0.017999999225139618,
+        "hemClearance": 0.024000000208616257,
+        "easeAllowance": 0.029999999329447746,
+        "volume": 1.1200000047683716,
+        "sleeveVolume": 1.1200000047683716,
+        "waistHipAllowance": 0.019999999552965164,
+        "hemFlare": 0.009999999776482582,
+        "hemDrop": 0,
+        "collarHeight": 0.02800000086426735,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "cotton",
+        "materialReference": "",
+        "baseColor": [
+          0.2800000011920929,
+          0.30000001192092896,
+          0.23999999463558197
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      },
+      {
+        "slot": "trim",
+        "profile": "polyester",
+        "materialReference": "",
+        "baseColor": [
+          0.2199999988079071,
+          0.2199999988079071,
+          0.23000000417232513
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "pelvis",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "pelvis",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 1,
+          "length": 0.20999999344348907,
+          "lowerBody": 1,
+          "widthScale": 1
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "waistband",
+        "type": "waistband",
+        "materialSlot": "body",
+        "attachmentRegion": "waist",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.04600000008940697
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "leg",
+        "type": "leg",
+        "materialSlot": "body",
+        "attachmentRegion": "thigh",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "calfScale": 1.0199999809265137,
+          "hemScale": 1.0499999523162842,
+          "kneeScale": 1.0399999618530273,
+          "length": 0.8399999737739563,
+          "thighScale": 1.059999942779541,
+          "widthScale": 1.059999942779541
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "body",
+        "attachmentRegion": "ankle",
+        "parentComponent": "leg",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.017999999225139618
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.front",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "hips",
+        "parentComponent": "pelvis",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 0,
+          "height": 0.11999999731779099,
+          "offsetX": 0.07500000298023224,
+          "offsetY": 0.07999999821186066,
+          "width": 0.10999999940395355
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.rear",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "hips",
+        "parentComponent": "pelvis",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 1,
+          "height": 0.11999999731779099,
+          "offsetX": 0.07500000298023224,
+          "offsetY": 0.07500000298023224,
+          "width": 0.11999999731779099
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.cargo",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "thigh",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 0,
+          "height": 0.17000000178813934,
+          "offsetX": 0,
+          "offsetY": 0.1599999964237213,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "trousers",
+      "design.trousers.cargo",
+      "cargo",
+      "utility"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "cotton",
+      "denim",
+      "wool",
+      "polyester",
+      "linen"
+    ]
+  }
+}

@@ -1,0 +1,208 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.top.tshirt.vneck",
+    "name": "V-Neck T-Shirt",
+    "description": "V-neck short-sleeve T-shirt with deeper front neckline and narrow sleeves.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.top.tshirt.vneck",
+    "name": "V-Neck T-Shirt",
+    "description": "V-neck short-sleeve T-shirt with deeper front neckline and narrow sleeves.",
+    "designId": "design.tshirt.vneck",
+    "category": "upper_body",
+    "subcategory": "tshirt",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "torso",
+      "neck",
+      "shoulders",
+      "upper_arm",
+      "forearm",
+      "wrist"
+    ],
+    "layer": {
+      "class": "inner_upper",
+      "priority": 20,
+      "coverageSlots": [
+        "upper_torso",
+        "arms"
+      ],
+      "compatibleLayers": [
+        "inner_upper"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "regular",
+      "defaults": {
+        "fabricThickness": 0.0010999999940395355,
+        "skinClearance": 0.00800000037997961,
+        "chestClearance": 0.009999999776482582,
+        "waistClearance": 0.009999999776482582,
+        "hipClearance": 0.012000000104308128,
+        "shoulderClearance": 0.006000000052154064,
+        "upperArmClearance": 0.007000000216066837,
+        "forearmClearance": 0.006000000052154064,
+        "thighClearance": 0.008999999612569809,
+        "kneeClearance": 0.008999999612569809,
+        "calfClearance": 0.00800000037997961,
+        "hemClearance": 0.009999999776482582,
+        "easeAllowance": 0.012000000104308128,
+        "volume": 1,
+        "sleeveVolume": 1,
+        "waistHipAllowance": 0.004000000189989805,
+        "hemFlare": 0,
+        "hemDrop": 0,
+        "collarHeight": 0.02500000037252903,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "cotton",
+        "materialReference": "",
+        "baseColor": [
+          0.3499999940395355,
+          0.41999998688697815,
+          0.5199999809265137
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "torso",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 0.9800000190734863,
+          "length": 0.5699999928474426,
+          "widthScale": 0.9800000190734863
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "neck",
+        "type": "neck_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.10119999945163727,
+          "frontDrop": 0.07500000298023224,
+          "width": 0.10999999940395355
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "sleeve",
+        "type": "sleeve",
+        "materialSlot": "body",
+        "attachmentRegion": "upper_arm",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.18000000715255737,
+          "widthScale": 0.949999988079071
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.017999999225139618
+        },
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "tshirt",
+      "design.tshirt.vneck",
+      "v-neck"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "cotton",
+      "linen",
+      "polyester",
+      "knitted"
+    ]
+  }
+}

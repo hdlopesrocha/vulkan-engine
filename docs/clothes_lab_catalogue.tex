@@ -1,0 +1,203 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 4: Procedural Clothing Catalogue}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary}
+
+Phase 4 implements a data-driven procedural clothing catalogue of \textbf{52
+genuinely distinct garment definitions} across upper body, lower body, footwear
+and accessories. It builds on the Phase 1--3 geometry, fitting, clearance and
+skeleton deformation modules (Phase 3 commit \code{b1e2904f}; audit baseline
+\code{a94e4f8362540567c573c3704c6a8a527060d50c}). Each entry is a
+\code{GarmentDefinition} compiled from reusable SDF components; the catalogue
+is loaded/exported through versioned \code{.vklothing} v1 documents and each
+entry has stable semantic IDs, category/subcategory metadata, supported fit
+profiles, compatible material profiles, attachment regions, layer/coverage
+metadata and geometric design identity. No rendering code hardcodes catalogue
+entries; no existing character, animation, shader or scene file was changed.
+
+\section{Catalogue architecture}
+
+\begin{itemize}
+\item \textbf{\code{GarmentCatalogueEntry}} stores an immutable
+  \code{GarmentDefinition}, compatible material profile list, tags, thumbnail
+  key and validation/content-hash helpers. Entries are separate from garment
+  instances: the catalogue is the reusable asset library; equipped instances
+  will own fit/material/pose overrides.
+\item \textbf{\code{GarmentCatalogue}} owns ID-sorted entries with unique stable
+  IDs. It provides built-in construction, registration/validation,
+  \code{loadDirectory()} / \code{exportDirectory()} for
+  \code{.vklothing} v1 assets, \code{find()}, category/subcategory lookup and a
+  deterministic \code{GarmentCatalogueFilter} query (text search over
+  ID/name/description/tags, category, subcategory, fit profile, material
+  compatibility, favourites). Query results maintain stable ID order.
+\item \textbf{Serialization.} The built-in catalogue is exported to
+  \fpath{assets/clothing/*.vklothing} (52 assets). Compatible material
+  metadata is stored in the definition's preserved extension block; loading
+  extracts it and restores definition tags/fields exactly, so exported assets
+  round-trip to identical definition content hashes and compatible-material
+  lists. No fitted geometry, GPU buffers, octree or transient state is stored.
+\item \textbf{Reusable component factory data.} Entries are composed from
+  shared component builders/helpers (torso/pelvis shells, neck/front openings,
+  sleeves, collars, cuffs, hems, waistbands, hoods, legs, shoe soles/uppers/
+  shafts, button rows, pocket patches, zippers, hat crowns/brims, belts,
+  gloves, scarves). Parameters vary geometry rather than being ignored; new
+  catalogue entries require data/parameters, not new geometry engine code.
+\end{itemize}
+
+\section{Implemented catalogue entries}
+
+\begin{longtable}{L{0.29\textwidth}L{0.14\textwidth}L{0.49\textwidth}}
+\toprule
+\textbf{Stable ID} & \textbf{Category} & \textbf{Distinguishing geometry / construction}\\
+\midrule
+\endhead
+\code{garment.top.tshirt.crew} & T-Shirt & Crew neck, regular fit, short sleeves, straight hem \\
+\code{garment.top.tshirt.vneck} & T-Shirt & V-neck cut (frontDrop 0.075), narrower short sleeves \\
+\code{garment.top.tshirt.slim} & T-Shirt & Fitted default, 0.93 torso width/depth, 0.90 sleeve width, shorter sleeves \\
+\code{garment.top.tshirt.loose} & T-Shirt & Loose default, wider torso/depth and 1.06 sleeve width, longer body \\
+\code{garment.top.tshirt.oversized} & T-Shirt & Oversized default, long 0.66 m body, wide 1.10 sleeves \\
+\code{garment.top.tshirt.longline} & T-Shirt & Extended 0.74 m longline body with flared/curved hem \\
+\code{garment.top.shirt.classic} & Shirt & Folded collar, long sleeves, front placket, buttons, cuffs, chest pocket, straight hem \\
+\code{garment.top.shirt.casual} & Shirt & Loose shirt, lower collar, wider button spacing, shorter body, linen default \\
+\code{garment.top.shirt.longsleeve} & Shirt & Low collar band, long sleeves/cuffs, placket, buttons, no chest pocket \\
+\code{garment.top.shirt.shortsleeve} & Shirt & Folded collar, short sleeves, placket/buttons, straight hem \\
+\code{garment.top.shirt.dress} & Shirt & Fitted formal shirt, tall spread collar, close placket, fitted cuffs \\
+\code{garment.top.sweater.crew} & Sweater & Crew rib collar/cuffs/hem, thick 4.2 mm wool shell \\
+\code{garment.top.sweater.vneck} & Sweater & V-neck opening 0.072, ribbed boundaries, thick wool \\
+\code{garment.top.sweater.turtleneck} & Sweater & Tall folded turtleneck collar (0.075 m) with thick cuffs/hem \\
+\code{garment.top.sweater.cardigan} & Sweater & Open front, button placket, pocket, ribbed collar/cuffs/hem \\
+\code{garment.top.sweater.chunky} & Sweater & Oversized chunky knit, 6.5 mm thickness, wide sleeves/torso \\
+\code{garment.top.hoodie.pullover} & Hoodie & Hood shell, kangaroo pocket, ribbed cuffs and hem, loose body \\
+\code{garment.top.hoodie.zip} & Hoodie & Hood, cut front opening, zipper/slider, cuffs, ribbed hem \\
+\code{garment.top.hoodie.oversized} & Hoodie & Oversized long hoodie, larger hood, dropped wide sleeves \\
+\code{garment.top.sweatshirt.crew} & Sweatshirt & Crew neckband, thick cotton, ribbed cuffs/hem, no hood \\
+\code{garment.top.sweatshirt.cropped} & Sweatshirt & Cropped 0.47 m body with wide ribbed waist hem \\
+\code{garment.top.jacket.denim} & Jacket & Folded collar, button front, chest pocket, cuffs, denim thickness \\
+\code{garment.top.jacket.leather} & Jacket & Fitted leather, lapel collar, front zipper, zipped pockets \\
+\code{garment.top.jacket.bomber} & Jacket & Zip front, ribbed collar/cuffs, gathered hem band, blouson volume \\
+\code{garment.top.jacket.varsity} & Jacket & Wool torso + separate leather sleeve material slot, rib trim, snap front/pocket \\
+\code{garment.top.jacket.casual} & Jacket & Lightweight shell, stand collar, zip front, straight hem \\
+\code{garment.top.jacket.hooded} & Jacket & Hood volume, zip front, cuffs, hooded jacket shell \\
+\code{garment.top.coat.winter} & Coat & Long 0.96 m heavy wool coat, broad lapels, double-breasted buttons, pockets \\
+\code{garment.top.coat.trench} & Coat & Long 0.98 m coat, lapels, double-breasted buttons, waist belt + buckle \\
+\code{garment.bottom.shorts.casual} & Shorts & Knee-length straight shorts, elastic waistband, front/rear pockets \\
+\code{garment.bottom.shorts.denim} & Shorts & Heavy denim shorts, button waistband, slightly shorter leg \\
+\code{garment.bottom.shorts.athletic} & Shorts & Lightweight loose shorts, wide 1.16 leg openings, tall elastic waistband, no pockets \\
+\code{garment.bottom.shorts.cargo} & Shorts & Loose cargo shorts with mirrored thigh pockets, wider hems \\
+\code{garment.bottom.jeans.slim} & Trousers & Fitted slim jeans, tapered thigh/knee/calf, narrow leg opening \\
+\code{garment.bottom.jeans.regular} & Trousers & Regular jeans, straight knee and moderate leg opening \\
+\code{garment.bottom.trousers.straight} & Trousers & Straight-leg trousers with even width, button waistband, pockets \\
+\code{garment.bottom.trousers.loose} & Trousers & Loose trousers, wider pelvis and 1.08--1.12 leg proportions \\
+\code{garment.bottom.trousers.cargo} & Trousers & Relaxed cargo trousers with mirrored bellows thigh pockets \\
+\code{garment.bottom.trousers.formal} & Trousers & Fitted high-rise formal trousers, tapered knee/calf/hem \\
+\code{garment.foot.sneaker.low} & Sneakers & Low-top sneaker, flat 28 mm sole, no shaft \\
+\code{garment.foot.sneaker.high} & Sneakers & High-top sneaker with 11 cm ankle shaft and thicker sole \\
+\code{garment.foot.shoe.running} & Sneakers & Running shoe with 46 mm sole, heel rise, 22 mm toe spring, low mesh collar \\
+\code{garment.foot.shoe.casual} & Casual Shoes & Low casual shoe, compact sole, low-profile upper \\
+\code{garment.foot.shoe.formal} & Formal Shoes & Slim oxford upper, 18 mm sole with 24 mm raised heel \\
+\code{garment.foot.boot.ankle} & Boots & Ankle boot with 16 cm shaft, heel and thick sole \\
+\code{garment.foot.boot.work} & Boots & Heavy work boot, 20 cm shaft, thick lug sole, reinforced toe volume \\
+\code{garment.acc.cap.baseball} & Cap & Structured crown plus curved projecting peak \\
+\code{garment.acc.cap.beanie} & Hat & Rounded knitted beanie crown with no brim \\
+\code{garment.acc.hat.widebrim} & Hat & Defined crown with broad 42 cm elliptical brim \\
+\code{garment.acc.belt.classic} & Belt & Closed waist band loop with rectangular buckle plate \\
+\code{garment.acc.glove.classic} & Gloves & Paired hollow hand shell with fingers/thumb and wrist opening \\
+\code{garment.acc.scarf.wrap} & Scarf & Thick neck loop with two hanging scarf tails \\
+\bottomrule
+\end{longtable}
+
+\section{Fit, material and skeleton integration}
+
+Every entry declares a default fit profile (Fitted/Regular/Loose/Oversized)
+and supports the other profiles where fitting remains sensible; slim/fitted
+entries default to Fitted, relaxed/cargo/chunky entries to Loose/Oversized,
+and tailored/regular designs to Regular. Default fabric thickness, regional
+clearance, volume, sleeve volume and waist/hip allowance are resolved through
+\code{GarmentBodyFitter::resolveFit()}; the same entry therefore reconstructs
+at different fit profiles and body proportions without duplicating geometry
+definitions. Material slots assign sensible defaults (cotton, denim, wool,
+leather, linen, polyester, knitted, rubber/synthetic footwear) and each entry
+lists compatible alternative fabric profiles; appearance is separate from
+geometry construction.
+
+All definitions carry \code{CharacterBoneId}-keyed skeleton attachments via
+reusable component default bindings (torso shell spine/chest/pelvis, sleeves
+shoulder/elbow/wrist, cuffs wrist/elbow, legs hip/knee/ankle, hood
+head/neck/chest, footwear ankle/tarsals, hats head, gloves wrist/carpals,
+belts pelvis/spine, scarves neck/chest). Explicit component bindings override
+defaults when needed. Geometry details are real components (hoods, collars,
+lapels, front opening cuts, zippers, button rows, pocket patches, soles,
+shafts, belt buckles, scarf tails), not metadata-only flags.
+
+\section{Validation and performance}
+
+\fpath{scripts/test_clothes_lab.sh phase4} runs
+\fpath{tests/clothes_lab_catalogue_test.cpp}: \textbf{1160 checks, 0 failures}.
+Coverage verifies minimum category counts and required IDs, unique stable IDs,
+per-entry validation/metadata/default fit/material profiles/coverage/design
+IDs, content-hash uniqueness, catalogue search/filter/favourites/empty-result
+behaviour, duplicate/invalid/incomplete registration rejection, valid geometry
+compilation for all 52 entries, genuine geometric variation (oversized vs slim
+T-shirts, longline vs crew, V-neck cut geometry, shirt collars/buttons/front
+opening/pockets, sweater thickness/collar/cardigan/front, hoodie hoods vs
+sweatshirt, zip hoodie zipper, coat lengths, trouser two-leg structures, hip/
+knee/calf/hem proportion differences, cargo pockets, footwear sole/heel/toe
+spring/shaft distinctions, cap/beanie/wide-brim/belt/gloves/scarf geometry),
+deterministic reconstruction, export/load directory round-trip preserving
+definition hashes and material compatibility, and equality of committed
+\fpath{assets/clothing} assets with the built-in catalogue.
+
+Performance-wise definitions are loaded/validated once and geometry templates
+are compiled only for equipped/visible entries; catalogue UI queries operate on
+metadata only and never construct geometry. Each definition is compact JSON;
+52 assets are committed under \fpath{assets/clothing/}. A catalogue validation
+scene recipe was added at
+\fpath{assets/clothes/validation/catalogue-validation.vkscene} listing groups
+and featured entries with full-body/close-up camera views; GPU visual capture
+remains deferred to the build/GPU validation pass.
+
+\section{Limitations}
+
+The 52 entries cover the required categories with real parametric differences,
+but advanced construction details (full pocket interiors, buttonholes, detailed
+zippers/teeth, stitching/seams, advanced folds/pleats, footwear laces/eyelets)
+are deliberately Phase 8 work; the current button rows, pocket patches, zippers
+and trim are lightweight geometric building blocks. Some entries share base
+component structure with different parameters (as intended for a procedural
+catalogue), while silhouettes and construction parameters are genuinely
+distinct. Visual validation of every entry on the GPU and material appearance
+matching (Phase 5) are pending.
+\end{document}

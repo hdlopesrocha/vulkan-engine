@@ -1,0 +1,342 @@
+{
+  "format": "vulkan-clothing",
+  "version": 1,
+  "metadata": {
+    "id": "garment.top.jacket.hooded",
+    "name": "Hooded Jacket",
+    "description": "Hooded zip jacket with hood volume, front zipper, cuffs and cargo-style pockets.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "schemaVersion": 1,
+  "garment": {
+    "id": "garment.top.jacket.hooded",
+    "name": "Hooded Jacket",
+    "description": "Hooded zip jacket with hood volume, front zipper, cuffs and cargo-style pockets.",
+    "designId": "design.jacket.hooded",
+    "category": "upper_body",
+    "subcategory": "jacket",
+    "schemaVersion": 1,
+    "attachmentRegions": [
+      "torso",
+      "neck",
+      "shoulders",
+      "upper_arm",
+      "forearm",
+      "wrist"
+    ],
+    "layer": {
+      "class": "outer",
+      "priority": 40,
+      "coverageSlots": [
+        "upper_torso",
+        "arms",
+        "head"
+      ],
+      "compatibleLayers": [
+        "outer"
+      ]
+    },
+    "fit": {
+      "defaultProfile": "regular",
+      "defaults": {
+        "fabricThickness": 0.0031999999191612005,
+        "skinClearance": 0.00800000037997961,
+        "chestClearance": 0.009999999776482582,
+        "waistClearance": 0.009999999776482582,
+        "hipClearance": 0.012000000104308128,
+        "shoulderClearance": 0.006000000052154064,
+        "upperArmClearance": 0.007000000216066837,
+        "forearmClearance": 0.006000000052154064,
+        "thighClearance": 0.008999999612569809,
+        "kneeClearance": 0.008999999612569809,
+        "calfClearance": 0.00800000037997961,
+        "hemClearance": 0.009999999776482582,
+        "easeAllowance": 0.012000000104308128,
+        "volume": 1,
+        "sleeveVolume": 1,
+        "waistHipAllowance": 0.004000000189989805,
+        "hemFlare": 0,
+        "hemDrop": 0,
+        "collarHeight": 0.02500000037252903,
+        "collarOpenness": 0
+      },
+      "supportedProfiles": [
+        "fitted",
+        "regular",
+        "loose",
+        "oversized"
+      ]
+    },
+    "materialSlots": [
+      {
+        "slot": "body",
+        "profile": "polyester",
+        "materialReference": "",
+        "baseColor": [
+          0.20000000298023224,
+          0.25999999046325684,
+          0.23999999463558197
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      },
+      {
+        "slot": "trim",
+        "profile": "polyester",
+        "materialReference": "",
+        "baseColor": [
+          0.23999999463558197,
+          0.23999999463558197,
+          0.25
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
+      }
+    ],
+    "components": [
+      {
+        "id": "torso",
+        "type": "torso_shell",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depthScale": 1.0299999713897705,
+          "length": 0.6299999952316284,
+          "widthScale": 1.0299999713897705
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "neck",
+        "type": "neck_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "neck",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.10488000512123108,
+          "width": 0.11400000005960464
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "sleeve",
+        "type": "sleeve",
+        "materialSlot": "body",
+        "attachmentRegion": "upper_arm",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.5199999809265137,
+          "widthScale": 1.0299999713897705
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "cuff",
+        "type": "cuff",
+        "materialSlot": "body",
+        "attachmentRegion": "wrist",
+        "parentComponent": "sleeve",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.02199999988079071
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hem",
+        "type": "hem",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.03200000151991844
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "hood",
+        "type": "hood",
+        "materialSlot": "body",
+        "attachmentRegion": "head",
+        "parentComponent": "",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "volumeScale": 1.0199999809265137
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "front",
+        "type": "front_opening",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "width": 0.026000000536441803
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "zipper",
+        "type": "zipper",
+        "materialSlot": "trim",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "width": 0.014000000432133675
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "pocket.hooded",
+        "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "face": 0,
+          "height": 0.11999999731779099,
+          "offsetX": 0,
+          "offsetY": 0.20000000298023224,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      }
+    ],
+    "variations": {},
+    "tags": [
+      "jacket",
+      "design.jacket.hooded",
+      "hooded"
+    ],
+    "compatibility": {
+      "requires": [],
+      "conflicts": [],
+      "supportedBodies": [
+        "reference_human"
+      ]
+    },
+    "supportedBodies": [
+      "reference_human"
+    ],
+    "catalogueCompatibleMaterials": [
+      "leather",
+      "denim",
+      "wool",
+      "polyester",
+      "cotton"
+    ]
+  }
+}

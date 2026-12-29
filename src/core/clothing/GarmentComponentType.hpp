@@ -24,6 +24,9 @@ enum class GarmentComponentType : uint32_t {
     HatBrim,
     GloveHand,
     ScarfLoop,
+    ButtonRow,
+    PocketPatch,
+    Zipper,
     Count
 };
 
