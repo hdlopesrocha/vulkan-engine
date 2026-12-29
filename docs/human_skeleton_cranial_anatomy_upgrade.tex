@@ -1,0 +1,358 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Skeletal Reconstruction, Dentition,
+Cranial and Brain Anatomy, and Male/Female Skeletal Morphology Upgrade}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},pdftitle={Vulkan Engine -- Complete Human Skeletal Reconstruction, Dentition, Cranial and Brain Anatomy, and Male/Female Skeletal Morphology Upgrade}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and repository audit}
+\label{sec:audit}
+
+This report documents a complete anatomical reconstruction of the Human
+Character Studio skeleton, dentition, skull and brain subsystems. The work
+preserves the existing Vulkan analytic-SDF/octree ray-marching architecture,
+the grouped combined-field representation, the incremental per-region
+deformer, the 1.75\,m calibrated character rest frame, the animation property
+contracts and all previously stable identifiers. It replaces the skeletal
+geometry, adds complete permanent dentition and internal cranial anatomy, and
+introduces a shared anthropometric morphology system with distinct adult male
+and female skeletal profiles.
+
+\paragraph{Audited files.}
+The audit covered \code{CharacterBoneId.hpp/.cpp},
+\code{CharacterSkeleton.hpp/.cpp}, \code{SkeletonBone.hpp},
+\code{SkeletonPose.hpp/.cpp}, \code{AnatomicalLandmarkCatalogue.cpp},
+\code{MuscleCatalogue.cpp}, \code{TendonCatalogue.cpp},
+\code{FasciaCatalogue.cpp}, \code{BiomechanicalPoseSolver.cpp},
+\code{CharacterMuscleActivationSolver.cpp}, \code{CharacterAnatomyProfile.cpp},
+\code{CharacterMorphologyProfile.cpp}, \code{BodyProportions.cpp},
+\code{CharacterAnatomyBuilder.cpp}, \code{CharacterAnatomyDeformer.cpp},
+\code{CharacterGeometryLibrary.cpp}, \code{CharacterSdfModel.cpp},
+\code{CharacterGeometryTemplate.cpp}, \code{CharacterAnatomyValidation.cpp},
+\code{src/world/characters/CharacterInstance.cpp},
+\code{src/world/characters/HumanAnatomyValidationProject.cpp},
+\code{src/app/controllers/HumanCharacterStudioController.cpp},
+\code{src/ui/widgets/HumanCharacterStudioWidget.cpp},
+\code{tests/human_anatomy_test.cpp},
+\code{tests/human_character_test.cpp},
+\code{tests/human_anatomy_validation_test.cpp},
+\code{docs/specs/human-anatomy-validation.md}, the earlier anatomy reports
+(\code{docs/human\_anatomy\_multilayer.tex},
+\code{docs/human\_anatomy\_quality\_upgrade.tex},
+\code{docs/human\_muscle\_anatomy\_upgrade.tex},
+\code{docs/human\_facial\_anatomy\_upgrade.tex},
+\code{docs/human\_full\_body\_biomechanics\_upgrade.tex}) and the validation
+image folders under \code{logs/human-*}. The baseline CPU probe built the
+default profile as 1,460 primitives (303 bone primitives), 676 swept tubes,
+5,431 baked sweep segments, 508 surface groups, 932 primitive BVH nodes and
+1,015 group BVH nodes, packed into 39,060 combined-field vec4 words
+(624,960\,B), with the fixed 1\,MiB GPU budget and the 2,400-primitive facial
+collection test bound.
+
+\subsection{Concrete defects found}
+
+\paragraph{Skeleton and bone identifiers.}
+\code{CharacterBoneId} contained 133 identifiers. The axial skeleton had only
+9 vertebra identifiers (C1--C3, T1--T3, L1--L3), four grouped ``rib upper/lower''
+identifiers per side, one sacrum box and no coccyx. Independent bones for the
+individual ribs, costal cartilages, individual craniofacial bones, individual
+carpals and tarsals, auditory ossicles, hyoid and pelvic components did not
+exist. The skeleton rest hierarchy was a single fixed 1.75\,m table with no
+morphology input; profile height and widths only reshaped soft tissue (and
+height scaled generated primitives at the end of the builder while skeleton
+joints stayed unscaled, so non-default statures could rotate scaled geometry
+about unscaled joints). Landmarks were generated once from a hard-coded world
+table and never followed a skeletal profile change.
+
+\paragraph{Skull and facial skeleton.}
+The cranium was one ellipsoid (\code{0.082 x 0.092 x 0.090}\,m) plus one
+rounded box for the mid-face, two zygomatic capsules, a nasal capsule, a
+mandible box with two vertical capsules and a chin box. Orbital ``rims'' were
+10-segment capsule rings, the zygomatic arch was an ellipsoid blob, and the
+mandible had no condylar/coronoid processes, ramus angle or mental
+protuberance. No frontal/parietal/temporal/occipital/sphenoid/ethmoid bones,
+sutures, cranial base, foramen magnum, orbit walls, nasal aperture/septum or
+conchae existed, and there was no internal cranial cavity. Facial skin was a
+separate authored surface that did not reference a coherent skull metric.
+
+\paragraph{Vertebral column.}
+Each of the nine segments was a rounded box body plus one posterior capsule
+spinous process. There were no transverse processes, pedicles, laminae,
+articular facets, vertebral foramina, atlas arches/masses, axis dens, C7
+spinous prominence, thoracic costal demi-facets, lumbar facet orientation,
+intervertebral discs, regional curvature, sacral segments/foramina/canal/
+hiatus or coccyx. The biomechanical solver distributed parent rotations to
+the three legacy segments by a fixed fraction instead of distributing motion
+across the actual 24 mobile segments.
+
+\paragraph{Rib cage and sternum.}
+There were four ribs per side, each four uniform capsule segments at uniform
+radius, with no rib head/neck/tubercle/angle/costal groove/level progression.
+All were grouped under four legacy identifiers; floating ribs had no distinct
+articulation, costal cartilages were not separate, and the sternum was two
+rounded boxes plus a capsule with no manubriosternal/xiphisternal junction or
+costosternal articulations.
+
+\paragraph{Shoulder girdle and limbs.}
+The clavicle was two capsules; the scapula a rounded box plus spine and
+inferior-angle capsules and acromion/coracoid capsules; there was no glenoid
+cavity, supraspinous/infraspinous fossa, superior/medial/lateral border or
+scapulothoracic conformity. The humerus was a tapered capsule with two
+ellipsoids and none of anatomical neck, greater/lesser tubercles, deltoid
+tuberosity, capitulum, trochlea or epicondyles. Radius/ulna lacked radial
+head, radial tuberosity, olecranon, trochlear notch and styloids. Only five
+box carpals existed (the adult has eight), metacarpals/phalanges were
+capsules with spheres, there were no articular bases/heads, saddle thumb
+metacarpal or sesamoids. The foot duplicated the initial three tarsal
+blocks in \code{buildAnatomicalBoneDetails} (10 tarsal blocks instead of 7),
+with no individual talus/calcaneus/navicular/cuboid/cuneiforms and no
+longitudinal/transverse arches in the skeleton. Pelvis geometry used two
+boxes/capsules for ilium/ischium/pubis with no acetabulum, obturator foramen,
+pubic symphysis, sacroiliac articulation, ASIS/AIIS or distinct components,
+and no male/female dimorphism.
+
+\paragraph{Dentition.}
+The mouth builder generated 28 identical small rounded boxes (seven per
+quadrant, 14 per arch), omitting third molars, with no incisor/canine/
+premolar/molar morphology, no roots, no enamel/dentin/pulp/cementum/
+periodontal ligament/alveolar bone separation, no individual tooth identity or
+visibility control and no measured occlusion. Gonial, coronal and occlusal
+planes were not represented.
+
+\paragraph{Brain and internal cranial anatomy.}
+There was no brain geometry, no cranial cavity envelope, no cranial-base
+respect or foramen-magnum relationship and no internal brain visualization
+mode.
+
+\paragraph{Profiles, UI and validation.}
+\code{CharacterMorphologyProfile} had only geometry blend/volume controls;
+there was no skeletal profile preset, no male/female anthropometric reference
+table, no persisted skeletal measurements and no Studio selector. The validation
+catalogue's 87 views were dominated by skin/eye/nail/facial/muscle close-ups;
+there were no dedicated skull, spine, rib cage, shoulder girdle, pelvis,
+dentition, tooth, brain, hand-bone, foot-bone or male/female comparison views,
+and the automated tests checked primitive existence/counts rather than
+anatomical counts, dimensions, containment or occlusion.
+
+\section{Design: shared anatomical system}
+\label{sec:design}
+
+\subsection{One authoritative rest frame}
+The skeleton remains the single authoritative source. A new persisted
+\code{SkeletalMorphology} profile (inside \code{CharacterAnatomyProfile}) holds
+all anthropometric reference measurements, sex-profile preset and individual
+modifiers. \code{CharacterSkeletalGeometry}, \code{CharacterDentitionGeometry}
+and \code{CharacterBrainGeometry} are procedural CPU generators that emit
+ordinary \code{CharacterPrimitive} records (ellipsoids, tapered capsules,
+rounded boxes, swept tubes and curved plates) in the skeleton's morphed rest
+frame; no meshes are introduced and no separate coordinate system exists.
+
+The skeleton is constructed from the neutral calibrated 1.75\,m table through
+a deterministic \code{SkeletalWarp} derived from the same profile. The warp
+is continuous in height (piecewise-linear segment lengths normalised so the
+vertex stays at the profile stature), scales horizontal dimensions per
+anatomical region (craniofacial, cervical, thoracic, abdominal, pelvic, limb
+and hand/foot), and applies left/right asymmetry. Legacy soft-tissue
+primitives are authored in neutral rest space and receive the identical warp
+before their bone delta is applied; dynamic muscle/tendon/fascia trajectories
+are warped in rest space and re-expressed in the morphed bone-local frames.
+All detailed bone, brain and tooth geometry is authored directly in the morphed
+skeleton rest frame. Consequently joints, articular surfaces, landmarks,
+muscle origins/insertions, skin and internal organs share one rest frame for
+every profile and pose.
+
+\subsection{Male, female and custom profiles}
+\code{SkeletalProfilePreset} contains \code{Custom} (backward-compatible
+neutral baseline), \code{Male} and \code{Female}. The central reference table
+stores population-based adult measurements at independently calibrated
+reference statures (male 1.76\,m, female 1.62\,m, neutral/custom 1.75\,m):
+external head and neurocranium dimensions, facial dimensions, cranial cavity
+and brain envelope/volume, shoulder breadth, thoracic widths/depths/length,
+pelvic inlet/outlet AP and transverse diameters, subpubic angle, iliac flare,
+sacral width/length/tilt, ischial-tuberosity and acetabular spacing,
+acetabular orientation, femoral head diameter/neck angle, long-bone lengths
+and robusticity. The male profile has greater average cranial robusticity,
+brow ridge, shoulder/thoracic breadth and limb robusticity with a narrower
+android inlet, steeper iliac wings, narrower subpubic angle, longer/narrower
+sacrum and closer ischial tuberosities. The female profile has a broader
+gynecoid inlet and outlet, greater iliac flare and acetabular spacing, wider
+subpubic arch, shorter/wider sacrum with different tilt, smaller average
+stature and cranial robusticity, and female-typical thoracic/shoulder
+proportions. These are statistical profile defaults with bounded individual
+sliders and asymmetry/age modifiers; no exaggerated or caricatured shape is
+forced. Both profile presets remain valid at the same stature, and the
+measurement getters scale with \code{proportions.height} relative to each
+preset's reference stature.
+
+\code{DentalProfile} stores permanent/primary dentition selection,
+third-molar presence, per-tooth visibility mask, arch width, tooth size,
+spacing, rotation variation, overjet and overbite. Existing documents without
+\code{skeletal} or \code{dental} blocks load neutral defaults; the profile
+hash includes both blocks. All 133 pre-existing bone identifiers keep their
+values and keys; new identifiers append after them. Animation property
+registration automatically covers appended bones without changing existing
+property ids.
+
+\subsection{Skeletal inventory}
+The adult permanent inventory target is 206 independent bones excluding teeth.
+The implementation appends identifiers for missing independent bones while
+retaining legacy anchor/grouping ids for hierarchy and serialization
+compatibility:
+\begin{itemize}
+\item 26 vertebrae: C1--C7, T1--T12, L1--L5, sacrum and coccyx;
+\item 24 individual ribs (12 bilateral pairs) plus sternum; costal cartilages
+  are separate cartilage-style geometry attached to their ribs and sternum;
+\item individual craniofacial bones: frontal, left/right parietal, left/right
+  temporal, occipital, sphenoid, ethmoid, left/right zygomatic, maxilla,
+  nasal, lacrimal, palatine, inferior nasal concha, vomer and mandible;
+\item hyoid and left/right malleus, incus, stapes;
+\item 2 clavicles, 2 scapulae, 2 humeri, 2 radii, 2 ulnae, 16 carpals
+  (scaphoid, lunate, triquetrum, pisiform, trapezium, trapezoid, capitate,
+  hamate per side), 10 metacarpals, 28 hand phalanges;
+\item 2 hip bones represented as ilium/ischium/pubis components per side,
+  2 femora, 2 patellae, 2 tibiae, 2 fibulae, 14 tarsals (talus, calcaneus,
+  navicular, cuboid, medial/intermediate/lateral cuneiform per side),
+  10 metatarsals and 28 toe phalanges.
+\end{itemize}
+Fused adult structures (sacrum, coccyx, hip bones, cranial sutures) retain
+internal segmentation detail. Count variants (sesamoids, third molars,
+sacrococcygeal fusion) are documented in the report and specifications.
+
+\subsection{Vertebral column, rib cage and shoulder girdle}
+Every mobile vertebra is generated from level-specific metrics: body
+(width/depth/height), pedicles, laminae, transverse processes, spinous
+process, superior/inferior articular processes and orientation, vertebral
+foramen, costal facets/demi-facets on thoracic levels, odontoid process and
+lateral masses on C2, anterior/posterior arches and lateral masses on C1, and
+prominent non-bifid C7 spinous process. Intervertebral discs (annulus
+fibrosus and nucleus pulposus, distinct material style) fill C2--C3 through
+L5--S1 with regional thickness proportional to disc height; no disc exists at
+the atlanto-occipital or atlanto-axial joints. A configurable spinal curvature
+model (cervical lordosis, thoracic kyphosis, lumbar lordosis, sacral
+curvature) drives the rest placement of the vertebral chain and the
+biomechanical solver distributes trunk rotation/flexion across the actual
+cervical, thoracic and lumbar segments.
+
+Each of the 24 ribs has head, neck, tubercle, angle, curved shaft, inferior
+costal groove and anterior extremity; level parameters (curvature, length,
+drop, width) progress from rib 1 to rib 12; ribs 1--7 are true ribs connected
+by separate costal cartilages to the sternum, ribs 8--10 join the costal
+margin, and ribs 11--12 are floating (free anterior tips). Ribs articulate
+with their numerically corresponding thoracic vertebrae (head at the
+intervertebral level/demi-facet and tubercle at the transverse process).
+Sternum has manubrium (clavicular notches, sternal angle), body and xiphoid
+with xiphisternal junction; thoracic inlet/outlet and costal margins emerge
+from the geometry.
+
+Scapula has a curved body conforming to the posterolateral rib cage with
+supraspinous/infraspinous fossae, spine, acromion, coracoid, glenoid cavity,
+superior/medial/lateral borders and angles. Clavicle has a double-curved
+S-shape with sternal and acromial ends. The glenoid and humeral head are
+co-positioned; scapulothoracic rhythm and clavicle rotation remain in the
+biomechanical solver.
+
+\subsection{Skull, brain and dentition}
+The skull rebuilds neurocranium and facial skeleton from separate bone
+identifiers with sutures/boundaries, orbital cavities, zygomatic arches,
+nasal aperture/septum/conchae, maxillary alveolar process, palatine vault,
+mandibular rami/condyles/coronoid processes/mental protuberance and TMJ
+alignment with the existing jaw bone. External facial skin remains the
+existing authored surface and is warped coherently with the skull metrics;
+the cranial cavity is an internal envelope sized from the cranial cavity
+metrics and clear of the outer table.
+
+The brain subsystem fits inside the cranial cavity with measured clearances:
+left/right cerebral hemispheres with frontal/parietal/temporal/occipital
+lobes, cerebellum with hemispheres/vermis, brainstem (midbrain, pons, medulla)
+exiting toward the foramen magnum, and reference dimensions grown from the
+population table (default adult envelope width 130--145\,mm, length
+156--181\,mm, height 88--110\,mm, volume approximately 1.2\,L, population
+ranges not universal constants). Brain geometry lives in a dedicated
+\code{AnatomicalLayer::Brain} hidden from \code{Complete} external rendering
+and selectable by a \code{Brain} inspection mode and optional toggle.
+
+Dentition is a dedicated subsystem with 32 stable tooth identifiers and
+descriptor records (FDI-style quadrant/position, type, arch, dimensions).
+Upper teeth attach to the skull/maxilla; lower teeth attach to the mandible
+so jaw articulation preserves the arches and occlusion. Every tooth type has
+distinct crown/root geometry: central/lateral incisors (chisel edge,
+different crown width/root), canines (single pointed cusp, long root), first/
+second premolars (buccal/lingual cusps, occlusal groove), and first/second/
+third molars (multi-cusp crowns, developmental grooves/pits, multi-root
+anatomy). Roots sit in alveolar bone sockets; gingiva follows the cervical
+margin; enamel, dentin, pulp chamber/canal, cementum, periodontal ligament and
+alveolar bone are separated by material styles and layers and can be
+inspected in the dental visualization modes. Arch width, tooth dimensions,
+spacing, rotation variation, third-molar suppression, overjet/overbite and
+individual tooth visibility are profile controls. The permanent adult
+dentition is the default; an optional primary dentition selector is provided
+only as an explicit profile option.
+
+\subsection{Visualization, Studio UI and serialization}
+New visualization modes and layer masks expose Complete Skeleton, Skull,
+Spine, Rib Cage, Shoulder Girdle, Pelvis, Dentition (plus enamel/dentin/pulp/
+ligament layers), Brain and individual bone/region isolation; the Studio adds
+a Skeletal Profile selector (Male skeleton, Female skeleton, Custom
+morphology), preset/edit controls for the centralized anthropometric fields,
+tooth presence/visibility controls and dental/brain/skeleton inspection
+buttons. Existing scenes without the new fields load neutral defaults.
+Validation cameras append dedicated views for both profiles (full body front/
+rear/both sides/three-quarter, skull, spine, ribs, shoulder, pelvis, hands,
+feet; dental arches/occlusion/tooth close-ups/tooth internal layers; brain
+multiple angles/in cranial cavity; posed movement views) while preserving
+every existing view key and order.
+
+\subsection{Validation and performance plan}
+Automated C++ suites will measure for both profiles at the same stature and
+at each preset reference stature: total stature, external head and cranial
+dimensions, brain dimensions/volume, cranial containment/clearance, complete
+bone coverage and counts, rib count/articulation/cartilages, vertebral count,
+curvature and disc count, pelvic inlet/outlet/subpubic/iliac/sacral/ischial/
+acetabular metrics, shoulder width/clavicle alignment/glenohumeral
+containment, dental arch dimensions, tooth positions/occlusion/roots, joint
+ranges, muscle attachment consistency, left/right symmetry and profile
+switching/serialization/migration/determinism/CPU-GPU parity. Maximum-quality
+visual validation uses the extended \code{human-anatomy-validation} scene with
+identical cameras/lighting for male and female profiles. Performance measures
+CPU build time, model/word packing, SDF query cost, geometry memory, template
+reuse, profile-switch and incremental update costs; the 1\,MiB GPU word
+budget and 2,400-primitive bound remain hard constraints.
+
+\section{Implementation record (to be completed with final measurements)}
+\label{sec:impl}
+
+This section is updated in place as each implementation stage lands with
+actual file changes, measured dimensions, test counts, performance timings,
+visual evidence paths and honest limitations.
+
+\end{document}
