@@ -53,6 +53,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
     src/world/environment/SoilClass.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/wildlife/WildlifeConfig.cpp \
     src/world/environment/SurfaceFormationConfig.cpp \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \

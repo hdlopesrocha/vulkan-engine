@@ -62,6 +62,13 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/worldgen/WorldGenerationConfig.cpp \
     src/world/ecology/EcologicalEvolutionConfig.cpp \
     src/world/ecology/EcologicalWorld.cpp \
+    src/world/wildlife/WildlifeConfig.cpp \
+    src/world/wildlife/WildlifeSpeciesProfile.cpp \
+    src/world/wildlife/WildlifeSpeciesCatalog.cpp \
+    src/world/wildlife/WildlifeSpatialGrid.cpp \
+    src/world/wildlife/WildlifeWorld.cpp \
+    src/world/wildlife/WildlifeRenderSnapshot.cpp \
+    src/world/wildlife/WildlifeDebugMap.cpp \
     src/world/ecology/EcologicalRenderSnapshot.cpp \
     src/world/environment/SurfaceFormationConfig.cpp \
     src/world/environment/SurfaceFormationField.cpp \

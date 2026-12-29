@@ -17,11 +17,16 @@ struct EcologicalSample {
     float windExposure = 0.0f;
     float snowCoverage = 0.0f;
     float floodSusceptibility = 0.0f;
+    float soilDisturbance = 0.0f;
     float wetland = 0.0f;
     float waterProximity = 0.0f;
 
     float totalBiomassKg = 0.0f;
     float totalCarbonKg = 0.0f;
+    float grassBiomassKg = 0.0f;
+    float groundCoverBiomassKg = 0.0f;
+    float shrubBiomassKg = 0.0f;
+    float canopyBiomassKg = 0.0f;
     float canopyCoverage = 0.0f;
     float canopyHeightMeters = 0.0f;
     float meanAgeYears = 0.0f;

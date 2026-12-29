@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "src/render/passes/octree/DynamicSdfRecord.hpp"
+#include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
+#include "src/world/wildlife/WildlifeSpeciesProfile.hpp"
+
+// CPU-side wildlife rendering path integrated with the existing shared
+// dynamic-SDF body buffer (OctreeRaymarchRenderer setDynamicSdfBodiesOverride).
+// It batches near/mid/far LOD procedural animal primitives by species and
+// representation, performs distance/frustum culling, caps shared body records,
+// reuses cached poses for unchanged stable animal ids and allocates no GPU
+// resources or per-animal buffers. Simulation state is never owned here.
+class WildlifeRenderer {
+public:
+    struct Stats {
+        std::uint32_t totalSnapshotAnimals = 0u;
+        std::uint32_t visibleAnimals = 0u;
+        std::uint32_t culledAnimals = 0u;
+        std::uint32_t nearLodAnimals = 0u;
+        std::uint32_t midLodAnimals = 0u;
+        std::uint32_t farLodAnimals = 0u;
+        std::uint32_t aggregateMarkers = 0u;
+        std::uint32_t bodyCount = 0u;
+        std::uint32_t updatedAnimals = 0u;
+        std::uint32_t reusedAnimals = 0u;
+        std::uint32_t capSkippedAnimals = 0u;
+    };
+
+    void build(const WildlifeRenderSnapshot& snapshot,
+               const std::vector<WildlifeSpeciesProfile>& profiles,
+               const glm::mat4& viewProj, const glm::vec3& cameraPosition,
+               std::vector<DynamicSdfBodyGpu>& outBodies);
+
+    const Stats& stats() const { return stats_; }
+    void reset();
+
+private:
+    struct CachedPose {
+        std::uint64_t signature = 0u;
+        std::vector<DynamicSdfBodyGpu> bodies;
+    };
+    std::unordered_map<std::uint64_t, CachedPose> poseCache_;
+    Stats stats_;
+};

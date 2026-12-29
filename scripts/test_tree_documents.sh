@@ -48,6 +48,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/scenes/document/SceneDocumentLayer.cpp \
     src/world/scenes/document/SceneDocument.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/wildlife/WildlifeConfig.cpp \
     src/world/environment/SurfaceFormationConfig.cpp \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \

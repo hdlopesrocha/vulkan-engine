@@ -55,6 +55,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/terrain/FibonacciTerrainSurface.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/wildlife/WildlifeConfig.cpp \
     src/world/environment/SurfaceFormationConfig.cpp \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \

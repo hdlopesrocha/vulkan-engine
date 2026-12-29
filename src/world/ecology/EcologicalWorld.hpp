@@ -13,6 +13,7 @@
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/world/ecosystem/EcosystemSpeciesCatalog.hpp"
 #include "src/world/ecosystem/EcosystemSpeciesProfile.hpp"
+#include "src/world/ecology/EcologicalAnimalImpact.hpp"
 #include "src/world/ecology/EcologicalCheckpoint.hpp"
 #include "src/world/ecology/EcologicalCohort.hpp"
 #include "src/world/ecology/EcologicalDisturbanceEvent.hpp"
@@ -114,6 +115,12 @@ public:
                          EcologicalOrganism& out) const;
 
     bool applyDisturbance(const EcologicalDisturbanceEvent& event);
+    // Phase 15 bounded animal interaction at one world position: removes up
+    // to the requested graze/browse biomass from living local organisms/
+    // cohorts, deposits seeds/litter/nutrients, applies bounded soil
+    // disturbance/pollination and returns the biomass actually consumed (kg).
+    float applyAnimalImpact(float x, float z,
+                            const EcologicalAnimalImpact& impact);
     const std::vector<EcologicalDisturbanceRecord>& disturbanceHistory() const;
     const EcologicalEnvironmentSample* environmentAt(float x, float z) const;
 
