@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
+#include "src/world/worldgen/WorldGenerationConfig.hpp"
 #include "src/core/io/DocumentJson.hpp"
 
 namespace {
@@ -97,6 +98,8 @@ void OpenWorldTerrainSettings::sanitize() {
     climate.sanitize();
     erosion.sanitize();
     ecosystem.sanitize();
+    worldGenesis.sanitize();
+    surfaceFormation.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -411,6 +414,14 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         ecosystemNode && ecosystemNode->isObject()) {
         ecosystem.fromJson(*ecosystemNode);
     }
+    if (const geojson::Value* genesisNode = node.find("worldGenesis");
+        genesisNode && genesisNode->isObject()) {
+        worldGenesis.fromJson(*genesisNode);
+    }
+    if (const geojson::Value* surfaceNode = node.find("surfaceFormation");
+        surfaceNode && surfaceNode->isObject()) {
+        surfaceFormation.fromJson(*surfaceNode);
+    }
     sanitize();
 }
 
@@ -435,5 +446,38 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     documentJsonSetMember(root, "climate", climate.toJson());
     documentJsonSetMember(root, "erosion", erosion.toJson());
     documentJsonSetMember(root, "ecosystem", ecosystem.toJson());
+    documentJsonSetMember(root, "worldGenesis", worldGenesis.toJson());
+    documentJsonSetMember(root, "surfaceFormation", surfaceFormation.toJson());
     return root;
+}
+
+WorldGenerationConfig OpenWorldTerrainSettings::toWorldGenerationConfig() const {
+    WorldGenerationConfig config;
+    config.genesis = worldGenesis;
+    config.genesis.worldSizeMeters = OpenWorldTerrainConfig::kMapSize;
+    config.algorithm = algorithm;
+    config.classicFbm = classicFbm;
+    config.fibonacci = fibonacci;
+    config.environment = environment;
+    config.vegetationDensity = vegetationDensity;
+    config.linearFeatures = linearFeatures;
+    config.hydrology = hydrology;
+    config.climate = climate;
+    config.erosion = erosion;
+    config.surfaceFormation = surfaceFormation;
+    config.ecosystem = ecosystem;
+    config.bounds = BoundingBox(
+        glm::vec3(-OpenWorldTerrainConfig::kHalfExtent,
+                  OpenWorldTerrainConfig::kMinY,
+                  -OpenWorldTerrainConfig::kHalfExtent),
+        glm::vec3(OpenWorldTerrainConfig::kHalfExtent,
+                  OpenWorldTerrainConfig::kMaxY,
+                  OpenWorldTerrainConfig::kHalfExtent));
+    if (algorithm == OpenWorldTerrainAlgorithm::FibonacciCurves)
+        config.waterLevelMeters = fibonacci.waterLevel;
+    else
+        config.waterLevelMeters = classicFbm.waterLevel;
+    config.terrainTileSize = OpenWorldTerrainConfig::kTileSize;
+    config.sanitize();
+    return config;
 }

@@ -210,7 +210,8 @@ struct SceneDocumentScene::Impl {
             activeComponent = heightmap.get();
         } else if (kind == "open-world" || kind == "dynamic-materials") {
             openWorld = std::make_unique<OpenWorldTerrain>(
-                options.foliage, options.treeCache);
+                options.foliage, options.treeCache,
+                options.worldGenerationCache);
             if (sharedDoc) openWorld->setSceneDocument(sharedDoc);
             if (kind == "dynamic-materials") {
                 OpenWorldTerrainSettings terrain =
@@ -1325,6 +1326,24 @@ std::shared_ptr<const EcosystemField>
 SceneDocumentScene::ecosystemField() const {
     return impl_ && impl_->activeComponent
         ? impl_->activeComponent->ecosystemField() : nullptr;
+}
+
+std::shared_ptr<const SurfaceFormationField>
+SceneDocumentScene::surfaceFormationField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->surfaceFormationField() : nullptr;
+}
+
+std::shared_ptr<const WorldGenerationManifest>
+SceneDocumentScene::worldGenerationManifest() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->worldGenerationManifest() : nullptr;
+}
+
+std::shared_ptr<const WorldGenerationProgress>
+SceneDocumentScene::worldGenerationProgress() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->worldGenerationProgress() : nullptr;
 }
 
 IEventHandler* SceneDocumentScene::eventHandler() {

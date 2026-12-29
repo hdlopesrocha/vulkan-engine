@@ -43,6 +43,12 @@ public:
     std::shared_ptr<const ClimateField> climateField() const override;
     std::shared_ptr<const ErosionField> erosionField() const override;
     std::shared_ptr<const EcosystemField> ecosystemField() const override;
+    std::shared_ptr<const SurfaceFormationField>
+    surfaceFormationField() const override;
+    std::shared_ptr<const WorldGenerationManifest>
+    worldGenerationManifest() const override;
+    std::shared_ptr<const WorldGenerationProgress>
+    worldGenerationProgress() const override;
 
     IEventHandler* eventHandler() override;
     void rebindEventHandlers(

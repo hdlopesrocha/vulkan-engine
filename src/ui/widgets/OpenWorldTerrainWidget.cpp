@@ -12,12 +12,18 @@
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/environment/GeologicalFormationClass.hpp"
 #include "src/world/environment/SoilClass.hpp"
+#include "src/world/environment/SurfaceFormationSample.hpp"
+#include "src/world/environment/SurfaceSubstrate.hpp"
+#include "src/world/ecosystem/EcosystemBiome.hpp"
 #include "src/world/ecosystem/EcosystemDebugChannel.hpp"
 #include "src/world/ecosystem/EcosystemPreset.hpp"
 #include "src/world/ecosystem/EcosystemSpeciesCatalog.hpp"
 #include "src/world/linear/LinearFeatureMaterialResolver.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
+#include "src/world/worldgen/WorldGenerationChunkGrid.hpp"
+#include "src/world/worldgen/WorldGenerationCoordinator.hpp"
+#include "src/world/worldgen/WorldGenerationDebugChannel.hpp"
 #include "src/render/gpu/includes/debug/DebugMode.hpp"
 #include "src/world/lighting/DirectionalLight.hpp"
 #include "src/world/lighting/LightCollection.hpp"
@@ -141,6 +147,8 @@ void OpenWorldTerrainWidget::loadApplied(
     applied_.sanitize();
     draft_ = applied_;
     dirty_ = false;
+    worldGenesisRegenSelection_ = applied_.worldGenesis.enabledStages;
+    worldGenesisDebugMapDirty_ = true;
 }
 
 void OpenWorldTerrainWidget::drawClassicFbmControls(bool& changed) {
@@ -3617,6 +3625,646 @@ void OpenWorldTerrainWidget::drawEcosystemControls(bool& changed) {
     }
 }
 
+
+void OpenWorldTerrainWidget::refreshWorldGenesisDebugMap() {
+    worldGenesisDebugMap_.clear();
+    worldGenesisDebugField_ = nullptr;
+    worldGenesisDebugChannelLast_ = worldGenesisDebugChannel_;
+    worldGenesisDebugMapDirty_ = false;
+    const EnvironmentalField* env = environmentField_.get();
+    if (!env || !env->valid()) return;
+    const BoundingBox& bounds = env->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(worldGenesisDebugResolution_, 8, 96);
+    worldGenesisDebugMap_.assign(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(22, 24, 28));
+    static const std::array<std::uint32_t, kEcosystemBiomeCount> biomeColors{{
+        packRgb(196, 158, 88), packRgb(72, 148, 78), packRgb(42, 98, 78),
+        packRgb(150, 168, 186), packRgb(186, 196, 88),
+        packRgb(150, 126, 74), packRgb(54, 150, 176),
+        packRgb(64, 118, 150), packRgb(198, 132, 76)}};
+    static const std::array<std::uint32_t, kSurfaceSubstrateCount>
+        substrateColors{{packRgb(128, 128, 132), packRgb(142, 138, 122),
+                         packRgb(206, 188, 132), packRgb(76, 152, 142),
+                         packRgb(142, 108, 72), packRgb(76, 136, 76)}};
+    const float chunkSize =
+        std::max(1.0f, draft_.worldGenesis.chunkSizeMeters);
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            const auto channel =
+                static_cast<WorldGenerationDebugChannel>(
+                    worldGenesisDebugChannel_);
+            EnvironmentFieldSample e;
+            const bool hasEnv = env->sample(
+                x, z, EnvironmentProperty::All, e);
+            std::uint32_t rgb = packRgb(22, 24, 28);
+            if (hasEnv) {
+                ClimateSample c;
+                const bool hasClimate = climateField_ && climateField_->valid() &&
+                                        climateField_->sample(x, z, c);
+                HydrologySample h;
+                const bool hasHydro = hydrologyField_ &&
+                                      hydrologyField_->valid() &&
+                                      hydrologyField_->sample(x, z, h);
+                ErosionSample er;
+                const bool hasErosion = erosionField_ &&
+                                        erosionField_->valid() &&
+                                        erosionField_->sample(x, z, er);
+                SurfaceFormationSample sf;
+                const bool hasSurface = surfaceFormationField_ &&
+                                        surfaceFormationField_->valid() &&
+                                        surfaceFormationField_->sample(
+                                            x, z, sf);
+                EcosystemSample eco;
+                const bool hasEco = ecosystemField_ &&
+                                    ecosystemField_->valid() &&
+                                    ecosystemField_->sample(x, z, eco);
+                switch (channel) {
+                    case WorldGenerationDebugChannel::GeologicalRegions: {
+                        const GeologicalFormationClass formation =
+                            e.geologicalFormation.formation;
+                        if (formation != GeologicalFormationClass::Unknown &&
+                            formation != GeologicalFormationClass::Count) {
+                            rgb = formationColor(formation);
+                        } else {
+                            switch (e.geologicalClass) {
+                                case GeologicalClass::ExposedRock:
+                                    rgb = packRgb(142, 142, 146); break;
+                                case GeologicalClass::Sedimentary:
+                                    rgb = packRgb(188, 160, 112); break;
+                                case GeologicalClass::Soil:
+                                    rgb = packRgb(132, 102, 70); break;
+                                case GeologicalClass::Sand:
+                                    rgb = packRgb(214, 196, 136); break;
+                                case GeologicalClass::Gravel:
+                                    rgb = packRgb(160, 154, 142); break;
+                                case GeologicalClass::AlluvialDeposit:
+                                    rgb = packRgb(76, 160, 164); break;
+                                default: rgb = packRgb(54, 58, 64); break;
+                            }
+                        }
+                        break;
+                    }
+                    case WorldGenerationDebugChannel::Elevation:
+                        rgb = heatColor(std::clamp(
+                            (e.elevationMeters + 256.0f) / 1400.0f, 0.0f,
+                            1.0f));
+                        break;
+                    case WorldGenerationDebugChannel::Slope:
+                        rgb = heatColor(std::clamp(e.slope / 1.2f, 0.0f, 1.0f));
+                        break;
+                    case WorldGenerationDebugChannel::Climate:
+                        rgb = heatColor(hasClimate
+                            ? std::clamp((c.temperatureC + 25.0f) / 55.0f,
+                                         0.0f, 1.0f)
+                            : 0.5f);
+                        break;
+                    case WorldGenerationDebugChannel::Precipitation:
+                        rgb = heatColor(hasClimate
+                            ? std::clamp(c.precipitationMmPerYear / 2200.0f,
+                                         0.0f, 1.0f)
+                            : 0.5f);
+                        break;
+                    case WorldGenerationDebugChannel::Watersheds: {
+                        if (hasHydro) {
+                            const std::uint32_t hsh = mixDemoHash(
+                                h.watershedId * 2654435761u ^ 0x5bd1e995u);
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(48u + (hsh & 0x7fu)),
+                                static_cast<std::uint8_t>(
+                                    48u + ((hsh >> 8u) & 0x7fu)),
+                                static_cast<std::uint8_t>(
+                                    48u + ((hsh >> 16u) & 0x7fu)));
+                            if (h.channelMember)
+                                rgb = packRgb(220, 236, 255);
+                        }
+                        break;
+                    }
+                    case WorldGenerationDebugChannel::Rivers:
+                        if (hasHydro) {
+                            if (h.waterBody || h.lake || h.ocean)
+                                rgb = packRgb(32, 92, 182);
+                            else if (h.channelMember) {
+                                const float w = std::clamp(
+                                    h.riverWidthMeters / 24.0f, 0.2f, 1.0f);
+                                rgb = packRgb(
+                                    static_cast<std::uint8_t>(54.0f * w),
+                                    static_cast<std::uint8_t>(132.0f * w),
+                                    static_cast<std::uint8_t>(228.0f * w));
+                            } else {
+                                const float g =
+                                    std::clamp(e.elevationMeters / 640.0f,
+                                               0.0f, 1.0f);
+                                rgb = packRgb(
+                                    static_cast<std::uint8_t>(32 + 40 * g),
+                                    static_cast<std::uint8_t>(44 + 52 * g),
+                                    static_cast<std::uint8_t>(36 + 28 * g));
+                            }
+                        }
+                        break;
+                    case WorldGenerationDebugChannel::Erosion:
+                        if (hasErosion) {
+                            const float t = std::clamp(
+                                (er.netHeightChangeMeters + 4.0f) / 8.0f,
+                                0.0f, 1.0f);
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(60.0f + 190.0f * t),
+                                static_cast<std::uint8_t>(
+                                    80.0f + 80.0f * (1.0f - std::fabs(2.0f * t - 1.0f))),
+                                static_cast<std::uint8_t>(210.0f * (1.0f - t) + 50.0f));
+                        }
+                        break;
+                    case WorldGenerationDebugChannel::Soil:
+                        if (hasSurface) {
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(std::clamp(
+                                    sf.soilFertility, 0.0f, 1.0f) * 180.0f),
+                                static_cast<std::uint8_t>(std::clamp(
+                                    sf.moisture, 0.0f, 1.0f) * 200.0f),
+                                static_cast<std::uint8_t>(std::clamp(
+                                    sf.organicMatter, 0.0f, 1.0f) * 180.0f));
+                        } else {
+                            rgb = heatColor(std::clamp(e.moisture, 0.0f, 1.0f));
+                        }
+                        break;
+                    case WorldGenerationDebugChannel::Materials: {
+                        if (hasSurface) {
+                            float r = 0.0f, g = 0.0f, b = 0.0f;
+                            for (std::size_t i = 0;
+                                 i < kSurfaceSubstrateCount; ++i) {
+                                const float w = sf.materialWeights[i];
+                                const std::uint32_t sc = substrateColors[i];
+                                r += w * ((sc >> 16u) & 0xffu);
+                                g += w * ((sc >> 8u) & 0xffu);
+                                b += w * (sc & 0xffu);
+                            }
+                            const auto& tint =
+                                draft_.surfaceFormation.materialTint;
+                            r *= 0.65f + 0.35f * tint[0] / 0.5f;
+                            g *= 0.65f + 0.35f * tint[1] / 0.5f;
+                            b *= 0.65f + 0.35f * tint[2] / 0.5f;
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(
+                                    std::clamp(r, 0.0f, 255.0f)),
+                                static_cast<std::uint8_t>(
+                                    std::clamp(g, 0.0f, 255.0f)),
+                                static_cast<std::uint8_t>(
+                                    std::clamp(b, 0.0f, 255.0f)));
+                        }
+                        break;
+                    }
+                    case WorldGenerationDebugChannel::Biomes:
+                        if (hasEco) {
+                            float r = 0.0f, g = 0.0f, b = 0.0f;
+                            for (std::size_t i = 0; i < kEcosystemBiomeCount;
+                                 ++i) {
+                                const float w = eco.biomeWeights[i];
+                                const std::uint32_t bc = biomeColors[i];
+                                r += w * ((bc >> 16u) & 0xffu);
+                                g += w * ((bc >> 8u) & 0xffu);
+                                b += w * (bc & 0xffu);
+                            }
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(
+                                    std::clamp(r, 0.0f, 255.0f)),
+                                static_cast<std::uint8_t>(
+                                    std::clamp(g, 0.0f, 255.0f)),
+                                static_cast<std::uint8_t>(
+                                    std::clamp(b, 0.0f, 255.0f)));
+                        }
+                        break;
+                    case WorldGenerationDebugChannel::SpeciesDensity: {
+                        float density = 0.0f;
+                        if (ecosystemField_ && ecosystemField_->valid()) {
+                            for (int family = 0; family < 3; ++family) {
+                                EcosystemSpeciesSample ss;
+                                if (ecosystemField_->sampleTreeFamily(
+                                        x, z, family, ss) && ss.valid)
+                                    density = std::max(density, ss.density);
+                            }
+                            EcosystemSpeciesSample gs;
+                            if (ecosystemField_->sampleGroundCover(x, z, gs) &&
+                                gs.valid)
+                                density = std::max(density, gs.density);
+                        }
+                        rgb = heatColor(density);
+                        break;
+                    }
+                    case WorldGenerationDebugChannel::StageBoundaries:
+                    default: {
+                        const float lx = (x - mn.x) / chunkSize;
+                        const float lz = (z - mn.z) / chunkSize;
+                        const float fx = lx - std::floor(lx);
+                        const float fz = lz - std::floor(lz);
+                        const float edge = 0.035f;
+                        if (fx < edge || fx > 1.0f - edge ||
+                            fz < edge || fz > 1.0f - edge) {
+                            rgb = packRgb(240, 230, 160);
+                        } else {
+                            const int cx = static_cast<int>(
+                                std::floor((x - mn.x) / chunkSize));
+                            const int cz = static_cast<int>(
+                                std::floor((z - mn.z) / chunkSize));
+                            const std::uint32_t hsh = mixDemoHash(
+                                static_cast<std::uint32_t>(cx) *
+                                    73856093u ^
+                                static_cast<std::uint32_t>(cz) *
+                                    19349663u ^ 0x51ed270bu);
+                            rgb = packRgb(
+                                static_cast<std::uint8_t>(
+                                    36u + (hsh & 0x7fu)),
+                                static_cast<std::uint8_t>(
+                                    36u + ((hsh >> 8u) & 0x7fu)),
+                                static_cast<std::uint8_t>(
+                                    36u + ((hsh >> 16u) & 0x7fu)));
+                        }
+                        break;
+                    }
+                }
+            }
+            worldGenesisDebugMap_[static_cast<std::size_t>(row) *
+                                      static_cast<std::size_t>(resolution) +
+                                  static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+    worldGenesisDebugField_ = env;
+}
+
+void OpenWorldTerrainWidget::drawWorldGenesisControls(bool& changed) {
+    if (!ImGui::CollapsingHeader(
+            "World Genesis - Integrated Procedural World Formation (Phase 11)"))
+        return;
+    WorldGenesisConfig& genesis = draft_.worldGenesis;
+    ImGui::TextWrapped(
+        "Unified deterministic world-generation dependency graph: foundation "
+        "-> geological structure -> climate -> hydrology -> landscape "
+        "evolution -> surface formation -> ecosystems -> linear features -> "
+        "environment preparation. Stage streams are derived independently "
+        "from the world seed; disabled preserve exact legacy Open World "
+        "behavior. Generation runs on the existing background content thread; "
+        "only compatible stages are reused on incremental Apply.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Enable World Genesis", &genesis.enabled,
+        "Run Open World through the Phase 11 coordinator and stage manifest "
+        "(default off preserves exact legacy generation).");
+    if (genesis.enabled) {
+        int seedValue = static_cast<int>(genesis.seed & 0x7fffffffu);
+        if (ImGui::InputInt("World Seed", &seedValue, 1, 64)) {
+            genesis.seed = static_cast<std::uint32_t>(seedValue & 0x7fffffff);
+            changed = true;
+        }
+        static const char* kQualityNames[] = {"Draft", "Standard", "High"};
+        int quality = std::clamp(
+            static_cast<int>(genesis.quality), 0,
+            static_cast<int>(WorldGenerationQuality::Count) - 1);
+        if (ImGuiComponents::ComboField(
+                "Generation Quality", &quality, kQualityNames, 3,
+                "Quality scales field grid resolutions (Draft coarser, High "
+                "finer); the terrain SDF lattice contract is unchanged.")) {
+            genesis.quality =
+                static_cast<WorldGenerationQuality>(quality);
+            changed = true;
+        }
+        changed |= ImGuiComponents::SliderFloatField(
+            "Resolution Scale", &genesis.resolutionScale, 0.25f, 2.0f,
+            "%.2fx", "Multiplier on stage grid resolutions.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Chunk Size (m)", &genesis.chunkSizeMeters, 128.0f, 2048.0f,
+            "%.0f m", "Deterministic regional/chunk partition size.");
+        ImGui::TextDisabled(
+            "World extent: %.0f x %.0f m (Open World map box)",
+            genesis.worldSizeMeters, genesis.worldSizeMeters);
+        changed |= ImGuiComponents::CheckboxField(
+            "Preserve Authored Linear Features",
+            &genesis.preserveAuthoredLinearFeatures,
+            "Keep manually authored road/path data when procedural features "
+            "are regenerated.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Allow Regional Generation", &genesis.allowRegionalGeneration,
+            "Use deterministic chunk sampling/regional derived-field rebuild "
+            "where compatible.");
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Enabled stages (stage mask is authoritative while "
+                           "World Genesis is enabled; dependencies must also "
+                           "be enabled)");
+        for (int i = 0; i < static_cast<int>(kWorldGenerationStageCount);
+             ++i) {
+            const auto stage = static_cast<WorldGenerationStage>(i);
+            const WorldGenerationStageMask bit = worldGenerationStageBit(stage);
+            bool on = (genesis.enabledStages & bit) != 0u;
+            const std::string label =
+                std::string(worldGenerationStageLetter(stage)) + " " +
+                worldGenerationStageName(stage) + "##worldgenStage" +
+                std::to_string(i);
+            if (ImGui::Checkbox(label.c_str(), &on)) {
+                if (on) genesis.enabledStages |= bit;
+                else genesis.enabledStages &= static_cast<
+                    WorldGenerationStageMask>(~bit);
+                changed = true;
+                worldGenesisDebugMapDirty_ = true;
+            }
+            if (worldGenerationManifest_) {
+                const WorldGenerationStageResult* result =
+                    worldGenerationManifest_->stageResult(stage);
+                if (result) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s",
+                        worldGenerationStageStatusName(result->status));
+                }
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Regeneration stage selection");
+        for (int i = 0; i < static_cast<int>(kWorldGenerationStageCount);
+             ++i) {
+            const auto stage = static_cast<WorldGenerationStage>(i);
+            const auto bit = worldGenerationStageBit(stage);
+            bool selected = (worldGenesisRegenSelection_ & bit) != 0u;
+            const std::string label =
+                std::string(worldGenerationStageLetter(stage)) +
+                "##worldgenSelect" + std::to_string(i);
+            if (ImGui::Checkbox(label.c_str(), &selected)) {
+                if (selected) worldGenesisRegenSelection_ |= bit;
+                else worldGenesisRegenSelection_ &= static_cast<
+                    WorldGenerationStageMask>(~bit);
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", worldGenerationStageName(stage));
+            if (i % 3 != 2) ImGui::SameLine();
+        }
+
+        auto applyDraft = [&](WorldGenerationStageMask forceStages,
+                              const char* successStatus) -> bool {
+            OpenWorldTerrainSettings snapshot = draft_;
+            snapshot.worldGenesis.regenerateStageMask =
+                static_cast<WorldGenerationStageMask>(
+                    forceStages & snapshot.worldGenesis.enabledStages);
+            snapshot.sanitize();
+            if (!onApply_ || !onApply_(snapshot)) {
+                status_ = "Could not queue world generation; active scene must "
+                          "be Open World and idle.";
+                return false;
+            }
+            draft_ = snapshot;
+            applied_ = snapshot;
+            draft_.worldGenesis.regenerateStageMask = 0u;
+            applied_.worldGenesis.regenerateStageMask = 0u;
+            dirty_ = false;
+            worldGenesisDebugMapDirty_ = true;
+            status_ = successStatus;
+            return true;
+        };
+
+        if (ImGuiComponents::ButtonField(
+                "Generate World", ImVec2(180.0f, 0.0f),
+                "Apply the full world configuration and regenerate the "
+                "selected stages through the dependency coordinator.")) {
+            draft_.worldGenesis.enabled = true;
+            applyDraft(draft_.worldGenesis.enabledStages,
+                       "Queued full World Genesis generation.");
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Regenerate Selected Stages", ImVec2(220.0f, 0.0f),
+                "Force regeneration of the checked stages plus their "
+                "dependent stages; compatible cached stages are reused.")) {
+            const WorldGenerationStageMask selection =
+                static_cast<WorldGenerationStageMask>(
+                    worldGenesisRegenSelection_ &
+                    draft_.worldGenesis.enabledStages);
+            if (selection == 0u) {
+                status_ = "Select at least one enabled stage to regenerate.";
+            } else {
+                applyDraft(selection,
+                           "Queued selected stage regeneration (dependents "
+                           "included).");
+            }
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Rebuild Invalidated Stages", ImVec2(220.0f, 0.0f),
+                "Compute stages invalidated between applied and draft config "
+                "through the dependency graph and regenerate only those.")) {
+            const WorldGenerationConfig previous =
+                applied_.toWorldGenerationConfig();
+            const WorldGenerationConfig next =
+                draft_.toWorldGenerationConfig();
+            const WorldGenerationStageMask invalidated =
+                WorldGenerationCoordinator::invalidatedStages(previous, next);
+            if (invalidated == 0u) {
+                applyDraft(0u,
+                           "No generation stages invalidated; applied "
+                           "configuration/presentation update only.");
+            } else {
+                applyDraft(invalidated,
+                           "Queued dependency-invalidated stage rebuild.");
+            }
+        }
+
+        if (ImGuiComponents::ButtonField(
+                "Reset to Original Generated Terrain", ImVec2(280.0f, 0.0f),
+                "Disable landscape evolution and road terrain modification to "
+                "restore the original seed-generated terrain while preserving "
+                "authored linear features and the rest of the scene.")) {
+            draft_.erosion.enabled = false;
+            draft_.linearFeatures.terrainModificationEnabled = false;
+            const WorldGenerationStageMask invalidated =
+                WorldGenerationCoordinator::invalidatedStages(
+                    applied_.toWorldGenerationConfig(),
+                    draft_.toWorldGenerationConfig());
+            const WorldGenerationStageMask force =
+                invalidated != 0u ? invalidated
+                                  : static_cast<WorldGenerationStageMask>(
+                                        worldGenerationStageBit(
+                                            WorldGenerationStage::LandscapeEvolution) |
+                                        worldGenerationStageBit(
+                                            WorldGenerationStage::LinearFeatures) |
+                                        worldGenerationStageBit(
+                                            WorldGenerationStage::EnvironmentPreparation));
+            applyDraft(force,
+                       "Queued restoration of the original generated terrain "
+                       "(erosion/road terrain modification disabled).");
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Restore Saved Configuration", ImVec2(220.0f, 0.0f),
+                "Revert the local draft to the last applied/saved Open World "
+                "configuration.")) {
+            draft_ = applied_;
+            dirty_ = false;
+            worldGenesisDebugMapDirty_ = true;
+            status_ = "Restored applied/saved Open World configuration.";
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!onCancelGeneration_);
+        if (ImGuiComponents::ButtonField(
+                "Cancel Generation", ImVec2(170.0f, 0.0f),
+                "Request cooperative cancellation between generation stages. "
+                "The active scene remains unchanged until a complete "
+                "replacement is published.")) {
+            onCancelGeneration_();
+            status_ = "World generation cancellation requested; active scene "
+                      "remains unchanged until a complete result is ready.";
+        }
+        ImGui::EndDisabled();
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Generation progress and manifest");
+        const WorldGenerationProgress* prog =
+            worldGenerationProgress_.get();
+        if (prog && prog->valid) {
+            const char* state = prog->failed ? "FAILED"
+                : prog->cancelled ? "CANCELLED"
+                : prog->running ? "RUNNING" : "READY";
+            ImGui::Text("State: %s | current stage: %s | overall %.0f%%",
+                        state, worldGenerationStageName(prog->currentStage),
+                        prog->overallProgress * 100.0f);
+            ImGui::ProgressBar(std::clamp(prog->overallProgress, 0.0f, 1.0f),
+                               ImVec2(0.0f, 0.0f));
+            if (!prog->message.empty())
+                ImGui::TextDisabled("%s", prog->message.c_str());
+            if (!prog->error.empty())
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                                   prog->error.c_str());
+        } else {
+            ImGui::TextDisabled("No generation progress reported yet.");
+        }
+        if (worldGenerationManifest_ && worldGenerationManifest_->valid) {
+            const WorldGenerationManifest& manifest =
+                *worldGenerationManifest_;
+            ImGui::TextDisabled(
+                "worldId=%s seed=%u version=%s",
+                manifest.worldId.c_str(), manifest.seed,
+                manifest.algorithmVersion.c_str());
+            ImGui::TextDisabled(
+                "enabled=%u completed=%u rebuilt=%u reused=%u%s",
+                static_cast<unsigned>(manifest.enabledStages),
+                static_cast<unsigned>(manifest.completedStages),
+                static_cast<unsigned>(manifest.rebuiltStages),
+                static_cast<unsigned>(manifest.reusedStages),
+                manifest.lastRegion.empty() ? "" : " (regional)");
+            for (int i = 0; i < static_cast<int>(
+                                    kWorldGenerationStageCount);
+                 ++i) {
+                const WorldGenerationStageResult& r =
+                    manifest.stages[static_cast<std::size_t>(i)];
+                if (r.status == WorldGenerationStageStatus::Skipped) continue;
+                const std::string durationText = r.durationMs > 0.0
+                    ? (" (" + std::to_string(r.durationMs).substr(0, 5) +
+                       " ms)")
+                    : std::string();
+                ImGui::TextDisabled(
+                    "%s %-22s %-9s %s%s", worldGenerationStageLetter(
+                        static_cast<WorldGenerationStage>(i)),
+                    worldGenerationStageName(
+                        static_cast<WorldGenerationStage>(i)),
+                    worldGenerationStageStatusName(r.status),
+                    r.regional ? "regional" : "", durationText.c_str());
+            }
+        } else {
+            ImGui::TextDisabled(
+                "No manifest yet. Press Generate World / Apply to build the "
+                "first coordinated world.");
+        }
+
+        ImGui::Separator();
+        ImGui::TextWrapped("World generation debug visualization (CPU map)");
+        static const std::array<const char*, kWorldGenerationDebugChannelCount>
+            kChannels = [] {
+                std::array<const char*, kWorldGenerationDebugChannelCount>
+                    names{};
+                for (std::size_t i = 0;
+                     i < kWorldGenerationDebugChannelCount; ++i) {
+                    names[i] = worldGenerationDebugChannelName(
+                        static_cast<WorldGenerationDebugChannel>(i));
+                }
+                return names;
+            }();
+        int channel = worldGenesisDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "World Genesis Debug Channel", &channel, kChannels.data(),
+                static_cast<int>(kWorldGenerationDebugChannelCount),
+                "Select geological regions, elevation, slope, climate, "
+                "precipitation, watersheds, rivers, erosion, soil, materials, "
+                "biomes, species density or stage/chunk boundaries.")) {
+            worldGenesisDebugChannel_ = channel;
+            worldGenesisDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::SliderIntField(
+                "World Genesis Debug Resolution",
+                &worldGenesisDebugResolution_, 16, 96, "%d",
+                "Preview resolution in cells.")) {
+            worldGenesisDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh World Genesis Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample all applied world fields with the selected channel.")) {
+            worldGenesisDebugMapDirty_ = true;
+        }
+        const bool hasWorldData =
+            environmentField_ && environmentField_->valid();
+        if (!hasWorldData) {
+            ImGui::TextDisabled(
+                "No applied world fields. Enable World Genesis and press "
+                "Generate World / Apply.");
+            if (worldGenesisDebugMapDirty_) refreshWorldGenesisDebugMap();
+        } else {
+            const int resolution = std::clamp(
+                worldGenesisDebugResolution_, 16, 96);
+            if (worldGenesisDebugMapDirty_ ||
+                static_cast<int>(worldGenesisDebugMap_.size()) !=
+                    resolution * resolution ||
+                worldGenesisDebugChannelLast_ != worldGenesisDebugChannel_) {
+                refreshWorldGenesisDebugMap();
+            }
+            if (!worldGenesisDebugMap_.empty()) {
+                const float cell = 120.0f /
+                    static_cast<float>(resolution);
+                const float mapSize = cell * resolution;
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb = worldGenesisDebugMap_[
+                            static_cast<std::size_t>(row) *
+                                static_cast<std::size_t>(resolution) +
+                            static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                draw->AddRect(origin,
+                              ImVec2(origin.x + mapSize, origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImGui::TextDisabled(
+                    "Columns = X min->max, rows = Z min->max; CPU diagnostic "
+                    "channel only (no new GPU debug pass/texture).");
+            }
+        }
+    }
+    if (changed) worldGenesisDebugMapDirty_ = true;
+}
+
 void OpenWorldTerrainWidget::drawPhase9AtmosphereControls() {
     if (!ImGui::CollapsingHeader("Atmosphere, Sky & Volumetric Weather (Phase 9)"))
         return;
@@ -3794,6 +4442,8 @@ void OpenWorldTerrainWidget::render() {
     ImGui::Separator();
 
     bool changed = false;
+    drawWorldGenesisControls(changed);
+    ImGui::Separator();
     const char* algorithmNames[] = {"Classic fBM", "Fibonacci Curves"};
     int algorithmIndex = static_cast<int>(draft_.algorithm);
     if (algorithmIndex < 0 || algorithmIndex > 1) algorithmIndex = 0;
@@ -3840,6 +4490,7 @@ void OpenWorldTerrainWidget::render() {
     if (changed) {
         draft_.sanitize();
         dirty_ = true;
+        worldGenesisDebugMapDirty_ = true;
         status_ = "Pending changes. Press Apply / Regenerate Terrain to rebuild "
                   "the Open World.";
     }

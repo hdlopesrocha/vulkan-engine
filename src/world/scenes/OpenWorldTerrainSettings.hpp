@@ -8,9 +8,13 @@
 #include "src/world/hydrology/HydrologyConfig.hpp"
 #include "src/world/climate/ClimateConfig.hpp"
 #include "src/world/ecosystem/EcosystemConfig.hpp"
+#include "src/world/environment/SurfaceFormationConfig.hpp"
+#include "src/world/worldgen/WorldGenesisConfig.hpp"
 #include "src/world/erosion/ErosionConfig.hpp"
 #include "src/world/linear/LinearFeatureConfig.hpp"
 #include "src/world/vegetation/VegetationDensityConfig.hpp"
+
+struct WorldGenerationConfig;
 
 // Per-Open-World-scene terrain selection and independent parameter blocks.
 // The default constructor initializes ClassicFbm from
@@ -42,6 +46,10 @@ struct OpenWorldTerrainSettings {
     // Optional Phase 10 deterministic ecosystem / emergent biome model.
     // Disabled by default so existing vegetation/rendering behavior is exact.
     EcosystemConfig ecosystem;
+    // Optional Phase 11 world-generation orchestration and surface formation.
+    // Both default disabled so existing scenes keep exact legacy behavior.
+    WorldGenesisConfig worldGenesis;
+    SurfaceFormationConfig surfaceFormation;
 
     OpenWorldTerrainSettings();
 
@@ -55,4 +63,9 @@ struct OpenWorldTerrainSettings {
     // deterministically.
     void readConfiguration(const geojson::Value& node);
     geojson::Value writeConfiguration() const;
+
+    // Builds the complete value snapshot consumed by the Phase 11 coordinator.
+    WorldGenerationConfig toWorldGenerationConfig() const;
 };
+
+struct WorldGenerationConfig;

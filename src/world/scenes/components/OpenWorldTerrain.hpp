@@ -3,6 +3,9 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -35,6 +38,11 @@
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/climate/ClimateField.hpp"
 #include "src/world/ecosystem/EcosystemField.hpp"
+#include "src/world/environment/SurfaceFormationField.hpp"
+#include "src/world/worldgen/WorldGenerationCache.hpp"
+#include "src/world/worldgen/WorldGenerationCoordinator.hpp"
+#include "src/world/worldgen/WorldGenerationData.hpp"
+#include "src/world/worldgen/WorldGenerationProgress.hpp"
 #include "src/world/ecosystem/EcosystemPreset.hpp"
 #include "src/world/erosion/ErodedTerrainSurface.hpp"
 #include "src/world/erosion/ErosionField.hpp"
@@ -109,8 +117,10 @@ public:
 
     explicit OpenWorldTerrain(
         foliage::FoliageSettings foliage = {},
-        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
-        : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)) {
+        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {},
+        std::shared_ptr<WorldGenerationCache> worldCache = {})
+        : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)),
+          worldGenerationCache_(std::move(worldCache)) {
         forestLayerIndices_.fill(static_cast<size_t>(-1));
     }
 
@@ -165,6 +175,21 @@ public:
     // inputs are invalid.
     std::shared_ptr<const EcosystemField> ecosystemField() const override {
         return ecosystemField_;
+    }
+    std::shared_ptr<const SurfaceFormationField> surfaceFormationField()
+        const override {
+        return surfaceFormationField_;
+    }
+    std::shared_ptr<const WorldGenerationManifest> worldGenerationManifest()
+        const override {
+        return worldGenerationManifest_;
+    }
+    std::shared_ptr<const WorldGenerationProgress> worldGenerationProgress()
+        const override {
+        return worldGenerationProgress_;
+    }
+    std::shared_ptr<const WorldGenerationData> worldGenerationData() const {
+        return worldGenerationData_;
     }
     std::shared_ptr<const ErodedTerrainSurface> erodedSurface() const {
         return erodedSurface_;
@@ -413,10 +438,117 @@ public:
         // partially replaced octree behind.
         OpenWorldTerrainSettings settings = terrainSettings_;
         settings.sanitize();
-        const bool fibonacci = settings.algorithm ==
-            OpenWorldTerrainAlgorithm::FibonacciCurves;
         std::shared_ptr<const HeightFunction> heightSurface;
         std::shared_ptr<const SignedDistanceFunction> distanceSurface;
+        float selectedWaterLevel = 0.0f;
+        const bool fibonacci = settings.algorithm ==
+            OpenWorldTerrainAlgorithm::FibonacciCurves;
+        geologicalSurface_.reset();
+        erodedSurface_.reset();
+        roadSurface_.reset();
+        erosionField_.reset();
+        preErosionHydrology_.reset();
+        linearFeatureNetwork_.reset();
+        environmentField_.reset();
+        hydrologyField_.reset();
+        climateField_.reset();
+        vegetationDensityField_.reset();
+        ecosystemField_.reset();
+        surfaceFormationField_.reset();
+        worldGenerationData_.reset();
+        worldGenerationManifest_.reset();
+        worldGenerationProgress_.reset();
+        bool generatedByWorldGenesis = false;
+        if (settings.worldGenesis.enabled) {
+            WorldGenerationConfig worldConfig =
+                settings.toWorldGenerationConfig();
+            const std::shared_ptr<const WorldGenerationData> previous =
+                worldGenerationCache_ ? worldGenerationCache_->data() : nullptr;
+            const std::atomic<bool>* cancelToken =
+                worldGenerationCache_ ? worldGenerationCache_->cancelFlag()
+                                      : nullptr;
+            if (worldGenerationCache_)
+                worldGenerationCache_->clearCancel();
+            WorldGenerationCoordinator coordinator;
+            WorldGenerationResult result = coordinator.generate(
+                worldConfig, previous, cancelToken,
+                [this](const WorldGenerationProgress& progress) {
+                    worldGenerationProgress_ =
+                        std::make_shared<WorldGenerationProgress>(progress);
+                    if (worldGenerationCache_)
+                        worldGenerationCache_->updateProgress(progress);
+                });
+            if (worldGenerationCache_)
+                worldGenerationCache_->publishResult(result);
+            worldGenerationProgress_ =
+                std::make_shared<WorldGenerationProgress>(result.progress);
+            if (!result.success || !result.data ||
+                !result.data->finalHeightSurface ||
+                !result.data->finalDistanceSurface) {
+                const std::string message =
+                    result.cancelled
+                        ? "world generation cancelled"
+                        : std::string("world generation failed: ") +
+                              (result.error.empty() ? "unknown error"
+                                                    : result.error);
+                std::cerr << "\tOpenWorld.loadScene: " << message
+                          << std::endl;
+                throw std::runtime_error(message);
+            }
+            worldGenerationData_ = result.data;
+            worldGenerationManifest_ =
+                std::make_shared<WorldGenerationManifest>(
+                    result.data->manifest);
+            geologicalSurface_ = result.data->geologicalSurface;
+            erodedSurface_ = result.data->erodedSurface;
+            roadSurface_ = result.data->roadSurface;
+            heightSurface = result.data->finalHeightSurface;
+            distanceSurface = result.data->finalDistanceSurface;
+            selectedWaterLevel = result.data->config.waterLevelMeters;
+            environmentField_ = result.data->environmentField;
+            climateField_ = result.data->climateField;
+            hydrologyField_ = result.data->hydrologyField;
+            preErosionHydrology_ = result.data->preErosionHydrology;
+            erosionField_ = result.data->erosionField;
+            surfaceFormationField_ = result.data->surfaceFormationField;
+            ecosystemField_ = result.data->ecosystemField;
+            vegetationDensityField_ = result.data->vegetationDensityField;
+            linearFeatureNetwork_ = result.data->linearFeatures;
+            generatedByWorldGenesis = true;
+            const WorldGenerationManifest& manifest =
+                result.data->manifest;
+            std::cout << "\tOpenWorld.loadScene: worldGenesis (worldId="
+                      << manifest.worldId << ", seed=" << manifest.seed
+                      << ", configHash=0x" << std::hex << std::setw(16)
+                      << std::setfill('0') << manifest.configHash << std::dec
+                      << std::setfill(' ') << ", enabled="
+                      << manifest.enabledStages << ", completed="
+                      << manifest.completedStages << ", rebuilt="
+                      << manifest.rebuiltStages << ", reused="
+                      << manifest.reusedStages << ", memory="
+                      << result.data->memoryBytes() << " B)"
+                      << std::endl;
+            for (int i = 0; i < static_cast<int>(
+                                    kWorldGenerationStageCount);
+                 ++i) {
+                const WorldGenerationStageResult& stageResult =
+                    manifest.stages[static_cast<std::size_t>(i)];
+                std::cout << "\t  [WorldGen " << worldGenerationStageLetter(
+                                 static_cast<WorldGenerationStage>(i))
+                          << "] "
+                          << worldGenerationStageName(
+                                 static_cast<WorldGenerationStage>(i))
+                          << ": "
+                          << worldGenerationStageStatusName(
+                                 stageResult.status);
+                if (stageResult.durationMs > 0.0)
+                    std::cout << " (" << stageResult.durationMs << " ms)";
+                if (!stageResult.message.empty())
+                    std::cout << " - " << stageResult.message;
+                std::cout << std::endl;
+            }
+        }
+        if (!generatedByWorldGenesis) {
         if (fibonacci) {
             auto surface = std::make_shared<FibonacciTerrainSurface>(
                 settings.fibonacci, mapBox,
@@ -429,7 +561,7 @@ public:
             heightSurface = surface;
             distanceSurface = surface;
         }
-        const float selectedWaterLevel = fibonacci
+        selectedWaterLevel = fibonacci
             ? settings.fibonacci.waterLevel
             : settings.classicFbm.waterLevel;
 
@@ -969,6 +1101,8 @@ public:
             }
         }
 
+        } // !generatedByWorldGenesis
+
         // Align terrain, water and the scene-local forest on one 8,192 m root
         // cube so the GPU rung gate and raymarch descent share a root lattice.
         opaqueLayer.setMin(rootMin);
@@ -1309,6 +1443,10 @@ private:
     std::shared_ptr<const ClimateField> climateField_;
     std::shared_ptr<const ErosionField> erosionField_;
     std::shared_ptr<const EcosystemField> ecosystemField_;
+    std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
+    std::shared_ptr<const WorldGenerationData> worldGenerationData_;
+    std::shared_ptr<const WorldGenerationManifest> worldGenerationManifest_;
+    std::shared_ptr<const WorldGenerationProgress> worldGenerationProgress_;
     std::shared_ptr<const ErodedTerrainSurface> erodedSurface_;
     std::shared_ptr<const HydrologyField> preErosionHydrology_;
     std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface_;
@@ -1318,4 +1456,5 @@ private:
     std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;
     foliage::FoliageSettings forestFoliage_;
     std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
+    std::shared_ptr<WorldGenerationCache> worldGenerationCache_;
 };

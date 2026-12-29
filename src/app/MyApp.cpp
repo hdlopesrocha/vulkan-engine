@@ -2487,6 +2487,12 @@ bool MyApp::saveActiveSceneDocument(const std::string& path) {
         copy.weatherProfile = activeWeather_->weatherProfileReference();
         copy.weatherSimulation = activeWeather_->weatherSimulation().config();
     }
+    if (sceneManager_->activeTab().typeId() == scene::kOpenWorldType) {
+        OpenWorldTerrainSettings terrain =
+            sceneManager_->activeTab().openWorldTerrain();
+        terrain.sanitize();
+        copy.terrainConfiguration = terrain.writeConfiguration();
+    }
     std::string error;
     if (!copy.saveToFile(path, &error)) {
         std::cerr << "[MyApp] scene document save failed: " << error << "\n";
@@ -5401,8 +5407,11 @@ bool MyApp::applyOpenWorldTerrain(
     OpenWorldTerrainSettings snapshot = terrainSettings;
     snapshot.sanitize();
     sceneManager_->setActiveOpenWorldTerrain(snapshot);
+    if (worldGenerationCache_)
+        worldGenerationCache_->clearCancel();
     scene::LoadOptions options;
     options.openWorldTerrain = snapshot;
+    options.worldGenerationCache = worldGenerationCache_;
     options.keepCamera = true;
     sceneManager_->requestGenerate(scene::kOpenWorldType, options);
     std::cout << "[OpenWorld] terrain regeneration requested algorithm="
@@ -5638,6 +5647,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setClimateField(nullptr);
         openWorldTerrainWidget->setErosionField(nullptr);
         openWorldTerrainWidget->setEcosystemField(nullptr);
+        openWorldTerrainWidget->setSurfaceFormationField(nullptr);
+        openWorldTerrainWidget->setWorldGenerationState(nullptr, nullptr);
         openWorldTerrainWidget->setAtmosphereWeatherLive(
             nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         return;
@@ -5675,6 +5686,24 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->erosionField() : nullptr);
     openWorldTerrainWidget->setEcosystemField(
         tab->builder() ? tab->builder()->ecosystemField() : nullptr);
+    openWorldTerrainWidget->setSurfaceFormationField(
+        tab->builder() ? tab->builder()->surfaceFormationField() : nullptr);
+    std::shared_ptr<const WorldGenerationManifest> worldManifest;
+    std::shared_ptr<const WorldGenerationProgress> worldProgress;
+    if (tab->builder()) {
+        worldManifest = tab->builder()->worldGenerationManifest();
+        worldProgress = tab->builder()->worldGenerationProgress();
+    }
+    if (worldGenerationCache_) {
+        if (!worldManifest) worldManifest = worldGenerationCache_->manifest();
+        const WorldGenerationProgress cacheProgress =
+            worldGenerationCache_->progress();
+        if (cacheProgress.valid)
+            worldProgress =
+                std::make_shared<WorldGenerationProgress>(cacheProgress);
+    }
+    openWorldTerrainWidget->setWorldGenerationState(std::move(worldManifest),
+                                                    std::move(worldProgress));
     const bool tabChanged = tab != lastOpenWorldWidgetTab_;
     if (tabChanged) {
         lastOpenWorldWidgetTab_ = tab;

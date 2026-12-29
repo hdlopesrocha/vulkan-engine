@@ -19,6 +19,7 @@ namespace sceneforest {
 class BiomeTreeCache;
 }
 class PlantCache;
+class WorldGenerationCache;
 
 namespace scene {
 
@@ -58,6 +59,10 @@ struct LoadOptions {
     // App-owned cache of the eight baked desert plant models, shared by every
     // Desert scene load.
     std::shared_ptr<PlantCache> plantCache;
+    // App-owned Phase 11 world-generation cache shared across Open World
+    // rebuilds so compatible stages can be reused and progress/cancellation
+    // observed by the widget.
+    std::shared_ptr<WorldGenerationCache> worldGenerationCache;
     // Procedural Texture Lab viewer state (shape/object transform/mapping).
     // Copied on the main thread; the lab loader stamps the selected shape with
     // the reserved lab brush and never touches app-global material profiles.

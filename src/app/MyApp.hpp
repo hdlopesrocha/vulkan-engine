@@ -95,6 +95,7 @@
 #include "src/ui/widgets/SettingsWidget.hpp"
 #include "src/ui/widgets/SdfCompressionWidget.hpp"
 #include "src/ui/widgets/OpenWorldTerrainWidget.hpp"
+#include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/ui/widgets/HumanCharacterStudioWidget.hpp"
 #include "src/app/controllers/MiniaudioSpeechAudioBackend.hpp"
 #include "src/app/controllers/MiniaudioMicrophoneCapture.hpp"
@@ -650,6 +651,8 @@ public:
     // Open World-only terrain selector/parameters; availability is derived
     // from the active scene type every frame.
     std::shared_ptr<OpenWorldTerrainWidget> openWorldTerrainWidget;
+    std::shared_ptr<WorldGenerationCache> worldGenerationCache_ =
+        std::make_shared<WorldGenerationCache>();
     const scene::SceneTab* lastOpenWorldWidgetTab_ = nullptr;
     StatsOverlayData statsData_;
     std::shared_ptr<ProfilingWidget> profilingWidget;
@@ -3613,6 +3616,9 @@ public:
             [this](const OpenWorldTerrainSettings& terrainSettings) {
                 return applyOpenWorldTerrain(terrainSettings);
             });
+        openWorldTerrainWidget->setWorldGenerationCancelCallback([this]() {
+            if (worldGenerationCache_) worldGenerationCache_->requestCancel();
+        });
         openWorldTerrainWidget->hide();
         openWorldTerrainWidget->setAvailable(false);
         // Generic SDF fire volume (spec §19) is the fire path; flame

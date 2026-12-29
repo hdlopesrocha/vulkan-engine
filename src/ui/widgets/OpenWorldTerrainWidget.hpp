@@ -13,11 +13,15 @@
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/climate/ClimateField.hpp"
 #include "src/world/ecosystem/EcosystemField.hpp"
+#include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
+#include "src/world/worldgen/WorldGenerationStage.hpp"
+#include "src/world/worldgen/WorldGenerationManifest.hpp"
+#include "src/world/worldgen/WorldGenerationProgress.hpp"
 
 struct AtmosphereSettings;
 struct CloudSettings;
@@ -59,6 +63,7 @@ public:
         if (environmentField_.get() != field.get()) {
             environmentField_ = std::move(field);
             geologicalDebugMapDirty_ = true;
+            worldGenesisDebugMapDirty_ = true;
         }
     }
     const std::shared_ptr<const EnvironmentalField>& environmentField() const {
@@ -98,6 +103,7 @@ public:
         if (hydrologyField_.get() != field.get()) {
             hydrologyField_ = std::move(field);
             hydrologyDebugMapDirty_ = true;
+            worldGenesisDebugMapDirty_ = true;
         }
     }
     const std::shared_ptr<const HydrologyField>& hydrologyField() const {
@@ -109,6 +115,7 @@ public:
         if (climateField_.get() != field.get()) {
             climateField_ = std::move(field);
             climateDebugMapDirty_ = true;
+            worldGenesisDebugMapDirty_ = true;
         }
     }
     const std::shared_ptr<const ClimateField>& climateField() const {
@@ -120,6 +127,7 @@ public:
         if (erosionField_.get() != field.get()) {
             erosionField_ = std::move(field);
             erosionDebugMapDirty_ = true;
+            worldGenesisDebugMapDirty_ = true;
         }
     }
     const std::shared_ptr<const ErosionField>& erosionField() const {
@@ -131,10 +139,33 @@ public:
         if (ecosystemField_.get() != field.get()) {
             ecosystemField_ = std::move(field);
             ecosystemDebugMapDirty_ = true;
+            worldGenesisDebugMapDirty_ = true;
         }
     }
     const std::shared_ptr<const EcosystemField>& ecosystemField() const {
         return ecosystemField_;
+    }
+
+    // Read-only Phase 11 surface formation field/debug and manifest/progress.
+    void setSurfaceFormationField(
+        std::shared_ptr<const SurfaceFormationField> field) {
+        if (surfaceFormationField_.get() != field.get()) {
+            surfaceFormationField_ = std::move(field);
+            worldGenesisDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const SurfaceFormationField>&
+    surfaceFormationField() const {
+        return surfaceFormationField_;
+    }
+    void setWorldGenerationState(
+        std::shared_ptr<const WorldGenerationManifest> manifest,
+        std::shared_ptr<const WorldGenerationProgress> progress) {
+        worldGenerationManifest_ = std::move(manifest);
+        worldGenerationProgress_ = std::move(progress);
+    }
+    void setWorldGenerationCancelCallback(std::function<void()> callback) {
+        onCancelGeneration_ = std::move(callback);
     }
 
     // Phase 9 live Open World atmosphere/sky/weather controls. These pointers
@@ -168,6 +199,7 @@ private:
     void drawClimateControls(bool& changed);
     void drawErosionControls(bool& changed);
     void drawEcosystemControls(bool& changed);
+    void drawWorldGenesisControls(bool& changed);
     void drawPhase9AtmosphereControls();
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
@@ -176,6 +208,7 @@ private:
     void refreshClimateDebugMap();
     void refreshErosionDebugMap();
     void refreshEcosystemDebugMap();
+    void refreshWorldGenesisDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -233,6 +266,19 @@ private:
     bool erosionDebugMapDirty_ = true;
 
     std::shared_ptr<const EcosystemField> ecosystemField_;
+    std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
+    std::shared_ptr<const WorldGenerationManifest> worldGenerationManifest_;
+    std::shared_ptr<const WorldGenerationProgress> worldGenerationProgress_;
+    std::function<void()> onCancelGeneration_;
+    WorldGenerationStageMask worldGenesisRegenSelection_ =
+        kAllWorldGenerationStagesMask;
+    int worldGenesisDebugChannel_ = 0;
+    int worldGenesisDebugResolution_ = 48;
+    std::vector<std::uint32_t> worldGenesisDebugMap_;
+    const EnvironmentalField* worldGenesisDebugField_ = nullptr;
+    int worldGenesisDebugChannelLast_ = -1;
+    bool worldGenesisDebugMapDirty_ = true;
+
     int ecosystemDebugChannel_ = 0;
     int ecosystemDebugResolution_ = 48;
     int ecosystemDebugProfile_ = 0;

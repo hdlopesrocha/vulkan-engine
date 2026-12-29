@@ -18,6 +18,9 @@ class HydrologyField;
 class ClimateField;
 class ErosionField;
 class EcosystemField;
+class SurfaceFormationField;
+class WorldGenerationManifest;
+class WorldGenerationProgress;
 class IEventHandler;
 class SceneDocument;
 
@@ -137,6 +140,21 @@ public:
     // Optional scene-local Phase 10 ecosystem field. Null when disabled or
     // unsupported by the scene type.
     virtual std::shared_ptr<const EcosystemField> ecosystemField() const {
+        return {};
+    }
+
+    // Optional Phase 11 surface formation and world-generation manifest/
+    // progress. Null when disabled/unsupported.
+    virtual std::shared_ptr<const SurfaceFormationField>
+    surfaceFormationField() const {
+        return {};
+    }
+    virtual std::shared_ptr<const WorldGenerationManifest>
+    worldGenerationManifest() const {
+        return {};
+    }
+    virtual std::shared_ptr<const WorldGenerationProgress>
+    worldGenerationProgress() const {
         return {};
     }
 
