@@ -125,6 +125,31 @@ variation data instead of duplicating it.
   `toSegments()` (existing SDF `TreeSegment` contract), foliage attachment
   ids/capacities and `prunedForLod()` preserving ids and positions.
 
+## Root systems (Task 16)
+
+- `BotanicalRootModel.hpp/.cpp` defines distinct models for cork oak
+  (extensive lateral + anchors), holm oak (dual depth), olive (irregular
+  exposed), stone pine (lateral + deeper), maritime pine (soil-adaptive),
+  white willow (moisture-seeking) and black poplar (moisture-responsive
+  lateral).
+- `BotanicalRootProfile.hpp/.cpp` + `BotanicalRootCatalog.hpp/.cpp` provide
+  species root parameters (spread/depth, shallow/deep fraction, hierarchy
+  counts, radius ratio, taper, tortuosity, gravitropism/hydrotropism, soil
+  resistance, obstacle avoidance, surface exposure, moisture seeking, fine
+  root aggregation, material references), JSON serialization and mapping to
+  the existing `TreeParameters` root block only.
+- `BotanicalRootNode.hpp`, `BotanicalFineRootCluster.hpp`,
+  `BotanicalRootEnvironment.hpp`, `BotanicalRootTerrain.hpp/.cpp` define the
+  compact hierarchy, aggregate fine root record, bounded environmental
+  modifiers and the terrain/soil/rock/water query seam (height, normal, soil
+  depth, resistance, moisture, obstacle blocking).
+- `BotanicalRootSystem.hpp/.cpp` generates deterministic structural roots
+  (collar/primary/secondary/tertiary), separate surface roots and fine root
+  clusters with stable ids, root-collar continuity, terrain-depth clamping,
+  rock-obstacle deflection/avoidance, moisture-guided growth, independent
+  surface-root visibility, LOD filtering (far = exposed surface only when
+  visible) and `TreeSegment` SDF conversion.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -153,3 +178,10 @@ generation, identity continuity across life stages, environment/damage
 response, foliage attachment, LOD subsets, SDF segment compatibility, profile
 serialization and a CPU benchmark. Visual silhouette/GPU validation is
 deferred until the app lock is released.
+
+`scripts/test_botanical_roots.sh` runs `tests/botanical_roots_test.cpp`
+covering the seven root models, hierarchy validity/attachment, determinism,
+growth-stage identity continuity, steep soil-depth constraints, rock obstacle
+avoidance, wet/dry moisture response, resistance, surface-root visibility
+independence, LOD, SDF segments, serialization and a CPU benchmark. GPU visual
+validation remains deferred.

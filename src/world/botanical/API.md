@@ -174,6 +174,39 @@
   `toSegments()`, `foliageAttachmentNodeIds()`, `prunedForLod(lod)`,
   `validate(error)`.
 
+## Root systems (Task 16)
+
+- `enum class BotanicalRootModel` — `Generic`,
+  `CorkOakExtensiveLateral`, `HolmOakDualDepth`, `OliveIrregularExposed`,
+  `StonePineLateralDeeper`, `MaritimePineSoilAdaptive`,
+  `WhiteWillowMoistureSeeking`, `BlackPoplarLateralMoisture`, `Count`.
+- `enum class BotanicalRootOrder` — `Collar`, `Primary`, `Secondary`,
+  `Tertiary`, `Fine`, `Count`.
+- `enum class BotanicalRootLod` — `Close`, `Medium`, `Far`, `Count`.
+- `struct BotanicalRootNode` — stable id/parentId, order, start/end/bend,
+  radii, length, depth, health, surface/dead/broken flags.
+- `struct BotanicalFineRootCluster` — center, radius, density, moisture,
+  depth, health.
+- `struct BotanicalRootEnvironment` — moistureScale, nutrientAvailability,
+  competition, windExposure, damage, soilDepthScale, soilResistanceScale.
+- `class BotanicalRootTerrain` — height/slope/noise, soil depth/resistance,
+  moisture/water table, `obstacles` (vec4 xyz+radius); `heightAt`,
+  `normalAt`, `soilDepthAt`, `resistanceAt`, `moistureAt`,
+  `isInsideObstacle`, `isBlocked`.
+- `struct BotanicalRootProfile` — identity/legacy/model/material refs,
+  spread/depth/shallow fraction, radius ratio/taper/tortuosity/angles,
+  hierarchy counts, gravitropism/hydrotropism/resistance/avoidance/surface
+  exposure/moisture seek/fine-root aggregation/anchoring/damage/knots,
+  stageScale[5]; `validate`, `applyToTreeParameters`, `toJson`, `fromJson`.
+- `class BotanicalRootCatalog` — `profiles`, `find`, `profileFor`,
+  `validateAll`.
+- `class BotanicalRootSystem` — `underground`, `surface`, `fineRoots`,
+  `surfaceVisible`; `static generate(profile, seed, trunkRadius, ageStage,
+  terrain = {}, environment = {})`; `setSurfaceVisible`,
+  `toSegments(includeUnderground = true, includeSurface = true)`,
+  `segmentsForLod`, `structuralForLod`, `visibleSurface`,
+  `exposedSurfaceSegments`, `validate`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:
