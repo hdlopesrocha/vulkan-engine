@@ -43,6 +43,9 @@ public:
     std::shared_ptr<const ClimateField> climateField() const override;
     std::shared_ptr<const ErosionField> erosionField() const override;
     std::shared_ptr<const EcosystemField> ecosystemField() const override;
+    std::shared_ptr<EcologicalWorld> ecologicalWorld() const override;
+    std::shared_ptr<const EcologicalRenderSnapshot>
+    ecologicalRenderSnapshot() const override;
     std::shared_ptr<const SurfaceFormationField>
     surfaceFormationField() const override;
     std::shared_ptr<const WorldGenerationManifest>

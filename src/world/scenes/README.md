@@ -94,3 +94,14 @@ Phase 6 erosion, applies dynamic surface deltas to geotime strata, exposes
 `hydrologicalEvolution()`/`hydrologyEvolutionField()`/
 `hydrologicalEvolvedSurface()` and passes the provider into environment/
 surface formation fields.
+
+Phase 14: `OpenWorldTerrainSettings::ecologicalEvolution`
+(`EcologicalEvolutionConfig`, default disabled, `terrainConfiguration.
+ecologicalEvolution` JSON codec and `toWorldGenerationConfig()` forwarding);
+`OpenWorldTerrain` runs/simulates the persistent world via World Genesis
+Stage G or the legacy loader after final environment/climate/hydrology/
+ecosystem state and before forest/grass placement, exposes
+`ecologicalWorld()`/`ecologicalRenderSnapshot()` and forwards the snapshot to
+`BiomeForestBuildSettings`; `SceneContentBuilder`/`SceneDocumentScene` forward
+both getters to `MyApp`/widget. See
+`docs/specs/persistent-living-worlds.md`.

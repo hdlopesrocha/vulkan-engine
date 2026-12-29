@@ -162,3 +162,15 @@ the provider to Stage F/G/I. Without geotime the dynamic pass owns Stage E and
 direct Phase 6 erosion is skipped. Config changes invalidate Stage E and
 dependents; unchanged runs reuse cached output; cancellation maps to a clean
 cancelled result.
+
+## Phase 14 persistent ecological Stage G integration
+
+`WorldGenerationConfig`/`OpenWorldTerrainSettings` add default-disabled
+`ecologicalEvolution` (`EcologicalEvolutionConfig`, serialized under
+`terrainConfiguration.ecologicalEvolution`, stage seed stream 1, quality-scaled
+resolution 8--256 m, enabled only with Stage G). Stage G creates and simulates
+`EcologicalWorld` after the existing ecosystem field when configured, stores
+`WorldGenerationData::ecologicalWorld` and `ecologicalRenderSnapshot`, reports
+their memory, propagates cancellation, and includes the config in Stage G hash/
+invalidation/cache reuse. Unchanged runs reuse the cached ecological state and
+snapshot. See `docs/specs/persistent-living-worlds.md`.

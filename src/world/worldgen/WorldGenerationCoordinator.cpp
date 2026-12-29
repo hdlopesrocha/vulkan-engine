@@ -194,6 +194,8 @@ geojson::Value stageConfigJson(const WorldGenerationConfig& config,
         case WorldGenerationStage::Ecosystems:
             documentJsonSetMember(obj, "ecosystem",
                                   config.ecosystem.toJson());
+            documentJsonSetMember(obj, "ecologicalEvolution",
+                                  config.ecologicalEvolution.toJson());
             break;
         case WorldGenerationStage::LinearFeatures:
             documentJsonSetMember(obj, "linearFeatures",
@@ -704,19 +706,42 @@ bool buildSurfaceStage(const WorldGenerationConfig& config,
 }
 
 bool buildEcosystemStage(const WorldGenerationConfig& config,
-                         WorldGenerationData& data, std::string& error) {
+                         WorldGenerationData& data, std::string& error,
+                         const std::atomic<bool>* cancel = nullptr) {
     if (!data.environmentField || !data.environmentField->valid()) {
         error = "ecosystem requires environmental field";
         return false;
     }
-    auto ecosystem = std::make_shared<EcosystemField>(
-        data.environmentField, config.ecosystem,
-        defaultEcosystemSpeciesProfiles(), data.surfaceFormationField.get());
-    if (!ecosystem || !ecosystem->valid()) {
-        error = "ecosystem field unavailable";
-        return false;
+    if (config.ecosystem.enabled) {
+        auto ecosystem = std::make_shared<EcosystemField>(
+            data.environmentField, config.ecosystem,
+            defaultEcosystemSpeciesProfiles(), data.surfaceFormationField.get());
+        if (!ecosystem || !ecosystem->valid()) {
+            error = "ecosystem field unavailable";
+            return false;
+        }
+        data.ecosystemField = ecosystem;
     }
-    data.ecosystemField = ecosystem;
+    if (config.ecologicalEvolution.enabled) {
+        auto world = std::make_shared<EcologicalWorld>();
+        if (!world->initialize(config.ecologicalEvolution,
+                               data.environmentField,
+                               data.surfaceFormationField.get(),
+                               data.ecosystemField.get())) {
+            error = "ecological evolution initialization failed: " +
+                    world->lastError();
+            return false;
+        }
+        if (!world->simulate(cancel)) {
+            error = (world->cancelled()
+                         ? "ecological evolution cancelled: "
+                         : "ecological evolution failed: ") +
+                    world->lastError();
+            return false;
+        }
+        data.ecologicalWorld = world;
+        data.ecologicalRenderSnapshot = world->createRenderSnapshot();
+    }
     return true;
 }
 
@@ -879,6 +904,8 @@ void copyReusedStageOutput(WorldGenerationStage stage,
             break;
         case WorldGenerationStage::Ecosystems:
             data.ecosystemField = previous.ecosystemField;
+            data.ecologicalWorld = previous.ecologicalWorld;
+            data.ecologicalRenderSnapshot = previous.ecologicalRenderSnapshot;
             break;
         case WorldGenerationStage::LinearFeatures:
             data.linearFeatures = previous.linearFeatures;
@@ -918,7 +945,7 @@ bool runStage(WorldGenerationStage stage, const WorldGenerationConfig& config,
             return buildSurfaceStage(config, height, data.geologicalSurface,
                                      data, error);
         case WorldGenerationStage::Ecosystems:
-            return buildEcosystemStage(config, data, error);
+            return buildEcosystemStage(config, data, error, cancel);
         case WorldGenerationStage::LinearFeatures:
             return buildLinearStage(config, height, distance, data, error);
         case WorldGenerationStage::EnvironmentPreparation:
@@ -971,6 +998,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
         config.linearFeatures.seed, 0u);
     config.ecosystem.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::Ecosystems, config.ecosystem.seed, 0u);
+    config.ecologicalEvolution.seed = worldGenerationStageSeed(
+        worldSeed, WorldGenerationStage::Ecosystems,
+        config.ecologicalEvolution.seed, 1u);
     config.vegetationDensity.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::EnvironmentPreparation,
         config.vegetationDensity.seed, 1u);
@@ -1005,6 +1035,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
         stageEnabled(mask, WorldGenerationStage::SurfaceFormation);
     config.ecosystem.enabled =
         stageEnabled(mask, WorldGenerationStage::Ecosystems);
+    config.ecologicalEvolution.enabled =
+        stageEnabled(mask, WorldGenerationStage::Ecosystems) &&
+        raw.ecologicalEvolution.enabled;
     config.linearFeatures.enabled =
         stageEnabled(mask, WorldGenerationStage::LinearFeatures);
     config.vegetationDensity.enabled =
@@ -1030,6 +1063,8 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
         raw.surfaceFormation.resolutionMeters * scale, 8.0f, 512.0f);
     config.ecosystem.resolutionMeters = clampf(
         raw.ecosystem.resolutionMeters * scale, 8.0f, 512.0f);
+    config.ecologicalEvolution.resolutionMeters = clampf(
+        raw.ecologicalEvolution.resolutionMeters * scale, 8.0f, 256.0f);
     if (config.environment.enabled && config.environment.cacheCapacity == 0u)
         config.environment.cacheCapacity = 8192u;
     config.sanitize();

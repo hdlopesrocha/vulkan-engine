@@ -186,3 +186,16 @@ redistribution; applied summary, sample readout (channel/flood/groundwater/
 wetland/lake/delta/alluvium/provenance/grain), compact history readout and a
 12-channel cached CPU debug map. Driven by
 `OpenWorldTerrainWidget::setHydrologicalEvolution()`; no new GPU preview/texture.
+
+Phase 14 **Persistent Living Worlds and Long-Term Ecological Evolution**
+section (additive to the Open World panel): enable, preset, initial condition,
+simulation years/time step/max steps, resolution, speed, growth, regeneration,
+environmental stress, population density, disturbance type/intensity/auto
+event/fire gate, decomposition, nutrient recycling, climate response/static
+forcing/drift/precipitation/moisture scales, hierarchical simulation radii and
+detail focus center, per-species mask; applied world ID/region/time/count/
+biomass/carbon/canopy/richness/diversity/stability/deadwood/litter/
+regeneration/mortality/structural readout, pause/resume/step/reset/focus
+controls, world X/Z sample and nearest-organism inspection and a 12-channel
+cached CPU debug map. Driven by `OpenWorldTerrainWidget::setEcologicalWorld()`;
+no new GPU preview/texture.

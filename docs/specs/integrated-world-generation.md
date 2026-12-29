@@ -291,3 +291,14 @@ applies height deltas to `GeologicalState`, updates effective water level and
 passes the provider to final environment/hydrology/Stage F--I. Cancellation is
 propagated into the simulation, and config changes invalidate Stage E and its
 dependents. See [`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md).
+
+## Phase 14 persistent ecology in Stage G
+
+`WorldGenerationConfig` adds `ecologicalEvolution` (`EcologicalEvolutionConfig`,
+stage seed stream 1, quality-scaled resolution 8--256 m, enabled only with
+Stage G). Stage G builds the optional Phase 10 ecosystem field and then
+initializes/simulates `EcologicalWorld` over the environment/surface/ecosystem
+inputs, stores `WorldGenerationData::ecologicalWorld`/`ecologicalRenderSnapshot`
+and reports memory. Stage G config hash/invalidation/cache reuse/cancellation
+cover the ecological config/output; unchanged runs reuse both. See
+[`persistent-living-worlds.md`](persistent-living-worlds.md).

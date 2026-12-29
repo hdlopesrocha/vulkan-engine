@@ -102,3 +102,11 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 - Phase 13 controls are drawn by `drawHydrologicalEvolutionControls(bool&)`;
   cached previews use `refreshHydroEvoDebugMap()` (12
   `HydrologyEvolutionDebugChannel` values).
+
+- `void setEcologicalWorld(std::shared_ptr<EcologicalWorld>)` /
+  `ecologicalWorld()` — active Phase 14 persistent simulation owner for
+  inspection/runtime controls (renderer consumes the immutable snapshot).
+- Phase 14 controls are drawn by `drawEcologicalControls(bool&)`; cached
+  previews use `refreshEcologicalDebugMap()` (12 `EcologicalDebugChannel`
+  values). Buttons include pause/resume/step/reset/focus-at-sample; Apply /
+  Regenerate publishes a new renderer snapshot.

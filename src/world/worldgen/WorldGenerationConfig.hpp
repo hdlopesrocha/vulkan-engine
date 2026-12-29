@@ -4,6 +4,7 @@
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/world/climate/ClimateConfig.hpp"
 #include "src/world/ecosystem/EcosystemConfig.hpp"
+#include "src/world/ecology/EcologicalEvolutionConfig.hpp"
 #include "src/world/environment/EnvironmentFieldConfig.hpp"
 #include "src/world/environment/SurfaceFormationConfig.hpp"
 #include "src/world/erosion/ErosionConfig.hpp"
@@ -35,6 +36,7 @@ struct WorldGenerationConfig {
     HydrologyEvolutionConfig hydrologicalEvolution;
     SurfaceFormationConfig surfaceFormation;
     EcosystemConfig ecosystem;
+    EcologicalEvolutionConfig ecologicalEvolution;
     BoundingBox bounds;
     float waterLevelMeters = 0.0f;
     float terrainTileSize = 16.0f;

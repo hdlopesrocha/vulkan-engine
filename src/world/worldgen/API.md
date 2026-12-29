@@ -242,3 +242,17 @@ Definitions live under `src/world/environment/`:
   Stages F--I, propagates the cancellation token into the simulator and maps
   cancelled dynamic runs to a cancelled result; cached Stage E reuse restores
   the dynamic result/surface.
+
+## Phase 14 additions
+
+- `WorldGenerationConfig` adds `EcologicalEvolutionConfig ecologicalEvolution;`
+  (included in JSON and Stage G config hash; effective seed stream 1,
+  quality-scaled resolution 8--256 m, enabled only with Stage G).
+- `WorldGenerationData` adds `std::shared_ptr<EcologicalWorld> ecologicalWorld;`
+  and `std::shared_ptr<const EcologicalRenderSnapshot>
+  ecologicalRenderSnapshot;` plus memory accounting.
+- `WorldGenerationCoordinator` Stage G builds the Phase 10 ecosystem field when
+  enabled and then initializes/simulates `EcologicalWorld` with the
+  environment/surface/ecosystem inputs, creates the immutable snapshot,
+  forwards the cancellation token, maps cancelled/failed runs to failed stages,
+  and restores both outputs on cached-stage reuse.

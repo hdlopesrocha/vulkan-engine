@@ -18,6 +18,8 @@ class HydrologyField;
 class ClimateField;
 class ErosionField;
 class EcosystemField;
+class EcologicalWorld;
+class EcologicalRenderSnapshot;
 class SurfaceFormationField;
 class WorldGenerationManifest;
 class WorldGenerationProgress;
@@ -145,6 +147,16 @@ public:
     // Optional scene-local Phase 10 ecosystem field. Null when disabled or
     // unsupported by the scene type.
     virtual std::shared_ptr<const EcosystemField> ecosystemField() const {
+        return {};
+    }
+    // Optional Phase 14 persistent ecological simulation owner and its stable
+    // renderer-facing snapshot. Renderer/placement consumers use the snapshot;
+    // the widget may inspect/step the persistent world for diagnostics.
+    virtual std::shared_ptr<EcologicalWorld> ecologicalWorld() const {
+        return {};
+    }
+    virtual std::shared_ptr<const EcologicalRenderSnapshot>
+    ecologicalRenderSnapshot() const {
         return {};
     }
 

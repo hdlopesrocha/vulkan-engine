@@ -153,3 +153,13 @@ hydrologicalEvolution` JSON codec and `toWorldGenerationConfig()` forwarding);
 `SceneDocumentScene` forward these methods; `createMutableEnvironmentField`/
 `createEnvironmentField` add an optional final
 `const HydrologicalLandscapeProvider*` argument.
+
+Phase 14: `OpenWorldTerrainSettings::ecologicalEvolution`
+(`EcologicalEvolutionConfig`, default disabled, `terrainConfiguration.
+ecologicalEvolution` codec and `toWorldGenerationConfig()` forwarding);
+`OpenWorldTerrain::ecologicalWorld()` (`std::shared_ptr<EcologicalWorld>`) and
+`ecologicalRenderSnapshot()`
+(`std::shared_ptr<const EcologicalRenderSnapshot>`); `SceneContentBuilder`/
+`SceneDocumentScene` add the same virtual forwarding methods;
+`BiomeForestBuildSettings` adds `std::shared_ptr<const EcologicalRenderSnapshot>
+ecologicalSnapshot`.

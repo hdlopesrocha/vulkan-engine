@@ -1328,6 +1328,17 @@ SceneDocumentScene::ecosystemField() const {
         ? impl_->activeComponent->ecosystemField() : nullptr;
 }
 
+std::shared_ptr<EcologicalWorld> SceneDocumentScene::ecologicalWorld() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->ecologicalWorld() : nullptr;
+}
+
+std::shared_ptr<const EcologicalRenderSnapshot>
+SceneDocumentScene::ecologicalRenderSnapshot() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->ecologicalRenderSnapshot() : nullptr;
+}
+
 std::shared_ptr<const SurfaceFormationField>
 SceneDocumentScene::surfaceFormationField() const {
     return impl_ && impl_->activeComponent

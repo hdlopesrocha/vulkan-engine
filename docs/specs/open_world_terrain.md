@@ -498,3 +498,16 @@ after Phase 12 geological time) before final environment/hydrology/water/forest
 and exposes the result through `OpenWorldTerrain`/`SceneContentBuilder`/
 `SceneDocumentScene`/widget/MyApp. See
 [`dynamic-hydrological-landscapes.md`](dynamic-hydrological-landscapes.md).
+
+## Phase 14 persistent living worlds block
+
+`OpenWorldTerrainSettings::ecologicalEvolution` (`EcologicalEvolutionConfig`,
+default disabled) is serialized under `terrainConfiguration.ecologicalEvolution`
+and forwarded by `toWorldGenerationConfig()`. World Genesis Stage G or the
+legacy Open World loader initializes/simulates the persistent
+`EcologicalWorld` after final environment/climate/hydrology/ecosystem state and
+before forest/grass placement, publishes an immutable
+`EcologicalRenderSnapshot`, forwards it to `BiomeForestBuildSettings` and
+exposes `ecologicalWorld()`/`ecologicalRenderSnapshot()` through
+`OpenWorldTerrain`/`SceneContentBuilder`/`SceneDocumentScene`/widget/MyApp. See
+[`persistent-living-worlds.md`](persistent-living-worlds.md).

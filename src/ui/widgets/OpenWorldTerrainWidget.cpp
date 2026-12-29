@@ -159,6 +159,7 @@ void OpenWorldTerrainWidget::loadApplied(
     geotimeDebugMapDirty_ = true;
     geologicalCrossSectionDirty_ = true;
     hydroEvoDebugMapDirty_ = true;
+    ecologicalDebugMapDirty_ = true;
 }
 
 void OpenWorldTerrainWidget::drawClassicFbmControls(bool& changed) {
@@ -3352,6 +3353,349 @@ void OpenWorldTerrainWidget::refreshEcosystemDebugMap() {
     }
 }
 
+void OpenWorldTerrainWidget::refreshEcologicalDebugMap() {
+    ecologicalDebugMap_.clear();
+    ecologicalDebugWorld_ = nullptr;
+    ecologicalDebugChannelLast_ = ecologicalDebugChannel_;
+    ecologicalDebugResolutionLast_ = ecologicalDebugResolution_;
+    ecologicalDebugMapDirty_ = false;
+    if (!ecologicalWorld_ || !ecologicalWorld_->valid()) return;
+    const auto channel = static_cast<EcologicalDebugChannel>(
+        std::clamp(ecologicalDebugChannel_, 0,
+                   static_cast<int>(kEcologicalDebugChannelCount) - 1));
+    if (EcologicalDebugMap::render(*ecologicalWorld_, channel,
+                                   ecologicalDebugResolution_,
+                                   ecologicalDebugMap_)) {
+        ecologicalDebugWorld_ = ecologicalWorld_.get();
+    }
+}
+
+void OpenWorldTerrainWidget::drawEcologicalControls(bool& changed) {
+    if (!ImGui::CollapsingHeader(
+            "Persistent Living Worlds and Long-Term Ecological Evolution (Phase 14)"))
+        return;
+    EcologicalEvolutionConfig& eco = draft_.ecologicalEvolution;
+    ImGui::TextWrapped(
+        "Persistent CPU ecological state independent of rendering: individual "
+        "trees/shrubs and aggregated grass/ground cohorts grow, compete, "
+        "reproduce, die, decompose and recycle nutrients with deterministic "
+        "climate/disturbance response, hierarchical LOD transitions, "
+        "checkpoints and stable render snapshots consumed by existing tree/"
+        "grass placement. No new renderer or GPU resource.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Enable Ecological Evolution", &eco.enabled,
+        "Run Phase 14 after final environment/climate/hydrology/ecosystem "
+        "fields and before tree/grass placement; default off preserves exact "
+        "legacy behavior.");
+    if (!eco.enabled) {
+        if (changed) ecologicalDebugMapDirty_ = true;
+        return;
+    }
+    const auto& profiles = defaultEcosystemSpeciesProfiles();
+    std::vector<const char*> presetNames;
+    for (int i = 0; i < kEcosystemPresetCount; ++i)
+        presetNames.push_back(kEcosystemPresetNames[i]);
+    int presetIndex = std::clamp(static_cast<int>(eco.preset), 0,
+                                 kEcosystemPresetCount - 1);
+    if (ImGui::Combo("Ecological Preset", &presetIndex,
+                     presetNames.data(), kEcosystemPresetCount)) {
+        eco.preset = static_cast<EcosystemPreset>(presetIndex);
+        changed = true;
+    }
+    const char* conditionNames[] = {
+        "Bare Ground", "Pioneer Grassland", "Shrubland",
+        "Young Woodland", "Mature Forest", "Disturbed Forest"};
+    int condition = std::clamp(static_cast<int>(eco.initialCondition), 0, 5);
+    if (ImGui::Combo("Initial Ecological Condition", &condition,
+                     conditionNames, 6)) {
+        eco.initialCondition = static_cast<EcologicalInitialCondition>(
+            condition);
+        changed = true;
+    }
+    float simYears = eco.simulationYears;
+    if (ImGuiComponents::SliderFloatField(
+            "Ecological Simulation Time (years)", &simYears, 1.0f, 2000.0f,
+            "%.0f yr", "Accelerated long-term simulation span; bounded "
+                       "effective time steps avoid per-frame simulation.")) {
+        eco.simulationYears = simYears;
+        changed = true;
+    }
+    float simStep = static_cast<float>(eco.timeStepYears);
+    if (ImGuiComponents::SliderFloatField(
+            "Ecological Time Step (years)", &simStep, 0.0027f, 100.0f, "%.4f",
+            "Requested interval (~1 day to decades); automatically enlarged "
+            "when maxSteps would be exceeded.")) {
+        eco.timeStepYears = simStep;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Ecological Max Steps", &eco.maxSteps, 1, 32, "%d",
+        "Hard bound on deterministic ecological updates.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Resolution (m)", &eco.resolutionMeters, 8.0f, 256.0f,
+        "%.0f m", "Cached environmental/aggregate grid resolution.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Simulation Speed", &eco.simulationSpeed, 0.1f, 4.0f,
+        "%.2f", "Process-rate acceleration multiplier within each time step.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Growth Rate", &eco.growthRate, 0.1f, 4.0f, "%.2f",
+        "Environmental growth multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Regeneration Intensity", &eco.regenerationIntensity, 0.0f,
+        4.0f, "%.2f", "Seed production/germination/establishment scale.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Environmental Stress", &eco.environmentalStress, 0.0f,
+        3.0f, "%.2f", "Drought/heat/cold/flood/competition stress multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Population Density", &eco.populationDensity, 0.1f, 3.0f,
+        "%.2f", "Initial organism/cohort density multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Disturbance Intensity", &eco.disturbanceIntensity, 0.0f,
+        1.0f, "%.2f", "Fire/windthrow/drought/mortality disturbance magnitude.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Automatic Disturbance Event", &eco.autoDisturbance,
+        "Schedule one deterministic disturbance event inside the simulation; "
+        "explicit tests/tools can also apply events through the shared API.");
+    const char* disturbanceNames[] = {
+        "None", "Mortality", "Windthrow", "Drought", "Fire"};
+    int disturbance = std::clamp(static_cast<int>(eco.disturbanceType), 0, 4);
+    if (ImGui::Combo("Ecological Disturbance Type", &disturbance,
+                     disturbanceNames, 5)) {
+        eco.disturbanceType =
+            static_cast<EcosystemDisturbanceType>(disturbance);
+        changed = true;
+    }
+    changed |= ImGuiComponents::CheckboxField(
+        "Ecological Fire Enabled", &eco.fireEnabled,
+        "Allow the fire disturbance type (simple mortality/regeneration "
+        "event, not wildfire propagation).");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Decomposition Rate", &eco.decompositionRate, 0.0f, 4.0f,
+        "%.2f", "Litter/deadwood decomposition and nutrient release rate.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Ecological Climate Response", &eco.climateResponse, 0.0f, 2.0f,
+        "%.2f", "Seasonal/climate stress response strength.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Recycle Nutrients", &eco.recycleNutrients,
+        "Feed decomposed litter/deadwood into bounded soil nutrient pools "
+        "used by subsequent growth.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Climate Temperature Shift (C)", &eco.climateTemperatureOffsetC,
+        -10.0f, 10.0f, "%.1f C", "Static climate forcing offset for ecological "
+                               "response/succession tests.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Climate Shift per Century (C)", &eco.climateTemperatureDriftCPerCentury,
+        -5.0f, 5.0f, "%.2f C", "Gradual temperature drift accumulated over "
+                              "simulation time.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Climate Precipitation Scale", &eco.climatePrecipitationScale, 0.2f,
+        2.5f, "%.2f", "Precipitation multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Climate Moisture Scale", &eco.climateMoistureScale, 0.2f, 2.5f,
+        "%.2f", "Soil moisture multiplier.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Hierarchical Ecological Simulation", &eco.hierarchicalSimulation,
+        "Detailed individuals near the focus, species cohorts at intermediate "
+        "distance and statistical populations far away with property-preserving "
+        "transitions.");
+    if (eco.hierarchicalSimulation) {
+        changed |= ImGuiComponents::SliderFloatField(
+            "Detailed Focus Radius (m)", &eco.detailedRadiusMeters, 0.0f,
+            4096.0f, "%.0f m", "Radius around focus simulated as individuals.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Cohort Radius (m)", &eco.cohortRadiusMeters, 0.0f, 8192.0f,
+            "%.0f m", "Outer radius for cohort representation; beyond it "
+                      "statistical population evolution is used.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Detail Focus Center X", &eco.detailCenterX, -4096.0f, 4096.0f,
+            "%.0f m", "World X of the detailed near-camera focus region.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Detail Focus Center Z", &eco.detailCenterZ, -4096.0f, 4096.0f,
+            "%.0f m", "World Z of the detailed near-camera focus region.");
+    }
+    if (ImGui::TreeNode("Selected Ecological Species")) {
+        for (std::size_t i = 0; i < profiles.size() && i < 32u; ++i) {
+            bool enabled = ((eco.enabledSpeciesMask >> i) & 1u) != 0u;
+            if (ImGui::Checkbox(profiles[i].displayName.c_str(), &enabled)) {
+                if (enabled)
+                    eco.enabledSpeciesMask |=
+                        (1u << static_cast<std::uint32_t>(i));
+                else
+                    eco.enabledSpeciesMask &=
+                        ~(1u << static_cast<std::uint32_t>(i));
+                changed = true;
+            }
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::Separator();
+    if (ecologicalWorld_ && ecologicalWorld_->valid()) {
+        EcologicalWorld& world = *ecologicalWorld_;
+        const EcologicalMetrics metrics = world.computeMetrics();
+        ImGui::Text(
+            "Applied: %.0f yr | %zu organisms | %zu cohorts | pop %zu | "
+            "%.0f ms-equivalent %s",
+            world.currentTimeYears(), world.organismCount(),
+            world.cohortCount(), world.totalPopulation(),
+            world.effectiveTimeStepYears(), world.paused() ? "paused" : "ready");
+        ImGui::Text(
+            "Biomass %.0f kg (C %.0f kg) | canopy %.2f | richness %.0f | "
+            "diversity %.2f | stability %.2f",
+            metrics.totalBiomassKg, metrics.totalCarbonKg,
+            metrics.meanCanopyDensity, metrics.speciesRichness,
+            metrics.shannonDiversity, metrics.stabilityIndicator);
+        ImGui::Text(
+            "Deadwood %.0f kg | litter %.0f kg | regeneration %.0f | "
+            "mortality %.3f | structural %.2f",
+            metrics.deadwoodAbundanceKg, metrics.litterAbundanceKg,
+            metrics.regenerationDensity, metrics.mortalityRate,
+            metrics.structuralComplexity);
+        ImGui::Text("World ID %s | Region %s", world.worldId().c_str(),
+                    world.regionId().c_str());
+        if (ImGuiComponents::ButtonField(
+                "Focus Detail Here", ImVec2(130.0f, 0.0f),
+                "Move the hierarchical detailed focus to the inspection "
+                "location with the current radii and refresh derived state.")) {
+            world.setDetailFocus(glm::vec2(ecologicalSampleXZ_[0],
+                                           ecologicalSampleXZ_[1]),
+                                 eco.detailedRadiusMeters,
+                                 eco.cohortRadiusMeters);
+            ecologicalDebugMapDirty_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Reset Ecology", ImVec2(110.0f, 0.0f),
+                "Restore the deterministic initial ecological state; Apply / "
+                "Regenerate publishes a new renderer snapshot.")) {
+            if (world.reset()) ecologicalDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Pause Ecology", ImVec2(110.0f, 0.0f),
+                "Pause the persistent simulation owner.")) {
+            world.pause();
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Resume Ecology", ImVec2(110.0f, 0.0f),
+                "Resume the persistent simulation owner.")) {
+            world.resume();
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Step Ecology", ImVec2(110.0f, 0.0f),
+                "Advance one deterministic ecological step and refresh the "
+                "inspection/debug preview. Apply / Regenerate Terrain publishes "
+                "the updated snapshot to placement/renderers.")) {
+            if (world.step())
+                ecologicalDebugMapDirty_ = true;
+        }
+        if (world.paused()) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f),
+                                               "Ecological simulation paused");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Ecological Sample X", &ecologicalSampleXZ_[0], -4096.0f, 4096.0f,
+            "%.0f m", "Inspection location X.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Ecological Sample Z", &ecologicalSampleXZ_[1], -4096.0f, 4096.0f,
+            "%.0f m", "Inspection location Z.");
+        EcologicalSample sample;
+        if (world.sample(ecologicalSampleXZ_[0], ecologicalSampleXZ_[1],
+                         sample) && sample.valid) {
+            ImGui::Text(
+                "Cell (%d,%d) %s | T %.1f C P %.0f mm moisture %.2f "
+                "fertility %.2f light %.2f",
+                sample.cellCol, sample.cellRow,
+                ecologicalRepresentationName(
+                    static_cast<EcologicalRepresentation>(
+                        sample.representation)),
+                sample.temperatureC, sample.precipitationMmPerYear,
+                sample.moisture, sample.soilFertility,
+                sample.understoryLight);
+            ImGui::Text(
+                "Biomass %.0f kg | canopy %.2f (%.1f m) | health %.2f stress "
+                "%.2f | succession %.1f",
+                sample.totalBiomassKg, sample.canopyCoverage,
+                sample.canopyHeightMeters, sample.meanHealth,
+                sample.meanStress, sample.successionProgress);
+            ImGui::Text(
+                "Seed bank %.3f | regeneration %.0f | mortality %.3f | "
+                "deadwood %.1f kg litter %.1f kg | species %.0f",
+                sample.seedBank, sample.regenerationDensity,
+                sample.mortalityRate, sample.deadwoodKg, sample.litterKg,
+                sample.speciesRichness);
+            EcologicalOrganism organism;
+            if (world.nearestOrganism(ecologicalSampleXZ_[0],
+                                      ecologicalSampleXZ_[1], 24.0f,
+                                      organism)) {
+                const EcosystemSpeciesProfile* p =
+                    world.profileAt(organism.speciesIndex);
+                ImGui::Text(
+                    "Nearest organism: %s | age %.1f yr | height %.1f m | "
+                    "biomass %.1f kg | health %.2f stress %.2f%s",
+                    p ? p->displayName.c_str() : "?",
+                    organism.ageYears, organism.heightMeters,
+                    organism.biomassKg, organism.health, organism.totalStress,
+                    organism.dead ? " | DEAD" : "");
+            }
+        }
+    } else {
+        ImGui::TextDisabled(
+            "No applied persistent ecological simulation. Enable it and press "
+            "Apply / Regenerate Terrain.");
+    }
+
+    ImGui::Separator();
+    const int channelCount =
+        static_cast<int>(kEcologicalDebugChannelCount);
+    std::vector<const char*> channelNames;
+    for (int i = 0; i < channelCount; ++i)
+        channelNames.push_back(ecologicalDebugChannelName(
+            static_cast<EcologicalDebugChannel>(i)));
+    int debugChannel = std::clamp(ecologicalDebugChannel_, 0,
+                                  channelCount - 1);
+    if (ImGui::Combo("Ecological Debug Channel", &debugChannel,
+                     channelNames.data(), channelCount)) {
+        ecologicalDebugChannel_ = debugChannel;
+        ecologicalDebugMapDirty_ = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Ecological Debug Resolution", &ecologicalDebugResolution_, 16, 96,
+        "%d", "CPU diagnostic map resolution.");
+    if (ecologicalDebugMapDirty_ ||
+        ecologicalDebugWorld_ !=
+            (ecologicalWorld_ ? ecologicalWorld_.get() : nullptr) ||
+        ecologicalDebugChannelLast_ != ecologicalDebugChannel_ ||
+        ecologicalDebugResolutionLast_ != ecologicalDebugResolution_) {
+        refreshEcologicalDebugMap();
+    }
+    if (!ecologicalDebugMap_.empty()) {
+        const int resolution = std::clamp(ecologicalDebugResolution_, 8, 96);
+        const float cell = 120.0f / static_cast<float>(resolution);
+        const float mapSize = cell * resolution;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        for (int row = 0; row < resolution; ++row) {
+            for (int col = 0; col < resolution; ++col) {
+                const std::uint32_t rgba = ecologicalDebugMap_[
+                    static_cast<std::size_t>(row) *
+                        static_cast<std::size_t>(resolution) +
+                    static_cast<std::size_t>(col)];
+                const ImU32 color = IM_COL32(
+                    static_cast<int>(rgba & 0xffu),
+                    static_cast<int>((rgba >> 8u) & 0xffu),
+                    static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                const ImVec2 a(origin.x + col * cell, origin.y + row * cell);
+                draw->AddRectFilled(
+                    a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f), color);
+            }
+        }
+        draw->AddRect(origin, ImVec2(origin.x + mapSize, origin.y + mapSize),
+                      IM_COL32(160, 170, 184, 255));
+        ImGui::Dummy(ImVec2(mapSize, mapSize));
+    }
+    if (changed) ecologicalDebugMapDirty_ = true;
+}
+
 void OpenWorldTerrainWidget::drawEcosystemControls(bool& changed) {
     EcosystemConfig& eco = draft_.ecosystem;
     if (ImGui::CollapsingHeader(
@@ -5605,6 +5949,8 @@ void OpenWorldTerrainWidget::render() {
     drawGeologicalTimeControls(changed);
     ImGui::Separator();
     drawEcosystemControls(changed);
+    ImGui::Separator();
+    drawEcologicalControls(changed);
     ImGui::Separator();
     drawPhase9AtmosphereControls();
 
