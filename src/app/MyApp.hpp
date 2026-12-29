@@ -95,6 +95,8 @@
 #include "src/ui/widgets/SettingsWidget.hpp"
 #include "src/ui/widgets/SdfCompressionWidget.hpp"
 #include "src/ui/widgets/OpenWorldTerrainWidget.hpp"
+#include "src/render/passes/wildlife/WildlifeRenderer.hpp"
+#include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/ui/widgets/HumanCharacterStudioWidget.hpp"
 #include "src/app/controllers/MiniaudioSpeechAudioBackend.hpp"
@@ -651,6 +653,12 @@ public:
     // Open World-only terrain selector/parameters; availability is derived
     // from the active scene type every frame.
     std::shared_ptr<OpenWorldTerrainWidget> openWorldTerrainWidget;
+    WildlifeRenderer wildlifeRenderer_;
+    std::vector<DynamicSdfBodyGpu> wildlifeRenderBodies_;
+    std::shared_ptr<const WildlifeRenderSnapshot> wildlifeRuntimeSnapshot_;
+    std::uint64_t wildlifeSnapshotRevision_ = 0u;
+    const scene::SceneTab* wildlifeRuntimeTab_ = nullptr;
+    float wildlifeStepAccumulator_ = 0.0f;
     std::shared_ptr<WorldGenerationCache> worldGenerationCache_ =
         std::make_shared<WorldGenerationCache>();
     const scene::SceneTab* lastOpenWorldWidgetTab_ = nullptr;
@@ -4208,6 +4216,7 @@ public:
     void applyHumanCharacterValidationCamera();
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
+    void updateWildlifeRuntime(float deltaTime);
     // Phase 8 spatial climate runtime bridge: applies the active Open World
     // climate config to the active scene WeatherSystem once per applied field
     // and publishes compact climate parameters for snow/wetness shading.
@@ -4702,16 +4711,23 @@ public:
             sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
             refreshCompressedTable(frameIndex);
         }
+        updateWildlifeRuntime(simDelta);
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
             OctreeRaymarchRenderer* r = sceneRenderer->octreeRaymarchRenderer.get();
             r->setDynamicSdfSimulation(wallDestructionRenderActive_
                 ? &wallDestructionSimulation_ : nullptr);
             r->setDynamicSdfMasonrySimulation(realBrickSimulationActive_
                 ? &realBrickSimulation_ : nullptr);
-            r->setDynamicSdfBodiesOverride(activeSceneIsBrickText()
-                ? &brickTextRuntime_.bodies()
-                : (activeSceneHasHumanCharacter()
-                    ? &humanCharacterController_.bodies() : nullptr));
+            const std::vector<DynamicSdfBodyGpu>* dynamicBodiesOverride =
+                nullptr;
+            if (activeSceneIsBrickText()) {
+                dynamicBodiesOverride = &brickTextRuntime_.bodies();
+            } else if (activeSceneHasHumanCharacter()) {
+                dynamicBodiesOverride = &humanCharacterController_.bodies();
+            } else if (!wildlifeRenderBodies_.empty()) {
+                dynamicBodiesOverride = &wildlifeRenderBodies_;
+            }
+            r->setDynamicSdfBodiesOverride(dynamicBodiesOverride);
             r->setDynamicSdfCharacterWordsOverride(
                 activeSceneHasHumanCharacter() && !activeSceneIsBrickText()
                     ? &humanCharacterController_.characterSdfWords()

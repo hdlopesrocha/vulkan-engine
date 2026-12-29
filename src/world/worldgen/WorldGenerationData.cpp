@@ -28,6 +28,10 @@ std::size_t WorldGenerationData::memoryBytes() const {
         bytes += ecologicalWorld->memoryBytes();
     if (ecologicalRenderSnapshot)
         bytes += ecologicalRenderSnapshot->memoryBytes();
+    if (wildlifeWorld)
+        bytes += wildlifeWorld->memoryBytes();
+    if (wildlifeRenderSnapshot)
+        bytes += wildlifeRenderSnapshot->memoryBytes();
     if (vegetationDensityField)
         bytes += vegetationDensityField->memoryBytes();
     if (linearFeatures)

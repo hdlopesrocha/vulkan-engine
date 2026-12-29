@@ -9,6 +9,7 @@
 #include "src/world/climate/ClimateConfig.hpp"
 #include "src/world/ecosystem/EcosystemConfig.hpp"
 #include "src/world/ecology/EcologicalEvolutionConfig.hpp"
+#include "src/world/wildlife/WildlifeConfig.hpp"
 #include "src/world/environment/SurfaceFormationConfig.hpp"
 #include "src/world/worldgen/WorldGenesisConfig.hpp"
 #include "src/world/geotime/GeologicalTimelineConfig.hpp"
@@ -52,6 +53,9 @@ struct OpenWorldTerrainSettings {
     // Optional Phase 14 persistent long-term ecological evolution. Disabled by
     // default for exact legacy behavior.
     EcologicalEvolutionConfig ecologicalEvolution;
+    // Optional Phase 15 persistent wildlife and animal ecosystem simulation.
+    // Disabled by default for exact legacy behavior.
+    WildlifeConfig wildlife;
     // Optional Phase 11 world-generation orchestration and surface formation.
     // Both default disabled so existing scenes keep exact legacy behavior.
     WorldGenesisConfig worldGenesis;

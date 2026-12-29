@@ -196,6 +196,7 @@ geojson::Value stageConfigJson(const WorldGenerationConfig& config,
                                   config.ecosystem.toJson());
             documentJsonSetMember(obj, "ecologicalEvolution",
                                   config.ecologicalEvolution.toJson());
+            documentJsonSetMember(obj, "wildlife", config.wildlife.toJson());
             break;
         case WorldGenerationStage::LinearFeatures:
             documentJsonSetMember(obj, "linearFeatures",
@@ -742,6 +743,29 @@ bool buildEcosystemStage(const WorldGenerationConfig& config,
         data.ecologicalWorld = world;
         data.ecologicalRenderSnapshot = world->createRenderSnapshot();
     }
+    if (config.wildlife.enabled) {
+        auto wildlife = std::make_shared<WildlifeWorld>();
+        WildlifeConfig wildlifeConfig = config.wildlife;
+        const float warmupYears = wildlifeConfig.initialSimulationYears;
+        wildlifeConfig.initialSimulationYears = 0.0f;
+        if (!wildlife->initialize(wildlifeConfig, data.environmentField,
+                                  data.surfaceFormationField.get(),
+                                  data.ecologicalWorld.get())) {
+            error = "wildlife ecosystem initialization failed: " +
+                    wildlife->lastError();
+            return false;
+        }
+        if (warmupYears > 0.0f &&
+            !wildlife->simulateYears(warmupYears, cancel)) {
+            error = (wildlife->cancelled()
+                         ? "wildlife ecosystem cancelled: "
+                         : "wildlife ecosystem failed: ") +
+                    wildlife->lastError();
+            return false;
+        }
+        data.wildlifeWorld = wildlife;
+        data.wildlifeRenderSnapshot = wildlife->createRenderSnapshot();
+    }
     return true;
 }
 
@@ -1001,6 +1025,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.ecologicalEvolution.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::Ecosystems,
         config.ecologicalEvolution.seed, 1u);
+    config.wildlife.seed = worldGenerationStageSeed(
+        worldSeed, WorldGenerationStage::Ecosystems,
+        config.wildlife.seed, 2u);
     config.vegetationDensity.seed = worldGenerationStageSeed(
         worldSeed, WorldGenerationStage::EnvironmentPreparation,
         config.vegetationDensity.seed, 1u);
@@ -1038,6 +1065,9 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
     config.ecologicalEvolution.enabled =
         stageEnabled(mask, WorldGenerationStage::Ecosystems) &&
         raw.ecologicalEvolution.enabled;
+    config.wildlife.enabled =
+        stageEnabled(mask, WorldGenerationStage::Ecosystems) &&
+        raw.wildlife.enabled;
     config.linearFeatures.enabled =
         stageEnabled(mask, WorldGenerationStage::LinearFeatures);
     config.vegetationDensity.enabled =
@@ -1065,6 +1095,10 @@ WorldGenerationConfig WorldGenerationCoordinator::effectiveConfig(
         raw.ecosystem.resolutionMeters * scale, 8.0f, 512.0f);
     config.ecologicalEvolution.resolutionMeters = clampf(
         raw.ecologicalEvolution.resolutionMeters * scale, 8.0f, 256.0f);
+    config.wildlife.resolutionMeters = clampf(
+        raw.wildlife.resolutionMeters * scale, 8.0f, 256.0f);
+    config.wildlife.regionSizeMeters = std::max(
+        config.wildlife.regionSizeMeters, config.wildlife.resolutionMeters);
     if (config.environment.enabled && config.environment.cacheCapacity == 0u)
         config.environment.cacheCapacity = 8192u;
     config.sanitize();

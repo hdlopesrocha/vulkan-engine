@@ -5638,6 +5638,56 @@ void MyApp::syncActiveClimate() {
     }
 }
 
+void MyApp::updateWildlifeRuntime(float deltaTime) {
+    scene::SceneTab* tab = activeSceneIsOpenWorld() ? activeSceneTab()
+                                                    : nullptr;
+    std::shared_ptr<WildlifeWorld> wildlifeWorld;
+    std::shared_ptr<const WildlifeRenderSnapshot> snapshot;
+    if (tab && tab->builder()) {
+        wildlifeWorld = tab->builder()->wildlifeWorld();
+        snapshot = tab->builder()->wildlifeRenderSnapshot();
+    }
+    if (!wildlifeWorld || !wildlifeWorld->valid()) {
+        wildlifeRenderBodies_.clear();
+        wildlifeRuntimeSnapshot_.reset();
+        wildlifeSnapshotRevision_ = 0u;
+        wildlifeRuntimeTab_ = nullptr;
+        wildlifeStepAccumulator_ = 0.0f;
+        wildlifeRenderer_.reset();
+        return;
+    }
+    if (tab != wildlifeRuntimeTab_) {
+        wildlifeRuntimeTab_ = tab;
+        wildlifeStepAccumulator_ = 0.0f;
+        wildlifeSnapshotRevision_ = 0u;
+        wildlifeRenderer_.reset();
+    }
+    const WildlifeConfig& cfg = wildlifeWorld->config();
+    if (!wildlifeWorld->paused() && deltaTime > 0.0f) {
+        wildlifeStepAccumulator_ +=
+            deltaTime * cfg.simulationSpeed * cfg.runtimeTimeScale;
+        const double stepYears = std::max(1.0e-6,
+                                          wildlifeWorld->effectiveTimeStepYears());
+        int steps = 0;
+        while (wildlifeStepAccumulator_ >= stepYears && steps < 2) {
+            if (!wildlifeWorld->step()) break;
+            wildlifeStepAccumulator_ -= static_cast<float>(stepYears);
+            ++steps;
+        }
+        // Prevent a stalled frame from queuing unbounded simulated time.
+        wildlifeStepAccumulator_ = std::min(wildlifeStepAccumulator_,
+                                            static_cast<float>(stepYears) * 2.0f);
+    }
+    if (!snapshot || wildlifeWorld->stateRevision() != wildlifeSnapshotRevision_) {
+        snapshot = wildlifeWorld->createRenderSnapshot();
+        wildlifeSnapshotRevision_ = wildlifeWorld->stateRevision();
+    }
+    wildlifeRuntimeSnapshot_ = snapshot;
+    wildlifeRenderer_.build(*snapshot, wildlifeWorld->profiles(),
+                            camera.getViewProjectionMatrix(),
+                            camera.getPosition(), wildlifeRenderBodies_);
+}
+
 void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
     if (!openWorldTerrainWidget || !sceneManager_) return;
     const bool openWorld = activeSceneIsOpenWorld();
@@ -5653,6 +5703,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setErosionField(nullptr);
         openWorldTerrainWidget->setEcosystemField(nullptr);
         openWorldTerrainWidget->setEcologicalWorld(nullptr);
+        openWorldTerrainWidget->setWildlifeWorld(nullptr);
         openWorldTerrainWidget->setSurfaceFormationField(nullptr);
         openWorldTerrainWidget->setGeologicalEvolution(nullptr);
         openWorldTerrainWidget->setHydrologicalEvolution(nullptr);
@@ -5696,6 +5747,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->ecosystemField() : nullptr);
     openWorldTerrainWidget->setEcologicalWorld(
         tab->builder() ? tab->builder()->ecologicalWorld() : nullptr);
+    openWorldTerrainWidget->setWildlifeWorld(
+        tab->builder() ? tab->builder()->wildlifeWorld() : nullptr);
     openWorldTerrainWidget->setSurfaceFormationField(
         tab->builder() ? tab->builder()->surfaceFormationField() : nullptr);
     openWorldTerrainWidget->setGeologicalEvolution(

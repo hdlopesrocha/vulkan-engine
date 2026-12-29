@@ -99,6 +99,7 @@ void OpenWorldTerrainSettings::sanitize() {
     erosion.sanitize();
     ecosystem.sanitize();
     ecologicalEvolution.sanitize();
+    wildlife.sanitize();
     worldGenesis.sanitize();
     surfaceFormation.sanitize();
     geologicalTime.sanitize();
@@ -421,6 +422,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         ecologyNode && ecologyNode->isObject()) {
         ecologicalEvolution.fromJson(*ecologyNode);
     }
+    if (const geojson::Value* wildlifeNode = node.find("wildlife");
+        wildlifeNode && wildlifeNode->isObject()) {
+        wildlife.fromJson(*wildlifeNode);
+    }
     if (const geojson::Value* genesisNode = node.find("worldGenesis");
         genesisNode && genesisNode->isObject()) {
         worldGenesis.fromJson(*genesisNode);
@@ -463,6 +468,7 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     documentJsonSetMember(root, "ecosystem", ecosystem.toJson());
     documentJsonSetMember(root, "ecologicalEvolution",
                           ecologicalEvolution.toJson());
+    documentJsonSetMember(root, "wildlife", wildlife.toJson());
     documentJsonSetMember(root, "worldGenesis", worldGenesis.toJson());
     documentJsonSetMember(root, "surfaceFormation", surfaceFormation.toJson());
     documentJsonSetMember(root, "geologicalTime", geologicalTime.toJson());
@@ -489,6 +495,7 @@ WorldGenerationConfig OpenWorldTerrainSettings::toWorldGenerationConfig() const 
     config.hydrologicalEvolution = hydrologicalEvolution;
     config.ecosystem = ecosystem;
     config.ecologicalEvolution = ecologicalEvolution;
+    config.wildlife = wildlife;
     config.bounds = BoundingBox(
         glm::vec3(-OpenWorldTerrainConfig::kHalfExtent,
                   OpenWorldTerrainConfig::kMinY,

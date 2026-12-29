@@ -15,6 +15,8 @@
 // a `program`, terrain/forest/landmark/plant recipe parameters or a runtime
 // view such as the Test shape picker / Procedural Texture Lab viewer). This
 // class dispatches those generic components in deterministic order.
+class WildlifeWorld;
+class WildlifeRenderSnapshot;
 class SceneDocumentScene : public SceneContentBuilder,
                            public sceneforest::SceneForestLateBinding {
 public:
@@ -46,6 +48,9 @@ public:
     std::shared_ptr<EcologicalWorld> ecologicalWorld() const override;
     std::shared_ptr<const EcologicalRenderSnapshot>
     ecologicalRenderSnapshot() const override;
+    std::shared_ptr<WildlifeWorld> wildlifeWorld() const override;
+    std::shared_ptr<const WildlifeRenderSnapshot>
+    wildlifeRenderSnapshot() const override;
     std::shared_ptr<const SurfaceFormationField>
     surfaceFormationField() const override;
     std::shared_ptr<const WorldGenerationManifest>

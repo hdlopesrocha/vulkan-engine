@@ -17,6 +17,10 @@
 #include "src/world/ecology/EcologicalDebugMap.hpp"
 #include "src/world/ecology/EcologicalDebugChannel.hpp"
 #include "src/world/ecology/EcologicalEvolutionConfig.hpp"
+#include "src/world/wildlife/WildlifeWorld.hpp"
+#include "src/world/wildlife/WildlifeDebugMap.hpp"
+#include "src/world/wildlife/WildlifeDebugChannel.hpp"
+#include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
 #include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
@@ -170,6 +174,19 @@ public:
         return ecologicalWorld_;
     }
 
+    // Phase 15 persistent wildlife simulation owner for controls, inspection,
+    // accelerated observation and CPU debug maps. Renderers consume only the
+    // immutable snapshot published by the active scene.
+    void setWildlifeWorld(std::shared_ptr<WildlifeWorld> world) {
+        if (wildlifeWorld_.get() != world.get()) {
+            wildlifeWorld_ = std::move(world);
+            wildlifeDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<WildlifeWorld>& wildlifeWorld() const {
+        return wildlifeWorld_;
+    }
+
     // Read-only Phase 11 surface formation field/debug and manifest/progress.
     void setSurfaceFormationField(
         std::shared_ptr<const SurfaceFormationField> field) {
@@ -256,6 +273,7 @@ private:
     void drawGeologicalTimeControls(bool& changed);
     void drawEcosystemControls(bool& changed);
     void drawEcologicalControls(bool& changed);
+    void drawWildlifeControls(bool& changed);
     void drawWorldGenesisControls(bool& changed);
     void drawPhase9AtmosphereControls();
     void refreshGeologicalDebugMap();
@@ -266,6 +284,7 @@ private:
     void refreshErosionDebugMap();
     void refreshEcosystemDebugMap();
     void refreshEcologicalDebugMap();
+    void refreshWildlifeDebugMap();
     void refreshWorldGenesisDebugMap();
     void refreshGeotimeDebugMap();
     void refreshHydroEvoDebugMap();
@@ -338,6 +357,15 @@ private:
     int ecologicalDebugResolutionLast_ = -1;
     bool ecologicalDebugMapDirty_ = true;
     float ecologicalSampleXZ_[2] = {0.0f, 0.0f};
+    std::shared_ptr<WildlifeWorld> wildlifeWorld_;
+    int wildlifeDebugChannel_ = 0;
+    int wildlifeDebugResolution_ = 48;
+    std::vector<std::uint32_t> wildlifeDebugMap_;
+    const WildlifeWorld* wildlifeDebugWorld_ = nullptr;
+    int wildlifeDebugChannelLast_ = -1;
+    int wildlifeDebugResolutionLast_ = -1;
+    bool wildlifeDebugMapDirty_ = true;
+    float wildlifeSampleXZ_[2] = {0.0f, 0.0f};
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
     std::shared_ptr<const WorldGenerationManifest> worldGenerationManifest_;
     std::shared_ptr<const WorldGenerationProgress> worldGenerationProgress_;

@@ -40,6 +40,8 @@
 #include "src/world/ecosystem/EcosystemField.hpp"
 #include "src/world/ecology/EcologicalWorld.hpp"
 #include "src/world/ecology/EcologicalRenderSnapshot.hpp"
+#include "src/world/wildlife/WildlifeWorld.hpp"
+#include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/world/worldgen/WorldGenerationCoordinator.hpp"
@@ -216,6 +218,13 @@ public:
     std::shared_ptr<const EcologicalRenderSnapshot>
     ecologicalRenderSnapshot() const override {
         return ecologicalRenderSnapshot_;
+    }
+    std::shared_ptr<WildlifeWorld> wildlifeWorld() const override {
+        return wildlifeWorld_;
+    }
+    std::shared_ptr<const WildlifeRenderSnapshot>
+    wildlifeRenderSnapshot() const override {
+        return wildlifeRenderSnapshot_;
     }
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField()
         const override {
@@ -502,6 +511,8 @@ public:
         ecosystemField_.reset();
         ecologicalWorld_.reset();
         ecologicalRenderSnapshot_.reset();
+        wildlifeWorld_.reset();
+        wildlifeRenderSnapshot_.reset();
         surfaceFormationField_.reset();
         geologicalEvolution_.reset();
         geologicalEvolvedSurface_.reset();
@@ -573,6 +584,8 @@ public:
             ecosystemField_ = result.data->ecosystemField;
             ecologicalWorld_ = result.data->ecologicalWorld;
             ecologicalRenderSnapshot_ = result.data->ecologicalRenderSnapshot;
+            wildlifeWorld_ = result.data->wildlifeWorld;
+            wildlifeRenderSnapshot_ = result.data->wildlifeRenderSnapshot;
             vegetationDensityField_ = result.data->vegetationDensityField;
             linearFeatureNetwork_ = result.data->linearFeatures;
             generatedByWorldGenesis = true;
@@ -623,6 +636,23 @@ public:
                       << ", canopy=" << metrics.meanCanopyDensity
                       << ", species=" << metrics.speciesRichness
                       << ", memory=" << ecologicalWorld_->memoryBytes()
+                      << " B)" << std::endl;
+        }
+        if (generatedByWorldGenesis && wildlifeWorld_ &&
+            wildlifeWorld_->valid()) {
+            const WildlifeMetrics metrics = wildlifeWorld_->computeMetrics();
+            std::cout << "\tOpenWorld.loadScene: wildlife ecosystem ("
+                      << "worldId=" << wildlifeWorld_->worldId()
+                      << ", regionId=" << wildlifeWorld_->regionId()
+                      << ", individuals=" << wildlifeWorld_->individualCount()
+                      << ", cohorts=" << wildlifeWorld_->cohortCount()
+                      << ", population=" << wildlifeWorld_->totalPopulation()
+                      << ", groups=" << wildlifeWorld_->groupCount()
+                      << ", carcasses=" << wildlifeWorld_->carcassCount()
+                      << ", time=" << wildlifeWorld_->currentTimeYears()
+                      << " yr, biomass=" << metrics.totalBiomassKg << " kg"
+                      << ", richness=" << metrics.speciesRichness
+                      << ", memory=" << wildlifeWorld_->memoryBytes()
                       << " B)" << std::endl;
         }
         if (geologicalEvolution_ && geologicalEvolution_->finalState) {
@@ -1239,6 +1269,7 @@ public:
              settings.climate.enabled || settings.erosion.enabled ||
              settings.ecosystem.enabled ||
              settings.ecologicalEvolution.enabled ||
+             settings.wildlife.enabled ||
              settings.geologicalTime.enabled ||
              settings.hydrologicalEvolution.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
@@ -1258,6 +1289,7 @@ public:
                 settings.erosion.enabled ||
                 settings.ecosystem.enabled ||
                 settings.ecologicalEvolution.enabled ||
+                settings.wildlife.enabled ||
                 settings.geologicalTime.enabled ||
                 settings.hydrologicalEvolution.enabled,
             legacyGeoState, legacyHydroEvolution);
@@ -1406,6 +1438,7 @@ public:
             settings.erosion.enabled ||
             settings.ecosystem.enabled ||
             settings.ecologicalEvolution.enabled ||
+            settings.wildlife.enabled ||
             settings.geologicalTime.enabled ||
             settings.hydrologicalEvolution.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
@@ -1523,6 +1556,41 @@ public:
                 }
             } else {
                 std::cerr << "\tOpenWorld.loadScene: ecological evolution "
+                          << "unavailable: " << world->lastError()
+                          << std::endl;
+            }
+        }
+
+        // Optional Phase 15 persistent wildlife/animal ecosystem simulation.
+        // Runs after the optional ecological world and before placement;
+        // immutable render snapshot is consumed by the shared dynamic-SDF
+        // wildlife renderer without owning simulation state.
+        if (settings.wildlife.enabled) {
+            const auto wildlifeStart = std::chrono::steady_clock::now();
+            auto world = std::make_shared<WildlifeWorld>();
+            if (world->initialize(settings.wildlife, environmentField_,
+                                  surfaceFormationField_.get(),
+                                  ecologicalWorld_.get())) {
+                const double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - wildlifeStart).count();
+                wildlifeWorld_ = world;
+                wildlifeRenderSnapshot_ = world->createRenderSnapshot();
+                const WildlifeMetrics metrics = world->computeMetrics();
+                std::cout << "\tOpenWorld.loadScene: wildlife ecosystem ("
+                          << "worldId=" << world->worldId()
+                          << ", regionId=" << world->regionId()
+                          << ", individuals=" << world->individualCount()
+                          << ", cohorts=" << world->cohortCount()
+                          << ", population=" << world->totalPopulation()
+                          << ", groups=" << world->groupCount()
+                          << ", carcasses=" << world->carcassCount()
+                          << ", time=" << world->currentTimeYears()
+                          << " yr, biomass=" << metrics.totalBiomassKg
+                          << " kg, richness=" << metrics.speciesRichness
+                          << ", memory=" << world->memoryBytes()
+                          << " B, " << ms << " ms)" << std::endl;
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: wildlife ecosystem "
                           << "unavailable: " << world->lastError()
                           << std::endl;
             }
@@ -1873,6 +1941,8 @@ private:
     std::shared_ptr<const EcosystemField> ecosystemField_;
     std::shared_ptr<EcologicalWorld> ecologicalWorld_;
     std::shared_ptr<const EcologicalRenderSnapshot> ecologicalRenderSnapshot_;
+    std::shared_ptr<WildlifeWorld> wildlifeWorld_;
+    std::shared_ptr<const WildlifeRenderSnapshot> wildlifeRenderSnapshot_;
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution_;
     std::shared_ptr<const GeologicalEvolvedTerrainSurface>

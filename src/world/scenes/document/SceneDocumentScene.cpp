@@ -1339,6 +1339,17 @@ SceneDocumentScene::ecologicalRenderSnapshot() const {
         ? impl_->activeComponent->ecologicalRenderSnapshot() : nullptr;
 }
 
+std::shared_ptr<WildlifeWorld> SceneDocumentScene::wildlifeWorld() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->wildlifeWorld() : nullptr;
+}
+
+std::shared_ptr<const WildlifeRenderSnapshot>
+SceneDocumentScene::wildlifeRenderSnapshot() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->wildlifeRenderSnapshot() : nullptr;
+}
+
 std::shared_ptr<const SurfaceFormationField>
 SceneDocumentScene::surfaceFormationField() const {
     return impl_ && impl_->activeComponent

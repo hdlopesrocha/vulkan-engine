@@ -20,6 +20,8 @@ class ErosionField;
 class EcosystemField;
 class EcologicalWorld;
 class EcologicalRenderSnapshot;
+class WildlifeWorld;
+class WildlifeRenderSnapshot;
 class SurfaceFormationField;
 class WorldGenerationManifest;
 class WorldGenerationProgress;
@@ -157,6 +159,16 @@ public:
     }
     virtual std::shared_ptr<const EcologicalRenderSnapshot>
     ecologicalRenderSnapshot() const {
+        return {};
+    }
+    // Optional Phase 15 persistent wildlife simulation owner and immutable
+    // renderer snapshot. Simulation state is owned by the world, never by
+    // renderer/UI consumers.
+    virtual std::shared_ptr<WildlifeWorld> wildlifeWorld() const {
+        return {};
+    }
+    virtual std::shared_ptr<const WildlifeRenderSnapshot>
+    wildlifeRenderSnapshot() const {
         return {};
     }
 

@@ -18,6 +18,13 @@
 #include "src/world/ecosystem/EcosystemDebugChannel.hpp"
 #include "src/world/ecosystem/EcosystemPreset.hpp"
 #include "src/world/ecosystem/EcosystemSpeciesCatalog.hpp"
+#include "src/world/wildlife/WildlifeBehavior.hpp"
+#include "src/world/wildlife/WildlifeDevelopmentalStage.hpp"
+#include "src/world/wildlife/WildlifeSex.hpp"
+#include "src/world/wildlife/WildlifeRepresentation.hpp"
+#include "src/world/wildlife/WildlifeInspection.hpp"
+#include "src/world/wildlife/WildlifeSample.hpp"
+#include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
 #include "src/world/linear/LinearFeatureMaterialResolver.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
@@ -3696,6 +3703,357 @@ void OpenWorldTerrainWidget::drawEcologicalControls(bool& changed) {
     if (changed) ecologicalDebugMapDirty_ = true;
 }
 
+void OpenWorldTerrainWidget::refreshWildlifeDebugMap() {
+    wildlifeDebugMap_.clear();
+    wildlifeDebugWorld_ = nullptr;
+    wildlifeDebugChannelLast_ = wildlifeDebugChannel_;
+    wildlifeDebugResolutionLast_ = wildlifeDebugResolution_;
+    wildlifeDebugMapDirty_ = false;
+    if (!wildlifeWorld_ || !wildlifeWorld_->valid()) return;
+    const auto channel = static_cast<WildlifeDebugChannel>(
+        std::clamp(wildlifeDebugChannel_, 0,
+                   static_cast<int>(kWildlifeDebugChannelCount) - 1));
+    if (WildlifeDebugMap::render(*wildlifeWorld_, channel,
+                                 wildlifeDebugResolution_,
+                                 wildlifeDebugMap_)) {
+        wildlifeDebugWorld_ = wildlifeWorld_.get();
+    }
+}
+
+void OpenWorldTerrainWidget::drawWildlifeControls(bool& changed) {
+    if (!ImGui::CollapsingHeader(
+            "Persistent Wildlife and Animal Ecosystem (Phase 15)"))
+        return;
+    WildlifeConfig& wildlife = draft_.wildlife;
+    ImGui::TextWrapped(
+        "Persistent CPU wildlife simulation independent of rendering: "
+        "data-driven species profiles, needs-driven deterministic behavior, "
+        "terrain-aware navigation, social groups, predator-prey dynamics, "
+        "bounded feeding/seed/nutrient ecological feedback, reproduction/"
+        "regulation, migration and hierarchical region persistence. Renderers "
+        "consume an immutable snapshot through the shared dynamic-SDF batcher.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Enable Wildlife Ecosystem", &wildlife.enabled,
+        "Run Phase 15 after the optional ecological world and before placement; "
+        "default off preserves exact legacy behavior.");
+    if (!wildlife.enabled) {
+        if (changed) wildlifeDebugMapDirty_ = true;
+        return;
+    }
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Initial Simulation (years)", &wildlife.initialSimulationYears,
+        0.0f, 100.0f, "%.1f yr",
+        "Deterministic warm-up years simulated before the snapshot is "
+        "published.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Simulation Speed", &wildlife.simulationSpeed, 0.05f, 16.0f,
+        "%.2f", "Runtime accelerated observation multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Runtime Time Scale", &wildlife.runtimeTimeScale, 0.0001f,
+        5.0f, "%.4f",
+        "Simulated years advanced per real second at speed 1.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Population Density", &wildlife.populationDensity, 0.0f, 4.0f,
+        "%.2f", "Initial population density multiplier.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Wildlife Max Individuals", &wildlife.maxIndividuals, 16, 20000, "%d",
+        "Hard bound on detailed individual animals.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Wildlife Max Cohorts", &wildlife.maxCohorts, 16, 50000, "%d",
+        "Hard bound on aggregate cohorts in distant/unloaded regions.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Wildlife Max Groups", &wildlife.maxGroups, 4, 2000, "%d",
+        "Hard bound on persistent social groups.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Wildlife Movement Enabled", &wildlife.movementEnabled,
+        "Terrain-aware movement and navigation; disable to hold positions for "
+        "diagnostics.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Wildlife Reproduction Enabled", &wildlife.reproductionEnabled,
+        "Maturity, gestation, births, parental care and density regulation.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Wildlife Predator/Prey Enabled", &wildlife.predatorPreyEnabled,
+        "Detection, stalking, pursuit, escape, defense, kills and carcasses.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Wildlife Migration Enabled", &wildlife.migrationEnabled,
+        "Seasonal/resource/climate migration and dispersal routes.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Perception Quality", &wildlife.perceptionQuality, 0.1f, 4.0f,
+        "%.2f", "Scales vision/hearing/smell/group query ranges.");
+    const char* renderQualityNames[] = {"Reduced", "Standard", "Full"};
+    int renderQuality = std::clamp(wildlife.renderQuality, 0, 2);
+    if (ImGui::Combo("Wildlife Render Quality", &renderQuality,
+                     renderQualityNames, 3)) {
+        wildlife.renderQuality = renderQuality;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Near LOD Distance (m)", &wildlife.nearLodDistanceMeters,
+        5.0f, 4096.0f, "%.0f m",
+        "Distance for full procedural pose and appendages.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Far LOD Distance (m)", &wildlife.farLodDistanceMeters,
+        5.0f, 16384.0f, "%.0f m",
+        "Distance for simplified far-field body primitives.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Wildlife Max Render Bodies", &wildlife.maxRenderBodies, 32, 2048,
+        "%d", "Cap on shared dynamic-SDF body records per frame.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Climate Response", &wildlife.climateResponse, 0.0f, 4.0f,
+        "%.2f", "Temperature/snow/wind/flood stress response strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Climate Temperature Shift (C)",
+        &wildlife.climateTemperatureOffsetC, -25.0f, 25.0f, "%.1f C",
+        "Applied climate forcing offset for wildlife needs/habitat.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Climate Precipitation Scale",
+        &wildlife.climatePrecipitationScale, 0.1f, 4.0f, "%.2f",
+        "Applied precipitation multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Climate Moisture Scale", &wildlife.climateMoistureScale,
+        0.1f, 4.0f, "%.2f", "Applied moisture/water availability multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wildlife Drought Stress", &wildlife.climateDroughtStress, 0.0f, 1.0f,
+        "%.2f", "Extra water scarcity/habitat stress forcing.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Hierarchical Wildlife Simulation", &wildlife.hierarchicalSimulation,
+        "Detailed individuals near focus, aggregate cohorts at mid distance, "
+        "statistical populations far away; conversions preserve counts/"
+        "biomass/age distributions.");
+    if (wildlife.hierarchicalSimulation) {
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wildlife Detailed Radius (m)", &wildlife.detailedRadiusMeters,
+            0.0f, 8192.0f, "%.0f m", "Detailed individual radius around focus.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wildlife Cohort Radius (m)", &wildlife.cohortRadiusMeters, 0.0f,
+            16384.0f, "%.0f m", "Aggregate cohort radius around focus.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wildlife Detail Focus X", &wildlife.detailCenterX, -65536.0f,
+            65536.0f, "%.0f m", "World X of the detailed focus center.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wildlife Detail Focus Z", &wildlife.detailCenterZ, -65536.0f,
+            65536.0f, "%.0f m", "World Z of the detailed focus center.");
+    }
+    if (ImGui::TreeNode("Selected Wildlife Species and Population Scales")) {
+        const auto& profiles = defaultWildlifeSpeciesProfiles();
+        for (std::size_t i = 0; i < profiles.size() && i < 32u; ++i) {
+            bool enabled = ((wildlife.enabledSpeciesMask >> i) & 1u) != 0u;
+            if (ImGui::Checkbox(profiles[i].commonName.c_str(), &enabled)) {
+                if (enabled)
+                    wildlife.enabledSpeciesMask |=
+                        (1u << static_cast<std::uint32_t>(i));
+                else
+                    wildlife.enabledSpeciesMask &=
+                        ~(1u << static_cast<std::uint32_t>(i));
+                changed = true;
+            }
+            if (enabled) {
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(120.0f);
+                if (ImGui::SliderFloat(
+                        ("##scale" + std::to_string(i)).c_str(),
+                        &wildlife.speciesPopulationScale[i], 0.0f, 5.0f,
+                        "x%.2f")) {
+                    changed = true;
+                }
+            }
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::Separator();
+    if (wildlifeWorld_ && wildlifeWorld_->valid()) {
+        WildlifeWorld& world = *wildlifeWorld_;
+        const WildlifeMetrics metrics = world.computeMetrics();
+        ImGui::Text(
+            "Applied: %.2f yr | %zu individuals | %zu cohorts | pop %zu | "
+            "%zu groups | %zu carcasses | step %.4f yr %s",
+            world.currentTimeYears(), world.individualCount(),
+            world.cohortCount(), world.totalPopulation(), world.groupCount(),
+            world.carcassCount(), world.effectiveTimeStepYears(),
+            world.paused() ? "paused" : "ready");
+        ImGui::Text(
+            "Biomass %.1f kg | health %.2f | energy %.2f | hunger %.2f | "
+            "hydration %.2f | richness %.0f | diversity %.2f",
+            metrics.totalBiomassKg, metrics.meanHealth, metrics.meanEnergy,
+            metrics.meanHunger, metrics.meanHydration, metrics.speciesRichness,
+            metrics.shannonDiversity);
+        ImGui::Text(
+            "Births %zu | deaths %zu (predation %zu, starvation %zu, "
+            "dehydration %zu, age %zu, disease %zu) | matings %zu | "
+            "migrations %zu",
+            metrics.births, metrics.deaths, metrics.predationDeaths,
+            metrics.starvationDeaths, metrics.dehydrationDeaths,
+            metrics.ageDeaths, metrics.diseaseDeaths, metrics.matings,
+            metrics.migrationsStarted);
+        ImGui::Text(
+            "Regions: detailed %zu | cohort %zu | statistical %zu | "
+            "predator/prey %.2f | carrying pressure %.2f",
+            metrics.detailedRegions, metrics.cohortRegions,
+            metrics.statisticalRegions, metrics.predatorPreyRatio,
+            metrics.carryingPressure);
+        ImGui::Text("World ID %s | Region %s", world.worldId().c_str(),
+                    world.regionId().c_str());
+        if (ImGuiComponents::ButtonField(
+                "Focus Wildlife Detail Here", ImVec2(170.0f, 0.0f),
+                "Move the hierarchical wildlife detailed focus to the "
+                "inspection location and convert region representations.")) {
+            world.setDetailFocus(glm::vec2(wildlifeSampleXZ_[0],
+                                           wildlifeSampleXZ_[1]),
+                                 wildlife.detailedRadiusMeters,
+                                 wildlife.cohortRadiusMeters);
+            wildlifeDebugMapDirty_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Reset Wildlife", ImVec2(120.0f, 0.0f),
+                "Restore the deterministic initial wildlife state; Apply / "
+                "Regenerate publishes a new renderer snapshot.")) {
+            if (world.reset()) wildlifeDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Pause Wildlife", ImVec2(120.0f, 0.0f),
+                "Pause runtime wildlife stepping.")) {
+            world.pause();
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Resume Wildlife", ImVec2(120.0f, 0.0f),
+                "Resume runtime wildlife stepping.")) {
+            world.resume();
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Step Wildlife", ImVec2(120.0f, 0.0f),
+                "Advance one deterministic wildlife step and refresh "
+                "inspection/debug preview.")) {
+            if (world.step()) wildlifeDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Advance Wildlife 1 Year", ImVec2(170.0f, 0.0f),
+                "Accelerated observation: simulate one year deterministically.")) {
+            if (world.simulateYears(1.0f)) wildlifeDebugMapDirty_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGuiComponents::ButtonField(
+                "Advance Wildlife 5 Years", ImVec2(170.0f, 0.0f),
+                "Accelerated observation: simulate five years deterministically.")) {
+            if (world.simulateYears(5.0f)) wildlifeDebugMapDirty_ = true;
+        }
+        if (world.paused())
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f),
+                               "Wildlife simulation paused");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wildlife Sample X", &wildlifeSampleXZ_[0], -4096.0f, 4096.0f,
+            "%.0f m", "Inspection location X.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Wildlife Sample Z", &wildlifeSampleXZ_[1], -4096.0f, 4096.0f,
+            "%.0f m", "Inspection location Z.");
+        WildlifeSample sample;
+        if (world.sample(wildlifeSampleXZ_[0], wildlifeSampleXZ_[1], sample) &&
+            sample.valid) {
+            ImGui::Text(
+                "Sample %s | T %.1f C moisture %.2f snow %.2f water %.2f | "
+                "food %.2f habitat %.2f shelter %.2f",
+                wildlifeRepresentationName(
+                    static_cast<WildlifeRepresentation>(sample.representation)),
+                sample.temperatureC, sample.moisture, sample.snowCoverage,
+                sample.waterAvailability, sample.foodAvailability,
+                sample.habitatSuitability, sample.shelterCover);
+            ImGui::Text(
+                "Animals %u cohorts %u groups %u carcasses %u | richness %.0f | "
+                "health %.2f energy %.2f hunger %.2f hydration %.2f",
+                sample.animalCount, sample.cohortPopulation, sample.groupCount,
+                sample.carcassCount, sample.speciesRichness, sample.meanHealth,
+                sample.meanEnergy, sample.meanHunger, sample.meanHydration);
+        }
+        WildlifeInspection inspection;
+        if (world.inspectNearestAnimal(wildlifeSampleXZ_[0],
+                                       wildlifeSampleXZ_[1], 4096.0f,
+                                       inspection) && inspection.valid) {
+            const WildlifeSpeciesProfile* p =
+                world.profileAt(inspection.speciesIndex);
+            ImGui::Text(
+                "Nearest: %s | %s | %s | age %.1f yr | mass %.1f kg",
+                p ? p->commonName.c_str() : "?",
+                wildlifeDevelopmentalStageName(
+                    static_cast<WildlifeDevelopmentalStage>(
+                        inspection.developmentalStage)),
+                wildlifeSexName(static_cast<WildlifeSex>(inspection.sex)),
+                inspection.ageYears, inspection.bodyMassKg);
+            ImGui::Text(
+                "Health %.2f energy %.2f hunger %.2f hydration %.2f stress "
+                "%.2f fear %.2f | behavior %s | group %llu (%u)",
+                inspection.health, inspection.energy, inspection.hunger,
+                inspection.hydration, inspection.stress, inspection.fear,
+                wildlifeBehaviorName(
+                    static_cast<WildlifeBehavior>(inspection.behavior)),
+                static_cast<unsigned long long>(inspection.groupId),
+                inspection.groupSize);
+            ImGui::Text(
+                "Environment: T %.1f C moisture %.2f water %.2f food %.2f "
+                "habitat %.2f | home %.0f m | migrating %s",
+                inspection.temperatureC, inspection.moisture,
+                inspection.waterProximity, inspection.foodAvailability,
+                inspection.habitatSuitability, inspection.homeRadiusMeters,
+                inspection.migrating ? "yes" : "no");
+        }
+    } else {
+        ImGui::TextDisabled(
+            "No applied persistent wildlife simulation. Enable it and press "
+            "Apply / Regenerate Terrain.");
+    }
+
+    ImGui::Separator();
+    const int channelCount = static_cast<int>(kWildlifeDebugChannelCount);
+    std::vector<const char*> channelNames;
+    for (int i = 0; i < channelCount; ++i)
+        channelNames.push_back(wildlifeDebugChannelName(
+            static_cast<WildlifeDebugChannel>(i)));
+    int debugChannel = std::clamp(wildlifeDebugChannel_, 0, channelCount - 1);
+    if (ImGui::Combo("Wildlife Debug Channel", &debugChannel,
+                     channelNames.data(), channelCount)) {
+        wildlifeDebugChannel_ = debugChannel;
+        wildlifeDebugMapDirty_ = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Wildlife Debug Resolution", &wildlifeDebugResolution_, 16, 96, "%d",
+        "CPU diagnostic map resolution.");
+    if (wildlifeDebugMapDirty_ ||
+        wildlifeDebugWorld_ !=
+            (wildlifeWorld_ ? wildlifeWorld_.get() : nullptr) ||
+        wildlifeDebugChannelLast_ != wildlifeDebugChannel_ ||
+        wildlifeDebugResolutionLast_ != wildlifeDebugResolution_) {
+        refreshWildlifeDebugMap();
+    }
+    if (!wildlifeDebugMap_.empty()) {
+        const int resolution = std::clamp(wildlifeDebugResolution_, 8, 96);
+        const float cell = 120.0f / static_cast<float>(resolution);
+        const float mapSize = cell * resolution;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        for (int row = 0; row < resolution; ++row) {
+            for (int col = 0; col < resolution; ++col) {
+                const std::uint32_t rgba = wildlifeDebugMap_[
+                    static_cast<std::size_t>(row) *
+                        static_cast<std::size_t>(resolution) +
+                    static_cast<std::size_t>(col)];
+                const ImU32 color = IM_COL32(
+                    static_cast<int>(rgba & 0xffu),
+                    static_cast<int>((rgba >> 8u) & 0xffu),
+                    static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                const ImVec2 a(origin.x + col * cell, origin.y + row * cell);
+                draw->AddRectFilled(
+                    a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f), color);
+            }
+        }
+        draw->AddRect(origin, ImVec2(origin.x + mapSize, origin.y + mapSize),
+                      IM_COL32(160, 170, 184, 255));
+        ImGui::Dummy(ImVec2(mapSize, mapSize));
+    }
+    if (changed) wildlifeDebugMapDirty_ = true;
+}
+
 void OpenWorldTerrainWidget::drawEcosystemControls(bool& changed) {
     EcosystemConfig& eco = draft_.ecosystem;
     if (ImGui::CollapsingHeader(
@@ -5951,6 +6309,8 @@ void OpenWorldTerrainWidget::render() {
     drawEcosystemControls(changed);
     ImGui::Separator();
     drawEcologicalControls(changed);
+    ImGui::Separator();
+    drawWildlifeControls(changed);
     ImGui::Separator();
     drawPhase9AtmosphereControls();
 
