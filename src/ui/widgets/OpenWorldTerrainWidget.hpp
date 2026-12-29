@@ -12,6 +12,7 @@
 #include "src/ui/widgets/Widget.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/climate/ClimateField.hpp"
+#include "src/world/ecosystem/EcosystemField.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
@@ -125,6 +126,17 @@ public:
         return erosionField_;
     }
 
+    // Read-only applied Phase 10 ecosystem field for diagnostics/preview.
+    void setEcosystemField(std::shared_ptr<const EcosystemField> field) {
+        if (ecosystemField_.get() != field.get()) {
+            ecosystemField_ = std::move(field);
+            ecosystemDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const EcosystemField>& ecosystemField() const {
+        return ecosystemField_;
+    }
+
     // Phase 9 live Open World atmosphere/sky/weather controls. These pointers
     // borrow the active scene's live renderer/weather blocks; null disables
     // the corresponding section gracefully.
@@ -155,6 +167,7 @@ private:
     void drawHydrologyControls(bool& changed);
     void drawClimateControls(bool& changed);
     void drawErosionControls(bool& changed);
+    void drawEcosystemControls(bool& changed);
     void drawPhase9AtmosphereControls();
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
@@ -162,6 +175,7 @@ private:
     void refreshHydrologyDebugMap();
     void refreshClimateDebugMap();
     void refreshErosionDebugMap();
+    void refreshEcosystemDebugMap();
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -217,6 +231,16 @@ private:
     const ErosionField* erosionDebugField_ = nullptr;
     int erosionDebugChannelLast_ = -1;
     bool erosionDebugMapDirty_ = true;
+
+    std::shared_ptr<const EcosystemField> ecosystemField_;
+    int ecosystemDebugChannel_ = 0;
+    int ecosystemDebugResolution_ = 48;
+    int ecosystemDebugProfile_ = 0;
+    std::vector<std::uint32_t> ecosystemDebugMap_;
+    const EcosystemField* ecosystemDebugField_ = nullptr;
+    int ecosystemDebugChannelLast_ = -1;
+    int ecosystemDebugProfileLast_ = -1;
+    bool ecosystemDebugMapDirty_ = true;
 
     int vegetationDebugChannel_ = 0;
     int vegetationDebugProfile_ = 0;

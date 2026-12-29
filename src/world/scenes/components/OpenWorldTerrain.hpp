@@ -34,6 +34,8 @@
 #include "src/geometry/sdf/primitives/RoadSpline.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
 #include "src/world/climate/ClimateField.hpp"
+#include "src/world/ecosystem/EcosystemField.hpp"
+#include "src/world/ecosystem/EcosystemPreset.hpp"
 #include "src/world/erosion/ErodedTerrainSurface.hpp"
 #include "src/world/erosion/ErosionField.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
@@ -49,6 +51,7 @@
 // Shared brushes / texture projection used by the procedural components.
 #include "src/core/settings/FoliageSettings.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
+#include "src/world/trees/species/TreeSpeciesId.hpp"
 #include "src/geometry/brushes/brush/LandBrush.hpp"
 #include "src/geometry/brushes/brush/NormalBrush.hpp"
 #include "src/geometry/brushes/brush/SimpleBrush.hpp"
@@ -158,6 +161,11 @@ public:
     std::shared_ptr<const ErosionField> erosionField() const override {
         return erosionField_;
     }
+    // Optional Phase 10 deterministic ecosystem field. Null when disabled or
+    // inputs are invalid.
+    std::shared_ptr<const EcosystemField> ecosystemField() const override {
+        return ecosystemField_;
+    }
     std::shared_ptr<const ErodedTerrainSurface> erodedSurface() const {
         return erodedSurface_;
     }
@@ -178,6 +186,18 @@ public:
             field, config, std::move(profiles),
             std::move(linearFeatures));
         return densityField->valid() ? densityField : nullptr;
+    }
+
+    // Builds the optional Phase 10 CPU ecosystem field over the final shared
+    // environmental field (including attached climate/hydrology state).
+    // Returns null when disabled or inputs are invalid.
+    static std::shared_ptr<const EcosystemField> createEcosystemField(
+        const EcosystemConfig& config,
+        const std::shared_ptr<const EnvironmentalField>& field) {
+        if (!config.enabled || !field || !field->valid()) return {};
+        auto ecosystem = std::make_shared<EcosystemField>(
+            field, config, defaultEcosystemSpeciesProfiles());
+        return ecosystem && ecosystem->valid() ? ecosystem : nullptr;
     }
 
     // Optional geological formation wrapper built only when the formation
@@ -712,13 +732,15 @@ public:
         EnvironmentFieldConfig fieldConfig = settings.environment;
         if ((settings.vegetationDensity.enabled ||
              settings.linearFeatures.enabled || settings.hydrology.enabled ||
-             settings.climate.enabled || settings.erosion.enabled) &&
+             settings.climate.enabled || settings.erosion.enabled ||
+             settings.ecosystem.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
             fieldConfig.cacheCapacity = 8192u;
         }
         environmentField_.reset();
         hydrologyField_.reset();
         climateField_.reset();
+        ecosystemField_.reset();
         auto mutableEnvironment = createMutableEnvironmentField(
             fieldConfig, heightSurface, mapBox, selectedWaterLevel,
             geologicalSurface_ ? geologicalSurface_->formation() : nullptr,
@@ -726,7 +748,8 @@ public:
                 settings.linearFeatures.enabled ||
                 settings.hydrology.enabled ||
                 settings.climate.enabled ||
-                settings.erosion.enabled);
+                settings.erosion.enabled ||
+                settings.ecosystem.enabled);
         ClimateConfig climateConfig = settings.climate;
         climateConfig.sanitize();
         double climateMs = 0.0;
@@ -869,7 +892,8 @@ public:
             settings.linearFeatures.enabled ||
             settings.hydrology.enabled ||
             settings.climate.enabled ||
-            settings.erosion.enabled) {
+            settings.erosion.enabled ||
+            settings.ecosystem.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -906,6 +930,41 @@ public:
             } else {
                 std::cerr << "\tOpenWorld.loadScene: vegetation density field "
                              "unavailable; using original vegetation behavior"
+                          << std::endl;
+            }
+        }
+
+        // Optional Phase 10 ecosystem / emergent biome field. It reads the
+        // final environmental/climate/hydrology state once and is shared
+        // read-only with the tree forest and grass sampling workers. Disabled
+        // allocates nothing and preserves exact legacy placement.
+        ecosystemField_.reset();
+        if (settings.ecosystem.enabled) {
+            const auto ecoStart = std::chrono::steady_clock::now();
+            ecosystemField_ = createEcosystemField(settings.ecosystem,
+                                                   environmentField_);
+            const double ecoMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - ecoStart).count();
+            if (ecosystemField_) {
+                std::cout << "\tOpenWorld.loadScene: ecosystem ("
+                          << ecosystemField_->cellCount() << " cells, "
+                          << ecosystemField_->cellStepMeters() << " m, "
+                          << ecosystemField_->enabledProfileCount()
+                          << " species, preset="
+                          << ecosystemPresetName(
+                                 ecosystemField_->config().preset)
+                          << ", steps=" << ecosystemField_->simulationSteps()
+                          << ", canopy="
+                          << ecosystemField_->meanCanopyCoverage()
+                          << ", diversity="
+                          << ecosystemField_->meanSpeciesDiversity()
+                          << ", disturbed="
+                          << ecosystemField_->disturbedCellCount()
+                          << " cells, " << ecosystemField_->memoryBytes()
+                          << " B, " << ecoMs << " ms)" << std::endl;
+            } else {
+                std::cerr << "\tOpenWorld.loadScene: ecosystem field "
+                             "unavailable; using previous vegetation behavior"
                           << std::endl;
             }
         }
@@ -1190,6 +1249,18 @@ private:
         settings.fullDensity = fullDensityForest;
         settings.vegetationDensity = vegetationDensityField_;
         settings.linearFeatures = linearFeatureNetwork_;
+        settings.ecosystem = ecosystemField_;
+        if (ecosystemField_) {
+            settings.useSpeciesProfiles = true;
+            for (int family = 0; family < 3; ++family) {
+                const int speciesId = ecosystemPresetTreeSpeciesId(
+                    ecosystemField_->config().preset, family);
+                if (speciesId >= 0) {
+                    settings.familySpecies[static_cast<std::size_t>(family)] =
+                        static_cast<tree::TreeSpeciesId>(speciesId);
+                }
+            }
+        }
         settings.treeUvScale = glm::vec2(kTextureUvScale);
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
@@ -1237,6 +1308,7 @@ private:
     std::shared_ptr<const HydrologyField> hydrologyField_;
     std::shared_ptr<const ClimateField> climateField_;
     std::shared_ptr<const ErosionField> erosionField_;
+    std::shared_ptr<const EcosystemField> ecosystemField_;
     std::shared_ptr<const ErodedTerrainSurface> erodedSurface_;
     std::shared_ptr<const HydrologyField> preErosionHydrology_;
     std::shared_ptr<const RoadModifiedTerrainSurface> roadSurface_;

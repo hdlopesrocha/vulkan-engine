@@ -12,6 +12,9 @@
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/environment/GeologicalFormationClass.hpp"
 #include "src/world/environment/SoilClass.hpp"
+#include "src/world/ecosystem/EcosystemDebugChannel.hpp"
+#include "src/world/ecosystem/EcosystemPreset.hpp"
+#include "src/world/ecosystem/EcosystemSpeciesCatalog.hpp"
 #include "src/world/linear/LinearFeatureMaterialResolver.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
@@ -3193,6 +3196,427 @@ void OpenWorldTerrainWidget::drawErosionControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::refreshEcosystemDebugMap() {
+    ecosystemDebugMap_.clear();
+    ecosystemDebugField_ = ecosystemField_.get();
+    ecosystemDebugChannelLast_ = ecosystemDebugChannel_;
+    ecosystemDebugProfileLast_ = ecosystemDebugProfile_;
+    ecosystemDebugMapDirty_ = false;
+    if (!ecosystemField_ || !ecosystemField_->valid()) return;
+    const BoundingBox& bounds = ecosystemField_->bounds();
+    const glm::vec3 mn = bounds.getMin();
+    const glm::vec3 mx = bounds.getMax();
+    if (!(mx.x > mn.x) || !(mx.z > mn.z)) return;
+    const int resolution = std::clamp(ecosystemDebugResolution_, 8, 96);
+    ecosystemDebugMap_.assign(
+        static_cast<std::size_t>(resolution) *
+            static_cast<std::size_t>(resolution),
+        packRgb(24, 24, 24));
+    ClimateQueryState query = ecosystemField_->baseQuery();
+    query.seasonPosition = draft_.climate.seasonPosition();
+    query.weatherState = draft_.climate.weatherState;
+    query.temperatureOffsetC = 0.0f;
+    query.precipitationIntensity = 1.0f;
+    static const std::array<std::uint32_t, kEcosystemBiomeCount> biomeColors{{
+        packRgb(196, 158, 88), packRgb(72, 148, 78), packRgb(42, 98, 78),
+        packRgb(150, 168, 186), packRgb(186, 196, 88),
+        packRgb(150, 126, 74), packRgb(54, 150, 176),
+        packRgb(64, 118, 150), packRgb(198, 132, 76)}};
+    const std::size_t profileCount =
+        ecosystemField_->profiles().empty()
+            ? 0
+            : std::min<std::size_t>(ecosystemField_->profiles().size(), 32u);
+    const int profileChoice = profileCount > 0
+        ? std::clamp(ecosystemDebugProfile_, 0,
+                     static_cast<int>(profileCount) - 1)
+        : 0;
+    for (int row = 0; row < resolution; ++row) {
+        const float z = mn.z + (mx.z - mn.z) *
+            (static_cast<float>(row) + 0.5f) /
+            static_cast<float>(resolution);
+        for (int col = 0; col < resolution; ++col) {
+            const float x = mn.x + (mx.x - mn.x) *
+                (static_cast<float>(col) + 0.5f) /
+                static_cast<float>(resolution);
+            EcosystemSample sample;
+            std::uint32_t rgb = packRgb(24, 24, 24);
+            if (ecosystemField_->sample(x, z, query, sample) &&
+                sample.valid) {
+                switch (static_cast<EcosystemDebugChannel>(
+                    ecosystemDebugChannel_)) {
+                    case EcosystemDebugChannel::SpeciesSuitability: {
+                        if (profileCount > 0) {
+                            EcosystemSpeciesSample ss;
+                            if (ecosystemField_->sampleSpecies(
+                                    x, z, static_cast<std::size_t>(profileChoice),
+                                    query, ss) && ss.valid) {
+                                rgb = heatColor(ss.nicheSuitability);
+                            }
+                        } else {
+                            rgb = heatColor(sample.dominantSpeciesSuitability);
+                        }
+                        break;
+                    }
+                    case EcosystemDebugChannel::BiomeComposition: {
+                        float r = 0.0f, g = 0.0f, b = 0.0f;
+                        for (std::size_t i = 0; i < kEcosystemBiomeCount; ++i) {
+                            const float w = sample.biomeWeights[i];
+                            r += w * ((biomeColors[i] >> 16u) & 0xffu);
+                            g += w * ((biomeColors[i] >> 8u) & 0xffu);
+                            b += w * (biomeColors[i] & 0xffu);
+                        }
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(std::clamp(r, 0.0f, 255.0f)),
+                            static_cast<std::uint8_t>(std::clamp(g, 0.0f, 255.0f)),
+                            static_cast<std::uint8_t>(std::clamp(b, 0.0f, 255.0f)));
+                        break;
+                    }
+                    case EcosystemDebugChannel::SpeciesDensity: {
+                        if (profileCount > 0) {
+                            EcosystemSpeciesSample ss;
+                            if (ecosystemField_->sampleSpecies(
+                                    x, z, static_cast<std::size_t>(profileChoice),
+                                    query, ss) && ss.valid) {
+                                rgb = heatColor(ss.density);
+                            }
+                        }
+                        break;
+                    }
+                    case EcosystemDebugChannel::CanopyCoverage:
+                        rgb = heatColor(sample.canopyCoverage); break;
+                    case EcosystemDebugChannel::CompetitionPressure:
+                        rgb = heatColor(sample.competitionPressure); break;
+                    case EcosystemDebugChannel::SoilRootInfluence:
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(sample.rootCohesion * 255.0f),
+                            static_cast<std::uint8_t>(sample.organicSoil * 255.0f),
+                            static_cast<std::uint8_t>(sample.runoffReduction * 255.0f));
+                        break;
+                    case EcosystemDebugChannel::SuccessionStage:
+                        rgb = heatColor(std::clamp(sample.successionProgress / 5.0f,
+                                                   0.0f, 1.0f));
+                        break;
+                    case EcosystemDebugChannel::DisturbanceHistory:
+                        rgb = heatColor(sample.disturbanceHistory); break;
+                    case EcosystemDebugChannel::ForestFloor:
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(sample.leafLitterCoverage * 255.0f),
+                            static_cast<std::uint8_t>(
+                                std::max(sample.mossCoverage, sample.fernCoverage) * 255.0f),
+                            static_cast<std::uint8_t>(sample.deadwoodCoverage * 255.0f));
+                        break;
+                    case EcosystemDebugChannel::GroundCover:
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(sample.shrubCoverage * 255.0f),
+                            static_cast<std::uint8_t>(sample.grassCoverage * 255.0f),
+                            static_cast<std::uint8_t>(sample.groundCoverage * 255.0f));
+                        break;
+                    case EcosystemDebugChannel::SeasonalResponse:
+                        rgb = packRgb(
+                            static_cast<std::uint8_t>(
+                                std::clamp(sample.seasonalGroundFactor, 0.0f, 1.0f) * 255.0f),
+                            static_cast<std::uint8_t>(
+                                std::clamp(1.0f - sample.droughtStress, 0.0f, 1.0f) * 255.0f),
+                            static_cast<std::uint8_t>(
+                                std::clamp(1.0f - sample.deciduousLeafLoss, 0.0f, 1.0f) *
+                                255.0f));
+                        break;
+                    case EcosystemDebugChannel::SpeciesRichness:
+                    default:
+                        rgb = heatColor(sample.speciesDiversity);
+                        break;
+                }
+            }
+            ecosystemDebugMap_[static_cast<std::size_t>(row) *
+                                   static_cast<std::size_t>(resolution) +
+                               static_cast<std::size_t>(col)] = rgb;
+        }
+    }
+}
+
+void OpenWorldTerrainWidget::drawEcosystemControls(bool& changed) {
+    EcosystemConfig& eco = draft_.ecosystem;
+    if (ImGui::CollapsingHeader(
+            "Ecosystems, Ecological Niches and Emergent Biomes (Phase 10)")) {
+        ImGui::TextWrapped(
+            "Deterministic CPU ecosystem model driven by the existing "
+            "geological/soil/environmental/climate/hydrology inputs. It "
+            "computes continuous species niches, competition, succession, "
+            "canopy/forest-floor structure, root/soil effects and blended "
+            "biome composition, then guides the existing tree and SDF grass "
+            "placement/rendering pipelines. Disabled preserves previous "
+            "behavior exactly.");
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Ecosystem Simulation", &eco.enabled,
+            "Build the scene-local ecosystem field and route existing tree and "
+            "grass placement through it (default off).");
+        if (eco.enabled) {
+            int presetIndex = static_cast<int>(eco.preset);
+            if (ImGuiComponents::ComboField(
+                    "Ecosystem Preset", &presetIndex, kEcosystemPresetNames,
+                    kEcosystemPresetCount,
+                    "Ecological configuration preset (not a geographic map).")) {
+                applyEcosystemPreset(
+                    static_cast<EcosystemPreset>(presetIndex), eco);
+                changed = true;
+            }
+            changed |= ImGuiComponents::SliderFloatField(
+                "Simulation Time (years)", &eco.simulationYears, 0.0f, 400.0f,
+                "%.0f yr", "Offline deterministic succession duration.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Regeneration Speed", &eco.regenerationSpeed, 0.25f, 2.5f,
+                "%.2fx", "Growth/regeneration rate multiplier.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Species Diversity", &eco.speciesDiversity, 0.0f, 1.0f,
+                "%.2f", "Encourages mixed communities by reducing preset skew.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Competition Intensity", &eco.competitionIntensity, 0.0f,
+                1.0f, "%.2f",
+                "Strength of local canopy/root/crowding competition.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Competition Radius (m)", &eco.competitionRadiusMeters, 0.0f,
+                1024.0f, "%.0f m",
+                "Bounded neighbourhood radius for local competition.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Forest Density", &eco.forestDensity, 0.0f, 1.5f, "%.2fx",
+                "Woody layer density scale.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Canopy Coverage Limit", &eco.canopyCoverage, 0.0f, 1.0f,
+                "%.2f", "Upper canopy coverage target for the ecological grid.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Disturbance Intensity", &eco.disturbanceIntensity, 0.0f, 1.0f,
+                "%.2f",
+                "Deterministic spatially coherent mortality/windthrow/drought "
+                "damage; recovery follows succession.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Seasonal Response", &eco.seasonalResponse, 0.0f, 1.0f,
+                "%.2f",
+                "Strength of seasonal foliar/ground/regeneration modulation.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Root/Soil Influence", &eco.rootSoilInfluence, 0.0f, 1.0f,
+                "%.2f",
+                "Staged bounded root cohesion/moisture/organic feedback inside "
+                "the ecosystem field; source fields are never mutated.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Ecosystem Grid Step (m)", &eco.resolutionMeters, 16.0f,
+                256.0f, "%.0f m",
+                "World-space hierarchical cell size for offline baking.");
+            const char* stageNames[] = {
+                "Natural (Bare Start)", "Bare Ground", "Pioneer",
+                "Grass and Shrub", "Young Woodland", "Developing Forest",
+                "Mature Forest"};
+            int stageIndex = eco.initialSuccessionStage + 1;
+            stageIndex = std::clamp(stageIndex, 0, 6);
+            if (ImGuiComponents::ComboField(
+                    "Initial Succession Stage", &stageIndex, stageNames, 7,
+                    "Natural starts from bare ground and progresses for "
+                    "Simulation Time; other entries override the initial "
+                    "stage.")) {
+                eco.initialSuccessionStage = stageIndex - 1;
+                changed = true;
+            }
+            const char* disturbanceNames[] = {
+                "None", "Mortality", "Windthrow", "Drought", "Fire (optional)"};
+            int disturbanceIndex = static_cast<int>(eco.disturbanceType);
+            disturbanceIndex = std::clamp(disturbanceIndex, 0, 4);
+            if (ImGuiComponents::ComboField(
+                    "Disturbance Type", &disturbanceIndex, disturbanceNames, 5,
+                    "Lightweight deterministic patch mortality; Fire is a "
+                    "future-extensible mortality mode, not a wildfire model.")) {
+                eco.disturbanceType =
+                    static_cast<EcosystemDisturbanceType>(disturbanceIndex);
+                changed = true;
+            }
+            changed |= ImGuiComponents::CheckboxField(
+                "Enable Fire Disturbance Mode", &eco.fireEnabled,
+                "Optional simple mortality mode (no spread/fuel simulation).");
+            changed |= ImGuiComponents::CheckboxField(
+                "One-Way Root/Soil Feedback", &eco.rootSoilFeedback,
+                "Use staged ecosystem soil moisture/fertility effects for "
+                "suitability without writing back to climate/hydrology/erosion.");
+            int seedValue = static_cast<int>(eco.seed & 0x7fffffff);
+            if (ImGui::InputInt("Ecosystem Seed", &seedValue, 1, 16)) {
+                eco.seed = static_cast<std::uint32_t>(seedValue & 0x7fffffff);
+                changed = true;
+            }
+            ImGui::Separator();
+            ImGui::TextWrapped("Species configuration");
+            const auto& profiles = defaultEcosystemSpeciesProfiles();
+            for (std::size_t i = 0; i < profiles.size() && i < 32u; ++i) {
+                const std::uint32_t bit = 1u << i;
+                bool enabled = (eco.enabledSpeciesMask & bit) != 0u;
+                const std::string label = profiles[i].displayName + "##ecoSpecies" +
+                                          std::to_string(i);
+                const std::string tooltip =
+                    "Ecological species profile; layer=" +
+                    std::string(vegetationLayerName(profiles[i].vegetationLayer)) +
+                    ", structure=" +
+                    std::string(ecosystemStructuralLayerName(
+                        profiles[i].structuralLayer));
+                if (ImGuiComponents::CheckboxField(
+                        label.c_str(), &enabled, tooltip.c_str())) {
+                    if (enabled) eco.enabledSpeciesMask |= bit;
+                    else eco.enabledSpeciesMask &= ~bit;
+                    changed = true;
+                }
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::TextWrapped("Ecosystem diagnostics and debug modes");
+        static const std::array<const char*, kEcosystemDebugChannelCount>
+            kEcoChannels = [] {
+                std::array<const char*, kEcosystemDebugChannelCount> names{};
+                for (std::size_t i = 0; i < kEcosystemDebugChannelCount; ++i) {
+                    names[i] = ecosystemDebugChannelName(
+                        static_cast<EcosystemDebugChannel>(i));
+                }
+                return names;
+            }();
+        int channel = ecosystemDebugChannel_;
+        if (ImGuiComponents::ComboField(
+                "Ecosystem Debug Mode", &channel, kEcoChannels.data(),
+                static_cast<int>(kEcosystemDebugChannelCount),
+                "Select the ecosystem diagnostic channel shown in the CPU "
+                "preview (no GPU pass or new texture).")) {
+            ecosystemDebugChannel_ = channel;
+            ecosystemDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::SliderIntField(
+                "Ecosystem Debug Resolution", &ecosystemDebugResolution_, 16,
+                96, "%d", "Preview map resolution in cells.")) {
+            ecosystemDebugMapDirty_ = true;
+        }
+        const auto& previewProfiles =
+            ecosystemField_ && !ecosystemField_->profiles().empty()
+                ? ecosystemField_->profiles()
+                : defaultEcosystemSpeciesProfiles();
+        std::vector<const char*> profileNames;
+        profileNames.reserve(previewProfiles.size());
+        for (const EcosystemSpeciesProfile& profile : previewProfiles)
+            profileNames.push_back(profile.displayName.c_str());
+        int profileChoice = ecosystemDebugProfile_;
+        if (!profileNames.empty() &&
+            ImGuiComponents::ComboField(
+                "Debug Species Profile", &profileChoice, profileNames.data(),
+                static_cast<int>(profileNames.size()),
+                "Species used by suitability/density debug modes.")) {
+            ecosystemDebugProfile_ = profileChoice;
+            ecosystemDebugMapDirty_ = true;
+        }
+        if (ImGuiComponents::ButtonField(
+                "Refresh Ecosystem Debug Map", ImVec2(0.0f, 0.0f),
+                "Resample the applied ecosystem field with the draft seasonal/"
+                "weather query.")) {
+            ecosystemDebugMapDirty_ = true;
+        }
+        if (!ecosystemField_ || !ecosystemField_->valid()) {
+            ImGui::TextDisabled(
+                "No applied ecosystem field. Enable ecosystem simulation and "
+                "press Apply / Regenerate Terrain.");
+            if (ecosystemDebugMapDirty_ ||
+                ecosystemDebugField_ != ecosystemField_.get())
+                refreshEcosystemDebugMap();
+        } else {
+            if (ecosystemDebugMapDirty_ ||
+                ecosystemDebugField_ != ecosystemField_.get() ||
+                ecosystemDebugChannelLast_ != ecosystemDebugChannel_ ||
+                ecosystemDebugProfileLast_ != ecosystemDebugProfile_ ||
+                static_cast<int>(ecosystemDebugMap_.size()) !=
+                    std::clamp(ecosystemDebugResolution_, 16, 96) *
+                        std::clamp(ecosystemDebugResolution_, 16, 96)) {
+                refreshEcosystemDebugMap();
+            }
+            if (!ecosystemDebugMap_.empty()) {
+                const int resolution =
+                    std::clamp(ecosystemDebugResolution_, 16, 96);
+                const float cell = 120.0f /
+                    static_cast<float>(resolution);
+                const float mapSize = cell * resolution;
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
+                for (int row = 0; row < resolution; ++row) {
+                    for (int col = 0; col < resolution; ++col) {
+                        const std::uint32_t rgb = ecosystemDebugMap_[
+                            static_cast<std::size_t>(row) *
+                                static_cast<std::size_t>(resolution) +
+                            static_cast<std::size_t>(col)];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>((rgb >> 16u) & 0xffu),
+                            static_cast<int>((rgb >> 8u) & 0xffu),
+                            static_cast<int>(rgb & 0xffu), 255);
+                        const ImVec2 a(origin.x + col * cell,
+                                       origin.y + row * cell);
+                        const ImVec2 b(a.x + cell + 0.5f,
+                                       a.y + cell + 0.5f);
+                        draw->AddRectFilled(a, b, color);
+                    }
+                }
+                draw->AddRect(origin, ImVec2(origin.x + mapSize,
+                                             origin.y + mapSize),
+                              IM_COL32(160, 170, 184, 255));
+                ImGui::Dummy(ImVec2(mapSize, mapSize));
+                ImGui::TextDisabled(
+                    "Map %dx%d: columns = X min->max, rows = Z min->max. "
+                    "Species/biome/forest-floor/ground RGB views match the "
+                    "documented channel encoding.",
+                    resolution, resolution);
+            }
+        }
+        ImGui::Text("World X / Z sample");
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Ecosystem Sample X", &debugSampleXZ_[0], 16.0f,
+                          64.0f, "%.1f");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Ecosystem Sample Z", &debugSampleXZ_[1], 16.0f,
+                          64.0f, "%.1f");
+        if (ecosystemField_ && ecosystemField_->valid()) {
+            EcosystemSample sample;
+            if (ecosystemField_->sample(debugSampleXZ_[0], debugSampleXZ_[1],
+                                        sample) && sample.valid) {
+                ImGui::TextDisabled(
+                    "canopy=%.2f height=%.1f m light=%.2f competition=%.2f",
+                    sample.canopyCoverage, sample.canopyHeightMeters,
+                    sample.understoryLight, sample.competitionPressure);
+                ImGui::TextDisabled(
+                    "succession=%.2f (%s) diversity=%.2f (%s) history=%.2f "
+                    "recovery=%.2f",
+                    sample.successionProgress,
+                    ecosystemSuccessionStageName(sample.successionStage),
+                    sample.speciesDiversity,
+                    ecosystemBiomeName(
+                        static_cast<EcosystemBiome>(sample.dominantBiome)),
+                    sample.disturbanceHistory, sample.recoveryFactor);
+                ImGui::TextDisabled(
+                    "litter=%.2f deadwood=%.2f moss=%.2f fern=%.2f shrub=%.2f "
+                    "grass=%.2f soilMoist=%.2f",
+                    sample.leafLitterCoverage, sample.deadwoodCoverage,
+                    sample.mossCoverage, sample.fernCoverage,
+                    sample.shrubCoverage, sample.grassCoverage,
+                    sample.soilMoisture);
+                ImGui::TextDisabled(
+                    "root=%.2f runoffReduction=%.2f organic=%.2f seasonal=%.2f "
+                    "leafLoss=%.2f drought=%.2f",
+                    sample.rootCohesion, sample.runoffReduction,
+                    sample.organicSoil, sample.seasonalFactor,
+                    sample.deciduousLeafLoss, sample.droughtStress);
+            } else {
+                ImGui::TextDisabled("Sample point outside ecosystem field.");
+            }
+            ImGui::TextDisabled(
+                "Applied field: %zu cells, %.0f m, %zu species, %zu steps, "
+                "disturbed=%zu cells, %.0f KiB",
+                ecosystemField_->cellCount(), ecosystemField_->cellStepMeters(),
+                ecosystemField_->enabledProfileCount(),
+                ecosystemField_->simulationSteps(),
+                ecosystemField_->disturbedCellCount(),
+                static_cast<double>(ecosystemField_->memoryBytes()) / 1024.0);
+        }
+        if (changed) ecosystemDebugMapDirty_ = true;
+    }
+}
+
 void OpenWorldTerrainWidget::drawPhase9AtmosphereControls() {
     if (!ImGui::CollapsingHeader("Atmosphere, Sky & Volumetric Weather (Phase 9)"))
         return;
@@ -3408,6 +3832,8 @@ void OpenWorldTerrainWidget::render() {
     drawClimateControls(changed);
     ImGui::Separator();
     drawErosionControls(changed);
+    ImGui::Separator();
+    drawEcosystemControls(changed);
     ImGui::Separator();
     drawPhase9AtmosphereControls();
 

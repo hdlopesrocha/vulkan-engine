@@ -14,6 +14,7 @@ class ForestMask;
 class MaterialVegetationContext;
 class VegetationDensityField;
 class LinearFeatureNetwork;
+class EcosystemField;
 
 namespace sceneforest {
 
@@ -62,6 +63,9 @@ struct BuildSettings {
     // Optional Phase 4 road/path clearance modifier. Shared by value for
     // background workers.
     std::shared_ptr<const LinearFeatureNetwork> linearFeatures;
+    // Optional Phase 10 ecosystem modifier and structural guidance. Shared by
+    // value for background workers; null preserves exact legacy placement.
+    std::shared_ptr<const EcosystemField> ecosystem;
 
     // Optional species-profile selection for the three biome family layers.
     // Disabled by default so the existing hand-tuned nine-layer forest stays

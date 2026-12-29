@@ -18,6 +18,7 @@
 #include "src/world/vegetation/VegetationClump.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
+#include "src/world/ecosystem/EcosystemField.hpp"
 
 namespace app {
 
@@ -30,7 +31,8 @@ bool buildVegetationSamples(
         size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
         const MaterialVegetationContext* vegetation,
         const VegetationDensityField* densityField,
-        const LinearFeatureNetwork* linearFeatures) {
+        const LinearFeatureNetwork* linearFeatures,
+        const EcosystemField* ecosystemField) {
     (void)dirty;
     totalSamples = 0;
     grassPatches = 0;
@@ -160,6 +162,9 @@ bool buildVegetationSamples(
         }
         const bool environmental = densityField != nullptr &&
                                    densityField->valid();
+        const bool ecosystemActive = ecosystemField != nullptr &&
+                                     ecosystemField->valid();
+        const bool fieldPlacement = environmental || ecosystemActive;
         const bool fieldClearance =
             environmental && densityField->hasFeatureClearance();
         const bool directClearance =
@@ -176,6 +181,18 @@ bool buildVegetationSamples(
             vegetationFactor *= std::clamp(
                 environmentSample.intrinsicDensity, 0.0f, 1.0f);
         }
+        EcosystemSpeciesSample ecosystemSample;
+        if (ecosystemActive) {
+            if (!ecosystemField->sampleGroundCover(p.x, p.z, ecosystemSample) ||
+                !ecosystemSample.valid) {
+                return;
+            }
+            const float ecoDensity = environmental
+                ? std::clamp(ecosystemSample.placementMultiplier, 0.0f, 1.0f)
+                : std::clamp(ecosystemSample.density, 0.0f, 1.0f);
+            if (ecoDensity <= 0.001f) return;
+            vegetationFactor *= ecoDensity;
+        }
         float nodeClearance = 1.0f;
         if (directClearance) {
             nodeClearance = linearFeatures->vegetationClearanceAt(p.x, p.z);
@@ -187,8 +204,11 @@ bool buildVegetationSamples(
         // World-space seed for environmental sampling so node/table order and
         // chunk rebuild history cannot change emitted tuft positions.
         const glm::vec3 cubeMin(cube.getMin());
-        uint32_t rng = environmental
-            ? (densityField->config().seed ^
+        const uint32_t placementSeed = environmental
+            ? densityField->config().seed
+            : (ecosystemActive ? ecosystemField->config().seed : 0u);
+        uint32_t rng = fieldPlacement
+            ? (placementSeed ^
                grass::posHash(cubeMin + glm::vec3(0.5f * size)) ^
                static_cast<uint32_t>(std::lround(size * 8.0f)) * 2654435761u)
             : (static_cast<uint32_t>(nodeIndex * 2654435761u) ^ 0x9e3779b9u);
@@ -199,7 +219,7 @@ bool buildVegetationSamples(
         const double expected =
             static_cast<double>(area) * kDensity * vegetationFactor;
         uint32_t count = 0;
-        if (environmental) {
+        if (fieldPlacement) {
             // Allow zero samples / stochastic rounding so low suitability
             // actually thins patches instead of forcing one tuft per node.
             count = static_cast<uint32_t>(std::floor(expected));
@@ -249,14 +269,26 @@ bool buildVegetationSamples(
             // VegetationClump debug view. Depends only on world position so
             // scoped and full rebuilds stay identical at bucket boundaries.
             float densityWeight = 1.0f;
-            if (environmental) {
-                const float spatial = densityField->spatialVariationAt(
-                    x, z, static_cast<std::size_t>(
-                                environmentSample.profileIndex));
+            if (fieldPlacement) {
+                float spatial = 1.0f;
+                float intrinsic = 1.0f;
+                if (environmental) {
+                    spatial = densityField->spatialVariationAt(
+                        x, z, static_cast<std::size_t>(
+                                    environmentSample.profileIndex));
+                    intrinsic = environmentSample.intrinsicDensity;
+                }
+                if (ecosystemActive) {
+                    const float ecoGate = std::clamp(
+                        0.35f + 0.65f * ecosystemSample.placementMultiplier,
+                        0.0f, 1.0f);
+                    spatial *= ecoGate;
+                    if (!environmental)
+                        intrinsic = ecosystemSample.density;
+                }
                 const float gate = vegetation::clumpAt(x, y, z) * spatial;
                 if (grass::randFloat(rng) > gate) continue;
-                densityWeight = std::clamp(
-                    environmentSample.intrinsicDensity * spatial, 0.0f, 1.0f);
+                densityWeight = std::clamp(intrinsic * spatial, 0.0f, 1.0f);
             } else {
                 if (grass::randFloat(rng) > vegetation::clumpAt(x, y, z))
                     continue;
@@ -423,7 +455,10 @@ bool buildVegetationSamples(
                              bucket.positions.push_back(p);
                              bucket.normals.push_back(n);
                              bucket.brushes.push_back(material);
-                             if (densityField != nullptr && densityField->valid())
+                             if ((densityField != nullptr &&
+                                  densityField->valid()) ||
+                                 (ecosystemField != nullptr &&
+                                  ecosystemField->valid()))
                                  bucket.densities.push_back(sampleDensity);
                              return true;
                          });
@@ -472,7 +507,8 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation, densityField, linearFeatures);
+                               freused, vegetation, densityField, linearFeatures,
+                               ecosystemField);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -528,7 +564,8 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation, densityField, linearFeatures);
+                               freused, vegetation, densityField, linearFeatures,
+                               ecosystemField);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -580,7 +617,8 @@ bool buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation, densityField, linearFeatures);
+                               freused, vegetation, densityField, linearFeatures,
+                               ecosystemField);
         auto indexByChunk = [](const std::shared_ptr<const std::vector<VegetationBucket>>& set) {
             std::unordered_map<ChunkCoord, const VegetationBucket*, ChunkCoordHash> map;
             if (set) {

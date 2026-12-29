@@ -1321,6 +1321,12 @@ SceneDocumentScene::erosionField() const {
         ? impl_->activeComponent->erosionField() : nullptr;
 }
 
+std::shared_ptr<const EcosystemField>
+SceneDocumentScene::ecosystemField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->ecosystemField() : nullptr;
+}
+
 IEventHandler* SceneDocumentScene::eventHandler() {
     return impl_->activeComponent
         ? impl_->activeComponent->eventHandler() : nullptr;
