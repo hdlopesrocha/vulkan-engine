@@ -97,7 +97,9 @@ Buffer VulkanApp::createDeviceLocalBufferAsync(const void* data, VkDeviceSize si
 
         deferDestroyUntilFence(fence, [dev = device, sb = stagingBuffer, this]() {
             if (sb.allocation && vma.allocator) {
-                vmaDestroyBuffer(vma.allocator, sb.buffer, sb.allocation);
+                // Go through the resource manager so GPU accounting retains
+                // the bytes until this fence-signalled callback actually runs.
+                resources.removeBufferVma(sb.buffer, sb.allocation);
             } else {
                 if (sb.buffer != VK_NULL_HANDLE) {
                     if (resources.removeBuffer(sb.buffer)) vkDestroyBuffer(dev, sb.buffer, nullptr);
@@ -162,6 +164,7 @@ Buffer VulkanApp::createDeviceLocalBufferAsync(const void* data, VkDeviceSize si
 #include "backends/imgui_impl_vulkan.h"
 #include <cmath>
 #include "src/render/gpu/core/VulkanResourceManager.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 #include <ctime>
 
 // Wall-clock string ("HH:MM:SS") for stall diagnostics so they can be
@@ -187,6 +190,8 @@ void VulkanApp::initVulkan() {
     createPipelineCache();
     vma.init(instance, physicalDevice, device);
     resources.setAllocator(vma.allocator);
+    resources.setGpuMemoryAccounting(&gpuMemoryAccounting_);
+    resources.setMemoryBudgetController(memoryBudgetController_);
     stagingRing.init(vma.allocator);
     createSwapchain();
     createImageViews();
@@ -197,7 +202,39 @@ void VulkanApp::initVulkan() {
     commandBuffers = createCommandBuffers();
     createSyncObjects();
     initImGui();
+    syncGpuMemoryAccounting();
     logStartupMilestone("init_vulkan_done");
+}
+
+void VulkanApp::setMemoryBudgetController(MemoryBudgetController* controller) {
+    memoryBudgetController_ = controller;
+    resources.setMemoryBudgetController(controller);
+}
+
+void VulkanApp::syncGpuMemoryAccounting() {
+    uint64_t usage = 0, budget = 0, size = 0;
+    const std::vector<MemoryHeapBudget> budgets = getMemoryBudgets();
+    for (const MemoryHeapBudget& heap : budgets) {
+        if ((heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0) continue;
+        usage += heap.usage;
+        budget += heap.budget;
+        size += heap.size;
+    }
+    gpuMemoryAccounting_.setDriverHeapBudget(
+        usage, budget > 0 ? budget : size, size);
+    gpuMemoryAccounting_.setStaging(stagingRing.capacity(),
+                                    stagingRing.bytesInUse());
+    if (memoryBudgetController_ && size > 0 &&
+        memoryBudgetController_->config().gpuBudgetBytes == 0) {
+        // Leave the configured safety margin + emergency headroom inside the
+        // configured budget; set the budget once from the reported heap size.
+        memoryBudgetController_->setGpuBudgetBytes(size);
+    }
+}
+
+GpuMemoryAccounting::Snapshot VulkanApp::gpuMemorySnapshot() {
+    syncGpuMemoryAccounting();
+    return gpuMemoryAccounting_.snapshot();
 }
 
 void VulkanApp::logStartupMilestone(const char* milestone) const {
@@ -1651,7 +1688,7 @@ void VulkanApp::createImage(uint32_t width, uint32_t height, VkFormat format, Vk
 void VulkanApp::destroyImageWithVma(VkImage image, VmaAllocation allocation, VkDeviceMemory imageMemory) {
     if (image == VK_NULL_HANDLE) return;
     if (allocation && vma.allocator) {
-        resources.removeImage(image);
+        resources.removeImageVma(image);
         vmaDestroyImage(vma.allocator, image, allocation);
     } else {
         if (image != VK_NULL_HANDLE) {
@@ -4426,8 +4463,9 @@ Buffer VulkanApp::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMe
 void VulkanApp::destroyBuffer(Buffer& buf) {
     forgetBufferSize(buf.buffer);
     if (buf.allocation && vma.allocator) {
-        resources.removeBuffer(buf.buffer);
-        vmaDestroyBuffer(vma.allocator, buf.buffer, buf.allocation);
+        // removeBufferVma owns the actual vmaDestroyBuffer call and records
+        // the GPU deallocation in the central accounting once it happens.
+        resources.removeBufferVma(buf.buffer, buf.allocation);
     } else {
         if (buf.buffer != VK_NULL_HANDLE) {
             resources.removeBuffer(buf.buffer);

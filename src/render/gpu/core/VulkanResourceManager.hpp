@@ -8,6 +8,10 @@
 #include <unordered_map>
 #include <optional>
 
+#include "src/core/memory/GpuMemoryAccounting.hpp"
+
+class MemoryBudgetController;
+
 class VulkanResourceManager {
 public:
     VulkanResourceManager() {
@@ -83,6 +87,11 @@ public:
     bool removeBuffer(VkBuffer b);
     // VMA-aware tracking
     void setAllocator(VmaAllocator alloc) { vmaAlloc = alloc; }
+    // Optional GPU accounting/budget sinks; non-owning, set before resources
+    // are created. Resource lifetimes are recorded until the actual Vulkan
+    // destroy call (including deferred callbacks run after fence signal).
+    void setGpuMemoryAccounting(GpuMemoryAccounting* accounting) { gpuAccounting = accounting; }
+    void setMemoryBudgetController(MemoryBudgetController* controller) { memoryBudget = controller; }
     void addBufferVma(VkBuffer buf, VmaAllocation alloc, const char* desc = nullptr);
     bool removeBufferVma(VkBuffer buf, VmaAllocation alloc = VK_NULL_HANDLE);
     bool removePipeline(VkPipeline p);
@@ -124,6 +133,8 @@ private:
     // VMA allocation tracking: image handle -> VmaAllocation
     std::unordered_map<uintptr_t, VmaAllocation> vmaImageAllocations;
     VmaAllocator vmaAlloc = VK_NULL_HANDLE;
+    GpuMemoryAccounting* gpuAccounting = nullptr;
+    MemoryBudgetController* memoryBudget = nullptr;
 
 public:
 };

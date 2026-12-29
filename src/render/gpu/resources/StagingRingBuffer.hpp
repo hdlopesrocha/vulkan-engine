@@ -24,6 +24,8 @@ public:
     void release(Allocation& alloc);
 
     VkBuffer buffer() const { return ringBuffer_; }
+    VkDeviceSize capacity() const { return capacity_; }
+    VkDeviceSize bytesInUse() const { return bytesInUse_; }
 
 private:
     struct FreeBlock {

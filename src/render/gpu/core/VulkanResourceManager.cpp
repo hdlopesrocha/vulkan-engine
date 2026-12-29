@@ -10,6 +10,7 @@
 #include <cstring>
 #include <iostream>
 #include "src/render/gpu/core/VmaConfig.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 using namespace std;
 
 void VulkanResourceManager::setImageArrayLayers(VkImage img, uint32_t arrayLayers) {
@@ -150,6 +151,24 @@ bool VulkanResourceManager::removeImage(VkImage img) { std::lock_guard<std::mute
 bool VulkanResourceManager::removeImageView(VkImageView iv) { std::lock_guard<std::mutex> lk(mtx); return imageViews.erase((uintptr_t)iv) > 0; }
 bool VulkanResourceManager::removeImageVma(VkImage img) {
     std::lock_guard<std::mutex> lk(mtx);
+    VmaAllocation alloc = VK_NULL_HANDLE;
+    auto it = vmaImageAllocations.find((uintptr_t)img);
+    if (it != vmaImageAllocations.end()) {
+        alloc = it->second;
+    }
+    VkDeviceSize bytes = 0;
+    if (alloc && vmaAlloc) {
+        VmaAllocationInfo info{};
+        vmaGetAllocationInfo(vmaAlloc, alloc, &info);
+        bytes = info.size;
+    }
+    if (gpuAccounting && bytes > 0)
+        gpuAccounting->recordDeallocation((uintptr_t)img);
+    if (memoryBudget && bytes > 0) {
+        memoryBudget->accounting().recordDeallocation(
+            bytes, bytes, bytes, MemoryCategory::GpuResident,
+            MemorySubsystem::Rendering, kMemoryRegionGlobal);
+    }
     vmaImageAllocations.erase((uintptr_t)img);
     return images.erase((uintptr_t)img) > 0;
 }
@@ -160,9 +179,22 @@ bool VulkanResourceManager::removeBuffer(VkBuffer b) {
 }
 void VulkanResourceManager::addBufferVma(VkBuffer buf, VmaAllocation alloc, const char* desc) {
     if (buf == VK_NULL_HANDLE) return;
+    VkDeviceSize bytes = 0;
+    if (alloc && vmaAlloc) {
+        VmaAllocationInfo info{};
+        vmaGetAllocationInfo(vmaAlloc, alloc, &info);
+        bytes = info.size;
+    }
     std::lock_guard<std::mutex> lk(mtx);
     buffers[(uintptr_t)buf] = {buf, desc ? std::string(desc) : std::string()};
     if (alloc) vmaAllocations[(uintptr_t)buf] = alloc;
+    if (gpuAccounting && bytes > 0)
+        gpuAccounting->recordAllocation((uintptr_t)buf, GpuResourceKind::Buffer, bytes);
+    if (memoryBudget && bytes > 0) {
+        memoryBudget->accounting().recordAllocation(
+            bytes, bytes, bytes, MemoryCategory::GpuResident,
+            MemorySubsystem::Rendering, kMemoryRegionGlobal);
+    }
 }
 bool VulkanResourceManager::removeBufferVma(VkBuffer buf, VmaAllocation alloc) {
     std::lock_guard<std::mutex> lk(mtx);
@@ -173,6 +205,19 @@ bool VulkanResourceManager::removeBufferVma(VkBuffer buf, VmaAllocation alloc) {
             alloc = it->second;
         }
     }
+    VkDeviceSize bytes = 0;
+    if (alloc && vmaAlloc) {
+        VmaAllocationInfo info{};
+        vmaGetAllocationInfo(vmaAlloc, alloc, &info);
+        bytes = info.size;
+    }
+    if (gpuAccounting && found && bytes > 0)
+        gpuAccounting->recordDeallocation((uintptr_t)buf);
+    if (memoryBudget && found && bytes > 0) {
+        memoryBudget->accounting().recordDeallocation(
+            bytes, bytes, bytes, MemoryCategory::GpuResident,
+            MemorySubsystem::Rendering, kMemoryRegionGlobal);
+    }
     if (alloc && vmaAlloc) {
         vmaDestroyBuffer(vmaAlloc, buf, alloc);
     }
@@ -182,9 +227,22 @@ bool VulkanResourceManager::removeBufferVma(VkBuffer buf, VmaAllocation alloc) {
 
 void VulkanResourceManager::addImageVma(VkImage img, VmaAllocation alloc, const char* desc) {
     if (img == VK_NULL_HANDLE) return;
+    VkDeviceSize bytes = 0;
+    if (alloc && vmaAlloc) {
+        VmaAllocationInfo info{};
+        vmaGetAllocationInfo(vmaAlloc, alloc, &info);
+        bytes = info.size;
+    }
     std::lock_guard<std::mutex> lk(mtx);
     images[(uintptr_t)img] = {img, desc ? std::string(desc) : std::string()};
     if (alloc) vmaImageAllocations[(uintptr_t)img] = alloc;
+    if (gpuAccounting && bytes > 0)
+        gpuAccounting->recordAllocation((uintptr_t)img, GpuResourceKind::Image, bytes);
+    if (memoryBudget && bytes > 0) {
+        memoryBudget->accounting().recordAllocation(
+            bytes, bytes, bytes, MemoryCategory::GpuResident,
+            MemorySubsystem::Rendering, kMemoryRegionGlobal);
+    }
 }
 
 bool VulkanResourceManager::removePipeline(VkPipeline p) { std::lock_guard<std::mutex> lk(mtx); return pipelines.erase((uintptr_t)p) > 0; }

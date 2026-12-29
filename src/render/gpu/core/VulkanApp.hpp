@@ -36,9 +36,11 @@ struct ImGui_ImplVulkan_InitInfo;
 #include "src/render/gpu/core/PendingLayoutUpdate.hpp"
 #include "src/render/gpu/core/QueueSegment.hpp"
 #include "src/render/gpu/core/MemoryHeapBudget.hpp"
+#include "src/core/memory/GpuMemoryAccounting.hpp"
 #include "src/render/gpu/pipeline/PipelinePriority.hpp"
 #include "src/render/gpu/pipeline/PipelineStats.hpp"
 
+class MemoryBudgetController;
 class SceneDescriptorLayout;
 class SceneQueues;
 class PipelineManager;
@@ -211,6 +213,8 @@ public:
 
     // Central resource manager for automatic cleanup
     VulkanResourceManager resources;
+    GpuMemoryAccounting gpuMemoryAccounting_;
+    MemoryBudgetController* memoryBudgetController_ = nullptr;
     // Persistent staging ring buffer for async uploads (eliminates per-upload allocations)
     StagingRingBuffer stagingRing;
     // Track per-image per-layer last-known layouts to avoid callers supplying
@@ -735,6 +739,16 @@ public:
 
         // GPU memory budget information (VK_EXT_memory_budget)
         std::vector<MemoryHeapBudget> getMemoryBudgets() const;
+        // GPU-resident memory accounting (separate from CPU accounting):
+        // tracks VMA resource lifetimes via VulkanResourceManager, driver heap
+        // usage/budget, staging ring capacity/use and deferred-destruction
+        // ordering. Optional controller integration records GPU bytes in the
+        // central MemoryBudgetController as GpuResident/Rendering.
+        void setMemoryBudgetController(MemoryBudgetController* controller);
+        GpuMemoryAccounting& gpuMemoryAccounting() { return gpuMemoryAccounting_; }
+        const GpuMemoryAccounting& gpuMemoryAccounting() const { return gpuMemoryAccounting_; }
+        void syncGpuMemoryAccounting();
+        GpuMemoryAccounting::Snapshot gpuMemorySnapshot();
         
         // Public utility methods for texture manipulation
         // Allocate, begin, call `fn` to record commands, end, submit and wait
