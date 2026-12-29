@@ -1,0 +1,202 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 1: Core Garment Geometry Engine}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary and scope}
+
+This report documents the Phase 1 implementation of the Clothes Lab core
+garment geometry engine. Starting from the Phase 0 architecture baseline
+\code{a94e4f8362540567c573c3704c6a8a527060d50c} and the Phase 0 documentation
+commit \code{8d2cf482}, a new Vulkan-free clothing core and garment geometry
+module were added with standalone CPU tests. The engine represents garments as
+data-driven definitions composed from reusable procedural SDF components,
+compiles them into immutable content-hashed garment geometry templates and
+evaluates/packs them through the existing character SDF model, BVH and
+word-packing infrastructure. No existing character file, shader, renderer,
+scene asset or build script was modified. No GPU run or visual capture was
+performed because the shared worktree render lock was still active; GPU/build
+validation is explicitly deferred to the parent release.
+
+\section{Implemented files}
+
+\begin{longtable}{L{0.36\textwidth}L{0.58\textwidth}}
+\toprule
+\textbf{File} & \textbf{Role}\\
+\midrule
+\endhead
+\fpath{src/core/clothing/GarmentCategory.*} & Stable top-level categories (upper body, lower body, footwear, accessories), string keys.\\
+\fpath{GarmentSubcategory.*} & Stable browsing subcategories (T-shirts, shirts, sweaters, hoodies, sweatshirts, jackets, coats, shorts, trousers, sneakers, casual/formal shoes, boots, hats, caps, belts, gloves, scarves) and category mapping.\\
+\fpath{GarmentLayer.*} & Layer classes, default priorities, coverage slot bit flags and stable keys.\\
+\fpath{GarmentFitProfile.*}, \fpath{GarmentFitParameters.*} & Named fit profiles (Fitted/Regular/Loose/Oversized), 20 independent metric fit parameters, profile presets, clamping/validation and hash.\\
+\fpath{GarmentBoneBinding.*} & Stable bone-key bindings with weights/local transforms, validation and left/right mirroring.\\
+\fpath{GarmentComponentType.*} & Reusable component kinds: torso shell, sleeve, leg, neck/front openings, collar, cuff, waistband, hem, hood, shoe sole/upper/shaft, belt band/buckle, hat crown/brim, glove hand, scarf loop.\\
+\fpath{GarmentComponent.*} & Data-driven component descriptor (id, type, material slot, attachment region, parent component, mirror flag, local transform, params, bone bindings, extras).\\
+\fpath{GarmentMaterialSlot.*} & Per-slot material profile/reference/colour/pattern/overrides.\\
+\fpath{GarmentDefinition.*} & Persistent garment definition (ids, metadata, layer/coverage, fit, slots, components, variations, compatibility, tags) with validation, deterministic JSON and content hash.\\
+\fpath{GarmentDocument.*} & Versioned \code{.vkclothing} v1 document codec with atomic save/load, format/version validation and rejection of transient state keys.\\
+\fpath{src/geometry/clothing/GarmentGeometryTemplate.*} & Immutable compiled template: primitives, component/group/material/binding metadata, existing \code{CharacterSdfModel} evaluation, bounds, normal/conservative-step helpers, GPU word packing, content hash.\\
+\fpath{GarmentGeometryLibrary.*} & Content-hashed immutable template library with duplicate detection, reference counting, lookup and reuse ratio.\\
+\fpath{GarmentGeometryBuilder.*} & Procedural component-to-SDF compiler using the existing \code{CharacterPrimitive} vocabulary and grouped domains.\\
+\fpath{tests/clothes_lab_geometry_test.cpp} & 105-check standalone CPU contract test.\\
+\fpath{scripts/test_clothes_lab.sh} & CPU-only build/run script; logs under \fpath{logs/clothes-lab/}.\\
+\bottomrule
+\end{longtable}
+
+\section{Architecture and data structures}
+
+The module reuses the engine's layered ownership: pure data/codecs in
+\fpath{src/core/clothing/}; procedural geometry and SDF compilation in
+\fpath{src/geometry/clothing/}. It consumes existing public character/SDF
+headers without modifying them. The garment definition is the reusable authored
+recipe; the compiled \code{GarmentGeometryTemplate} is immutable and shared
+through \code{GarmentGeometryLibrary}; future per-character equipped garments
+will own per-instance fit/material/pose state and fitted variant keys without
+duplicating template geometry. Group metadata (component id, material slot,
+normalized bone bindings) is indexed by the same 1-based \code{surfaceGroup}
+used by the compiled SDF domains, so component attribution survives merging
+multiple garments into a combined field via \code{primitivesWithGroupBase()}.
+
+Fields are in character rest-frame metres with +Y up and +Z forward. Body
+reference frames come from \code{CharacterSkeleton::evaluateWorld()} rest bone
+positions (pelvis, spine, chest, neck, head, shoulders, elbows, wrists, hips,
+knees, ankles) and \code{BodyProportions} (chest/waist/hip widths and depths,
+shoulder width). No skeleton copy is stored in a garment template.
+
+\section{Reusable procedural components and geometry}
+
+Each component builder converts data-driven parameters into existing
+\code{CharacterPrimitive} records:
+\begin{itemize}
+\item \textbf{Torso/pelvis shell}: multi-station superelliptical
+  \code{SweptTube} from hem to shoulder/neck base with body-relative regional
+  widths/depths, clearance, ease, volume, waist/hip allowance and hem flare;
+  hollow via three subtractive ellipsoid cavities (and a top opening cut for
+  the lower-body pelvis shell). Supports upper-body shells and short pelvis
+  shells for trousers.
+\item \textbf{Sleeve}: paired swept tube from an overlapping shoulder cap
+  through upper arm/forearm to short or long sleeve length, with variable
+  clearances, sleeve volume, cap flattening and two subtractive hollow cuts
+  (a terminal cut extends past the opening).
+\item \textbf{Leg}: paired independent swept tube from hip through knee to
+  ankle/shorts length with thigh/knee/calf clearances, volume, hip allowance
+  fading toward the calf, hem opening scale and two hollow cuts with an open
+  end; legs are separate domains connected by the pelvis shell/waistband.
+\item \textbf{Openings}: \code{NeckOpening} builds subtractive neck ellipsoid
+  plus optional V/front/back drops in the parent torso domain;
+  \code{FrontOpening} subtracts a rounded-box front slab. Both are cut-only
+  components attached to an explicit parent component, keeping cuts in the
+  parent's SDF domain and respecting the existing GPU-compatible cut primitive
+  kinds (ellipsoid/rounded box/tapered capsule).
+\item \textbf{Collar, cuff, waistband, hem}: closed-loop swept-tube rings built
+  around the neck, parent sleeve/leg/torso hem anchor, or waist/hip ellipse;
+  collars add standing/folded rings, curved-plate lapels and closure trim for
+  distinct styles.
+\item \textbf{Hood}: hollow ellipsoidal shell with inner, face and neck
+  opening cuts, visibly distinct from a collar.
+\item \textbf{Footwear}: separate sole (rounded box plus optional heel block),
+  swept upper with ankle opening cut, and hollow ankle/boot shaft.
+\item \textbf{Accessories}: belt band ring + buckle plate, hat/cap crown shell
+  with inner/bottom cuts, baseball peak (curved plate) or wide brim (disc),
+  glove palm + four finger capsules + thumb + wrist cut, scarf loop + optional
+  tails.
+\end{itemize}
+Components support mirroring (with bone-key mirroring), parent-component
+anchors for attached details (hem/cuff), local offset/rotation transforms and
+per-component material slots. Smooth-union/CSG composition is delegated to the
+existing \code{CharacterSdfModel}; all cuts stay within the existing limit of
+8 cuts per domain.
+
+\section{SDF evaluation and rendering compatibility}
+
+\code{GarmentGeometryTemplate::buildModel()} invokes
+\code{CharacterSdfModel::build()} on the compiled primitives, inheriting its
+two-level BVH, conservative lower-bound pruning, ordered smooth union within
+domains, hard minimum across domains, tetrahedral normals and conservative
+distance semantics. \code{packGpuWords()} emits the existing GPU-compatible
+word layout (112\,B primitives, 64\,B sweep segments/groups/BVH nodes); the
+template test verifies CPU evaluation against
+\code{CharacterSdfModel::evaluatePackedWords} (maximum parity error below
+\code{1e-4}). Because garment primitives are existing
+\code{CharacterPrimitive} records with existing \code{CharacterMaterialStyle}
+tags and \code{AnatomicalLayer::HairClothing} bucket, they can be appended to
+the character's SDF word stream later without changing the legacy 192\,B
+dynamic body record, character field type, shader cut kinds or frozen water
+shader path. Component/material attribution is carried by the template
+metadata and group ids; per-garment material sidecar packing is a later phase.
+
+All primitives are analytic (no triangles, marching cubes, surface nets or
+cloth simulation). The loft shapes use moderate conservative cap compression
+(\code{sweepCapScale} 0.35--0.45) rather than the extreme 0.08 flattening
+initially considered, preserving better conservative step magnitudes while
+keeping hem/shoulder ends well-bounded. The measured field values are still
+conservative (distances may under-estimate, never over-estimate), as required
+for safe ray marching.
+
+\section{Tests and validation status}
+
+\fpath{scripts/test_clothes_lab.sh phase1} compiles the standalone CPU test
+with the minimal Vulkan-free dependencies and runs \textbf{105 checks, 0
+failures}. Coverage includes:
+definition/document validation and round-trip, future-version and
+canonical forbidden-key rejection, content hashes, stable IDs, bone binding
+resolution/mirroring, fit presets/clamping/invalid parameters, component
+compilation for T-shirt, hoodie, jacket, trousers and boots, distinct geometry
+and bounds, hollow interiors and neck opening, normal/far-distance evaluation,
+GPU word packing and CPU/packed-word parity, sleeve bone binding normalization,
+paired independent trouser legs and empty gap between them, material thickness
+and fit-profile silhouette response, component local transforms, deterministic
+rebuild, template library dedup/refcount/reuse, combined three-garment
+\code{CharacterSdfModel} field and word budget (<=65\,536 words).
+Build output has no compiler warnings from the new files. GPU rendering,
+scene integration, visual silhouette validation and existing-suite regression
+runs are deferred until the shared worktree lock is released; no visual
+correctness is claimed from compilation alone.
+
+\section{Performance considerations and limitations}
+
+All templates compile once and pack into compact existing word records; the
+template is immutable and content-hash deduplicated, so multiple garments/
+characters can share data. No per-frame allocation/fitting code exists yet.
+Known limitations: explicit clearance fitting/air-gap measurement, layered
+outfits, skeleton deformation, catalogue definitions, material profiles and
+Clothes Lab UI are subsequent phases; shell wall thickness in SDF distance is
+scaled by the conservative swept-tube metric; body measurement currently uses
+reference proportions passed by the caller rather than an automatic fitter;
+visual quality of all component junction blends requires GPU validation.
+\end{document}

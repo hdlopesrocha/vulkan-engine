@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# CPU-only Clothes Lab test runner (no Vulkan device, window or GPU).
+# Usage: scripts/test_clothes_lab.sh [phase1|phase2|...|all]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p logs/clothes-lab
+OUT="${TMPDIR:-/tmp}/clothes_lab_test"
+
+CORE_IO_SRCS=(
+    src/core/io/DocumentJson.cpp
+    src/core/io/GeoJsonValue.cpp
+    src/core/io/JsonWriter.cpp
+)
+CORE_CHARACTER_SRCS=(
+    src/core/character/CharacterBoneId.cpp
+    src/core/character/CharacterRegion.cpp
+    src/core/character/CharacterSkeleton.cpp
+    src/core/character/SkeletalMorphology.cpp
+    src/core/character/JointConstraint.cpp
+    src/core/character/SkeletonPose.cpp
+    src/core/character/BodyProportions.cpp
+    src/core/character/GeometryTemplateKey.cpp
+)
+GEOMETRY_CHARACTER_SRCS=(
+    src/geometry/character/CharacterSdfModel.cpp
+    src/geometry/character/CharacterGeometryTemplate.cpp
+    src/geometry/character/CharacterMaterialStyle.cpp
+)
+CLOTHING_SRCS=( $(find src/core/clothing src/geometry/clothing -name '*.cpp' 2>/dev/null | sort) )
+
+build_and_run() {
+    local test_file="$1"
+    local log_name="$2"
+    shift 2
+    g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+        "$test_file" \
+        "${CORE_IO_SRCS[@]}" \
+        "${CORE_CHARACTER_SRCS[@]}" \
+        "${GEOMETRY_CHARACTER_SRCS[@]}" \
+        "${CLOTHING_SRCS[@]}" \
+        "$@" \
+        -o "$OUT"
+    "$OUT" | tee "logs/clothes-lab/${log_name}.log"
+}
+
+phase="${1:-all}"
+case "$phase" in
+    phase1|all)
+        build_and_run tests/clothes_lab_geometry_test.cpp \
+            clothes_lab_geometry_test
+        ;;
+    *)
+        echo "Unknown Clothes Lab test phase: $phase" >&2
+        exit 2
+        ;;
+esac
