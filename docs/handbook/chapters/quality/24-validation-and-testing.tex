@@ -186,6 +186,7 @@ Test source & Checks & Scope and runner \\
 \code{hydrological_landscapes_test.cpp} & 178 & Phase 13 dynamic hydrological landscapes/river evolution: config/sanitize/bounded time steps/JSON+Open World codec/six presets; dynamic river connectivity/links/hydraulics/discharge/flow direction/downhill consistency/seed variation; meander curvature/lateral migration/bank erosion/point bars/cutoff/oxbows/lower-rate sensitivity; flood extent/depth/deposits/levees/soil/history; conserved sediment budget/grain sorting/provenance from GeologicalState/channel incision/resistance/base level/waterfall detection/upstream retreat/no vertical discontinuities; basin lake filling/status/shoreline/evolution strength; groundwater proximity/saturation/moisture/wetland suitability and EnvironmentalField/SurfaceFormationField provider consumption; river-mouth delta lobes/distributaries/real terrain change/sea-level interaction/coastal redistribution; determinism/selected-step/replay/checkpoints/pause/cancel/progress/regional bounds; conservative SDF sign/distance/containment/regional rebuild/chunk-boundary continuity over plain/valley/basin/river-mouth/coastal synthetic landforms; 12 debug channels and World Genesis Stage E combined/without-geotime/cache/invalidation/hash conversion integration. Runner \code{test_hydrological_landscapes.sh}. \\
 \code{persistent_living_worlds_test.cpp} & 149 & Phase 14 persistent living worlds/long-term ecological evolution: config/sanitize/bounded time steps/JSON+Open World codec; species life-history traits/validation/sanitize; deterministic init/growth/size limits/concurrent thread equality; stress/health/mortality; decomposition/recycling; all six initial conditions; seed production and wind/animal/gravity/water dispersal kernels; germination gating; competition; emergent succession; disturbance types/recovery/fire gate; climate forcing/drift; spatial-scale metrics/cache/biomass distributions; 12 debug channels; detailed/cohort/statistical transitions and macro cadence; serialization/world-region IDs/derived exclusion/catalogue mismatch rejection; checkpoints/reset/replay/pause/cancel/progress; regional refresh equivalence and chunk seams; render snapshot queries; Open World settings and World Genesis Stage G integration/cache/invalidation/hash. Runner \code{test_persistent_living_worlds.sh}. \\
 \code{wildlife_ecosystem_test.cpp} & 197 & Phase 15 persistent wildlife/animal ecosystem: config/profile sanitize/JSON/Open World/World Genesis integration; deterministic init/concurrent equality; serialization/checkpoint/replay; needs/growth/behavior transitions (22/22 behaviors); cliff ramp and lake traversability (walk/climb/fly/swim); group formation/cohesion/leader invariants; predator detection/hunting/escape/kills/group defence/scavenging; feeding biomass depletion/seed dispersal/nutrient/rooting; reproduction/offspring identity/parental care/carrying regulation; migration/routes/boundary identity/no-teleport; hierarchical representation/conversions/unloaded persistence/focus; renderer snapshot/LOD/frustum/cache/cap/aggregate batching; all 12 debug maps; climate/drought/seasonal/disturbance response; herbivore carrying-capacity and predator-prey coexistence scenarios; runtime pause/reset/accelerated progress/cancel. Runner \code{test_wildlife_ecosystem.sh}. \\
+\code{insect_ecology_test.cpp} & 126 & Phase 16 insect/pollination/soil/fungal ecology: config/profile/catalogue/JSON/Open World/World Genesis integration; flowering/pollination/ecology feedback; seasonal activity; colonies/foraging/swarming; herbivory; predator-prey; decomposition/mineralization/organic carbon; mycorrhizal network updates; drought/disturbance; climate forcing; wildlife provider direct/runtime consumption; hierarchy count/biomass preservation; serialization/checkpoints/replay/reset; renderer snapshot/batching/LOD/cache/culling/cap; all 14 debug maps; pollinator-removal plant-reproduction scenario. Runner \code{test_insect_ecology.sh}. \\
 \code{ecosystem_field_test.cpp} & 312 & Phase 10 deterministic ecosystem/emergent biomes: config defaults/sanitize/enums/JSON/OpenWorld \code{terrainConfiguration.ecosystem} codec and scene isolation, disabled/invalid fields, 12 species-profile invariants/sanitize, dry hillside/humid valley/riverbank/alpine/grassland/shrubland/dense-forest synthetic fixtures, continuous niches and normalized biome weights, competition/canopy/shade/forest floor, bounded root/soil outputs and source-field immutability, succession/disturbance types/recovery, seasonal no-rebake/no-regeneration/no-structure-change, spatial coherence/clearings, translated large coordinates, finite/non-finite safety, chunk-boundary continuity, incremental \code{rebuildRegion} consistency and tree-family/ground-cover placement helpers. Runner \code{test_ecosystem_field.sh}. \\
 \code{climate_field_test.cpp} & 157 & Phase 8 spatial climate/weather/seasonal: config defaults/sanitize/enum parsing/JSON/preset/scene-local settings and OpenWorld \code{terrainConfiguration.climate} round-trip, disabled parity and detached neutral samples, \code{EnvironmentalField} bits 25..31 attach/cache/zero extra height calls/selective mask/detach, deterministic rebuild/query-order/seed gust/chunk seam/negative/large translated coordinates/non-finite rejection/finite out-of-map clamping, flat/isolated-mountain/mountain-range/deep-valley/sheltered-basin/coastal fixtures, elevation lapse/offset/season/hemisphere/solar orientation, orographic windward/leeward/rain-shadow/wind reversal/elevation gain/strength controls, wind direction/exposure/shelter/overrides/gusts, weather modifiers and deterministic seeds, snowline seasonal/offset/consistency, snow accumulation/melt/slope/orientation, moisture/weather wetness, climate runoff grid (rain/clear/snowmelt/invalid/disabled) and hydrology integration/determinism, vegetation climate diagnostics/seasonal/species response, climate renderSettings packing/sun direction and disabled gate. Runner \code{test_climate_field.sh}. \\
 \code{erosion_field_test.cpp} & 84 & Phase 6 landscape evolution: config/codec/scene isolation, disabled exact parity, deterministic rebuild/partial volumes/original preservation, height/sediment accounting, inclined plane/isolated mountain/mountain range/V-valley/river channel/closed basin/alluvial fan/steep cliff fixtures, geological resistance/exposed layer differential erosion, independent process toggles, multi-scale/iteration effects, regional bounds exact outside preservation, negative/large coordinates, cache invalidation, evolved environment/vegetation/linear-feature/hydrology recalculation, conservative eroded SDF sign/magnitude/probe/containment and both Classic/Fibonacci generators. Runner \code{test_erosion_field.sh}. \\
@@ -1034,4 +1035,38 @@ reproduces the Phase 14 ecological output exactly with no wildlife pass. All
 runtime logs have 0 validation errors; evidence lives under
 \fpath{logs/wildlife-ecosystem/}; \code{make -j8 debug} is warning-free.
 
-
+\paragraph{Phase 16 insect ecology validation and runtime evidence.}
+\fpath{scripts/test_insect_ecology.sh} passes 126 checks with zero failures.
+The pollinator-removal scenario (1-year establishment + 7-year coupled
+Grassland run at 1/8-year steps) gives 917 visits/pollination success 0.0462/
+seed bank 74.26 with pollinators versus 0 visits/0.0379/72.23 without.
+Regressions pass (ecosystem 312, persistent living worlds 149, wildlife 197
+after fixing a latent newborn \code{deadMask} out-of-bounds read). CPU
+benchmark \fpath{scripts/bench_insect_ecology.sh} writes
+\fpath{logs/insect-ecology/benchmark/insect_ecology_benchmark.json}: 512\,m
+density 0.5--4$\times$ steps 1.77--2.22\,ms and holds 7,717--26,494 total
+insects in 0.54--0.85\,MB; interval 1/24--1/2\,yr steps 1.66--2.23\,ms with
+coarse 1/2\,yr reducing individuals to 0 after 4 simulated years; 2048\,m
+hierarchical/flat worlds initialize ~72\,ms, step ~14.1--14.3\,ms with 180,584
+insects/1089 network nodes/2112 edges in ~2.1\,MB; coupled 512\,m case steps
+6.83\,ms/0.61\,MB. \fpath{scripts/generate_insect_ecology_maps.sh} writes 14
+PPM channels at 128$\times$128 under \fpath{logs/insect-ecology/maps/}
+(121 individuals, 3 colonies, 578 populations, 10,756 total insects, 289
+network nodes, 60.39\,kg decomposition). Maximum-quality 1280$\times$720
+debug-build runtime scenes under \fpath{logs/insect-ecology/runtime/} are
+validation-clean (0 errors) with exit screenshots: Classic Stage G 30.9\,s
+(insect 459 individuals/60 colonies/500 populations/233,573 total/0.547\,kg/
+pollination 0.2032/decomposition 563.9\,kg/3,087,272\,B; ecology
+427/3,829/7,311/4,014,499\,B; wildlife 32/1,548/8,145/13 groups/2,039
+carcasses/13 species/42,639\,kg/569,061\,B); Fibonacci (insect 467/60/500/
+207,800/0.524\,kg/0.1780/400.2\,kg/3,087,272\,B; ecology 844/3,024/6,853/
+3,858,267\,B; wildlife 59/1,628/7,730/14 groups/2,048 carcasses/12
+species/45,341.5\,kg/602,445\,B); legacy (ecology 1,200/4,051/8,670/
+4,082,683\,B in 3.71\,s; insect 457/60/500/262,476/0.566\,kg/0.2047/
+467.0\,kg/3,079,704\,B in 14.41\,s; wildlife 92/1,712/9,695/30 groups/2,035
+carcasses/12 species/52,042\,kg/609,101\,B in 11.94\,s); disabled parity
+(Stage G 3.70\,s; ecology 427/3,829/7,311/6.2994e6\,kg/canopy 0.00404147/
+7 species/4,014,499\,B, matching Phase 15 disabled-parity population state
+with no insect/wildlife pass). Host wall times are host-dependent; Fibonacci
+and legacy overlapped the CPU benchmark/map builds. \code{make -j8 debug} is
+warning-free.

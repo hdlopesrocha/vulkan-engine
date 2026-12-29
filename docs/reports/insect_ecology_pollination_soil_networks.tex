@@ -1,0 +1,453 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\definecolor{flowcolor}{RGB}{70,110,160}
+\definecolor{ctxcolor}{RGB}{160,112,70}
+\definecolor{iocolor}{RGB}{80,130,90}
+\tikzset{
+  phase/.style={draw=flowcolor,fill=blue!4,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  ctx/.style={draw=ctxcolor,fill=orange!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  io/.style={draw=iocolor,fill=green!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  flow/.style={-{Latex[length=2mm]},draw=flowcolor,thick},
+  note/.style={draw=black!30,fill=gray!5,rounded corners=2pt,font=\scriptsize,align=left,inner sep=3pt}
+}
+\title{Vulkan Engine --- Insect Ecology, Pollination, Soil Organisms and Mycorrhizal Networks\\\large Phase 16 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Insect Ecology, Pollination, Soil Organisms and Mycorrhizal Networks: Phase 16 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} deterministic CPU persistent insect, pollinator,
+decomposer, soil-organism and mycorrhizal-network ecology over the existing
+terrain, environmental, climate, hydrology, surface-formation,
+ecological-evolution, wildlife, World Genesis, Open World and dynamic-SDF
+rendering architecture: data-driven invertebrate profiles, flowering and
+pollination service, individual/colony/spatial-population/soil-field/fungal-
+network representations, herbivory, decomposition/mineralization/organic carbon,
+mycorrhizal connectivity, food-web integration, climate response, persistence,
+hierarchical regions, procedural rendering with LOD/batching, Open World
+controls/inspection/14-channel debug maps, automated verification, benchmark,
+report and handbook evidence.\par
+\noindent\textbf{Prerequisite audit and missing dependency:} the repository was
+audited before implementation. Reused systems are
+\code{EnvironmentalField} (+ attached \code{ClimateField}/\code{HydrologyField}/
+\code{SurfaceFormationField}), Phase 14 \code{EcologicalWorld}/\code{EcologicalSample},
+Phase 15 \code{WildlifeWorld}/dynamic-SDF body override, Phase 10 species
+profiles, the existing \code{OpenWorldTerrainSettings}/World Genesis/Open World
+scene/widget/\code{MyApp} plumbing. No prior insect/pollination/soil-biota/
+fungal-network subsystem existed. Phase 7 geological material formation remains
+absent and is not fabricated.\par
+\noindent\textbf{New vs existing:} the new Vulkan-free simulation module lives
+under \fpath{src/world/insects/} (profile/catalogue/config, state PODs,
+\code{InsectEcologyWorld}, immutable \code{InsectRenderSnapshot}, 14-channel CPU
+debug maps). The renderer-side batcher lives under
+\fpath{src/render/passes/insects/}. Existing systems are extended narrowly:
+\code{EcosystemSpeciesProfile} gains flowering/pollination traits;
+\code{EcologicalWorld} gains pollination-service/soil-organic-carbon/
+invertebrate-impact APIs and strategy gating (default off); \code{WildlifeWorld}
+gains an optional \code{WildlifeInsectFoodProvider} hook; Open World settings,
+World Genesis Stage G, legacy \code{OpenWorldTerrain},
+\code{SceneContentBuilder}/\code{SceneDocumentScene},
+\code{OpenWorldTerrainWidget} and \code{MyApp} carry configuration, world,
+snapshot, runtime stepping and combined dynamic-SDF override selection. No new
+render pass, pipeline, binding, texture or per-insect GPU allocation is added;
+default-off preserves legacy behavior.\par
+\noindent\textbf{Evidence tags:} [M] measured benchmark/runtime/log data, [D]
+decoded diagnostic maps, [S] source/build inspection, [E] bounded estimate.
+Host wall times are host-dependent; runtime evidence is 1280$\times$720
+Maximum-quality debug-build smoke evidence only.
+
+\tableofcontents
+\newpage
+
+\section{Architecture and module separation}
+
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 7mm]
+\node[ctx] (env) {EnvironmentalField\\ClimateField/HydrologyField};
+\node[ctx,right=of env] (eco) {EcologicalWorld\\flowering/pollination/soil};
+\node[ctx,right=of eco] (wild) {WildlifeWorld\\food-web provider};
+\node[phase,below=of env] (profiles) {Invertebrate profiles\\18-profile catalogue};
+\node[phase,right=of profiles] (world) {InsectEcologyWorld\\individuals/colonies/populations/soil/network};
+\node[phase,right=of world] (metrics) {Metrics, samples\\inspection, debug maps};
+\node[io,below=of profiles] (snapshot) {InsectRenderSnapshot\\immutable CPU data};
+\node[io,right=of snapshot] (renderer) {InsectRenderer\\LOD/cull/cache/cap};
+\node[io,right=of renderer] (sdf) {DynamicSdfBodyGpu\\shared override};
+\draw[flow] (env) -- (eco);
+\draw[flow] (eco) -- (wild);
+\draw[flow] (env) -- (profiles);
+\draw[flow] (profiles) -- (world);
+\draw[flow] (eco) -- (world);
+\draw[flow] (world) -- (wild);
+\draw[flow] (world) -- (metrics);
+\draw[flow] (world) -- (snapshot);
+\draw[flow] (snapshot) -- (renderer);
+\draw[flow] (renderer) -- (sdf);
+\draw[flow] (world) -- (sdf);
+\end{tikzpicture}
+\end{center}
+
+The simulation is CPU-only and Vulkan-free. \code{InsectEcologyWorld} owns
+persistent state, cached derived fields, metrics, serialization and snapshots;
+the renderer never owns authoritative simulation state. The renderer writes
+only \code{DynamicSdfBodyGpu} records into the existing shared body override;
+\code{MyApp} combines wildlife and insect records under the single 2048-record
+limit. No new pass, pipeline, binding or GPU resource is introduced.
+
+\section{Data model, representations and hierarchy}
+
+\code{InvertebrateSpeciesProfile} defines 12 categories and five
+representations: \textbf{individual} (visible/behaviourally important insects),
+\textbf{colony} (social bees/ants), \textbf{spatial population} (small
+organisms such as aphids/woodlice and distant aggregated individuals),
+\textbf{soil field} (earthworms, microorganisms, saprotrophic fungi as
+aggregated biomass/activity) and \textbf{fungal network} (mycorrhizal fungi as
+local spatial graph nodes/edges). The default catalogue has 18 sanitized
+profiles covering honeybee, bumblebee, meadow butterfly, hawkmoth, hoverfly,
+flower beetle, red wood ant, aphid, grasshopper, ladybird, ground beetle, dung
+beetle, woodlouse, carrion fly, earthworm, soil bacteria, saprotrophic fungi
+and mycorrhizal fungi. Profiles are extensible data; the core does not
+hard-code a species.
+
+Persistent state includes \code{InsectIndividual}, \code{InsectColony},
+\code{InsectPopulation}, \code{SoilBiotaCell} + per-species soil biomass,
+\code{MycorrhizalNetworkNode}/\code{MycorrhizalNetworkEdge}, per-cell/species
+flower resources, disturbances and region representation/loaded flags. Each
+entity has stable ids and region ownership. Detailed regions simulate
+individual-representation species as individuals; unloaded/outside-focus
+regions convert them to spatial populations and back, preserving total count
+and biomass exactly. Colony/soil/network models remain their own aggregate/graph
+representations across all regions. Region ids are \code{worldId:col:row};
+\code{worldId} derives from seed, bounds, region size and resolution.
+
+\section{Flowering, pollination and plant reproduction}
+
+\code{EcosystemSpeciesProfile} gains pollination strategy (self, wind, insect,
+mixed), flowering season window, nectar/pollen production, attractiveness,
+flower size, fruit production, pollination dependence and flower colour; all
+12 default ecosystem profiles carry differentiated values. \code{EcologicalWorld}
+stores per-species/cell pollination service (decaying exponentially) and soil
+organic carbon, and exposes \code{applyPollinationService()},
+\code{pollinationServiceAt()}, \code{speciesBiomassAt()},
+\code{soilOrganicCarbonAt()} and \code{applyInvertebrateImpact()}. With
+\code{pollinationRequired} enabled (set by \code{InsectEcologyWorld} when
+\code{pollinationGating} is on; default off for legacy parity), seed
+production is gated by strategy: self $=1$, wind $=0.85$, insect $=$ service,
+mixed $=(1-\text{dep})+\text{dep}\cdot\text{service}$. Self-pollinated and
+wind-pollinated plants therefore remain distinct from insect-dependent ones.
+
+Flower resource per cell/species is updated periodically from the seasonal
+flowering window, local plant biomass, attractiveness and climate/habitat
+factors; visitation and flower herbivory consume it. Pollinators choose the
+best local flowering cell within forage range by resource $\times$
+attractiveness $\times$ seasonal potential $\times$ proximity. On arrival they
+consume resource, gain energy, record visitation, and if carrying pollen from
+the same plant species deposit bounded pollination service weighted by
+efficiency and flower constancy. Switching plant species does not
+cross-pollinate; the pollinator carries the new species' pollen. Colonies and
+aggregated pollinator populations deposit bounded service proportional to
+foraging activity/workers/individuals. Activity combines temperature,
+moisture/drought, wind, precipitation, snow, activity-season window and
+diurnal/nocturnal/crepuscular/cathemeral day response; overwintering
+populations exist from initialization using broad climate/habitat suitability
+and become dormant/sheltered outside activity windows.
+
+\section{Insect behaviour, colonies and populations}
+
+\textbf{Individuals.} Deterministic hash-based aging/mortality, metabolism,
+stress/hydration and shelter response drive behaviour state machines:
+pollinators forage flowers, visit/deposit pollen, return home/nest after
+several visits and resume foraging; butterflies move between flowering
+patches; herbivores select host-plant cells, move, feed and rest; predators
+locate nearest prey within forage range, pursue and consume bounded prey
+biomass; decomposers select litter/deadwood/organic-rich cells and queue
+decomposition impacts; others wander within home range/rest. Movement uses
+profile speed and coarse-step motion compression
+(\code{kInsectMotionSecondsPerYear = 120}) with deterministic positions.
+
+\textbf{Colonies.} Social bees/ants aggregate workers, reproductives, brood,
+nectar/pollen/food reserves, health/stress, nest position/elevation and
+foraging/territory radius. Foraging searches flowers/prey/decomposer resources;
+bees collect food and deposit pollination; ants prey on nearby aggregate prey
+and scavenge decomposer resources. Food supports brood growth, worker
+recruitment and health; low food/weather stress raises mortality and reduces
+brood; overwintering reduces activity/reserves; mature food-rich colonies
+swarm/fission when below the colony cap, splitting workers/brood/reserves into a
+daughter colony.
+
+\textbf{Spatial populations.} Small organisms and aggregated distant
+individuals use bounded logistic growth with carrying capacity derived from
+profile density, cell area, host/litter factor and habitat; births/deaths are
+deterministic and preserve count/biomass. They apply bounded herbivory,
+pollination, decomposition and predation effects.
+
+\section{Soil processes and mycorrhizal networks}
+
+Soil fields update at \code{soilUpdateIntervalYears}: microbial, saprotrophic
+fungal and earthworm biomass follows bounded logistic growth/mortality toward a
+climate/habitat/organic-matter carrying capacity. Activity drives decomposition
+demand proportional to biomass, decomposition rate/efficiency and activity;
+litter/deadwood removal, mineralized nutrient, organic carbon deposit and soil
+disturbance are queued per cell and applied via
+\code{EcologicalWorld::applyInvertebrateImpact()} so actual removal is clamped
+against real local pools. Derived fields expose microbial/fungal/earthworm/
+mycorrhizal biomass, soil activity, decomposition rate, organic carbon and
+turnover; no full biochemical simulator is attempted. Worlds larger than 1024
+soil cells process a rotating bounded chunk per interval with per-cell elapsed
+time, keeping one step bounded while preserving aggregate decomposition demand.
+
+Mycorrhizal nodes occupy compatible host-plant cells (up to
+\code{maxNetworkNodes}) with colonization, fungal biomass, activity,
+compatibility, moisture and age; local undirected edges connect active nodes
+within \code{networkEdgeRadiusMeters} (up to \code{maxNetworkEdges}, at most
+three nearest local neighbours per update). Updates at
+\code{networkUpdateIntervalYears} grow colonization/biomass with host biomass,
+moisture/activity and compatibility, decay under stress/drought/frost/
+disturbance, and connect/strengthen nearby active nodes. Nutrient/health
+exchange is a bounded host-cell proxy (\code{mycorrhizalNutrientBoost}/
+\code{plantHealthBoost}); connectivity is the fraction of active nodes with at
+least one edge. No plant-to-plant signalling or speculative communication is
+simulated; the debug map visualizes established colonization/connectivity only.
+
+\section{Food-web integration and climate/disturbance response}
+
+Predatory insects consume herbivorous/decomposer prey individuals/populations;
+ant colonies prey/scavenge within territory. \code{InsectEcologyWorld}
+implements \code{WildlifeInsectFoodProvider}: it reports local edible
+individuals/populations/colony foragers (10\% worker fraction) and bounded 5\%
+soil decomposer biomass according to explicit
+\code{consumedByWildlifeSpeciesIds}, and removes bounded actual biomass on
+consumption, recording wildlife-consumed total/food-web transfers.
+\code{WildlifeWorld::setInsectFoodProvider()} optionally uses the provider for
+species with insect/scavenge diet; null preserves exact Phase 15 behavior.
+World Genesis Stage G and legacy Open World wire it automatically.
+
+\code{applyDisturbance()} handles drought (climate drought stress, hydration/
+health/soil/network stress), lethal windthrow/fire/mortality (deterministic
+probability by seed/id/falloff, biomass removal) and generic stress/shelter
+across individuals/colonies/populations/soil/network, records bounded history
+and refreshes caches. \code{setClimateForcing()} applies temperature/
+precipitation/moisture/drought offsets and refreshes cell caches immediately.
+
+\section{Persistence, determinism and hierarchy}
+
+All stochastic choices use deterministic splitmix/hash streams seeded by world
+seed, cell/region, species, subsystem, attempt, entity id and step; there is no
+mutable global RNG. Stable iteration order and deterministic target
+tie-breaking make same-input worlds bit-identical (verified by serialized-state
+equality). Version 1 JSON serialization stores world id, config, time/step/
+revision, timers, climate forcing, totals/counters, all persistent entities,
+soil cells/biomass, network nodes/edges, flower resources, disturbances and
+region representation/loaded flags; derived caches, metrics and snapshots are
+excluded and rebuilt. World id is validated on restore and next IDs advance
+past restored maxima. Named bounded checkpoints store serialized state;
+reset/replay restore internal state and the coupled ecology snapshot captured
+at initialization. Detailed/aggregate conversions preserve count and biomass;
+region loaded/unloaded and detail-focus transitions follow configured radii.
+
+\section{Open World, renderer and UI integration}
+
+\code{OpenWorldTerrainSettings::insectEcology} is serialized under
+\code{terrainConfiguration.insectEcology} and forwarded to
+\code{WorldGenerationConfig}. Stage G creates insects after ecology and before
+wildlife, derives stage seed stream 3, wires the wildlife food provider,
+publishes \code{WorldGenerationData::insectEcologyWorld}/\code{insectRenderSnapshot},
+and participates in hash/invalidation/cache/reuse/cancel/memory reporting.
+Legacy Open World runs the same order; \code{SceneContentBuilder}/
+\code{SceneDocumentScene}/\code{OpenWorldTerrain} forward world and snapshot.
+
+\code{InsectRenderer} converts the immutable snapshot into near/mid/far
+procedural \code{DynamicSdfBodyGpu} primitives for individuals (abdomen/thorax/
+head/legs/wings/antennae/flight trail), colony entrance mounds and count-scaled
+swarm/aggregate markers, with frustum culling, distance/quality LOD, stable-id
+pose cache reuse and shared body cap. Small insects are visually exaggerated to
+a minimum procedural size for visibility. \code{MyApp::updateInsectEcologyRuntime()}
+steps the active world with a bounded accumulator, republishes snapshots on
+revision change, and combines wildlife + insect bodies under the existing
+2048-record override.
+
+\code{OpenWorldTerrainWidget} exposes enable/warm-up/runtime, pollinator/insect/
+colony/soil/decomposition/herbivory/fungal/mycorrhizal controls and toggles,
+caps/intervals, render quality/LOD/body cap, climate forcing, hierarchy, species
+mask/scales, applied metrics, reset/pause/resume/step/advance 1/5 years/focus
+detail, location/entity inspection and all 14 CPU debug channels.
+
+\section{Verification, scenario and measured evidence}
+
+\paragraph{Acceptance suite.} \fpath{scripts/test_insect_ecology.sh} passes
+126 checks with zero failures: config/profile/catalogue/JSON/Open World/World
+Genesis integration; flowering/pollination/ecology feedback; seasonal activity;
+colonies/foraging/swarming; herbivory; predator-prey; soil decomposition/
+mineralization/organic carbon; mycorrhizal network updates; drought/disturbance;
+climate forcing; wildlife provider direct/runtime consumption; hierarchy
+count/biomass preservation; serialization/checkpoints/replay/reset; renderer
+snapshot/batching/LOD/cache/culling/cap; all 14 debug maps.
+
+\paragraph{Pollinator-removal scenario.} Two identical Grassland ecologies are
+established for 1 year, then stepped for 7 years at 1/8-year intervals with
+insect ecology enabled and pollination gating on: the control has pollinators
+(\code{pollinatorDensity=4}, colony/scale 4/5), while the treatment removes
+pollinators (\code{pollinatorDensity=0}). Control: 917 flower visits,
+pollination success 0.0462, seed bank 74.26, plant reproductive success higher;
+treatment: 0 visits, pollination success 0.0379 (mixed-strategy baseline),
+seed bank 72.23. Removing pollinators measurably reduces plant reproduction
+over time while self/wind/mixed strategies remain distinct.
+
+\paragraph{Benchmark.} \fpath{scripts/bench_insect_ecology.sh} writes
+\fpath{logs/insect-ecology/benchmark/} \fpath{insect_ecology_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2}, 29 December
+2026; host-dependent; peak RSS 44,300\,KiB).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Phase 16 CPU benchmark summary [M]. Step/init/render times are
+host-dependent; counts/memory are portable.}
+\label{tab:insect-bench}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Case & Init ms & Step ms & Ind. & Colonies & Pop. & Memory B \\
+\midrule
+density 0.5$\times$, 512 m & 9.25 & 1.771 & 55 & 2 & 578 & 565,194 \\
+density 1$\times$, 512 m & 8.52 & 1.799 & 105 & 3 & 578 & 587,002 \\
+density 2$\times$, 512 m & 9.28 & 1.887 & 296 & 3 & 578 & 690,842 \\
+density 4$\times$, 512 m & 10.18 & 2.215 & 852 & 6 & 578 & 889,098 \\
+interval 1/24 yr & 12.14 & 1.663 & 112 & 3 & 578 & 586,650 \\
+interval 1/12 yr & 8.27 & 1.761 & 105 & 3 & 578 & 587,002 \\
+interval 1/6 yr & 6.88 & 2.227 & 92 & 3 & 578 & 586,826 \\
+interval 1/2 yr & 4.60 & 2.187 & 0 & 3 & 242 & 563,898 \\
+hierarchical 2048 m & 71.26 & 14.344 & 1742 & 3 & 2178 & 2,117,032 \\
+flat 2048 m & 72.30 & 14.087 & 1742 & 3 & 2178 & 2,117,032 \\
+ecology-coupled 512 m & 28.39 & 6.828 & 105 & 3 & 578 & 637,866 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Density scaling increases total population from 7,717 to 26,494 and serialized
+state from 0.78 to 1.39\,MB while step stays ~1.8--2.2\,ms; renderer build is
+0.02--0.04\,ms with cached pose reuse 0.009--0.017\,ms. Increasing the
+simulation interval to 1/2 year reduces temporal/locomotion resolution and
+extinguished short-lived individuals after 4 simulated years (0 individuals, 3
+colonies/242 populations remain); this is documented as a coarse-interval
+limitation. The 2048\,m hierarchical/flat worlds hold 180,584 total insects
+with 1089 network nodes/2112 edges in ~2.1\,MB; snapshot 0.081--0.082\,ms,
+renderer 0.055--0.058\,ms (pose reuse 0.044--0.045\,ms). The ecology-coupled
+512\,m case initializes in 28.39\,ms, steps in 6.83\,ms and holds 14,338 total
+insects in 0.61\,MB state.
+
+\paragraph{Diagnostic maps.} \fpath{scripts/generate_insect_ecology_maps.sh}
+writes 14 PPM channels at 128$\times$128 under
+\fpath{logs/insect-ecology/maps/} from a persistent 289-node mycorrhizal
+network fixture (121 individuals, 3 colonies, 578 populations, 10,756 total
+insects, 60.39\,kg cumulative decomposition, 0.0155 mean pollination success).
+
+\paragraph{Regressions.} Phase 14 persistent living worlds (149 checks), Phase
+10 ecosystem field (312 checks) and Phase 15 wildlife (197 checks) pass; a
+latent newborn \code{deadMask} out-of-bounds read in Phase 15
+\code{WildlifeWorld::runStepImpl()} was found and fixed during regression
+testing, making predator-prey coexistence deterministic independent of heap
+layout.
+
+\paragraph{Maximum-quality runtime.} [M] Four 1280$\times$720 Maximum-quality
+debug-build headless scenes were run from \fpath{bin/} with
+\code{VULKAN\_GRAPHICS\_QUALITY=maximum}, \code{VULKAN\_SCENE=...} and
+\code{VULKAN\_BENCH\_EXIT\_AFTER=3}. Evidence and screenshots are under
+\fpath{logs/insect-ecology/runtime/}; results are summarized in
+Section~\ref{sec:runtime} and all runs are validation-clean.
+
+\section{Limitations}
+
+Biological rates, climate responses, pollination efficiency, decomposition and
+mycorrhizal exchange are deterministic bounded approximations, not calibrated
+ecophysiology or a full biochemical simulator. The default catalogue has 18
+representative profiles. Flowering/activity windows use a simplified
+continuous-year seasonal model; lifecycle stages/overwintering are simplified.
+Small organisms and soil microbes/fungi/earthworms are aggregated per cell;
+distant individual species convert to spatial populations without individual
+identity. Coarse simulation intervals reduce temporal/locomotion resolution.
+Mycorrhizal networks are local spatial graphs with bounded exchange proxies; no
+plant-to-plant signalling or speculative communication is implemented. Impacts
+are bounded per ecological cell; vegetation placement is not re-run directly.
+Food-web transfer is bounded local biomass exchange, not a full energetic
+wildlife model. Renderer primitives are compact procedural approximations with
+intentional visual exaggeration for tiny insects; aggregated swarms use
+count-scaled markers. AMD Radeon 680M shares the existing 2048-body
+dynamic-SDF budget. Phase 7 geological material formation remains absent.
+
+\section{Runtime evidence}
+\label{sec:runtime}
+\paragraph{Maximum-quality runtime scenes.} [M] Four 1280$\times$720 Maximum-quality debug-build headless runs (\code{VULKAN\_GRAPHICS\_QUALITY=maximum}, \code{VULKAN\_BENCH\_EXIT\_AFTER=3}, validation enabled) were run from \fpath{bin/} with logs and exit screenshots under \fpath{logs/insect-ecology/runtime/}; all four reached the capture frame and exited cleanly with 0 validation errors. Table~\ref{tab:insect-runtime} summarizes the persistent insect ecology published by each scene.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3.2pt}
+\caption{Phase 16 Maximum-quality runtime insect ecology metrics [M]. Stage G times are host-dependent; counts, biomass and memory are state-dependent.}
+\label{tab:insect-runtime}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Scene & Ind. & Col. & Pop. & Total & Poll. & Decomp. kg & Memory B & Errors \\
+\midrule
+Classic fBM & 459 & 60 & 500 & 233,573 & 0.2032 & 563.9 & 3,087,272 & 0 \\
+Fibonacci Curves & 467 & 60 & 500 & 207,800 & 0.1780 & 400.2 & 3,087,272 & 0 \\
+Legacy Open World & 457 & 60 & 500 & 262,476 & 0.2047 & 467.0 & 3,079,704 & 0 \\
+Disabled parity & -- & -- & -- & -- & -- & -- & -- & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Host wall times are host-dependent; Classic Stage G completed in the clean run (30,896.9\,ms), while Fibonacci and legacy overlapped the standalone CPU benchmark/map builds, so timing values are reported in the bullets with that caveat. All four scenes reached the capture frame, saved a 1280$\times$720 exit screenshot and emitted 0 validation errors.
+
+\begin{itemize}
+\item \textbf{Classic fBM} (\fpath{insect-classic.log}): Stage G 30,896.9\,ms; ecology 427/3,829/7,311/4,014,499\,B; insect ecology 459 individuals/60 colonies/500 populations/233,573 total, 0.547172 kg biomass, pollination 0.2032, decomposition 563.922 kg, 3,087,272\,B; wildlife 32 individuals/1,548 cohorts/8,145 population/13 groups/2,039 carcasses/13 species/42,639 kg/569,061\,B; 0 validation errors; screenshot saved.
+\item \textbf{Fibonacci Curves} (\fpath{insect-fibonacci.log}): Stage G 67,185.7\,ms; ecology 844/3,024/6,853/3,858,267\,B; insect ecology 467 individuals/60 colonies/500 populations/207,800 total, 0.523524 kg biomass, pollination 0.1780, decomposition 400.194 kg, 3,087,272\,B; wildlife 59 individuals/1,628 cohorts/7,730 population/14 groups/2,048 carcasses/12 species/45341.5 kg/602,445\,B; 0 validation errors; screenshot saved.
+\item \textbf{Legacy Open World} (\fpath{insect-legacy.log}): ecology 1,200/4,051/8,670/4,082,683\,B (load 3,705.8\,ms); insect ecology 457 individuals/60 colonies/500 populations/262,476 total, 0.566124 kg biomass, pollination 0.2047, decomposition 466.99 kg, 3,079,704\,B; wildlife 92 individuals/1,712 cohorts/9,695 population/30 groups/2,035 carcasses/12 species/52,042 kg/609,101\,B (load 11,942.5\,ms); 0 validation errors; screenshot saved.
+\item \textbf{Disabled parity} (\fpath{parity-disabled-classic.log}): insect ecology and wildlife disabled; Stage G 3,697.3\,ms; ecology 427 organisms/3,829 cohorts/7,311 population/6.2994e+06 kg/canopy 0.00404147/7 species/4,014,499\,B; output matches Phase 15 disabled-parity ecological state exactly (memory increases with new Phase 16 fields); no insect/wildlife pass; 0 validation errors; screenshot saved.
+\end{itemize}
+
+\section{Reproducibility and evidence map}
+
+\begin{longtable}{@{}L{3.5cm}L{11.5cm}@{}}
+\toprule
+Evidence & Location \\
+\midrule
+Specification & \fpath{docs/specs/insect-ecology-pollination-soil-networks.md} \\
+Acceptance suite & \fpath{tests/insect_ecology_test.cpp}, \fpath{scripts/test_insect_ecology.sh}, \fpath{logs/insect-ecology/tests/} \\
+Benchmark & \fpath{tests/insect_ecology_benchmark.cpp}, \fpath{scripts/bench_insect_ecology.sh}, \fpath{logs/insect-ecology/benchmark/} \\
+Debug maps & \fpath{tests/insect_ecology_debug_maps.cpp}, \fpath{scripts/generate_insect_ecology_maps.sh}, \fpath{logs/insect-ecology/maps/} \\
+Runtime scenes & \fpath{logs/insect-ecology/scenes/}, \fpath{logs/insect-ecology/runtime/} \\
+Simulation module & \fpath{src/world/insects/README.md}, \fpath{src/world/insects/API.md} \\
+Renderer module & \fpath{src/render/passes/insects/README.md}, \fpath{src/render/passes/insects/API.md} \\
+Handbook & \fpath{docs/handbook/chapters/world/18-scenes-and-worlds.tex}, chapters 21/23/24/25/26 \\
+\bottomrule
+\end{longtable}
+
+\end{document}

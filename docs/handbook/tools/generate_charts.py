@@ -501,6 +501,49 @@ def chart_wildlife_ecosystem() -> None:
     save(fig, "wildlife-ecosystem.png")
 
 
+def chart_insect_ecology() -> None:
+    """Phase 16 CPU benchmark (insect/pollination/soil/fungal ecology)."""
+    density_labels = ["0.5x", "1x", "2x", "4x"]
+    density_step = [1.771, 1.799, 1.887, 2.215]
+    density_mem = [565194 / 1048576.0, 587002 / 1048576.0,
+                   690842 / 1048576.0, 889098 / 1048576.0]
+    density_pop = [7717, 13062, 19835, 26494]
+    interval_labels = ["1/24 yr", "1/12 yr", "1/6 yr", "1/2 yr"]
+    interval_step = [1.663, 1.761, 2.227, 2.187]
+    interval_pop = [9842, 13062, 16742, 701]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.7))
+    x = np.arange(len(density_labels))
+    ax1.bar(x - 0.18, density_step, width=0.36, color=BLUE,
+            label="step (ms)")
+    ax1.set_xticks(x, density_labels)
+    ax1.set_ylabel("Simulation step (ms)")
+    ax1.set_ylim(0, 3.0)
+    ax1b = ax1.twinx()
+    ax1b.bar(x + 0.18, density_mem, width=0.36, color=ORANGE,
+             label="state memory (MiB)")
+    ax1b.set_ylabel("Memory (MiB)")
+    ax1b.grid(False)
+    ax1.set_title("Population scale (512 m, 8 steps)")
+    ax2.bar(x - 0.18, interval_step, width=0.36, color=GREEN,
+            label="step (ms)")
+    ax2.set_xticks(x, interval_labels)
+    ax2.set_ylabel("Simulation step (ms)")
+    ax2.set_ylim(0, 3.0)
+    ax2b = ax2.twinx()
+    ax2b.plot(x + 0.18, interval_pop, color=CYAN, marker="o",
+              label="total population")
+    ax2b.set_ylabel("Total population")
+    ax2b.grid(False)
+    ax2.set_title("Simulation interval (8 steps)")
+    l1, lb1 = ax1.get_legend_handles_labels()
+    l2, lb2 = ax1b.get_legend_handles_labels()
+    ax1.legend(l1 + l2, lb1 + lb2, fontsize=7, loc="upper left")
+    l3, lb3 = ax2.get_legend_handles_labels()
+    l4, lb4 = ax2b.get_legend_handles_labels()
+    ax2.legend(l3 + l4, lb3 + lb4, fontsize=7, loc="upper right")
+    save(fig, "insect-ecology.png")
+
+
 def main() -> None:
     chart_pipeline_startup()
     chart_forest_scaling()
@@ -508,6 +551,7 @@ def main() -> None:
     chart_hydrological_evolution()
     chart_persistent_living_worlds()
     chart_wildlife_ecosystem()
+    chart_insect_ecology()
     chart_source_inventory()
     architecture_graph()
     chart_frame_passes()

@@ -364,3 +364,10 @@ Phase 15 adds an optional persistent wildlife and animal ecosystem simulation
 World/World Genesis and existing ecological/environmental fields; see
 `docs/specs/wildlife-ecosystem-simulation.md` and
 `docs/reports/wildlife_ecosystem_simulation.tex`.
+
+Phase 16 adds an optional persistent insect, pollination, soil-organism and
+mycorrhizal-network ecology (`src/world/insects/` +
+`src/render/passes/insects/`) integrated with Open World/World Genesis, the
+existing ecological world's flowering/pollination/soil state and wildlife
+food-web provider; see `docs/specs/insect-ecology-pollination-soil-networks.md`
+and `docs/reports/insect_ecology_pollination_soil_networks.tex`.

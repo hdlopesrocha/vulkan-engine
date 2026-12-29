@@ -1,0 +1,44 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=4.2cm] (profiles) at (2.2,7.6)
+    {\textbf{Data-driven profiles}\\ \code{InvertebrateSpeciesProfile} + 18-profile catalogue (12 categories, 5 representations, climate/foraging/herbivory/decomposition/colony/network traits); \code{InsectEcologyConfig} JSON};
+  \node[phase,text width=4.2cm] (inputs) at (7.7,7.6)
+    {\textbf{Existing inputs}\\ \code{EnvironmentalField} + climate/hydrology; optional \code{EcologicalWorld} plant biomass/flower/pollination service; \code{applyInvertebrateImpact()}; \code{WildlifeInsectFoodProvider}};
+  \node[phase,text width=4.2cm] (plumbing) at (13.2,7.6)
+    {\textbf{World plumbing}\\ World Genesis Stage G / legacy Open World; \code{terrainConfiguration.insectEcology}; stage seed stream 3, hash/cache/cancel/memory; widget + MyApp};
+  \node[phase,text width=4.2cm] (state) at (2.2,4.5)
+    {\textbf{Persistent state}\\ stable-ID individuals, social colonies, spatial populations, aggregated soil cells, mycorrhizal network nodes/edges, flower resources, disturbances, region hierarchy, checkpoints};
+  \node[phase,text width=4.2cm] (process) at (7.7,4.5)
+    {\textbf{Deterministic simulation}\\ pollinator foraging/return/pollen carry; herbivory/predation/decomposition; colony brood/recruitment/swarming; periodic soil/mineralization/organic carbon; mycorrhizal growth/decay; climate response};
+  \node[phase,text width=4.2cm] (inspect) at (13.2,4.5)
+    {\textbf{Inspection/metrics}\\ cached metrics, location/entity inspection, 14 CPU debug channels, stable world/region IDs, versioned serialization/checkpoints/replay};
+  \node[io,text width=4.2cm] (snapshot) at (2.2,1.2)
+    {\textbf{Immutable snapshot}\\\code{InsectRenderSnapshot}: individuals, colony entrance markers, swarm/aggregate markers, stable IDs, LOD/render settings; plain CPU data};
+  \node[io,text width=4.2cm] (renderer) at (7.7,1.2)
+    {\textbf{CPU batcher}\\ \code{InsectRenderer}: frustum culling, near/mid/far LOD, procedural capsule/ellipsoid bodies, wing/leg animation, pose cache, shared body cap};
+  \node[io,text width=4.2cm] (sdf) at (13.2,1.2)
+    {\textbf{Existing dynamic-SDF path}\\ \code{OctreeRaymarchRenderer::setDynamicSdfBodiesOverride()} + shared \code{DynamicSdfBodyGpu} upload combined with wildlife under 2048 bodies; no new pass/binding/texture};
+  \draw[flow] (profiles) -- (inputs);
+  \draw[flow] (inputs) -- (plumbing);
+  \draw[flow] (profiles) -- (state);
+  \draw[flow] (inputs) -- (process);
+  \draw[flow] (state) -- (process);
+  \draw[flow] (process) -- (inspect);
+  \draw[flow] (process) -- (snapshot);
+  \draw[flow] (snapshot) -- (renderer);
+  \draw[flow] (renderer) -- (sdf);
+  \draw[flowd] (inspect) -- (state);
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-1.5)
+    {Simulation is CPU-only, renderer-independent and persistent across visibility, unloaded regions and GPU recreation; insects/soil/fungi are bounded per-cell/network approximations, no terrain SDF mutation};
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-2.35)
+    {Explicit approximations: biological rates, seasonal/day activity windows, coarse-step motion compression, aggregated microorganisms/fungi, mycorrhizal exchange proxies (no signalling claims); Phase 7 formation remains absent};
+\end{tikzpicture}
+\caption{Phase 16 insect, pollination, soil and fungal ecology: data-driven
+invertebrate profiles and existing environmental/ecological inputs feed
+persistent individuals/colonies/populations/soil cells/mycorrhizal network
+state and deterministic pollination, herbivory, decomposition, nutrient and
+food-web processes; cached metrics/debug maps and an immutable render snapshot
+feed the existing shared dynamic-SDF body path through a CPU procedural batcher.}
+\label{fig:insect-ecology}
+\end{figure}

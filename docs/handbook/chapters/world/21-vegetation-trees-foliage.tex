@@ -1132,3 +1132,16 @@ run the vegetation placement pipeline directly. Wildlife rendering is
 independent of vegetation placement and reuses the existing shared dynamic-SDF
 body override through \code{WildlifeRenderer}; see chapter 18 and
 \fpath{src/world/wildlife/README.md}.
+
+
+\paragraph{Phase 16 insect/pollination/soil coupling.}
+\code{EcologicalWorld} adds default-off pollination gating by species strategy,
+per-species/cell pollination service, soil organic carbon and bounded
+\code{applyInvertebrateImpact()} (leaf/flower/fruit/root herbivory, litter/
+deadwood decomposition, mineralization, organic carbon, disturbance,
+mycorrhizal nutrient/health boost); \code{EcologicalSample} exposes soil
+organic carbon and pollination service. \code{InsectEcologyWorld} consumes
+plant biomass/flower potential, deposits same-species pollination service and
+flushes bounded impacts once per step; \code{EcosystemSpeciesProfile} gains
+flowering/pollination traits. See chapter 18 and
+\fpath{src/world/insects/README.md}.

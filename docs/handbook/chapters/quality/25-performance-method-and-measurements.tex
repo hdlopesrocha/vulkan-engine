@@ -1260,6 +1260,42 @@ Host wall times are host-dependent; counts/memory are in the report tables.}
 \label{fig:wildlife-ecosystem-benchmark}
 \end{figure}
 
+\section{Insect ecology measurements (Phase 16)}
+
+\fpath{scripts/bench_insect_ecology.sh} writes
+\fpath{logs/insect-ecology/benchmark/insect_ecology_benchmark.json} (host AMD
+Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2}, 29 December 2026;
+host-dependent; peak RSS 44,300\,KiB). On the 512\,m world at 32\,m resolution,
+density 0.5$\times$/1$\times$/2$\times$/4$\times$ steps take
+1.771/1.799/1.887/2.215\,ms with total populations
+7,717/13,062/19,835/26,494 (individuals 55/105/296/852), colonies 2/3/3/6,
+578 populations, memory 565,194/587,002/690,842/889,098\,B and serialized
+state 0.78/0.82/0.97/1.39\,MB; renderer build is 0.025/0.029/0.024/0.040\,ms
+with cached pose reuse 0.009/0.012/0.012/0.017\,ms. Interval
+1/24/1/12/1/6/1/2\,yr at fixed 8 steps takes 1.663/1.761/2.227/2.187\,ms with
+total populations 9,842/13,062/16,742/701 (individuals 112/105/92/0); the
+coarse 1/2\,yr interval reduces temporal/locomotion resolution and
+extinguishes short-lived individuals, documented as a limitation. The 2048\,m
+hierarchical and flat worlds (64\,m, 6 steps) initialize in
+71.26/72.30\,ms, step in 14.344/14.087\,ms, hold 180,584 total insects
+(1,742 individuals, 2,178 populations, 3 colonies, 1,089 network nodes/2,112
+edges) in 2,117,032\,B, snapshot in 0.081/0.082\,ms and render in
+0.055/0.058\,ms (pose reuse 0.044/0.045\,ms). The 512\,m ecology-coupled case
+initializes in 28.39\,ms, steps in 6.828\,ms and holds 14,338 total insects in
+637,866\,B. Full tables and limitations are in
+\fpath{docs/reports/insect_ecology_pollination_soil_networks.tex}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/charts/insect-ecology.png}
+\caption{Phase 16 CPU benchmark (host AMD Ryzen 9 6900HX, g++ 13.3
+\code{-O2}): population-scale step/memory and simulation-interval step/total
+population on the 512\,m world; values from
+\fpath{logs/insect-ecology/benchmark/insect_ecology_benchmark.json}. Host wall
+times are host-dependent; counts/memory are in the report tables.}
+\label{fig:insect-ecology-benchmark}
+\end{figure}
+
 \section{Geological time evolution measurements (Phase 12)}
 
 \fpath{scripts/bench_geological_time_machine.sh} writes

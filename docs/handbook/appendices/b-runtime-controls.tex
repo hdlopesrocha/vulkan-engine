@@ -451,3 +451,21 @@ debug map). Runtime stepping uses the configured \code{simulationSpeed} and
 environment variable is introduced. Headless Maximum-quality verification uses
 the existing \code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_SCENE=...}
 and \code{VULKAN_BENCH_EXIT_AFTER=3} controls.
+
+
+\subsection*{Insect ecology runtime and verification controls (Phase 16)}
+\code{OpenWorldTerrainWidget} exposes the Insect, Pollination, Soil and Fungal
+Ecology section (enable/warm-up/runtime scale/speed, pollinator/insect/colony/
+soil/decomposition/herbivory/fungal/mycorrhizal scales and toggles, caps/
+update intervals, render quality/LOD/body cap, climate response/forcing,
+hierarchy radii/focus, species mask/per-species scales, applied metrics,
+focus/reset/pause/resume/step/advance 1/5 years, sample/nearest-entity
+inspection and 14-channel CPU debug map). Runtime stepping uses configured
+\code{simulationSpeed} and \code{runtimeTimeScale} with a bounded two-step-per-
+frame accumulator; no new environment variable is introduced. Headless
+Maximum-quality verification uses existing
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_SCENE=...} and
+\code{VULKAN_BENCH_EXIT_AFTER=3}. Dedicated scripts:
+\fpath{scripts/test_insect_ecology.sh},
+\fpath{scripts/bench_insect_ecology.sh} and
+\fpath{scripts/generate_insect_ecology_maps.sh}.

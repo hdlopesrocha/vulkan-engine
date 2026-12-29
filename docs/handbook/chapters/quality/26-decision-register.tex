@@ -1670,6 +1670,66 @@ disabled-parity evidence live under \fpath{logs/wildlife-ecosystem/};
 \fpath{tests/wildlife_ecosystem_benchmark.cpp},
 \fpath{tests/wildlife_ecosystem_debug_maps.cpp}.
 
+\paragraph{ADR-61 --- Optional Phase 16 insect ecology, pollination, soil organisms and mycorrhizal networks (\statusCurrent).}
+\textbf{Context:} Phases 1--15 provided environment/climate/hydrology/erosion/
+surface/ecosystem/ecological-evolution and wildlife systems plus the shared
+dynamic-SDF body override, but no persistent insect/pollinator/decomposer/
+soil-organism/fungal-network state, pollination service, soil organic carbon,
+mycorrhizal graph, insect renderer or Open World insect controls; Phase 7
+geological material formation remains absent. \textbf{Decision:} add a
+default-disabled Vulkan-free Phase 16 module under \fpath{src/world/insects/}
+with data-driven sanitized \code{InvertebrateSpeciesProfile} + 18-profile
+catalogue (12 categories, individual/colony/spatial-population/soil-field/
+fungal-network representations), \code{InsectEcologyConfig}
+(\code{terrainConfiguration.insectEcology}), persistent stable-ID
+\code{InsectEcologyWorld} (individuals, social colonies, spatial populations,
+aggregated soil cells/biomass, mycorrhizal network nodes/edges, flower
+resources, disturbances, hierarchy, deterministic hash streams, periodic soil/
+network/flower updates, climate/disturbance response, cached metrics/samples/
+inspection, versioned serialization/checkpoints/replay/reset, immutable
+\code{InsectRenderSnapshot}, 14-channel CPU debug maps) and
+\code{WildlifeInsectFoodProvider}. Extend \code{EcosystemSpeciesProfile} with
+flowering/pollination traits and \code{EcologicalWorld} with default-off
+pollination gating, pollination service, soil organic carbon and bounded
+\code{applyInvertebrateImpact()}; wire optional wildlife food-web transfer via
+\code{WildlifeWorld::setInsectFoodProvider()}. Add
+\fpath{src/render/passes/insects/InsectRenderer} for frustum-culled LOD
+procedural insect/colony/swarm bodies, stable-id pose cache and shared body cap
+into the existing \code{DynamicSdfBodyGpu} override; reuse
+\code{OctreeRaymarchRenderer} upload with no new pass/pipeline/binding/texture/
+per-insect GPU allocation. Integrate Open World settings/codec, World Genesis
+Stage G (seed stream 3, hash/cache/invalidation/cancel/memory, provider
+wiring), legacy \code{OpenWorldTerrain}, \code{SceneContentBuilder}/
+\code{SceneDocumentScene}, widget controls/inspection/14 debug channels and
+\code{MyApp} bounded runtime stepping/combined animal override. Fix the latent
+Phase 15 newborn \code{deadMask} out-of-bounds read discovered during
+regressions. \textbf{Consequences:} deterministic bounded approximations, not
+calibrated ecophysiology or a full biochemical simulator; 18 representative
+profiles; simplified seasonal/lifecycle/overwintering model; small organisms/
+soil organisms aggregated; coarse intervals reduce temporal/locomotion
+resolution; mycorrhizal networks are local graphs with bounded exchange proxies
+and no plant-signalling claims; bounded per-cell impacts (no terrain SDF
+mutation); procedural primitive visuals with visual exaggeration and
+count-scaled swarm markers; Phase 7 formation remains absent. Dedicated suite
+passes 126 checks and pollinator-removal scenario; regressions pass (ecosystem
+312, persistent living worlds 149, wildlife 197); benchmark/14-channel maps/
+Maximum-quality Classic/Fibonacci/legacy runtime and disabled-parity evidence
+live under \fpath{logs/insect-ecology/}; \code{make -j8 debug} is
+warning-free. \textbf{Evidence:}
+\fpath{docs/specs/insect-ecology-pollination-soil-networks.md},
+\fpath{docs/reports/insect_ecology_pollination_soil_networks.tex},
+\fpath{src/world/insects/}, \fpath{src/render/passes/insects/},
+\fpath{src/world/ecology/EcologicalInvertebrateImpact.hpp},
+\fpath{src/world/ecology/EcologicalWorld.*},
+\fpath{src/world/ecosystem/EcosystemPollinationStrategy.hpp},
+\fpath{src/world/wildlife/WildlifeInsectFoodProvider.hpp},
+\fpath{src/world/worldgen/WorldGenerationCoordinator.cpp},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.*},
+\fpath{src/app/MyApp.*}, \fpath{tests/insect_ecology_test.cpp},
+\fpath{tests/insect_ecology_benchmark.cpp},
+\fpath{tests/insect_ecology_debug_maps.cpp}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

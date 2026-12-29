@@ -2095,6 +2095,115 @@ formation remains absent. See
 \fpath{src/world/wildlife/README.md} and
 \fpath{src/render/passes/wildlife/README.md}.
 
+\subsection{Insect ecology, pollination, soil organisms and mycorrhizal networks (Phase 16)}
+\input{figures/tikz/insect-ecology.tex}
+The Phase 16 Vulkan-free extension in \fpath{src/world/insects/} adds the
+small-organism/soil/fungal layer. \code{InvertebrateSpeciesProfile} (18
+sanitized catalogue profiles across 12 categories) selects individual, colony,
+spatial-population, soil-field or fungal-network representation and carries
+climate/activity tolerances, foraging/herbivory/predation/decomposition/soil/
+mycorrhizal rates, life-history, colony and network traits.
+\code{InsectEcologyConfig} (default disabled,
+\code{terrainConfiguration.insectEcology}) carries seed, resolution, time step,
+warm-up/runtime scale, process scales/toggles, caps, update intervals,
+hierarchy radii/focus, render quality/LOD/body cap, climate forcing, species
+mask and per-species scales. \code{InsectEcologyWorld} owns stable-ID
+individuals, social colonies (workers/brood/reserves/health/nest/territory/
+swarming), spatial populations, aggregated soil cells/biomass, mycorrhizal
+nodes/edges, flower resources, disturbances, region representation and derived
+metrics/samples/inspection/14-channel debug maps. No GPU resource is owned by
+the simulation.
+
+\paragraph{Flowering and pollination.} \code{EcosystemSpeciesProfile} gains
+self/wind/insect/mixed pollination strategies, flowering season windows,
+nectar/pollen/attractiveness/size/fruit/dependence/colour traits. Pollinators
+choose local flowering cells by resource, attractiveness, season and
+proximity; visitation consumes flower resource and deposits same-species
+pollen service into the coupled \code{EcologicalWorld}. With
+\code{pollinationRequired} enabled (set by insect ecology when
+\code{pollinationGating} is on; default false preserves Phase 10/14/15
+parity), seed production is gated by strategy: self 1, wind 0.85, insect =
+service, mixed $(1-\text{dep})+\text{dep}\cdot\text{service}$.
+\code{EcologicalWorld} exposes \code{applyPollinationService()},
+\code{pollinationServiceAt()}, \code{speciesBiomassAt()},
+\code{soilOrganicCarbonAt()} and \code{applyInvertebrateImpact()};
+\code{EcologicalSample} adds soil organic carbon and pollination service.
+Flower resources update at \code{flowerUpdateIntervalYears}; activity combines
+temperature, moisture/drought, wind, precipitation, snow, season window and
+day phase, so insects are not continuously active year-round.
+
+\paragraph{Behaviour, soil and mycorrhiza.} Individual state machines cover
+flower foraging/return, patch movement, host-plant feeding, prey pursuit/
+consumption, decomposer scavenging and shelter; movement uses deterministic
+coarse-step compression (\code{kInsectMotionSecondsPerYear = 120}). Colonies
+forage flowers/prey/decomposer resources within territory, allocate food to
+brood/recruitment, respond to weather/stress and swarm/fission when mature and
+food-rich below the colony cap. Spatial populations use bounded logistic growth
+with count/biomass preservation. Soil fields update periodically
+(\code{soilUpdateIntervalYears}) with microbial/fungal/earthworm biomass
+activity driving litter/deadwood decomposition, mineralization, organic carbon
+and soil disturbance via bounded per-cell ecological impacts (worlds above
+1024 cells update a rotating bounded chunk with per-cell elapsed time); no
+full biochemical simulator is attempted. Mycorrhizal nodes on compatible host cells
+form a local spatial graph (radius/caps, at most three nearest neighbours per
+update) whose colonization/biomass/activity grow with host/moisture and decay
+under stress; bounded nutrient/health exchange is applied to host cells.
+Connectivity is a colonization/connectivity diagnostic only; no plant
+signalling claims are made.
+
+\paragraph{Food web, hierarchy and persistence.} Predatory insects consume
+herbivorous/decomposer prey; ant colonies prey/scavenge within territory.
+\code{InsectEcologyWorld} implements \code{WildlifeInsectFoodProvider}
+(\code{availableInsectBiomassKg}/\code{consumeInsectBiomassKg}) over explicit
+wildlife-consumer relationships; \code{WildlifeWorld::setInsectFoodProvider()}
+optionally consumes bounded actual insect/soil-organism biomass for
+insect/scavenge diets, while null preserves Phase 15 behavior. Detailed regions
+simulate individual-representation species as individuals; unloaded/outside-
+focus regions convert to spatial populations and back preserving count/biomass
+exactly. All stochastic choices use deterministic splitmix/hash streams seeded
+by world seed/cell/region/species/subsystem/entity/step. Versioned JSON
+serialization stores persistent state/config/world-id/timers/counters and
+rebuilds derived caches; checkpoints/reset/replay restore state and coupled
+ecology snapshots. \code{applyDisturbance()} handles drought/lethal/generic
+stress; \code{setClimateForcing()} updates activity/habitat/soil/network
+response.
+
+\paragraph{Open World, renderer and UI.} \code{OpenWorldTerrainSettings::
+insectEcology} forwards through \code{WorldGenerationConfig}; World Genesis
+Stage G creates insects after ecology and before wildlife using stage seed
+stream 3, wires the wildlife food provider, stores
+\code{WorldGenerationData::insectEcologyWorld}/\code{insectRenderSnapshot} and
+participates in hash/invalidation/cache/cancel/memory. Legacy Open World runs
+the same order; \code{SceneContentBuilder}/\code{SceneDocumentScene}/
+\code{OpenWorldTerrain} forward world/snapshot. \code{InsectRenderer}
+(\fpath{src/render/passes/insects/}) culls by frustum, selects near/mid/far
+LOD, builds procedural capsule/ellipsoid insect bodies/colony entrance mounds/
+count-scaled swarm markers, caches stable-id poses and enforces the shared
+body cap; \code{MyApp::updateInsectEcologyRuntime()} steps from a bounded
+two-step accumulator and combines wildlife + insect bodies under the existing
+2048-record dynamic-SDF override. \code{OpenWorldTerrainWidget} provides
+controls/toggles/scales/intervals/hierarchy/climate/species, applied metrics,
+reset/pause/resume/step/advance 1/5 years/focus detail, sample/entity
+inspection and all 14 debug channels (pollinator activity, flower visitation,
+pollination success, flower availability, insect population, colony density,
+soil organism activity, decomposition rate, fungal biomass, organic matter
+turnover, mycorrhizal connectivity, herbivory pressure, food-web activity and
+plant reproductive success).
+
+\paragraph{Limitations.} Biological rates/climate responses/pollination/
+decomposition/mycorrhizal exchange are bounded approximations; the catalogue
+has 18 representative profiles; seasonal/lifecycle/overwintering states are
+simplified; small organisms/soil microbes/fungi/earthworms are aggregated;
+coarse intervals reduce temporal/locomotion resolution; mycorrhizal networks
+are local graphs with exchange proxies and no signalling; impacts are bounded
+per ecological cell; renderer primitives are visually exaggerated procedural
+approximations with count-scaled aggregate markers; Phase 7 geological
+material formation remains absent. See
+\fpath{docs/specs/insect-ecology-pollination-soil-networks.md},
+\fpath{docs/reports/insect_ecology_pollination_soil_networks.tex},
+\fpath{src/world/insects/README.md} and
+\fpath{src/render/passes/insects/README.md}.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM
