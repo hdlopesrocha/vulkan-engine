@@ -1,0 +1,1958 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\tagv}{\textsf{[V]}}
+\newcommand{\tags}{\textsf{[S]}}
+\newcommand{\tagt}{\textsf{[T]}}
+\newcommand{\taga}{\textsf{[A]}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Wind, Weather and Environmental Response for Procedural Vegetation:\\
+Species-Aware Hierarchical Motion, Seasonal Phenology and SDF-Compatible GPU Architecture}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Wind, Weather and Environmental Response for Procedural Vegetation},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+\section{Scope, evidence and hard constraints}
+
+This is an implementation specification for wind, weather and environmental
+response across the engine's procedural vegetation. It is a documentation and
+architecture deliverable: it changes no source, shader, asset, test, script or
+runtime behaviour. Direct inspection started at baseline commit
+\code{8d2cf482}; while this document was being written, concurrent commits
+\code{de2d1873} (species identity/layer foundation), \code{d0d3db70}
+(procedural species bark/wood profiles and shader filters) and
+\code{4d68c58c} (species leaf morphology, procedural leaf SDF and
+distribution) landed in the shared worktree, and some other agents had
+uncommitted work. Those changes are noted where they affect the assessment
+(this specification targets the actual landed \fpath{src/world/botanical/}
+domain rather than a proposed parallel folder); wind, weather coupling,
+hierarchical species motion, live phenology and wet/snow foliage response are
+still absent at the time of writing, so the wind/weather assessment below
+remains valid. Source at implementation time remains authoritative. The target is a practical, measurable system built on the
+engine's existing wind field, weather/season runtime, tree/plant/species data,
+leaf-card and SDF-repetition foliage pipelines, SDF branch octrees, impostors,
+procedural materials and climate fields. It deliberately does not introduce a
+new vegetation renderer, a fluid solver, per-leaf rigid-body physics or
+photographic textures.
+
+\paragraph{Evidence labels.} Statements are marked where useful as
+\tagv{} verified directly in the current repository (file paths cite the
+source), \tags{} required contract of this specification, \tagt{} a target or
+estimated budget that must be measured before being reported as achieved, and
+\taga{} an explicit assumption or calibration choice. No new performance,
+visual or accuracy number in this document is presented as a measurement.
+Historical numbers quoted from repository documentation are identified as
+such.
+
+\paragraph{Hard constraints.}
+\begin{enumerate}
+  \item Reuse the existing animation, weather, wind, vegetation, material and
+        rendering infrastructure; extend it at documented seams instead of
+        duplicating it. CPU manages configuration, caches and coarse spatial
+        grids; it never updates every animated plant, branch, leaf or flower
+        individually per frame.
+  \item Preserve the SDF-first architecture. Vegetation remains SDF
+        primitives (including SDF-repetition grass/leaf clusters), the existing
+        instanced leaf-card path and the existing baked impostor atlases. No
+        QEF, Marching Cubes, Surface Nets, Dual Contouring, mesh reconstruction
+        or triangle remeshing is introduced. No photographic texture dependency
+        is added. The legacy atlas path remains untouched for compatibility
+        where still present, while the companion layered/material
+        specifications move the new botanical path to procedural leaf
+        materials; this wind/environment response must work for both the
+        legacy atlas preview and the procedural botanical material path.
+  \item Avoid unnecessary physical simulation. No Navier--Stokes, aerodynamic
+        CFD, per-leaf spring network, per-branch rigid-body solve, droplet
+        collision or branch-fracture simulation is required for visual
+        acceptance. Procedural closed-form approximations are preferred where
+        they are visually equivalent.
+  \item Deterministic playback is mandatory: motion, seasons and environmental
+        response must be functions of the deterministic scene clock and stable
+        seeds, coherent across primary, shadow, reflection and refraction
+        queries, and reproducible in offline renders and across frame rates.
+  \item Wind must vary spatially across the world and temporally within the
+        canopy; it must never move every plant or every part of a plant in
+        lockstep.
+  \item River, weather and environmental documents that already own global
+        weather state stay authoritative. Vegetation consumes their published
+        state; the Botanical Lab previews it and adds species-level response
+        controls without creating a second weather simulation.
+\end{enumerate}
+
+\subsection{Relationship to companion botanical specifications}
+
+% PREREQUISITE-INTEGRATION-BEGIN
+This specification sits inside the botanical programme and was written after
+reading the submitted companion reports:
+\begin{itemize}
+  \item \fpath{docs/botanical_vegetation_architecture_audit.tex} (Task 01)
+        establishes the verified baseline: species/generator/card/impostor/SDF
+        paths, procedural material coverage, photographic-atlas dependency,
+        unrendered feature/cavity records, static branch SDFs and the missing
+        live season/environment response. Its audit evidence agrees with the
+        direct source inspection above; the baseline details it adds (no SDF
+        shadows on cards/SDF vegetation, all 150 library trees using material
+        30, 19~MiB per impostor model, feature/cavity data existing only in
+        documents/export) are incorporated where they change a decision.
+  \item \fpath{docs/layered_botanical_architecture.tex} (Task 02) defines the
+        six layers A (root), B (structural), C (bark/surface), D (foliage),
+        E1/E2 (reproduction) and F (secondary vegetation), a shared
+        \code{BotanicalWindPose} per assembly driven from the structural
+        hierarchy, \code{BotanicalEnvironmentSample}/\code{BotanicalPhenologyState},
+        a procedural botanical material sidecar and the removal of
+        photographic leaf atlases from the new botanical path. This document
+        is the detailed wind/weather/environment response specification for
+        that architecture: the rig and pose mechanism here realises the
+        companion's runtime wind coupling, its optional bounded-wind dynamic SDF
+        representation for layer B corresponds to this document's near-LOD
+        dynamic thin-branch SDF proxies, and the material response above maps
+        into the companion's wetness/phenology channels.
+\end{itemize}
+% PREREQUISITE-INTEGRATION-END
+
+% PREREQUISITE-MATERIAL-SPECIES-BEGIN
+\fpath{docs/species_morphology_growth_engine.tex} (Task 04) defines the
+Vulkan-free species morphology programs and persistent individual ontogeny
+(\code{SpeciesMorphologyProfile}, \code{GrowthState}, stable
+\code{GrowthNode}/\code{GrowthRootAxis} IDs, checkpoints, pipe thickening,
+mortality and reproductive maturity) that replace parameter-only species
+generation. This wind specification explicitly does not re-enter that growth
+engine: it consumes materialized layer results/stable node and attachment IDs
+and applies frame-time deformation, seasons and weather only after canonical
+growth is fixed; the runtime wind pose is never a growth or cache-invalidation
+input. It follows Task 04's reconciliation of the landed
+\fpath{src/world/botanical/} folder and its `BotanicalPlant`/layer core, and
+uses stable \code{GrowthNode} IDs for reproducible rig/attachment identity.
+
+\fpath{docs/procedural_botanical_material_system.tex} (Task 03) defines the
+procedural botanical surface contract consumed here:
+\code{BotanicalSurfaceFrame}/\code{BotanicalSurfaceDomain},
+\code{BotanicalMaterialGpuRecord} sidecars, the 80-byte
+\code{BotanicalInstanceGpu} environment/phenology record, the appended 16-byte
+\code{botanicalEnv} scene-UBO block (season phase $0\ldots1$, global wetness,
+moisture availability, reserved), the botanical material/instance/surface
+binding tables at set-0 bindings 51--54, and the rule that wetness/phenology
+are consumed once through the botanical channel contract without double
+darkening. This specification uses those exact records/units: its GPU
+environment projection fills/reads \code{botanicalEnv} and
+\code{BotanicalInstanceGpu}, reuses their normalized season phase
+(Spring $[0,1/4)$, Summer $[1/4,1/2)$, Autumn $[1/2,3/4)$, Winter $[3/4,1)$)
+and wetness/phenology fields, and does not allocate bindings 51--54 for wind
+data. Its motion/environment effect feeds \code{wetness01}, snow coverage and
+phenology masks into the botanical evaluator rather than duplicating the
+material's wet-film/channel logic. Wind/flutter remains an animation path that
+does not alter material identity, as Task 03 requires.
+% PREREQUISITE-MATERIAL-SPECIES-END
+
+The umbrella Botanical Lab editor
+(\fpath{docs/unified_botanical_lab_editor.tex}) and validation/benchmark suite
+(\fpath{docs/botanical_validation_benchmark_suite.tex}) are further programme
+documents that consume the contracts defined here (authored direction/gust/
+turbulence conditioning, wind pose storage, deterministic measurement state
+and response tests). Source code remains the authority for the current
+implementation.
+
+\section{Existing implementation assessment (verified source)}
+
+\subsection{Shared wind field and wind settings}
+
+\begin{itemize}
+  \item \fpath{src/world/weather/WindSettings.hpp} owns the live ambient wind
+        block. It exposes \code{enabled}, \code{speed}, vector-fBm parameters
+        (\code{fbmFrequency}, \code{fbmOctaves}, \code{fbmLacunarity},
+        \code{fbmGain}, \code{fbmAmplitude}, \code{fbmVertical},
+        \code{fbmSeed}), per-blade sway fields (\code{strength},
+        \code{leanVelocity}, \code{swirlVelocity}, \code{baseFrequency},
+        \code{gustFrequency}, \code{gustStrength}, \code{skewAmount},
+        \code{trunkStiffness}, \code{noiseScale}, \code{verticalFlutter},
+        \code{turbulence}). Weather owns only \code{fbmAmplitude} and
+        \code{speed} writes; the rest are authored by the Wind widget.
+  \item \fpath{src/render/gpu/ubo/WindField.hpp} and
+        \fpath{shaders/ubo/WindField.glsl} define the single shared 320-byte
+        std140 \code{WindField} UBO at set~0, binding~27. It stores
+        \code{ambientA} (xyz reserved and packed as zero; w = clock/advection
+        speed), \code{ambientB} (fBm frequency/octaves/lacunarity/gain),
+        \code{ambientC} (fBm amplitude, vertical weight, seed, unused), four
+        optional Rankine tornadoes and \code{counts} (active count, debug mode,
+        isosurface speed). \code{VegetationRenderer} owns, maps and uploads the
+        buffer with write-on-change \code{memcmp} inside
+        \code{updateWindFieldUBO()} (\fpath{src/render/passes/vegetation/VegetationRenderer.cpp}).
+        The shader contract in \fpath{shaders/includes/weather/WindField.glsl}
+        is explicit: there is currently \emph{no mean flow and no authored wind
+        direction}; \code{windAmbient()} returns only the 3D vector-fBm
+        velocity, and \code{windSVF()} adds active tornadoes.
+  \item \fpath{src/core/math/WindFieldCpu.hpp} mirrors the Perlin hash and
+        \code{windAmbient()} exactly for host-side cloud/dust drift integration.
+        Any field extension must keep this mirror synchronized.
+  \item Weather wiring: \code{WeatherSystem} (\fpath{src/world/weather/WeatherSystem.hpp/.cpp})
+        writes \code{fbmAmplitude} and \code{speed} from the blended season
+        palette and weather preset. Concurrent weather-evolution work added
+        \code{WeatherEvolution}/scenario modules under \fpath{src/world/weather/};
+        those extend cloud/weather evolution but do not add mean wind direction
+        or vegetation response to \code{WindField}. \code{WeatherSimulation} already computes
+        realistic \code{windSpeedMps}, \code{windGustMps},
+        \code{windDirectionDeg}, temperature, humidity and precipitation into
+        \code{WeatherClimateSnapshot}, but those directional/gust values are not
+        currently packed into \code{WindField}. \code{PrecipitationSettings}
+        carries its own manual precipitation wind bias and turbulence for rain
+        particles, not for vegetation. The ClimateField
+        (\fpath{src/world/climate/ClimateSample.hpp}) already supplies
+        spatial \code{windDirectionDeg}/\code{windDirectionXZ},
+        \code{windSpeedMps}, \code{windGustMps}, \code{windExposure},
+        \code{windwardFactor} and \code{rainShadow}, plus temperature, moisture,
+        surface wetness, snow coverage/accumulation and season position; the
+        GPU currently receives only compact global climate scalars in
+        \code{SkyUniform} (\code{ClimateRenderSettings}), not a wind-exposure
+        map.
+  \item \code{WindField.hpp} notes a real limitation: there is no general
+        runtime CPU terrain-height query reachable from the wind updater
+        (height functions are build-time/build-data oriented), so tornado
+        grounding is authored and climate terrain data is baked. A solution
+        must use existing baked climate/terrain grids rather than invent a
+        per-frame CPU height query.
+  \item Existing animation infrastructure is reusable and must not be
+        duplicated: \code{AnimationSimulationConfig}/\code{AnimationSimulationRuntime}
+        already hold deterministic fixed-step weather/wind/water/cloud/fog/snow
+        blocks with seeded deterministic noise (\code{windSpeed},
+        \code{windAmplitude}); \code{AnimationPropertyRegistry} already exposes
+        \code{environment.wind.speed}/\code{environment.wind.amplitude} tracks;
+        \code{AnimationCpuSceneHost}/\code{AnimationEngineSnapshot} and the app
+        scene host capture/apply weather, wind, season and simulation state for
+        offline renders. New wind hierarchy/environment controls extend these
+        existing blocks/tracks rather than creating a parallel animation
+        timeline.
+\end{itemize}
+
+\subsection{Weather, seasons and environmental material state}
+
+\begin{itemize}
+  \item \fpath{src/world/weather/WeatherSeason.hpp/.cpp} defines four season
+        peaks (Spring, Summer, Autumn, Winter) and an editable palette per
+        season. \code{WeatherSystem::seasonScroll()} is a continuous
+        $0\ldots4$ blend that wraps back to Spring; \code{seasonState()} is the
+        source of truth. Palettes drive sun, sky, cloud, fog, water, wind
+        amplitude/speed, snow, dust and a global \code{foliageTint} /
+        \code{foliageTintStrength}.
+  \item \fpath{src/world/weather/WeatherSystem.cpp} \code{capture()} and
+        \code{write()} blend every driven field over
+        \code{transitionSeconds} (default 1.5~s) with smoothstep, then stop
+        writing so manual edits persist. Snow is a live \code{SnowSettings}
+        block, not part of the palette write; precipitation
+        (\code{PrecipitationSettings}) and surface water
+        (\code{SurfaceWaterSettings}) are live blocks owned by the weather
+        system and smoothed over time.
+  \item \fpath{src/world/weather/WeatherSimulation.cpp} computes a
+        deterministic civil clock, monthly/seasonal weather, seeded events,
+        wind gusts, rain/snow intensity, temperature, humidity and solar/lunar
+        state. \code{WeatherClimateSnapshot} publishes all of it to UI/tests.
+        \code{ClimateField} optionally bakes spatial climate over Open World
+        scenes (terrain/slope wind exposure, windward/leeward, temperature,
+        humidity, moisture, snow, rain shadow and seasonal vegetation factor)
+        with a JSON/document configuration and existing
+        \code{WeatherClimateOverrides} for cloud cover, wind scale and
+        temperature offset.
+  \item Snow/wetness shading exists for terrain/solid surfaces:
+        \fpath{shaders/includes/weather/Snow.glsl} adds a procedural SDF snow
+        shell to terrain, temperature/slope/altitude/noise driven, with a
+        conservative Lipschitz bound and \code{snowWetness()} melt-crust
+        response; \fpath{shaders/includes/solid/SolidSurface.glsl} applies a
+        surface-water wet-film response (darkening, roughness/reflection
+        changes) and snow shading; \fpath{shaders/includes/weather/SurfaceWaterCommon.glsl}
+        and the sparse GPU surface-water simulation provide wetness/standing
+        water. These effects are \emph{not} currently consumed by leaf cards,
+        SDF grass, SDF leaf clusters or tree impostors.
+  \item Season-driven foliage colour exists only as the global
+        \code{applyFoliageTint()} helper
+        (\fpath{shaders/includes/weather/Foliage.glsl}) consumed by cards,
+        grass/impostors, octree/SDF foliage materials and SDF vegetation
+        shading (\code{sdfVegSeasonTint}). It replaces hue while preserving
+        luminance; there is no per-species phenology, per-cluster seasonal
+        density, runtime leaf drop/regrowth, snow load or wet-leaf material
+        response in the live vegetation shaders. Build-time
+        \code{TreeGenerator::applySeasonalFoliage()} can drop clusters and
+        tint using \code{FoliageParameters} winter/spring/autumn scales and
+        \code{TreeSeason}, and \code{TreeParameters::season} is baked into
+        authored assets, but changing season does not rebuild the scene.
+\end{itemize}
+
+\subsection{Vegetation data, species and features}
+
+\begin{itemize}
+  \item \fpath{src/world/trees/species/} is a data-driven registry of 30
+        \code{TreeSpeciesId} values: Cork Oak, Holm Oak, English/Pedunculate
+        Oak, Maritime Pine, Stone Pine, Cypress, White Willow, Silver Birch,
+        Black Poplar, Olive, three generic archetypes, eleven European species
+        (including Eucalyptus, Beech, Ash, Sycamore, Linden) and six
+        Madeira/tropical species (including Madeira Heather and Juniper).
+        \code{TreeSpeciesProfile} holds botanical metadata (evergreen,
+        flowering/fruiting seasons, autumn colour), trunk, bark, crown,
+        branching, growth, thickness, root, foliage, botanical feature and age
+        profiles. \code{TreeSpeciesRegistry.cpp} provides tuned instances;
+        \code{TreeSpeciesPresets.cpp} applies them into copyable
+        \code{TreeParameters}.
+  \item \code{FoliageParameters} already stores architecture
+        (Broadleaf/Needles/Scale/NarrowLeaves/Compound), distribution,
+        \code{windResponse} (0.1--4.0 in code), \code{droop},
+        \code{seasonalDrop}, \code{autumnColor}/\code{autumnMix}, leaf shape,
+        leaf morphology, \code{leafAttachAngleDeg}, palette colours
+        (spring/summer/autumn/winter), seasonal density scales and
+        \code{evergreen}. Current live wind use of this data is limited:
+        \code{FoliageSystem::appendTree()} divides card stiffness by
+        $\sqrt{\text{windResponse}}$; the SDF leaf-cluster builder maps a
+        fixed global \code{sdfVegetation.leafWindResponse} and a per-cluster
+        gain derived from cluster extents, not species-specific stiffness or
+        spectra. \code{TreeGrowthEnvironment} wind is a separate long-term
+        growth-shape input, not animation.
+  \item \code{BotanicalFeature} records (acorn, cone, olive fruit, capsules,
+        catkins, blossoms, pods, etc.) store type, centre, orthonormal axes,
+        half-extents, colour, season, maturity and flower flag. They are
+        generated deterministically and exported as ellipsoid SDF proxies in
+        \code{.vkmodel} (\code{TreeDocument::toModel()}), but the default
+        scene tree path (\code{TreeHandler::applyToOctree()},
+        \code{SdfVegetationSceneBuilder}, \code{TreeImpostor}) currently
+        renders branch capsules plus foliage clusters/cards; botanical feature
+        proxies are not part of the default runtime tree render path. They must
+        be integrated for wind/season response via existing SDF primitives.
+  \item Species morphology and growth engine additions from the companion
+        specification(s) are respected as the source of branch topology,
+        foliage attachment, ages and feature placement; this document adds
+        response metadata and runtime behaviour, not a second generator.
+\end{itemize}
+
+\subsection{Per-representation current animation and rendering}
+
+\begin{longtable}{L{0.16\textwidth}L{0.26\textwidth}L{0.24\textwidth}L{0.24\textwidth}}
+\toprule
+Representation & Current motion & Current material/season & Gaps \\
+\midrule
+\endhead
+Instanced leaf cards \newline \code{Foliage.vert}
+& Whole-card sway with \code{branchSway}, $1-\text{stiffness}$, slow sine gust;
+per-corner flutter along card normal/wind/up. Wind time, direction and strength
+arrive in 64-byte push constants; direction is hard-coded upstream in
+\code{MyApp.hpp} as $(0.85,0,0.45)$ and strength is
+$\text{fbmAmplitude}/16$.
+& \code{applyFoliageTint()} global tint; atlas colour/normal/params; no
+wetness, snow, rain or per-species phenology.
+& No shared wind-field sampling, no spatial phase/turbulence coherence with
+grass/SDF, uniform card motion, flutter amplitude only a global setting; card
+stiffness/phase fields exist (80-byte card, 48-byte tree transform) and can be
+reused. Per-card rank LOD drops ranks 16$\to$8$\to$4 by projected size. \\
+SDF leaf clusters \newline \code{SdfVegetation.glsl}, \code{SDF_PRIM_LEAF_CLUSTER}
+& Rigid crown lean from \code{windSVF(inst.position)} at one point, cached per
+ray (4-slot); 16 leaf ellipsoids per repetition cell (concurrent commit
+\code{4d68c58c} added species leaf shape codes via
+\code{shaders/includes/botanical/BotanicalLeaf.glsl} and builder shape-code
+passing, keeping the legacy ellipsoid as conservative bound); small
+deterministic leaf tilt flutter using time and cell seed; far LOD returns the
+smooth crown envelope at 160 crown radii.
+& \code{sdfVegLeafColor()} + global seasonal tint; no wet/snow material.
+& Whole crown moves as one rigid rotation, no branch-level propagation or
+species wind profile; one field sample per cluster cannot capture crown
+porosity; wind bounds padded by existing lean; canonical SDF representation
+must keep 1-Lipschitz and conservative bounds. Leaf-shape geometry changes do
+not provide hierarchical wind/flutter or environmental response. \\
+SDF grass and pitch \newline \code{SdfVegetation.glsl}, \code{SdfPitchGrass.glsl}
+& \code{SDF_PRIM_GRASS}: one rigid cell lean (\code{sdfVegLeanedUp}) plus
+per-blade bend mix toward local wind, flowers/rosettes share cell frame;
+\code{SDF_PRIM_PITCH_GRASS}: subtle wind lean with packed maxLean/gain.
+Wind sampled once per instance/ray from \code{windSVF(inst.position)}.
+& Grass/pitch shading + global seasonal tint; no moisture/snow variation.
+& Uniform patch-level wind, no local shelter under trees, limited height
+curvature, no species response for small plants/heather; SDF stepping/bounds
+need conservative motion extents. \\
+Bladed grass \newline \code{VegetationRenderer.vert}
+& Shared \code{windSVF(basePos,time)} sampled per vertex; saturating downwind
+lean with gust Perlin2 modulation, cross-wind swirl above
+\code{swirlVelocity}, vertical flutter, terrain-normal tilt. Wind params in
+80-byte \code{WindParamsUBO}; impostor capture has wind compiled out.
+& Palette + global seasonal tint + atlas; no wet/snow.
+& Impostor handoff loses moving-blade detail and uses only a static capture;
+needs consistent sway phase/amplitude and shelter; per-vertex field sampling
+cost at density. Already supports height-weighted bend. \\
+SDF branch tree octree
+& Whole tree is a multi-capsule SDF union stamped once into layer octrees
+(\code{TreeHandler::applyToOctree}); branches and trunk are completely static.
+& Bark procedural materials; global tint only on foliage-kind materials.
+& No branch/trunk motion; octree baked in world space. Must not rebuild
+octree per frame; hierarchical motion must act on attached clusters/features
+and optional thin-branch SDF proxies, with static core at distance. \\
+Tree impostor \newline \code{TreeImpostor.vert}
+& Camera-facing multi-view atlas quad; only upper vertices sway with
+\code{heightT}$^2$ and a position-hash phase; wind direction/strength from
+\code{TreeImpostorRenderer::setWind()} fed by the same hard-coded MyApp
+direction as cards.
+& Baked atlas colour/normal/shading/tint; lumen/AO; global tint; no
+seasonal silhouette thinning or wet/snow.
+& Species-independent single bend mode, independent phase/spectrum from near
+trees; must match card/SDF canopy displacement at handoff and support
+deciduous winter thinning and snow/wet tint. \\
+Botanical features & No runtime wind; optional ellipsoid proxies in exported
+\code{.vkmodel}.
+& Feature colours/season stored; not live in default SDF scene.
+& Add SDF feature proxies attached to the wind rig, with species/season
+visibility and reduced-motion response. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Rendering, LOD and UI/profiling context}
+
+\begin{itemize}
+  \item SDF vegetation is rendered by the generic SDF renderer: the CPU
+        \code{SdfVegetationSceneBuilder} emits \code{SDF_PRIM_GRASS},
+        \code{SDF_PRIM_LEAF_CLUSTER} and pitch instances into a merged
+        vegetation \code{SdfScene}; \code{SdfRenderer.frag} evaluates them
+        opaquely in every render mode, with per-ray wind resolution cached and
+        a conservative sphere-trace step. Where secondary SDF queries
+        (shadow/reflection/refraction tracing) include the vegetation SDF they
+        reuse the same field function and must share the same deterministic
+        wind/season state; the audit notes that current vegetation card/grass/
+        impostor shading is largely unshadowed and uses separate lighting
+        models, so this work only guarantees coherent wind/season/environment
+        state and does not silently redesign the lighting model. Leaf cards
+        write depth in the solid scope after tree impostors; impostors draw
+        beyond the scene impostor distance.
+  \item Existing LOD seams: leaf-card rank LOD and cull fade to the scene
+        impostor distance (\code{settings.foliage.cullDistance} clamped to
+        \code{vegetationLodDistance}); SDF leaf clusters use a smooth envelope
+        beyond 160 crown radii; SDF grass patches evaluate a cell envelope and
+        skip detail beyond a cell-relative threshold; grass blades hand off
+        directly to baked impostors at \code{impostorDistance}; ray-marched
+        tree branches hand off to atlas billboards at \code{impostorDistance}.
+        None of these hand-offs currently shares wind phase or amplitude, and
+        direct hand-offs can pop if poses disagree.
+  \item UI: the Weather window owns Season/Wind/Precipitation/Snow tabs;
+        \code{WindWidget} edits shared fBm field and tornadoes;
+        \code{FoliageWidget} edits card settings; \code{TreeWidget} edits tree
+        parameters/species/age/foliage; the renderer settings expose SDF
+        vegetation switches. There is no Botanical Lab, no per-species wind
+        response editor, no wet/snow foliage preview and no environment
+        comparison mode.
+  \item Tests/scripts: CPU climate, tree framework, materials and plants tests
+        exist; GPU benchmark scripts exist for weather/water and other
+        systems; there is no wind-response unit test, no deterministic foliage
+        motion capture suite and no vegetation-wind performance matrix.
+        \code{GpuProfiler} already exposes \code{sdf}, \code{cards},
+        \code{impostors}, \code{veg}, \code{solid}, \code{traversal} and
+        \code{gpuTotal} buckets usable for this work.
+\end{itemize}
+
+\subsection{Gap summary and reuse/extend map}
+
+The core gaps are: no mean prevailing wind in the shared field and no weather
+direction/gust wiring; global-card hard-coded wind; no species-level spectral
+or hierarchical response; no crown/cluster spatial variation or shelter; no
+frequency-preserving LOD matching; no wet/snow/rain foliage coupling; no
+runtime phenology or feature rendering; no lab or acceptance harness.
+
+\begin{longtable}{L{0.21\textwidth}L{0.365\textwidth}L{0.365\textwidth}}
+\toprule
+Existing component & Reuse as-is / extend & New responsibility \\
+\midrule
+\code{WindField} UBO + \code{WindField.glsl} & Extend additively with
+prevailing mean flow, gust/turbulence and environment coefficients; keep
+existing offsets and legacy zero-mean behaviour. Extend CPU mirror.
+& Multi-scale sampling helpers; shared shader contract for all vegetation and
+impostors. \\
+\code{WeatherSystem}/\code{WeatherSimulation}/\code{ClimateField}
+& Authoritative weather, seasons, climate spatial fields, transitions, snow
+and surface-water settings; extend writes to wind direction/gusts and a
+compact environment state.
+& Read-only consumer state; coarse shelter/exposure grid baked from existing
+climate/forest data. \\
+\code{WindSettings}/\code{WindWidget} & Keep shared authored wind controls;
+add mean direction/speed, gust, turbulence and environment wiring.
+& Botanical Lab exposes species/environment previews, not a duplicate weather
+system. \\
+\code{FoliageSystem}/\code{FoliageSettings}/\code{FoliageInstance}
+& Keep 80-byte card ABI, 48-byte tree transform, rank LOD and atlas layout;
+reuse stiffness/windPhase; add optional per-model wind rig/attachment data.
+& Species wind profiles, deterministic per-element phenology IDs, shared wind
+sampling and leaf flutter. \\
+\code{TreeSpeciesRegistry}/\code{FoliageParameters}/\code{BotanicalFeature}
+& Keep existing species/age/foliage data; derive or author compact wind
+response metadata and feature season rules.
+& Wind species table, feature SDF proxies and rig attachments. \\
+\code{SdfVegetation.glsl}/\code{SdfPitchGrass.glsl} & Keep
+\code{SDF_PRIM_GRASS}/\code{SDF_PRIM_LEAF_CLUSTER}/\code{SDF_PRIM_PITCH_GRASS},
+conservative bounds and per-ray wind cache; upgrade wind input and rigid/leaf
+deformation.
+& Height-weighted bend, cluster rig transforms, snow sag, wet/snow shading,
+seasonal leaf scale. \\
+Octree tree \code{TreeHandler}/\code{TreeGeometry} & Keep static branch core
+and whole-tree SDF union; no octree rebuilds for wind.
+& Optional near-LOD dynamic thin-branch SDF proxies; rig derivation from
+existing skeleton. \\
+\code{FoliageRenderer}/\code{TreeImpostorRenderer} & Keep instanced cards,
+batching, atlas/impostor pipeline; add shared field sampling and rig metadata.
+& LOD-matched multi-mode sway and seasonal/wet/snow response. \\
+\code{Snow.glsl}/\code{SolidSurface.glsl}/\code{Foliage.glsl} & Reuse
+temperature/slope/snow and wet-film semantics; keep global seasonal tint for
+backward compatibility.
+& Shared vegetation material/environment response helper across cards, SDF
+foliage, grass and impostors. \\
+\code{GpuProfiler}/scripts/tests & Reuse benchmark buckets, validation-layer
+gate and capture scripts.
+& Wind benchmark matrix, deterministic motion tests and visual acceptance
+suite. \\
+\bottomrule
+\end{longtable}
+
+\section{Hierarchical wind architecture}
+
+\subsection{Design principles}
+
+Wind is represented as a small hierarchy of deterministic, advected vector
+fields plus per-species mechanical response, never as independent per-plant
+oscillators. One shared field is sampled at world positions so distant plants,
+different species, shadows and reflections agree; spatial and phase variation
+comes from world position, vertical profile, shelter and stable per-instance
+seeds. All motion is computed on the GPU from CPU-authored uniforms and static
+buffers; the CPU updates weather transitions, coarse grids and profile data at
+most once per scene/weather change, not per animated element.
+
+\subsection{Four wind scales}
+
+\begin{enumerate}
+  \item \textbf{Large-scale prevailing wind.} A slowly varying mean horizontal
+        vector $\mathbf{U}_0(t) = u_0(t)\,\hat{\mathbf{d}}_0(t)$ with direction
+        and speed from \code{WeatherSimulation}/\code{ClimateField} (or the
+        authored Wind controls when no profile is active). It sets the global
+        drift/lean direction and seasonal baseline; it varies spatially only
+        through exposure/shelter and vertical shear. Default/legacy scenes with
+        no mean direction keep the existing fBm-only field until a mean is
+        authored, preserving current behaviour.
+  \item \textbf{Medium-scale gusts.} A wind-speed envelope and gust vector
+        $\mathbf{U}_1(\mathbf{p},t)$ from the existing 3D vector fBm, with a
+        low-frequency gust envelope driven by \code{gustIntensity} and
+        \code{gustFrequency}. Gusts travel through the world (advected with
+        the prevailing direction and existing field advection clock), so
+        neighbouring trees feel related but phase-shifted gust fronts rather
+        than synchronized movement. Existing fBm frequency/octaves/lacunarity/
+        gain/seed controls are preserved; medium gusts are bounded by these
+        settings.
+  \item \textbf{Local turbulence.} A cheaper higher-frequency component
+        $\mathbf{U}_2(\mathbf{p},t)$ at a smaller spatial scale, amplitude
+        proportional to \code{turbulence} and local wind speed, with a
+        vertical component weight. It perturbs branch tips, leaf clusters and
+        grass tufts, decorrelates crown regions, and increases with rain/wind
+        conditions. Turbulence is sampled at cluster/instance positions (not
+        per pixel) using the existing Perlin/hash functions with bounded
+        octave count.
+  \item \textbf{Fine-scale leaf flutter.} A non-translational response:\@
+        individual leaves, needle clusters, petals and twigs receive
+        species-specific angular flutter/twist driven by local wind speed and
+        turbulence with a deterministic per-element phase. It is procedural
+        (bounded sinusoids/hash phase with gust burst envelope), not a separate
+        fluid field and not per-leaf physics.
+\end{enumerate}
+
+The composite velocity sampled by a consumer is
+\begin{equation}
+  \mathbf{U}(\mathbf{p},t) =
+  S(\mathbf{p})\,\Big[
+    H(h)\,\mathbf{U}_0(t)
+    + G(t)\,\mathbf{U}_1(\mathbf{p},t)
+    + T\,\mathbf{U}_2(\mathbf{p},t)
+  \Big]
+  + \mathbf{U}_{\mathrm{tornado}}(\mathbf{p},t),
+\end{equation}
+where $S(\mathbf{p})$ is local terrain/canopy shelter exposure, $H(h)$ is a
+normalised within-canopy height profile (using the instance base and height,
+not a per-frame terrain query), $G(t)$ is the weather/season gust envelope,
+$T$ is the turbulence control, and the tornado term is the existing optional
+Rankine field unchanged. $\mathbf{U}_1$ is the legacy fBm contribution and
+must remain backward-compatible when $U_0=0$. A shared shader helper returns
+the hierarchical sample (velocity, mean, gust magnitude, turbulence magnitude,
+sampled exposure) once per consumer; it never lets a plant, cluster or leaf
+sample a different wind definition.
+
+\subsection{Spatial variation: terrain, slope, shelter, forest density and nearby vegetation}
+
+\begin{itemize}
+  \item \textbf{Terrain and slope.} Where the existing \code{ClimateField} is
+        enabled, its baked \code{windExposure}, \code{windwardFactor} and
+        \code{rainShadow} fields are the terrain shelter source. Because they
+        are already baked on a world-space grid, they are reused without adding
+        runtime height queries. For scenes without a climate field, an optional
+        compact shelter grid can be baked once from available terrain height/
+        normal data at scene build; without any grid, exposure is neutral and
+        variation still comes from the world-space fBm/turbulence phase.
+        Exposed ridges/coasts read stronger and more gusty; sheltered valleys
+        and lee slopes weaker.
+  \item \textbf{Coarse GPU exposure/shelter grid.} A small persisted texture
+        (target $64\times64$ to $128\times128$\,\tags, fixed world-space
+        bounds, bilinear, R = terrain exposure, G = canopy shelter/tree
+        density, B = wind wake/obstruction potential, A reserved) is baked from
+        the existing ClimateField grids and placed forest/tree distributions
+        on scene/vegetation publication, not per frame. It is an optional
+        resource: a neutral white/default texture preserves legacy output.
+        GPU sampling is two texture reads at most; no fluid/obstacle simulation
+        runs at runtime.
+  \item \textbf{Forest density and nearby vegetation.} The shelter channel is
+        derived from existing forest/placement data (tree positions, scale,
+        crown radius and approximate leaf-area proxy from species/age). Dense
+        stands reduce understory and interior wind; exposed edges/isolated
+        trees experience speed-up. Inside a crown, a cheap porosity factor
+        (outer clusters exposed, inner clusters attenuated) varies local
+        movement without a collision query. A coarse canopy-density field is a
+        wind-obstruction approximation, not a validated aerodynamic model;
+        calibration is visual and benchmarked, and large synchronized motion is
+        rejected by acceptance tests.
+  \item \textbf{Avoiding synchronization.} Never drive all vegetation from a
+        single global sine. Phase and gust pattern must depend on world
+        position, direction of travel and stable per-instance/leaf seeds; two
+        nearby trees of the same species share the wind direction and weather
+        but differ in gust arrival, amplitude and fine response. Fine flutter
+        phases are stable hashes of tree/cluster/leaf IDs, independent of
+        camera and frame rate.
+  \item \textbf{Wind field extension contract.} Use existing reserved
+        \code{ambientA.xyz} for the prevailing mean vector (it was always
+        zero; the existing code comment in \code{ambientC} already describes
+        amplitude as added to a mean flow). Append a compact std140
+        \code{WindResponse} tail to \code{WindField} (gust intensity/frequency,
+        turbulence amplitude/spatial frequency, rain intensity, leaf wetness,
+        humidity, air temperature, continuous season phase, snow load/melt
+        factor, leaf-drag/rain buffeting, plus sparing scene/profile scalars)
+        with static\_assert offset checks and exact GLSL/CPU mirror updates.
+        Existing offsets 0--319 and existing consumers remain valid; default
+        zeros/factors leave legacy behaviour unchanged. Pack from
+        \code{WeatherSystem}/\code{WindSettings}/\code{VegetationEnvironmentState}
+        with the existing write-on-change UBO path.
+\end{itemize}
+
+\subsection{Hierarchical movement propagation through the plant}
+
+Each animated plant is represented by a compact \emph{wind rig} derived
+deterministically from its existing generated skeleton and foliage/feature
+attachments (no new geometry):
+\begin{itemize}
+  \item \textbf{L1 trunk.} Pivot at the root; small bounded bend, lowest
+        natural frequency, high mass/damping and stiffness derived from trunk
+        radius/height/taper and wood/bark profile. Root must remain fixed.
+  \item \textbf{L2 primary branches.} Children of trunk nodes (large limbs);
+        rigid rotation about their rest pivot, carrying all descendants.
+  \item \textbf{L3 secondary branches.} Higher-order limbs; additional local
+        rotation on top of the parent transform, smaller amplitude, faster
+        response and extra phase lag.
+  \item \textbf{L4 fine branches and stems.} Terminal twigs, shoots and small
+        plant stems; fastest structural response, strongest turbulence
+        content, smallest absolute displacement; for non-tree plants
+        (heather, shrubs, flowers, grass stems) this is the dominant moving
+        structural layer.
+  \item \textbf{L5 individual leaves and needles.} Leaf cards, SDF leaf
+        ellipsoids and needle/scale clusters attached to L4; each gets
+        rigid attachment motion plus species-specific flutter, twist and
+        orientation response (e.g., pendulous leaf rotation for eucalyptus,
+        stiff bundles for pines, silvery narrow-leaf flicker for olive).
+  \item \textbf{L6 flowers, fruits, cones, capsules and seed structures.}
+        Rigidly attached to their supporting rig node with a smaller
+        independent sway/damping term scaled by size and mass proxy; their
+        visibility follows the seasonal feature window. They never detach in
+        high wind within the supported wind envelope.
+\end{itemize}
+
+\paragraph{Propagation rule.} Rig nodes compose as rigid transforms from the
+root (the resolved per-assembly result is the companion architecture's
+\code{BotanicalWindPose}; the leaf lamina adds local petiole/lamina rotation on
+top of the posed anchor):
+\begin{equation}
+  \mathbf{T}_\ell(t) = \mathbf{T}_{\mathrm{parent}(\ell)}(t)\,
+  \mathbf{R}_\ell\!\big(\boldsymbol{\theta}_\ell(t)\big)\,
+  \mathbf{T}^{\mathrm{rest}}_\ell,
+\end{equation}
+where the pivot is the parent--child joint rest position, so rotating a child
+never separates it from its parent. Attachment data stores, per cluster/card
+group/feature, the owning rig node (or a short chain of weighted nodes) and
+rest pivot; leaf/card flutter is applied in the attachment's local frame after
+the parent transform. The rig is generated offline from the existing
+\code{TreeNode} parent/order/position/radius skeleton and cluster/feature
+attachments; it is shared per tree model (all instances reuse the same rig)
+and indexed by model key. Rig depth/LOD is reduced for far tiers (L4/L5
+collapsed), but the same rest pivots and phases are used so tiers agree.
+
+\subsection{Closed-form modal response and spring--damper approximation}
+
+A full mass-spring tree solve is neither required nor affordable per plant.
+The default mode is a \emph{closed-form damped-modal approximation}:
+\begin{enumerate}
+  \item Sample the hierarchical wind at the rig/tree reference (trunk base and,
+        where cheap, one crown reference point) and compute wind load direction
+        and normalised speed $u = |\mathbf{U}|$ plus turbulence/gust
+        components.
+  \item For each level $\ell$ (or two to four dominant modes per plant), apply
+        a saturating compliance curve
+        $\Theta_\ell = \Theta_{\ell,\max}\,(1-e^{-u/u_{\ell}})$ scaled by
+        species compliance and age, then shape it with the gust/turbulence
+        spectrum. Axes are perpendicular to local wind (bend) plus a small
+        cross-wind twist, both bounded to the authoring limits.
+  \item Approximate structural resonance/phase with the steady-state transfer
+        function of a damped second-order mode at the gust forcing frequency
+        $f_g$:
+        \begin{equation}
+          D_\ell(f_g) = \big[(1-(f_g/f_\ell)^2)^2 + (2\zeta_\ell f_g/f_\ell)^2\big]^{-1/2},
+          \qquad
+          \phi_\ell(f_g) = \operatorname{atan2}\big(2\zeta_\ell f_g/f_\ell,\,
+          1-(f_g/f_\ell)^2\big).
+        \end{equation}
+        Apply $D_\ell$ clamped by a conservative resonance ceiling and realise
+        the phase lag by evaluating the smooth wind/gust signal at
+        $t-\phi_\ell/(2\pi f_g)$ (or blending phase-shifted sinusoid basis).
+        Higher levels receive larger phase lag and lower damping so motion
+        visibly propagates from trunk to twigs without per-node state. This is
+        deterministic, frame-rate independent and identical for any LOD tier
+        that evaluates it.
+  \item Optional stateful spring mode: for a bounded number of near/hero
+        plants (Botanical Lab or hero view), a GPU compute pass may integrate
+        two to four modal coordinates per plant with a fixed deterministic
+        substep and semi-implicit damping. It must reset/settle on seek/pause,
+        store state on the GPU only, never require per-element CPU work and
+        produce results matching the closed-form mode at steady state. It is
+        not required for dense forests and is disabled by default.
+  \item Leaf/needle flutter is independent fine-scale response: per-leaf
+        phase $h$ from stable hash, angular amplitude scaling with local
+        dynamic pressure/species flexibility and wetness/snow modifiers, and
+        frequency from species/petal/needle class. Use bounded sinusoids with
+        a low-frequency gust envelope so heavy wind produces bursts and calm
+        wind leaves tiny residual motion. No per-leaf integration or collision
+        is used.
+\end{enumerate}
+
+\paragraph{Forces/limits.} Angles are clamped per level and species (for
+example trunk tilt must remain a small fraction of branch angles); displacement
+caps prevent unphysical leaning at extreme wind; root nodes are pinned; rigid
+transforms preserve limb lengths and joint attachment. The existing tornado
+field is an additive extreme event; motion remains bounded by the same
+clamps.
+
+\subsection{Determinism, temporal coherence and clock}
+
+All response is a pure function of deterministic scene time (the existing
+\code{sceneClock}, including frozen \code{VULKAN_CLOUD_TIME} and offline
+fixed-step time), static species/rig data, shared wind field values and stable
+seeds derived from tree seed/model, world position and element index. No
+wall-clock time, frame counter, random-per-frame jitter or camera-dependent
+phase enters the pose. Smooth quintic Perlin/noise and analytic sinusoids
+with continuous phases guarantee temporal coherence. Existing weather
+transitions and precipitation smoothing remain the only time filters for
+environment state; seek/offline replay must reproduce identical poses for a
+given scene time and fixed timestep (see \cref{sec:validation}). The existing
+\code{AnimationSimulationRuntime} fixed-step clock/noise and
+\code{AnimationEngineSnapshot}/scene-host environment replay are reused: new
+wind/environment fields are added to the existing wind/environment blocks and
+property tracks (\code{environment.wind.*}, precipitation/season tracks) so
+cinematic and offline renders key the same runtime values as the live app.
+No second animation clock is introduced.
+
+\section{Species-specific response models}
+
+Species differences must be visible in \emph{how} a plant moves, not only in
+amplitude. Each species profile contributes response data derived from its
+existing botanical parameters (\code{TreeSpeciesProfile}: trunk/branch
+thickness and taper, branching order/curvature, crown shape, bark, foliage
+architecture/shape/droop/windResponse, evergreen, feature seasons, age) with
+optional authored overrides. The runtime consumes a compact fixed-size
+\code{WindSpeciesProfile} (see \cref{sec:gpu}): per-level maximum compliance
+angle, natural frequency, damping ratio, inter-level phase lag, leaf flutter
+amplitude/frequency/twist, drag/porosity proxy, snow-load capacity, wetness
+mass/damping response, snow retention, phenology parameters and feature
+motion factors. Derivation is a deterministic CPU function (documented and
+unit-tested); no real-time simulation depends on it.
+
+\begin{longtable}{L{0.10\textwidth}L{0.23\textwidth}L{0.24\textwidth}L{0.35\textwidth}}
+\toprule
+Species & Botanical structure & Characteristic response target & Mechanism required (not amplitude only) \\
+\midrule
+\endhead
+Cork Oak \newline (\emph{Quercus suber})
+& Evergreen broadleaf; thick spongy cork trunk, heavy gnarled limbs, broad
+ellipsoid crown, leathery elliptic leaves; autumn acorns.
+& Robust trunk and primary limbs with low tilt and slow motion; flexible
+peripheral branches and twigs carry most of the displacement; leaves move in
+a moderate broadleaf flutter; crown moves as a heavy, damped mass with
+delayed peripheral motion.
+& Low L1/L2 compliance and low natural frequency with high damping; high
+L3/L4 compliance; large leaf area with moderate flutter; acorns attached to
+outer rig nodes with small independent sway; low snow capacity loss (corktrunk
+stays upright). \\
+Olive \newline (\emph{Olea europaea})
+& Evergreen, short twisted/gnarled trunk, irregular asymmetric crown, narrow
+silvery lanceolate leaves in clusters; spring blossoms, autumn olives.
+& Gnarled trunk barely tilts; irregular crown produces asymmetric branch
+sway and local whipping of shoots; narrow leaves show fast orientation
+flicker/twist that flashes silvery undersides; branch tips move somewhat
+erratically rather than as one smooth crown.
+& High trunk torsional stiffness/twist from twisted profile; multiple
+asymmetric L3/L4 modes with spatially varying compliance; narrow-leaf flutter
+with high angular twist and moderate translation; blossom/olive layers lighter
+than leaves. \\
+Maritime Pine \newline (\emph{Pinus pinaster})
+& Tall evergreen conifer, whorled flexible branches, long paired needles,
+persistent cones; Atlantic exposure.
+& Tall trunk and whorled branches flex noticeably; branch tips deflect with
+phase lag; dense needle clusters brush and flutter quickly but with smaller
+per-needle displacement than broad leaves; wet needles droop and flutter
+slows; cones sway near tips without detaching.
+& Elevated L1/L2 compliance for slender conifer trunk; whorl branch groups
+phase-shift by branch index; needle-cluster flutter amplitude per cluster
+scaled by bundle mass with higher frequency; wetness increases droop/damping
+and reduces flutter frequency; cone attachment on L3/L4. \\
+Stone Pine \newline (\emph{Pinus pinea})
+& Tall bare trunk, broad umbrella crown of long horizontal limbs, needles on
+crown surface, large heavy cones.
+& Slow, broad crown sway/heave with modest trunk lean; long horizontal limbs
+flex with slow frequency and visible phase lag; needles have low individual
+flutter; heavy cones and branch ends respond with smaller, damped motion;
+umbrella silhouette shifts coherently but not rigidly.
+& Umbrella crown mass proxy raises L1/L2 inertia (low frequency, high
+damping); L2/L3 limb compliance high in vertical bending; needle flutter
+low-amplitude/low-twist; cone mass lowers local compliance and adds lag. \\
+Eucalyptus \newline (\emph{Eucalyptus globulus})
+& Tall fast evergreen, slender flexible trunk and limbs, peeling bark, long
+pendulous lanceolate leaves; summer flowers, autumn capsules.
+& Tall trunk/limb sway clearly in wind; long hanging leaves rotate/twist
+about their petioles with characteristic flicker and pendulum motion;
+leaf orientation changes rapidly relative even to branch sway; capsules move
+with fine twigs; wet leaves hang heavier and rotate slower.
+& High L1/L2 compliance with low damping for slender trunk; pendulous leaf
+attachment flag gives large angular leaf rotation/flutter frequency and
+cross-wind twist; narrow-leaf orientation response, not only translation;
+capsules attach to L4 with modest sway. \\
+Madeira Heather \newline (\emph{Erica arborea})
+& Small evergreen tree-heath/shrub, thin fibrous multi-stemmed branches,
+ericoid needle-like leaves, profuse flowers on fine stems.
+& Fine stems and dense small leaves shimmer and bounce quickly with low
+amplitude per stem; many decorrelated stems give a textured collective
+motion; flowers nod on fine stems; wet/snow bent stems recover quickly
+(visual damping) rather than oscillating for long; strong small-scale
+turbulence visibility.
+& High natural frequencies, low mass/damping for L4/small stems; strong
+per-stem spatial phase decorrelation; small leaf/needle cluster flutter; high
+compliance threshold so light air produces visible fine motion; snow load
+capped and extra droop; flower feature motion on L4. \\
+\bottomrule
+\end{longtable}
+
+Additional programme species in the layered specification (Holm Oak and
+Strawberry Tree) use the same schema: Holm Oak is a dense evergreen
+sclerophyll with stiff compact crown and low-moderate compliance; Strawberry
+Tree combines a twisted evergreen trunk/crown with terminal hanging fruit
+clusters that follow the E2 feature response. Neither may fall back to a
+generic oscillation.
+
+\paragraph{Additional species coverage.} The same data-driven profile covers
+all 30 \code{TreeSpeciesId} entries and generic archetypes. Deciduous species
+(oaks, beech, ash, sycamore, linden, chestnut, fig, etc.) carry leaf-drop
+phenology and spring regrowth; willows/birches/poplars emphasize flexible
+pendulous shoots; cypress uses a stiff narrow columnar profile with low
+lateral compliance; banana leaves use large drag/flutter capacity without
+tearing simulation. Species metadata must be authored/derived for all entries
+so none falls back to a single generic crown oscillation.
+
+\paragraph{Branch stiffness, mass, damping and leaf-attachment derivation.}
+The species profile is computed deterministically from existing profile data
+plus optional authored response parameters, using bounded engineering
+approximations (not a structural finite-element solve). For each segment of
+length $L$ and radius $r$:
+\begin{itemize}
+  \item \textbf{Slender-beam stiffness proxy:} $k \propto E_{\mathrm{wood}}\,r^4/L^3$,
+        so bending compliance scales as $L^3/(E_{\mathrm{wood}}r^4)$; thicker,
+        shorter or denser-wood limbs are stiffer (cork oak, stone pine trunk)
+        and thin long shoots are compliant (eucalyptus, heather stems).
+  \item \textbf{Mass proxy:} $m \propto \rho_{\mathrm{wood}}\,r^2 L$ plus an
+        attached foliage/water/snow mass contribution from leaf area proxy
+        (foliage architecture, density, leaf size, cluster count) multiplied by
+        wetness/snow load.
+  \item \textbf{Natural frequency and damping:} $\omega \propto \sqrt{k/m}$
+        (clamped to authored per-level bands), giving lower frequency for tall
+        heavy crowns and higher frequency for fine twigs/heather stems;
+        damping ratio $\zeta$ blends wood/bark class, branch order, leaf drag
+        and wetness (higher order/finer elements damp faster; cork oak and
+        stone pine heavy limbs damp more than eucalyptus poles).
+  \item \textbf{Leaf attachment:} petiole length/droop and
+        \code{leafAttachAngleDeg}, leaf shape/aspect and
+        \code{FoliageParameters::windResponse} set flutter/twist amplitude,
+        frequency and the fraction of motion carried by the lamina relative to
+        the supporting shoot. Narrow pendulous leaves (eucalyptus, olive)
+        weight angular twist/flutter; needle bundles (pines, heather) weight
+        small-amplitude high-frequency cluster flutter; broad leathery leaves
+        (cork/holm oak) weight moderate translation with more damping.
+  \item \textbf{Tree-level flexibility multiplier} from age stage, species
+        habit and authored overrides scales the per-level compliance and
+        frequency consistently across all instances of that species; individual
+        variation uses only bounded deterministic seed jitter so species
+        identity is preserved.
+\end{itemize}
+All derived values are clamped to authored ranges and validated by CPU unit
+tests; no physical frequency or Young's modulus is claimed as measured.
+
+\paragraph{Calibration values are targets.} Initial frequencies, dampings and
+compliance angles are authoring estimates (\tagt/\taga) calibrated against
+reference captures and the response-signature tests in
+\cref{sec:validation}. They are not claimed as measured botanical constants.
+
+\section{Environmental influence model}
+
+\subsection{Consolidated environment state}
+
+\code{WeatherSystem} remains the sole authority for weather/season state.
+A compact CPU-side \code{VegetationEnvironmentState} is derived each frame
+from existing sources and is the single source for its GPU projections: the
+material specification's \code{botanicalEnv} scene block and
+\code{BotanicalInstanceGpu} fields, the extended \code{WindField} tail used by
+vertex/SDF deformation, and the wind pose pass. It projects the layered
+architecture's \code{BotanicalEnvironmentSample} and
+\code{BotanicalPhenologyState}. Continuous phenology/season phase and
+environment values are therefore shared across the botanical material
+evaluator, wind fields and deformation:
+\begin{itemize}
+  \item wind: prevailing speed/direction, gust intensity/frequency, turbulence
+        amplitude/frequency (from \code{WeatherSimulation}/\code{ClimateField}/
+        \code{WindSettings}), rain intensity $0\ldots4$, rain virtual
+        temperature/precipitation kind, cloud cover/lightning flash where
+        useful;
+  \item moisture: leaf-surface wetness $0\ldots1$ (derived from precipitation
+        intensity and existing surface-water wetness state/ambient wetness;
+        smoothed over time; no per-leaf water balance), relative humidity;
+  \item temperature and snow: air temperature, live \code{SnowSettings}
+        amount/temperature/slope/melt state, compact snow-load factor derived
+        from existing snow coverage/temperature and spatial snow modulation;
+  \item phenology: the continuous \code{WeatherSystem::seasonScroll()}
+        $0\ldots4$ is the authoring authority; it maps to the normalized
+        \code{seasonPhase01 = fract(seasonScroll/4)} used by the material
+        specification's \code{botanicalEnv}/\code{BotanicalInstanceGpu} and the
+        wind environment tail (Spring $[0,1/4)$, Summer $[1/4,1/2)$, Autumn
+        $[1/2,3/4)$, Winter $[3/4,1)$), combined with optional per-instance/
+        climate offset as \code{seasonPhase = fract(s_inst + s_env)}. Global
+        wetness combines as $w=\operatorname{sat}(w_\text{inst}+w_\text{env}-
+        w_\text{inst}w_\text{env})$; both formulas match Task 03 exactly.
+        Snow melt-crust wetness comes from the existing snow model;
+  \item lighting/spatial: sun direction/colour and cloud shadow continue to
+        come from existing UBOs; spatial climate rain shadow/temperature/wind
+        exposure are consumed where available.
+\end{itemize}
+Transitions use the existing smooth weather/preset blend and precipitation
+time constants. No per-frame CPU traversal of vegetation occurs.
+
+\subsection{Movement response to weather and water}
+
+Only visually effective, efficient couplings are specified:
+\begin{itemize}
+  \item \textbf{Rain and wetness.} Leaf/fine-branch wetness increases effective
+        leaf mass/drag within bounded factors: broad leaves droop slightly,
+        flutter frequency decreases and damping increases; fine branches respond
+        with lower frequency and extra phase lag. Heavy rain under strong wind
+        adds a bounded buffeting term to L4/L5 flutter and raises gust envelope
+        slightly (rain-laden squalls feel heavier and less fluttering, not
+        faster). Wetness never makes branches detach or grow unbounded
+        amplitudes. Wet trunk/soil darkening is a material effect; root
+        stability remains visually fixed.
+  \item \textbf{Snow accumulation.} Where temperature/slope/species allow,
+        each species/cluster gets a deterministic \code{snowLoad} in
+        $[0,1]$ from the existing snow coverage/temperature model and exposure:
+        snow sags clusters/branches downward by a bounded angle proportional to
+        load and inversely to species load capacity, increases damping and
+        lowers natural frequency; broad evergreens/needles hold more than bare
+        deciduous twigs; light branches bend more than cork-oak limbs. Snow
+        also whitens upward-facing foliage material. No snow geometry is
+        meshed or added to leaf SDFs beyond bounded sag/shading.
+  \item \textbf{Temperature and humidity.} Temperature drives snow phase and
+        phenology offsets (via climate/season), humidity biases wetness
+        persistence/drying rate and subtle colour saturation/roughness; no
+        direct thermal leaf motion is simulated.
+  \item \textbf{Wind and gust spectra.} Mean wind controls static lean;
+        gusts drive gust-frequency structural response; turbulence drives
+        high-frequency branch/leaf detail; rain/wind coupling adjusts the
+        flutter/damping envelope. All are shared field values, not per-species
+        weather inputs.
+\end{itemize}
+
+\subsection{Material response (movement and shading coordinated)}
+
+A shared shader helper (extending the existing weather foliage helper or a new
+\code{VegetationResponse.glsl} included by leaf cards, SDF vegetation,
+bladed/SDF grass and tree impostors) applies environment response from the same
+state used for motion:
+\begin{itemize}
+  \item \textbf{Wet foliage:} darken albedo (bounded, species pigment-aware),
+        lower roughness/increase specular sheen, slight cool tint, retain
+        authored leaf patterns/atlas detail; do not flatten material identity.
+        Reuse the existing wet-solid semantics as a guide rather than creating
+        an unrelated material model.
+  \item \textbf{Snow on foliage:} blend upward-facing leaf surfaces toward
+        snow colour/roughness proportionally to snow load/coverage; grass tips
+        and horizontal needles/leaves whiten more than vertical surfaces;
+        deciduous winter branch-only plants get only branch snow (existing
+        solid/bark path), not leaf snow.
+  \item \textbf{Seasonal colour:} existing \code{applyFoliageTint()} is kept
+        as the global fallback; new per-cluster phenology modulates between
+        species spring/summer/autumn/winter palette targets with deterministic
+        cluster timing, preserving procedural material variation and ensuring
+        flat colour replacement is avoided.
+  \item \textbf{Impostor compatibility:} atlas impostors apply the same
+        seasonal tint, wet darkening/sheen and snow whitening plus leaf-mask
+        thinning so near/far materials agree at handoff.
+\end{itemize}
+
+\paragraph{Coordination with procedural botanical materials.} The companion
+material specification (\fpath{docs/procedural_botanical_material_system.tex})
+evaluates botanical surfaces from \code{BotanicalMaterialProfile}/sidecar
+records using \code{BotanicalSurfaceFrame} (including \code{wetness01}) and
+the 80-byte \code{BotanicalInstanceGpu} environment/phenology record plus the
+16-byte \code{botanicalEnv} scene block (normalized season phase $0\ldots1$,
+global wetness, moisture availability). This wind/environment runtime is the
+single producer of those shared dynamic inputs: it fills \code{botanicalEnv}
+and \code{BotanicalInstanceGpu} (or its GPU update lane) from
+\code{WeatherSystem}/\code{BotanicalEnvironmentSample}/\code{BotanicalPhenologyState}
+and supplies wetness/snow/phenology to the botanical evaluator. Wetness must
+therefore be applied once through the material's existing wet channel
+(\code{wetness01}/wet-film darken+gloss) and \code{BotanicalPhenologyMaterial}
+palettes/masks; the helper must not additionally darken the same surface (no
+double darkening). Snow drives a separate coverage/whitening term on upward
+surfaces plus motion sag; for the legacy flat-colour SDF vegetation and legacy
+atlas path (which lack botanical sidecars) the helper applies the equivalent
+bounded albedo/roughness/tint adjustments so both paths respond consistently.
+This coupling is specified so the material system's phenology/wetness channels
+and the wind/environment runtime cannot diverge.
+
+\paragraph{Explicitly not modelled.} No aerodynamic CFD or Navier--Stokes
+simulation; no individual droplet collision/dripping simulation; no leaf
+tearing or detachment physics; no branch fracture/breakage; no soil-moisture
+growth feedback in real time (growth adaptation stays
+\code{TreeGrowthEnvironment}'s long-term authoring input); no transpiration or
+photosynthesis; no per-leaf water accumulation accounting. Effects that cannot
+be represented convincingly at SDF/card/atlas scale are omitted rather than
+faked with expensive simulation.
+
+\section{Seasonal behaviour and phenology}
+
+\subsection{Continuous deterministic season state}
+
+The continuous \code{seasonScroll} $s\in[0,4)$ (Spring 0, Summer 1, Autumn 2,
+Winter 3, wrapping) is the single authoring input, shared with existing
+weather palettes so sky, light, snow, water and vegetation transition
+together. Runtime botanics use the normalized phase
+$\phi = \operatorname{fract}(s/4 + s_\text{inst}) \in [0,1)$ defined by the
+material specification, with the same quarter-year windows; per-species
+phenology curves are smooth periodic functions of $\phi$:
+spring leaf emergence/growth, summer full foliage, autumn colour transition
+and leaf drop, winter dormancy (deciduous bare / evergreen retention),
+flowering and fruiting windows, and optional climate-derived phase shifts
+(using existing spatial climate seasonal/temperature data baked at placement).
+The runtime computes and publishes the shared \code{BotanicalPhenologyState}
+fields (\code{seasonPhase}, \code{leafFlush}, \code{senescence},
+\code{floweringProgress}, \code{fruitingProgress}, age/maturity) into
+\code{BotanicalInstanceGpu}/dynamic uniform state; wind/season geometry and
+the botanical material evaluator both read these values rather than
+recomputing separate curves. Curves must be continuous across the
+Winter$\to$Spring wrap and support in-between palette blending, manual
+dragging and offline deterministic scrubbing. No scene/octree/SDF rebuild
+occurs when season changes.
+
+\subsection{Deterministic individual identity and leaf-loss transitions}
+
+\begin{itemize}
+  \item Every cluster, card, leaf ellipsoid/repetition cell, needle cluster
+        and feature receives a stable 32-bit ID hash from (tree asset/seed,
+        instance seed, cluster index, card rank/cell coordinate). Its drop
+        order/threshold $r_i\in[0,1)$ is fixed forever; the species drop curve
+        $D(s)$ determines retention: an element is present when
+        $r_i \ge D(s)$ (plus species evergreen floor). Advancing season thus
+        drops/renews elements in the same deterministic staggered order on
+        every frame, LOD, replay and scale, never random per frame.
+  \item Use smooth presence weights over a small season transition band around
+        each element's threshold to fade/shrink cards and SDF leaf ellipsoids
+        (and scale flower/fruit proxies) instead of popping. Card LOD and
+        seasonal thinning both operate on the same per-element hash/rank so
+        spatial coverage stays uniform; SDF leaf cells shrink ellipsoid axes
+        analytically (no cell-bound violation, conservative bounds remain).
+  \item Deciduous species drive leaf presence toward zero in winter and
+        regrow in spring from existing clusters (scale/alpha reveal, pale
+        spring palette) without generating new skeleton. Evergreen species
+        keep a species floor (e.g., existing winter density scale is honoured
+        but real evergreen profiles stay visibly foliated; pines/cork/olive
+        retain needles/leaves). Cork oak/olive can show mild leaf exchange and
+        autumn tint/fruit even while evergreen.
+  \item \code{BotanicalFeature} layers (flowers, catkins, cones, capsules,
+        fruit, pods, seeds, blossoms) become SDF proxies attached to the wind
+        rig: their visibility/presence follows species flower/fruit season and
+        maturity with \code{fruitPersists} semantics (persistent cones/olives
+        remain through dormancy where authored). Their material uses the
+        feature colour and the same wet/snow response. Existing \code{.vkmodel}
+        feature export stays compatible; default tree runtime adds the SDF
+        proxies into the vegetation SDF scene (or an equivalent existing SDF
+        transparent/opaque path) with conservative bounds, LOD presence and
+        rig attachment.
+\end{itemize}
+
+\subsection{Species-aware calendar examples}
+
+\begin{longtable}{L{0.13\textwidth}L{0.25\textwidth}L{0.27\textwidth}L{0.23\textwidth}}
+\toprule
+Species & Spring & Summer & Autumn / Winter \\
+\midrule
+Cork Oak & Evergreen leaves retained; catkins; mild spring flush. & Full
+leathery canopy; acorns developing. & Slight warm tint; acorns mature/drop
+(not persistent); canopy retained in winter with snow load and reduced
+winter density tint. \\
+Olive & Silver-green evergreen canopy; pale blossoms. & Full crown; olives
+developing. & Mild tint; olives darken/mature and drop unless persistence
+authored; evergreen winter canopy retained. \\
+Maritime Pine & Needles retained; new shoots; catkins. & Full needles/whorls;
+cones developing. & Cones persist (authored \code{fruitPersists}); evergreen
+needles, wet/snow droop. \\
+Stone Pine & Evergreen umbrella canopy; new needles. & Full crown; large cones
+developing. & Persistent cones retained; evergreen canopy, snow whitening and
+sag. \\
+Eucalyptus & Evergreen pendulous leaves; buds. & Full slender canopy;
+eucalyptus flowers. & Capsules mature/persist per authored flag; canopy
+retained, wet leaves droop. \\
+Madeira Heather & Evergreen microphyll canopy; profuse blossoms. & Full dense
+flowering/fine stems. & Flowers fade; evergreen leaves retained; snow/frost
+load cap and fast recovery. \\
+Deciduous examples (English Oak, Beech, Ash, Linden, etc.)
+& Leaf-out and spring growth; catkins/blossoms. & Full canopy; fruit/nuts
+developing. & Autumn palette transition; staggered leaf drop to bare branches;
+winter dormant; spring flush next cycle. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Coordination and LOD consistency}
+
+Material colour, leaf presence/sag, feature visibility and snow/wet shading
+must read one shared per-element phenology calculation rather than separate
+ad-hoc timers. At LOD transitions the same cluster/feature IDs and thresholds
+are used; SDF leaf clusters/cards/impostors must show matching retained
+fraction, tint and snow/wet response. Because the tree impostor atlas is a
+baked image, its leaf-mask channel (already captured for shading/masks per the
+existing foliage documentation) is reused for deterministic seasonal thinning
+and wet/snow tinting; if a mask is unavailable for an older atlas, that atlas
+is treated as full-coverage until rebuilt, never as a mismatched random
+cutout. Impostor seasonal thinning is an approximation validated by visual
+comparison at handoff; near/far mismatches are acceptance failures.
+
+\section{GPU implementation strategy}
+\label{sec:gpu}
+
+\subsection{Proposed ownership and interfaces (logical)}
+
+Implementation follows the one-public-type-per-header and explicit-dependency
+rules. Proposed ownership (using the actual landed
+\fpath{src/world/botanical/} domain from the concurrent botanical commits and
+the companion specifications' layer/profile contracts) is:
+\begin{itemize}
+  \item \textbf{Species response data:} a Vulkan-free
+        \code{WindSpeciesProfile} derivation in
+        \fpath{src/world/trees/species/} and/or the landed
+        \fpath{src/world/botanical/} domain (e.g.\ a wind subfolder alongside
+        its layer/profile types), computed from species/age/foliage and
+        morphology-program data plus optional authored overrides, with
+        deterministic validation and serialization in the same profile/document
+        path. No runtime shader owns authoring rules.
+  \item \textbf{Rig and pose:} compact CPU rig derivation from the existing
+        structural layer/segments and D/E attachment records
+        (\code{WindRigBuilder}, \code{WindRigNode}, \code{WindAttachment}) and
+        a GPU-neutral \code{BotanicalWindPose} value; the shader/GPA pose
+        evaluation mirrors the same closed-form functions as a CPU test mirror
+        for deterministic tests and validation readouts. This is the wind pose
+        referenced by the layered architecture.
+  \item \textbf{Weather/environment bridge:} extend \code{WindSettings} with
+        authored hierarchy controls (mean direction/speed, gust intensity/
+        frequency, turbulence intensity/spatial frequency, overall frequency)
+        and add a small CPU-derived environment state owned by
+        \code{WeatherSystem}/\code{VegetationRenderer}; extend
+        \code{WindFieldCpu} for mirror parity. Weather remains the authority;
+        Lab/UI writes authored preview values only.
+  \item \textbf{Shared shader helpers:} \code{shaders/includes/weather/WindField.glsl}
+        (hierarchical field), new \code{WindSpecies.glsl}/\code{WindRig.glsl}
+        (profile lookup, hierarchical pose, flutter) and
+        \code{VegetationResponse.glsl} (wet/snow/phenology material helper),
+        included by cards, grass, SDF vegetation, impostors and the botanical
+        material evaluator. No duplicate per-shader physics formulas.
+  \item \textbf{Runtime buffers and optional pass:}
+        \code{WindSpeciesTable} (small read-only table),
+        \code{WindRig}/\code{WindAttachment} buffers per model,
+        optional per-instance wind metadata and optional
+        \code{VegetationWind.comp} pose buffer. Renderer owners reuse existing
+        \code{VegetationRenderer}/\code{FoliageRenderer}/\\
+        \code{SdfRenderer}/\code{TreeImpostorRenderer} buffer lifecycle and
+        descriptor plumbing. A test-only readout exposes resolved
+        \code{BotanicalWindPose}/environment state without affecting runtime.
+  \item \textbf{Lab/validation:} Lab controller/widget integration through the
+        companion \code{BotanicalLabModel} and existing Weather/Season panels;
+        new CPU test \code{tests/vegetation_wind_test.cpp}, headless scripts
+        \code{scripts/test_vegetation_wind.sh} and
+        \code{scripts/bench_vegetation_wind.sh}, with captures/logs under
+        \code{logs/vegetation-wind/}.
+\end{itemize}
+
+\subsection{Data layout and bindings}
+
+\begin{itemize}
+  \item \textbf{Shared wind/environment block.} Extend the existing
+        \code{WindField} UBO (set~0 binding~27) additively: keep bytes 0--319
+        unchanged; use \code{ambientA.xyz} for mean flow; append the
+        \code{WindResponse} tail. Tentative logical packing (four appended
+        \code{vec4}s, 64 bytes, total 384 bytes, exact std140 field order fixed
+        in implementation):
+        \code{windResponseA = (gustIntensity, gustFrequency,
+        turbulenceAmplitude, turbulenceSpatialFrequency)};
+        \code{windResponseB = (meanSpeed, meanDirX, meanDirZ,
+        canopyHeightExponent)};
+        \code{environmentA = (rainIntensity, leafWetness, humidity,
+        temperatureC)};
+        \code{environmentB = (seasonPhase01, snowLoad, snowMeltWetness,
+        rainBuffeting)}. \code{seasonPhase01} uses the same normalized
+        $0\ldots1$ phase as the material specification's \code{botanicalEnv}
+        block; the CPU writes both from one source (the existing continuous
+        \code{seasonScroll}/4 plus climate/instance offsets), so material
+        colour and motion phenology cannot diverge. The environment tail is a
+        compact read-only mirror for vertex/SDF deformation shaders that do not
+        bind \code{SkyUniform}; it is never a second environment authority and
+        is filled by the same \code{VegetationEnvironmentState} upload path.
+        Layout is mirrored in
+        \fpath{shaders/ubo/WindField.glsl} and
+        \fpath{src/render/gpu/ubo/WindField.hpp} with static\_asserts and
+        C++/GLSL offset tests. \code{VegetationRenderer::updateWindFieldUBO()}
+        remains the single writer with write-on-change caching.
+  \item \textbf{Species table.} Add one compact read-only table of fixed-size
+        \code{WindSpeciesProfile} records (30 species + generic/fallback,
+        padded to 32 slots; target $\le 128$\,\tags bytes each) in a dedicated
+        small UBO/SSBO bound on the shared scene descriptor layout or
+        equivalent per-pass binding. Set-0 bindings 51--54 are reserved by the
+        material specification (\code{BotanicalMaterials}, \code{BotanicalInstances},
+        \code{BotanicalSurfaceBindings}, \code{BotanicalSurfaceBindingGrid});
+        wind tables use the next free bindings (55+) or the owning pass's
+        set~1 layout, reviewed against all layouts. Records are immutable per
+        species/age-profile selection and rebuilt only on asset/profile
+        change. Shader include \code{WindSpecies.glsl} provides lookup and
+        defaults for unknown IDs. Per-instance environment/phenology already
+        lives in \code{BotanicalInstanceGpu} (material spec); do not duplicate
+        those fields in a second instance record.
+  \item \textbf{Per-model rig buffers.} For tree models, a compact read-only
+        SSBO holds rig nodes (parent, rest pivot/frame, level, compliance
+        weight, phase lag) and attachment records (node/chain, rest local
+        frame, cluster/feature ID hash). Built offline with the model from the
+        existing skeleton and shared by all instances; in the companion layered
+        architecture these bindings correspond to layer B structural segments
+        and to D leaf anchors and E1/E2 reproductive anchors, so the same
+        \code{BotanicalWindPose} drives all layers. Bounded node budget per
+        model (target cap per forest-LOD model; full editorial assets may use
+        more), with LOD-reduced index ranges.
+  \item \textbf{Per-instance metadata.} Keep existing card (80\,B), tree
+        transform (48\,B), grass instance, SDF instance and impostor instance
+        layouts where practical. Reuse the material specification's 80-byte
+        \code{BotanicalInstanceGpu} for profile/species/assembly seed,
+        phenology/environment and \code{windExposure} where the botanical
+        pipeline is active; add only the compact wind fields it does not carry
+        (model/rig ID, height/radius, deterministic phase, LOD tier and
+        authored flexibility multiplier; target 16--32\,\tags bytes) in a
+        parallel record. Existing data remains authoritative; missing new data
+        falls back to neutral default profiles so old scenes/captures remain
+        valid. Per-tree transforms grow only with instances, never duplicate
+        card/rig bytes per instance.
+  \item \textbf{Optional per-frame GPU pose buffer.} If profiling requires
+        amortising rig evaluation across SDF primary/shadow/reflection paths,
+        add one bounded compute pass (\code{VegetationWind.comp}, one dispatch
+        over active near/mid plants) writing compact per-tree/per-node rigid
+        poses. Shader paths read this buffer; grass/small plants may continue
+        analytic vertex evaluation. The pass uses deterministic scene time and
+        fixed dispatch ordering; no CPU readback, no per-element CPU update.
+        Default path may evaluate the same closed-form functions in shader with
+        per-instance/per-ray caching until benchmarks justify the pass.
+  \item \textbf{No per-frame descriptor changes or allocations.} Static
+        buffers are uploaded on publication; UBOs update on change; optional
+        compute pose buffers use the existing frame-slot buffer pattern and
+        deferred destruction; binding layout updates follow existing
+        validation-clean conventions.
+\end{itemize}
+
+\subsection{Shader evaluation flow}
+
+\begin{enumerate}
+  \item CPU each frame: advance weather/simulation, update wind/environment
+        state (small UBO), update deterministic clock; no vegetation iteration.
+  \item Per vertex/instance (cards, bladed grass, impostor): sample
+        \code{WindField} hierarchy at world position(s), sample coarse shelter
+        texture, apply height/porosity profile, look up species profile and
+        per-element phase, compute rig attachment transform + flutter, deform
+        positions/normals, update season/wet/snow material inputs.
+  \item SDF leaf/grass clusters: resolve wind once per instance and cache per
+        ray (existing 4-slot cache generalized to per-instance rig transform +
+        leaf flutter params); evaluate conservative bounds including all
+        displacement; evaluate rigid cluster transform by transforming the
+        sample point into rest cluster space (preserves distances), and
+        evaluate per-leaf flutter by rotating individual leaf ellipsoid axes
+        analytically inside the repetition cell. Shade with shared
+        environment/material helper.
+  \item Dynamic thin-branch SDF proxies (near hero/Lab optional) evaluate
+        rig-transformed capsule primitives through the same SDF path with
+        conservative bounds and joint overlap; shadows/reflections reuse the
+        same resolved transform for the current ray's cached instance.
+  \item Optional compute pre-pass: if enabled, stages 2--4 read the shared
+        pose buffer instead of recomputing rig transforms; the pure functions
+        are identical.
+\end{enumerate}
+
+\subsection{GPU cost and LOD-dependent evaluation}
+
+LOD tiers use existing distance hand-offs and add wind-specific detail budgets:
+\begin{itemize}
+  \item \textbf{Near:} full species rig (bounded nodes/levels), branch
+        propagation, per-cluster pose, per-leaf flutter/twist (card corners or
+        SDF leaf ellipsoid axes), feature sway, full wet/snow/phenology,
+        turbulence octaves at near budget.
+  \item \textbf{Mid:} reduced rig (trunk + primary + aggregated crown/tip
+        modes), cluster-level pose, cheaper leaf flutter, fewer turbulence
+        octaves, no dynamic thin-branch proxies; same phase/fields.
+  \item \textbf{Far/impostor:} two-to-three-mode whole-tree bend + crown shear
+        driven by the same wind sample/exposure and phase; no per-leaf loops;
+        matches canopy reference displacement/frequency; seasonal tint/mask,
+        wet/snow.
+  \item \textbf{Transitions:} compute a continuous wind-tier weight (same
+        distance thresholds as the representation's existing hand-off plus a
+        short blend band) and interpolate modal amplitudes/rig collapse between
+        adjacent tiers. Because both tiers derive from the same rig/wind,
+        displacement at the shared reference crown point is continuous; no
+        double transforms at hand-off. Secondary rays use consistent tiering or
+        a conservative main-tier pose to avoid shadow/mask mismatches.
+\end{itemize}
+
+\subsection{Performance guardrails}
+
+No shader path may sample the 3D fBm field per pixel inside SDF sphere tracing
+or per leaf corner; sample per instance/cluster and cache, use cheap hash/
+sin flutter, cap turbulence octaves by tier, avoid dynamic loops over rig
+nodes by baking bounded chains/aggregates, avoid per-frame CPU shader/UBO
+churn, and keep extra buffers compact. Every new cost is measured in
+\cref{sec:bench}.
+
+\section{SDF and foliage integration}
+
+\subsection{Representation strategy matrix}
+
+\begin{longtable}{L{0.16\textwidth}L{0.28\textwidth}L{0.26\textwidth}L{0.24\textwidth}}
+\toprule
+Representation & Wind deformation strategy & SDF/LOD constraints &
+Environmental/season material \\
+\midrule
+SDF leaf cluster (\code{SDF_PRIM_LEAF_CLUSTER})
+& Rigid cluster transform from shared rig/species pose around branch pivot
+(domain inverse transform = isometry); leaf-cell ellipsoid orientations
+flutter individually using cluster wind/flutter params; far envelope uses the
+same rigid crown transform.
+& Distance preserved by rigid transform; per-leaf axis rotation is analytic
+ellipsoid evaluation; outward/flutter displacement padded in instance bounds;
+cell repetition bounds unchanged; 16-leaf loop cost unchanged; existing
+far-envelope threshold and cached wind retained.
+& Per-leaf seasonal shrink/omission by deterministic cell/leaf hash; shared
+wet/snow/shading helper; global tint fallback retained. \\
+SDF grass / pitch & Height-weighted curved bend via blade capsule endpoints
+and bend direction from shared field at patch + cheap cell variation; local
+shelter/exposure; flowers/rosettes and pitch blades share response with
+species/small-plant coefficients.
+& Keep conservative tapered-segment bounds and cell-inscribed bounds; expand
+patch/instance bounds by max bend; preserve sphere-trace conservative step;
+no extra field sample per SDF step; pitch packed wind fields extended
+compatibly.
+& Grass wet darkening/sheen, snow tip whitening and seasonal colour/density;
+flower cell presence/scale by season. \\
+Bladed grass & Shared field hierarchy per vertex (or per-instance cached
+sample + cheap local variation), height-weighted bend with gust/turbulence,
+species/grass type flexibility; impostor handoff matches phase/exposure.
+& Existing duff/terrain-normal tilt unchanged; avoid over-bending beyond
+impostor quad margin (earlier margin now includes wind); no capture-path wind.
+& Shared wet/snow shading and seasonal palette; impostor uses matching
+material response. \\
+Instanced leaf cards & Replace hard-coded direction/strength with shared
+field sample + shelter/exposure + species profile; whole-card transform from
+rig attachment (or stiffness-based hierarchy), per-corner species-aware
+flutter/twist scaled by local dynamic pressure; per-tree/instance phase.
+& Keep 80\,B card + 48\,B tree transform and rank LOD; add optional rig/
+species side buffers; update tangents/normals consistently; cull/fade
+math unchanged; bounds implicit for raster cards.
+& Deterministic seasonal scale/alpha by card hash; wet/snow shading; flower/
+fruit cards if used share feature visibility. \\
+Baked tree branch octree
+& Static branch core remains stamped; wind motion reaches the visual canopy
+through rig-transformed clusters/cards/features and optional near-LOD dynamic
+thin-branch SDF capsules for twigs below octree resolution or hero assets.
+No octree rebuild.
+& Never warp the octree sampling domain (would break Lipschitz/acceleration
+assumptions); dynamic thin-branch proxies use existing SDF capsule primitives
+with overlapping joints and conservative AABBs; bounds include their motion.
+& Bark/wet/snow from existing solid path where applicable; seasonal leaf drop
+does not alter branch SDF. \\
+Dynamic thin-branch SDF proxies (optional near/Lab)
+& Terminal branch segments from the existing \code{TreeGeometry} capsule
+data attached to rig L3/L4 transforms; rendered as existing SDF primitives in
+vegetation scene when enabled by tier/policy.
+& SDF-first union of tapered capsules; no mesh/QEF; joint overlap prevents
+detachment; conservative motion-padded bounds; only near/hero budget;
+disabled in dense forest by default.
+& Bark material response shared; no seasonal geometry change (skeleton
+persists). \\
+Flower/fruit/seed SDF proxies
+& Rigid attachment to supporting rig node plus small independent sway/damped
+by feature mass/size; no detachment; bounded.
+& Existing ellipsoid SDF primitives from \code{BotanicalFeature} records;
+conservative bounds; visibility/scale by season; optional near-only, far
+atlas/impostor approximation or omitted below screen size.
+& Species feature colour; wet/sheen/snow whitening; seasonal
+appearance/persistence; mature flag handling. \\
+Tree impostor atlas
+& Multi-mode canopy sway driven by same field/exposure/phase as near tree
+(two-to-three vertical weights + cross-wind shear); root pinned; matches
+near reference displacement at handoff.
+& Existing 12$\times$4 camera-facing atlas and direct hand-off preserved;
+no per-leaf geometry; sway projection stays in billboard plane; bounds remain
+visual quad.
+& Leaf-mask seasonal thinning, species tint/wet/snow shading consistent with
+cards/SDF leaves; winter deciduous silhouette reduction via mask. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Structural layer compatibility (static octree versus layered dynamic
+SDF).} Two SDF structural modes must share the same wind pose contract:
+(i) legacy/forest assets stamped once as whole-tree capsule octrees keep the
+static branch core described above; (ii) when the companion layered
+architecture supplies per-layer/per-segment structural SDF primitives (layer B
+capsules with anchor/segment IDs in \code{BotanicalSdfModel}), the hierarchical
+pose may be applied directly to those B primitives with overlapping capsule
+joints and conservative motion bounds, while C bark surface frames, D leaf
+anchors and E1/E2 reproductive anchors inherit the exact posed segment frame.
+In both modes trunk/root bases stay anchored, rotations remain bounded and
+rigid per segment, and shadows/reflections use the same pose. No mode warps an
+octree sampling domain and no mode reconstructs a triangle mesh.
+
+\subsection{SDF validity, bounds and secondary rays}
+
+\begin{itemize}
+  \item \textbf{Isometry first.} Cluster/rig/branch transforms applied to SDF
+        evaluation are rigid translations/rotations. Transforming the query
+        point by the inverse rigid transform leaves distances exact and
+        1-Lipschitz. Per-leaf flutter rotates each leaf ellipsoid's local axes
+        inside the repeated cell; ellipsoid distance remains exact for that
+        rotated primitive and all leaves remain inside their cell. Grass blade
+        bending uses the existing curved-tapered-capsule evaluation with
+        wind-driven endpoints and the same conservative construction.
+  \item \textbf{Non-rigid fallback.} If a small bend/shear warp is ever used,
+        it must declare a conservative Lipschitz upper bound and scale returned
+        distances/step sizes accordingly (the repository already uses this
+        conservative-Lipschitz pattern for SDF displacement and snow). Default
+        design avoids such warps.
+  \item \textbf{Bounds.} \code{SdfScene::computeInstanceBounds()} and the
+        vegetation builder must include maximum wind lean, rig displacement,
+        leaf flutter and snow sag for every primitive, plus conservative
+        padding. Container/instance bounds must never clip a wind-deformed
+        leaf/flower/branch. Existing lean-padded bounds are the starting seam.
+        Dynamic thin-branch proxies and features require their own bounds;
+        static octree foliage bounds cannot be exceeded by wind.
+  \item \textbf{Normals and shading.} For rigidly transformed primitives,
+        transform normals by the same rotation; for analytic leaf flutter use
+        the evaluated rotated ellipsoid normal. No finite-difference
+        recomputation is required just for wind. Material/environment response
+        uses world position/normal and the shared state, so all passes agree.
+  \item \textbf{Shadows, reflections, refractions.} SDF shadow marches,
+        reflection/refraction queries and any water-occlusion/secondary SDF
+        traces must evaluate the same time, wind field, species/rig pose and
+        seasonal visibility as the primary ray. With the deterministic
+        function/pose-buffer design this is automatic; the optional compute
+        pose buffer is written once per frame before all consumers and
+        synchronized with existing frame barriers. No view-dependent wind phase
+        is allowed; only LOD selection is view-dependent and must blend
+        continuously. Wet/snow shading parameters are shared with secondary
+        shading where used. Vegetation stays opaque as at baseline; wind and
+        season must not introduce a second refractive/alpha path that could
+        ghost or detach in water reflection/refraction views.
+  \item \textbf{Opaque/representation behavior.} Existing SDF vegetation
+        stays opaque in all SDF render modes; leaf cards remain two-sided alpha
+        cutout writing depth. Wind/season must not change opacity modes or
+        introduce a second transparency pass.
+\end{itemize}
+
+\subsection{LOD transition acceptance}
+
+Near SDF leaves versus leaf cards is an explicit mode choice
+(\code{sdfVegetation.sdfLeaves}), not a simultaneous blend; both modes must
+produce matching motion signatures and material response for the same species.
+Within a mode, card rank LOD (16/8/4), cull fade, SDF grass/leaf distance
+thresholds, bladed-grass impostor handoff, SDF-tree impostor handoff and
+tree-impostor sizing already exist. Wind/season changes must leave those
+thresholds intact and add matching pose/amplitude/phase across them. Hand-off
+discontinuity is tested with fixed-camera captures just inside/outside each
+threshold under moderate and high wind.
+
+\section{Botanical Lab requirements}
+
+The Botanical Lab is an editor/preview surface built as a new World-category
+widget/controller following existing widget rules (one window, sections via
+\code{SelectionMenuField}, no tabbed windows, shared input helpers, no new
+renderer). A built-in \code{botanical-lab} scene recipe can reuse the existing
+\code{SceneDocument} library and \code{TreeLabValidationScene}-style content
+builder for a small group of species specimens on a ground slab, with a
+near SDF/cards/shadow camera and an open-ground reference patch; no
+source-level changes are part of this document. The overall full-window
+workspace, library, layer editors, comparison grid and persistence are
+specified by the companion \fpath{docs/unified_botanical_lab_editor.tex}
+(\code{BotanicalLabModel}, \code{BotanicalLabWidget},
+\code{BotanicalLabController}); this section defines the environmental,
+species-response, preview-condition and debug contracts that the Lab must
+expose through that workspace. The external validation suite consumes the
+deterministic deformation state and response descriptors defined here
+(\fpath{docs/botanical_validation_benchmark_suite.tex}).
+
+\paragraph{Controls.}
+\begin{itemize}
+  \item \textbf{Environment:} wind speed (mean m/s), wind direction
+        (azimuth compass), gust intensity, gust frequency, turbulence
+        intensity, turbulence spatial frequency, overall wind frequency (field
+        temporal scale/animation speed) and clock; rain intensity, surface
+        wetness/leaf moisture, ambient humidity and soil moisture (read-only/
+        preview for growth/ecological context, not a new soil simulation); air
+        temperature; snow amount and melt factor (auto-coupled to
+        precipitation/temperature or manual preview override); continuous
+        season scroll (Spring--Winter with named peaks) and phenology preview;
+        time-of-day lighting and atmosphere remain owned by Weather.
+  \item \textbf{Species response:} species selector (all catalogue species),
+        age stage, individual/small-group/dense-row preview layout; derived
+        species profile readout; per-species flexibility multipliers
+        (per-level compliance, natural frequency, damping, phase lag, leaf
+        flutter amplitude/frequency/twist, snow-load capacity, wetness
+        response), with per-species/species-default reset and validation
+        ranges; apply-to-scene or session-only editing clearly indicated.
+  \item \textbf{Preview/comparison:} pause/play, deterministic time scrub and
+        single stepping; freeze environment for A/B captures; comparison mode
+        showing several saved environment presets (Still, Breeze, Gust front,
+        Storm + heavy rain, Autumn wind, Winter snow, Spring flush) without
+        rebuilding scene/SDF/textures. Comparison rows/clones must use shared
+        assets and the same scene; environment overrides are per-row preview
+        uniforms/instance metadata that never leak into the production weather
+        state.
+  \item \textbf{Debug/readouts:} local wind vector/speed at selected probe,
+        gust/turbulence fractions, wetness/snow load, season state, species
+        profile values, selected LOD tier and rig level, max displacement
+        check, animation/SDF instance counts, buffer memory, and available
+        GPU profiler buckets; optional debug visualization overlays (wind
+        direction/shelter, deformation magnitude, LOD tiers, snow/wetness) as
+        non-shipping overlays.
+  \item \textbf{Persistence:} species wind profile overrides are saved with
+        the species/tree asset or a scene-level botanical block using existing
+        document patterns (no separate incompatible format); environmental
+        preview presets reuse the existing weather/season document/profile
+        system where applicable; Lab-only temporary overrides are never
+        serialized into the production scene accidentally.
+  \item \textbf{Deterministic measurement state:} the runtime must expose a
+        test-only/debug way to read a botanical assembly's resolved
+        \code{BotanicalWindPose} (per-level rotations/attachment transforms,
+        effective wind sample, species profile values, phenology state and
+        wet/snow factors) and, where practical, a CPU mirror of the closed-form
+        response for unit tests and the validation suite's response
+        descriptors. Reading it never changes runtime state.
+\end{itemize}
+
+\paragraph{No-rebuild preview contract.} Changing wind/environment/season/
+comparison settings updates only uniforms, small species/profile tables,
+per-row preview metadata and optional coarse shelter/season parameters; cached
+SDF scenes, octrees, tree models, atlases and card templates are reused.
+Rebuilds occur only for explicit structural edits (species/age/model/foliage
+template density) as in the existing Tree/Foliage editors. All Lab previews
+run in Maximum graphics quality for verification.
+
+\section{Performance benchmarks}\label{sec:bench}
+
+\subsection{Method and matrix}
+
+Every performance number in this section is a \emph{required measurement}
+(\tagt) with a proposed target; none is a measured result. All GPU measurements
+use the existing headless deterministic path
+(\code{VULKAN_BENCH_REPORT=1} with fixed frame count, Maximum graphics
+quality, validation layers enabled for correctness runs, frozen/stepped scene
+clock for animation timing) and record \code{GpuProfiler} buckets
+(\code{gpu}, \code{sdf}, \code{cards}, \code{impostors}, \code{veg},
+\code{solid}, \code{traversal}, \code{cpu\_update},
+\code{cpu\_record}) plus process/GPU memory and instance counts. Every row is
+reported as a matched A/B pair: identical scene/camera/time/hardware with
+wind/weather/season response disabled versus enabled, so deltas are isolated.
+No new number is claimed until measured on a documented machine/driver.
+
+\begin{longtable}{L{0.15\textwidth}L{0.29\textwidth}L{0.27\textwidth}L{0.21\textwidth}}
+\toprule
+Case & Scene / configuration & What is measured & Acceptance focus \\
+\midrule
+One animated plant & Each required species, near SDF-leaf and card modes,
+single specimen, Maximum, 1080p and one close-up & Total GPU delta, vertex/
+SDF pass delta, CPU frame update/record delta, buffer bytes, frame-time
+median/p95 & Constant animation cost; no per-frame CPU growth or allocations. \\
+Small group & 6--12 mixed species (cork, olive, maritime/stone pine,
+eucalyptus, heather plus generic), Lab layout, all LOD tiers visible & Same
+buckets; species table/rig lookup cost; memory footprint & Cost scales with
+visible instances, not species count beyond table lookup. \\
+Dense forest & Existing Madeira/Main forest path at shipped density (existing
+forest benchmark scene/settings), 15k-tree class reference if present & GPU
+total and \code{sdf}/\code{cards}/\code{impostors}/\code{veg} deltas;
+memory delta for per-instance records/rigs/cards & No per-tree CPU work; no
+scene/octree rebuilds; bounded GPU delta. \\
+LOD sweep & Same plant/group at near/mid/far distances spanning card-rank,
+SDF-envelope, grass and tree impostor hand-offs & Per-tier GPU cost, pose
+continuity, pixel/pose difference across hand-off, memory per tier & Cost
+monotonically decreases with LOD; no visible pop or double motion. \\
+High wind & Storm/high-wind condition with maximum supported gusts and
+turbulence & SDF step counts/traversal, GPU time, bound clipping/NaNs,
+stability over long sequence, max deformation & No escape from bounds, no
+oscillation divergence or clipping; cost stable with wind strength. \\
+Fine foliage movement & Close-up grass SDF/bladed, leaf clusters, cards,
+needle clusters, flowers/fruits under gust/buffeting & Per-vertex/SDF
+shader cost, texture caching, flutter frequency/aliasing check, frame-time
+p95 & Fine motion visible without per-leaf field re-sampling or shimmering. \\
+Weather envelope & Dry calm, breeze, heavy rain + wind, wet, snow, seasonal
+transitions across all LODs & GPU/CPU delta, material helper cost, transition
+smoothness, memory & Smooth deterministic transitions; material/motion cost
+bounded. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Target budgets (unmeasured; must be verified)}
+
+The following are \emph{target acceptance gates} \tagt, not measurements;
+final values are calibrated against the measured upper control/time budget on
+the reference machine and recorded with hardware/driver in the benchmark
+report. If a target is missed, optimize (caching, compute pose pass, LOD) or
+revise the target with evidence before shipping; never report estimates as
+measured.
+\begin{itemize}
+  \item One animated plant incremental GPU cost: target $\le 0.1$\,ms/frame
+        steady-state at 1080p Maximum (far below 1\% of a typical 16.7\,ms
+        budget); small group target $\le 0.3$\,ms/frame (\tagt).
+  \item Dense forest (reference 15k-tree-class scene): incremental GPU total
+        target $\le 10\%$ at Maximum steady state, with SDF traversal step
+        increase from wind bounds target $\le 10\%$ and card/impostor vertex
+        cost increase target $\le 20\%$ (\tagt).
+  \item CPU per-frame wind/vegetation update target $\le 0.05$\,ms at dense
+        forest and zero allocations/descriptor writes; no per-instance CPU
+        update; UBO upload skipped when unchanged (\tagt).
+  \item Added GPU memory target: per-tree wind metadata $\le 32$\,B/tree,
+        shared card/rig data not duplicated per instance; species table
+        $\le 4$\,KiB; rig tables target $\le 0.5$\,MiB total for shipped forest
+        models; optional per-frame pose buffer bounded by a fixed budget
+        (\tagt). These are derived from record sizes and must be measured
+        from actual buffer allocations.
+  \item SDF sampling: no additional 3D fBm sample per SDF sphere-trace step;
+        wind resolves once per instance/ray via the existing cache; per-leaf
+        flutter uses hash/sin only (\tags; profiled to confirm).
+  \item Animation stability: bounded displacement/angle at maximum authored
+        wind; no NaN/Inf; no energy growth in optional spring state; residual
+        motion at zero wind equals zero; frame-rate dependence within
+        numerical tolerance (\cref{sec:validation}).
+\end{itemize}
+
+\subsection{Benchmark tooling}
+
+Deliver a CPU test binary for mathematical/response invariants and a headless
+GPU script (following existing \code{scripts/bench_*.sh} conventions) that
+runs the matrix above, saves logs under \code{logs/vegetation-wind/} (not
+beside sources), extracts \code{[Bench]} lines, and writes summary CSV/
+Markdown with measured delta, hardware/driver, scene/settings hashes and
+validation status. Captures use the existing deterministic camera/scene
+scripts and Maximum quality; all logs/captures stay under the task log
+folder per repository rules.
+
+\section{Implementation phases}
+
+Eight phases (0--7); each must keep the build validation-clean, update the
+affected folder \code{README.md}/\code{API.md}, handbook/spec documentation
+and tests in the same change, and commit atomically. No phase requires
+rewriting the other botanical specifications' domains. This is the
+wind/weather workstream layered onto Task 02's eight-phase programme and
+Task 03's seven material phases (M0--M6): Phase~0 shares the CPU contract/seed
+work with layered Phase~1 and material M0; Phase~1/2 run beside layered
+Phase~1/4/6 and material M1/M2; Phase~3 realises layered runtime wind pose and
+material M3 feature frames when available; Phase~4 aligns with material
+M1--M5 wetness/snow channel integration; Phase~5 aligns with layered
+phenology and material M2/M5 season state; Phase~6 is the environmental
+subset of the unified Botanical Lab (material M6 + layered Phase~8); Phase~7
+feeds the programme validation/benchmark suite (Task 10). Where a shared
+prerequisite is not yet implemented, the wind workstream uses its documented
+compatibility fallback (legacy atlas/flat SDF colour) and never forks a second
+material/geometry engine.
+
+\begin{enumerate}
+  \item \textbf{Phase 0 --- Contracts, derived profiles, compatibility.}
+        Define \code{WindField}/\code{WindSpeciesProfile}/
+        \code{VegetationEnvironmentState}/rig record schemas with std140/std430
+        static asserts; derive species wind metadata from existing species
+        profiles; add CPU tests for derivation ranges, defaults and legacy
+        parity (wind-off / mean-zero produces previous outputs). Extend the
+        CPU wind mirror. No visual change by default.
+  \item \textbf{Phase 1 --- Shared multi-scale field and environment wiring.}
+        Use reserved mean flow; add gust/turbulence/environment tail; wire
+        WeatherSimulation/ClimateField/WindSettings and smooth transitions;
+        extend \code{AnimationSimulationConfig}/\code{AnimationSimulationRuntime}
+        wind/environment blocks and \code{AnimationPropertyRegistry} tracks for
+        the same fields; bake optional coarse shelter/exposure grid from
+        existing climate and forest placement; replace hard-coded MyApp card/
+        impostor wind with shared field sampling; add deterministic clock
+        tests.
+  \item \textbf{Phase 2 --- Species-aware procedural motion on existing
+        representations.} Leaf cards, SDF leaf clusters, SDF grass/pitch,
+        bladed grass and impostors consume species profiles and shared field;
+        add multi-scale flutter, spatial/turbulence variation, exposure and
+        per-element phases; keep existing LODs; bounds updated; near/far
+        motion signatures matched at hand-offs.
+  \item \textbf{Phase 3 --- Hierarchical rig, modal response and SDF dynamic
+        periphery.} Build compact rigs/attachments from skeletons; implement
+        hierarchical rigid transforms, closed-form modal spring--damper
+        response, features (flower/fruit/seed) SDF proxies attached to rigs;
+        optional near-LOD dynamic thin-branch SDF proxies and optional hero
+        compute pose buffer; LOD tier blending and bounds/testing; optional
+        stateful spring path behind profiling gate.
+  \item \textbf{Phase 4 --- Environmental material and water/snow response.}
+        Shared wet/snow/rain shading+movement helper across cards, SDF
+        foliage/grass, bladed grass and impostors; leaf/fine-branch wet mass/
+        damping and heavy-rain buffeting; species snow-load sag/whitening and
+        temperature/humidity coupling; validation against existing snow/wet
+        semantics.
+  \item \textbf{Phase 5 --- Deterministic seasonal phenology.}
+        Continuous season curves, per-element identity thresholds, staggered
+        leaf drop/regrowth, evergreen retention, colour transitions, feature
+        visibility/persistence, climate phase offsets; cross-representation
+        and impostor mask consistency; no scene rebuild.
+  \item \textbf{Phase 6 --- Botanical Lab and debug/preview surface.}
+        Lab scene/controller/widget sections for environment, species
+        response, comparison mode without rebuilds, deterministic scrub,
+        readouts, debug overlays and persistence; documentation/API updates;
+        headless validation captures.
+  \item \textbf{Phase 7 --- Validation, benchmarks and optimisation.}
+        Complete automated CPU/GPU acceptance suite (\cref{sec:validation}),
+        benchmark matrix (\cref{sec:bench}), performance tuning (pose buffer/
+        LOD budgets only where measured beneficial), long-run stability and
+        validation-clean audit; record measured evidence and limitations in
+        report/documentation; no unmeasured targets presented as facts.
+\end{enumerate}
+
+\section{Automated validation and acceptance criteria}\label{sec:validation}
+
+Every criterion below is a gate; thresholds marked \tagt{} are targets to be
+recorded with measured baseline/current values, not invented results. GPU
+runs use Maximum graphics quality, validation layers (Khronos, synchronization
+and best practices where practical; GPU-assisted when supported), deterministic
+scene clock and fixed frame count; logs/captures live under
+\code{logs/vegetation-wind/}.
+
+\subsection{CPU mathematical and determinism tests}
+
+\begin{longtable}{L{0.08\textwidth}L{0.44\textwidth}L{0.41\textwidth}}
+\toprule
+ID & Test & Pass criterion \\
+\midrule
+C1 & Wind field hierarchy continuity and legacy parity: zero mean/gust/
+turbulence produces legacy-only output; finite/continuous across huge
+coordinates and clock limits; CPU mirror matches shader formula within
+float tolerance. & Exact legacy parity when new terms are zero; finite
+bounded values; CPU/GPU mirror error within $10^{-4}$ relative / $10^{-5}$
+absolute for sampled vectors; deterministic repeat calls bit-identical. \\
+C2 & Species profile derivation for all 30 species + generics: all fields
+finite, clamped, sensible defaults; required species differences asserted
+(e.g., Cork Oak L1 compliance $<$ tip compliance; Eucalyptus leaf twist /
+flutter frequency ranking above Stone Pine needles; Heather natural
+frequency above Cork Oak and phase decorrelation above threshold; Maritime
+Pine wet-droop sensitivity tuned). & No default fallback for named species;
+relative-order assertions pass; authoring ranges respected. \\
+C3 & Environment/coupling curves: wetness monotonic in rain/accumulation and
+dries toward dry; snow load monotonic in snow amount/temperature below melt,
+zero above melt; clipped ranges; transition smoothness/no discontinuity larger
+than authoring epsilon. & Monotonic/clamped/continuous within tolerance;
+temperature above melt produces zero snow load; calm wind produces zero wind
+displacement. \\
+C4 & Phenology curves: continuous across $0\equiv4$ wrap; deciduous winter
+presence reaches zero (or authored floor); evergreen winter floor $\ge$
+species authored minimum; every element's hash/threshold stable across calls,
+seasons scrub forward/backward and reload; flower/fruit windows match species
+profiles and \code{fruitPersists}. & Continuity tolerance $\le 10^{-3}$ in
+presence/colour; identical retained sets for same season input; no stateful
+random divergence. \\
+C5 & Rig/transform invariants: root pivot fixed; parent--child joint distance
+constant; rotations bounded; no NaN; optional spring integrator energy
+non-increasing at zero forcing and stable under fixed substeps and frame-rate
+variation (30/60/120\,Hz equivalent fixed time); closed-form vs steady-state
+spring comparison tolerance. & Root displacement exactly zero; joint gap
+$\le 10^{-5}$\,m (or overlap $\ge 0$ by construction); finite; stability
+criteria pass. \\
+C6 & LOD/identity equivalence: rest and response metadata for clusters/cards/
+leaf cells/features derive the same element ID, phase and drop threshold
+across representation builders; reduced rig tier matches full rig at shared
+reference points within tolerance. & Same IDs/thresholds; reference crown
+displacement difference between tiers within target (e.g. $\le 5\%$ of tree
+height and matching dominant frequency, \tagt); no tier-dependent phase. \\
+\bottomrule
+\end{longtable}
+
+\subsection{GPU visual and behavioural acceptance}
+
+\begin{longtable}{L{0.08\textwidth}L{0.44\textwidth}L{0.41\textwidth}}
+\toprule
+ID & Test / capture & Pass criterion \\
+\midrule
+G1 & Validation-clean run of all Lab/forest/card/SDF/grass/pitch scenes in
+Maximum mode with wind and all environmental combinations (dry/breeze/storm/
+wet/snow/winter) using Khronos + sync validation. & No validation errors or
+warnings introduced; no device loss; application logs clean; resource
+destruction/validation clean. \\
+G2 & Fixed-camera multi-frame sequences for one plant and mixed group under
+moderate/high wind, with numerical probes/readback of mesh/SDF outputs or
+shader debug buffers. & No branch detachment/joint gap, no child inversion,
+no root movement, no excessive deformation beyond species clamp, no NaNs/
+box clipping; maximum crown displacement bounded by species height fraction
+(target e.g. $\le 12\%$ of height for extreme storm, \tagt); leaves remain
+attached to their clusters within flutter bounds; flowers/fruits stay attached
+and visible in their season. \\
+G3 & Temporal stability: long deterministic run (target $\ge 60$\,s simulated
+at 60\,Hz, \tagt) and high-wind storm; playback at 30/60/120\,Hz and offline
+fixed-step; paused/seek/resume. & No visible oscillation instability,
+jitter/pop, or energy drift; fixed-time poses match across frame rates within
+tolerance; pause freezes, seek reproduces expected frame (bit-identical or
+within documented pixel tolerance); deterministic re-run captures identical
+hash/pixels. \\
+G4 & Spatial coherence: forest/grove capture under uniform weather; measure
+per-instance crown phase/amplitude correlation across trees and within a
+canopy. & Not all trees or canopy parts in sync: pairwise motion correlation
+between neighbouring trees below target (e.g. $<0.9$ at dominant frequency
+with phase diversity, \tagt); inner vs outer crown response differs;
+sheltered vs exposed sites differ in amplitude; wind direction visibly
+steers lean. \\
+G5 & Species signature captures for all six required exemplars plus generic
+deciduous/evergreen; camera/time matched; measure relative trunk/crown/twig/
+leaf displacement spectra and directions. & Cork Oak: low trunk/high
+peripheral compliance with slower tip motion; Olive: asymmetric/twisted
+irregular crown motion plus narrow-leaf flicker; Maritime Pine: flexible
+trunk/whorled branches and fast small needle-cluster flutter with wet droop;
+Stone Pine: slow broad umbrella crown sway, low needle flutter, damped cone
+response; Eucalyptus: tall sway plus distinctive pendulous leaf twist/flicker
+above branch motion; Heather: high-frequency decorrelated fine stem/leaf
+shimmer with fast recovery. All response orders verified by measured
+spectra/displacements. \\
+G6 & LOD hand-off captures at each existing threshold (card rank/cull,
+SDF leaf envelope, grass blades/impostor, tree SDF/impostor, optional dynamic
+thin branches) just inside/outside the boundary under wind and seasons. &
+No visible popping, double motion, pose jump or material mismatch; reference
+crown point displacement difference within target (e.g. $\le 5\%$ height
+and similar frequency, \tagt); retained leaf fraction/tint/snow/wetness
+continuous; alpha/cutout coverage not hollowed unevenly. \\
+G7 & SDF/ray-tracing consistency: primary vs shadow, mirror/water reflection
+and refraction views of wind-deformed SDF foliage/grass and wet/snow shading.
+& Same wind pose and season/wet/snow material across primary/secondary rays;
+no detached shadow, incorrect self-shadow silhouette, clipping or temporal
+flicker; traversal cost bounded; SDF star/blob artifacts absent near motion
+extremes (conservative bounds hold). \\
+G8 & Environment/season captures: calm vs breeze vs storm+rain vs wet vs snow
+vs autumn leaf drop vs winter deciduous/evergreen vs spring flush, including
+continuous season scrub and transition playback. & Wet leaves visibly darker/
+glossier; snow whitens upward foliage and sags appropriate species only when
+temperature/snow conditions pass; heavy rain+wind increases buffeting/droop
+without instability; autumn colour transitions and leaf drop are staggered
+deterministically; deciduous winter canopy reduces to bare branches while
+evergreens retain their species floor; spring growth/features reappear
+smoothly; material and motion coordinated; no rebuild or pop. \\
+G9 & Botanical Lab preview: switch environment presets and comparison rows
+without structural rebuild; scrub/pause; edit species multipliers; toggle
+debug views. & Preview updates without scene/SDF/model rebuild (instrumented
+cache/rebuild counters and logs), comparison rows show different conditions
+simultaneously, rendering stays deterministic, UI controls clamped and
+reset correctly, production weather state unaffected on exit. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Performance acceptance and reporting}
+
+Use the benchmark matrix of \cref{sec:bench}. Acceptance requires measured A/B
+deltas within the agreed targets (or documented, reviewed revisions), no
+regression in validation or correctness, and complete recording of hardware,
+driver, resolution, quality preset, scene hashes, build revision and
+measurement method. Chrome capture/benchmark scripts must fail on validation
+errors, missing frames, NaN/degenerate bounds or excessive per-frame CPU time.
+Each report/README/handbook update must label measured versus target numbers
+and keep raw logs/captures under the designated log directories.
+
+\section{Risks, assumptions and compatibility}
+
+\begin{itemize}
+  \item \textbf{Static octree branch core.} Baked octree branches cannot be
+        deformed without breaking SDF/acceleration assumptions; visible limb
+        motion is conveyed by rig-transformed clusters/cards/features and
+        optional near-LOD dynamic thin-branch SDF proxies. This is a deliberate
+        visual approximation; if near hero evaluation shows missing visible
+        branch motion, expand dynamic proxies rather than warping octrees.
+  \item \textbf{Species calibration is authored, not measured botany.} The
+        numeric profile ranges are targets calibrated visually and by response
+        tests; species orders (stiffness, flutter, damping) are the invariant,
+        not absolute physical frequencies.
+  \item \textbf{Impostor/season fidelity.} Baked atlases cannot drop individual
+        leaves; mask-based thinning and tinting approximate seasonal change.
+        Hand-off acceptance tests guard against mismatch; legacy atlases
+        without usable mask data degrade gracefully to tint/full coverage and
+        are candidates for rebuild rather than runtime mesh work.
+  \item \textbf{Feature rendering gap.} Botanical features are currently only
+        exported as SDF proxies in \code{.vkmodel}; adding them to the default
+        runtime requires the vegetation scene builder/SDF path to accept
+        feature primitives and season/rig attachments. This is planned in
+        Phase~3/5, with bounds/LOD/perf validation so dense forests can omit
+        sub-pixel features.
+  \item \textbf{Climate/shelter availability.} Spatial climate data is optional
+        and scene-local; without it the system must use neutral exposure and
+        still vary through world-space turbulence/instance phases. Coarse
+        shelter grids must not require per-frame terrain queries; they bake on
+        scene/vegetation changes.
+  \item \textbf{Bound inflation.} Wind/snow bounds can increase SDF traversal
+        cost; conservative bounds are mandatory for correctness, and
+        performance gates monitor step inflation. Dynamic proxies/default
+        pose buffer remain optional and gated by measured cost.
+  \item \textbf{Determinism with LOD/clock edge cases.} Time jumps (seek,
+        offline frame skip) must reset optional spring/persistent state; the
+        closed-form path remains exact. LOD tier switching must preserve
+        world-space pose continuity. Weather/climate transitions remain the
+        single owner of environmental state; Lab previews must not mutate
+        production scene weather unless explicitly applied.
+  \item \textbf{Backward compatibility.} Existing scene documents,
+        \code{.vktree}/\code{.vkfoliage}/\code{.vkmodel}, card/impostor ABI and
+        saved weather retain behaviour with new fields neutral; existing
+        defaults keep legacy wind-off/mean-zero output bit-identical where
+        possible. Any shader/UBO layout extension requires coordinated
+        CPU/GLSL mirror updates and API documentation.
+\end{itemize}
+
+\end{document}
