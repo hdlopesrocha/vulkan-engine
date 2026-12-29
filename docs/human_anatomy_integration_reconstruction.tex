@@ -1,0 +1,527 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\audit}{\textcolor{red!70!black}{\textbf{[audit]}}}
+\newcommand{\planned}{\textcolor{blue!60!black}{\textbf{[planned]}}}
+\newcommand{\implemented}{\textcolor{green!45!black}{\textbf{[implemented]}}}
+\newcommand{\measured}{\textcolor{orange!70!black}{\textbf{[measured]}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Human Anatomy Integration Reconstruction\\
+\large Cranial, Shoulder Girdle, Musculature and Skin Adaptation\\[0.3em]
+\normalsize Audit, Technical Specification and Implementation Record}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},pdftitle={Vulkan Engine -- Human Anatomy Integration Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Status, scope and evidence conventions}
+\label{sec:status}
+
+This report records the pre-implementation audit and specification for the
+Human Anatomy Integration Reconstruction task. It is written and committed
+\emph{before} any implementation change, as required; later sections and this
+status paragraph are updated as stages are implemented and verified. Tags
+distinguish the stages: \audit{} is verified directly against the current
+source or measured on the current checkout; \planned{} is a proposed change
+not yet implemented; \implemented{} and \measured{} are added during the
+implementation phase and are only used for work actually built and executed.
+
+The objective is a substantive anatomical-quality upgrade of the rendered
+Human Character Studio character rather than a material, lighting or
+presentation change: a coherent skull, a cortical brain, an anatomically
+convincing shoulder girdle, visible muscle-to-skeleton integration and an
+external skin surface driven by the skeleton, muscles and fat under the
+existing analytic-SDF/octree architecture.
+
+\paragraph{Baseline evidence inspected.}
+The audit read the existing reports
+\fpath{docs/human_anatomy_quality_upgrade.tex},
+\fpath{docs/human_anatomy_visual_quality.tex},
+\fpath{docs/human_anatomy_multilayer.tex},
+\fpath{docs/human_muscle_anatomy_upgrade.tex},
+\fpath{docs/human_full_body_biomechanics_upgrade.tex} and
+\fpath{docs/human_skeleton_cranial_anatomy_upgrade.tex}, and inspected the
+actual Maximum-quality validation images from the preceding skeletal/cranial
+capture matrix under
+\fpath{logs/human-skeleton-cranial-anatomy-upgrade/validation/}
+(\code{complete_male/frame_000000..3.png},
+\code{complete_female/frame_000000.png}, \code{skull_custom/},
+\code{brain_custom/}, \code{skull_brain_custom/}, \code{skeleton_male/},
+\code{pelvis_male/}, \code{dentition_custom/} and the pose groups). The
+inspected Complete front/back/three-quarter images still show a smooth
+mannequin-like trunk, rounded ball-like shoulder caps detached visually from
+the torso/neck slope, and a chest/abdomen silhouette that does not display the
+underlying 230-muscle system. The inspected skull image reads as a cluster of
+large spherical ellipsoids rather than a skull with continuous plates,
+orbital cavities and facial planes. The inspected brain image shows smooth
+ellipsoid lobes with no cortical folding.
+
+\paragraph{Implementation files audited.}
+The audit read and traced
+\fpath{src/geometry/character/CharacterAnatomyBuilder.cpp},
+\fpath{CharacterSkeletalGeometry.cpp}, \fpath{CharacterBrainGeometry.cpp},
+\fpath{CharacterSkullFrame.hpp/.cpp}, \fpath{CharacterSdfModel.cpp},
+\fpath{CharacterAnatomyDeformer.cpp},
+\fpath{CharacterGeometryTemplate.cpp}, \fpath{CharacterDentitionGeometry.cpp},
+\fpath{src/core/character/MuscleCatalogue.cpp}, \fpath{TendonCatalogue.cpp},
+\fpath{FasciaCatalogue.cpp}, \fpath{CharacterSkeleton.hpp/.cpp},
+\fpath{CharacterAnatomyProfile.hpp/.cpp}, \fpath{AnatomicalLayer.hpp},
+\fpath{CharacterRegion.hpp}, \fpath{CharacterBoneId.hpp},
+\fpath{CharacterVisualizationMode.cpp},
+\fpath{src/world/characters/CharacterInstance.cpp},
+\fpath{HumanAnatomyValidationProject.cpp},
+\fpath{src/app/controllers/HumanCharacterStudioController.cpp/.hpp},
+\fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp/.hpp},
+\fpath{src/core/character/CharacterAnatomyValidation.cpp},
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl},
+\fpath{shaders/includes/octree/RaymarchDynamicShade.glsl} and the validation
+scene/test suite.
+
+\section{End-to-end pipeline trace}
+\label{sec:pipeline}
+
+The character is generated and rendered through the following chain:
+\begin{enumerate}
+\item \textbf{Profile and skeleton.} \code{CharacterAnatomyProfile} carries
+  proportions, morphology, skeletal morphology, face, skin, fat, muscle and
+  dental profiles. \code{CharacterSkeleton} builds a rest hierarchy whose
+  world positions are calibrated for a 1.75\,m neutral adult (shoulder joint
+  $x=\pm0.1932, y=1.3947$; elbow $y=1.0897$; wrist $y=0.8347$; head joint
+  $y=1.5455$; skull joint $y=1.6020$). Profiles apply a deterministic
+  \code{SkeletalMorphology::warpPoint()} to rest-space authored geometry.
+\item \textbf{Builder stages.} \code{CharacterAnatomyBuilder::Builder::run()}
+  calls \code{buildCompleteSkeletonLayer()} (skeleton + teeth + brain from
+  dedicated generators), \code{buildStaticFatLayer()},
+  \code{buildStaticSkinLayer()}, \code{buildStaticFacialLayer()},
+  torso/limb detail helpers, hands, feet, nails and hair; static primitives
+  are mapped from legacy design space to calibrated rest space, morph-warped
+  and transformed by each owning bone's posed delta. Then
+  \code{buildDynamicMuscles()}, \code{buildDynamicTendons()},
+  \code{buildDynamicFascia()}, \code{buildDynamicJointSoftTissue()},
+  \code{applyMuscleSkinContours()}, \code{applyBiomechanicalSoftTissue()} and
+  \code{applyForearmTwist()} run in posed space.
+\item \textbf{Composition grouping.} Each \code{CharacterPrimitive} carries
+  kind, center, rotation, radii/sweep stations, material style, anatomical
+  layer, owning bone/region and an explicit surface group. The builder
+  assigns (\code{finalizeSurfaceGroup}) or already sets groups: all
+  \code{SkinEpidermis} body primitives share \code{kSkinBody}, dermis shares
+  \code{kSkinDermis}, fat shares \code{kSubcutaneousFat}, each bone gets
+  \code{bone(id)}, each muscle gets \code{muscle(index)}, tendons/fascia
+  likewise. \code{CharacterSdfModel::build()} keys domains by
+  \code{(layer, style, surfaceGroup)}; primitives inside one domain are
+  ordered smooth-unioned, and different domains are combined by hard
+  minimum. It builds primitive BVH nodes per domain and a group BVH over
+  domains, then \code{packGpuWords()} stores records and BVHs in the combined
+  field word buffer (set 2 binding 7).
+\item \textbf{Deformer and controller.} \code{CharacterAnatomyDeformer}
+  caches per-region primitive arrays, resolves activation once per update,
+  detects changed bones/activation/time, rebuilds only dependent regions,
+  applies rigid root motion analytically, and repacks the model for the
+  controller. \code{HumanCharacterStudioController} selects primitives for
+  the active visualization mode/layer mask, region and optional bone,
+  packs them into dynamic SDF bodies + combined-field words and uploads them
+  through the existing dynamic SDF path.
+\item \textbf{GPU evaluation and shading.} The octree raymarch trace evaluates
+  \code{rmCharacterFieldSdfInfo} through the group and primitive BVHs using
+  the same ordered smooth union and hard-minimum rule. Shading resolves the
+  winning material style and region in \code{rmShadeDynamicHit}; skin
+  sidecar/material shading is evaluated in \code{RaymarchDynamicShade.glsl}.
+  The flat solid-shade SPIR-V is 1{,}591{,}668\,B (RADV-safe compact module;
+  the known Mesa 25.2.8 cold-compile crash size is 1{,}594{,}524\,B); the
+  water-only branch is the frozen baseline-compatible module.
+\item \textbf{Validation.} \code{CharacterAnatomyValidation} supplies camera
+  views; \code{HumanAnatomyValidationProject} builds clean constant-camera
+  PNG projects; the headless autotest renders with
+  \code{VULKAN_GRAPHICS_QUALITY=maximum}; \code{CharacterVisualizationMode}
+  masks layers/regions for inspection.
+\end{enumerate}
+
+\section{Audit findings: concrete causes of the visual defects}
+\label{sec:causes}
+
+\paragraph{Measured baseline.}
+The audit probe (\fpath{logs/human-anatomy-integration/audit/audit_probe.cpp},
+output \fpath{logs/human-anatomy-integration/audit/probe.log}) built the
+default neutral profile: \textbf{2,351 primitives} across 21 layers and 29
+styles, \textbf{575 surface groups}, \textbf{699 domains}, \textbf{1,411
+primitive BVH nodes}, \textbf{1,397 group BVH nodes}, \textbf{5,029 baked
+sweep segments}, packed into \textbf{50,601 vec4 words = 809,616\,B}. Layer
+counts are: bone 908, brain 15, dental cementum 52, dentin 32, enamel 60,
+ligament 52, pulp 64, eye 6, facial fat/cartilage 10, deep fascia 108,
+superficial fascia 20, subcutaneous fat 32, visceral fat 2, hair/clothing
+152, ligament/capsule 123, muscle 230, nails 20, dermis 46, epidermis 326,
+teeth/gums 35, tendon 58. Of the bone primitives, 62 are skull/craniofacial
+bones, 27 are jaw/ossicles and 645 are mobile-spine vertebrae; the remaining
+are ribs/sternum/shoulder/pelvis/limbs/hands/feet. Epidermis has only 5
+left-upper-arm primitives and 19 thorax primitives. Of 230 muscle primitive
+centres, 24 lie outside the default soft-skin field (\code{> 1\,mm}), and 15
+of 908 bone centres lie outside it; these are symptoms of independently
+authored envelopes rather than an anatomy-driven skin surface.
+
+\paragraph{S1 --- Skull is a set of hard-separated ellipsoid bubbles.}
+\audit{} The skull and face block of
+\fpath{src/geometry/character/CharacterSkeletalGeometry.cpp} emits 62
+skull/craniofacial primitives (plus 27 jaw/ossicle primitives) using
+separate \code{CharacterBoneId} tags, and \code{basePrimitive()} assigns each
+bone its own \code{CharacterSurfaceGroupId::bone(id)} group. Because the SDF
+compositor hard-minimizes across domains, overlapping frontal, parietal,
+temporal, occipital, sphenoid, zygomatic and maxillary ellipsoids form
+visible intersecting spheres rather than one continuous skull shell. The
+shapes themselves are oversized ellipsoids (e.g.\ frontal squama radii
+\code{0.40 W, 0.30 H, 0.20 L}; parietal \code{0.27 W, 0.36 H, 0.45 L};
+zygoma \code{0.12 W, 0.11 H, 0.10 L}; maxilla \code{0.17 W, 0.19 H, 0.10 L}),
+not plate-like vault bones or facial planes. A second per-bone hard seam
+occurs at every facial bone junction (nasal, lacrimal, palatine, concha,
+vomer, zygomatic, maxilla). The subsequent fitting transform scales skull
+geometry by \code{(0.88, 1.0, 0.80)} around the skull centre, further
+squashing the facial/vault proportions. \code{CharacterSkullFrame} and the
+bone identifiers are structurally correct, but the composed surface cannot
+read as a skull. The patchwork bone material response in the rendered
+images is secondary; the primary problem is shape and grouping.
+
+\paragraph{S2 --- Brain lacks cortical geometry.}
+\audit{} \fpath{CharacterBrainGeometry.cpp} emits 15 primitives: two
+hemispheres, four lobe ellipsoids per side, two cerebellar hemispheres plus
+vermis and two brainstem capsules. Hemispheres use separate per-side groups
+(\code{kBrainCerebrum} / \code{+1}) so the longitudinal fissure is preserved,
+and lobes smooth-blend within a side, but there is no gyri/sulci geometry:
+the four lobe ellipsoids simply enlarge the silhouette and produce visible
+adjacent lobular bumps. The shader's brain branch only modulates a sinusoidal
+albedo/AO pattern; the raymarched silhouette and normals remain smooth
+ellipsoids. There is no cerebellar foliation and no consistent anatomical
+folding pattern.
+
+\paragraph{S3 --- Shoulder girdle and upper-arm skin are mismatched.}
+\audit{} The shoulder skeletal parts exist (S-curved clavicle sweep, scapula
+body/spine/acromion/coracoid/glenoid, humeral head) but the shoulder skin is
+built by \code{buildStaticSkinLayer()} as a separate upper-arm loft whose top
+station is at \code{shoulder.y - 0.012} with centre $x=\text{shoulder.x}\pm
+0.020$ and small radii \code{0.030/0.036\,m}. At that height the torso loft
+is already narrower (\code{halfWidth 0.147\,m}, \code{halfDepth 0.086\,m} at
+$y=1.415$), so the arm's rounded top cap forms a ball on the torso side
+instead of a continuous trapezius--clavicle--deltoid slope. There is no
+clavicular/trapezius/deltoid skin bridge and no scapular/upper-back
+sculpting. The 20 shoulder-girdle muscles exist in \code{MuscleCatalogue}
+(deltoid heads, trapezius heads, rotator cuff, teres, pectoralis,
+latissimus, rhomboids, serratus), but each is an independently hard-separated
+swept tube; several origins/insertion paths are still authored in legacies
+near the old design-space coordinates and their radii/cross-sections do not
+create a coherent deltoid cap, and none of them drives the neutral skin
+envelope.
+
+\paragraph{S4 --- Muscles do not integrate with the body surface.}
+\audit{} The 230-muscle catalogue, activation solver and contraction warp are
+real, and \code{buildDynamicMuscles()} routes each muscle through its
+explicit waypoints with tendon fractions, pennation and radius modulation.
+However:
+\begin{itemize}
+\item all muscle primitives are separate surface groups
+  (\code{muscle(index)}), so adjacent muscles hard-intersect rather than form
+  continuous tissue transitions;
+\item \code{applyMuscleSkinContours()} only fires for superficial muscles when
+  activation exceeds resting activation, only targets
+  \code{SkinEpidermis}/\code{SkinEpidermis} primitives, and clamps the total
+  outward shift to \textbf{4.5\,mm} (an earlier report measured
+  \textbf{1.29\,mm} for a fully active biceps). In the neutral rest pose the
+  external skin is completely unchanged by the muscle catalogue;
+\item the static skin envelope is authored from fixed torso/limb tables
+  (torso 19 stations; arm 8 stations; thigh 8; calf 9) and fat offset
+  booleans, not from the muscle envelope or bone cross-sections;
+\item muscles are not checked against the skin envelope: 24/230 muscle
+  primitive centres and 15/908 bone primitive centres fall outside the
+  default soft-skin field in the audit probe;
+\item shoulder-to-chest, shoulder-to-neck, upper-arm-to-forearm transitions
+  rely on overlapping independent sweeps with mismatched cross-sections and
+  bone-bound rigid transforms; \code{applyBiomechanicalSoftTissue()} scales
+  skin by a small global strain factor (up to $\pm6\%$ in the existing
+  implementation, typically much less) rather than solving a shared
+  skeleton--muscle--skin envelope.
+\end{itemize}
+The result is visible in the inspected Complete screenshots: the trunk reads
+as a smooth mannequin shell, the pectoral and abdominal regions do not show
+the 230-muscle system, and contraction can only faintly move a limited local
+patch.
+
+\paragraph{S5 --- Skin layer pipeline is not a sequential envelope.}
+\audit{} The current layers are present as data
+(\code{SkinEpidermis}, \code{SkinDermis}, \code{SubcutaneousFat}, muscle,
+bone), but construction order and geometry do not implement
+skeleton$\to$deep muscle$\to$superficial muscle$\to$fat$\to$dermis$\to$
+epidermis:
+\begin{itemize}
+\item skin epidermis is built from its own fixed silhouette table with an
+  added ``fat offset'' scalar; the separate subcutaneous-fat primitives
+  (32) are mostly interior pads and do not generate the epidermis;
+\item dermis primitives (46) are authored as separate thinner shapes inside
+  the skin loft and are not systematically offset from the skin surface;
+\item smooth union cannot blend across layers because domains are keyed by
+  layer/style (hard minimum between layers), so the external surface is not
+  a smooth-min of fat/dermis/epidermis—the outer epidermis alone defines the
+  visible silhouette;
+\item skin region primitives are rigidly attached to one bone (e.g.\ the
+  whole left upper-arm loft follows the shoulder bone), so large joint
+  rotations create hard transitions at torso/arm and arm/hand boundaries
+  except for separate joint sleeves; skin thickness is not region-varying in
+  geometry (only in the shading sidecar); muscle insertions do not influence
+  surface shape; and the neutral pose cannot show muscle volume;
+\item the torso has a 19-station lofts but only 326 epidermis primitives
+  overall and many body regions rely on a few large swept primitives, so
+  high-frequency anatomy (clavicle, pectoral border, rectus/oblique
+  transitions, scapular ridge, deltoid heads, biceps/triceps, quadriceps,
+  calf heads) is absent from the surface.
+\end{itemize}
+
+\paragraph{S6 --- Grouped SDF composition is sound but grouping limits
+continuity.}
+\audit{} The evaluator is deterministic and CPU/GPU mirrored; smooth union
+inside domains and hard minimum across domains are implemented consistently
+in \code{CharacterSdfModel.cpp} and \code{RaymarchDynamicSdf.glsl}, with
+conservative BVH bounds and budgets (2,351 primitives $<$ 2,400; 50,601
+words $<$ 65,536). The visible continuity failures come from the authored
+shape/group choices above, not from a broken raymarcher. The 7-cut
+subtractive CSG budget is contractually fixed in existing tests and cannot be
+repurposed for cranial cavities. Any new geometry must preserve conservative
+distances, material identities (bone/cartilage/muscle/tendon/fascia/fat/skin/
+brain/dental) and the RADV-safe flat shader size (1,591,668\,B; headroom about
+2.8\,kB to the observed crash size), so complex continuity should be solved
+with geometry/profile authoring and composition rather than shader bloat.
+
+\paragraph{S7 --- Validation modes and cameras do not exercise the claimed
+integration.}
+\audit{} \code{Complete} masks only surface layers (skin epidermis/dermis,
+eyes, teeth, nails, hair/clothing); the prior capture matrix's
+\code{skeleton_custom_standard} and regional groups are skeletal-only and
+cannot validate muscle/skin integration. Existing modes cover \code{Skeleton},
+\code{Muscles}, \code{DeepMuscles}, \code{SuperficialMuscles},
+\code{Complete}/\code{Skin}, \code{JointDeformation} and \code{Regions}, but
+there is no explicit skin+skeleton or skin+muscle inspection mode, no
+shoulder muscular/complete skin comparison, no brain posterior view, and the
+shoulder camera lacks a dedicated three-quarter/back suite. The primary
+visual confirmation must therefore be a new Maximum-quality matrix of
+consistent-camera full-body, cranial, shoulder, muscular, skin and movement
+captures, actually opened and inspected.
+
+\section{Planned implementation changes}
+\label{sec:plan}
+
+The implementation is staged and additive; stable bone IDs, region IDs,
+serialized profile schema compatibility, animation channels, dynamic-SDF
+GPU record contracts, the frozen water shader branch and existing tests are
+preserved. Changes are concentrated in existing owners and the existing
+analytic primitive/SDF types; no triangle-mesh character, Marching Cubes,
+Surface Nets or QEF path is introduced.
+
+\subsection{Phase 2 --- Cranial reconstruction}
+\begin{itemize}
+\item Rewrite the skull/craniofacial geometry block in
+  \fpath{CharacterSkeletalGeometry.cpp} around the shared
+  \code{CharacterSkullFrame}: a coherent continuous vault (frontal squama,
+  paired parietal plates, occipital squama/basilar/condyles), flattened
+  temporal squamae with mastoid/styloid/zygomatic processes, sphenoid
+  body/wings/pterygoid, ethmoid/vomer, refined malar/zygomatic arch,
+  maxilla/alveolar/canine eminence, nasal bridge/lacrimal/palatine/concha and
+  mandibular ramus/angle/body/chin. Replace large sphere-like primitives with
+  flattened ellipsoids, swept ridges/arches and plate-like rounded boxes
+  fitted to the neurocranium/orbit/facial metrics.
+\item Give skull/craniofacial bones a shared smooth-union surface group
+  (\code{kSkullBone}) while preserving per-bone IDs for coverage, filtering
+  and tests; keep the mandible, hyoid and ossicles as appropriate distinct
+  groups for articulation/identity. Publish the new group constant in
+  \fpath{CharacterSurfaceGroupId.hpp}.
+\item Add cortical folding to \fpath{CharacterBrainGeometry.cpp}: retain
+  bilateral hemisphere/lobe groups and major fissure separation, shrink the
+  smooth lobe cores slightly and add procedurally generated, anatomically
+  coherent gyri ribbons (fronto-occipital superior/lateral arcs, temporal
+  arcs, pre/postcentral/branching folds with deliberate sulcal gaps) and
+  cerebellar folia sweeps, all in the hemisphere/cerebellum surface groups so
+  they blend into one continuous brain SDF; keep brain inside the cranial
+  cavity envelope and expose superior/anterior/posterior/lateral/oblique/
+  in-cranial views. Add the missing posterior brain validation camera.
+\end{itemize}
+
+\subsection{Phase 3 --- Anatomically complete shoulder girdle}
+\begin{itemize}
+\item Refine the shoulder skeleton in \fpath{CharacterSkeletalGeometry.cpp}:
+  stronger S-curved clavicle with sternal/acromial ends, curved scapular
+  blade hugging the posterior thorax with supraspinous/infraspinous plate,
+  scapular spine, acromion reaching the AC joint, coracoid hook, glenoid
+  socket aligned to the humeral head and clear scapulothoracic spacing;
+  keep existing coverage/alignment assertions satisfied and improve the
+  shoulder close-up readability.
+\item Refine the existing shoulder-girdle entries in
+  \fpath{MuscleCatalogue.cpp} (do not add a second muscle system and preserve
+  230 definitions): deltoid anterior/lateral/posterior as one coherent cap
+  around the humeral head with multi-station origins at clavicle/acromion/
+  scapular spine and insertion at the deltoid tuberosity; trapezius
+  descending/transverse/ascending sheet from cervical/thoracic midline to
+  clavicle/acromion/scapular spine; supraspinatus/infraspinatus/teres
+  minor/subscapularis positioned in their scapular fossae wrapping to the
+  greater/lesser tubercles; teres major, pectoralis major heads, pectoralis
+  minor, latissimus dorsi, rhomboids and serratus anterior with anatomical
+  paths, widths, volumes and tendon transitions.
+\end{itemize}
+
+\subsection{Phase 4 --- Complete 230-muscle integration}
+\begin{itemize}
+\item Use all existing \code{MuscleDefinition} entries through
+  \code{buildDynamicMuscles()}; improve belly profiles/cross-section aspect
+  selection, attachment flares, aponeurosis flattening, pennation/volume
+  preservation, contraction shortening and radial response so contraction
+  visibly changes both muscle shape and overlying skin. Keep deep/intermediate/
+  superficial \code{depthLayer} ordering and each muscle's distinct surface
+  group identity for existing contract tests, while increasing geometric
+  overlap/consistent radii where adjacent muscles meet.
+\item Ensure every muscle's origin/insertion follows the current calibrated
+  skeleton rest frame and profile warp; verify origin/insertion consistency,
+  no detached endpoints and finite deterministic output under neutral and
+  articulated poses (shoulder abduction/flexion/extension, elbow flexion/
+  extension, forearm rotation, combined upper body).
+\end{itemize}
+
+\subsection{Phase 5 --- Skeleton-driven skin envelope}
+\begin{itemize}
+\item Restructure skin construction in
+  \fpath{CharacterAnatomyBuilder.cpp} into the explicit sequential envelope:
+  underlying bone joint segments and muscle belly stations determine a
+  regional envelope; superficial muscle bellies (deltoids, trapezius,
+  pectoralis, rectus/oblique, glutes, biceps/triceps, brachioradialis,
+  quadriceps/hamstrings, gastrocnemius/soleus) contribute muscle-derived
+  contour primitives at their posed anatomical stations, clamped inside the
+  profile silhouette and blended in \code{kSkinBody}; fat thickness offsets
+  the envelope outward; dermis is an inner offset shell and epidermis is the
+  outer offset shell with region-varying thickness. The base torso/limb
+  lofts are reshaped where needed for continuous neck--trapezius--shoulder,
+  shoulder--chest, arm--forearm, wrist--hand, hip--thigh and knee--calf
+  transitions without global smooth-union inflation.
+\item Make \code{applyMuscleSkinContours()} act on all skin layers
+  (epidermis, dermis, subcutaneous fat) consistently, allow a larger
+  controlled local response while clamping to stay non-self-intersecting,
+  and ensure active superficial contraction moves the visible contour.
+\item Validate that skin encloses the bone/muscle/fat primitives
+  (sample-based separation/penetration checks), that muscle insertions alter
+  local skin shape, that anatomical thickness varies by region, and that
+  shoulder/elbow/torso movement deforms skin coherently without detached
+  patches. Trim redundant non-anatomical primitives elsewhere (keeping every
+  stable bone/dental/layer contract) to stay below the 2,400-primitive and
+  65,536-word budgets.
+\end{itemize}
+
+\subsection{Phases 6--7 --- SDF continuity and real-time safeguards}
+\begin{itemize}
+\item Keep the grouped combined-field architecture, per-layer material
+  identity, conservative primitive bounds and CPU/GPU word parity. Use shared
+  surface groups for continuous skull, brain hemispheres/cerebellum and skin;
+  keep bone/cartilage/muscle/tendon/fascia/fat/dermis/epidermis/brain/dental
+  styles distinct.
+\item No character mesh replacement, no new renderer, no shader-size growth
+  beyond the RADV-safe budget; verify flat solid/water shader sizes and
+  unchanged frozen water branch. Reuse the incremental deformer, region
+  masks, root-motion fast path and cached template library; measure CPU
+  build/model/pack/deformer/query and Maximum-mode offline render timings.
+\end{itemize}
+
+\subsection{Phase 8 --- Validation suite}
+\begin{itemize}
+\item Add appended inspection modes (skin+skeleton, skin+muscles,
+  muscle+skeleton) and required shoulder/cranial validation camera views
+  while retaining all existing view keys/order; update validation scene
+  catalogues and tests for the appended counts.
+\item Capture a consistent Maximum-quality suite under
+  \fpath{logs/human-anatomy-integration/} (1280$\times$720, same lighting/
+  camera framing per comparison): full body front/back/left/right/
+  three-quarter/side profile; cranial complete skull, brain (superior,
+  anterior, posterior, lateral, oblique, in-cranial), skull+brain, facial
+  skeleton, dentition; shoulder front/back/side/three-quarter in skeletal,
+  muscular and complete-skin modes; muscular complete/superficial/deep/
+  muscle+skeleton; skin complete, skin+skeleton, skin+muscles and deformation
+  during shoulder abduction/flexion/extension, elbow flexion/extension,
+  forearm rotation and torso movement. Open and inspect actual images before
+  claiming improvement, and compare against baseline captures.
+\end{itemize}
+
+\subsection{Phase 9 --- Automated tests}
+\begin{itemize}
+\item Add \fpath{tests/human_anatomy_integration_test.cpp} and
+  \fpath{scripts/test_human_anatomy_integration.sh} covering cranial
+  proportions/vault/orbit/mandible; brain containment/cortical ridge
+  presence/hemisphere separation; shoulder clavicle/scapula/acromion/
+  coracoid/glenoid/humeral relationships and muscle attachments; muscle
+  origin/insertion consistency and deformation under joint movement;
+  muscle-to-skin contour influence; skin continuity/envelope separation;
+  anatomical intersections; deterministic generation; CPU/GPU packed parity;
+  incremental deformer correctness and hard primitive/word/performance
+  budgets. Re-run all existing human anatomy/character/locomotion/
+  interaction/social/voice/animation suites and report exact counts/failures.
+\end{itemize}
+
+\section{Acceptance criteria and performance considerations}
+\label{sec:acceptance}
+
+\begin{enumerate}
+\item Skull is anatomically recognizable and substantially detailed with
+  continuous vault/face contours, brow/orbit/zygomatic/nasal/maxilla/
+  mandible landmarks; not a cluster of independent spheres.
+\item Brain is recognizable with bilateral cerebral hemispheres, lobes,
+  cerebellum, brainstem, coherent procedural gyri/sulci and retained
+  separation, contained in the cranial envelope.
+\item Shoulder girdle reads as a connected skeletal and muscular unit
+  (clavicle--acromion--scapula--glenoid--humeral head and deltoid/trapezius/
+  rotator cuff/cuff/pectoral/latissimus/rhomboid/serratus), not a ball.
+\item All 230 existing muscles participate; contraction visibly changes
+  muscle and overlying skin; origins/insertions remain attached through
+  poses.
+\item Skin follows skeleton, muscles and fat through the sequential envelope;
+  shoulder/neck/arm and joint transitions are continuous; no visible tissue
+  protrusion or disconnected skin patches.
+\item External body reads as one coherent organic human rather than an
+  assembly of primitives; material identities are preserved.
+\item Skeletal, muscular and complete-skin modes work; new skin/combined
+  inspection modes and full validation views render correctly.
+\item Actual Maximum-quality screenshots are captured, opened and inspected
+  with baseline/after comparison.
+\item CPU/GPU SDF parity and existing serialization/animation/anatomy
+  contracts remain intact; deterministic builds and incremental deformer
+  checks pass.
+\item Real-time budgets hold: $<2,400$ primitives, $<65,536$ packed vec4
+  words, flat shader under RADV-safe size, incremental updates only on
+  affected regions; CPU build/model/pack/query and offline frame timings are
+  measured honestly (no unexecuted claims).
+\end{enumerate}
+
+\paragraph{Limitations known before implementation.}
+The character remains an analytic SDF primitive composition (no scanned or
+patient-specific meshes, no FEM/soft-body solver, no triangle mesh
+reconstruction). Sacral foramina and cranial cavities are represented by
+lateral architecture/adjacent shapes rather than CSG subtraction because the
+existing 7-cut facial CSG contract is preserved. Quantitative anatomical
+proportions are population-based analytic approximations, not clinical
+standards. Implementation-stage results, measured performance, actual
+screenshots inspected and remaining limitations will be added below after
+execution.
+\end{document}
