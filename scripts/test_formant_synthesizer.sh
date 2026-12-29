@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# CPU-only formant synthesizer contract + benchmark test.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mkdir -p logs/english-formant-synthesizer/tests logs/english-formant-synthesizer/diagnostic
+BUILD_DIR="${TMPDIR:-/tmp}/formant_synth_test_build"
+FLAGS="-std=c++23 -O2 -Wall -Wextra -Werror -pthread -I."
+mkdir -p "$BUILD_DIR"
+if [ ! -f "$BUILD_DIR/flags.txt" ] || [ "$(cat "$BUILD_DIR/flags.txt")" != "$FLAGS" ]; then
+    rm -rf "$BUILD_DIR"
+    mkdir -p "$BUILD_DIR"
+    printf '%s\n' "$FLAGS" > "$BUILD_DIR/flags.txt"
+fi
+SRCS=(src/core/voice/phoneme/*.cpp src/core/voice/formant/*.cpp src/core/voice/WavCodec.cpp)
+OBJS=()
+for src in "${SRCS[@]}"; do
+    obj="$BUILD_DIR/$(basename "${src%.cpp}").o"
+    OBJS+=("$obj")
+    if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ]; then
+        g++ $FLAGS -c "$src" -o "$obj"
+    fi
+done
+g++ $FLAGS tests/formant_synthesizer_test.cpp "${OBJS[@]}" \
+    -o "$BUILD_DIR/formant_synthesizer_test"
+"$BUILD_DIR/formant_synthesizer_test" --wav-dir logs/english-formant-synthesizer/diagnostic \
+    | tee logs/english-formant-synthesizer/tests/formant_synthesizer_test.log

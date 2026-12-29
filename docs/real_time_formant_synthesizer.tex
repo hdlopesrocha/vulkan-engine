@@ -1,0 +1,304 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{hyperref}
+\hypersetup{
+  pdftitle={Vulkan Engine -- Real-Time Formant Speech Synthesizer},
+  pdfauthor={Henrique Lopes Rocha},
+  colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black
+}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+
+\title{\textbf{Vulkan Engine --- Real-Time Formant Speech Synthesizer}\\[3pt]
+\large Original Deterministic Streaming Source-Filter Prototype}
+\author{Henrique Lopes Rocha\\[2pt]
+\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope and result}
+This phase implements the first audible, deterministic, CPU-first streaming
+formant synthesizer that consumes the pronunciation plan produced by the
+English Phoneme Engine (Prompt 02). It is an original implementation with no
+neural synthesis, no external voice data, no cloud service, no opaque speech
+library and no new dependency. It generates mono float32 PCM internally at
+48\,kHz in small blocks, preserves oscillator/filter state across block
+boundaries, handles cancellation/EOS and runs without heap allocation inside
+the block-rendering path.
+
+Delivered source lives in \fpath{src/core/voice/formant/} (per-type headers and
+matching \code{.cpp}); tests/benchmark are
+\fpath{tests/formant_synthesizer_test.cpp} with runner
+\fpath{scripts/test_formant_synthesizer.sh}; generated diagnostic WAVs are under
+\fpath{logs/english-formant-synthesizer/diagnostic/}. Existing audio playback
+providers, scenes, rendering and unrelated systems were not modified. Device
+output integration (a real-time miniaudio callback/mixer consuming these blocks)
+is the next layer (Prompt 06); the synthesizer exposes a block API and a
+bounded SPSC block ring for that consumer.
+
+\section{Integration with the phoneme engine and streaming boundary}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=blue!4},
+  data/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=orange!8},
+  arr/.style={-{Latex[length=2mm]},thick}
+]
+\node[data] (pp) {\code{EnglishPronunciationPlan}\\phonemes, stress, syllables,\\word/sentence boundaries};
+\node[box,right=6mm of pp] (planner) {\code{EnglishFormantPlanner}\\durations/pitch/amplitude\\fallback + pauses};
+\node[data,right=6mm of planner] (sp) {\code{FormantSynthesisPlan}\\scheduled segments\\sample-accurate frames};
+\node[box,below=8mm of sp] (synth) {\code{FormantSynthesizer}\\stateful block renderer};
+\node[data,left=6mm of synth] (pcm) {48 kHz mono float PCM\\10\,ms blocks};
+\node[box,left=6mm of pcm] (ring) {\code{FormantBlockRing}\\bounded SPSC blocks\\generation + EOS};
+\node[box,below=8mm of ring] (next) {next phase: real-time audio\\callback/mixer consumes blocks};
+\draw[arr] (pp)--(planner);
+\draw[arr] (planner)--(sp);
+\draw[arr] (sp)--(synth);
+\draw[arr] (synth)--(pcm);
+\draw[arr] (pcm)--(ring);
+\draw[arr] (ring)--(next);
+\end{tikzpicture}
+\caption{Implemented phase-3 pipeline. Language pronunciation decisions stay
+in the Prompt 02 frontend; the acoustic planner uses the English table and
+produces a language-neutral segment plan; the DSP renderer consumes only the
+plan.}
+\end{figure}
+
+\paragraph{Frontend contract consumed.}
+\code{EnglishFormantPlanner::build} takes
+\code{EnglishPronunciationPlan} (flat phoneme IDs + parallel
+\code{PhonemeStress}, word start indices, boundary markers with nominal pause
+seconds and sentence-end/question/exclamation kinds), a \code{FormantVoice},
+and \code{FormantSynthConfig}. It uses the table in
+\code{EnglishFormantTable} keyed by \code{EnglishPhoneme} IDs 0--38 and emits
+\code{FormantSynthesisPlan} containing contiguous \code{FormantSegment}
+records. Each segment carries frame start/count, a target
+\code{FormantPhonemeParams}, pitch contour endpoints in semitones, amplitude,
+stress value, silence flag, symbol ID (diagnostics only), word-start and
+sentence-end flags.
+
+\paragraph{Language-neutral DSP interface.}
+\code{FormantSynthesizer} never parses text, performs G2P or knows English
+orthography. It reads \code{FormantSegment::target} acoustic data and
+pitch/amplitude frames and outputs PCM. This keeps pronunciation/lexicon work
+in language packs and lets future languages supply their own acoustic tables
+and segment plans.
+
+\paragraph{Streaming API and thread safety.}
+\begin{lstlisting}[language=C++]
+bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
+                                 const FormantVoice& voice,
+                                 const FormantSynthConfig& config,
+                                 std::string* error = nullptr);
+std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames);
+void FormantSynthesizer::cancel();
+void FormantSynthesizer::reset();
+\end{lstlisting}
+\code{prepare()} copies/sanitizes plan, voice and config and allocates its
+state outside the render path. \code{renderBlock(out, frames)} writes up to
+\code{frames} samples, zero-fills the remainder at EOS or cancellation and
+returns the number of frames rendered. It performs no heap allocation, no
+logging, no file I/O, no blocking locks and no unbounded work; it checks the
+atomic cancellation flag at block start and every 64 samples. One render
+thread owns the synthesizer state; \code{cancel()} is atomic and may be called
+from another thread. Replacing an utterance is done by preparing a new plan
+on the producer side (state is reset), or by tagging blocks in
+\code{FormantBlockRing} with a generation token and dropping stale generations
+on the consumer side.
+
+\paragraph{Bounded producer/consumer queue.}
+\code{FormantBlockRing} is a fixed-capacity SPSC block queue:
+\code{configure(blockFrames, blockCount)} allocates once. Producer writes a slot
+then publishes \code{writeCounter_}; consumer loads \code{writeCounter_}
+acquire, copies the block out, and publishes \code{readCounter_}. The producer
+loads \code{readCounter_}; acquire/release ordering provides visibility of slot
+contents and metadata. Overflow returns false (backpressure), empty pop returns
+false (underrun policy belongs to consumer), and
+\code{discardOlderGenerations(active)} drops stale generation blocks in bounded
+work. \code{reset()} must only be called while both sides are quiescent.
+
+\section{Signal generation model}
+The DSP is split into explicit excitation, vocal-tract filter, noise/frication
+and envelope stages. No part uses \code{std::rand} or hidden platform state;
+seeds derive deterministically from the plan text/voice/sample rate, and the
+output is bit-identical for identical inputs and settings.
+
+\subsection{Excitation source}
+Voiced excitation uses a smooth glottal flow pulse converted to its discrete
+derivative by a one-sample difference. For phase $\phi\in[0,1)$ and open
+quotient $O=0.72-0.18\cdot\text{brightness}$, the opening interval
+$[0,0.30]$ raises flow with a raised-cosine, the interval $[0.30,0.42]$ lowers
+it slightly, the closing interval $[0.42,0.50]$ drops it linearly to zero and
+the remainder is closed. The derivative $d[n]=g[n]-g[n-1]$ (scaled by a fixed
+factor) feeds the vocal-tract cascade; the asymmetry produces a broadband
+negative closing excitation while avoiding a discontinuous flow. Brightness
+also changes pulse open quotient and exponent; phase advances at
+$f_0/f_s$ with $f_0=\text{baseF0}\cdot 2^{s/12}$ clamped to 55--500\,Hz.
+Deterministic per-cycle roughness perturbs amplitude and F0 using an xorshift
+PRNG updated only on phase wrap. Breath noise (xorshift PRNG) is mixed into the
+voiced path at \code{breathiness * 0.18 * voiced}. Unvoiced frication, stop
+bursts and aspiration use a separate white-noise PRNG routed through a
+bandpass resonator with place-specific center/bandwidth.
+
+\subsection{Vocal-tract filter}
+Four cascaded second-order resonators implement the formant tract. For center
+frequency $f$, bandwidth $B$, sample rate $f_s$:
+\begin{equation}
+r=e^{-\pi B/f_s},\quad \theta=2\pi f/f_s,\quad
+b_1=2r\cos\theta,\quad b_2=-r^2,\quad a_0=1-b_1-b_2,
+\end{equation}
+\begin{equation}
+y[n]=a_0 x[n]+b_1 y[n-1]+b_2 y[n-2].
+\end{equation}
+Frequencies and bandwidths are clamped to safe ranges ($F_1\in[180,1200]$,
+$F_2\in[450,3400]$, $F_3\in[1100,4800]$, $F_4\in[1800,6200]$ bounded by
+$0.45f_s$; bandwidths $35$--$1800$\,Hz) and multiplied by voice
+\code{formantScale}/\code{formantBandwidthScale}. Coefficients are recomputed
+every 16 samples from smoothed control values; state is carried across block
+and segment boundaries. Non-finite state resets that resonator to zero as a
+safety net. A lip-radiation/high-pass stage \code{out - 0.90*prev} is applied
+after the cascade. The noise branch uses the same resonator topology with
+noise center/bandwidth followed by a small direct-noise component.
+Diphthongs interpolate F1--F3 between start and endpoint targets with a
+smoothstep over the segment; all other formant/noise targets approach their
+segment values through a one-pole smoother with time constant
+\code{transitionSeconds} (default 22\,ms). Voicing/noise/amplitude use a faster
+8\,ms smoother so consonant closures/releases remain distinguishable.
+
+\subsection{Envelope, closures and loudness}
+Segments with \code{closure > 0} hold a low-amplitude closure for the specified
+fraction of the segment (residual voice bar for voiced stops, near silence for
+voiceless stops), then release a burst with exponential decay
+\code{burstDecaySeconds} (default 10\,ms) plus any aspiration/frication noise.
+Affricates combination closure, burst and sustained frication similarly.
+Silence segments ramp voicing/noise/amplitude to zero; a 5\,ms fade-in and
+5\,ms fade-out at utterance edges prevent boundary clicks. A DC blocker
+($y[n]=x[n]-x[n-1]+0.995y[n-1]$) and soft limiter
+$y=L\tanh(x/L)$ with $L=$ \code{outputLimit} (default 0.95) bound output
+within $[-L,L]$; non-finite samples are replaced by zero.
+
+\subsection{Phoneme parameter table}
+\code{EnglishFormantTable.cpp} is a project-authored editable static array for
+all 39 GA phonemes; \code{validate()} checks finite monotonic formants,
+positive bandwidths and bounded levels. Initial values are engineering
+estimates for listening/tuning (not measured data, not copied tables):
+vowels use conventional F1/F2/F3/F4 targets (e.g.\ \code{AA}
+730/1090/2440/3400\,Hz; \code{IY} 270/2290/3010/3700\,Hz) and five diphthongs
+(\code{AW AY EY OW OY}) carry explicit endpoints. Plosives have closure,
+burst, place-dependent noise center (P 1000, T 3600, K 1900\,Hz) and voiced
+levels; affricates combine closure/burst/frication; fricatives have voiced/
+noise levels and center/bandwidth (S 4800\,Hz, SH 2900\,Hz, F/V 2200\,Hz,
+TH/DH 3000\,Hz, HH 1600\,Hz); nasals use nasal weight and reduced amplitude;
+liquids/glides use vowel-like targets and voicing. Table values are starting
+estimates requiring perceptual calibration; no claim of measured acoustic
+accuracy is made.
+
+\paragraph{Fallback prosody and missing producer work.}
+The English frontend currently provides stress, syllable structure, word and
+sentence boundaries but no duration, pitch contour or amplitude targets. The
+planner therefore implements deterministic fallback timing/intonation:
+phoneme-class duration hints scaled by stress (primary vowel $\times1.25$,
+secondary $\times1.10$, unstressed $\times0.85$), speaking rate, word/sentence
+final lengthening, punctuation pauses from boundary markers (scaled by rate),
+a short lead/tail silence, declination across each sentence, stress pitch
+accents proportional to \code{pitchRangeSemitones}, and terminal contour
+offsets (question rise, exclamation lift, statement fall). This is explicitly
+fallback producer-side work until the dedicated Prosody Engine replaces it;
+\code{FormantSynthesisPlan} is already the handoff format it can populate.
+
+\section{Tests, diagnostics and measured results}
+Runner: \code{scripts/test_formant_synthesizer.sh} compiles the frontend,
+formant module and WAV codec with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread}, runs
+\code{formant_synthesizer_test --wav-dir logs/english-formant-synthesizer/diagnostic}
+and writes the log to
+\fpath{logs/english-formant-synthesizer/tests/formant_synthesizer_test.log}.
+Actual result:
+\begin{lstlisting}
+PASS checks=132 failures=0
+\end{lstlisting}
+Coverage includes: acoustic table validation/diphthong endpoints; planner
+contiguity/validity; finite/bounded/audible render; edge fades; bit-identical
+determinism and block-size invariance (64/480/1024 frames vs one-shot);
+EOS zero-fill and finished flag; cancellation silence; new-plan replacement;
+all 39 phonemes rendered finite/bounded/audible; pitch and formant voice
+parameter effects (base F0 measured by autocorrelation on a vowel; formant
+scale change; zero gain silence; breathiness/roughness differences); filter
+stability over a 3$\times$3$\times$3 parameter grid; vowel spectral-emphasis
+difference; SPSC ring capacity/full/undersized/order/wraparound/generation
+discard/empty-underrun and zero-allocation push/pop; threaded producer/consumer
+streaming matching one-shot PCM; and an operator-new allocation counter showing
+zero allocations inside \code{renderBlock}. Stop closure is checked to begin
+quieter than its release/vowel reference.
+
+Diagnostic WAV files written for offline listening/diagnostics (not committed;
+generated under \fpath{logs/english-formant-synthesizer/diagnostic/}):
+\code{hello.wav}, \code{quick_brown_fox.wav}, \code{question.wav},
+\code{education_information.wav}. No perceptual listening test was performed
+in this automated phase; no naturalness/intelligibility claim is made beyond
+signal-level checks.
+
+\subsection{Measured performance (host-specific)}
+Host CPU: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs; build
+\code{-O2}, single-threaded; 9 iterations, block size 480 frames at 48\,kHz;
+sentence ``Hello, world! The quick brown fox jumps over the lazy dog.'' has
+planned audio duration 4517.67\,ms. Measured median synthesis time
+49.71\,ms per utterance $\Rightarrow$ real-time factor $0.0110$ (about 91$\times$
+faster than real time for this sentence on this host). Rendering 8 independent
+voice instances sequentially for 100 blocks each (1.0\,s of audio per voice)
+took 82.49\,ms $\Rightarrow$ real-time factor $0.0825$ for eight active
+voices; this is CPU synthesis cost, not device callback/mixing measurement.
+All values are measured on this host/configuration and are not universal
+guarantees.
+
+\section{Known limitations and next steps}
+\begin{itemize}
+  \item Sound quality is prototype-level: four cascaded resonators, a simple
+    smooth pulse/difference source, one noise bandpass and an approximate nasal
+    attenuation; no antiformant, no full spectral-tilt control, no band-limited
+    oversampling, and no formant-transition locus model yet. Consonants and
+    connected speech will be less natural than the signal tests might suggest;
+    listening calibration is required.
+  \item Prosody is the deterministic fallback described above (no lexical
+    stress-to-pitch alignment beyond current plan stress, no focus/phrase
+    modeling); the dedicated prosody stage must replace it. Prompt 04 will add
+    real timing/pitch/intensity planning and should populate
+    \code{FormantSynthesisPlan} or an extended interface.
+  \item No real-time audio device integration exists in this phase: existing
+    engine playback is file-based (\code{MiniaudioSpeechAudioBackend}); the
+    streaming audio engine phase must bind a producer worker to
+    \code{FormantSynthesizer}/\code{FormantBlockRing} and consume blocks in the
+    existing/low-level miniaudio callback with ramps, mixing and multi-voice
+    ownership. This design intentionally does not add a second playback system.
+  \item Voice identity uses a small neutral parameter set; no realistic
+    male/female/default voice presets are claimed yet. Phase 5 will map a
+    versioned voice identity profile onto these controls and test switching.
+  \item The per-sample \code{pow}/{sin}/{tanh} excitation/limiter path is fast
+    enough in the measured test but future work should evaluate table-based or
+    oversampled band-limited pulses and cleanup for lower CPU cost and fewer
+    aliasing artifacts; only one render thread per synthesizer is supported;
+    cancellation latency is up to the current block/64-sample check.
+\end{itemize}
+
+\end{document}

@@ -40,3 +40,5 @@ Related: [character profiles](../character/README.md),
 
 New original speech frontend: [phoneme/README.md](phoneme/README.md) (reviewed in [docs/english_phoneme_engine.tex](../../../docs/english_phoneme_engine.tex)).
 
+
+Real-time formant synthesizer: [formant/README.md](formant/README.md) (report: [docs/real_time_formant_synthesizer.tex](../../../docs/real_time_formant_synthesizer.tex)).
