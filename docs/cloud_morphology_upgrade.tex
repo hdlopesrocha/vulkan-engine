@@ -1,0 +1,192 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Cloud Morphology Upgrade\\\large Phase 1: Realistic Volumetric Cloud Shapes}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Cloud Morphology Upgrade: Phase 1 Realistic Volumetric Cloud Shapes},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} incremental morphological upgrade of the existing three-tier SDF volumetric cloud renderer. The work preserves the renderer architecture, set-0 \code{SkyUniform} binding, shared wind field, density/coverage pipeline, cloud shadow and reflection queries, quality scaling and weather integration; it replaces neither the cloud renderer nor the SDF representation.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase. Build and Maximum-quality GPU captures/measurements are deferred until the shared-worktree render lock is released; no unmeasured visual or performance claim is made here.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing cloud system audit}
+
+\subsection{Rendering path and data flow}
+The cloud volume is evaluated in \fpath{shaders/includes/weather/Clouds.glsl} for three altitude tiers stored in \code{CloudSettings} (\fpath{src/world/weather/CloudSettings.hpp}): low (stratus, stratocumulus, cumulus), middle (altocumulus, altostratus) and high (cirrus). \code{SkySphere::fillSkyUniform} packs the settings into the canonical std140 \code{SkyUniform} block at set~0 binding~6; the GLSL twin is \fpath{shaders/ubo/SkyUniform.glsl}. Both the on-screen sky (\fpath{shaders/renderer/sky/SkyRenderer.frag}) and the equirectangular probe (\fpath{shaders/renderer/sky/SkyRendererEquirect.frag}) call \code{raymarchClouds()}. Terrain, water, vegetation, foliage and the post-process fog composite share the projected cloud-shadow helpers \code{cloudShadowFieldEx()}, \code{cloudSunTransmittanceEx()} and \code{cloudApproxForReflection()}. Development diagnostics use \code{cloudDebugView()} modes 1--10 routed through \code{DEBUG_MODE_CLOUD_SDF}..\code{DEBUG_MODE_CLOUD_SKIP} (40--49).
+
+The current shape stack is:
+\begin{enumerate}
+\item \textbf{Domain.} Horizontal coordinates are scaled by the tier feature scale \code{scale} and shifted by \code{cloudWindVec}. The high tier is additionally stretched along the wind direction for cirrus streaking. A slow regional value-noise mask (\code{sdfNoise(sp * 0.11)}) modulates gaps.
+\item \textbf{SDF.} \code{cloudPuffLayer()} scans the $3\times3$ neighbourhood of a hash lattice. Each cell has probability \code{emptyFrac} of being empty and otherwise places one \emph{bounding-sphere} ellipsoid puff at a jittered centre. A second, incommensurate lattice layer ($2.7\times$ frequency, $0.55\times$ radii) is smooth-unioned with the first. The returned value is \code{length(p - c) - max(rxz, rry)}.
+\item \textbf{Density.} \code{cloudSlabDensityFromSdf()} combines a 5/4/4-octave base noise with an \code{interior} ramp derived from the SDF, remaps through a coverage threshold, mixes a second detail-noise band, applies a fine-noise edge mask and multiplies a trapezoidal vertical profile. The result is scaled by tier density.
+\item \textbf{Ray march.} \code{raymarchClouds()} intersects each horizontal slab, dithers the start, skips empty space with a conservative SDF jump, takes adaptive steps near boundaries, integrates Beer--Lambert transmittance along the camera ray, and uses a cheap density march toward the Sun and Moon with an HG phase function and silver rim.
+\item \textbf{Shadows and reflections.} The projected shadow field evaluates the SDF at the slab midpoint and a small set of noise bands; reflections use a single-sample coverage probe. Both consume the same \code{cloudPuffSDF}.
+\end{enumerate}
+
+\subsection{Concrete visual and mathematical limitations}
+\textbf{L1 --- Puffs read as spheres, not cloud lobes.} The SDF uses a bounding sphere even for anisotropic puff radii; vertical radii are small relative to horizontal radii, so the horizontal extent dominates and the SDF is an oversized sphere/oblate blob. The ellipsoid radii only alter \code{max(rxz, rry)} and a mostly unused vertical centre range.
+
+\textbf{L2 --- Smooth unions are effectively disabled.} \code{cloudPuffLayer()} calls the generic \code{opSmoothUnion(best, d, max(rxz * 0.15, 1.0))}. The generic combinator clamps $k$ to $[0,2]$ (\fpath{shaders/includes/sdf/operations/SmoothUnion.glsl}). Cloud radii are hundreds of metres, so the blend width is always $2$\,m: the union is geometrically hard. Adjacent puffs meet at visible creases and cannot form connective necks, merged lobes or flowing cauliflower masses.
+
+\textbf{L3 --- No hierarchy.} Every occupied cell contributes the same kind of blob at two fixed frequencies. There is no large-scale formation volume, no distinct primary convective tower, no secondary protrusion anchored to a parent lobe, and no anvil structure. Towering cumulus and cumulonimbus cannot emerge from the same cloud family by parameter changes.
+
+\textbf{L4 --- Vertical organisation is fixed and shallow.} All tiers share the same \code{cloudVerticalProfile()} trapezoid and one aspect ratio (\code{thickness * scale}). Puffs are centred between roughly 35\% and 65\% of slab height. There is no flat cloud base clipped by the slab, no stacked growth, no upper-level spread and no profile-dependent vertical density structure.
+
+\textbf{L5 --- Density is nearly binary.} The coverage remap saturates over a narrow band, the interior ramp is wide ($0.15/\text{scale}$) and saturates deep inside, so large portions of each formation approach uniform density. There are no explicit dense cores, soft periphery, internal cavities or density contrast controls. Edge erosion is symmetric around the SDF surface: density can become nonzero outside the nominal SDF domain even though the raymarch skips all points with $\mathrm{SDF}>0$.
+
+\textbf{L6 --- Conservative-skip inconsistency.} Because the edge-noise term \code{(fine - 0.5) * 2 * erW} can be positive when \code{sdfW > 0}, the density support extends up to \code{erW} outside the SDF zero set. The ray march skips whenever \code{sdfW > 0} and also forces a minimum jump of \code{dtSmall}, which is not bounded by the conservative distance when the SDF value is smaller than \code{dtSmall}.
+
+\textbf{L7 --- Limited, global controls.} Only \code{detailStrength} and tier scale/coverage/density influence shape; there is no profile selector, formation scale, vertical development, lobe scale, structural complexity, anvil development, per-tier edge erosion or internal density variation.
+
+\section{Proposed hierarchical morphological model}
+
+The SDF remains the single conservative occupancy description. It is restructured as a three-scale hierarchy of anisotropic volumes combined with large-k smooth unions, while density adds inward-only structural carving and core/periphery variation. All shape randomness is a deterministic function of world position, configured tier and wind domain; no temporal random state is introduced.
+
+\subsection{Large-scale formation envelope}
+Each tier gains a \code{CloudMorphologySettings} block: \code{profile}, \code{formationScale}, \code{verticalDevelopment}, \code{lobeScale}, \code{structuralComplexity}, \code{anvilDevelopment}, \code{edgeErosion} and \code{internalDensityVariation}. \code{formationScale} rescales the structural domain and radii together ($s_\mathrm{eff} = s / f_s$), so a formation grows in world space while the $3\times3$ cell neighbourhood remains sufficient and no truncation seams appear. The regional mask and cell occupancy hash are unchanged in spirit: gaps, clusters and regional coverage remain coherent across cells. A low-frequency structural warp plus hash jitter offsets the formation centre and selects growth parameters; bounds include both offsets, so the culling proof remains valid.
+
+\subsection{Medium-scale convective lobes}
+Instead of one puff per cell, an occupied formation cell builds a small hierarchical cluster:
+\begin{itemize}
+\item \textbf{Base mass.} A broad anisotropic ellipsoid anchored so that its lower half extends below the slab base. The slab and the fast bottom density fade clip it into a flat cumulus base.
+\item \textbf{Growth lobes.} Up to three primary lobes derived from deterministic hashes, placed relative to the base with overlapping extents. Cumulus distributes them as broad upper lobes; towering cumulus stacks them vertically with probabilistic growth heights; cumulonimbus builds taller, narrower towers with uneven tops; stratocumulus/stratus flatten them horizontally; cirrus elongates them along the wind.
+\item \textbf{Secondary protrusions.} One to two smaller ellipsoids attached to the upper/side boundary of the growth lobes, gated smoothly by \code{structuralComplexity} and sized by \code{lobeScale}. They are anchored to the parent cluster, never free-floating bubbles.
+\item \textbf{Anvil.} For the cumulonimbus profile only, two flattened, wind-aligned ellipsoids at the upper tower top spread horizontally with \code{anvilDevelopment}. They overlap the tower top and each other, and are smooth-unioned with the tower cluster so the anvil emerges from the main structure rather than sitting as a separate slab. The anvil is evaluated only when the sample is above the mid-slab gate, with a margin much larger than its vertical extent and blend width.
+\end{itemize}
+Spatially varying structural parameters come from low-frequency \code{sdfNoise} sampled in the formation domain, varying lobe sizes/heights between neighbouring formations without cell-boundary seams.
+
+\subsection{Profiles}
+\begin{center}
+\begin{tabular}{@{}lL{3.1cm}L{3.7cm}L{3.9cm}@{}}
+\toprule
+Profile & Structure & Vertical behaviour & Special features \\
+\midrule
+Cumulus & Broad base, 2--3 upper lobes, 1--2 protrusions & Moderate, flat clipped base, soft rounded top & Irregular cauliflower silhouette \\
+Towering cumulus & Narrower base, stacked growth lobes with staggered heights & Strong vertical organisation, growth heights vary per formation & Multiple towers connected by smaller lobes; no anvil \\
+Cumulonimbus & Dense tower cluster plus upper spreading volumes & Tall, dense, flat base, high top plateau & Wind-aligned irregular anvil emerging from tower tops \\
+Stratocumulus & Broad shallow base, flattened lobes & Low & Lumpy deck-like formations \\
+Stratus & Few, very flat lobes & Minimal & Smooth layered deck \\
+Cirrus & Wind-elongated thin lobes & Thin & Wispy fibrous ice streaks \\
+\bottomrule
+\end{tabular}
+\end{center}
+The three required convective profiles are fully differentiated; stratocumulus, stratus and cirrus are selectable legacy-compatible families sharing the same hierarchy with appropriate anisotropies. The enum is extensible by appending values. The per-tier default is Cumulus for the low tier, Stratocumulus for mid, and Cirrus for high, preserving the intended character of each existing altitude layer while upgrading low cloud morphology.
+
+\subsection{Conservative ellipsoid bound and large-k smooth union}
+For an ellipsoid with centre $c$, semi-axes $r=(r_x,r_y,r_z)$ and local point $q=p-c$, define
+\begin{equation}
+g(q) = \left\lVert q \oslash r \right\rVert_2 - 1,
+\qquad
+d_\mathrm{ell}(p) = g(q)\,\min(r_i).
+\end{equation}
+The gradient norm is
+\begin{equation}
+\left\lVert \nabla g(q) \right\rVert_2
+= \frac{\left\lVert q \oslash r^2 \right\rVert_2}{\left\lVert q \oslash r \right\rVert_2}
+\le \frac{1}{\min_i r_i},
+\end{equation}
+so $g$ is $1/\min(r_i)$-Lipschitz. For any boundary point $p'$, $|g(p)| = |g(p)-g(p')| \le |p-p'|/\min(r_i)$; hence $|p-p'| \ge |g(p)|\min(r_i)$ and $d_\mathrm{ell}$ is a conservative lower bound on geometric distance to the ellipsoid (with correct sign). It is tighter along the short semi-axis than a bounding sphere and remains safe for empty-space skipping. Optional yaw rotation is an isometry and does not change the bound.
+
+The cloud-local smooth union is
+\begin{equation}
+\mathrm{smin}_k(a,b) = \min(a,b) - \frac{k}{4}\left(1 - \frac{|a-b|}{k}\right)^2
+\quad\text{for } |a-b| < k,
+\end{equation}
+with $k$ in world metres and limited to $[0,2]$ only for the generic SDF library; the cloud helper does not clamp to $2$\,m. It satisfies $\mathrm{smin}_k(a,b) \le \min(a,b)$ and differs from the hard minimum only within $|a-b| < k$, so smooth-unioned conservative bounds remain conservative. Blend widths are proportional to local lobe radii (e.g.\ $0.15$--$0.35\,r_\mathrm{min}$), producing connected necking and merged lobes without creating unattached geometry.
+
+\subsection{Cell culling with a conservative proof}
+All volumes generated by one formation cell lie within a sphere of radius $R_\mathrm{cell}$ around its (un-jittered) cell reference point $c_\mathrm{cell}$. Every generated shape is contained in that sphere, and the cell's conservative field value is at least the true distance to its cluster minus the smooth-union blend. For a sample $p$, the true distance to any point of the cluster is at least $|p-c_\mathrm{cell}| - R_\mathrm{cell}$. If this quantity exceeds the current field value plus the maximum blend width, the smooth union with the skipped cluster returns the current field value unchanged; skipping is exact for the synthetic conservative field. Since the returned value is still a lower bound of the true union distance, the skip remains conservative. The test uses squared distance so rejection does not pay a square root. For empty-space samples this avoids evaluating detailed lobes in most of the $3\times3$ neighbourhood; for deeply interior samples all near cells are still evaluated.
+
+\subsection{Density hierarchy and support contract}
+Density is separated conceptually into three bands that multiply, rather than replacing the existing noise pipeline:
+\begin{itemize}
+\item \textbf{Large scale:} existing domain-warped base fBm plus coverage remap; gaps and regional masks still control where clouds exist. The SDF occupancy is the hard conservative envelope.
+\item \textbf{Medium scale:} core depth $u = \mathrm{clamp}(-\mathrm{SDF}/\lambda_\mathrm{core},0,1)$ drives dense internal cores and a softer periphery; vertical profile is profile-dependent. Internal density variation mixes a 3D warped noise band into a core-weighted density multiplier.
+\item \textbf{Small scale:} detail noise and edge erosion are applied \emph{inward only}. The edge mask is
+\begin{equation}
+e = \mathrm{smoothstep}\left(0,\,w_e,\, -\mathrm{SDF} + \min(f-0.5,0)\,2w_e\,\eta\right),
+\end{equation}
+where $f$ is fine noise, $w_e$ is the erosion width and $\eta$ the edge-erosion strength. Because the additive term is never positive, $e=0$ whenever $\mathrm{SDF}\ge0$; density support is strictly inside the conservative SDF envelope. Fine noise carves cavities and ragged boundaries from inside rather than adding support outside the skip domain.
+\item \textbf{Vertical profile:} profile-dependent bottom fade (fast for convective profiles, producing a flat base), top fade (higher plateau for towering/cumulonimbus, quicker falloff for cumulus), and for convective profiles a vertical density bias toward the base/core.
+\end{itemize}
+The cheap light-march density keeps reduced base noise, no warp/detail/fine erosion, and is gated by the same inward occupancy so light transmittance never samples density outside the SDF.
+
+\subsection{Ray-march and skip correctness}
+The empty-space skip becomes
+\begin{equation}
+\Delta t = \min\!\left(0.9\,\mathrm{SDF},\; t_1 - t\right),
+\end{equation}
+with no forced \code{dtSmall} floor; a tiny epsilon guards numeric stalling only. Because $\mathrm{SDF}$ is a conservative lower bound of distance to the density support, the jump cannot cross cloud. Inside the domain, the adaptive step remains $\mathrm{clamp}(-0.5\,\mathrm{SDF} + dt_\mathrm{small}, dt_\mathrm{small}, dt_\mathrm{big})$. The debug mini-march uses the same skip rule so modes 9/10 remain representative.
+
+\section{Settings, UI and serialization}
+
+\code{CloudMorphologySettings} is a trivially copyable POD block owned by \code{CloudSettings} per tier (\code{lowMorphology}, \code{midMorphology}, \code{highMorphology}). \code{CloudMorphologyProfile} is a separate enum header with names, slugs and a case-insensitive parser following the existing \code{AuroraType} pattern. Profile defaults are provided by a factory function and sanitisation clamps every slider to documented ranges. Existing \code{CloudSettings} fields keep their names, defaults and meanings; new fields are appended at the end of the struct to preserve prefix-compatible scene bundles. \code{SceneEnvironment} increments its save version and the compatibility reader overlays older shorter blocks onto default-initialised values, so old scenes receive the new defaults and new scenes round-trip exactly.
+
+\code{SkyUniform} is extended by two \code{vec4}s per tier (profile/profile parameters/detail parameters) appended after the precipitation block, mirrored in the C++ static assertions and GLSL twin. No existing offset changes. \code{SkySphere::fillSkyUniform} packs the sanitised values.
+
+\code{CloudWidget} keeps its existing sections and controls. Each tier section gains a compact \emph{Morphology} group: profile combo, formation scale, vertical development, lobe scale, structural complexity, anvil development, edge erosion and internal density variation, with concise tooltips and a ``Reset Profile Defaults'' control for rapid formation comparison. Anvil controls are shown with an explanatory note that they only affect cumulonimbus. The Weather tab's Clouds summary keeps existing fields; existing presets and weather transitions do not overwrite the new user-authored morphology fields, matching the Atmospheric SDF block's live/user-owned contract.
+
+Optional scene-JSON parsing accepts the new morphology keys (profile slug and parameters) while leaving old files unchanged. Debug views are appended: mode 11 morphology components (base/lobes/anvil), mode 12 profile identity, mode 13 continuous SDF distance estimate, mode 14 core/shell density structure and mode 15 SDF/density consistency (flags any nonzero density outside the SDF envelope). Existing modes 1--10 keep their meaning.
+
+\section{Performance risks and optimisations}
+
+\begin{itemize}
+\item \textbf{More primitives per formation.} Evaluated primitives increase from 2 layers to up to a base, three growth lobes, two protrusions and (high alt only) two anvil volumes per occupied cell. Mitigations: (i) formation cells are rejected first by occupancy and squared-distance culling; (ii) growth/protrusion counts decrease smoothly at low structural complexity; (iii) anvil is only evaluated above a safe altitude gate; (iv) loops have constant compile-time bounds compatible with existing shader conventions.
+\item \textbf{Light march amplification.} The cheap light march calls density per step and can multiply SDF cost. Phase~1 keeps the existing light budget and makes the cheap path skip detailed density bands; the expensive full density is only called for camera samples inside occupied space. Phase~2 will restructure the light march itself. Phase~1 will measure SDF and density evaluations per pixel using the existing debug counters and GPU capture timing once the lock is released.
+\item \textbf{Quality scaling.} Existing raymarch/light step and quality-profile scaling are unchanged. New morphology cost does not require increasing default budgets. Lower quality tiers naturally evaluate fewer density samples. \code{formationScale} can be lowered on weak hardware if desired.
+\item \textbf{Uniform growth.} 96 bytes of new per-tier parameters are appended to \code{SkyUniform}; the block remains within std140 and all static offset assertions are updated.
+\end{itemize}
+Performance validation will compare old and new builds with identical scene, camera, weather, quality preset and timings, reporting GPU frame and cloud-pass time, light-march density evaluations, SDF cost proxy from debug mode 9/10 counters, and visual captures at Low/Medium/High/Ultra. No numeric improvement is claimed before measurement.
+
+\section{Validation strategy}
+
+\subsection{CPU and static contracts}
+A CPU test (\fpath{tests/cloud_morphology_test.cpp}) covers profile names/slugs/parsing, default and sanitisation clamps, per-profile default factory bounds, \code{CloudSettings} trivially-copyable layout and appended-size compatibility, \code{SkyUniform} size/offset assertions, source/shader contract checks (presence of conservative ellipsoid bound, cloud-local smooth union, inward-only erosion, removal of the forced minimum skip), scene-environment round-trip with new fields and legacy-block compatibility, and deterministic CPU reference checks of the ellipsoid bound Lipschitz inequality and smooth-union conservativity over sampled points. Shader compilation is verified with the project's GLSL compiler before the final build; later the full debug build and Maximum-mode runtime validation are executed after the render lock is released.
+
+\subsection{Visual scenarios (after lock release)}
+Reproducible fixed camera/time/seed scenarios at close, medium, long and horizon distances:
+\begin{enumerate}
+\item Cumulus family: matched coverage/scale across old and new; compare silhouette variety, connected lobes, flat base, cauliflower detail and density core/periphery.
+\item Towering cumulus: vertical development sweep; verify staggered towers, connectivity and no floating parts.
+\item Cumulonimbus: anvil development sweep; verify integrated anvil, dense base, tall towers, wind-aligned spread and no discontinuity.
+\item Variation study: same profile with different formation scale, lobe scale, complexity, erosion and internal density; check for non-repeating formations across cells and across a moving camera.
+\item Conservative correctness: debug mode 15 must show no SDF/density violation; mode 1 boundary vs mode 6 density; mode 13 distance continuity; sky/cloud shadow/reflection consistency checks.
+\item Performance and quality: identical scene before/after at Low/Medium/High/Ultra plus Maximum mode captures.
+\end{enumerate}
+
+\section{Known limitations and report boundary}
+The model remains a procedural approximation, not a meteorological simulation: morphology is deterministic from position, profile parameters and wind drift/warp, with no condensation microphysics or morphological time evolution (queued for a later phase). The SDF is conservative rather than an exact signed distance field; its bound is intentionally tighter than a sphere but still under-estimates distance in anisotropic directions. Anvil generation is profile-gated to cumulonimbus. GPU visual confirmation, frame timings and captures are explicitly pending release of the shared render lock and will be reported with measured data rather than inferred values.
+
+\end{document}
