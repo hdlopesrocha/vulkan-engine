@@ -1,0 +1,106 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 6: Engine and External Mechanical Assembly}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Selected engine configuration and organisation}
+The sedan and SUV use a transverse/ longitudinal inline-four external engine
+depending on drivetrain layout (transverse for FWD, longitudinal for RWD/AWD),
+while the Sports Coupé uses a longitudinal V6-shaped external assembly. No
+internal mechanisms (pistons, crankshaft, connecting rods, valves, combustion
+chambers) are modelled. The \code{engine} group contains 19 independently
+selectable components: block exterior, cylinder head exterior, valve cover
+(optional replaceable socket \code{engine.cover}), oil pan, timing/front
+cover, exhaust manifold with four/six runners and collector, intake manifold
+with plenum and runners, throttle body, two engine mounts, alternator, starter
+motor, water pump, oil filter, accessory belt pulleys, accessory drive belt,
+belt tensioner and dipstick. Geometry uses rounded boxes, cylinders, capsules
+and smooth unions; materials cover cast aluminium/steel, dark plastic, chrome
+and rubber.
+
+\section{Cooling system}
+The \code{cooling} group contains radiator core with flattened tube detail,
+fan shroud, seven-blade cooling fan with hub, coolant expansion tank,
+upper and lower formed radiator hoses (two-segment capsules from engine to
+radiator), reservoir hose and left/right radiator support brackets. Hoses
+connect the thermostat/water-pump region to radiator inlet/outlet anchors;
+components carry named anchor points.
+
+\section{Fuel and air system}
+The \code{fuelair} group contains the air-filter housing, two-segment air
+intake duct to the throttle body, intake pipe, fuel rail with four/six
+injectors, fuel tank under the rear seat region and a multi-segment fuel
+supply line routed from tank along the floor into the engine bay. Materials
+distinguish plastic housings, rubber hoses and metal rails/tank.
+
+\section{Exhaust system}
+The exhaust manifold lives with the engine; the \code{exhaust} group owns the
+downpipe from collector to underbody, catalytic converter with tapered end
+caps, exhaust piping along the floor, resonator, transverse rear muffler,
+left/right chrome exhaust tips and rubber hanger rods. The route runs below
+the chassis tunnel/floor and exits at the rear bumper.
+
+\section{Transmission integration}
+Transmission external housings, bell housing, gearbox, differential/transfer
+case, mounts, covers and selector linkage/cable are authored per drivetrain
+layout and connect the engine output side to the driveshaft/half-shaft
+network described in Phase 5. The engine block exposes explicit engine mount
+components and a transmission anchor; the bell housing visually joins the
+engine and gearbox.
+
+\section{Compartment organisation and inspection}
+Engine bay components fit between the firewall and radiator (transverse
+engine offset in the FWD sedan if needed), cooling in front of the radiator
+support, intake/air box alongside the engine, exhaust routed down and rearward
+under the floor. Bonnet is an independent exterior component with hinge pivot;
+the Engine Compartment inspection mode displays engine, cooling and fuel/air
+systems; Transmission and Exhaust modes show their logical systems. Component
+visibility/enabled toggles allow inspecting or hiding the bonnet and each
+mechanical part.
+
+\section{Validation}
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+CPU tests check presence of every required external engine/accessory,
+cooling, fuel/air, exhaust and transmission component, absence of internal
+mechanism ids, and the appropriate drivetrain-specific transmission/drivetrain
+parts for FWD, RWD and AWD definitions.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+Engine-bay fit, hose connection continuity, exhaust underbody clearance and
+component intersections have not yet been visually validated in Maximum mode;
+they are the primary GPU validation items for this phase.
+
+\section{Limitations and next phase}
+The engine is a recognizable external assembly; it does not simulate
+combustion, airflow, cooling or exhaust flow. Hoses and pipes are simplified
+multi-segment capsules/tubes. Phase 7 completes the interior so the vehicle
+can be inspected from inside as a coherent cabin.
+
+\end{document}
