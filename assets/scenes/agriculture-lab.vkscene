@@ -1,0 +1,147 @@
+{
+  "format": "vulkan-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Historical Agriculture Lab",
+    "description": "Procedural historical agriculture laboratory comparing Douro terraced vineyards, Minho mixed farming, Trás-os-Montes olive/cereal terraces, Alentejo montado estate, Algarve orchards, Ribatejo alluvial estate, medieval northern open-field, Roman Iberian villa estate and a traditional Portuguese farm complex.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "agriculture-lab",
+  "sceneName": "Historical Agriculture Lab",
+  "worldSize": 2048,
+  "chunkSize": 32,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Historical Agriculture Lab",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      540,
+      240,
+      780
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -22,
+    "rollDeg": 0,
+    "farPlane": 8192
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.96,
+        0.88
+      ],
+      "intensity": 1.1,
+      "direction": [
+        -0.4,
+        -0.65,
+        -0.65
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "agriculture-lab",
+    "painterScale": 1.0,
+    "agricultureLab": {
+      "spacingMeters": 18.0,
+      "includeGround": true,
+      "entries": [
+        {
+          "tradition": "douro",
+          "regionId": "portugal-douro",
+          "periodId": "portuguese-baroque",
+          "year": 1800,
+          "slopeDeg": 14.0,
+          "season": "autumn",
+          "seed": 601
+        },
+        {
+          "tradition": "minho",
+          "regionId": "portugal-minho",
+          "periodId": "portuguese-19c",
+          "year": 1850,
+          "season": "summer",
+          "seed": 602
+        },
+        {
+          "tradition": "tras-os-montes",
+          "regionId": "portugal-tras-os-montes",
+          "periodId": "portuguese-19c",
+          "year": 1880,
+          "slopeDeg": 10.0,
+          "season": "summer",
+          "seed": 603
+        },
+        {
+          "tradition": "alentejo",
+          "regionId": "portugal-alentejo",
+          "periodId": "portuguese-19c",
+          "year": 1850,
+          "season": "summer",
+          "seed": 604
+        },
+        {
+          "tradition": "algarve",
+          "regionId": "portugal-algarve",
+          "periodId": "portuguese-19c",
+          "year": 1880,
+          "slopeDeg": 6.0,
+          "season": "spring",
+          "seed": 605
+        },
+        {
+          "tradition": "ribatejo",
+          "regionId": "portugal-ribatejo",
+          "periodId": "portuguese-19c",
+          "year": 1850,
+          "season": "summer",
+          "seed": 606
+        },
+        {
+          "tradition": "open-field",
+          "regionId": "england",
+          "periodId": "high-middle-ages",
+          "year": 1250,
+          "season": "summer",
+          "seed": 607
+        },
+        {
+          "tradition": "roman-estate",
+          "regionId": "portugal",
+          "periodId": "roman-empire",
+          "year": 150,
+          "season": "summer",
+          "seed": 608
+        },
+        {
+          "tradition": "portuguese-farm",
+          "regionId": "portugal-minho",
+          "periodId": "portuguese-19c",
+          "year": 1850,
+          "season": "summer",
+          "seed": 609
+        }
+      ]
+    }
+  },
+  "requiredFeatures": [
+    "scene-document-v1",
+    "agriculture-lab"
+  ],
+  "assets": [],
+  "objects": [],
+  "dynamicLayers": []
+}

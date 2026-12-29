@@ -1,0 +1,237 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{booktabs,longtable,array,tabularx,enumitem,listings,tikz,url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\title{Vulkan Engine --- Procedural Historical Agriculture, Farms and Rural Landscapes}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and implementation}
+This report documents Prompt~6: a procedural historical agriculture and rural
+landscape system integrated with the historical database (Prompt~2, extended
+here), the shared architectural component kit and residential generator
+(Prompt~3), the religious and garden systems (Prompts~4--5) and the existing
+scene, ModelDocument, terrain, vegetation and water infrastructure. The
+Vulkan-free domain module lives in \fpath{src/world/civilizations/}. Generated
+landscapes are coherent land-use/production systems --- field parcels, crops,
+boundaries, irrigation, access routes, farm buildings, livestock
+infrastructure and seasonal state --- not random crop scatter. Plans
+serialize to the existing \code{vulkan-model} v1 SDF operation schema and
+stamp through \code{ModelDocument::stamp()}; no new renderer, tree/impostor
+system, water renderer or animal renderer was introduced.
+
+\section{Historical database extension}
+Prompt~6 extended the builtin \fpath{assets/history/european_civilizations.vkhistory}
+asset and the \code{Crop} record type. Crops now carry \code{growthStages},
+\code{plantingDensity}, \code{rowSpacingMeters}, \code{plantSpacingMeters},
+\code{rotationCompatibility} and \code{cultivationTechniques} in addition to
+their existing availability windows, \code{notBeforeYear} introduction
+boundaries, climate/soil/water notes, sowing/harvest months, rotation role and
+landscape forms. The dataset now holds 37 crops (adding vegetables such as
+cabbage, turnip, onion and garlic; legumes chickpea and vetch; fibre hemp;
+medicinal/aromatic lavender and rosemary; pasture/forage alfalfa and
+meadow-hay; and enriching Mediterranean/Italian availability for grapevine,
+olive, fig, almond and carob), 23 practices (adding ard/traditional
+ploughing, manual cultivation, sickle harvesting, threshing/winnowing,
+haymaking, traditional grain storage and managed grazing alongside the
+existing two-/three-field rotation, Norfolk four-course, fallow, polyculture,
+terracing, acequia/levada irrigation, dry farming, transhumance, montado,
+orchard/vineyard management, manuring and mills) and 13 agricultural systems
+(adding \code{portuguese-beira-mixed} and enriching regional crop/practice
+lists). American crops retain hard 1492 introduction boundaries; historical
+availability is resolved through \code{HistoricalDatabase::cropsFor()} and
+\code{cropAvailableIn()}.
+
+\section{Historical models and systems}
+\code{AgriculturalLandscapeConfig} keeps system/tradition, region, period,
+year, cultures, seed, terrain/slope, dimensions, crop palette, field-layout
+override, parcel-size scale, crop density, irrigation/livestock/building/
+boundary flags, season/growth month and detail level independent.
+\code{AgriculturalSystemCatalog::resolve()} maps tradition aliases (Douro,
+Minho, Beira, Trás-os-Montes, Alentejo, Algarve, Ribatejo, Madeira, Azores,
+open-field, Roman estate, Portuguese farm, huerta, Mediterranean triad) and
+regions to the database system, checks
+\code{HistoricalDatabase::agriculturalSystemsFor()} compatibility and derives
+an \code{AgriculturalProfile}: dimensions, terrain/slope defaults, crop and
+practice lists, rotation/field/irrigation/livestock/rural typology data,
+residential house style/typology and feature flags (terraced, vineyard/olive/
+orchard/cereal/pasture dominant, montado, open-field/strip, irrigated,
+alluvial, smallholder, volcanic, Roman estate, huerta, eira/espigueiro/lagar/
+adega/pombal/mill/levada/acequia/cork oak). Crops are filtered by
+\code{HistoricalDatabase::cropsFor(ctx)} (region, period, year, cultures) and
+intersected with the system palette or explicit requested crops; unavailable or
+anachronistic requests are recorded as warnings and never emitted. High-water
+crops are excluded when irrigation is disabled.
+
+\section{Field and parcel algorithms}
+\code{FieldParcel} stores id, crop, layout style, soil type, growth stage,
+seasonal state, bounds, terrace level, rotation group, row/plant counts and
+fallow/pasture/irrigated/terraced flags. Layout grammars adapt to terrain,
+slope, soil, water, paths, buildings, period and regional tradition:
+\begin{itemize}[nosep]
+\item \textbf{Douro terraced vineyards}: 3--4 cut-and-fill terraces with
+  dry-stone retaining walls derived from slope, central stairs and lanes,
+  vineyard-row parcels (`terraced`, 4--8 rows per parcel) alternating with
+  olive/almond and cereal blocks, side walls, entrance/perimeter stone wall,
+  quinta estate house generated by the residential generator, wine cellar
+  (adega), olive press (lagar), barn, stable, shed, eira, well/channel and
+  mule/sheep/goat pasture on the lowest terrace.
+\item \textbf{Minho mixed smallholders}: irregular jittered \code{courelas}
+  with maize/rye/peas/vegetables, small apple/pear/fig orchard grid, boundary
+  vines along stone walls, pasture, granite dry-stone perimeter and interior
+  walls, narrow headland paths, spring channels, well, water wheel/water mill,
+  espigueiro, eira, barn, stable/storage and livestock.
+\item \textbf{Beira mixed farming}: two low terraces with irregular
+  cereal/vegetable/orchard parcels, pasture, stone walls, espigueiro, olive
+  press/lagar, water mill, stable, eira and spring channel; potato appears
+  only after its introduction window.
+\item \textbf{Trás-os-Montes olive/cereal}: three terraces with dry-stone
+  (schist) walls, olive groves, cereal and apple/pear/fig/almond blocks,
+  olive press, espigueiro, pombal (dovecote), barn, stable, eira, stream
+  channel/well and goat/sheep pasture.
+\item \textbf{Alentejo montado/cereal estate}: large dry wheat/barley blocks
+  with an explicit fallow rotation block, olive grove, open cork-oak/holm-oak
+  montado with wide 11\,m-spaced irregular trees, middle sheep and pig pasture
+  strips, whitewashed estate walls, olive press, wine cellar, granary, pombal,
+  mill, eira, monte estate house, well, cistern, distribution channel and
+  windbreak rows; large 130--190\,m dimensions.
+\item \textbf{Algarve orchard terraces}: two terraces with dry-stone walls,
+  irrigated fig/almond/carob/citrus/olive orchard grids and small cereal
+  plots, whitewashed boundary walls, acequia network, nora/water wheel, well,
+  alberca water tank, farmhouse, mill, stable, storage, shed and goat/sheep/
+  poultry pasture.
+\item \textbf{Ribatejo alluvial estate}: large rectangular alluvial fields
+  with wheat/barley, vineyard rows, orchard, legumes/vegetables and rice when
+  available (1900+), levee/ditch/acequia grid, reservoir, water wheel/water
+  mill, quinta estate house, wine cellar, barn, stable, granary, eira,
+  alluvial tree row and cattle/pig pasture.
+\item \textbf{Madeira terraced irrigation}: four narrow \code{poios} terraces
+  with basalt retaining walls and stepped levadas, irrigated sugar-cane (when
+  available, to 1700), grapevine, citrus/fig and other regional crops,
+  levada tank, palheiro/farmhouse, mill, storage, barn, eira and cattle/goat/
+  poultry pasture.
+\item \textbf{Azores pasture/dairy}: cornerstones stone-walled paddocks for
+  dairy cattle, sheep and poultry, small arable plots (maize/potato/tea/vine/
+  citrus/cabbage when historically available), basalt boundary walls,
+  spring well/cistern, windbreak trees/hedge, casa acoriana farmhouse, mill,
+  barn, stable, storage, shed and eira.
+\item \textbf{Medieval northern open-field}: three rotation courses divided
+  into long narrow \code{open-field-strip} parcels, a fallow course,
+  wheat/rye/barley/oats/peas/vetch/meadow-hay, boundary markers and baulks
+  instead of hedges, headland/furlong paths, common meadow/pasture, medieval
+  farmhouse, barn, raised granary, water mill, windmill with sails and stable;
+  no American crops.
+\item \textbf{Roman Iberian villa estate}: two low terraces with centuriated
+  rectangular plots (grapevine, olive, wheat/barley, broad-bean/peas/chickpea/
+  fig/flax), Roman stone walls, \code{villa-rustica} residence generated with
+  the Roman classical style, olive press, wine cellar, granary, stable, barn,
+  eira, cistern, well, aqueduct/channel, orchard row and oxen/sheep/goats/pigs/
+  horses pasture.
+\item \textbf{Islamic huerta}: irrigated grid of wheat/barley/rice/fig/olive/
+  almond/citrus/legumes/aromatics, whitewashed walls, acequia madre/branches,
+  alberca, well, noria/water wheel, Islamic-Iberian farmhouse, granary,
+  stable, barn, storage and walled sheep/goat/oxen pasture.
+\item \textbf{Traditional Portuguese farm complex}: compact irregular
+  small-plot mix (maize/rye/wheat/legumes/vegetables + orchard + pasture),
+  stone walls, boundary vines, eira, espigueiro, farmhouse, barn, stable,
+  granary, storage, well/channel and pigs/poultry/cattle.
+\end{itemize}
+
+Fields emit tilled/pasture/fallow SDF slabs (semantic material roles
+\code{FlowerBed}/\code{Lawn}/\code{AdobeEarth}) plus capped crop-row strips
+for row crops. \code{AgriculturalPlanting} records vineyard rows, orchard
+grids/groves, olive/montado trees, boundary vines, windbreak rows, crop rows
+and pasture sward for the existing vegetation/tree rendering path; no duplicate
+impostor or tree-mesh system is created. Tree/vine density and spacing follow
+the database's row/plant spacing, with deterministic age, size and rotation
+variation and historical training/arrangement patterns (trellised rows,
+orchard grids, open montado, espalier/boundary vines).
+
+\section{Irrigation and water management}
+\code{IrrigationFeature} records wells, water tanks, reservoirs/cisterns,
+irrigation channels, ditches, aqueducts, levadas, acequias, water wheels,
+water mills, troughs and cisterns with terrace level, gravity/powered flags
+and connected plot ids. Geometry reuses the \code{Water} role and stone
+channel beds/rims. Sources distribute water through channels connected to
+plots: Douro/Trás-os-Montes spring channels; Minho/Beira/Ribatejo alluvial
+channels and water wheels/mills; Algarve acequias/nora/alberca; Madeira
+levadas and tank; Alentejo wells/cisterns; Roman aqueduct/cistern/channel;
+Islamic huerta acequia grid/alberca/noria; livestock troughs in paddocks.
+Disabling irrigation removes water features and irrigated flags and excludes
+high-water crops; the validator enforces distribution features for irrigated
+traditions and rejects irrigated parcels without water.
+
+\section{Farm architecture and rural infrastructure}
+\code{AgriculturalBuilding} records farmhouse, estate house, villa rustica,
+barn, stable, animal shelter, granary, espigueiro, shed, workshop, wine
+cellar, olive press, mill, water mill, wind mill, drying floor/eira, storage,
+pombal and palheiro with functional roles and access-path connectivity. Main
+residences are generated with \code{ResidentialBuildingGenerator} using the
+profile's regional style/typology (Portuguese vernacular, Roman classical,
+medieval, Islamic-Iberian) and merged into the plan; auxiliary buildings reuse
+\code{ArchitecturalComponents} (\code{addEspigueiro}, \code{addEira},
+\code{addCistern}) and add vernacular walls/roofs, door cuts, open-sided
+shelters, raised granaries, wine vats, olive press basins, water/fixed mill
+wheels, windmill sails, pombal nesting holes and eira paving. A non-overlapping
+yard placer scans yard rows/margins against occupied footprints and connects
+buildings and fields through entrance, yard, headland, terrace and field
+tracks. \code{AgriculturalStructure} records walls, dry-stone terraces,
+retaining walls, hedges, fences, ditches, paths/tracks, field gates, troughs,
+eira, boundary markers, windbreaks, storage mounds, tool/animal shelters and
+well/cistern heads.
+
+\section{Livestock and seasonal variation}
+\code{LivestockHerd} records species (cattle, dairy cattle, oxen, sheep, goats,
+pigs, horses, mules, donkeys, poultry), count, pasture area/bounds, enclosure
+type (stone wall/fence/open pasture), shelter id, water source id and seasonal
+note (winter stabling, summer grazing/transhumance). Layouts place pasture
+parcels with stone walls or timber fences, water troughs and shelter links;
+no separate animal renderer is added, leaving herd records for existing animal
+systems. Seasons (spring/summer/autumn/winter plus sowing/harvest/growing
+aliases) and growth months derive deterministic crop growth stages and
+seasonal states (sowing, growth, flowering/fruiting, maturation/harvest,
+dormant, fallow, pasture) from each crop's database growth stages and
+sowing/harvest calendar; fallow parcels are explicit. This provides seasonal
+landscape variation without a heavyweight simulation.
+
+\section{Validation, performance and limitations}
+\code{scripts/test_historical_agriculture.sh} compiles/runs
+\code{tests/historical_agriculture_test.cpp} on CPU: \textbf{276 checks, 0
+failures}, covering all nine required scenarios (historic Douro vineyard,
+traditional Minho mixed farming, Trás-os-Montes olive/cereal, Alentejo cereal/
+cork oak, Algarve orchard, historic Ribatejo estate, medieval northern
+open-field, Roman Iberian estate, traditional Portuguese farm complex), plus
+Beira terraces, Madeira levadas/sugar-cane, Azores dairy pastures, Islamic
+huerta, Mediterranean triad, crop-introduction filtering (maize/potato before/
+after introduction), seasonal stage/state differences, determinism and seed
+variation, JSON and \code{vulkan-model} round-trips, building/irrigation/
+boundary/livestock overrides, detail levels, deliberately invalid crops/
+irrigation/paths reaching the validator, and lab recipe/built-in scene asset
+parsing. The validator checks field/crop availability and anachronism, terrain
+and terraces, irrigation distribution and levada/acequia specifics, open-field
+rotation/fallow strips, building placement/connectivity/functional roles,
+livestock shelter/water links, dominant-crop plantings (vines/olive/montado
+oaks/orchard), seasons and provenance.
+
+Performance is bounded by SDF operation count (roughly 130--280 primitives per
+landscape; formal terraced/estate layouts are largest) and planting record
+count (roughly 70--500 records per landscape, with crop-density scaling);
+layout generation is CPU-side and deterministic. Limitations: crops, foliage
+and livestock are placement/SDF records intended for existing vegetation and
+animal systems rather than bespoke crop/animal meshes; mill/building forms are
+simplified SDF masses; hydrology is static geometry without fluid simulation;
+exact historical yields and multi-year rotation histories are not simulated;
+interactive ImGui Agriculture Lab controls and Maximum-mode GPU screenshots
+require the shared build and are validated separately.
+\end{document}
