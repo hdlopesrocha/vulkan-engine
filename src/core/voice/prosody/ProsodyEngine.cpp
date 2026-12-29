@@ -473,21 +473,21 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
         float prom = 0.0f;
         if (vowel) {
             if (stress == PhonemeStress::Primary) {
-                stressFactor = 1.25 * sp.stressDurationScale *
+                stressFactor = 1.28 * sp.stressDurationScale *
                                (1.0 + 0.08 * config.emphasis);
-                stressAmp = 1.14f * sp.stressIntensityScale;
+                stressAmp = 1.18f * sp.stressIntensityScale;
                 prom = static_cast<float>(clampD(1.0 + 0.20 * config.emphasis,
                                                  0.0, 1.5));
             } else if (stress == PhonemeStress::Secondary) {
-                stressFactor = 1.10 * sp.stressDurationScale;
-                stressAmp = 1.07f * sp.stressIntensityScale;
+                stressFactor = 1.12 * sp.stressDurationScale;
+                stressAmp = 1.09f * sp.stressIntensityScale;
                 prom = 0.55f;
             } else {
                 const bool functionWord =
                     wordOf[i] < wordIsFunction.size() &&
                     wordIsFunction[wordOf[i]];
-                stressFactor = functionWord ? 0.80 : 0.86;
-                stressAmp = functionWord ? 0.82f : 0.88f;
+                stressFactor = functionWord ? 0.78 : 0.84;
+                stressAmp = functionWord ? 0.82f : 0.86f;
             }
         } else {
             const bool voiced = englishPhonemeIsVoiced(ph) &&
@@ -498,7 +498,7 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
         double finalFactor = 1.0;
         if (static_cast<int>(i) == phraseFinalVowel[pi]) {
             const bool sentenceFinal = phrases[pi].sentenceEnd;
-            finalFactor *= sentenceFinal ? 1.32 : 1.15;
+            finalFactor *= sentenceFinal ? 1.36 : 1.15;
         }
         if (static_cast<int>(i) == phraseFinalPhoneme[pi] && !vowel)
             finalFactor *= phrases[pi].sentenceEnd ? 1.12 : 1.08;

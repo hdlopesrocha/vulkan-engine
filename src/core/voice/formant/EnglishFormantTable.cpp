@@ -52,7 +52,7 @@ const std::array<FormantPhonemeParams, kEnglishPhonemeCount> kTable = [] {
     set(EnglishPhoneme::AE, makeVowel(660, 1720, 2410, 3400));
     set(EnglishPhoneme::AH, makeVowel(640, 1190, 2390, 3400, 0.100f));
     set(EnglishPhoneme::AO, makeVowel(570, 840, 2410, 3300));
-    set(EnglishPhoneme::AW, makeDiphthong(660, 1200, 2400, 500, 850, 2300));
+    set(EnglishPhoneme::AW, makeDiphthong(660, 1200, 2400, 480, 1000, 2350));
     set(EnglishPhoneme::AY, makeDiphthong(730, 1090, 2440, 340, 2200, 3000));
     set(EnglishPhoneme::EH, makeVowel(530, 1840, 2480, 3400));
     set(EnglishPhoneme::ER, makeVowel(490, 1350, 1690, 3300, 0.120f));
@@ -66,26 +66,26 @@ const std::array<FormantPhonemeParams, kEnglishPhonemeCount> kTable = [] {
     // Plosives: closure fraction, burst and aspirated noise.
     {
         FormantPhonemeParams p = makeConsonant(400, 1100, 2200, 3400, 0.0f,
-                                               0.0f, 1000, 1600, 0.90f, 0.075f);
+                                               0.20f, 1000, 1600, 0.90f, 0.075f);
         p.closure = 0.55f; p.burst = 1.0f;
         set(EnglishPhoneme::P, p);
-        p.voiced = 0.30f; p.noise = 0.0f; p.burst = 0.75f;
+        p.voiced = 0.30f; p.noise = 0.03f; p.burst = 0.75f;
         set(EnglishPhoneme::B, p);
     }
     {
         FormantPhonemeParams p = makeConsonant(400, 1700, 2600, 3500, 0.0f,
-                                               0.0f, 3600, 1800, 0.90f, 0.075f);
+                                               0.22f, 3600, 1800, 0.90f, 0.075f);
         p.closure = 0.50f; p.burst = 1.0f;
         set(EnglishPhoneme::T, p);
-        p.voiced = 0.30f; p.burst = 0.75f;
+        p.voiced = 0.30f; p.noise = 0.03f; p.burst = 0.75f;
         set(EnglishPhoneme::D, p);
     }
     {
         FormantPhonemeParams p = makeConsonant(400, 1800, 2400, 3400, 0.0f,
-                                               0.0f, 1900, 1500, 0.90f, 0.075f);
+                                               0.20f, 1900, 1500, 0.90f, 0.075f);
         p.closure = 0.50f; p.burst = 1.0f;
         set(EnglishPhoneme::K, p);
-        p.voiced = 0.30f; p.burst = 0.75f;
+        p.voiced = 0.30f; p.noise = 0.03f; p.burst = 0.75f;
         set(EnglishPhoneme::G, p);
     }
     // Affricates.

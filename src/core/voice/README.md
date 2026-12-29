@@ -54,3 +54,5 @@ Coarticulation and phonetic transitions: [coarticulation/README.md](coarticulati
 Glottal source and excitation model: [glottal/README.md](glottal/README.md) (report: [docs/real_time_speech_glottal_source.tex](../../../docs/real_time_speech_glottal_source.tex)).
 
 Vocal-tract and articulatory model: [tract/README.md](tract/README.md) (report: [docs/real_time_speech_vocal_tract_articulation.tex](../../../docs/real_time_speech_vocal_tract_articulation.tex)).
+
+Objective speech diagnostics: [diagnostics/README.md](diagnostics/README.md) (report: [docs/real_time_speech_intelligibility_refinement.tex](../../../docs/real_time_speech_intelligibility_refinement.tex)).

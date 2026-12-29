@@ -63,7 +63,7 @@ Delivered components:
   \item A deterministic rule-based grapheme-to-phoneme (G2P) engine with
   ordered context rules, inflection/allomorph handling, lexical-stress
   heuristics, unstressed vowel reduction, syllabification and a small
-  project-authored exception lexicon (231 entries).
+  project-authored exception lexicon (258 entries).
   \item A plan representation separating phonemes, stress, syllables, tokens,
   boundaries and diagnostics.
   \item Automated tests (181 checks, 0 failures) and a small example/diagnostic
@@ -269,7 +269,7 @@ nominal hints only (later prosody stages may rescale them).
 \subsection{Lookup order and project-authored exception lexicon}
 Lookup order is: (1) case-insensitive exception lexicon; (2) suffix/
 inflection handling; (3) ordered letter/context rules; (4) stress and
-syllabification. The exception lexicon contains 231 project-authored entries
+syllabification. The exception lexicon contains 258 project-authored entries
 in \fpath{EnglishExceptionLexicon.cpp}: high-frequency function words
 (\code{the}, \code{of}, \code{to}, \code{with}, \code{is}, \code{was},
 \code{women}, \code{one}, \code{two}, \code{said}, \code{says}), common
@@ -433,7 +433,7 @@ synthesis and playback. The unit test executable itself runs in under
 
 \section{Limitations and known errors}
 \begin{itemize}
-  \item Exception lexicon is deliberately small (231 entries); most words use
+  \item Exception lexicon is deliberately small (258 entries); most words use
   rule G2P and are marked uncertain. Many English irregular spellings,
   loanwords, names and heteronyms are not correct yet (e.g.\ \code{read}
   defaults to present tense, \code{live} to verb, \code{wind} to noun;

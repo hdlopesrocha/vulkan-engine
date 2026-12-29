@@ -96,6 +96,7 @@ struct FormantSynthesizer::State {
     Resonator r1, r2, r3, r4;
     Resonator nasalRes;
     Resonator noiseRes;
+    Resonator noiseResHigh;
     uint32_t noiseRng = 0x1234567u;
 
     double alphaFormant = 0.0;
@@ -166,7 +167,7 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     s.voiced = 0.0; s.noise = 0.0; s.amplitude = 0.0; s.nasal = 0.0;
     s.previousCascade = 0.0; s.dcX1 = 0.0; s.dcY1 = 0.0;
     s.r1.reset(); s.r2.reset(); s.r3.reset(); s.r4.reset();
-    s.nasalRes.reset(); s.noiseRes.reset();
+    s.nasalRes.reset(); s.noiseRes.reset(); s.noiseResHigh.reset();
     s.nasalRes.set(260.0, 150.0, static_cast<double>(config_.sampleRate));
     s.lastCoefficientUpdate = 0xFFFFFFFFFFFFFFFFull;
     s.alphaSegmentIndex = 0xFFFFFFFFFFFFFFFFull;
@@ -397,6 +398,10 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             s.r3.set(s.f3, s.bw3, sampleRate);
             s.r4.set(s.f4, s.bw4, sampleRate);
             s.noiseRes.set(s.noiseCenter, s.noiseBandwidth, sampleRate);
+            s.noiseResHigh.set(
+                clampDouble(s.noiseCenter * 1.55, 200.0, sampleRate * 0.42),
+                clampDouble(s.noiseBandwidth * 1.35, 150.0, sampleRate * 0.25),
+                sampleRate);
             s.lastCoefficientUpdate = frameIndex_;
         }
 
@@ -434,8 +439,12 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
         // bandpass resonator with place-dependent center/bandwidth.
         const double whiteNoise = static_cast<double>(unitNoise(s.noiseRng));
         double noiseFiltered = s.noiseRes.process(whiteNoise);
+        double noiseHigh = s.noiseResHigh.process(whiteNoise);
         if (!std::isfinite(noiseFiltered)) noiseFiltered = 0.0;
-        double noiseOut = (noiseFiltered + 0.12 * whiteNoise) * s.noise * 0.72;
+        if (!std::isfinite(noiseHigh)) noiseHigh = 0.0;
+        double noiseOut =
+            (0.72 * noiseFiltered + 0.28 * noiseHigh + 0.08 * whiteNoise) *
+            s.noise * 0.76;
 
         double sample = (voicedOut + noiseOut) * s.amplitude;
         // Utterance start/end fades and deterministic master gain.

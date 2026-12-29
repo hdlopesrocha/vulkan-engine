@@ -1,0 +1,258 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage{booktabs}\usepackage{longtable}\usepackage{array}\usepackage{xcolor}\usepackage{listings}\usepackage{amsmath}\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Speech Intelligibility and Acoustic Refinement},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.35em}
+\title{\textbf{Vulkan Engine --- Speech Intelligibility and Acoustic Refinement}\\[3pt]
+\large Targeted Pronunciation, Aspiration, Noise-Shaping and Prominence Improvements}
+\author{Henrique Lopes Rocha\\[2pt]\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Repository audit and scope}
+The synthesizer at the start of this task already had: deterministic GA
+English text normalization/lexicon/rule G2P (Prompt 02), prosody with stress/
+duration/pitch/intensity/pause/styles (Prompt 04), voice identity profiles
+(Prompt 05), streaming worker/ring/callback audio engine (Prompt 06),
+feature-based coarticulation (Prompt 07), LF-inspired glottal source (Prompt
+08) and articulatory/vocal-tract mapping plus nasal pole branch (Prompt 09).
+Existing diagnostics were limited to per-module diagnostics structs and
+test-local measurements; there was no reusable PCM/plan analyzer, no balanced
+listening corpus generator and no single regression suite combining
+pronunciation, vowel/consonant acoustics, prosody, coarticulation and
+streaming.
+
+This phase is intentionally focused: fix identified pronunciation errors,
+strengthen weak acoustic cues (stop aspiration, fricative spectral shaping),
+rebalance stress prominence and reduce excessive unstressed energy, add an
+objective offline diagnostics module and a reproducible 160-check regression
+suite + 12-file listening corpus. No new dependencies, cloud/pretrained
+models, recordings, unrelated systems or language inventories were added.
+
+\section{Identified intelligibility problems}
+\paragraph{Pronunciation (text-to-phoneme, separate from DSP).}
+Source-verified rule-G2P errors affected common words used in tests and
+conversation: \code{ready} was rendered with the \code{ea} digraph rule as
+/R IY D IY/ instead of /R EH D IY/; \code{doing} as /D OY NG/ (oi rule) instead
+of /D UW IH NG/; \code{over} with short \code{o} (/AA V ER/) instead of
+/OW V ER/; \code{lazy} with /AE/ instead of /EY/; \code{going} /G OY NG/
+instead of /G OW IH NG/; \code{want} /W AE N T/ instead of /W AA N T/;
+\code{another} /AE N AA DH ER/; \code{listen} with pronounced \code{t};
+\code{answer} with pronounced \code{w}; \code{quiet} with short vowels;
+\code{being}/\code{seeing} malformed. These are lexicon/rule gaps; fixing
+filters would not repair wrong phoneme sequences.
+
+\paragraph{Acoustic synthesis.}
+\begin{itemize}
+\item Voiceless stops P/T/K had \code{noise = 0} in the acoustic table: after
+the short burst there was no post-release aspiration noise before the vowel,
+weakening stop release/voice-onset cues, while voiced stops B/D/G had a small
+voiced level but similar burst. Burst/noise place centers existed but
+aspiration was absent.
+\item Fricative/burst noise used one two-pole bandpass resonator plus a small
+white component; this narrow spectral shape limited spectral spread/strifency
+(e.g., /s/ vs /S/ vs /f/ contrast) and could sound tonal/whistly.
+\item Diphthong /aU/ endpoint was slightly closed/narrow; used a single
+static endpoint pair; refined endpoint improves open-to-closed contour.
+\item Primary/secondary stress differentiation and function-word reduction
+were present but modest; increasing primary duration/amplitude and lowering
+unstressed/function-word energy strengthens stress/rhythm contrast without
+changing phonemes.
+\item Existing test coverage did not provide objective spectral/F0/timing
+diagnostics across a balanced corpus.
+\end{itemize}
+
+\section{Implemented changes}
+\paragraph{Pronunciation (exception lexicon).}
+27 project-authored entries were added to \fpath{EnglishExceptionLexicon.cpp}
+(231 $\rightarrow$ 258 entries): \code{ready, doing, going, being, seeing,
+over, lazy, want, another, listen, answer, often, every, remember, together,
+tomorrow, into, onto, under, after, never, always, maybe, real, really,
+quiet, quite}. All entries use project ARPAbet/stress syntax; no external
+dictionary was copied. Automated tests verify exact stress-marked sequences
+for these words and that word/phoneme segmentation and stress markers remain
+intact.
+
+\paragraph{Stop aspiration and release envelopes.}
+In \fpath{EnglishFormantTable.cpp}, voiceless stops P/T/K now carry sustained
+aspiration noise (\code{noise} = 0.20/0.22/0.20) after closure/burst decay
+while voiced stops B/D/G use a small voiced-noise coarticulation level (0.03).
+The renderer's existing closure/burst envelope (closure holds low energy,
+then burst decays with a 10\,ms time constant plus noise) now produces a
+place-dependent burst followed by aspiration noise before the vowel; place
+noise center/bandwidth comes from the articulatory tract mapping. Closure and
+burst timing are unchanged.
+
+\paragraph{Fricative noise shaping.}
+\fpath{FormantSynthesizer.cpp} now runs the noise source through two parallel
+resonators (primary mapped center/bandwidth plus a higher-band resonator at
+$1.55\times$ center, $1.35\times$ bandwidth) with weighted mix
+$0.72\,\text{primary}+0.28\,\text{high}+0.08\,\text{white}$, scaled by the
+existing phoneme noise level and normalized similarly. This broadens/shapes
+voiceless/voiced fricatives, affricate tails and stop bursts while keeping
+all coefficients clamped and filter states persistent across blocks. Nasal
+pole branch, glottal source, coarticulation transition scales and source field
+preservation remain unchanged.
+
+\paragraph{Vowel/diphthong adjustment.}
+The /aU/ (\code{AW}) diphthong endpoint was refined to F1/F2/F3
+480/1000/2350\,Hz from 500/850/2300 to provide a clearer open-to-closed
+trajectory; other vowel targets remain the calibrated project table +
+articulatory mapping (distinct high/low, front/back, rounded/unrounded, rhotic
+and diphthong endpoints verified by tests). Diphthong start/end F1/F2
+trajectories are checked for spectral-centroid movement in synthesized audio.
+
+\paragraph{Stress, reduction and prosody refinement.}
+\fpath{ProsodyEngine.cpp} now uses stronger stress prominence: primary vowel
+duration $1.28\times$ (was 1.25) and amplitude $1.18\times$ (was 1.14);
+secondary $1.12\times$/$1.09\times$; unstressed content vowels $0.84\times$/
+$0.86\times$ amplitude; demoted function words $0.78\times$/$0.82\times$.
+Sentence-final vowel lengthening is $1.36\times$ (was 1.32); continuation
+1.15. Existing deterministic function-word stress demotion, phrase grouping,
+declarative/yes-no/wh-question contours, pauses and style controls remain;
+prosody tests pass. Coarticulation/word-boundary and streaming behavior were
+revalidated (no new audio-callback work).
+
+\paragraph{Objective diagnostics.}
+New \fpath{src/core/voice/diagnostics/} provides
+\code{SpeechAnalysis} and \code{SpeechAnalyzer}:
+\begin{itemize}
+\item \code{analyzePcm(pcm, sampleRate, blockFrames)} computes duration,
+RMS, peak, DC offset, clipped/non-finite sample counts, max sample step,
+max block-boundary step, spectral centroid and low/mid/high band ratios
+(100--6000\,Hz DFT windows), F0 median/min/max/range via voiced-frame
+autocorrelation, voiced fraction and an estimated HNR.
+\item \code{analyzePlan(plan)} computes segment/phoneme/word counts, voiced/
+unvoiced/silence seconds, stop closure seconds and fricative/affricate
+seconds from the scheduled plan.
+\item \code{describe()} emits compact text used in the corpus manifest.
+\end{itemize}
+The analyzer is offline-only (allocates temporary vectors) and is never called
+from the audio callback; runtime diagnostic cost is therefore zero. It is a
+signal measurement tool, not an intelligibility or naturalness proof.
+
+\section{Baseline corpus, regression tests and actual results}
+\paragraph{Balanced GA test material.}
+The reproducible regression/listening corpus contains 12 authored pipeline
+items with exact input text, generated phoneme/stress sequence, voice profile,
+style/rate and 48\,kHz output format recorded in
+\fpath{logs/real-time-speech-intelligibility/diagnostic/manifest.tsv}:
+\code{words} (quick brown fox), \code{multisyllabic}
+(information/education/together/tomorrow), \code{vowels}, \code{clusters}
+(first/listen/then/speak), \code{question\_ready}, \code{question\_doing},
+\code{emphatic}, \code{calm}, \code{fast} (1.5), \code{slow} (0.75),
+\code{higher\_voice}, \code{lower\_voice}. Each item also has a WAV under
+\fpath{logs/real-time-speech-intelligibility/diagnostic/}. Synthetic
+regression tests cover all 15 vowels, all five diphthongs, stops, fricatives,
+affricates, nasals, approximants/glides, voiced/unvoiced pairs and consonant
+clusters. All audio is generated by this project synthesizer; no external
+recordings/datasets.
+
+\paragraph{Test suite and actual results.}
+Runner: \code{scripts/test_intelligibility_refinement.sh} compiles all speech
+modules with \code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread} and runs
+\fpath{tests/intelligibility_refinement_test.cpp}. Actual result:
+\begin{lstlisting}
+PASS checks=160 failures=0
+\end{lstlisting}
+Coverage: exact pronunciations of the added common words; phoneme/stress/word
+segmentation; all 15 vowel renders stable/bounded/audible with distinct
+spectral centroids; all five diphthongs have distinct two-target trajectories
+and time-varying spectral centroid; primary/secondary stress duration/
+amplitude behavior; function-word shortening; vowel reduction outputs;
+voiceless stop closure quiet vs release/aspiration tail and brighter tail than
+voiced stops; fricative centroid order F $<$ SH $<$ S and S high-band energy;
+affricate closure-to-tail energy; nasal low-band shift; stop place burst
+centroid ordering; full 12-item corpus determinism, finite/bounded/no-clipping/
+no-block-seam diagnostics, plan summaries, coarticulation fields, block-size
+invariance (64/480/one-shot); statement/yes-no/wh final pitch distinctions;
+pause presence; voiced/unvoiced contrast; cancellation/restart; invalid
+parameter rejection/sanitization; independent concurrent speakers;
+6-second stable sequence; streaming engine finite production; and offline
+diagnostics timing.
+
+All existing suites were rerun after the changes and pass: English phoneme
+frontend 181 checks/0 failures; formant synthesizer 132/0; prosody 79/0;
+voice identity 69/0; streaming engine 183/0; coarticulation 42/0; glottal
+source 60/0; vocal tract 88/0.
+
+\paragraph{Measured corpus/manifest diagnostics.}
+Every manifest line records objective metrics. For example, the
+\code{words} item (``The quick brown fox jumps over the lazy dog.'', mid
+neutral voice, 48\,kHz, 3.5324\,s, 169,555 samples) measured RMS 0.0533,
+peak 0.4539, DC $1.22\times10^{-5}$, clipped=0, non-finite=0, max sample step
+0.3575, block-boundary step 0.2284 (480-frame blocks), spectral centroid
+1566.75\,Hz (low 0.172, mid 0.386, high 0.442), F0 median 144.1\,Hz range
+4.78 semitones (estimated; includes voiced/unvoiced handling). The
+\code{multisyllabic} item measured RMS 0.0542, peak 0.5752, clipped=0,
+non-finite=0, centroid 734.7\,Hz and low/mid/high 0.173/0.669/0.157. These are
+objective signal snapshots on this host/configuration, not perceptual quality
+claims.
+
+\section{Listening evaluation status and procedure}
+12 WAV files were rendered under
+\fpath{logs/real-time-speech-intelligibility/diagnostic/}:
+\code{words.wav}, \code{multisyllabic.wav}, \code{vowels.wav},
+\code{clusters.wav}, \code{question\_ready.wav}, \code{question\_doing.wav},
+\code{emphatic.wav}, \code{calm.wav}, \code{fast.wav}, \code{slow.wav},
+\code{higher\_voice.wav}, \code{lower\_voice.wav}. No human listening
+evaluation was performed by this automated agent; no intelligibility/
+naturalness score is claimed. Proposed reproducible procedure: listen blind
+at matched loudness to the 12 files; transcribe each utterance and compare to
+its manifest text (word error count); for synthetic tests listen to minimal
+pairs (vowels, stop voicing/place, fricatives, nasals) and identify tokens;
+repeat for slow/fast and lower/higher voices; record per-item observations
+and confusion patterns separately from these objective measurements. All
+stimuli are project-owned synthetic speech.
+
+\section{Performance (host-specific measurements)}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2},
+single-threaded synthesis. Measured with the commands above, 9 iterations or
+corpus pass:
+\begin{itemize}
+\item 12-item corpus full pipeline (text analysis + prosody + tract/
+coarticulation plan + synthesis) median 19.56\,ms per item.
+\item Representative sentence (``See, say, cat, father, boot, book.'',
+2941.10\,ms audio): synthesis 16.82\,ms, real-time factor 0.00572
+($\approx$175$\times$ faster than real time).
+\item Offline full diagnostics (\code{SpeechAnalyzer::analyzePcm} on that
+2.94\,s utterance) median 80.09\,ms; analyzer is not run at runtime, so audio
+callback diagnostic cost is 0.
+\item Streaming engine regression run (16 concurrent voices, 480-frame blocks,
+200 callbacks/2\,s audio, 5\,ms paced consumer): median callback 0.0798\,ms,
+max 0.1947\,ms, 15 underrun blocks (7,200 frames total) across 3,201 consumed
+blocks; peak mixed 0.99997 bounded (fresh run of
+\code{scripts/test_streaming_audio_engine.sh}, 16 concurrent voices). These numbers are host/run specific.
+\end{itemize}
+The new code adds no RT callback allocation/locks/IO; diagnostics are
+offline and the streaming tests confirm unchanged RT architecture.
+
+\section{Known limitations and next step}
+\begin{itemize}
+\item Human listening/intelligibility evaluation is outstanding; signal
+metrics (spectral centroid/bands, F0, envelopes, no clipping/seams) do not
+prove naturalness or intelligibility. A word-error listening panel using the
+generated corpus is required.
+\item Rule G2P remains heuristic outside the 258-word exception lexicon;
+many irregular words still use context rules and are marked uncertain.
+Added exceptions cover common failures but English coverage is not
+production-grade.
+\item Stop voicing is still approximated by burst/aspiration/noise levels and
+source gating rather than explicit VOT timing and closure voice bars; nasal
+coupling remains a single low-frequency pole approximation without true
+anti-formants; fricative noise is two resonators plus white, not a physical
+turbulence model.
+\item Stress/duration/pause refinements are rule-based; subjective naturalness
+needs tuning; no random variation is used, preserving deterministic tests.
+\item Next step: perform human listening/intelligibility evaluation on the
+12-file corpus and minimal pairs, use confusion results to tune stop VOT/
+aspiration, fricative noise bands and vowel targets, and extend the
+pronunciation lexicon with a reviewed word-frequency list.
+\end{itemize}
+\end{document}
