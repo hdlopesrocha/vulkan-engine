@@ -243,6 +243,11 @@ enum class DebugMode : int {
     AtmospherePlanetTransmittance, // view transmittance RGB through the atmosphere
     AtmospherePlanetHorizon,       // R presence, G ground hit, B atmosphere hit
     AtmospherePlanetSpaceBlend,    // R space reveal, G presence, B ground hit
+    // Phase 5 multi-scale cloud LOD diagnostics (sky pass).
+    CloudLodFactors,           // R meso, G micro, B fine LOD factors at probe
+    CloudLodProjectedPixels,   // projected formation pixels heat
+    CloudLodTransitions,       // white where a LOD factor is mid-transition
+    CloudLodHierarchy,         // hierarchy component weights modulated by LOD
     Count
 };
 
@@ -436,6 +441,10 @@ inline constexpr const char* kDebugModeNames[] = {
     "Atmosphere Planet Transmittance",
     "Atmosphere Planet Horizon Geometry",
     "Atmosphere Planet Space Blend",
+    "Cloud LOD Factors (R meso, G micro, B fine)",
+    "Cloud LOD Projected Feature Pixels",
+    "Cloud LOD Transition Bands",
+    "Cloud LOD Hierarchy Components",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

@@ -173,6 +173,13 @@ void main() {
                                            pmode), 1.0);
         return;
     }
+    if (dbgMode >= DEBUG_MODE_CLOUD_LOD_FACTORS &&
+        dbgMode <= DEBUG_MODE_CLOUD_LOD_HIERARCHY) {
+        int lodMode = 24 + (dbgMode - DEBUG_MODE_CLOUD_LOD_FACTORS);
+        outColor = vec4(cloudDebugView(ubo.viewPosition, cloudViewDir,
+                                       normalize(sunDir), lodMode), 1.0);
+        return;
+    }
     if (dbgMode == DEBUG_MODE_MOON_BOUNDARY) {
         outColor = vec4(celestialMoonBoundaryDebug(viewDir), 1.0);
         return;

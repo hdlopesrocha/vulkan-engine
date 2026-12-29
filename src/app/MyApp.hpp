@@ -2493,6 +2493,12 @@ public:
         morphValue("VULKAN_CLOUD_AMBIENT_SKY", c.ambientSkyContribution, 0.0f, 2.0f);
         morphValue("VULKAN_CLOUD_MOON_LIGHT", c.moonlightContribution, 0.0f, 2.0f);
         morphValue("VULKAN_CLOUD_LIGHTNING_LIGHT", c.lightningIllumination, 0.0f, 3.0f);
+        morphValue("VULKAN_CLOUD_LOD_PIXELS", c.lodFeaturePixels, 0.25f, 12.0f);
+        morphValue("VULKAN_CLOUD_LOD_WIDTH", c.lodTransitionWidth, 0.1f, 1.8f);
+        morphValue("VULKAN_CLOUD_LOD_CLOSE", c.lodCloseDetail, 0.05f, 1.0f);
+        morphValue("VULKAN_CLOUD_LOD_MEDIUM", c.lodMediumDetail, 0.05f, 1.0f);
+        morphValue("VULKAN_CLOUD_LOD_DISTANT", c.lodDistantQuality, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_SHADOW_DETAIL", c.shadowDetail, 0.0f, 1.0f);
         std::cout << "[MyApp] clouds: coverage=" << c.lowCoverage << "/"
                   << c.midCoverage << "/" << c.highCoverage
                   << " shadow=" << c.shadowStrength

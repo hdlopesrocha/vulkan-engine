@@ -390,7 +390,7 @@ void testLayoutAndContracts() {
               contains(weatherCpp, "kSaveVersion = 8"),
           "WeatherSystem integrates evolution and format 8");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 14"),
+    check(contains(env, "kSceneEnvironmentSaveVersion = 15"),
           "SceneEnvironment format 13");
 }
 } // namespace

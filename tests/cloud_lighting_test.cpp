@@ -264,7 +264,7 @@ void testShaderContracts() {
               contains(skyFrag, "DEBUG_MODE_CLOUD_LIGHT_FINAL"),
           "sky pass dispatches lighting debug modes");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 14"),
+    check(contains(env, "kSceneEnvironmentSaveVersion = 15"),
           "SceneEnvironment format 12");
 }
 } // namespace

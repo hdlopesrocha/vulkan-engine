@@ -118,6 +118,27 @@ Debug modes 11–15 expose morphology components, profile identity, continuous S
 distance, density structure and SDF/density consistency. Full design and proof are in
 [`../../cloud_morphology_upgrade.tex`](../../cloud_morphology_upgrade.tex).
 
+## Multi-scale cloud LOD (Phase 5)
+
+`CloudSettings` appends `lodFeaturePixels` (2.0 px), `lodTransitionWidth`
+(0.6), `lodCloseDetail` (1.0), `lodMediumDetail` (1.0), `lodDistantQuality`
+(0.85) and `shadowDetail` (0.8), packed into `SkyUniform::cloudLodA/B`
+@1536/1552 (SceneEnvironment format 15). `Clouds.glsl` computes continuous
+screen-space LOD per tier/sample from the view-direction derivative pixel
+angle (resolution fallback in block/raycast modes), sample distance, formation
+scale and slab thickness. Meso growth lobes and micro protrusions
+(`cloudPuffSDFLod`) collapse smoothly toward their parent volumes, while base
+masses and cumulonimbus anvils stay (macro identity preserved); fBm octaves
+are band-limited by projected footprint (`cloudFbmLod`), detail/erosion/
+internal variation fade smoothly by LOD factor, and shadows use a stable
+camera-independent `cloudShadowLod` driven by `shadowDetail`. Probe/equirect
+renders derive their own pixel angle from their resolution, and warm/evaluated
+LOD never changes seeds, positions or wind drift. Sky debug IDs 189–192 expose
+LOD factors, projected pixels, transition bands and hierarchy components;
+CloudWidget has a Scale LOD section. Tests: [`../tests/cloud_multiscale_lod_test.cpp`](../tests/cloud_multiscale_lod_test.cpp),
+[`../scripts/test_cloud_multiscale_lod.sh`](../scripts/test_cloud_multiscale_lod.sh);
+design: [`../cloud_multiscale_lod.tex`](../cloud_multiscale_lod.tex).
+
 ## Planetary atmosphere and sky geometry (Phase 4)
 
 `AtmosphereSettings` appends `scaleMode` (`AtmosphereScaleMode::LocalWorld`
@@ -413,7 +434,7 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
 is false. `SkySphere::fillSkyUniform` packs the twelve `atmSdf*` `vec4` fields
-into the 1536-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+into the 1568-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
@@ -601,7 +622,7 @@ adds ozone/Chappuis absorption to sun transmittance and view optical depth;
 `SkyUniform` appends `atmosphereModel` @1168, `atmosphereLighting` @1184,
 `atmosphereQualityParams` @1200, `atmosphereFog` @1216, `atmosphereFogMap`
 @1232, `atmosphereFogMapRect` @1248 and `precipitationParams` @1264 (1168 →
-1536 B after the Phase 1/2/3/4 tails). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
+1568 B after the Phase 1/2/3/4/5 tails). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
 quality profile, multiplies cloud-tier coverages by
 `PrecipitationSettings::cloudCoverage` and darkens `cloudTint` by
 `cloudDarkness`.
@@ -728,7 +749,7 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation), plus the Phase 2 lighting tail `cloudLightingA` 1376 (direct, multipleScattering, internalAttenuation, densityResponse) and `cloudLightingB` 1392 (ambientSky, moonlight, lightning, reserved), plus the Phase 3 weather-evolution tail `cloudDynamicsA` 1408, `cloudDynamicsB` 1424, `cloudDynamicsC` 1440, `cloudDynamicsD` 1456, `cloudDynamicsE` 1472, `cloudDynamicsF` 1488 (enabled/time/humidity/temperature; pressure/stability/verticalMotion/convection; cloudDevelopment/precipPotential/stormIntensity/windShear; frontDirX/Z/frontPositionKm/frontWidthKm; frontStrength/stormCenterX/ZKm/stormRadiusKm; windX/Z/cloudWater/visibilityKm), plus the Phase 4 tail `atmospherePlanet` 1504 (scaleMode, planetRadiusMeters, topAltitudeMeters, cloudAtmosphereAttenuation) and `atmosphereOptics` 1520 (aerosolDensity, visibilityKm, reserved). Total `SkyUniform` size is 1536 bytes (96 × `vec4`; the atmospheric
+  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation), plus the Phase 2 lighting tail `cloudLightingA` 1376 (direct, multipleScattering, internalAttenuation, densityResponse) and `cloudLightingB` 1392 (ambientSky, moonlight, lightning, reserved), plus the Phase 3 weather-evolution tail `cloudDynamicsA` 1408, `cloudDynamicsB` 1424, `cloudDynamicsC` 1440, `cloudDynamicsD` 1456, `cloudDynamicsE` 1472, `cloudDynamicsF` 1488 (enabled/time/humidity/temperature; pressure/stability/verticalMotion/convection; cloudDevelopment/precipPotential/stormIntensity/windShear; frontDirX/Z/frontPositionKm/frontWidthKm; frontStrength/stormCenterX/ZKm/stormRadiusKm; windX/Z/cloudWater/visibilityKm), plus the Phase 4 tail `atmospherePlanet` 1504 (scaleMode, planetRadiusMeters, topAltitudeMeters, cloudAtmosphereAttenuation) and `atmosphereOptics` 1520 (aerosolDensity, visibilityKm, reserved). plus the Phase 5 LOD tail `cloudLodA` 1536 (lodFeaturePixels, lodTransitionWidth, lodCloseDetail, lodMediumDetail) and `cloudLodB` 1552 (lodDistantQuality, shadowDetail, reserved). Total `SkyUniform` size is 1568 bytes (98 × `vec4`; the atmospheric
   SDF `atmSdfMotion` @800, `atmSdfMask` @816 and `atmSdfMaskParams` @832
   fields follow the dust block, then the Moon appearance block 848..960,
   thunderstorm/surface-water tail 976..1088, spatial-climate tail 1104..1152

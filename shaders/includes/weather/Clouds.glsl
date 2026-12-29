@@ -235,6 +235,110 @@ CloudWeatherMod cloudWeatherMods(vec2 xz, int tier) {
     return m;
 }
 
+// ── Phase 5 multi-scale LOD ────────────────────────────────────────────────
+// Continuous filters of the same world-space hierarchical field:
+//   meso  = secondary growth lobes / asymmetric anvil detail
+//   micro = anchored secondary protrusions + fine edge erosion
+//   fine  = detail/internal-variation noise bands (plus per-octave fBm filter)
+struct CloudLod {
+    float meso;
+    float micro;
+    float fine;
+    float pixelDomain;   // camera pixel footprint in tier noise domain
+    float featurePixels; // projected formation pixels (debug/metric)
+};
+
+CloudLod cloudFullLod() {
+    CloudLod lod;
+    lod.meso = 1.0;
+    lod.micro = 1.0;
+    lod.fine = 1.0;
+    lod.pixelDomain = 0.0;
+    lod.featurePixels = 1.0e4;
+    return lod;
+}
+
+CloudLod cloudShadowLod() {
+    CloudLod lod = cloudFullLod();
+    float shadowDetail = clamp(sky.cloudLodB.y, 0.0, 1.0);
+    lod.meso = mix(0.35, 1.0, shadowDetail);
+    lod.micro = 0.0;
+    lod.fine = 0.0;
+    lod.featurePixels = 1.0e3;
+    return lod;
+}
+
+float cloudLodFade(float px, float threshold, float width) {
+    float w = clamp(width, 0.05, 1.9);
+    float lo = threshold * max(1.0 - 0.5 * w, 0.05);
+    float hi = threshold * (1.0 + 0.5 * w);
+    return smoothstep(lo, hi, px);
+}
+
+float cloudLodPixelAngle(vec3 viewDir) {
+    float deriv = max(length(dFdx(viewDir)), length(dFdy(viewDir)));
+    float fallback = max(sky.invScreenSize.y, 1.0e-5);
+    return max(max(deriv, fallback * 0.5), 1.0e-5);
+}
+
+// Projected screen-space LOD from sample distance, camera pixel angle, tier
+// scale and slab thickness. Continuous in distance/angle/resolution; does not
+// touch formation seeds/identity or world position.
+CloudLod cloudComputeLod(int tier, float distance, float pixelAngle,
+                         float thickness) {
+    CloudLod lod;
+    vec4 t;
+    vec2 geom;
+    bool enabled;
+    cloudTierParams(tier, t, geom, enabled);
+    CloudMorphParams m = cloudTierMorphology(tier);
+    float scale = max(t.z, 1e-7);
+    float fs = clamp(m.formationScale, 0.35, 2.0);
+    float scaleEff = scale / fs;
+    float dist = max(distance, 1.0);
+    float pxPerMetre = 1.0 / max(pixelAngle * dist, 1.0e-4);
+    float formationPx = (0.5 / scaleEff) * pxPerMetre;
+    float minPx = clamp(sky.cloudLodA.x, 0.25, 12.0);
+    float width = clamp(sky.cloudLodA.y, 0.1, 1.8);
+    float closeDetail = clamp(sky.cloudLodA.z, 0.05, 1.0);
+    float mediumDetail = clamp(sky.cloudLodA.w, 0.05, 1.0);
+    float distant = clamp(sky.cloudLodB.x, 0.0, 1.0);
+    float mesoThreshold = minPx * mix(2.6, 1.2, distant) /
+                          max(mediumDetail, 0.15);
+    float microThreshold = minPx * mix(3.0, 1.4, distant) /
+                           max(closeDetail, 0.15);
+    float fineThreshold = minPx * mix(3.2, 1.4, distant) /
+                          max(closeDetail, 0.15);
+    float finePx = (0.04 * max(thickness, 1.0)) * pxPerMetre;
+    lod.featurePixels = formationPx;
+    lod.meso = cloudLodFade(formationPx * 0.62, mesoThreshold, width);
+    lod.micro = cloudLodFade(formationPx * 0.24, microThreshold, width);
+    lod.fine = cloudLodFade(finePx, fineThreshold, width);
+    lod.pixelDomain = pixelAngle * dist * scale;
+    return lod;
+}
+
+// Band-limited procedural fBm: each octave's contribution is attenuated when
+// its feature wavelength falls below the pixel footprint in the noise domain.
+float cloudFbmLod(vec3 p, int octaves, float pixelDomain) {
+    float total = 0.0;
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    float norm = 0.0;
+    float footprint = max(pixelDomain, 1.0e-8);
+    for (int i = 0; i < 6; ++i) {
+        if (i >= octaves) break;
+        float projectedPx = 1.0 / max(frequency * footprint, 1.0e-8);
+        float weight = smoothstep(0.35, 1.2, projectedPx);
+        total += sdfNoise(p * frequency) * amplitude * weight;
+        norm += amplitude * weight;
+        amplitude *= 0.5;
+        frequency *= 2.0;
+    }
+    if (norm < 1.0e-4) return 0.5;
+    return total / norm;
+}
+
 // ── Conservative cloud SDF helpers ─────────────────────────────────────────
 
 // Cloud-local polynomial smooth union in world metres. Unlike the generic
@@ -329,7 +433,8 @@ float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom,
                        float invScaleEff, float scaleEff, float thickness,
                        float slabBase, vec2 geom, vec4 t,
                        CloudMorphParams m, float region, float structMod,
-                       vec2 warp, bool debugComp, out vec3 comp) {
+                       vec2 warp, bool debugComp, out vec3 comp,
+                       CloudLod lod) {
     comp = vec3(1e5);
     int prof = m.profile;
     float h1 = sdfHash(vec3(cid, sb + 11.0));
@@ -400,6 +505,7 @@ float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom,
     float growVyBase = growVFrac * vMul;
     float growVyFrac = clamp(growVyBase, 0.025, 0.46);
     for (int li = 0; li < 3; ++li) {
+        if (li > 0 && lod.meso <= 0.002) continue;
         float liF = float(li);
         float lobeActive = 1.0;
         if (li == 1) lobeActive = smoothstep(0.12, 0.55, m.complexity);
@@ -444,6 +550,14 @@ float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom,
         rx = min(rx, 0.60 * invScaleEff);
         rz = min(rz, 0.60 * invScaleEff);
         vec3 lobeR = vec3(rx, lobeVy, rz) * vec3(1.0, 1.0, 1.0);
+        if (li > 0) {
+            float mB = clamp(lod.meso, 0.0, 1.0);
+            lobeCenter = mix(baseCenter, lobeCenter, mB);
+            lobeR *= mB;
+            vec2 csMix = mix(baseCs, cs, mB);
+            float csLen = length(csMix);
+            cs = csLen > 1.0e-3 ? csMix / csLen : baseCs;
+        }
         float dLobe = cloudEllipsoidBound(p, lobeCenter, lobeR, cs);
         best = cloudSmoothUnion(best, dLobe, blendK);
         if (debugComp) comp.y = min(comp.y, dLobe);
@@ -453,6 +567,7 @@ float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom,
 
     // ── Secondary protrusions (attached to growth lobes, never free-floating) ──
     for (int si = 0; si < 2; ++si) {
+        if (lod.micro <= 0.002) continue;
         float gate = (si == 0)
             ? smoothstep(0.0, 0.32, m.complexity)
             : smoothstep(0.42, 0.82, m.complexity);
@@ -478,6 +593,11 @@ float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom,
         float yaw = hu * 6.2831853;
         vec2 cs = vec2(cos(yaw), sin(yaw));
         vec3 childR = vec3(childH, childVy, childH * (0.80 + 0.32 * hs));
+        {
+            float mI = clamp(lod.micro, 0.0, 1.0);
+            childCenter = mix(parentC, childCenter, mI);
+            childR *= mI;
+        }
         float dChild = cloudEllipsoidBound(p, childCenter, childR, cs);
         best = cloudSmoothUnion(best, dChild, blendK * 0.7);
         if (debugComp) comp.y = min(comp.y, dChild);
@@ -522,7 +642,8 @@ float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom,
 
 // Core conservative puff SDF. Optional component distances support debug
 // view 11; normal callers pass debugComp=false and ignore comp.
-float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp) {
+float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp,
+                       CloudLod lod) {
     comp = vec3(1e5);
     vec4 t;
     vec2 geom;
@@ -582,16 +703,20 @@ float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp) {
         float d = cloudCellCluster(p, cid, sb, windDom, invScaleEff,
                                    scaleEff, thickness, geom.x, geom, t, m,
                                    region, structMod, warp, debugComp,
-                                   compLocal);
+                                   compLocal, lod);
         best = min(best, d);
         if (debugComp) comp = min(comp, compLocal);
     }
     return best;
 }
 
-float cloudPuffSDF(vec3 p, int tier) {
+float cloudPuffSDFLod(vec3 p, int tier, CloudLod lod) {
     vec3 unused;
-    return cloudPuffSDFCore(p, tier, false, unused);
+    return cloudPuffSDFCore(p, tier, false, unused, lod);
+}
+
+float cloudPuffSDF(vec3 p, int tier) {
+    return cloudPuffSDFLod(p, tier, cloudFullLod());
 }
 
 // ── Density model ───────────────────────────────────────────────────────────
@@ -615,7 +740,8 @@ float cloudShapeCoverage(float n, float coverage) {
 
 // Full SDF-backed density. Strict support contract: returns 0 whenever
 // sdfW >= 0, because edge erosion only carves inward from the SDF boundary.
-float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
+float cloudSlabDensityFromSdfLod(vec3 pos, int tier, bool cheap, float sdfW,
+                                   CloudLod lod) {
     vec4 t;
     vec2 geom;
     bool enabled;
@@ -641,7 +767,7 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
 
     if (cheap) {
         vec2 spCheap = sp;
-        float base = sdfFbmOct(vec3(spCheap, tSeed), 3);
+        float base = cloudFbmLod(vec3(spCheap, tSeed), 3, lod.pixelDomain);
         float field = base * 0.55 + interior * 0.45;
         float cov = cloudShapeCoverage(field, effCoverage);
         if (tier == 2) cov *= cov;
@@ -657,21 +783,28 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
     vec2 warped = sp + cloudWarpOffset(sp, tier)
                 + cloudWindShear(pos, scale, t.w);
     int octs = (tier == 0) ? 5 : 4;
-    float base = sdfFbmOct(vec3(warped, tSeed), octs);
+    float base = cloudFbmLod(vec3(warped, tSeed), octs, lod.pixelDomain);
     float field = base * 0.55 + interior * 0.45;
     float cov = cloudShapeCoverage(field, effCoverage);
     if (tier == 2) cov *= cov;
     float dens = cov;
-    if (sky.detailStrength > 0.001) {
-        float d = sdfFbmOct(vec3(warped * 3.7 + 13.1, tSeed + 5.0), 3);
+    if (sky.detailStrength > 0.001 && lod.fine > 0.01) {
+        float d = cloudFbmLod(vec3(warped * 3.7 + 13.1, tSeed + 5.0), 3,
+                              lod.pixelDomain * 3.7);
         dens = mix(dens, dens * (0.55 + 0.9 * d),
-                   clamp(sky.detailStrength, 0.0, 1.0));
+                   clamp(sky.detailStrength, 0.0, 1.0) *
+                   clamp(lod.fine, 0.0, 1.0));
     }
     // Inward-only fine edge erosion: positive density requires sdfW < 0.
-    float erosion = clamp(m.edgeErosion * wm.erosion, 0.0, 1.0);
+    // Micro LOD fades erosion width/amplitude to the crisp macro boundary.
+    float erosion = clamp(m.edgeErosion * wm.erosion, 0.0, 1.0) *
+                    clamp(lod.micro, 0.0, 1.0);
     float erW = thickness * (0.020 + 0.085 * erosion);
-    float fine = sdfNoise(vec3(warped * 7.3, tSeed + 9.0));
-    float carve = min(fine - 0.5, 0.0) * 2.0 * erW * erosion;
+    float carve = 0.0;
+    if (erosion > 0.001) {
+        float fine = sdfNoise(vec3(warped * 7.3, tSeed + 9.0));
+        carve = min(fine - 0.5, 0.0) * 2.0 * erW * erosion;
+    }
     float edge = smoothstep(0.0, max(erW, 1e-3), -sdfW + carve);
 
     // Internal density structure: denser cores, softer periphery + medium
@@ -679,12 +812,36 @@ float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
     float coreFactor = mix(0.74, 1.08, interior);
     float variation = 1.0;
     if (m.internalVar > 0.001) {
-        float varNoise = sdfFbmOct(vec3(warped * 1.9 + 7.3, tSeed + 2.0), 3);
-        float medium = mix(0.78, 1.22, varNoise);
-        variation = mix(1.0, coreFactor * medium, clamp(m.internalVar, 0.0, 1.0));
+        float medium = 1.0;
+        float meso = clamp(lod.meso, 0.0, 1.0);
+        if (meso > 0.01) {
+            float varNoise = cloudFbmLod(
+                vec3(warped * 1.9 + 7.3, tSeed + 2.0), 3,
+                lod.pixelDomain * 1.9);
+            medium = mix(1.0, mix(0.78, 1.22, varNoise), meso);
+        }
+        variation = mix(1.0, coreFactor * medium,
+                        clamp(m.internalVar, 0.0, 1.0));
     }
     dens *= edge * variation * vp * wm.density * max(t.y, 0.0);
     return max(dens, 0.0);
+}
+
+float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
+    return cloudSlabDensityFromSdfLod(pos, tier, cheap, sdfW, cloudFullLod());
+}
+
+float cloudSlabDensityLod(vec3 pos, int tier, bool cheap, CloudLod lod) {
+    vec4 t;
+    vec2 geom;
+    bool enabled;
+    cloudTierParams(tier, t, geom, enabled);
+    if (!enabled) return 0.0;
+    float thickness = max(geom.y, 1.0);
+    float h01 = (pos.y - geom.x) / thickness;
+    if (h01 <= 0.0 || h01 >= 1.0) return 0.0;
+    return cloudSlabDensityFromSdfLod(pos, tier, cheap,
+                                      cloudPuffSDFLod(pos, tier, lod), lod);
 }
 
 float cloudSlabDensity(vec3 pos, int tier, bool cheap) {
@@ -709,7 +866,7 @@ const float CLOUD_EXTINCTION = 0.012;
 // contains the sample inside the cloud domain (SDF < 0) the skip distance is
 // zeroed: cheap density may be zero due to coverage gaps while cloud still
 // exists nearby, so skipping would be unsafe.
-float cloudCheapDensityAndSdf(vec3 pos, out float skipDist) {
+float cloudCheapDensityAndSdf(vec3 pos, CloudLod lod, out float skipDist) {
     skipDist = 1e5;
     if (sky.cloudsEnabled == 0u) return 0.0;
     float density = 0.0;
@@ -723,12 +880,12 @@ float cloudCheapDensityAndSdf(vec3 pos, out float skipDist) {
         if (!onTier) continue;
         float thick = max(geom.y, 1.0);
         if (pos.y <= geom.x || pos.y >= geom.x + thick) continue;
-        float sdfW = cloudPuffSDF(pos, tier);
+        float sdfW = cloudPuffSDFLod(pos, tier, lod);
         if (sdfW >= 0.0) {
             minPositive = min(minPositive, sdfW);
         } else {
             inDomain = true;
-            density += cloudSlabDensityFromSdf(pos, tier, true, sdfW);
+            density += cloudSlabDensityFromSdfLod(pos, tier, true, sdfW, lod);
         }
     }
     skipDist = inDomain ? 0.0 : minPositive;
@@ -737,7 +894,7 @@ float cloudCheapDensityAndSdf(vec3 pos, out float skipDist) {
 
 float cloudDensityCheapAt(vec3 pos) {
     float skipDist;
-    return cloudCheapDensityAndSdf(pos, skipDist);
+    return cloudCheapDensityAndSdf(pos, cloudFullLod(), skipDist);
 }
 
 // Distance along `dir` to the next horizontal slab boundary of any enabled
@@ -777,7 +934,7 @@ float cloudLightPathLength(vec3 pos, vec3 dir, vec2 geom) {
 // SDF limited by slab boundaries. The empty-space skip does not consume a
 // density sample; a small iteration cap bounds worst-case skips.
 float cloudLightOpticalDepth(vec3 p, vec3 dir, vec2 geom, int lsteps,
-                             float attenuation) {
+                             float attenuation, CloudLod lod) {
     float maxDist = cloudLightPathLength(p, dir, geom);
     int samples = int(clamp(lsteps, 1, 6));
     float baseStep = maxDist / float(samples);
@@ -789,7 +946,7 @@ float cloudLightOpticalDepth(vec3 p, vec3 dir, vec2 geom, int lsteps,
         float step = min(baseStep, maxDist - dist);
         vec3 lp = p + dir * (dist + step * 0.5);
         float skipDist;
-        float dens = cloudCheapDensityAndSdf(lp, skipDist);
+        float dens = cloudCheapDensityAndSdf(lp, lod, skipDist);
         if (dens <= 1.0e-4 && skipDist > 0.0) {
             float boundary = cloudNextSlabBoundary(lp, dir);
             float jump = min(skipDist * 0.9, boundary);
@@ -896,7 +1053,7 @@ CloudLightSample cloudEvaluateSampleLighting(
     float forwardRimBase, float moonForwardBase,
     vec3 horizonAmb, vec3 zenithAmb, vec3 ambientTint,
     vec3 lightningPos, bool lightningActive, vec3 lightningCol,
-    float lightningFlash) {
+    float lightningFlash, CloudLod lod) {
     CloudLightSample ls;
     ls.directSun = vec3(0.0);
     ls.directMoon = vec3(0.0);
@@ -912,10 +1069,12 @@ CloudLightSample cloudEvaluateSampleLighting(
     float solarTau = 0.0;
     float lunarTau = 0.0;
     if (dayFactor > 0.001) {
-        solarTau = cloudLightOpticalDepth(p, sunDir, geom, lsteps, attenuation);
+        solarTau = cloudLightOpticalDepth(p, sunDir, geom, lsteps,
+                                          attenuation, lod);
     }
     if (moonActive) {
-        lunarTau = cloudLightOpticalDepth(p, moonDir, geom, lsteps, attenuation);
+        lunarTau = cloudLightOpticalDepth(p, moonDir, geom, lsteps,
+                                          attenuation, lod);
     }
     ls.solarTau = solarTau;
     ls.lunarTau = lunarTau;
@@ -1036,6 +1195,7 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
     vec3 zenithAmb = mix(sky.nightZenithColor * nightAmt,
                          sky.zenithColor, dayFactor);
 
+    float lodPixelAngle = cloudLodPixelAngle(viewDir);
     vec3 accum = vec3(0.0);
     float transmittance = 1.0;
 
@@ -1078,14 +1238,15 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
             if (transmittance < 0.02) break;
             if (t > t1) break;
             vec3 p = camPos + viewDir * t;
-            float sdfW = cloudPuffSDF(p, tier);
+            CloudLod lod = cloudComputeLod(tier, t, lodPixelAngle, thickness);
+            float sdfW = cloudPuffSDFLod(p, tier, lod);
             if (sdfW > 0.0) {
                 float skip = min(sdfW * 0.9 + 1e-3, t1 - t);
                 t += max(skip, 1e-3);
                 continue;
             }
             float dt = clamp(-sdfW * 0.5 + dtSmall, dtSmall, dtBig);
-            float dens = cloudSlabDensityFromSdf(p, tier, false, sdfW)
+            float dens = cloudSlabDensityFromSdfLod(p, tier, false, sdfW, lod)
                        * max(sky.densityScale, 0.0);
             if (dens > 0.003) {
                 float h01 = (p.y - geom.x) / thickness;
@@ -1096,7 +1257,7 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
                     h01, sdfW, dens, coreBand, phaseSun, phaseMs, phaseMoon,
                     phaseMoonMs, forwardRimBase, moonForwardBase,
                     horizonAmb, zenithAmb, ambientTint, lightningPos,
-                    lightningActive, lightningCol, lightningFlash);
+                    lightningActive, lightningCol, lightningFlash, lod);
                 float stepT = exp(-tauStep);
                 float a = (1.0 - stepT) * transmittance;
                 accum += ls.totalSource * a;
@@ -1124,7 +1285,8 @@ float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap) {
     CloudWeatherMod wm = cloudWeatherMods(xz, tier);
     float probeY = geom.x + cloudShadowProbeHeight(thickness, m.profile);
     vec3 probe = vec3(xz.x, probeY, xz.y);
-    float sdfW = cloudPuffSDF(probe, tier);
+    CloudLod shadowLod = cloudShadowLod();
+    float sdfW = cloudPuffSDFLod(probe, tier, shadowLod);
     if (sdfW >= 0.0) return 0.0;
     vec2 sp = cloudTierDomain(xz, tier, t);
     float tSeed = float(tier) * 7.3;
@@ -1259,7 +1421,11 @@ vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor) {
 //       16 = direct light optical depth, 17 = direct sunlight,
 //       18 = multiple-scattering fill, 19 = ambient sky, 20 = phase terms,
 //       21 = structural silver lining, 22 = Moonlight/lightning,
-//       23 = combined sample light source.
+//       23 = combined sample light source,
+//       24 = LOD factors (R meso, G micro, B fine),
+//       25 = projected formation pixels heat,
+//       26 = LOD transition bands (white = mid transition),
+//       27 = hierarchy components weighted by LOD.
 vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
     if (sky.cloudsEnabled == 0u) return vec3(0.0);
     int tier = -1;
@@ -1289,7 +1455,12 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
     float h01 = (mid.y - geom.x) / thickness;
     CloudMorphParams m = cloudTierMorphology(tier);
     vec3 comp;
-    float sdfW = cloudPuffSDFCore(mid, tier, mode == 11, comp);
+    CloudLod fullLod = cloudFullLod();
+    CloudLod probeLod = cloudComputeLod(tier, length(mid - camPos),
+                                        cloudLodPixelAngle(viewDir), thickness);
+    bool lodMode = (mode >= 24 && mode <= 27);
+    float sdfW = cloudPuffSDFCore(mid, tier, mode == 11 || mode == 27, comp,
+                                  lodMode ? probeLod : fullLod);
     float scale = max(tt.z, 1e-7);
     float fs = clamp(m.formationScale, 0.35, 2.0);
     float scaleEff = scale / fs;
@@ -1326,7 +1497,7 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         int lsteps = int(clamp(sky.lightSteps, 1.0, 6.0));
         float attenuation = clamp(sky.cloudLightingA.z, 0.0, 2.5);
         float tau = cloudLightOpticalDepth(mid, sunDir, geom, lsteps,
-                                           attenuation);
+                                           attenuation, fullLod);
         return vec3(exp(-clamp(tau, 0.0, 40.0)));
     }
     if (mode == 8) {
@@ -1379,6 +1550,29 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         if (fullDens > 1.0e-4) return vec3(0.0, clamp(fullDens, 0.0, 1.0), clamp(cheapDens, 0.0, 1.0));
         return vec3(0.0, 0.0, 0.0);
     }
+    if (mode >= 24 && mode <= 27) {
+        if (mode == 24) {
+            return vec3(probeLod.meso, probeLod.micro, probeLod.fine);
+        }
+        if (mode == 25) {
+            float h = clamp(probeLod.featurePixels / 64.0, 0.0, 1.0);
+            return mix(vec3(0.05, 0.10, 0.40), vec3(1.0, 0.30, 0.05), h);
+        }
+        if (mode == 26) {
+            return vec3(1.0 - abs(probeLod.meso * 2.0 - 1.0),
+                        1.0 - abs(probeLod.micro * 2.0 - 1.0),
+                        1.0 - abs(probeLod.fine * 2.0 - 1.0));
+        }
+        float band = thickness * 0.10;
+        vec3 w = exp(-clamp((comp - min(comp.x, min(comp.y, comp.z))) /
+                            max(band, 1.0), 0.0, 20.0));
+        float ws = max(w.x + w.y + w.z, 1e-5);
+        w /= ws;
+        float shade = (sdfW < 0.0) ? 1.0 : 0.30;
+        return vec3(w.x, w.y * mix(0.35, 1.0, probeLod.meso),
+                    w.z * mix(0.35, 1.0, probeLod.micro)) * shade;
+    }
+
     // Phase 2 lighting diagnostics: evaluate the same CloudLightSample helper
     // as the main march at the probe point (neutral debug sun colour; actual
     // sky/moon/lightning colours where available).
@@ -1422,7 +1616,7 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
             pow(max(cosT, 0.0), 6.0), pow(max(moonCosD, 0.0), 6.0),
             hAmb, zAmb, ambTintD, lightPosD, lightActD,
             max(sky.lightningColorFlash.rgb, vec3(0.0)),
-            clamp(sky.lightningColorFlash.w, 0.0, 4.0));
+            clamp(sky.lightningColorFlash.w, 0.0, 4.0), fullLod);
         if (mode == 16) {
             return vec3(1.0 - exp(-ls.solarTau * 0.2),
                         1.0 - exp(-ls.lunarTau * 0.2), 0.0);

@@ -100,4 +100,12 @@ struct CloudSettings {
     // WeatherEvolutionSettings (not here). Packed into SkyUniform
     // cloudDynamicsA..F and consumed by Clouds.glsl world-space weather field.
     CloudDynamicsSettings dynamics;
+
+    // --- Phase 5 multi-scale LOD (appended, user-owned) ---
+    float lodFeaturePixels = 2.0f;      // 0.25..12 projected pixel threshold
+    float lodTransitionWidth = 0.6f;    // 0.1..1.8 smooth transition half-width
+    float lodCloseDetail = 1.0f;        // 0.05..1 micro/fine detail persistence
+    float lodMediumDetail = 1.0f;       // 0.05..1 meso detail persistence
+    float lodDistantQuality = 0.85f;    // 0..1 far simplification control
+    float shadowDetail = 0.8f;          // 0..1 shadow meso silhouette detail
 };

@@ -343,6 +343,28 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 - `float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp)` —
   conservative cluster SDF with centre-first squared-distance cell culling.
 - `float cloudPuffSDF(vec3 p, int tier)` — tier SDF wrapper.
+- `struct CloudLod` / `CloudLod cloudFullLod()` / `CloudLod cloudShadowLod()` —
+  Phase 5 continuous LOD factors (`meso`, `micro`, `fine`, `pixelDomain`,
+  `featurePixels`); full LOD for shadows-independent callers, stable shadow LOD
+  from `shadowDetail` (macro + meso silhouette, no micro/fine).
+- `float cloudLodPixelAngle(vec3 viewDir)` — screen-space pixel angle from
+  view-dir derivatives with resolution fallback.
+- `CloudLod cloudComputeLod(int tier, float distance, float pixelAngle, float thickness)`
+  — projected-pixel LOD from formation/feature sizes and `sky.cloudLodA/B`
+  controls; continuous smoothstep bands with no seed/identity changes.
+- `float cloudFbmLod(vec3 p, int octaves, float pixelDomain)` — band-limited
+  value-noise fBm attenuating octaves whose wavelength falls below the pixel
+  footprint (normalised; 0.5 fallback when all weights vanish).
+- `float cloudPuffSDFLod(vec3 p, int tier, CloudLod lod)` — LOD-aware
+  conservative SDF (extra growth lobes/protrusions collapse toward parent
+  volumes; anvil/macro preserved; contains no LOD offset/seeds).
+- `float cloudSlabDensityFromSdfLod(vec3 pos, int tier, bool cheap, float sdfW, CloudLod lod)`
+  / `float cloudSlabDensityLod(vec3 pos, int tier, bool cheap, CloudLod lod)` —
+  LOD-aware density using filtered fBm, faded detail/erosion/internal variation
+  while preserving the inward-only support contract.
+- `float cloudCheapDensityAndSdf(vec3 pos, CloudLod lod, out float skipDist)` /
+  `cloudLightOpticalDepth(..., CloudLod lod)` / `cloudEvaluateSampleLighting(...,
+  CloudLod lod)` — LOD propagated through light march and lighting.
 - `vec2 cloudWarpOffset(vec2 sp, int tier)` — animated density-domain warp.
 - `float cloudShapeCoverage(float n, float coverage)` — coverage remap.
 - `float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW)`
@@ -372,6 +394,9 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 - `vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor)`
   — single-sample cloud colour for reflections.
 - `vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode)` —
+  modes 1–10 preserved; Phase 5 modes 24–27 add LOD factors (R meso, G micro,
+  B fine), projected formation pixel heat, LOD transition bands and hierarchy
+  components weighted by LOD; existing mode list:
   modes 1–10 preserved; 11 morphology components (R base, G lobes/protrusions,
   B anvil), 12 profile identity, 13 continuous SDF distance/contours,
   14 core/shell density structure, 15 SDF/density consistency (red must stay

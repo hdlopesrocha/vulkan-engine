@@ -160,6 +160,18 @@ void applyClouds(CloudSettings& clouds, const geojson::Value& block) {
     clouds.ambientSkyContribution = std::clamp(clouds.ambientSkyContribution, 0.0f, 2.0f);
     clouds.moonlightContribution = std::clamp(clouds.moonlightContribution, 0.0f, 2.0f);
     clouds.lightningIllumination = std::clamp(clouds.lightningIllumination, 0.0f, 3.0f);
+    readNumber(block, "lodFeaturePixels", clouds.lodFeaturePixels);
+    readNumber(block, "lodTransitionWidth", clouds.lodTransitionWidth);
+    readNumber(block, "lodCloseDetail", clouds.lodCloseDetail);
+    readNumber(block, "lodMediumDetail", clouds.lodMediumDetail);
+    readNumber(block, "lodDistantQuality", clouds.lodDistantQuality);
+    readNumber(block, "shadowDetail", clouds.shadowDetail);
+    clouds.lodFeaturePixels = std::clamp(clouds.lodFeaturePixels, 0.25f, 12.0f);
+    clouds.lodTransitionWidth = std::clamp(clouds.lodTransitionWidth, 0.1f, 1.8f);
+    clouds.lodCloseDetail = std::clamp(clouds.lodCloseDetail, 0.05f, 1.0f);
+    clouds.lodMediumDetail = std::clamp(clouds.lodMediumDetail, 0.05f, 1.0f);
+    clouds.lodDistantQuality = std::clamp(clouds.lodDistantQuality, 0.0f, 1.0f);
+    clouds.shadowDetail = std::clamp(clouds.shadowDetail, 0.0f, 1.0f);
     applyMorphology(block, "lowMorphology", clouds.lowMorphology);
     applyMorphology(block, "midMorphology", clouds.midMorphology);
     applyMorphology(block, "highMorphology", clouds.highMorphology);

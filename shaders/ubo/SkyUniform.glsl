@@ -3,7 +3,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/rain/surface-water UBO
-// (std140, 1536 B), set=0 binding=6.
+// (std140, 1568 B), set=0 binding=6.
 // Single definition shared with the CPU: src/render/gpu/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -58,7 +58,9 @@
 // Phase 2 cloud lighting tail: cloudLightingA 1376, cloudLightingB 1392.
 // Phase 3 weather-evolution tail: cloudDynamicsA 1408 .. cloudDynamicsF 1488.
 // Phase 4 planetary atmosphere tail: atmospherePlanet 1504, atmosphereOptics
-//   1520 (1536 B = 96 x vec4, std140 block size).
+//   1520.
+// Phase 5 LOD tail: cloudLodA 1536, cloudLodB 1552
+//   (1568 B = 98 x vec4, std140 block size).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -346,6 +348,13 @@ struct SkyUniform {
     // atmosphereOptics: x aerosolDensity, y visibilityKm, zw reserved 0.
     vec4 atmospherePlanet;         // offset 1504
     vec4 atmosphereOptics;         // offset 1520
+
+    // ── Phase 5 multi-scale cloud LOD ──
+    // cloudLodA: x lodFeaturePixels, y lodTransitionWidth, z lodCloseDetail,
+    //            w lodMediumDetail.
+    // cloudLodB: x lodDistantQuality, y shadowDetail, zw reserved 0.
+    vec4 cloudLodA;                // offset 1536
+    vec4 cloudLodB;                // offset 1552
 };
 
 #endif // SKY_UNIFORM_GLSL

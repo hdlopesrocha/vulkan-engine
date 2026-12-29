@@ -6,7 +6,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
-// (std140, 1536 B), set=0 binding=6.
+// (std140, 1568 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -309,8 +309,15 @@ struct alignas(16) SkyUniform {
     // atmosphereOptics: x aerosolDensity, y visibilityKm, zw reserved 0.
     alignas(16) glm::vec4 atmospherePlanet{0.0f};                  // offset 1504
     alignas(16) glm::vec4 atmosphereOptics{0.0f};                  // offset 1520
+
+    // ── Phase 5 multi-scale cloud LOD ──
+    // cloudLodA: x lodFeaturePixels, y lodTransitionWidth, z lodCloseDetail,
+    //            w lodMediumDetail.
+    // cloudLodB: x lodDistantQuality, y shadowDetail, zw reserved 0.
+    alignas(16) glm::vec4 cloudLodA{0.0f};                         // offset 1536
+    alignas(16) glm::vec4 cloudLodB{0.0f};                         // offset 1552
 };
-static_assert(sizeof(SkyUniform) == 1536, "SkyUniform must be 1536 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1568, "SkyUniform must be 1568 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -479,3 +486,5 @@ static_assert(offsetof(SkyUniform, cloudDynamicsE) == 1472, "cloudDynamicsE offs
 static_assert(offsetof(SkyUniform, cloudDynamicsF) == 1488, "cloudDynamicsF offset");
 static_assert(offsetof(SkyUniform, atmospherePlanet) == 1504, "atmospherePlanet offset");
 static_assert(offsetof(SkyUniform, atmosphereOptics) == 1520, "atmosphereOptics offset");
+static_assert(offsetof(SkyUniform, cloudLodA) == 1536, "cloudLodA offset");
+static_assert(offsetof(SkyUniform, cloudLodB) == 1552, "cloudLodB offset");

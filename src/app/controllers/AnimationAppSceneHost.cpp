@@ -176,6 +176,18 @@ void applyCloudJson(CloudSettings& c, const geojson::Value& p) {
     c.ambientSkyContribution = std::clamp(c.ambientSkyContribution, 0.0f, 2.0f);
     c.moonlightContribution = std::clamp(c.moonlightContribution, 0.0f, 2.0f);
     c.lightningIllumination = std::clamp(c.lightningIllumination, 0.0f, 3.0f);
+    readFloat(p, "lodFeaturePixels", c.lodFeaturePixels);
+    readFloat(p, "lodTransitionWidth", c.lodTransitionWidth);
+    readFloat(p, "lodCloseDetail", c.lodCloseDetail);
+    readFloat(p, "lodMediumDetail", c.lodMediumDetail);
+    readFloat(p, "lodDistantQuality", c.lodDistantQuality);
+    readFloat(p, "shadowDetail", c.shadowDetail);
+    c.lodFeaturePixels = std::clamp(c.lodFeaturePixels, 0.25f, 12.0f);
+    c.lodTransitionWidth = std::clamp(c.lodTransitionWidth, 0.1f, 1.8f);
+    c.lodCloseDetail = std::clamp(c.lodCloseDetail, 0.05f, 1.0f);
+    c.lodMediumDetail = std::clamp(c.lodMediumDetail, 0.05f, 1.0f);
+    c.lodDistantQuality = std::clamp(c.lodDistantQuality, 0.0f, 1.0f);
+    c.shadowDetail = std::clamp(c.shadowDetail, 0.0f, 1.0f);
     applyMorphologyJson(p, "lowMorphology", c.lowMorphology);
     applyMorphologyJson(p, "midMorphology", c.midMorphology);
     applyMorphologyJson(p, "highMorphology", c.highMorphology);

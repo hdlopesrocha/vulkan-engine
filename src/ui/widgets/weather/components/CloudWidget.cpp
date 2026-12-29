@@ -33,7 +33,7 @@ void CloudWidget::renderContent() {
     // ---- Sections: each must be self-contained (header + controls) so it can
     // ---- be moved as a whole into another column when the current one fills up.
     std::vector<ColumnSection> sections;
-    sections.reserve(7);
+    sections.reserve(8);
 
     auto drawMorphology = [this](const char* tableId,
                                  CloudMorphologySettings& morphology) {
@@ -429,10 +429,49 @@ void CloudWidget::renderContent() {
         ImGui::PopID();
     });
 
+    // 7: Multi-scale LOD (Phase 5)
+    sections.emplace_back([this]() {
+        ImGui::Text("Scale LOD");
+        ImGuiComponents::ColSeparator();
+        ImGuiComponents::SliderFloatField(
+            "Feature Pixels", &settings.lodFeaturePixels, 0.25f, 12.0f,
+            "%.2f px",
+            "Projected feature-size threshold in pixels. Features covering\n"
+            "fewer pixels fade smoothly; larger far clouds keep detail.");
+        ImGuiComponents::SliderFloatField(
+            "Transition Width", &settings.lodTransitionWidth, 0.1f, 1.8f,
+            "%.2f",
+            "Half-width of the smooth LOD transition band (wider = gentler,\n"
+            "more temporally stable; narrow = sharper transition).");
+        ImGuiComponents::SliderFloatField(
+            "Close Detail", &settings.lodCloseDetail, 0.05f, 1.0f, "%.2f",
+            "How far close-up micro protrusions / fine erosion persist with\n"
+            "distance (1 = full detail over a larger range).");
+        ImGuiComponents::SliderFloatField(
+            "Medium Detail", &settings.lodMediumDetail, 0.05f, 1.0f, "%.2f",
+            "How far meso growth lobes/towers stay resolved (1 = keep\n"
+            "secondary convective lobes farther away).");
+        ImGuiComponents::SliderFloatField(
+            "Distant Quality", &settings.lodDistantQuality, 0.0f, 1.0f,
+            "%.2f",
+            "Simplification authority at long range: 0 drops meso/micro/fine\n"
+            "sooner, 1 preserves more detail farther away.");
+        ImGuiComponents::SliderFloatField(
+            "Shadow Detail", &settings.shadowDetail, 0.0f, 1.0f, "%.2f",
+            "Stable shadow silhouette detail (meso contribution; micro/fine\n"
+            "are never used for projected shadows).");
+        ImGui::TextWrapped(
+            "LOD is a continuous projected-pixel filter over the same\n"
+            "hierarchical volumes: macro/anvil always remain, meso/micro\n"
+            "collapse smoothly into parents, fine noise is band-limited.\n"
+            "Debug views: 189 factors, 190 projected pixels, 191 transition\n"
+            "bands, 192 hierarchy.");
+    });
+
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {260.0f, 720.0f, 720.0f,
                                                  720.0f, 220.0f, 540.0f,
-                                                 760.0f};
+                                                 760.0f, 520.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }
