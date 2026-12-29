@@ -60,6 +60,10 @@
 #include "src/world/civilizations/ArchitectureLabScene.hpp"
 #include "src/world/civilizations/ReligiousLabRecipe.hpp"
 #include "src/world/civilizations/ReligiousLabScene.hpp"
+#include "src/world/civilizations/GardenLabRecipe.hpp"
+#include "src/world/civilizations/GardenLabScene.hpp"
+#include "src/world/civilizations/AgricultureLabRecipe.hpp"
+#include "src/world/civilizations/AgricultureLabScene.hpp"
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/WaterEnvironmentsScene.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
@@ -178,6 +182,8 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<DesertBiome> desert;
     std::unique_ptr<ArchitectureLabScene> architectureLab;
     std::unique_ptr<ReligiousLabScene> religiousLab;
+    std::unique_ptr<GardenLabScene> gardenLab;
+    std::unique_ptr<AgricultureLabScene> agricultureLab;
     SceneContentBuilder* activeComponent = nullptr;
 
     // Test scene foliage binding.
@@ -189,7 +195,7 @@ struct SceneDocumentScene::Impl {
                          std::shared_ptr<const SceneDocument> sharedDoc) {
         if (document == doc && (program || heightmap || openWorld || lisbon ||
                                 madeira || madeiraCinematic ||
-                                treeLabValidation || desert || architectureLab || religiousLab))
+                                treeLabValidation || desert || architectureLab || religiousLab || gardenLab || agricultureLab))
             return;
         document = doc;
         program.reset();
@@ -202,6 +208,8 @@ struct SceneDocumentScene::Impl {
         desert.reset();
         architectureLab.reset();
         religiousLab.reset();
+        gardenLab.reset();
+        agricultureLab.reset();
         activeComponent = nullptr;
         if (!doc) return;
         if (doc->configObject("program") ||
@@ -288,6 +296,14 @@ struct SceneDocumentScene::Impl {
             religiousLab = std::make_unique<ReligiousLabScene>();
             if (sharedDoc) religiousLab->setSceneDocument(sharedDoc);
             activeComponent = religiousLab.get();
+        } else if (kind == GardenLabRecipe::kSceneKind) {
+            gardenLab = std::make_unique<GardenLabScene>();
+            if (sharedDoc) gardenLab->setSceneDocument(sharedDoc);
+            activeComponent = gardenLab.get();
+        } else if (kind == AgricultureLabRecipe::kSceneKind) {
+            agricultureLab = std::make_unique<AgricultureLabScene>();
+            if (sharedDoc) agricultureLab->setSceneDocument(sharedDoc);
+            activeComponent = agricultureLab.get();
         }
     }
 

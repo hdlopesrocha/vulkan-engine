@@ -15,9 +15,10 @@ reused by residential, religious, garden and agricultural generators.
 - `ArchitecturalMaterialRole`: semantic material roles mapped to stable
   scene material base indices/HSV (stone, whitewash, plaster, adobe, tile,
   slate, thatch, timber, paving, trim, glass, metal, azulejo, dark stone,
-  modern concrete).
+  modern concrete, hedge, lawn, water, flower bed).
 - `ArchitecturalPrimitive`: one SDF primitive in `.vkmodel` operation schema
-  (box, prism, pyramid, cylinder, rounded box, torus, capsule; add/cut).
+  (box, prism, pyramid, cylinder, rounded box, torus, capsule, ellipsoid;
+  add/cut).
 - `ArchitecturalPlan`: ordered primitives, rooms, openings, material ids,
   provenance and warnings; JSON codec, content hash, `.vkmodel` export.
 - `ResidentialRoom`, `ResidentialOpening`, `ArchitecturalValidationIssue`,
@@ -81,3 +82,71 @@ historical constraints.
   scene kind and built-in `assets/scenes/religious-architecture-lab.vkscene`.
 - Report: [docs/procedural_religious_architecture.tex](../../../docs/procedural_religious_architecture.tex);
   test: `scripts/test_religious_architecture.sh`.
+
+## Historical gardens (Prompt 5)
+
+- `GardenConfig`, `GardenLayoutProfile`, `GardenStyleCatalog`: typology,
+  tradition, style/region/period/year independent inputs resolved through
+  `HistoricalDatabase::gardenTraditionsFor()`, with traditions Greek courtyard,
+  Roman peristyle, medieval monastic, Islamic Iberian, Mudéjar, Italian and
+  Portuguese Renaissance, Portuguese Baroque, French formal, English
+  landscape, Portuguese romantic, Victorian public park, botanical,
+  Mediterranean terraced and kitchen garden.
+- `GardenPlanting`, `GardenWaterFeature`, `GardenStructure`: planting,
+  water-architecture and garden-object records with JSON codecs. Structures
+  cover walls, gates, hedges, parterres, borders, paths, terraces, steps,
+  retaining walls, balustrades, pergolas, trellises, loggias, pavilions,
+  gazebos, arches, glasshouses, bandstands, benches, statues, pots, bridges,
+  garden stairs, azulejo walls/benches, ha-has, compost/tool sheds, beds,
+  labels and ruins.
+- `GardenDesign`, `GardenGenerator`, `GardenValidator`: deterministic
+  layout-grammar generator (courtyard, cloister, formal/axial terraced,
+  organic landscape, public/botanical, Mediterranean terraced, kitchen
+  garden), historical plant filtering through
+  `HistoricalDatabase::gardenPlantsFor()` (season, region, year, climate,
+  tradition), SDF plan export, `.vkmodel` serialization and validation of
+  boundaries, enclosure, paths, water, terraces, planting layers, plant
+  availability and provenance.
+- `GardenLabRecipe`, `GardenLabScene`: `garden-lab` scene kind,
+  `sceneConfiguration.gardenLab` entries, side-by-side generation and
+  `ModelDocument` stamping; built-in `assets/scenes/garden-lab.vkscene`
+  compares nine historical configurations.
+- Portuguese configurations: monastery cloister garth/herb/kitchen garden;
+  Renaissance/Baroque terraced parterres, stone canals, azulejo fountains/
+  walls/benches, clipped hedges, orange-tree pots, loggias/casa de chá and
+  estate orchards; romantic phase (after 1820) switches to organic
+  picturesque layouts with azulejo benches, follies and camellia groves where
+  historically available.
+- Report: [docs/procedural_historical_gardens.tex](../../../docs/procedural_historical_gardens.tex);
+  test: `scripts/test_historical_gardens.sh`.
+
+## Historical agriculture (Prompt 6)
+
+- `AgriculturalLandscapeConfig`, `AgriculturalProfile`, `AgriculturalSystemCatalog`:
+  system/tradition/region/period/year independent inputs resolved through
+  `HistoricalDatabase::agriculturalSystemsFor()` and `cropsFor()`, with
+  regional systems Douro vineyards, Minho mixed, Beira mixed, Trás-os-Montes
+  olive/cereal, Alentejo montado/cereal, Algarve orchard, Ribatejo alluvial
+  estate, Madeira levadas, Azores dairy pasture, medieval northern open-field,
+  Roman villa estate, Islamic huerta, Portuguese farm complex and
+  Mediterranean triad fallback.
+- `FieldParcel`, `AgriculturalPlanting`, `IrrigationFeature`,
+  `AgriculturalStructure`, `AgriculturalBuilding`, `LivestockHerd`: crop
+  parcels/rotation/fallow/terraces, vineyard/orchard/olive/montado plantings
+  for the existing vegetation path, water-management features, boundaries/
+  tracks/terrace structures, farm buildings (residential generator main
+  house + shared-component barns/stables/granaries/espigueiros/eiras/cellars/
+  presses/mills/pombais/palheiros) and livestock pasture records.
+- `AgriculturalLandscapeDesign`, `AgricultureGenerator`, `AgricultureValidator`:
+  deterministic layout grammars, historically filtered crop selection
+  (including 1492 American-crop introduction boundaries), seasonal growth
+  stages/states, SDF plan and `.vkmodel` export, plus validation of crop
+  availability/anachronism, terrain/terraces, irrigation/levada/acequia
+  consistency, open-field rotation/fallow strips, building placement/
+  connectivity/function, livestock infrastructure, dominant plantings and
+  provenance.
+- `AgricultureLabRecipe`, `AgricultureLabScene`: `agriculture-lab` scene kind
+  and `assets/scenes/agriculture-lab.vkscene` comparing the nine required
+  regional landscapes; wired through `SceneDocumentScene`.
+- Report: [docs/procedural_historical_agriculture.tex](../../../docs/procedural_historical_agriculture.tex);
+  test: `scripts/test_historical_agriculture.sh`.

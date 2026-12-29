@@ -6,11 +6,11 @@ only uses the generic SceneContentBuilder/ModelDocument/Document APIs).
 - `ArchitecturalMaterialRole`: `StoneWall`, `Whitewash`, `Plaster`,
   `AdobeEarth`, `RoofTile`, `RoofSlate`, `Thatch`, `Timber`, `TimberFloor`,
   `Paving`, `StoneTrim`, `Glass`, `Metal`, `Azulejo`, `DarkStone`,
-  `ModernConcrete`; `architecturalMaterialRoleName/FromName`,
+  `ModernConcrete`, `Hedge`, `Lawn`, `Water`, `FlowerBed`; `architecturalMaterialRoleName/FromName`,
   `architecturalMaterialBase(role)`, `architecturalMaterialHsv(role, h,s,v)`,
   `architecturalMaterialRoleForHistorical(id, whitewashed, volcanic)`.
 - `ArchitecturalPrimitive`: `ShapeKind { Box, RoundedBox, Cylinder, Prism,
-  Pyramid, Torus, Capsule }`, `Operation { Add, Cut }`, material, center,
+  Pyramid, Torus, Capsule, Ellipsoid }`, `Operation { Add, Cut }`, material, center,
   size, cornerRadius, rotationDeg, tileSize, simplifier, group, label;
   `boundsMin()`, `boundsMax()`, `valid()`, `materialName()`,
   `toModelOperation(materialKey)`, JSON codec.
@@ -102,3 +102,101 @@ into `SceneDocumentScene` for the normal build.
 `tests/religious_architecture_test.cpp` (CPU only, 118 checks): all nine
 required scenarios plus chapel, mosque, synagogue smoke tests, determinism,
 seed variation and `.vkmodel` export.
+
+## Historical gardens
+
+- `GardenConfig`: typologyId, traditionId, styleId, periodId, regionId,
+  cultureIds, year, seed, width, depth, slopeDeg, waterEnabled,
+  waterFeatureDensity, plantingDensity, preferredTrees/Shrubs/Flowers,
+  season, detailLevel, includeArchitecture, layoutStyle; JSON codec.
+- `GardenLayoutProfile`: typology/tradition/style/region ids, geometry,
+  enclosure, axes, symmetry, terrainAdaptation, waterRelationship,
+  elementTypes, plantingSystems, allowedPlantIds, provenance, warnings,
+  dimension ranges, feature flags, defaultTerraces, targetPlantDensity.
+- `GardenStyleCatalog`: `resolve(db, config)`, `traditionForTypology(id)`,
+  `supportedTypologies()`.
+- `GardenPlanting`: `Layer { Tree, Shrub, Hedge, Flower, Herb, Vine, Aquatic,
+  Lawn, Bed }`, id/plantId/layer/position/radius/height/clipped/potted/
+  pattern/rotationDeg/season; `valid()`, JSON codec.
+- `GardenWaterFeature`: `Type { Fountain, Basin, Pool, Rill, Channel, Canal,
+  Pond, Cascade, WaterStairs, IrrigationChannel, Well, Reservoir, Aqueduct }`,
+  id/type/position/size/terraceLevel/central/ornamental/animated/label;
+  `valid()`, JSON codec.
+- `GardenStructure`: `Type { Wall, Gate, Hedge, Parterre, Border, Path,
+  Terrace, Steps, RetainingWall, Pergola, Trellis, Gazebo, Pavilion, Arch,
+  Balustrade, Bench, Statue, Planter, Pot, Bridge, GardenStairs, Loggia,
+  Glasshouse, Bandstand, Sculpture, HaHa, Compost, ToolShed, AzulejoWall,
+  AzulejoBench, Parapet, Fence, Ruin, Allée, Bosquet, Bed, Label, Fountain,
+  Well, Lawn }`; JSON codec and name/fromName.
+- `GardenDesign`: config, profile, plan, plantings, waterFeatures, structures,
+  validation, resolved tradition/period/region/year, evidence, terraceCount,
+  terraceDrop; `contentHash()`, JSON codec/serialize,
+  `serializeModelDocument()`, `valid()`.
+- `GardenGenerator`: `generate(db, config, error)`, `resolveYear(db, config,
+  profile)`.
+- `GardenValidator`: `validate(db, config, profile, design, year)`.
+- `GardenLabRecipe` (`kSceneKind = "garden-lab"`) and `GardenLabScene`
+  (`SceneContentBuilder`, `error()`, `combinedPlan()`).
+
+## Test
+
+`scripts/test_historical_gardens.sh` builds/runs
+`tests/historical_gardens_test.cpp` (CPU only, 162 checks): nine required
+historical scenarios plus kitchen garden, Victorian park, botanical garden,
+plant availability filtering (camellia before/after 1820), determinism/seed
+variation, JSON/.vkmodel round-trips, dry/detail overrides, impossible-plant
+validation and lab recipe parsing.
+
+## Historical agriculture
+
+- `AgriculturalLandscapeConfig`: systemId, tradition, regionId, periodId,
+  cultureIds, year, seed, terrainType, slopeDeg, width, depth, cropIds,
+  preferredTrees, fieldLayout, parcelSizeScale, cropDensity, irrigationEnabled,
+  livestockEnabled, includeFarmBuildings, includeBoundaries, season,
+  growthMonth, detailLevel, includeResidentialBuildings; JSON codec.
+- `AgriculturalProfile`: system/region/period ids, terrainType/defaultSeason,
+  houseStyleId/houseTypologyId, crop/practice/rotation/field-layout/irrigation/
+  livestock/rural-typology lists, provenance/warnings, dimension/slope ranges,
+  feature flags and rotation group count.
+- `AgriculturalSystemCatalog`: `resolve(db, config)`, `systemForAlias(alias)`,
+  `systemForRegion(regionId)`, `supportedSystems()`, `aliases()`.
+- `FieldParcel`: id/cropId/layoutStyle/soilType/growthStage/seasonalState,
+  center/size, terraceLevel, rotationGroup, rowCount/plantCount, fallow/
+  pasture/irrigated/terraced; `valid()`, JSON codec.
+- `AgriculturalPlanting`: `Layer { Tree, Vine, Shrub, Herbaceous, Pasture,
+  GroundCover }`, id/cropId/layer/position/radius/height/ageYears/rotationDeg/
+  growthStage/pattern/rowIndex/spacingMeters/season; `valid()`, JSON codec,
+  layer name/fromName.
+- `IrrigationFeature`: `Type { Well, WaterTank, Reservoir, IrrigationChannel,
+  Ditch, Aqueduct, Levada, Acequia, WaterWheel, WaterMill, Trough, Cistern }`,
+  id/type/position/size/terraceLevel/gravityFed/powered/connectedPlotIds/label;
+  JSON codec and name/fromName.
+- `AgriculturalStructure`: `Type { StoneWall, DryStoneTerrace, RetainingWall,
+  Hedge, Fence, Ditch, Path, AccessTrack, FieldGate, WaterTrough, Eira,
+  Espigueiro, BoundaryMarker, Windbreak, StorageMound, ToolShed, AnimalShelter,
+  WellHead, CisternLid }`; JSON codec and name/fromName.
+- `AgriculturalBuilding`: `Type { Farmhouse, EstateHouse, VillaRustica, Barn,
+  Stable, AnimalShelter, Granary, Espigueiro, Shed, Workshop, WineCellar,
+  OlivePress, Mill, WaterMill, WindMill, DryingFloor, Storage, Eira, Pombal,
+  Palheiro }`; JSON codec and name/fromName.
+- `LivestockHerd`: id/species/count/pastureArea/enclosureType/pastureCenter/
+  pastureSize/shelterId/waterSourceId/seasonalNote; `valid()`, JSON codec.
+- `AgriculturalLandscapeDesign`: config, profile, plan, parcels, plantings,
+  irrigation, structures, buildings, livestock, validation, resolved
+  system/period/region/year, evidence, season, growthMonth, terraceCount,
+  terraceDrop; `contentHash()`, JSON codec/serialize,
+  `serializeModelDocument()`, `valid()`.
+- `AgricultureGenerator`: `generate(db, config, error)`, `resolveYear(db,
+  config, profile)`.
+- `AgricultureValidator`: `validate(db, config, profile, design, year)`.
+- `AgricultureLabRecipe` (`kSceneKind = "agriculture-lab"`) and
+  `AgricultureLabScene` (`SceneContentBuilder`, `error()`, `combinedPlan()`).
+
+## Test
+
+`scripts/test_historical_agriculture.sh` builds/runs
+`tests/historical_agriculture_test.cpp` (CPU only, 276 checks): nine required
+regional scenarios plus Beira, Madeira, Azores, huerta, Mediterranean triad,
+crop-introduction filtering, seasonal stages/states, determinism/seed
+variation, JSON/.vkmodel round-trips, overrides, invalid-design validation and
+lab recipe/asset parsing.
