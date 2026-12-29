@@ -457,8 +457,16 @@ void testSourceContracts() {
     check(contains(ws, "lab_.applyForcing") &&
               contains(ws, "lab_.serialize") &&
               contains(ws, "lab_.deserialize") &&
-              contains(ws, "kSaveVersion = 10"),
-          "WeatherSystem integrates lab forcing and bundle persistence");
+              contains(ws, "kSaveVersion = 10") &&
+              contains(ws, "VULKAN_WEATHER_LAB") &&
+              contains(ws, "VULKAN_WEATHER_LAB_LOAD") &&
+              contains(ws, "VULKAN_WEATHER_LAB_SAVE"),
+          "WeatherSystem integrates lab forcing, env capture hooks and bundle persistence");
+    const std::string app = readText("src/app/MyApp.cpp");
+    check(contains(app, "VULKAN_WEATHER_LAB") &&
+              contains(app, "VULKAN_WEATHER_LAB_LOAD") &&
+              contains(app, "VULKAN_WEATHER_LAB_SAVE"),
+          "weather lab capture env hooks are whitelisted for persistent overrides");
     const std::string page = readText("src/ui/widgets/weather/WeatherPage.hpp");
     check(contains(page, "Lab"), "WeatherPage exposes Lab section");
     const std::string tabs = readText("src/ui/widgets/weather/WeatherTabs.cpp");

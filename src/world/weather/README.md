@@ -421,3 +421,5 @@ a **Climate & Simulation** page (profile selector/metadata/live readouts, day
 duration, speed, pause/resume/reset, date/time setters, auto weather/astronomy,
 manual overrides, import/export) and climate-aware readings/manual override in
 the Overview and Aurora pages while preserving all existing tabs.
+
+`WeatherSystem` also exposes headless capture hooks `VULKAN_WEATHER_LAB=<preset>` (`low`, `high`, `front`, `storm`, `convective`, `precip`, `wind`, `combined`), `VULKAN_WEATHER_LAB_LOAD=<path>` and `VULKAN_WEATHER_LAB_SAVE=<path>` for deterministic Maximum-mode lab validation in `scripts/test_weather_climate_lab.sh`.

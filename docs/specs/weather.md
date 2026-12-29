@@ -147,7 +147,7 @@ evolution states read prefix-compatibly) and appends the lab JSON.
 interactive map heatmaps/wind vectors/region selection/drag/extent/front
 drawing, atmospheric/timeline controls, system property editor, checkpoints,
 A/B numeric comparison, scenario path save/load and a 0–12 km cross-section
-plot, all bound to the active scene's live model. Tests:
+plot, all bound to the active scene's live model. Headless validation hooks `VULKAN_WEATHER_LAB` (preset), `VULKAN_WEATHER_LAB_LOAD` and `VULKAN_WEATHER_LAB_SAVE` apply lab regions/scenarios through the same model before deterministic warm-up for Maximum GPU captures. Tests:
 [`../tests/weather_lab_test.cpp`](../tests/weather_lab_test.cpp),
 [`../scripts/test_weather_climate_lab.sh`](../scripts/test_weather_climate_lab.sh);
 design: [`../weather_climate_laboratory.tex`](../weather_climate_laboratory.tex).

@@ -638,3 +638,5 @@ precipitation blocks, surface-water settings, lightning runtime and effect clock
 - `static const char* summary(WaterEnvironmentProfile profile)` — one-line display summary used by the widget.
 
 `WeatherSystem::applyEnvOverrides()` applies these headless overrides: `VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`, `VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT`, `VULKAN_WATER_FLOW_SPEED`; profile application refreshes `waterBase_` (seasonal tint relative to profile colours) and invokes `onWaterChanged`.
+
+Weather lab headless env hooks: `VULKAN_WEATHER_LAB` selects a deterministic region preset (`low`, `high`, `front`, `storm`, `convective`, `precip`, `wind`, `combined`), `VULKAN_WEATHER_LAB_LOAD` loads a `.vkweatherlab` scenario and `VULKAN_WEATHER_LAB_SAVE` saves one before warm-up; `WeatherSystem::applyEnvOverrides` applies them and `VULKAN_WEATHER_EVOLUTION_WARMUP` advances lab forcing in fixed chunks.

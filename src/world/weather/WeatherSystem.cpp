@@ -758,23 +758,132 @@ void WeatherSystem::applyEnvOverrides() {
             ev.seed = static_cast<uint64_t>(std::strtoull(v, nullptr, 10));
             evChanged = true;
         }
+        const char* labPreset = std::getenv("VULKAN_WEATHER_LAB");
+        const char* labLoad = std::getenv("VULKAN_WEATHER_LAB_LOAD");
+        const char* labSave = std::getenv("VULKAN_WEATHER_LAB_SAVE");
+        if ((labPreset || labLoad) && ev.mode == WeatherEvolutionMode::Disabled) {
+            ev.mode = WeatherEvolutionMode::Natural;
+            evChanged = true;
+        }
         if (evChanged) {
             if (ev.mode == WeatherEvolutionMode::Disabled &&
                 (std::getenv("VULKAN_WEATHER_SCENARIO") != nullptr)) {
                 ev.mode = WeatherEvolutionMode::Natural;
             }
             applyWeatherEvolutionSettings(ev, true);
+        }
+        bool labChanged = false;
+        if (labLoad) {
+            std::string err;
+            if (lab_.loadScenario(labLoad, evolution_, &err)) {
+                labChanged = true;
+                std::cout << "[WeatherLab] loaded " << labLoad << " ("
+                          << lab_.regions().size() << " regions, "
+                          << lab_.name() << ")" << std::endl;
+            } else {
+                std::cerr << "[WeatherLab] failed to load " << labLoad
+                          << ": " << err << std::endl;
+            }
+        }
+        if (!labChanged && labPreset) {
+            lab_.resetAll();
+            auto addLabRegion = [&](WeatherRegionType type, float xKm,
+                                    float zKm, float strength) {
+                const int idx = lab_.addRegion(type, xKm, zKm);
+                if (idx < 0) return;
+                lab_.regions()[static_cast<size_t>(idx)].strength = strength;
+                lab_.regions()[static_cast<size_t>(idx)].sanitize();
+            };
+            if (equals(labPreset, "cold-front") || equals(labPreset, "front") ||
+                equals(labPreset, "front-line")) {
+                const int idx = lab_.addRegion(WeatherRegionType::ColdFront,
+                                               60.0f, 0.0f);
+                if (idx >= 0) {
+                    WeatherRegion& front = lab_.regions()[static_cast<size_t>(idx)];
+                    front.strength = 0.9f;
+                    front.speedKmh = 28.0f;
+                    front.points[0] = glm::vec2(60.0f, -90.0f);
+                    front.points[1] = glm::vec2(60.0f, 0.0f);
+                    front.points[2] = glm::vec2(60.0f, 90.0f);
+                    front.pointCount = 3;
+                    front.sanitize();
+                }
+            } else if (equals(labPreset, "storm") ||
+                       equals(labPreset, "storm-cell")) {
+                addLabRegion(WeatherRegionType::StormCell, 0.0f, 0.0f, 1.0f);
+                addLabRegion(WeatherRegionType::ConvectiveCell, 70.0f, 20.0f,
+                             0.8f);
+            } else if (equals(labPreset, "low") ||
+                       equals(labPreset, "low-pressure")) {
+                addLabRegion(WeatherRegionType::LowPressure, 0.0f, 0.0f, 1.0f);
+            } else if (equals(labPreset, "high") ||
+                       equals(labPreset, "high-pressure")) {
+                addLabRegion(WeatherRegionType::HighPressure, 0.0f, 0.0f, 1.0f);
+            } else if (equals(labPreset, "convective") ||
+                       equals(labPreset, "convective-cell")) {
+                addLabRegion(WeatherRegionType::ConvectiveCell, 0.0f, 0.0f,
+                             1.0f);
+            } else if (equals(labPreset, "precip") ||
+                       equals(labPreset, "precipitation")) {
+                addLabRegion(WeatherRegionType::PrecipitationRegion, 0.0f, 0.0f,
+                             1.0f);
+            } else if (equals(labPreset, "wind") ||
+                       equals(labPreset, "wind-zone")) {
+                const int idx = lab_.addRegion(WeatherRegionType::WindZone,
+                                               0.0f, 0.0f);
+                if (idx >= 0) {
+                    WeatherRegion& wind = lab_.regions()[static_cast<size_t>(idx)];
+                    wind.strength = 1.0f;
+                    wind.windX = 14.0f;
+                    wind.windZ = 4.0f;
+                    wind.sanitize();
+                }
+            } else if (equals(labPreset, "combined") ||
+                       equals(labPreset, "mixed")) {
+                addLabRegion(WeatherRegionType::LowPressure, -40.0f, 0.0f, 1.0f);
+                addLabRegion(WeatherRegionType::ConvectiveCell, 40.0f, 0.0f,
+                             0.9f);
+                addLabRegion(WeatherRegionType::StormCell, 0.0f, 20.0f, 1.0f);
+                addLabRegion(WeatherRegionType::ColdFront, 80.0f, 0.0f, 0.9f);
+            }
+            labChanged = true;
+            std::cout << "[WeatherLab] preset=" << labPreset
+                      << " regions=" << lab_.regions().size()
+                      << " mode=" << weatherEvolutionModeName(
+                             evolution_.settings().mode)
+                      << std::endl;
+        }
+        if (labSave) {
+            std::string err;
+            if (lab_.saveScenario(labSave, evolution_, &err)) {
+                std::cout << "[WeatherLab] saved " << labSave << std::endl;
+            } else {
+                std::cerr << "[WeatherLab] failed to save " << labSave << ": "
+                          << err << std::endl;
+            }
+        }
+        if (evChanged || labChanged) {
             // Advance a small deterministic warm-up so captures show the
-            // evolving initial conditions rather than t=0 (optional).
+            // evolving initial conditions rather than t=0 (optional). Lab
+            // forcing is applied each chunk so fronts/storms advect and the
+            // fixed-step evolution matches live frames.
             if (const char* warm = std::getenv("VULKAN_WEATHER_EVOLUTION_WARMUP")) {
                 const float seconds = std::max(0.0f,
                     static_cast<float>(std::atof(warm)));
-                if (seconds > 0.0f) {
-                    evolution_.update(seconds, 15.0f, ev.humidity, 3.0f, 0.0f,
-                                      1.0f, false);
-                    syncWeatherEvolutionDynamics();
+                float remaining = seconds;
+                while (remaining > 0.0f) {
+                    const float chunk = std::min(0.25f, remaining);
+                    if (evolution_.settings().mode !=
+                        WeatherEvolutionMode::Disabled) {
+                        lab_.applyForcing(evolution_, chunk);
+                    }
+                    evolution_.update(chunk, 15.0f,
+                                      evolution_.settings().humidity, 3.0f,
+                                      0.0f, 1.0f, false);
+                    remaining -= chunk;
                 }
             }
+            syncWeatherEvolutionDynamics();
         }
     }
 
