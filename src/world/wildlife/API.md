@@ -264,3 +264,20 @@ public:
                        int resolution, std::vector<std::uint32_t>& rgbaPixels);
 };
 ```
+
+
+## Phase 16 additions
+
+```cpp
+class WildlifeInsectFoodProvider {
+public:
+    virtual ~WildlifeInsectFoodProvider() = default;
+    virtual float availableInsectBiomassKg(float x, float z,
+        const std::string& wildlifeSpeciesId) const = 0;
+    virtual float consumeInsectBiomassKg(float x, float z,
+        const std::string& wildlifeSpeciesId, float demandKg) = 0;
+};
+```
+- `void WildlifeWorld::setInsectFoodProvider(WildlifeInsectFoodProvider* provider);`
+  Optional provider for bounded insect/scavenger diet transfer; null preserves
+  exact Phase 15 behavior.

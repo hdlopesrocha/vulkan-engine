@@ -190,4 +190,28 @@ void EcosystemSpeciesProfile::sanitize() {
     }
     seasonalGrowthAmplitude =
         clampFinite(seasonalGrowthAmplitude, 0.35f, 0.0f, 1.0f);
+
+    if (static_cast<int>(pollinationStrategy) >=
+        static_cast<int>(EcosystemPollinationStrategy::Count)) {
+        pollinationStrategy = EcosystemPollinationStrategy::SelfPollinated;
+    }
+    floweringSeasonStart =
+        clampFinite(floweringSeasonStart, 0.0f, 0.0f, 1.0f);
+    floweringSeasonEnd =
+        clampFinite(floweringSeasonEnd, 0.0f, 0.0f, 1.0f);
+    if (floweringSeasonEnd < floweringSeasonStart)
+        std::swap(floweringSeasonStart, floweringSeasonEnd);
+    flowerNectarProduction =
+        clampFinite(flowerNectarProduction, 0.0f, 0.0f, 10.0f);
+    flowerPollenProduction =
+        clampFinite(flowerPollenProduction, 0.0f, 0.0f, 10.0f);
+    flowerAttractiveness =
+        clampFinite(flowerAttractiveness, 0.0f, 0.0f, 1.0f);
+    flowerSizeMeters =
+        clampFinite(flowerSizeMeters, 0.0f, 0.0f, 2.0f);
+    fruitProduction = clampFinite(fruitProduction, 1.0f, 0.0f, 5.0f);
+    pollinationDependence =
+        clampFinite(pollinationDependence, 0.0f, 0.0f, 1.0f);
+    for (int i = 0; i < 3; ++i)
+        flowerColor[i] = clampFinite(flowerColor[i], 0.86f, 0.0f, 1.0f);
 }

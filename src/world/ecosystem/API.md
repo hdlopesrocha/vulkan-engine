@@ -255,3 +255,22 @@ water/nutrient `[0,2]`, fractions `[0,1]`, decomposition `[0.001,4]`,
 mortality `[0,1]`, threshold `[0.05,1]`, seasonal `[0,1]`) and repairs invalid
 dispersal modes. Catalogue values differentiate long-lived high-wood trees from
 short-lived high-litter grasses/ground cover.
+
+
+## Phase 16 flowering/pollination profile additions
+
+`EcosystemSpeciesProfile` adds:
+`EcosystemPollinationStrategy pollinationStrategy = SelfPollinated;
+float floweringSeasonStart = 0.0f, floweringSeasonEnd = 0.0f,
+      flowerNectarProduction = 0.0f, flowerPollenProduction = 0.0f,
+      flowerAttractiveness = 0.0f, flowerSizeMeters = 0.0f,
+      fruitProduction = 1.0f, pollinationDependence = 0.0f;
+glm::vec3 flowerColor{0.86f, 0.82f, 0.42f};
+bool hasFlowers() const;`
+plus `EcosystemPollinationStrategy.hpp`:
+`enum class EcosystemPollinationStrategy : uint8_t { SelfPollinated, WindPollinated, InsectPollinated, Mixed, Count }`,
+`ecosystemPollinationStrategyName()`, `ecosystemPollinationStrategyKey()`,
+`ecosystemPollinationStrategyFromKey()`, `kEcosystemPollinationStrategyCount`.
+`sanitize()` clamps attractiveness/dependence to `[0,1]`, production/size/
+fruit to non-negative bounded ranges, repairs invalid enum values and orders
+flowering season bounds.

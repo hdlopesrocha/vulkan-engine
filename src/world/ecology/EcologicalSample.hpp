@@ -18,6 +18,8 @@ struct EcologicalSample {
     float snowCoverage = 0.0f;
     float floodSusceptibility = 0.0f;
     float soilDisturbance = 0.0f;
+    float soilOrganicCarbonKg = 0.0f;
+    float pollinationService = 0.0f;
     float wetland = 0.0f;
     float waterProximity = 0.0f;
 

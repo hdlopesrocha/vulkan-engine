@@ -143,3 +143,18 @@ per-animal GPU allocations are created by this module.
   torso, limbs, head, ears/antlers/horns/tail/wings) with near/mid/far LOD and
   no skeletal skinning meshes; visual detail is intentionally simplified.
 - Phase 7 geological material formation remains absent and is not fabricated.
+
+
+## Phase 16 food-web provider integration and regression fix
+
+`WildlifeInsectFoodProvider.hpp` defines the read/consume interface
+(`availableInsectBiomassKg`, `consumeInsectBiomassKg`) implemented by
+`InsectEcologyWorld`. `WildlifeWorld::setInsectFoodProvider(provider)` optionally
+uses bounded actual insect/soil-organism biomass for species with insect or
+scavenge diet; a null provider preserves exact Phase 15 behavior. World Genesis
+Stage G and legacy Open World wire the provider automatically when both systems
+are enabled. During Phase 16 regression testing a latent newborn `deadMask`
+out-of-bounds read in `WildlifeWorld::runStepImpl()` was found and fixed
+(`i >= deadMask.size() || !deadMask[i]`), making coexistence deterministic
+independent of heap layout. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

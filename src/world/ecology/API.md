@@ -342,3 +342,27 @@ alpha. CPU preview only; no GPU resource.
 - `OpenWorldTerrainWidget::setEcologicalWorld(std::shared_ptr<EcologicalWorld>)`,
   `ecologicalWorld()`, `drawEcologicalControls(bool&)`,
   `refreshEcologicalDebugMap()`.
+
+
+## Phase 16 additions
+
+```cpp
+struct EcologicalInvertebrateImpact {
+    float leafDemandKg, flowerDemandKg, fruitDemandKg, rootDamage;
+    float decomposeLitterKg, decomposeDeadwoodKg, nutrientMineralizedKg,
+          organicCarbonDepositKg, soilDisturbance, mycorrhizalNutrientBoost,
+          plantHealthBoost;
+};
+```
+- `EcologicalEvolutionConfig::pollinationRequired` (default false; JSON codec).
+- `EcologicalSample` adds `float soilOrganicCarbonKg, pollinationService;`.
+- `EcologicalWorld` adds:
+  `float applyInvertebrateImpact(float x, float z, const EcologicalInvertebrateImpact&);`
+  `bool pollinationRequired() const; void setPollinationRequired(bool);`
+  `float speciesBiomassAt(float x, float z, std::size_t speciesIndex) const;`
+  `float pollinationServiceAt(float x, float z, std::size_t speciesIndex) const;`
+  `float applyPollinationService(float x, float z, std::size_t speciesIndex, float amount);`
+  `float soilOrganicCarbonAt(float x, float z) const;`
+- Serialization keeps version 1 and adds optional `pollinationService` and
+  `soilOrganicCarbonKg` arrays; missing arrays default to zero for backward
+  compatibility.

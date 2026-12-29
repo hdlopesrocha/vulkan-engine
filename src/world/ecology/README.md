@@ -30,8 +30,9 @@ existing Open World/World Genesis behavior remains unchanged.
 | `EcologicalCohort.hpp` | Aggregated cohort state for ground cover/distant cells: stable ID, species, cell, count/dead count, age/height spreads, mean canopy/biomass, health/stress/mortality/disturbance and deadwood pools. |
 | `EcologicalDisturbanceEvent.hpp` | Common deterministic disturbance event interface (type, center/radius, intensity, start/duration, seed, applied) over existing `EcosystemDisturbanceType` (mortality/windthrow/drought/optional fire). |
 | `EcologicalDisturbanceRecord.hpp` | Compact persistent history record (event ID/type/time/center/radius/intensity, affected organisms/cohorts, killed biomass). |
-| `EcologicalSample.hpp` | O(1) inspection sample: environment, biomass/carbon/canopy/height/mean age, health/stress, deadwood/litter/seed bank/regeneration/mortality/richness/biodiversity/structure/succession, counts, representation, species abundance, structural coverage, per-layer living biomass (`grassBiomassKg`, `groundCoverBiomassKg`, `shrubBiomassKg`, `canopyBiomassKg`; Phase 15 wildlife resource queries) and bounded `soilDisturbance`. |
+| `EcologicalSample.hpp` | O(1) inspection sample: environment, biomass/carbon/canopy/height/mean age, health/stress, deadwood/litter/seed bank/regeneration/mortality/richness/biodiversity/structure/succession, counts, representation, species abundance, structural coverage, per-layer living biomass (`grassBiomassKg`, `groundCoverBiomassKg`, `shrubBiomassKg`, `canopyBiomassKg`; Phase 15 wildlife resource queries) and bounded `soilDisturbance`; Phase 16 adds `soilOrganicCarbonKg` and `pollinationService`. |
 | `EcologicalAnimalImpact.hpp` | Phase 15 bounded animal-impact record (graze/browse demand, seed deposit/species, nutrient/litter deposit, soil disturbance, pollination boost) consumed by `EcologicalWorld::applyAnimalImpact()`. |
+| `EcologicalInvertebrateImpact.hpp` | Phase 16 bounded invertebrate/soil-biota impact record (leaf/flower/fruit/root herbivory, litter/deadwood decomposition, mineralized nutrient, organic carbon deposit, soil disturbance, mycorrhizal nutrient/plant health boost) consumed by `EcologicalWorld::applyInvertebrateImpact()`. |
 | `EcologicalMetrics.hpp` | Spatial-scale metrics: species counts/relative abundance, richness/Shannon/evenness, biomass/carbon/canopy, age and biomass-age distributions, structural-layer biomass distribution, canopy/understory biomass fractions, deadwood/litter, regeneration/mortality/ratio, habitat diversity, structural complexity and stability. |
 | `EcologicalProgress.hpp` | Cooperative progress/cancellation/pause snapshot. |
 | `EcologicalCheckpoint.hpp` | Named bounded checkpoint record storing versioned serialized state, time and step. |
@@ -118,3 +119,22 @@ anisotropic proxies (wind/animal/gravity/water) rather than meteorological or
 animal-movement models. Disturbances are instantaneous bounded mortality/stress
 events, not wildfire spread or atmospheric storms. Phase 7 geological material
 formation remains absent and is not fabricated.
+
+
+## Phase 16 pollination service, soil carbon and invertebrate impacts
+
+`EcologicalWorld` adds default-off `EcologicalEvolutionConfig::pollinationRequired`
+gating (self=1, wind=0.85, insect=service, mixed=`(1-dep)+dep*service`),
+per-species/cell `pollinationService` state (decays exponentially), per-cell
+`soilOrganicCarbonKg`, and public APIs `applyInvertebrateImpact()`,
+`pollinationRequired()`/`setPollinationRequired()`, `speciesBiomassAt()`,
+`pollinationServiceAt()`, `applyPollinationService()` and
+`soilOrganicCarbonAt()`. `EcologicalSample` adds `soilOrganicCarbonKg` and
+`pollinationService`. `EcologicalInvertebrateImpact` carries bounded
+leaf/flower/fruit/root herbivory, litter/deadwood decomposition, mineralized
+nutrient, organic carbon deposit, soil disturbance, mycorrhizal nutrient boost
+and plant health boost. Impacts clamp against actual local biomass/seed bank/
+pools and refresh only the affected 3x3 derived region. Default
+`pollinationRequired=false` preserves Phase 10/14/15 autonomous reproduction;
+`InsectEcologyWorld::initialize()` enables gating when configured. See
+`docs/specs/insect-ecology-pollination-soil-networks.md`.

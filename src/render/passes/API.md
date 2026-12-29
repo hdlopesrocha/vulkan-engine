@@ -29,3 +29,10 @@ public:
 ```
 
 See [`wildlife/API.md`](wildlife/API.md).
+
+
+## Phase 16 insect renderer additions
+
+- `src/render/passes/insects/InsectRenderer.hpp`: `InsectRenderer::build()`,
+  `stats()`, `reset()` with near/mid/far LOD, colony entrance/swarm markers,
+  pose-cache reuse and `snapshot.maxRenderBodies()` enforcement.

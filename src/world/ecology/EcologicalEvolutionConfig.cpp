@@ -156,6 +156,7 @@ geojson::Value EcologicalEvolutionConfig::toJson() const {
     setNumber(root, "disturbanceIntensity", disturbanceIntensity);
     setNumber(root, "disturbanceYearFraction", disturbanceYearFraction);
     setNumber(root, "decompositionRate", decompositionRate);
+    setBool(root, "pollinationRequired", pollinationRequired);
     setNumber(root, "climateResponse", climateResponse);
     setNumber(root, "seasonalAmplitude", seasonalAmplitude);
     setBool(root, "recycleNutrients", recycleNutrients);
@@ -208,6 +209,9 @@ void EcologicalEvolutionConfig::fromJson(const geojson::Value& node) {
     readFloat(node, "disturbanceIntensity", disturbanceIntensity);
     readFloat(node, "disturbanceYearFraction", disturbanceYearFraction);
     readFloat(node, "decompositionRate", decompositionRate);
+    flag = pollinationRequired;
+    if (documentJsonReadBool(node, "pollinationRequired", flag))
+        pollinationRequired = flag;
     readFloat(node, "climateResponse", climateResponse);
     readFloat(node, "seasonalAmplitude", seasonalAmplitude);
     flag = recycleNutrients;

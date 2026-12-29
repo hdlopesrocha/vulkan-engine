@@ -38,6 +38,10 @@ struct EcologicalEvolutionConfig {
     float climateResponse = 1.0f;
     float seasonalAmplitude = 0.25f;
     bool recycleNutrients = true;
+    // Phase 16: when enabled, insect/wind/self pollination strategies gate
+    // seed production through EcologicalWorld pollination service. Default
+    // false preserves exact Phase 10/14/15 autonomous reproduction.
+    bool pollinationRequired = false;
 
     // Climate forcing (static offsets plus optional gradual drift per century).
     float climateTemperatureOffsetC = 0.0f;

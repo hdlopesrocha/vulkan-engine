@@ -14,6 +14,7 @@
 #include "src/world/ecosystem/EcosystemSpeciesCatalog.hpp"
 #include "src/world/ecosystem/EcosystemSpeciesProfile.hpp"
 #include "src/world/ecology/EcologicalAnimalImpact.hpp"
+#include "src/world/ecology/EcologicalInvertebrateImpact.hpp"
 #include "src/world/ecology/EcologicalCheckpoint.hpp"
 #include "src/world/ecology/EcologicalCohort.hpp"
 #include "src/world/ecology/EcologicalDisturbanceEvent.hpp"
@@ -121,6 +122,22 @@ public:
     // disturbance/pollination and returns the biomass actually consumed (kg).
     float applyAnimalImpact(float x, float z,
                             const EcologicalAnimalImpact& impact);
+    // Phase 16 bounded invertebrate/soil-biota impact: leaf/flower/fruit/root
+    // herbivory, litter/deadwood decomposition, nutrient mineralization,
+    // organic carbon accumulation, soil disturbance and mycorrhizal host
+    // benefit in one ecological cell; returns consumed/decomposed kg.
+    float applyInvertebrateImpact(
+        float x, float z, const EcologicalInvertebrateImpact& impact);
+    // Phase 16 flowering/pollination queries and services. pollinationRequired
+    // gates seed production by species strategy (self/wind/insect/mixed).
+    bool pollinationRequired() const;
+    void setPollinationRequired(bool required);
+    float speciesBiomassAt(float x, float z, std::size_t speciesIndex) const;
+    float pollinationServiceAt(float x, float z,
+                               std::size_t speciesIndex) const;
+    float applyPollinationService(float x, float z, std::size_t speciesIndex,
+                                  float amount);
+    float soilOrganicCarbonAt(float x, float z) const;
     const std::vector<EcologicalDisturbanceRecord>& disturbanceHistory() const;
     const EcologicalEnvironmentSample* environmentAt(float x, float z) const;
 

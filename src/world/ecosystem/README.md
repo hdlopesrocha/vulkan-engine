@@ -27,6 +27,7 @@ rendering behavior.
 | `EcosystemDisturbanceType.hpp` | `EcosystemDisturbanceType` (none, mortality, windthrow, drought, optional future-extensible fire mortality mode) and names. |
 | `EcosystemDebugChannel.hpp` | `EcosystemDebugChannel` CPU preview/offline map channel enum, count and names. |
 | `EcosystemPreset.hpp/.cpp` | `EcosystemPreset` (nine ecological configuration bundles), names/parser, `applyEcosystemPreset`, existing `TreeSpeciesId` family mapping (`ecosystemPresetTreeSpeciesId`). |
+| `EcosystemPollinationStrategy.hpp` | Plant pollination strategy enum (`SelfPollinated`, `WindPollinated`, `InsectPollinated`, `Mixed`), count, display names and JSON/string keys. |
 | `EcosystemSpeciesProfile.hpp/.cpp` | `EcosystemSpeciesProfile`: ecological niche ranges, structural/visual/colour description, root/soil attributes, competition/growth/reproduction parameters, biome/geological/soil/formation affinities, tree-family mapping, Phase 14 life-history traits (`maxAgeYears`, `maturityAgeYears`, `heightGrowthExponent`, water/nutrient requirements, litter/wood fractions, decomposition/base mortality/stress threshold, resprout, dispersal mode, seasonal amplitude) and `sanitize()`. |
 | `EcosystemSpeciesCatalog.hpp/.cpp` | Immutable 12-profile representative species catalogue (`defaultEcosystemSpeciesProfiles()`) spanning tree, small-tree, shrub, grass and ground-cover/forest-floor layers, plus `ecosystemSpeciesIndexById()`. |
 | `EcosystemConfig.hpp/.cpp` | Default-disabled scene-local configuration, `sanitize()`, `terrainConfiguration.ecosystem` JSON codec. |
@@ -112,3 +113,19 @@ unimplemented and is not claimed or consumed.
 sanitize bounds; all 12 catalogue profiles carry differentiated values. The
 Phase 10 aggregate `EcosystemField` is unchanged; the new persistent
 individual/cohort simulator lives in `src/world/ecology/`.
+
+
+## Phase 16 flowering and pollination traits
+
+`EcosystemSpeciesProfile` adds default-preserving flowering/pollination fields:
+`EcosystemPollinationStrategy pollinationStrategy = SelfPollinated` (self,
+wind, insect, mixed), `floweringSeasonStart/End` (continuous year; start==end
+means no flowers), `flowerNectarProduction`, `flowerPollenProduction`,
+`flowerAttractiveness`, `flowerSizeMeters`, `fruitProduction`,
+`pollinationDependence` (mixed strategy) and `flowerColor`, plus `hasFlowers()`.
+`sanitize()` clamps finite ranges, repairs invalid strategies and orders the
+season window. All 12 default ecosystem profiles carry differentiated values
+(self/wind/insect/mixed strategies, spring/summer flowering windows, nectar/
+pollen/attractiveness/size/fruit/dependence/colour). The traits are consumed by
+Phase 16 `InsectEcologyWorld` and `EcologicalWorld` pollination-service gating.
+See `docs/specs/insect-ecology-pollination-soil-networks.md`.

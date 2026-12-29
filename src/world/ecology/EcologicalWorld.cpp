@@ -273,9 +273,11 @@ struct EcologicalWorld::Impl {
         std::vector<EcologicalOrganism> organisms;
         std::vector<EcologicalCohort> cohorts;
         std::vector<float> seedBank; // species-major [species * cellCount + cell]
+        std::vector<float> pollinationService; // species-major [0..1]
         std::vector<float> litterKg;
         std::vector<float> deadwoodKg;
         std::vector<float> soilNutrient;
+        std::vector<float> soilOrganicCarbonKg;
         std::vector<float> disturbanceHistory;
         std::vector<float> disturbanceAge;
         std::vector<std::uint8_t> representation;
@@ -1718,6 +1720,200 @@ struct EcologicalWorld::Impl {
         (void)sourceZ;
     }
 
+    float pollinationFactorFor(std::size_t species, std::size_t cell,
+                               const EcosystemSpeciesProfile& p) const {
+        if (!config_.pollinationRequired) return 1.0f;
+        const std::size_t slot = speciesSlot(species, cell);
+        const float service = slot < state_.pollinationService.size()
+            ? clamp01(state_.pollinationService[slot]) : 0.0f;
+        switch (p.pollinationStrategy) {
+            case EcosystemPollinationStrategy::SelfPollinated: return 1.0f;
+            case EcosystemPollinationStrategy::WindPollinated: return 0.85f;
+            case EcosystemPollinationStrategy::InsectPollinated:
+                return service;
+            case EcosystemPollinationStrategy::Mixed: {
+                const float dep = clamp01(p.pollinationDependence);
+                return clamp01((1.0f - dep) + dep * service);
+            }
+            default: return 1.0f;
+        }
+    }
+
+    float applyInvertebrateImpactInternal(
+        float x, float z, const EcologicalInvertebrateImpact& impact) {
+        if (!initialized_ || !valid_ || !std::isfinite(x) ||
+            !std::isfinite(z))
+            return 0.0f;
+        int col = 0, row = 0;
+        if (!cellCoords(x, z, col, row)) return 0.0f;
+        const std::size_t cell = indexOf(col, row);
+        const std::size_t sCount = speciesCount();
+        auto finiteNonNeg = [](float v) {
+            return std::isfinite(v) ? std::max(0.0f, v) : 0.0f;
+        };
+        float leaf = finiteNonNeg(impact.leafDemandKg);
+        float flower = finiteNonNeg(impact.flowerDemandKg) +
+                       finiteNonNeg(impact.fruitDemandKg);
+        const float root = clamp01(impact.rootDamage);
+        float consumedTotal = 0.0f;
+        auto takeBiomass = [](float& available, float& demand) {
+            if (!(demand > 0.0f) || !(available > 1.0e-5f)) return 0.0f;
+            const float take = std::min(available, demand);
+            available = std::max(0.0f, available - take);
+            demand = std::max(0.0f, demand - take);
+            return take;
+        };
+        // Leaf herbivory removes actual local living biomass (ground first,
+        // then woody foliage) and returns a fraction to litter.
+        for (EcologicalCohort& c : state_.cohorts) {
+            if (c.speciesIndex >= sCount || !speciesEnabled(c.speciesIndex) ||
+                c.cellCol != col || c.cellRow != row || c.count == 0u ||
+                !(c.totalBiomassKg > 1.0e-5f))
+                continue;
+            float available = c.totalBiomassKg;
+            const float taken = takeBiomass(available, leaf);
+            if (taken > 0.0f) {
+                c.totalBiomassKg = available;
+                const float frac = clamp01(taken /
+                    std::max(1.0e-5f, taken + available));
+                c.meanHealth = clamp01(c.meanHealth - 0.14f * frac);
+                c.meanHeightMeters = std::max(0.02f,
+                    c.meanHeightMeters * (1.0f - 0.08f * frac));
+                consumedTotal += taken;
+            }
+        }
+        for (EcologicalOrganism& o : state_.organisms) {
+            if (o.speciesIndex >= sCount || !speciesEnabled(o.speciesIndex) ||
+                o.dead)
+                continue;
+            int oc = 0, orow = 0;
+            if (!cellCoords(o.position.x, o.position.y, oc, orow) ||
+                oc != col || orow != row)
+                continue;
+            float available = o.biomassKg;
+            const float taken = takeBiomass(available, leaf);
+            if (taken > 0.0f) {
+                o.biomassKg = available;
+                const float frac = clamp01(taken /
+                    std::max(1.0e-5f, taken + available));
+                o.health = clamp01(o.health - 0.16f * frac);
+                o.heightMeters = std::max(0.02f,
+                    o.heightMeters * (1.0f - 0.06f * frac));
+                consumedTotal += taken;
+            }
+        }
+        if (consumedTotal > 0.0f)
+            state_.litterKg[cell] += consumedTotal * 0.10f;
+        // Flower/fruit/seed consumption removes a bounded share of the local
+        // seed bank of flowering species and reduces pollination service.
+        if (flower > 0.0f) {
+            float floweringWeight = 0.0f;
+            for (std::size_t s = 0; s < sCount; ++s) {
+                if (!speciesEnabled(s) || !profiles_[s].hasFlowers()) continue;
+                floweringWeight += std::max(0.05f, profiles_[s].seedProduction);
+            }
+            if (floweringWeight > 1.0e-5f) {
+                const float perWeight = flower * 0.08f / floweringWeight;
+                for (std::size_t s = 0; s < sCount; ++s) {
+                    if (!speciesEnabled(s) || !profiles_[s].hasFlowers())
+                        continue;
+                    const std::size_t slot = speciesSlot(s, cell);
+                    const float demand = perWeight *
+                        std::max(0.05f, profiles_[s].seedProduction);
+                    const float take = std::min(state_.seedBank[slot], demand);
+                    state_.seedBank[slot] = std::max(
+                        0.0f, state_.seedBank[slot] - take);
+                    state_.pollinationService[slot] = clamp01(
+                        state_.pollinationService[slot] - take * 0.5f);
+                    consumedTotal += take * 0.2f;
+                }
+            }
+        }
+        // Root/herbivore damage stresses local living plants.
+        if (root > 0.0f) {
+            for (EcologicalCohort& c : state_.cohorts) {
+                if (c.speciesIndex >= sCount ||
+                    !speciesEnabled(c.speciesIndex) || c.cellCol != col ||
+                    c.cellRow != row || c.count == 0u)
+                    continue;
+                c.meanHealth = clamp01(c.meanHealth - 0.10f * root);
+            }
+            for (EcologicalOrganism& o : state_.organisms) {
+                if (o.speciesIndex >= sCount ||
+                    !speciesEnabled(o.speciesIndex) || o.dead)
+                    continue;
+                int oc = 0, orow = 0;
+                if (!cellCoords(o.position.x, o.position.y, oc, orow) ||
+                    oc != col || orow != row)
+                    continue;
+                o.health = clamp01(o.health - 0.12f * root);
+            }
+        }
+        // Decomposition of litter/deadwood into mineralized nutrients and
+        // accumulated soil organic carbon, bounded by actual local pools.
+        float decomposed = 0.0f;
+        const float litterDemand = finiteNonNeg(impact.decomposeLitterKg);
+        const float woodDemand = finiteNonNeg(impact.decomposeDeadwoodKg);
+        const float litterTake = std::min(state_.litterKg[cell], litterDemand);
+        const float woodTake = std::min(state_.deadwoodKg[cell], woodDemand);
+        state_.litterKg[cell] = std::max(0.0f,
+            state_.litterKg[cell] - litterTake);
+        state_.deadwoodKg[cell] = std::max(0.0f,
+            state_.deadwoodKg[cell] - woodTake);
+        decomposed = litterTake + woodTake;
+        consumedTotal += decomposed;
+        const float mineralized = decomposed * 0.075f +
+            finiteNonNeg(impact.nutrientMineralizedKg);
+        if (config_.recycleNutrients)
+            state_.soilNutrient[cell] = clamp01(
+                state_.soilNutrient[cell] + mineralized * 0.35f);
+        state_.soilOrganicCarbonKg[cell] = std::max(0.0f,
+            state_.soilOrganicCarbonKg[cell] + decomposed * 0.22f +
+            finiteNonNeg(impact.organicCarbonDepositKg));
+        const float mycorrhizal = finiteNonNeg(
+            impact.mycorrhizalNutrientBoost);
+        if (mycorrhizal > 0.0f)
+            state_.soilNutrient[cell] = clamp01(
+                state_.soilNutrient[cell] + mycorrhizal * 0.20f);
+        const float healthBoost = finiteNonNeg(impact.plantHealthBoost);
+        if (healthBoost > 0.0f) {
+            for (EcologicalCohort& c : state_.cohorts) {
+                if (c.speciesIndex >= sCount ||
+                    !speciesEnabled(c.speciesIndex) || c.cellCol != col ||
+                    c.cellRow != row || c.count == 0u)
+                    continue;
+                c.meanHealth = clamp01(c.meanHealth + healthBoost);
+            }
+            for (EcologicalOrganism& o : state_.organisms) {
+                if (o.speciesIndex >= sCount ||
+                    !speciesEnabled(o.speciesIndex) || o.dead)
+                    continue;
+                int oc = 0, orow = 0;
+                if (!cellCoords(o.position.x, o.position.y, oc, orow) ||
+                    oc != col || orow != row)
+                    continue;
+                o.health = clamp01(o.health + healthBoost);
+            }
+        }
+        const float disturbance = clamp01(impact.soilDisturbance +
+                                          root * 0.25f);
+        if (disturbance > 0.0f) {
+            state_.disturbanceHistory[cell] = std::max(
+                state_.disturbanceHistory[cell], disturbance);
+            state_.disturbanceAge[cell] = 0.0f;
+        }
+        if (consumedTotal > 0.0f || decomposed > 0.0f || flower > 0.0f ||
+            root > 0.0f || mycorrhizal > 0.0f || healthBoost > 0.0f ||
+            disturbance > 0.0f) {
+            rebuildDerivedRegion(col - 1, row - 1, col + 1, row + 1);
+            updateNicheGridRegion(state_.timeYears, col - 1, row - 1,
+                                  col + 1, row + 1);
+            state_.revision++;
+            metricsCache_.clear();
+        }
+        return consumedTotal;
+    }
+
     float applyAnimalImpactInternal(float x, float z,
                                     const EcologicalAnimalImpact& impact) {
         if (!initialized_ || !valid_ || !std::isfinite(x) ||
@@ -2209,9 +2405,11 @@ struct EcologicalWorld::Impl {
                 const float seedAmount =
                     p.seedProduction * config_.regenerationIntensity *
                     o.reproductiveMaturity * o.health * growthSeason *
-                    dt * 0.12f;
-                disperseSeeds(o.speciesIndex, col, row, seedAmount, stepNumber,
-                              o.id);
+                    dt * 0.12f *
+                    pollinationFactorFor(o.speciesIndex, cell, p);
+                if (seedAmount > 0.0f)
+                    disperseSeeds(o.speciesIndex, col, row, seedAmount,
+                                  stepNumber, o.id);
             }
             keptOrganisms.push_back(o);
         }
@@ -2339,9 +2537,11 @@ struct EcologicalWorld::Impl {
                     config_.regenerationIntensity *
                     c.meanReproductiveMaturity * c.meanHealth *
                     growthSeason * cohortDt * 0.06f *
-                    std::min(20.0f, static_cast<float>(c.count) * 0.25f);
-                disperseSeeds(c.speciesIndex, c.cellCol, c.cellRow, amount,
-                              stepNumber, c.id);
+                    std::min(20.0f, static_cast<float>(c.count) * 0.25f) *
+                    pollinationFactorFor(c.speciesIndex, cell, p);
+                if (amount > 0.0f)
+                    disperseSeeds(c.speciesIndex, c.cellCol, c.cellRow, amount,
+                                  stepNumber, c.id);
             }
             cellSoilUptake_[cell] +=
                 clamp01(std::max(0.0f, growth) * p.nutrientRequirement *
@@ -2518,6 +2718,10 @@ struct EcologicalWorld::Impl {
                 std::max(0.0f, state_.litterKg[cell] - litterLost);
             state_.deadwoodKg[cell] =
                 std::max(0.0f, state_.deadwoodKg[cell] - woodLost);
+            for (std::size_t s = 0; s < sCount; ++s) {
+                const std::size_t slot = speciesSlot(s, cell);
+                state_.pollinationService[slot] *= std::exp(-cellDt / 0.20f);
+            }
             if (config_.recycleNutrients) {
                 state_.soilNutrient[cell] = clamp01(
                     state_.soilNutrient[cell] +
@@ -2674,9 +2878,12 @@ struct EcologicalWorld::Impl {
         }
         documentJsonSetMember(root, "cohorts", std::move(cohorts));
         setNumberArray(root, "seedBank", state_.seedBank);
+        setNumberArray(root, "pollinationService", state_.pollinationService);
         setNumberArray(root, "litterKg", state_.litterKg);
         setNumberArray(root, "deadwoodKg", state_.deadwoodKg);
         setNumberArray(root, "soilNutrient", state_.soilNutrient);
+        setNumberArray(root, "soilOrganicCarbonKg",
+                       state_.soilOrganicCarbonKg);
         setNumberArray(root, "disturbanceHistory",
                        state_.disturbanceHistory);
         setNumberArray(root, "disturbanceAge", state_.disturbanceAge);
@@ -2802,11 +3009,14 @@ struct EcologicalWorld::Impl {
             return false;
         }
         StateData loaded;
-        loaded.seedBank.assign(n * std::max<std::size_t>(1u, profiles_.size()),
-                               0.0f);
+        const std::size_t restoredSpecies =
+            std::max<std::size_t>(1u, profiles_.size());
+        loaded.seedBank.assign(n * restoredSpecies, 0.0f);
+        loaded.pollinationService.assign(n * restoredSpecies, 0.0f);
         loaded.litterKg.assign(n, 0.0f);
         loaded.deadwoodKg.assign(n, 0.0f);
         loaded.soilNutrient.assign(n, 0.0f);
+        loaded.soilOrganicCarbonKg.assign(n, 0.20f);
         loaded.disturbanceHistory.assign(n, 0.0f);
         loaded.disturbanceAge.assign(n, 0.0f);
         loaded.representation.assign(n, 0u);
@@ -2851,6 +3061,9 @@ struct EcologicalWorld::Impl {
             return false;
         }
         loaded.seedBank = std::move(arr);
+        if (readNumberArray(root, "pollinationService", arr) &&
+            arr.size() == loaded.pollinationService.size())
+            loaded.pollinationService = std::move(arr);
         if (!readNumberArray(root, "litterKg", arr) || arr.size() != n ||
             !readNumberArray(root, "deadwoodKg", arr) || arr.size() != n ||
             !readNumberArray(root, "soilNutrient", arr) || arr.size() != n ||
@@ -2863,6 +3076,9 @@ struct EcologicalWorld::Impl {
         readNumberArray(root, "litterKg", loaded.litterKg);
         readNumberArray(root, "deadwoodKg", loaded.deadwoodKg);
         readNumberArray(root, "soilNutrient", loaded.soilNutrient);
+        if (readNumberArray(root, "soilOrganicCarbonKg", arr) &&
+            arr.size() == n)
+            loaded.soilOrganicCarbonKg = std::move(arr);
         readNumberArray(root, "disturbanceHistory",
                         loaded.disturbanceHistory);
         readNumberArray(root, "disturbanceAge", loaded.disturbanceAge);
@@ -3530,9 +3746,11 @@ bool EcologicalWorld::initialize(
     const std::size_t sCount = d.speciesCount();
     d.state_ = Impl::StateData{};
     d.state_.seedBank.assign(sCount * n, 0.0f);
+    d.state_.pollinationService.assign(sCount * n, 0.0f);
     d.state_.litterKg.assign(n, 0.0f);
     d.state_.deadwoodKg.assign(n, 0.0f);
     d.state_.soilNutrient.assign(n, 0.5f);
+    d.state_.soilOrganicCarbonKg.assign(n, 0.20f);
     d.state_.disturbanceHistory.assign(n, 0.0f);
     d.state_.disturbanceAge.assign(n, 0.0f);
     d.state_.representation.assign(n, 0u);
@@ -3887,6 +4105,13 @@ bool EcologicalWorld::sample(float x, float z, EcologicalSample& out) const {
     out.snowCoverage = e.snowCoverage;
     out.floodSusceptibility = e.floodSusceptibility;
     out.soilDisturbance = d.state_.disturbanceHistory[cell];
+    out.soilOrganicCarbonKg = cell < d.state_.soilOrganicCarbonKg.size()
+        ? d.state_.soilOrganicCarbonKg[cell] : 0.0f;
+    float maxService = 0.0f;
+    for (std::size_t s = 0; s < d.speciesCount(); ++s)
+        maxService = std::max(maxService,
+            d.state_.pollinationService[d.speciesSlot(s, cell)]);
+    out.pollinationService = clamp01(maxService);
     out.wetland = e.wetland;
     out.waterProximity = e.waterProximity;
     out.totalBiomassKg = d.cellBiomass_[cell];
@@ -3990,6 +4215,77 @@ bool EcologicalWorld::applyDisturbance(
     impl_->applyDisturbanceInternal(event);
     return true;
 }
+float EcologicalWorld::applyInvertebrateImpact(
+    float x, float z, const EcologicalInvertebrateImpact& impact) {
+    if (!impl_ || !impl_->initialized_ || !impl_->valid_) return 0.0f;
+    return impl_->applyInvertebrateImpactInternal(x, z, impact);
+}
+bool EcologicalWorld::pollinationRequired() const {
+    return impl_ && impl_->config_.pollinationRequired;
+}
+void EcologicalWorld::setPollinationRequired(bool required) {
+    if (!impl_) return;
+    if (impl_->config_.pollinationRequired == required) return;
+    impl_->config_.pollinationRequired = required;
+    impl_->state_.revision++;
+    impl_->metricsCache_.clear();
+}
+float EcologicalWorld::speciesBiomassAt(float x, float z,
+                                        std::size_t speciesIndex) const {
+    if (!impl_ || !impl_->initialized_ || !impl_->valid_ ||
+        speciesIndex >= impl_->speciesCount() ||
+        !std::isfinite(x) || !std::isfinite(z))
+        return 0.0f;
+    int col = 0, row = 0;
+    if (!impl_->cellCoords(x, z, col, row)) return 0.0f;
+    const std::size_t cell = impl_->indexOf(col, row);
+    return std::max(0.0f, impl_->cellSpeciesBiomass_[
+        impl_->speciesSlot(speciesIndex, cell)]);
+}
+float EcologicalWorld::pollinationServiceAt(float x, float z,
+                                            std::size_t speciesIndex) const {
+    if (!impl_ || !impl_->initialized_ || !impl_->valid_ ||
+        speciesIndex >= impl_->speciesCount() ||
+        !std::isfinite(x) || !std::isfinite(z))
+        return 0.0f;
+    int col = 0, row = 0;
+    if (!impl_->cellCoords(x, z, col, row)) return 0.0f;
+    const std::size_t cell = impl_->indexOf(col, row);
+    return clamp01(impl_->state_.pollinationService[
+        impl_->speciesSlot(speciesIndex, cell)]);
+}
+float EcologicalWorld::applyPollinationService(float x, float z,
+                                               std::size_t speciesIndex,
+                                               float amount) {
+    if (!impl_ || !impl_->initialized_ || !impl_->valid_ ||
+        speciesIndex >= impl_->speciesCount() ||
+        !std::isfinite(x) || !std::isfinite(z) ||
+        !std::isfinite(amount) || amount <= 0.0f)
+        return 0.0f;
+    int col = 0, row = 0;
+    if (!impl_->cellCoords(x, z, col, row)) return 0.0f;
+    const std::size_t cell = impl_->indexOf(col, row);
+    const std::size_t slot = impl_->speciesSlot(speciesIndex, cell);
+    const float before = clamp01(impl_->state_.pollinationService[slot]);
+    const float after = clamp01(before + amount);
+    impl_->state_.pollinationService[slot] = after;
+    if (after > before) {
+        impl_->state_.revision++;
+        impl_->metricsCache_.clear();
+    }
+    return after - before;
+}
+float EcologicalWorld::soilOrganicCarbonAt(float x, float z) const {
+    if (!impl_ || !impl_->initialized_ || !impl_->valid_ ||
+        !std::isfinite(x) || !std::isfinite(z))
+        return 0.0f;
+    int col = 0, row = 0;
+    if (!impl_->cellCoords(x, z, col, row)) return 0.0f;
+    const std::size_t cell = impl_->indexOf(col, row);
+    return cell < impl_->state_.soilOrganicCarbonKg.size()
+        ? impl_->state_.soilOrganicCarbonKg[cell] : 0.0f;
+}
+
 float EcologicalWorld::applyAnimalImpact(float x, float z,
                                          const EcologicalAnimalImpact& impact) {
     if (!impl_ || !impl_->initialized_ || !impl_->valid_) return 0.0f;
@@ -4396,9 +4692,11 @@ std::size_t EcologicalWorld::memoryBytes() const {
         addVec(s.organisms);
         addVec(s.cohorts);
         addVec(s.seedBank);
+        addVec(s.pollinationService);
         addVec(s.litterKg);
         addVec(s.deadwoodKg);
         addVec(s.soilNutrient);
+        addVec(s.soilOrganicCarbonKg);
         addVec(s.disturbanceHistory);
         addVec(s.disturbanceAge);
         addVec(s.representation);

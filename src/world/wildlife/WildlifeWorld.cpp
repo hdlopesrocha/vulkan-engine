@@ -29,6 +29,7 @@
 #include "src/world/wildlife/WildlifeEnvironmentSample.hpp"
 #include "src/world/wildlife/WildlifeSex.hpp"
 #include "src/world/wildlife/WildlifeSpatialGrid.hpp"
+#include "src/world/wildlife/WildlifeInsectFoodProvider.hpp"
 
 namespace {
 
@@ -253,6 +254,7 @@ struct WildlifeWorld::Impl {
     std::vector<std::vector<std::uint32_t>> preyIndices_;
     std::vector<std::vector<std::uint32_t>> predatorIndices_;
     std::vector<int> dispersedPlantIndex_;
+    WildlifeInsectFoodProvider* insectFoodProvider_ = nullptr;
 
     StateData state_;
     StateData initialState_;
@@ -1775,18 +1777,36 @@ bool WildlifeWorld::Impl::runStepImpl(int stepNumber) {
                              0.45f * env.forageBrowseKg +
                              0.35f * env.forageSeedKg;
         }
+        const bool useProvider = insectFoodProvider_ != nullptr &&
+            (p.insectDiet > 0.0f || p.scavengeDiet > 0.0f);
+        float providerConsumed = 0.0f;
+        if (useProvider) {
+            const float providerDemand =
+                (p.insectDiet + 0.5f * p.scavengeDiet) * demand;
+            if (providerDemand > 0.0f) {
+                const float providerAvailable =
+                    insectFoodProvider_->availableInsectBiomassKg(
+                        a.position.x, a.position.y, p.id);
+                if (providerAvailable > 0.0f) {
+                    providerConsumed = insectFoodProvider_->consumeInsectBiomassKg(
+                        a.position.x, a.position.y, p.id,
+                        std::min(providerDemand, providerAvailable));
+                }
+            }
+        }
         const float available =
             p.plantDiet * plantAvailable +
             p.fruitDiet * env.forageFruitKg +
-            p.insectDiet * env.forageInsectKg +
+            (useProvider ? 0.0f : p.insectDiet * env.forageInsectKg) +
             p.aquaticForageFactor * env.forageAquaticKg * 0.5f +
-            p.scavengeDiet * std::min(20.0f, env.deadwoodKg * 0.08f);
+            p.scavengeDiet * std::min(20.0f, env.deadwoodKg * 0.08f) +
+            providerConsumed;
         if (!(available > 0.0001f)) return false;
         const float season = season01(state_.timeYears);
         EcologicalAnimalImpact impact;
         const float plantShare = p.plantDiet * demand;
         const float fruitShare = p.fruitDiet * demand;
-        const float insectShare = p.insectDiet * demand;
+        const float insectShare = useProvider ? 0.0f : p.insectDiet * demand;
         const float meatShare = p.meatDiet * demand;
         const float scavengeShare = p.scavengeDiet * demand;
         const auto behavior = static_cast<WildlifeBehavior>(a.behavior);
@@ -1828,7 +1848,10 @@ bool WildlifeWorld::Impl::runStepImpl(int stepNumber) {
         queueImpact(a.position, impact);
         const float effective = nonMeatFraction > 0.01f
             ? consumed / nonMeatFraction : 0.0f;
-        const float ratio = clamp01(effective / std::max(demand, 1.0e-5f));
+        const float providerEffective = useProvider && nonMeatFraction > 0.01f
+            ? providerConsumed / nonMeatFraction : 0.0f;
+        const float ratio = clamp01((effective + providerEffective) /
+                                    std::max(demand, 1.0e-5f));
         if (ratio > 0.0f) {
             a.energy = std::min(p.maxEnergy,
                                 a.energy + 0.65f * ratio);
@@ -1846,7 +1869,7 @@ bool WildlifeWorld::Impl::runStepImpl(int stepNumber) {
                 a.pollinationTimer += dtDays;
             a.wasteAccumulator += consumed * p.nutrientDepositionFactor;
         }
-        outConsumed = consumed * nonMeatFraction;
+        outConsumed = consumed * nonMeatFraction + providerConsumed;
         (void)season;
         (void)scavengeShare;
         return ratio > 0.0f;
@@ -3441,7 +3464,10 @@ bool WildlifeWorld::Impl::runStepImpl(int stepNumber) {
         std::vector<WildlifeAnimal> alive;
         alive.reserve(state_.animals.size());
         for (std::size_t i = 0; i < state_.animals.size(); ++i) {
-            if (!deadMask[i]) alive.push_back(state_.animals[i]);
+            // deadMask covers pre-step animals; newborns appended above are
+            // alive by construction and must not be read out of bounds.
+            if (i >= deadMask.size() || !deadMask[i])
+                alive.push_back(state_.animals[i]);
         }
         state_.animals.swap(alive);
     }
@@ -4563,6 +4589,11 @@ bool WildlifeWorld::initialize(
     }
     d.initialState_ = d.state_;
     return true;
+}
+
+void WildlifeWorld::setInsectFoodProvider(
+    WildlifeInsectFoodProvider* provider) {
+    if (impl_) impl_->insectFoodProvider_ = provider;
 }
 
 bool WildlifeWorld::valid() const { return impl_ && impl_->valid_; }

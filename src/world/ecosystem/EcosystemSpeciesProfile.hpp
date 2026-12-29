@@ -13,6 +13,7 @@
 #include "src/world/environment/SoilClass.hpp"
 #include "src/world/vegetation/VegetationLayer.hpp"
 #include "src/world/ecology/EcologicalDispersalMode.hpp"
+#include "src/world/ecosystem/EcosystemPollinationStrategy.hpp"
 
 // Data-driven ecological species profile for Phase 10 ecosystems. The struct
 // describes environmental tolerances, structure, visual traits and
@@ -183,6 +184,26 @@ struct EcosystemSpeciesProfile {
     float resproutProbability = 0.0f;
     EcologicalDispersalMode dispersalMode = EcologicalDispersalMode::Wind;
     float seasonalGrowthAmplitude = 0.35f;
+
+    // ── Phase 16 flowering and pollination traits (defaults preserve
+    // legacy self-pollinated/no-flower behaviour for custom profiles) ────
+    EcosystemPollinationStrategy pollinationStrategy =
+        EcosystemPollinationStrategy::SelfPollinated;
+    float floweringSeasonStart = 0.0f; // continuous year [0,1)
+    float floweringSeasonEnd = 0.0f;   // inclusive end; start==end means none
+    float flowerNectarProduction = 0.0f;
+    float flowerPollenProduction = 0.0f;
+    float flowerAttractiveness = 0.0f; // [0,1]
+    float flowerSizeMeters = 0.0f;
+    float fruitProduction = 1.0f;
+    float pollinationDependence = 0.0f; // [0,1], used by Mixed
+    glm::vec3 flowerColor{0.86f, 0.82f, 0.42f};
+
+    bool hasFlowers() const {
+        return (flowerNectarProduction > 0.0f ||
+                flowerPollenProduction > 0.0f) &&
+               floweringSeasonEnd > floweringSeasonStart;
+    }
 
     // Clamps/repairs invalid or inverted ranges; idempotent.
     void sanitize();

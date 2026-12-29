@@ -31,6 +31,7 @@
 class EnvironmentalField;
 class SurfaceFormationField;
 class EcologicalWorld;
+class WildlifeInsectFoodProvider;
 
 // Persistent, deterministic CPU wildlife simulation independent of rendering.
 // Owns individual animal state (detailed regions), aggregate cohorts
@@ -55,6 +56,11 @@ public:
         EcologicalWorld* ecology = nullptr,
         std::vector<WildlifeSpeciesProfile> profiles =
             defaultWildlifeSpeciesProfiles());
+
+    // Optional Phase 16 food-web provider: when set, wildlife species with an
+    // insect/scavenge diet consume bounded actual insect/soil-organism biomass
+    // from the provider (null preserves exact Phase 15 behaviour).
+    void setInsectFoodProvider(WildlifeInsectFoodProvider* provider);
 
     bool valid() const;
     const WildlifeConfig& config() const;

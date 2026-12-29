@@ -27,3 +27,12 @@ Per-subsystem render passes (water, solid, video, sdf, sky, tree, vegetation, oc
 | `water/` | Submodule. |
 | `wildlife/` | [CPU wildlife renderer/batcher](wildlife/README.md): procedural capsule/ellipsoid animal poses, species/representation batching, distance/quality LOD, frustum culling, stable-id pose cache and shared dynamic-SDF body cap; no new GPU pass/resources. |
 | `wind/` | Submodule. |
+
+
+## Phase 16 insect renderer
+
+`src/render/passes/insects/` adds `InsectRenderer`, a CPU-side batcher for
+individual insects, colony entrance mounds and count-scaled swarm/aggregate
+markers into the shared `DynamicSdfBodyGpu` stream, with LOD/frustum culling/
+pose-cache reuse/shared body cap and no new GPU resource. See
+`src/render/passes/insects/README.md`.
