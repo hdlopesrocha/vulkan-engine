@@ -14,6 +14,7 @@ class EnvironmentalField;
 class HydrologyField;
 class ErosionField;
 class ClimateField;
+class ErosionSampleProvider;
 
 // Deterministic Phase 11 Stage F surface formation field. Combines existing
 // geological/soil/exposure samples, hydrology, erosion/sediment and climate
@@ -28,7 +29,8 @@ public:
         std::shared_ptr<const ErosionField> erosion,
         std::shared_ptr<const ClimateField> climate,
         const BoundingBox& bounds, float waterLevelMeters,
-        const SurfaceFormationConfig& config);
+        const SurfaceFormationConfig& config,
+        const ErosionSampleProvider* erosionProvider = nullptr);
 
     bool valid() const { return valid_; }
     const SurfaceFormationConfig& config() const { return config_; }
@@ -85,6 +87,7 @@ private:
     std::shared_ptr<const EnvironmentalField> environment_;
     std::shared_ptr<const HydrologyField> hydrology_;
     std::shared_ptr<const ErosionField> erosion_;
+    const ErosionSampleProvider* erosionProvider_ = nullptr;
     std::shared_ptr<const ClimateField> climate_;
 
     std::vector<Cell> cells_;

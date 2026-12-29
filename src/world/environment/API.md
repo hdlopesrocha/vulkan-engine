@@ -87,3 +87,18 @@ std::size_t memoryBytes() const;
 `sample()` clamps finite out-of-bounds XZ, rejects non-finite input, returns
 normalized material weights summing to 1; `rebuildRegion()` recomputes cells
 from source fields deterministically and preserves outside cells.
+
+## Phase 12 providers
+
+- `GeologicalExposureSample` (`GeologicalExposureSample.hpp`): valid,
+  geologicalClass, soilClass, rockExposure, rockHardness, soilDepthMeters,
+  geologicalLayerId.
+- `GeologicalExposureProvider` (`GeologicalExposureProvider.hpp`):
+  `sampleGeologicalExposure(x,z,elevationMeters,out)`.
+- `EnvironmentalField` constructor adds optional final
+  `const GeologicalExposureProvider* = nullptr`; also
+  `attachGeologicalExposureProvider(provider)` clears cache. `geologicalExposureProvider()`
+  accessor.
+- `SurfaceFormationField` constructor adds optional final
+  `const ErosionSampleProvider* erosionProvider = nullptr` (used instead of
+  the concrete `ErosionField` when provided).

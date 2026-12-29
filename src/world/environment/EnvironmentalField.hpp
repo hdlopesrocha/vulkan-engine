@@ -13,6 +13,7 @@
 #include "src/world/environment/EnvironmentFieldConfig.hpp"
 #include "src/world/environment/EnvironmentFieldSample.hpp"
 #include "src/world/environment/GeologicalFormation.hpp"
+#include "src/world/environment/GeologicalExposureProvider.hpp"
 
 // Scene-local, deterministic CPU environmental field. It samples terrain
 // heights from an existing HeightFunction (no duplicate terrain generator) and
@@ -30,7 +31,8 @@ public:
         const BoundingBox& bounds,
         const EnvironmentFieldConfig& config = {},
         float waterLevelMeters = 0.0f,
-        std::shared_ptr<const GeologicalFormation> geologicalFormation = {});
+        std::shared_ptr<const GeologicalFormation> geologicalFormation = {},
+        const GeologicalExposureProvider* geologicalExposureProvider = nullptr);
 
     bool valid() const { return valid_; }
     const EnvironmentFieldConfig& config() const { return config_; }
@@ -43,6 +45,11 @@ public:
         const {
         return formation_;
     }
+    const GeologicalExposureProvider* geologicalExposureProvider() const {
+        return exposureProvider_;
+    }
+    void attachGeologicalExposureProvider(
+        const GeologicalExposureProvider* provider);
     const std::shared_ptr<const HydrologyField>& hydrologyField() const {
         return hydrology_;
     }
@@ -100,6 +107,7 @@ private:
 
     std::shared_ptr<const HeightFunction> heightFunction_;
     std::shared_ptr<const GeologicalFormation> formation_;
+    const GeologicalExposureProvider* exposureProvider_ = nullptr;
     std::shared_ptr<const HydrologyField> hydrology_;
     std::shared_ptr<const ClimateField> climate_;
     BoundingBox bounds_;

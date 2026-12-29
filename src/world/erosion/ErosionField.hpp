@@ -11,9 +11,11 @@
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/world/erosion/ErosionConfig.hpp"
 #include "src/world/erosion/ErosionSample.hpp"
+#include "src/world/erosion/ErosionSampleProvider.hpp"
 
 class EnvironmentalField;
 class HydrologyField;
+class ErosionResistanceProvider;
 
 // Deterministic, scene-local CPU landscape evolution model. It samples the
 // selected terrain height surface and the existing EnvironmentalField /
@@ -23,14 +25,15 @@ class HydrologyField;
 // It does not replace the terrain renderer, mutate the source terrain or run
 // per frame; an ErodedTerrainSurface consumes the resulting height grid
 // through the existing conservative TerrainColumnGrid/SDF contract.
-class ErosionField {
+class ErosionField : public ErosionSampleProvider {
 public:
     ErosionField();
     ErosionField(std::shared_ptr<const HeightFunction> terrain,
                  const EnvironmentalField* environmentField,
                  const HydrologyField* hydrologyField,
                  const BoundingBox& bounds, float waterLevelMeters,
-                 const ErosionConfig& config);
+                 const ErosionConfig& config,
+                 const ErosionResistanceProvider* resistanceProvider = nullptr);
 
     bool valid() const { return valid_; }
     const ErosionConfig& config() const { return config_; }
@@ -42,6 +45,7 @@ public:
     std::size_t cellCount() const { return originalHeights_.size(); }
 
     bool sample(float x, float z, ErosionSample& out) const;
+    bool sampleErosion(float x, float z, ErosionSample& out) const override { return sample(x, z, out); }
     bool sampleCell(std::size_t cellIndex, ErosionSample& out) const;
 
     float originalHeightAt(float x, float z) const;
@@ -66,7 +70,8 @@ public:
 private:
     void build(std::shared_ptr<const HeightFunction> terrain,
                const EnvironmentalField* environmentField,
-               const HydrologyField* hydrologyField);
+               const HydrologyField* hydrologyField,
+               const ErosionResistanceProvider* resistanceProvider);
 
     ErosionConfig config_;
     BoundingBox bounds_;

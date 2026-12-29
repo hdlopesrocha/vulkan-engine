@@ -30,3 +30,12 @@ exposure outputs.
 Phase 11 does not modify the existing `EnvironmentalField` contract; it adds
 Stage F outputs beside it and lets `EcosystemField` optionally consume a
 `SurfaceFormationField` for bounded soil/moisture feedback.
+
+## Phase 12 exposure provider
+
+`GeologicalExposureProvider`/`GeologicalExposureSample` let a geological
+history override exposed class/hardness/exposure/soil class/depth/layer id in
+`EnvironmentalField` (null preserves Phase 1/2/10 behavior). `SurfaceFormationField`
+adds an optional `const ErosionSampleProvider*` so actual aggregate erosion/
+deposition fields from `GeologicalState` can feed Stage F. See
+`src/world/geotime/README.md` and `docs/specs/geological-time-machine.md`.

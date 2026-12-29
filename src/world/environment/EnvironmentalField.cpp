@@ -104,8 +104,10 @@ EnvironmentalField::EnvironmentalField(
     const BoundingBox& bounds,
     const EnvironmentFieldConfig& config,
     float waterLevelMeters,
-    std::shared_ptr<const GeologicalFormation> geologicalFormation)
+    std::shared_ptr<const GeologicalFormation> geologicalFormation,
+    const GeologicalExposureProvider* geologicalExposureProvider)
     : heightFunction_(std::move(heightFunction)),
+      exposureProvider_(geologicalExposureProvider),
       bounds_(bounds),
       config_(config),
       waterLevelMeters_(finiteFloat(waterLevelMeters) ? waterLevelMeters : 0.0f) {
@@ -137,6 +139,19 @@ EnvironmentalField::EnvironmentalField(
 
     if (config_.cacheCapacity > 0u)
         cache_.resize(static_cast<std::size_t>(config_.cacheCapacity));
+}
+
+void EnvironmentalField::attachGeologicalExposureProvider(
+    const GeologicalExposureProvider* provider) {
+    std::lock_guard<std::mutex> lock(cacheMutex_);
+    exposureProvider_ = provider;
+    for (CacheEntry& entry : cache_) {
+        entry.state = 0u;
+        entry.sample = EnvironmentFieldSample{};
+    }
+    cacheCount_ = 0u;
+    cacheHits_ = 0u;
+    cacheMisses_ = 0u;
 }
 
 void EnvironmentalField::attachHydrologyField(
@@ -556,6 +571,42 @@ bool EnvironmentalField::sampleUncached(float x, float z, std::uint32_t mask,
         out.moisture = clamp01(
             0.18f + 0.35f * waterProximity + 0.18f * valleyScore +
             0.17f * soilCoverage - 0.22f * slopeDry + 0.08f * moistureNoise);
+    }
+
+    if (exposureProvider_ != nullptr) {
+        GeologicalExposureSample exposure;
+        if (exposureProvider_->sampleGeologicalExposure(x, z, h0, exposure) &&
+            exposure.valid) {
+            if (needGeologyInternal) {
+                geoClass = exposure.geologicalClass;
+                if (needGeology) out.geologicalClass = geoClass;
+                hardness = clamp01(exposure.rockHardness);
+                if (needHardness) out.rockHardness = hardness;
+                if (needLithology)
+                    out.lithologyId = exposure.geologicalLayerId;
+                soilDepth = std::max(0.0f, exposure.soilDepthMeters);
+                if (needSoilDepth) out.soilDepthMeters = soilDepth;
+                if (needSoilClass) out.soilClass = exposure.soilClass;
+                if (needRockExposure)
+                    out.rockExposure = clamp01(exposure.rockExposure);
+                if (needGeologicalLayer)
+                    out.geologicalFormation.geologicalLayerId =
+                        exposure.geologicalLayerId;
+            } else {
+                if (needHardness) out.rockHardness = clamp01(exposure.rockHardness);
+                if (needSoilDepth)
+                    out.soilDepthMeters =
+                        std::max(0.0f, exposure.soilDepthMeters);
+                if (needSoilClass) out.soilClass = exposure.soilClass;
+                if (needRockExposure)
+                    out.rockExposure = clamp01(exposure.rockExposure);
+                if (needLithology)
+                    out.lithologyId = exposure.geologicalLayerId;
+                if (needGeologicalLayer)
+                    out.geologicalFormation.geologicalLayerId =
+                        exposure.geologicalLayerId;
+            }
+        }
     }
 
     if (needHydrology) {

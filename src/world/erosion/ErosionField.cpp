@@ -1,4 +1,5 @@
 #include "src/world/erosion/ErosionField.hpp"
+#include "src/world/erosion/ErosionResistanceProvider.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -61,17 +62,20 @@ ErosionField::ErosionField(std::shared_ptr<const HeightFunction> terrain,
                            const EnvironmentalField* environmentField,
                            const HydrologyField* hydrologyField,
                            const BoundingBox& bounds, float waterLevelMeters,
-                           const ErosionConfig& config)
+                           const ErosionConfig& config,
+                           const ErosionResistanceProvider* resistanceProvider)
     : config_(config), bounds_(bounds) {
     config_.sanitize();
     waterLevel_ =
         std::isfinite(waterLevelMeters) ? waterLevelMeters : 0.0f;
-    build(std::move(terrain), environmentField, hydrologyField);
+    build(std::move(terrain), environmentField, hydrologyField,
+          resistanceProvider);
 }
 
 void ErosionField::build(std::shared_ptr<const HeightFunction> terrain,
                          const EnvironmentalField* environmentField,
-                         const HydrologyField* hydrologyField) {
+                         const HydrologyField* hydrologyField,
+                         const ErosionResistanceProvider* resistanceProvider) {
     valid_ = false;
     if (!terrain || !hydrologyField || !hydrologyField->valid()) return;
     const glm::vec3 mn = bounds_.getMin();
@@ -190,10 +194,18 @@ void ErosionField::build(std::shared_ptr<const HeightFunction> terrain,
             soilDepth_[i] = soilDepth;
             soilErodibility_[i] = erodibility;
             const float soilCoverage = clamp01(soilDepth / maxSoilDepth);
-            geologicalResistance_[i] = std::clamp(
+            float resistance = std::clamp(
                 0.22f + 0.52f * hardness + 0.26f * formationRes +
                     0.10f * rockExposure - 0.12f * soilCoverage,
                 0.05f, 1.0f);
+            if (resistanceProvider != nullptr) {
+                resistance = clamp01(
+                    resistance * std::clamp(
+                        resistanceProvider->geologicalResistanceMultiplier(
+                            x, z),
+                        0.20f, 2.5f));
+            }
+            geologicalResistance_[i] = resistance;
             layerId_[i] = layer;
             exposedBedrock_[i] =
                 (rockExposure > 0.5f || soilDepth < 0.15f) ? 1u : 0u;
@@ -273,8 +285,20 @@ void ErosionField::build(std::shared_ptr<const HeightFunction> terrain,
         const float base = std::clamp(
             1.0f - resistanceInfluence * (resistant - 0.15f) * 0.95f,
             0.08f, 1.0f);
-        resistanceSusceptibility[i] = clamp01(
+        float susceptibility = clamp01(
             base * (0.55f + 0.45f * soilErodibility_[i]));
+        if (resistanceProvider != nullptr) {
+            const int col = static_cast<int>(
+                i % static_cast<std::size_t>(cols_));
+            const int row = static_cast<int>(
+                i / static_cast<std::size_t>(cols_));
+            const float x = cellX(col);
+            const float z = cellZ(row);
+            susceptibility = clamp01(
+                susceptibility * std::clamp(
+                    resistanceProvider->erosionRateScale(x, z), 0.20f, 2.5f));
+        }
+        resistanceSusceptibility[i] = susceptibility;
     }
 
     auto directionStep = [&](std::uint8_t dir, int col, int row,

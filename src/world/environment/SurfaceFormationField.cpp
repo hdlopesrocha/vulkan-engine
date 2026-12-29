@@ -45,10 +45,12 @@ SurfaceFormationField::SurfaceFormationField(
     std::shared_ptr<const HydrologyField> hydrology,
     std::shared_ptr<const ErosionField> erosion,
     std::shared_ptr<const ClimateField> climate, const BoundingBox& bounds,
-    float waterLevelMeters, const SurfaceFormationConfig& config)
+    float waterLevelMeters, const SurfaceFormationConfig& config,
+    const ErosionSampleProvider* erosionProvider)
     : config_(config), bounds_(bounds), waterLevel_(waterLevelMeters),
       environment_(std::move(environment)), hydrology_(std::move(hydrology)),
-      erosion_(std::move(erosion)), climate_(std::move(climate)) {
+      erosion_(std::move(erosion)), erosionProvider_(erosionProvider),
+      climate_(std::move(climate)) {
     config_.sanitize();
     build();
 }
@@ -128,8 +130,10 @@ void SurfaceFormationField::computeCell(std::size_t index, int col, int row) {
     const bool hasHydro = hydrology_ && hydrology_->valid() &&
                           hydrology_->sample(x, z, hydro);
     ErosionSample erosion;
-    const bool hasErosion = erosion_ && erosion_->valid() &&
-                            erosion_->sample(x, z, erosion);
+    const bool hasErosion = erosionProvider_ != nullptr
+                                ? erosionProvider_->sampleErosion(x, z, erosion)
+                                : (erosion_ && erosion_->valid() &&
+                                   erosion_->sample(x, z, erosion));
     ClimateSample climate;
     const bool hasClimate = climate_ && climate_->valid() &&
                             climate_->sample(x, z, climate);
