@@ -315,6 +315,25 @@ variation data instead of duplicating it.
   includes it and applies the transmission helper without replacing the
   existing lighting architecture (compiled with `glslc`).
 
+## Forest atmosphere, fog and shafts (Task 24)
+
+- `BotanicalAtmosphereSettings.hpp/.cpp` holds spatial fog/ground mist/valley
+  fog/haze/scattering/anisotropy/shaft/particle/canopy/weather/time settings,
+  validation and JSON serialization. `applyWeather` maps existing weather
+  inputs into humidity/rain/cloud/fog/shaft response without a duplicate
+  weather simulation.
+- `BotanicalAtmosphereSample.hpp` and `BotanicalForestAtmosphere.hpp/.cpp`
+  implement a deterministic world-space fog density field (height falloff,
+  valley accumulation, lateral fog pockets, water-proximity boost, canopy
+  attenuation/forest-edge variation, rain/humidity modulation), Beer-Lambert
+  optical depth/transmittance, single-scattering in-scatter and canopy-gap
+  sunlight shafts.
+- `shaders/includes/botanical/BotanicalForestAtmosphere.glsl` provides
+  matching GLSL fog density, Henyey-Greenstein phase, in-scatter, optical
+  depth and shaft visibility helpers prepared for the existing atmospheric
+  renderer/froxel pass (compiled in isolation with `glslc`). Existing shared
+  cloud/weather shaders were deliberately not modified due concurrent work.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -396,3 +415,10 @@ covering 15 species optical profiles, thickness/translucency ordering, wet and
 seasonal response, dense vs open canopy light distribution, sun/cloud/wind
 response, LOD density coherence, boundedness and a CPU benchmark. GPU visual
 lighting/shadow captures and frame-time measurements remain deferred.
+
+`scripts/test_botanical_atmosphere.sh` runs `tests/botanical_atmosphere_test.cpp`
+covering settings/weather coupling, height/valley/water/canopy/edge density
+variation, spatial coherence, shafts, optical depth/transmittance,
+determinism/boundary independence and CPU performance. GPU froxel/ray-march
+integration performance and visual captures are deferred (shader helper
+compiled in isolation with `glslc`).

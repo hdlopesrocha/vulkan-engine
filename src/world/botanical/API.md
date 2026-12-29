@@ -420,6 +420,34 @@
   (`botanicalLeafTransmission`, `botanicalLeafTransmissionColor`,
   `botanicalLeafShade`, `botanicalCanopyLight`); integrated in `Foliage.frag`.
 
+## Forest atmosphere (Task 24)
+
+- `struct BotanicalAtmosphereSettings` — enabled, density, heightFalloff,
+  groundMist, valleyFog, valleyHeight, spatialScale, temporalScale,
+  hazeDensity, scatteringStrength, anisotropy, shaftStrength,
+  particleDensity, canopyAttenuation, forestEdgeBoost, moistureBoost,
+  rainBoost, timeOfDay, cloudCover, rain, humidity, seasonProgress,
+  sunElevationDeg, sunAzimuthDeg, sunColor, fogColor; `validate`, `toJson`,
+  `fromJson`.
+- `struct BotanicalAtmosphereSample` — density, opticalDepth, transmittance,
+  mist, canopyInfluence, shaftVisibility, particleDensity, inScatter,
+  fogColor.
+- `class BotanicalForestAtmosphere` — `applyWeather(settings, rain,
+  cloudCover, humidity, windSpeed, timeOfDay, seasonProgress)`,
+  `densityAt(settings, worldPosition, terrainHeight, canopyCoverage,
+  canopyDensity, waterProximity, time)`,
+  `shaftStrengthAt(settings, worldPosition, canopyCoverage, canopyDensity,
+  sunVisibility, time)`,
+  `sample(settings, worldPosition, cameraPosition, terrainHeight,
+  canopyCoverage, canopyDensity, waterProximity, time, sunVisibility = 1)`,
+  `integrateOpticalDepth(settings, cameraPosition, targetPosition,
+  terrainHeight, canopyCoverage, canopyDensity, waterProximity, time,
+  steps = 8)`.
+- GLSL: `shaders/includes/botanical/BotanicalForestAtmosphere.glsl`
+  (`botanicalForestFogDensity`, `botanicalHenyeyGreenstein`,
+  `botanicalFogInScatter`, `botanicalFogTransmittance`,
+  `botanicalShaftVisibility`).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:
