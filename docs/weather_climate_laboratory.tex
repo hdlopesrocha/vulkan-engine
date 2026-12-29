@@ -30,13 +30,13 @@
 \author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
 \date{29 December 2026}
 \hypersetup{
-  pdftitle={Vulkan Engine - Weather & Climate Laboratory: Phase 7 Interactive Meteorological Simulation and Weather Authoring},
+  pdftitle={Vulkan Engine - Weather \& Climate Laboratory: Phase 7 Interactive Meteorological Simulation and Weather Authoring},
   pdfauthor={Henrique Lopes Rocha}
 }
 \begin{document}
 \maketitle
 \noindent\textbf{Task type:} an interactive authoring, diagnostics and experimentation layer built on the existing Phase~3 deterministic weather/cloud evolution, shared scene weather system, precipitation/surface-water interaction, volumetric cloud renderer and Vulkan UI architecture. The lab edits the same simulation state and cloud/weather settings used by the renderer; it is not a second weather simulator or visual-only editor.\par
-\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase; build, Maximum-mode GPU captures and performance measurements await release of the shared render-worktree lock. No unmeasured results are claimed.\par
+\noindent\textbf{Status:} design implemented and committed with all Phase~1--7 CPU/static acceptance suites passing and a clean `make -j8 debug` build (no warnings in weather/cloud/atmosphere files). Maximum-mode GPU capture validation was attempted under the shared render lock but is blocked by an unrelated concurrent-engine crash during debug RADV creation of the OctreeRaymarchRenderer split-shading pipeline, before any weather frame runs; other concurrent scenes fail at the same point. No GPU captures or performance numbers are claimed.\par
 
 \tableofcontents
 \newpage
@@ -104,5 +104,7 @@ The lab UI is one additional section of the existing Weather window; diagnostics
 CPU/static tests (\fpath{tests/weather_lab_test.cpp}) cover region types/defaults/clamping/CRUD/selection, map coordinate transforms and world-space consistency, pressure/front/storm/wind/precip forcing effects on \code{WeatherEvolution} state (actual cloud development/precip/storm/visibility changes), diagnostics/cross-section finite/bounded fields, deterministic seed/checkpoint restore equality, scenario JSON round-trip + version rejection + save/load/duplicate/reset, experiment capture/compare differences, WeatherSystem/UI/shader source contracts, and GLSL compilation of all weather effects. GPU validation after render-lock release will run the lab scenarios and compare natural/assisted/override, storm lifecycle, front passage, save/restore, map/cross-section overlays and performance with the panel open/closed. Captures/logs go to \fpath{logs/weather-lab/}.
 
 \section{Limitations}
+Current validation state: CPU/static acceptance suites pass (cloud morphology 4470 checks, cloud lighting 8093, dynamic weather 71, planetary atmosphere 87, multiscale LOD 358, cloud/world interaction 587, weather lab 76, weather/water 262, scene lights 419); the debug build succeeds and all weather/cloud/atmosphere shaders compile with glslc. The GPU validation suite in \fpath{scripts/test_weather_climate_lab.sh} and the Phase~1--6 scripts is implemented with Maximum graphics quality and headless lab/load/save capture hooks, but the shared debug binary currently crashes in RADV during octree split-shading pipeline creation on unrelated scenes before weather frames begin; GPU results remain pending until that shared engine issue is fixed.\par
+
 The lab is an interactive authoring/experiment layer over the existing bounded low-order atmospheric model, not a research-grade numerical weather prediction system: fields are analytic/global-plus-region approximations with one shader front and one storm cell mapped into the shared renderer, while the lab stores and visualizes multiple regions (pressure/temperature/wind/precip/other fronts influence the forcing sums; secondary fronts remain authored diagnostics/forcings). Vertical cross-sections and maps are diagnostics from the live model. No visual/performance numbers are claimed before release of the render lock and actual measurement.
 \end{document}
