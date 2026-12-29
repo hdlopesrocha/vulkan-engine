@@ -1279,26 +1279,54 @@ void drawWeatherLabTab(Context& ctx) {
     static bool drawFrontMode = false;
     static int dragRegion = -1;
     static bool dragExtent = false;
+    static bool panning = false;
     static float probeX = 0.0f;
     static float probeZ = 0.0f;
+    static int checkpointIndex = 0;
     static char path[256] = "weather_lab.vkweatherlab";
     static std::string status = "Ready";
 
     const char* fieldNames[] = {
-        "Temperature", "Relative Humidity", "Pressure", "Wind Speed",
-        "Vertical Motion", "Convection", "Cloud Cover", "Precipitation",
-        "Storm Intensity", "Surface Wetness"};
+        "Temperature (C)", "Relative Humidity (%)", "Pressure (hPa)",
+        "Wind Speed (m/s)", "Vertical Motion (-1..1)", "Stability (0..1)",
+        "Convection (0..1.2)", "Cloud Coverage (0..1)",
+        "Cloud Development (0..1)", "Precip Potential (0..1)",
+        "Precip Rate (mm/h)", "Storm Intensity (0..1)",
+        "Surface Wetness (0..1)"};
+    constexpr int kFieldCount = 13;
+    const float fieldMin[kFieldCount] = {-20.0f, 0.0f, 970.0f, 0.0f, -1.0f,
+        0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    const float fieldMax[kFieldCount] = {40.0f, 100.0f, 1030.0f, 25.0f, 1.0f,
+        1.0f, 1.2f, 1.0f, 1.0f, 1.0f, 4.0f, 1.0f, 1.0f};
     const char* modeNames[kWeatherEvolutionModeCount]{};
     for (int i = 0; i < kWeatherEvolutionModeCount; ++i) {
         modeNames[i] = weatherEvolutionModeDisplayName(
             static_cast<WeatherEvolutionMode>(i));
     }
 
+    auto ensureAssisted = [&]() {
+        if (es.mode == WeatherEvolutionMode::Natural) {
+            es.mode = WeatherEvolutionMode::Assisted;
+            weather.applyWeatherEvolutionSettings(es, false);
+            status = "Switched to Assisted mode for manual systems";
+        }
+    };
+
     ImGui::TextWrapped(
         "Weather & Climate Lab: edit atmospheric boundary conditions, weather "
         "systems and evolving experiments. Regions below drive the shared "
         "WeatherEvolution / cloud renderer; cloud morphology overrides live "
         "in the Clouds tab (simulation retains ownership of natural clouds).");
+    if (es.mode == WeatherEvolutionMode::Disabled) {
+        ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f),
+            "Evolution Disabled: lab systems do not affect the renderer.");
+    } else if (es.mode == WeatherEvolutionMode::Natural) {
+        ImGui::TextColored(ImVec4(0.65f, 0.85f, 1.0f, 1.0f),
+            "Natural mode: systems are authored boundary conditions; manual edits switch to Assisted.");
+    } else if (es.mode == WeatherEvolutionMode::DirectOverride) {
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f),
+            "Direct Override: atmosphere is rapidly forced toward authored targets for controlled experiments.");
+    }
     ImGui::Separator();
 
     // ── Top controls: mode / scenario / timeline ─────────────────────────
@@ -1336,9 +1364,11 @@ void drawWeatherLabTab(Context& ctx) {
     ImGui::SameLine();
     if (ImGui::Button("Step +1")) {
         const float scale = std::max(es.timeScale, 0.01f);
-        evolution.update(es.fixedStepSeconds / scale, 15.0f, 0.5f, 4.0f, 1.0f,
-                         1.0f, false);
+        const float realDt = es.fixedStepSeconds / scale;
+        lab.applyForcing(evolution, realDt);
+        evolution.update(realDt, 15.0f, 0.5f, 4.0f, 1.0f, 1.0f, false);
         weather.syncWeatherEvolutionDynamics();
+        status = "Advanced one fixed step";
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
@@ -1348,13 +1378,13 @@ void drawWeatherLabTab(Context& ctx) {
     ImGui::SliderFloat("Fixed Step", &es.fixedStepSeconds, 0.05f, 2.0f, "%.2fs");
 
     // ── Map + controls side by side ──────────────────────────────────────
-    const float mapPx = 460.0f;
+    const float mapPx = 470.0f;
     ImGui::BeginChild("##WeatherLabMap", ImVec2(mapPx, mapPx), true,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     {
         ImVec2 origin = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float pxPerKm = mapZoom * 1.0f;
+        float pxPerKm = mapZoom;
         auto worldToScreen = [&](float x, float z) {
             return ImVec2(origin.x + mapPx * 0.5f + (x - mapCenterX) * pxPerKm,
                           origin.y + mapPx * 0.5f + (z - mapCenterZ) * pxPerKm);
@@ -1363,14 +1393,45 @@ void drawWeatherLabTab(Context& ctx) {
             return glm::vec2(mapCenterX + (p.x - origin.x - mapPx * 0.5f) / pxPerKm,
                              mapCenterZ + (p.y - origin.y - mapPx * 0.5f) / pxPerKm);
         };
+        auto fieldValue = [&](const WeatherLabSample& s) {
+            switch (fieldMode) {
+                case 0: return s.temperatureC;
+                case 1: return s.humidity * 100.0f;
+                case 2: return s.pressureHpa;
+                case 3: return s.windSpeed;
+                case 4: return s.verticalMotion;
+                case 5: return s.stability;
+                case 6: return s.convection;
+                case 7: return s.cloudCoverage;
+                case 8: return s.cloudDevelopment;
+                case 9: return s.precipitationPotential;
+                case 10: return s.precipitationRate;
+                case 11: return s.stormIntensity;
+                default: return s.surfaceWetness;
+            }
+        };
+        auto fieldColor = [](float v) {
+            v = std::clamp(v, 0.0f, 1.0f);
+            if (v < 0.5f) {
+                const float t = v * 2.0f;
+                return ImVec4(0.10f + 0.35f * t, 0.25f + 0.55f * t,
+                              0.65f + 0.25f * t, 0.52f);
+            }
+            const float t = (v - 0.5f) * 2.0f;
+            return ImVec4(0.45f + 0.50f * t, 0.80f - 0.35f * t,
+                          0.90f - 0.85f * t, 0.52f);
+        };
 
         ImGui::InvisibleButton("##mapCanvas", ImVec2(mapPx, mapPx));
         const bool hovered = ImGui::IsItemHovered();
         const ImVec2 mouse = ImGui::GetIO().MousePos;
 
         // Field heatmap sampled from live simulation + regions (diagnostic).
-        const int grid = 20;
+        const int grid = 24;
         const float cell = mapPx / static_cast<float>(grid);
+        const float fMin = fieldMin[std::clamp(fieldMode, 0, kFieldCount - 1)];
+        const float fMax = fieldMax[std::clamp(fieldMode, 0, kFieldCount - 1)];
+        const float fSpan = std::max(fMax - fMin, 1.0e-4f);
         for (int gz = 0; gz < grid; ++gz) {
             for (int gx = 0; gx < grid; ++gx) {
                 const glm::vec2 w = screenToWorld(
@@ -1378,28 +1439,10 @@ void drawWeatherLabTab(Context& ctx) {
                            origin.y + (gz + 0.5f) * cell));
                 const WeatherLabSample s =
                     lab.sampleAtmosphere(st, w.x, w.y, 0.0f);
-                float v = 0.0f;
-                switch (fieldMode) {
-                    case 0: v = std::clamp((s.temperatureC + 10.0f) / 45.0f, 0.0f, 1.0f); break;
-                    case 1: v = std::clamp(s.humidity, 0.0f, 1.0f); break;
-                    case 2: v = std::clamp((s.pressureHpa - 990.0f) / 45.0f, 0.0f, 1.0f); break;
-                    case 3: v = std::clamp(s.windSpeed / 20.0f, 0.0f, 1.0f); break;
-                    case 4: v = std::clamp(s.verticalMotion * 0.5f + 0.5f, 0.0f, 1.0f); break;
-                    case 5: v = std::clamp(s.convection / 1.2f, 0.0f, 1.0f); break;
-                    case 6: v = std::clamp(s.cloudCoverage, 0.0f, 1.0f); break;
-                    case 7: v = std::clamp(s.precipitationPotential, 0.0f, 1.0f); break;
-                    case 8: v = std::clamp(s.stormIntensity, 0.0f, 1.0f); break;
-                    default: v = std::clamp(s.surfaceWetness, 0.0f, 1.0f); break;
-                }
-                ImVec4 col;
-                if (fieldMode == 0) col = ImVec4(v, 0.25f + 0.35f * (1.0f - std::fabs(v - 0.5f)), 1.0f - v, 0.45f);
-                else if (fieldMode == 2) col = ImVec4(v, 0.35f + 0.3f * v, 1.0f - v, 0.45f);
-                else if (fieldMode == 4) col = ImVec4(v, 0.35f, 1.0f - v, 0.45f);
-                else col = ImVec4(0.12f + 0.55f * v, 0.18f + 0.65f * v,
-                                  0.35f + 0.55f * v, 0.45f);
+                const float v = (fieldValue(s) - fMin) / fSpan;
                 ImVec2 a = ImVec2(origin.x + gx * cell, origin.y + gz * cell);
                 dl->AddRectFilled(a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f),
-                                  ImGui::GetColorU32(col));
+                                  ImGui::GetColorU32(fieldColor(v)));
             }
         }
         // Wind vector arrows (8x8 = 64 samples).
@@ -1438,15 +1481,31 @@ void drawWeatherLabTab(Context& ctx) {
             const ImU32 selCol = sel ? IM_COL32(255, 245, 120, 255) : col;
 
             if (weatherRegionIsFront(r.type)) {
-                // Draw polyline if points exist; otherwise a normal-aligned line
-                // with curvature bowing and width band.
+                // Draw polyline if points exist; otherwise a normal-aligned
+                // curve with curvature bowing. A translucent band visualises
+                // authored front width and ticks mark the direction normal.
+                const ImU32 bandCol = (selCol & 0x00FFFFFFu) | (38u << 24);
+                const float bandPx = std::max(2.0f, std::min(r.widthKm * pxPerKm, 240.0f));
                 if (r.pointCount >= 2) {
                     for (int p = 0; p + 1 < r.pointCount; ++p) {
                         ImVec2 a = worldToScreen(r.points[static_cast<size_t>(p)].x,
                                                  r.points[static_cast<size_t>(p)].y);
                         ImVec2 b = worldToScreen(r.points[static_cast<size_t>(p + 1)].x,
                                                  r.points[static_cast<size_t>(p + 1)].y);
+                        dl->AddLine(a, b, bandCol, bandPx);
                         dl->AddLine(a, b, selCol, sel ? 3.0f : 2.0f);
+                        const float dx = b.x - a.x, dy = b.y - a.y;
+                        const float len = std::sqrt(dx * dx + dy * dy);
+                        if (len > 12.0f) {
+                            const ImVec2 dir(dx / len, dy / len);
+                            const ImVec2 nrm(-dir.y, dir.x);
+                            for (float t = 8.0f; t < len; t += 26.0f) {
+                                ImVec2 q(a.x + dir.x * t, a.y + dir.y * t);
+                                dl->AddLine(q, ImVec2(q.x + nrm.x * 7.0f,
+                                                      q.y + nrm.y * 7.0f),
+                                            selCol, 1.6f);
+                            }
+                        }
                     }
                     for (int p = 0; p < r.pointCount; ++p) {
                         ImVec2 a = worldToScreen(r.points[static_cast<size_t>(p)].x,
@@ -1466,9 +1525,18 @@ void drawWeatherLabTab(Context& ctx) {
                         const float px = r.xKm + t.x * u + n.x * bow;
                         const float pz = r.zKm + t.y * u + n.y * bow;
                         ImVec2 cur = worldToScreen(px, pz);
-                        if (i > 0) dl->AddLine(prev, cur, selCol, sel ? 3.0f : 2.0f);
+                        if (i > 0) {
+                            dl->AddLine(prev, cur, bandCol, bandPx);
+                            dl->AddLine(prev, cur, selCol, sel ? 3.0f : 2.0f);
+                        }
                         prev = cur;
                     }
+                    // Normal motion ticks at the midpoint.
+                    const ImVec2 cs = worldToScreen(r.xKm, r.zKm);
+                    const ImVec2 ns = worldToScreen(r.xKm + n.x * 30.0f,
+                                                    r.zKm + n.y * 30.0f);
+                    dl->AddLine(cs, ns, selCol, 1.8f);
+                    dl->AddCircleFilled(ns, 2.5f, selCol);
                 }
                 ImVec2 cs = worldToScreen(r.xKm, r.zKm);
                 dl->AddCircle(cs, 5.0f, selCol, 12, 2.0f);
@@ -1480,21 +1548,29 @@ void drawWeatherLabTab(Context& ctx) {
                     r.type == WeatherRegionType::ConvectiveCell) {
                     dl->AddCircleFilled(cs, std::max(4.0f, radiusPx * 0.18f),
                                         (selCol & 0x00FFFFFFu) | (70u << 24));
+                    dl->AddCircle(cs, std::max(3.0f, radiusPx * 0.55f),
+                                  (selCol & 0x00FFFFFFu) | (130u << 24), 28, 1.4f);
                 } else if (r.type == WeatherRegionType::HighPressure) {
                     dl->AddLine(ImVec2(cs.x - 7, cs.y), ImVec2(cs.x + 7, cs.y), selCol, 2.0f);
                     dl->AddLine(ImVec2(cs.x, cs.y - 7), ImVec2(cs.x, cs.y + 7), selCol, 2.0f);
                 } else if (r.type == WeatherRegionType::LowPressure) {
                     dl->AddLine(ImVec2(cs.x - 7, cs.y), ImVec2(cs.x + 7, cs.y), selCol, 2.0f);
                 } else if (r.type == WeatherRegionType::WindZone) {
-                    float rad = glm::radians(r.directionDeg);
-                    float len = std::max(18.0f, r.extentKm * pxPerKm * 0.5f);
+                    const float wx = r.windX, wz = r.windZ;
+                    const float wlen = std::sqrt(wx * wx + wz * wz);
+                    const float rad = wlen > 0.01f ? std::atan2(wz, wx)
+                                                   : glm::radians(r.directionDeg);
+                    const float len = std::max(18.0f, r.extentKm * pxPerKm * 0.5f);
                     dl->AddLine(cs, ImVec2(cs.x + std::cos(rad) * len,
                                            cs.y + std::sin(rad) * len), selCol, 2.2f);
+                } else if (r.type == WeatherRegionType::PrecipitationRegion) {
+                    dl->AddCircle(cs, std::max(3.0f, radiusPx * 0.62f),
+                                  (selCol & 0x00FFFFFFu) | (150u << 24), 28, 1.4f);
                 }
             }
             ImVec2 labelPos = worldToScreen(r.xKm, r.zKm);
             labelPos.x += 8.0f; labelPos.y -= 8.0f;
-            char label[96];
+            char label[112];
             std::snprintf(label, sizeof(label), "%s %.0f%%",
                           weatherRegionTypeDisplayName(r.type),
                           r.strength * 100.0f);
@@ -1510,25 +1586,76 @@ void drawWeatherLabTab(Context& ctx) {
                     IM_COL32(255, 255, 255, 160), 1.0f);
         ImVec2 probeScreen = worldToScreen(probeX, probeZ);
         dl->AddCircle(probeScreen, 7.0f, IM_COL32(255, 230, 60, 230), 16, 2.0f);
+        dl->AddLine(ImVec2(probeScreen.x - 9, probeScreen.y),
+                    ImVec2(probeScreen.x + 9, probeScreen.y),
+                    IM_COL32(255, 230, 60, 230), 1.0f);
 
         dl->AddRect(origin, ImVec2(origin.x + mapPx, origin.y + mapPx),
                     IM_COL32(120, 130, 140, 255));
         ImGui::SetCursorPos(ImVec2(8.0f, 6.0f));
-        ImGui::TextColored(ImVec4(1, 1, 1, 0.85f),
-                           "Map %.0f x %.0f km  (%.1f px/km)  overlay: %s",
+        ImGui::TextColored(ImVec4(1, 1, 1, 0.88f),
+                           "Map %.0f x %.0f km  (%.1f px/km)  centre (%.0f, %.0f) km",
                            mapPx / pxPerKm, mapPx / pxPerKm, pxPerKm,
-                           fieldNames[std::clamp(fieldMode, 0, 9)]);
+                           mapCenterX, mapCenterZ);
+        if (drawFrontMode) {
+            ImGui::SetCursorPos(ImVec2(8.0f, 24.0f));
+            ImGui::TextColored(ImVec4(1.0f, 0.9f, 0.35f, 1.0f),
+                               "FRONT DRAW MODE: click map to add control points (right click clears)");
+        }
+        // Field legend with min/max units.
+        const ImVec2 leg(origin.x + 10.0f, origin.y + mapPx - 36.0f);
+        for (int i = 0; i < 24; ++i) {
+            const float t0 = static_cast<float>(i) / 24.0f;
+            const float t1 = static_cast<float>(i + 1) / 24.0f;
+            dl->AddRectFilled(ImVec2(leg.x + i * 3.0f, leg.y),
+                              ImVec2(leg.x + (i + 1) * 3.0f, leg.y + 10.0f),
+                              ImGui::GetColorU32(fieldColor(t0)));
+            (void)t1;
+        }
+        char legend[128];
+        std::snprintf(legend, sizeof(legend), "%s  %.2g .. %.2g",
+                      fieldNames[std::clamp(fieldMode, 0, kFieldCount - 1)],
+                      fMin, fMax);
+        dl->AddText(ImVec2(leg.x, leg.y + 12.0f), IM_COL32(0, 0, 0, 200), legend);
+        dl->AddText(ImVec2(leg.x + 1.0f, leg.y + 13.0f),
+                    IM_COL32(240, 245, 250, 235), legend);
 
-        // Map interaction.
+        // Map interaction: select/move/edit systems, draw fronts, pan, zoom.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) panning = true;
+        if (panning) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+                const ImVec2 delta = ImGui::GetIO().MouseDelta;
+                mapCenterX -= delta.x / pxPerKm;
+                mapCenterZ -= delta.y / pxPerKm;
+            } else {
+                panning = false;
+            }
+        }
+        if (hovered && ImGui::GetIO().MouseWheel != 0.0f) {
+            const glm::vec2 before = screenToWorld(mouse);
+            const float newZoom = std::clamp(
+                mapZoom * (ImGui::GetIO().MouseWheel > 0.0f ? 1.12f : (1.0f / 1.12f)),
+                0.12f, 8.0f);
+            mapZoom = newZoom;
+            pxPerKm = newZoom;
+            mapCenterX = before.x - (mouse.x - origin.x - mapPx * 0.5f) / pxPerKm;
+            mapCenterZ = before.y - (mouse.y - origin.y - mapPx * 0.5f) / pxPerKm;
+        }
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             const glm::vec2 w = screenToWorld(mouse);
+            probeX = w.x;
+            probeZ = w.y;
             if (drawFrontMode) {
                 WeatherRegion* sel = lab.selected();
                 if (!sel || !weatherRegionIsFront(sel->type)) {
-                    const int idx = lab.addRegion(
-                        static_cast<WeatherRegionType>(addType), w.x, w.y);
+                    WeatherRegionType frontType =
+                        static_cast<WeatherRegionType>(addType);
+                    if (!weatherRegionIsFront(frontType)) {
+                        frontType = WeatherRegionType::ColdFront;
+                    }
+                    ensureAssisted();
+                    lab.addRegion(frontType, w.x, w.y);
                     sel = lab.selected();
-                    (void)idx;
                 }
                 if (sel && sel->pointCount < 8) {
                     sel->points[static_cast<size_t>(sel->pointCount)] = w;
@@ -1539,19 +1666,46 @@ void drawWeatherLabTab(Context& ctx) {
             } else {
                 int picked = -1;
                 bool pickedExtent = false;
+                auto segDist2 = [](const glm::vec2& p, const glm::vec2& a,
+                                   const glm::vec2& b) {
+                    const glm::vec2 ab = b - a;
+                    const float len2 = ab.x * ab.x + ab.y * ab.y;
+                    float t = 0.0f;
+                    if (len2 > 1.0e-6f) {
+                        t = std::clamp(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) /
+                                           len2, 0.0f, 1.0f);
+                    }
+                    const float dx = p.x - (a.x + ab.x * t);
+                    const float dy = p.y - (a.y + ab.y * t);
+                    return dx * dx + dy * dy;
+                };
                 for (int ri = static_cast<int>(lab.regions().size()) - 1; ri >= 0; --ri) {
                     const WeatherRegion& r = lab.regions()[static_cast<size_t>(ri)];
                     const float dx = w.x - r.xKm;
                     const float dz = w.y - r.zKm;
                     const float dist = std::sqrt(dx * dx + dz * dz);
                     if (weatherRegionIsFront(r.type)) {
-                        const float rad = glm::radians(r.directionDeg);
-                        const glm::vec2 n(std::cos(rad), std::sin(rad));
-                        const glm::vec2 t(-n.y, n.x);
-                        const float dn = dx * n.x + dz * n.y;
-                        const float dt = dx * t.x + dz * t.y;
-                        if (std::fabs(dn) < std::max(r.widthKm * 0.5f, 12.0f) &&
-                            std::fabs(dt) < r.extentKm * 1.05f) {
+                        bool hit = false;
+                        if (r.pointCount >= 2) {
+                            const float tol = std::max(r.widthKm * 0.4f, 12.0f);
+                            for (int p = 0; p + 1 < r.pointCount; ++p) {
+                                if (segDist2(w, r.points[static_cast<size_t>(p)],
+                                             r.points[static_cast<size_t>(p + 1)]) <=
+                                    tol * tol) {
+                                    hit = true;
+                                    break;
+                                }
+                            }
+                        } else {
+                            const float rad = glm::radians(r.directionDeg);
+                            const glm::vec2 n(std::cos(rad), std::sin(rad));
+                            const glm::vec2 t(-n.y, n.x);
+                            const float dn = dx * n.x + dz * n.y;
+                            const float dt = dx * t.x + dz * t.y;
+                            hit = std::fabs(dn) < std::max(r.widthKm * 0.5f, 12.0f) &&
+                                  std::fabs(dt) < r.extentKm * 1.05f;
+                        }
+                        if (hit) {
                             picked = ri;
                             break;
                         }
@@ -1566,10 +1720,6 @@ void drawWeatherLabTab(Context& ctx) {
                 lab.select(picked);
                 dragRegion = picked;
                 dragExtent = pickedExtent;
-                if (picked < 0) {
-                    probeX = w.x;
-                    probeZ = w.y;
-                }
             }
         }
         if (dragRegion >= 0 && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
@@ -1600,14 +1750,13 @@ void drawWeatherLabTab(Context& ctx) {
             dragExtent = false;
         }
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-            const glm::vec2 w = screenToWorld(mouse);
             if (WeatherRegion* sel = lab.selected()) {
                 if (sel->pointCount > 0) {
                     sel->pointCount = 0;
+                    sel->sanitize();
                     status = "Front points cleared";
                 }
             }
-            (void)w;
         }
     }
     ImGui::EndChild();
@@ -1628,23 +1777,31 @@ void drawWeatherLabTab(Context& ctx) {
         es.sanitize();
 
         ImGui::Separator();
-        ImGui::TextUnformatted("Weather Systems");
+        ImGui::Text("Weather Systems (%d / 16)",
+                    static_cast<int>(lab.regions().size()));
         ImGui::SetNextItemWidth(140.0f);
         ImGui::Combo("Add Type", &addType, kWeatherRegionTypeNames,
                      kWeatherRegionTypeCount);
         ImGui::SameLine();
         if (ImGui::Button("Add")) {
+            ensureAssisted();
             lab.addRegion(static_cast<WeatherRegionType>(addType),
                           mapCenterX, mapCenterZ);
+            status = "System added";
         }
         ImGui::SameLine();
-        if (ImGui::Button("Duplicate")) lab.duplicateSelected();
+        if (ImGui::Button("Duplicate")) {
+            ensureAssisted();
+            if (lab.duplicateSelected() >= 0) status = "System duplicated";
+        }
         ImGui::SameLine();
-        if (ImGui::Button("Delete")) lab.removeSelected();
+        if (ImGui::Button("Delete")) {
+            if (lab.removeSelected()) status = "System deleted";
+        }
         ImGui::Checkbox("Draw Front (click map adds points)", &drawFrontMode);
         ImGui::SameLine();
         ImGui::Checkbox("Show Storm", &es.stormEnabled);
-        ImGui::SliderFloat("Zoom", &mapZoom, 0.15f, 4.0f, "%.2f px/km");
+        ImGui::SliderFloat("Zoom", &mapZoom, 0.12f, 8.0f, "%.2f px/km");
         ImGui::SameLine();
         if (ImGui::Button("Center Selected")) {
             if (const WeatherRegion* sel = lab.selected()) {
@@ -1654,17 +1811,64 @@ void drawWeatherLabTab(Context& ctx) {
         }
         ImGui::SameLine();
         if (ImGui::Button("Center Origin")) { mapCenterX = 0.0f; mapCenterZ = 0.0f; }
+        ImGui::TextDisabled("Map: left=select/drag, middle-drag=pan, wheel=zoom");
+
+        if (!lab.regions().empty()) {
+            ImGui::BeginChild("##WeatherLabRegionList", ImVec2(0, 72), true);
+            for (int ri = 0; ri < static_cast<int>(lab.regions().size()); ++ri) {
+                WeatherRegion& r = lab.regions()[static_cast<size_t>(ri)];
+                ImGui::PushID(ri);
+                ImGui::Checkbox("##enabled", &r.enabled);
+                ImGui::SameLine();
+                char line[128];
+                std::snprintf(line, sizeof(line), "%s  %s  (%.0f, %.0f km)",
+                              weatherRegionTypeDisplayName(r.type),
+                              r.name.c_str(), r.xKm, r.zKm);
+                if (ImGui::Selectable(line, lab.selectedIndex() == ri,
+                                      ImGuiSelectableFlags_AllowOverlap)) {
+                    lab.select(ri);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+        }
 
         if (WeatherRegion* sel = lab.selected()) {
             ImGui::Separator();
-            ImGui::Text("Selected: %s", sel->name.c_str());
+            ImGui::Text("Selected System");
+            char nameBuf[64];
+            std::snprintf(nameBuf, sizeof(nameBuf), "%s", sel->name.c_str());
+            if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf))) {
+                sel->name = nameBuf;
+                sel->sanitize();
+            }
+            int selType = std::clamp(static_cast<int>(sel->type), 0,
+                                     kWeatherRegionTypeCount - 1);
+            if (ImGui::Combo("Type", &selType, kWeatherRegionTypeNames,
+                             kWeatherRegionTypeCount)) {
+                const WeatherRegionType newType =
+                    static_cast<WeatherRegionType>(selType);
+                const bool wasFront = weatherRegionIsFront(sel->type);
+                const bool isFront = weatherRegionIsFront(newType);
+                WeatherRegion converted = WeatherRegion::make(newType, sel->xKm,
+                                                              sel->zKm);
+                converted.name = sel->name;
+                converted.enabled = sel->enabled;
+                if (wasFront && isFront) {
+                    converted.points = sel->points;
+                    converted.pointCount = sel->pointCount;
+                    converted.curvature = sel->curvature;
+                }
+                *sel = converted;
+                sel->sanitize();
+            }
             ImGui::Checkbox("Enabled", &sel->enabled);
             ImGuiComponents::SliderFloatField("Pos X km", &sel->xKm, -1000.0f, 1000.0f, "%.0f");
             ImGuiComponents::SliderFloatField("Pos Z km", &sel->zKm, -1000.0f, 1000.0f, "%.0f");
             ImGuiComponents::SliderFloatField("Extent km", &sel->extentKm, 5.0f, 600.0f, "%.0f");
             ImGuiComponents::SliderFloatField("Width km", &sel->widthKm, 5.0f, 600.0f, "%.0f");
             ImGuiComponents::SliderFloatField("Strength", &sel->strength, 0.0f, 1.5f, "%.2f");
-            ImGuiComponents::SliderFloatField("Direction", &sel->directionDeg, -180.0f, 180.0f, "%.0f");
+            ImGuiComponents::SliderFloatField("Direction", &sel->directionDeg, 0.0f, 360.0f, "%.0f");
             ImGuiComponents::SliderFloatField("Speed km/h", &sel->speedKmh, 0.0f, 150.0f, "%.0f");
             ImGuiComponents::SliderFloatField("Temp Delta", &sel->temperatureDeltaC, -20.0f, 20.0f, "%.1f C");
             ImGuiComponents::SliderFloatField("Humidity Delta", &sel->humidityDelta, -0.6f, 0.6f, "%.2f");
@@ -1675,13 +1879,20 @@ void drawWeatherLabTab(Context& ctx) {
             ImGuiComponents::SliderFloatField("Wind X", &sel->windX, -30.0f, 30.0f, "%.1f");
             ImGuiComponents::SliderFloatField("Wind Z", &sel->windZ, -30.0f, 30.0f, "%.1f");
             ImGuiComponents::SliderFloatField("Curvature", &sel->curvature, -1.0f, 1.0f, "%.2f");
+            if (weatherRegionIsFront(sel->type)) {
+                ImGui::Text("Front points: %d / 8", sel->pointCount);
+                if (ImGui::Button("Clear Points")) {
+                    sel->pointCount = 0;
+                    status = "Front points cleared";
+                }
+            }
             sel->sanitize();
         } else {
             ImGui::TextDisabled("Click a system on the map or add one.");
         }
 
         ImGui::Separator();
-        ImGui::TextUnformatted("Timeline / Experiments");
+        ImGui::TextUnformatted("Timeline / Checkpoints / Experiments");
         ImGui::SetNextItemWidth(100.0f);
         int seedLow = static_cast<int>(es.seed & 0x7fffffffull);
         if (ImGui::InputInt("Seed", &seedLow)) {
@@ -1691,6 +1902,7 @@ void drawWeatherLabTab(Context& ctx) {
         }
         if (ImGui::Button("Capture Checkpoint")) {
             lab.captureCheckpoint(evolution, "Checkpoint");
+            checkpointIndex = static_cast<int>(lab.checkpoints().size()) - 1;
             status = "Checkpoint captured";
         }
         ImGui::SameLine();
@@ -1698,6 +1910,31 @@ void drawWeatherLabTab(Context& ctx) {
             lab.restoreCheckpoint(lab.checkpoints().size() - 1, evolution);
             weather.syncWeatherEvolutionDynamics();
             status = "Checkpoint restored";
+        }
+        if (!lab.checkpoints().empty()) {
+            checkpointIndex = std::clamp(
+                checkpointIndex, 0,
+                static_cast<int>(lab.checkpoints().size()) - 1);
+            ImGui::SetNextItemWidth(180.0f);
+            const char* cpName = lab.checkpoints()[static_cast<size_t>(checkpointIndex)].name.c_str();
+            if (ImGui::BeginCombo("Checkpoint", cpName)) {
+                for (int i = 0; i < static_cast<int>(lab.checkpoints().size()); ++i) {
+                    const bool selected = (i == checkpointIndex);
+                    if (ImGui::Selectable(
+                            lab.checkpoints()[static_cast<size_t>(i)].name.c_str(),
+                            selected)) {
+                        checkpointIndex = i;
+                    }
+                    if (selected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Restore Selected")) {
+                lab.restoreCheckpoint(static_cast<size_t>(checkpointIndex), evolution);
+                weather.syncWeatherEvolutionDynamics();
+                status = "Checkpoint restored";
+            }
         }
         if (ImGui::Button("Capture A")) { lab.captureExperiment(0, evolution); status = "Experiment A captured"; }
         ImGui::SameLine();
@@ -1709,19 +1946,31 @@ void drawWeatherLabTab(Context& ctx) {
         const WeatherLabExperiment& expA = lab.experiment(0);
         const WeatherLabExperiment& expB = lab.experiment(1);
         if (expA.valid && expB.valid) {
-            const WeatherLabSample a = lab.sampleAtmosphere(expA.state, 0.0f, 0.0f, 0.0f);
-            const WeatherLabSample b = lab.sampleAtmosphere(expB.state, 0.0f, 0.0f, 0.0f);
-            ImGui::Text("Compare (A | B | diff):");
+            const WeatherLabSample a = lab.sampleAtmosphere(expA.state, probeX, probeZ, 0.0f);
+            const WeatherLabSample b = lab.sampleAtmosphere(expB.state, probeX, probeZ, 0.0f);
+            ImGui::Text("Compare at probe (A | B | diff):");
             ImGui::Text("  T %.1f | %.1f | %+.1f C", a.temperatureC, b.temperatureC, b.temperatureC - a.temperatureC);
             ImGui::Text("  Humidity %.2f | %.2f | %+.2f", a.humidity, b.humidity, b.humidity - a.humidity);
+            ImGui::Text("  Pressure %.1f | %.1f | %+.1f hPa", a.pressureHpa, b.pressureHpa, b.pressureHpa - a.pressureHpa);
+            ImGui::Text("  Stability %.2f | %.2f | %+.2f", a.stability, b.stability, b.stability - a.stability);
             ImGui::Text("  Cloud dev %.2f | %.2f | %+.2f", a.cloudDevelopment, b.cloudDevelopment, b.cloudDevelopment - a.cloudDevelopment);
             ImGui::Text("  Convection %.2f | %.2f | %+.2f", a.convection, b.convection, b.convection - a.convection);
-            ImGui::Text("  Precip %.2f | %.2f | %+.2f", a.precipitationRate, b.precipitationRate, b.precipitationRate - a.precipitationRate);
+            ImGui::Text("  Precip pot %.2f | %.2f | %+.2f", a.precipitationPotential, b.precipitationPotential, b.precipitationPotential - a.precipitationPotential);
+            ImGui::Text("  Precip rate %.2f | %.2f | %+.2f mm/h", a.precipitationRate, b.precipitationRate, b.precipitationRate - a.precipitationRate);
             ImGui::Text("  Storm %.2f | %.2f | %+.2f", a.stormIntensity, b.stormIntensity, b.stormIntensity - a.stormIntensity);
             ImGui::Text("  Visibility %.1f | %.1f | %+.1f km", a.visibilityKm, b.visibilityKm, b.visibilityKm - a.visibilityKm);
             ImGui::Text("  Wetness %.2f | %.2f | %+.2f", a.surfaceWetness, b.surfaceWetness, b.surfaceWetness - a.surfaceWetness);
         } else {
             ImGui::TextDisabled("Capture A and B to compare experiments numerically.");
+        }
+        {
+            char scenarioBuf[72];
+            std::snprintf(scenarioBuf, sizeof(scenarioBuf), "%s",
+                          lab.name().c_str());
+            if (ImGui::InputText("Scenario Name", scenarioBuf,
+                                 sizeof(scenarioBuf))) {
+                lab.setName(scenarioBuf);
+            }
         }
         ImGui::SetNextItemWidth(210.0f);
         ImGui::InputText("Scenario Path", path, sizeof(path));
@@ -1741,8 +1990,8 @@ void drawWeatherLabTab(Context& ctx) {
     ImGui::EndChild();
 
     // ── Diagnostics row: overlay selector + local sample + cross-section ──
-    ImGui::SetNextItemWidth(200.0f);
-    ImGui::Combo("Field Overlay", &fieldMode, fieldNames, 10);
+    ImGui::SetNextItemWidth(240.0f);
+    ImGui::Combo("Field Overlay", &fieldMode, fieldNames, kFieldCount);
     ImGui::SameLine();
     ImGui::Text("Stage: %s | H %.0f%% T %.1f C P %.0f hPa | Conv %.2f Dev %.2f Rain %.2f Storm %.2f Vis %.1f km",
                 weatherEvolutionStageDisplayName(st.stage),
@@ -1758,51 +2007,137 @@ void drawWeatherLabTab(Context& ctx) {
                 probe.precipitationRate, probe.visibilityKm);
 
     // Vertical cross-section at probe XZ (0..12 km) drawn as diagnostic curves.
-    const float crossW = std::max(320.0f, ImGui::GetContentRegionAvail().x);
-    const float crossH = 180.0f;
+    const float crossW = std::max(360.0f, ImGui::GetContentRegionAvail().x);
+    const float crossH = 210.0f;
     ImGui::BeginChild("##WeatherLabCross", ImVec2(crossW, crossH), true);
     {
         ImVec2 o = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(o, ImVec2(o.x + crossW, o.y + crossH),
-                          IM_COL32(18, 22, 28, 255));
-        dl->AddRect(o, ImVec2(o.x + crossW, o.y + crossH),
-                    IM_COL32(90, 100, 110, 255));
+        const ImVec2 plotMin(o.x + 48.0f, o.y + 10.0f);
+        const ImVec2 plotMax(o.x + crossW - 12.0f, o.y + crossH - 24.0f);
+        dl->AddRectFilled(plotMin, plotMax, IM_COL32(14, 19, 25, 255));
+        dl->AddRect(plotMin, plotMax, IM_COL32(90, 100, 110, 255));
+        // Altitude grid (x axis is altitude 0..12 km).
+        const char* altLabels[] = {"0", "3", "6", "9", "12 km"};
+        for (int i = 0; i < 5; ++i) {
+            const float u = static_cast<float>(i) / 4.0f;
+            const float x = plotMin.x + u * (plotMax.x - plotMin.x);
+            dl->AddLine(ImVec2(x, plotMin.y), ImVec2(x, plotMax.y),
+                        IM_COL32(70, 80, 92, 120), 1.0f);
+            const ImVec2 ts = ImGui::CalcTextSize(altLabels[i]);
+            dl->AddText(ImVec2(x - ts.x * 0.5f, plotMax.y + 5.0f),
+                        IM_COL32(200, 210, 220, 220), altLabels[i]);
+        }
+        for (int i = 0; i < 5; ++i) {
+            const float v = static_cast<float>(i) / 4.0f;
+            const float y = plotMax.y - v * (plotMax.y - plotMin.y);
+            dl->AddLine(ImVec2(plotMin.x, y), ImVec2(plotMax.x, y),
+                        IM_COL32(60, 70, 82, 90), 1.0f);
+        }
         const std::vector<WeatherLabSample> prof =
-            lab.sampleCrossSection(st, probeX, probeZ, 12000.0f, 48);
-        const ImU32 colT = IM_COL32(255, 170, 80, 255);
-        const ImU32 colH = IM_COL32(90, 190, 255, 255);
-        const ImU32 colC = IM_COL32(235, 235, 235, 255);
-        const ImU32 colP = IM_COL32(90, 235, 160, 255);
-        auto plot = [&](ImU32 col, auto valueFn) {
+            lab.sampleCrossSection(st, probeX, probeZ, 12000.0f, 64);
+        auto plotPoint = [&](size_t i, float norm) {
+            const float u = static_cast<float>(i) /
+                            static_cast<float>(prof.size() - 1);
+            const float v = std::clamp(norm, 0.0f, 1.0f);
+            return ImVec2(plotMin.x + u * (plotMax.x - plotMin.x),
+                          plotMax.y - v * (plotMax.y - plotMin.y));
+        };
+        auto plotCurve = [&](ImU32 col, auto normFn, float thickness) {
             ImVec2 prev{};
             for (size_t i = 0; i < prof.size(); ++i) {
-                const float u = static_cast<float>(i) /
-                                static_cast<float>(prof.size() - 1);
-                const float v = std::clamp(valueFn(prof[i]), 0.0f, 1.0f);
-                ImVec2 pt(o.x + u * crossW, o.y + (1.0f - v) * (crossH - 16.0f));
-                if (i > 0) dl->AddLine(prev, pt, col, 1.6f);
+                ImVec2 pt = plotPoint(i, normFn(prof[i]));
+                if (i > 0) dl->AddLine(prev, pt, col, thickness);
                 prev = pt;
             }
         };
-        plot(colT, [](const WeatherLabSample& s) {
+        // Cloud coverage as a translucent area along the bottom of the plot.
+        const ImU32 cloudFill = IM_COL32(225, 233, 245, 38);
+        for (size_t i = 0; i + 1 < prof.size(); ++i) {
+            const float c0 = std::clamp(prof[i].cloudCoverage, 0.0f, 1.0f) * 0.35f;
+            const float c1 = std::clamp(prof[i + 1].cloudCoverage, 0.0f, 1.0f) * 0.35f;
+            const ImVec2 p0 = plotPoint(i, 0.0f);
+            const ImVec2 p1 = plotPoint(i + 1, 0.0f);
+            const ImVec2 q0 = plotPoint(i, c0);
+            const ImVec2 q1 = plotPoint(i + 1, c1);
+            dl->AddQuadFilled(p0, p1, q1, q0, cloudFill);
+        }
+        plotCurve(IM_COL32(255, 170, 80, 255), [](const WeatherLabSample& s) {
             return (s.temperatureC + 20.0f) / 60.0f;
-        });
-        plot(colH, [](const WeatherLabSample& s) {
+        }, 1.8f);
+        plotCurve(IM_COL32(90, 190, 255, 255), [](const WeatherLabSample& s) {
             return s.humidity;
-        });
-        plot(colC, [](const WeatherLabSample& s) {
-            return s.cloudCoverage;
-        });
-        plot(colP, [](const WeatherLabSample& s) {
+        }, 1.8f);
+        plotCurve(IM_COL32(238, 240, 246, 255), [](const WeatherLabSample& s) {
+            return s.cloudDevelopment;
+        }, 1.8f);
+        plotCurve(IM_COL32(90, 235, 160, 255), [](const WeatherLabSample& s) {
             return s.precipitationPotential;
-        });
-        dl->AddText(ImVec2(o.x + 8, o.y + 4),
-                    IM_COL32(240, 240, 240, 230),
-                    "Vertical cross-section (0..12 km): orange=Temp(-20..40C)  blue=RH  white=Cloud  green=PrecipPotential");
+        }, 1.8f);
+        plotCurve(IM_COL32(205, 120, 255, 255), [](const WeatherLabSample& s) {
+            return s.verticalMotion * 0.5f + 0.5f;
+        }, 1.4f);
+        plotCurve(IM_COL32(255, 120, 110, 255), [](const WeatherLabSample& s) {
+            return s.convection / 1.2f;
+        }, 1.4f);
+        // Wind arrows along a lower band (direction + speed 0..20 m/s).
+        for (size_t i = 4; i < prof.size(); i += 8) {
+            const ImVec2 p = plotPoint(i, 0.08f);
+            const float rad = glm::radians(prof[i].windDirDeg);
+            const float len = 5.0f + 11.0f *
+                std::clamp(prof[i].windSpeed / 20.0f, 0.0f, 1.0f);
+            dl->AddLine(p, ImVec2(p.x + std::cos(rad) * len,
+                                  p.y + std::sin(rad) * len),
+                        IM_COL32(255, 230, 120, 230), 1.5f);
+        }
+        // Cloud base/top markers from the diagnostic coverage threshold.
+        float cloudBase = -1.0f, cloudTop = -1.0f;
+        for (const WeatherLabSample& s : prof) {
+            if (s.cloudCoverage >= 0.45f) {
+                if (cloudBase < 0.0f) cloudBase = s.altitudeM;
+                cloudTop = s.altitudeM;
+            }
+        }
+        if (cloudBase >= 0.0f) {
+            const float xb = plotMin.x + (cloudBase / 12000.0f) *
+                                      (plotMax.x - plotMin.x);
+            const float xt = plotMin.x + (cloudTop / 12000.0f) *
+                                      (plotMax.x - plotMin.x);
+            dl->AddLine(ImVec2(xb, plotMin.y), ImVec2(xb, plotMax.y),
+                        IM_COL32(220, 230, 245, 150), 1.0f);
+            dl->AddLine(ImVec2(xt, plotMin.y), ImVec2(xt, plotMax.y),
+                        IM_COL32(220, 230, 245, 150), 1.0f);
+        }
+        char title[192];
+        if (cloudBase >= 0.0f) {
+            std::snprintf(title, sizeof(title),
+                "Vertical cross-section at (%.0f, %.0f km): cloud base %.1f km / top %.1f km",
+                probeX, probeZ, cloudBase * 0.001f, cloudTop * 0.001f);
+        } else {
+            std::snprintf(title, sizeof(title),
+                "Vertical cross-section at (%.0f, %.0f km): no cloud layer above threshold",
+                probeX, probeZ);
+        }
+        dl->AddText(ImVec2(o.x + 6.0f, o.y + 2.0f),
+                    IM_COL32(240, 244, 250, 240), title);
+        dl->AddText(ImVec2(plotMin.x + 4.0f, plotMax.y - 18.0f),
+                    IM_COL32(255, 180, 90, 235), "T");
+        dl->AddText(ImVec2(plotMin.x + 18.0f, plotMax.y - 18.0f),
+                    IM_COL32(90, 190, 255, 235), "RH");
+        dl->AddText(ImVec2(plotMin.x + 42.0f, plotMax.y - 18.0f),
+                    IM_COL32(238, 240, 246, 235), "Cloud");
+        dl->AddText(ImVec2(plotMin.x + 84.0f, plotMax.y - 18.0f),
+                    IM_COL32(90, 235, 160, 235), "Ppot");
+        dl->AddText(ImVec2(plotMin.x + 122.0f, plotMax.y - 18.0f),
+                    IM_COL32(205, 120, 255, 235), "Vert");
+        dl->AddText(ImVec2(plotMin.x + 158.0f, plotMax.y - 18.0f),
+                    IM_COL32(255, 120, 110, 235), "Conv");
+        dl->AddText(ImVec2(plotMin.x + 194.0f, plotMax.y - 18.0f),
+                    IM_COL32(255, 230, 120, 235), "Wind");
         ImGui::Dummy(ImVec2(crossW, crossH));
     }
     ImGui::EndChild();
 }
+
 
 } // namespace weather_ui

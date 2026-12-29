@@ -49,6 +49,18 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     src/world/weather/WeatherSeason.cpp \
     src/world/weather/WeatherState.cpp \
     src/world/weather/WeatherSystem.cpp \
+    src/world/weather/AtmosphereScaleMode.cpp \
+    src/world/weather/CloudDynamicsSettings.cpp \
+    src/world/weather/CloudMorphologyProfile.cpp \
+    src/world/weather/CloudMorphologySettings.cpp \
+    src/world/weather/WeatherEvolution.cpp \
+    src/world/weather/WeatherEvolutionMode.cpp \
+    src/world/weather/WeatherEvolutionSettings.cpp \
+    src/world/weather/WeatherEvolutionStage.cpp \
+    src/world/weather/WeatherLabModel.cpp \
+    src/world/weather/WeatherRegion.cpp \
+    src/world/weather/WeatherRegionType.cpp \
+    src/world/weather/WeatherScenario.cpp \
     src/world/weather/WaterProfiles.cpp \
     src/world/weather/PrecipitationKind.cpp \
     src/world/weather/PrecipitationSettings.cpp \

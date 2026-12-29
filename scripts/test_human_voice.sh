@@ -112,6 +112,18 @@ MAPFILE="$BUILD_DIR/sources.txt"
         src/world/scenes/document/SceneDocumentLibrary.cpp \
         src/world/scenes/document/GeoReferenceDocument.cpp \
         src/world/weather/WeatherSystem.cpp \
+        src/world/weather/AtmosphereScaleMode.cpp \
+        src/world/weather/CloudDynamicsSettings.cpp \
+        src/world/weather/CloudMorphologyProfile.cpp \
+        src/world/weather/CloudMorphologySettings.cpp \
+        src/world/weather/WeatherEvolution.cpp \
+        src/world/weather/WeatherEvolutionMode.cpp \
+        src/world/weather/WeatherEvolutionSettings.cpp \
+        src/world/weather/WeatherEvolutionStage.cpp \
+        src/world/weather/WeatherLabModel.cpp \
+        src/world/weather/WeatherRegion.cpp \
+        src/world/weather/WeatherRegionType.cpp \
+        src/world/weather/WeatherScenario.cpp \
         src/world/weather/WaterProfiles.cpp \
         src/world/weather/PrecipitationKind.cpp \
         src/world/weather/PrecipitationSettings.cpp \

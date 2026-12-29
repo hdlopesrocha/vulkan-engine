@@ -116,6 +116,11 @@ void WeatherEvolution::step(float h, float ambientTempC,
     const float rPress = nextRandom() - 0.5f;
     const float rHum = nextRandom() - 0.5f;
     const float rVert = nextRandom() - 0.5f;
+    // DirectOverride explicitly forces the atmosphere toward the target
+    // conditions for controlled laboratory experiments; the slow relaxation
+    // path remains for Natural/Assisted evolution.
+    const float modeRate = settings_.mode == WeatherEvolutionMode::DirectOverride
+        ? 5.0f : 1.0f;
 
     float nx = 1.0f, nz = 0.0f;
     frontNormal(settings_, nx, nz);
@@ -131,12 +136,13 @@ void WeatherEvolution::step(float h, float ambientTempC,
     const float targetTemp = ambientTempC + settings_.temperatureOffsetC
         + state_.forcingTemperatureC
         - 2.5f * stormInfluence - 1.5f * frontInfluence + rTemp * 0.12f;
-    relax(state_.temperatureC, std::clamp(targetTemp, -60.0f, 55.0f), 0.05f, h);
+    relax(state_.temperatureC, std::clamp(targetTemp, -60.0f, 55.0f),
+          0.05f * modeRate, h);
     const float targetPressure = 1013.0f + settings_.pressureOffsetHpa
         + state_.forcingPressureHpa
         - 7.0f * stormInfluence - 3.0f * frontInfluence + rPress * 0.30f;
     relax(state_.pressureHpa, std::clamp(targetPressure, 850.0f, 1080.0f),
-          0.06f, h);
+          0.06f * modeRate, h);
     const float targetStability = clamp01(settings_.stability
         + 0.25f * stormInfluence - 0.15f * frontInfluence);
     relax(state_.stability, targetStability, 0.05f, h);
@@ -149,7 +155,7 @@ void WeatherEvolution::step(float h, float ambientTempC,
         + 0.010f * state_.surfaceWetness + state_.forcingHumidity
         - 0.15f * (state_.precipitationRate / 4.0f) + rHum * 0.02f);
     relax(state_.humidity, targetHumidity,
-          0.04f + 0.02f * settings_.cloudFormationRate, h);
+          (0.04f + 0.02f * settings_.cloudFormationRate) * modeRate, h);
 
     // ── Vertical motion / convection ───────────────────────────────────
     const float instability = clamp01(1.0f - state_.stability);
@@ -160,7 +166,7 @@ void WeatherEvolution::step(float h, float ambientTempC,
                             (0.5f + 0.5f * state_.stormIntensity);
     const float targetVertical =
         std::clamp(thermal + downdraft + rVert * 0.03f, -1.0f, 1.0f);
-    relax(state_.verticalMotion, targetVertical, 0.15f, h);
+    relax(state_.verticalMotion, targetVertical, 0.15f * modeRate, h);
 
     const float convDrive = settings_.convectiveActivity *
         (0.30f + 0.70f * dayFactor) *
@@ -170,7 +176,7 @@ void WeatherEvolution::step(float h, float ambientTempC,
     const float convTarget = clamp01(convDrive + state_.forcingConvection
                                      + 0.35f * frontInfluence
                                      + 0.25f * stormInfluence);
-    relax(state_.convection, convTarget, 0.10f, h);
+    relax(state_.convection, convTarget, 0.10f * modeRate, h);
 
     // ── Cloud water / development ──────────────────────────────────────
     const float condensation =

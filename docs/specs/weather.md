@@ -124,14 +124,19 @@ distance, density structure and SDF/density consistency. Full design and proof a
 to 16 editable `WeatherRegion` systems in world-space kilometres: high/low
 pressure, cold/warm/stationary/occluded fronts (with up to 8 map polyline
 points and curvature), storm cells, convective cells, precipitation regions and
-wind zones. `applyForcing()` runs before the fixed-step evolution and sums
+wind zones; multi-point fronts derive their centre and normal from the
+polyline and drive polyline-aware map influence. `applyForcing()` runs before
+the fixed-step evolution and sums
 region deltas into a new external-forcing block on `WeatherEvolutionState`
 (consumed by temperature/pressure/humidity/vertical/convection/wind/
 precipitation target equations); the strongest enabled front configures the
 shared front line/strength/speed and the strongest storm cell drives the
 shared storm centre/radius/strength, so map changes affect the actual cloud
-weather field/renderer. Fronts advance at their authored speed and storm cells
-advect with wind. `sampleAtmosphere()`/`sampleCrossSection()` compose live
+weather field/renderer. Fronts advance along their normal in simulation time (scaled by time
+scale) and storm cells advect with wind; when the last enabled front/storm
+region is removed or disabled, the shadowed authored scalar baseline settings
+and state are restored. DirectOverride accelerates relaxation toward the
+forced atmosphere targets for controlled experiments. `sampleAtmosphere()`/`sampleCrossSection()` compose live
 state + spatial region influence + altitude lapse into diagnostic fields with
 real units; checkpoints capture/restore settings, full state (RNG/wetness) and
 regions; A/B experiments capture/apply/compare configurations; versioned JSON

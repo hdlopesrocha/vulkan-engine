@@ -82,7 +82,17 @@ void testRegionsAndModel() {
     storm.pointCount = 1;
     storm.sanitize();
     check(nearf(storm.xKm, 1.0f) && nearf(storm.zKm, 2.0f),
-          "front point 0 seeds region position");
+          "single front point seeds region position");
+
+    WeatherRegion poly = WeatherRegion::make(WeatherRegionType::ColdFront, 0.0f, 0.0f);
+    poly.points[0] = glm::vec2(0.0f, -20.0f);
+    poly.points[1] = glm::vec2(0.0f, 20.0f);
+    poly.pointCount = 2;
+    poly.sanitize();
+    check(nearf(poly.xKm, 0.0f) && nearf(poly.zKm, 0.0f),
+          "front polyline centroid maps region centre");
+    check(nearf(poly.directionDeg, 0.0f, 1.0f),
+          "front polyline normal derives direction (0 deg for +Z line)");
 
     WeatherLabModel lab;
     const int a = lab.addRegion(WeatherRegionType::LowPressure, 50.0f, 20.0f);
@@ -235,6 +245,52 @@ void testForcingEffects() {
     check(nearf(offEvo.state().pressureHpa, pressure0) &&
               nearf(offEvo.state().forcingPressureHpa, 0.0f),
           "disabled evolution ignores lab region forcing");
+
+    // Removing the last charted front/storm restores the authored baseline
+    // instead of leaving the scalar front/storm override stuck on.
+    WeatherEvolutionSettings baseSettings = base;
+    baseSettings.frontEnabled = false;
+    baseSettings.stormEnabled = false;
+    WeatherEvolution evo;
+    evo.configure(baseSettings);
+    WeatherLabModel restoreLab;
+    restoreLab.addRegion(WeatherRegionType::ColdFront, 15.0f, 0.0f);
+    restoreLab.regions()[0].strength = 0.9f;
+    restoreLab.applyForcing(evo, 0.05f);
+    check(evo.settings().frontEnabled, "front region enables scalar front");
+    restoreLab.addRegion(WeatherRegionType::StormCell, 5.0f, 5.0f);
+    restoreLab.regions()[1].strength = 0.8f;
+    restoreLab.applyForcing(evo, 0.05f);
+    check(evo.settings().stormEnabled, "storm region enables scalar storm");
+    restoreLab.clearRegions();
+    restoreLab.applyForcing(evo, 0.05f);
+    check(!evo.settings().frontEnabled && !evo.settings().stormEnabled,
+          "removing all front/storm regions restores baseline settings");
+    check(nearf(evo.state().frontStrength, 0.0f) &&
+              nearf(evo.state().forcingPressureHpa, 0.0f),
+          "removal clears region state forcing");
+
+    // DirectOverride forces target conditions faster than Natural evolution.
+    WeatherEvolutionSettings natural = base;
+    natural.mode = WeatherEvolutionMode::Natural;
+    natural.humidity = 0.2f;
+    WeatherEvolution naturalEvo;
+    naturalEvo.configure(natural);
+    WeatherEvolution overrideEvo;
+    WeatherEvolutionSettings over = natural;
+    over.mode = WeatherEvolutionMode::DirectOverride;
+    overrideEvo.configure(over);
+    WeatherLabModel overLab;
+    overLab.addRegion(WeatherRegionType::LowPressure, 0.0f, 0.0f);
+    overLab.regions()[0].humidityDelta = 0.4f;
+    overLab.regions()[0].strength = 1.0f;
+    for (int i = 0; i < 20; ++i) {
+        overLab.applyForcing(overrideEvo, 0.05f);
+        overrideEvo.update(0.05f, 18.0f, 0.55f, 4.0f, 1.0f, 1.0f);
+        naturalEvo.update(0.05f, 18.0f, 0.55f, 4.0f, 1.0f, 1.0f);
+    }
+    check(overrideEvo.state().humidity > naturalEvo.state().humidity + 0.02f,
+          "DirectOverride converges faster toward region forcing");
 }
 
 void testDiagnosticsAndReplay() {
@@ -361,6 +417,17 @@ void testDiagnosticsAndReplay() {
     WeatherLabModel minLab;
     check(minLab.deserialize(minimal, minEvo, &err),
           "minimal scenario with optional fields loads");
+    lab.setName("Storm Passage Test");
+    check(lab.name() == "Storm Passage Test", "scenario name setter");
+    std::string err2;
+    const std::string pathName = "logs/weather-lab/cpu/lab_name.vkweatherlab";
+    check(lab.saveScenario(pathName, evo, &err2), "save named scenario");
+    WeatherEvolution namedEvo;
+    namedEvo.configure(loadedDefaults);
+    WeatherLabModel namedLab;
+    check(namedLab.loadScenario(pathName, namedEvo, &err2) &&
+              namedLab.name() == "Storm Passage Test",
+          "scenario name persists through JSON");
     lab.resetAll();
     check(lab.regions().empty() && lab.checkpoints().empty() &&
               !lab.experiment(0).valid && !lab.experiment(1).valid,

@@ -108,7 +108,29 @@ void WeatherRegion::sanitize() {
         points[static_cast<size_t>(i)].y =
             std::clamp(points[static_cast<size_t>(i)].y, -100000.0f, 100000.0f);
     }
-    if (pointCount >= 1) {
+    if (pointCount >= 2) {
+        // A drawn polyline defines the system centre and normal from its
+        // world-space control points so the map and simulation stay aligned.
+        glm::vec2 centroid(0.0f);
+        for (int i = 0; i < pointCount; ++i) {
+            centroid += points[static_cast<size_t>(i)];
+        }
+        centroid /= static_cast<float>(pointCount);
+        xKm = centroid.x;
+        zKm = centroid.y;
+        const glm::vec2 chord = points[static_cast<size_t>(pointCount - 1)] -
+                                points[0];
+        const float len = std::sqrt(chord.x * chord.x + chord.y * chord.y);
+        if (len > 1.0e-3f) {
+            // Normal is chord rotated -90 degrees: a +Z line has normal +X
+            // (matching the scalar front convention directionDeg == 0).
+            const float nX = chord.y / len;
+            const float nZ = -chord.x / len;
+            float deg = std::atan2(nZ, nX) * 57.2957795f;
+            if (deg < 0.0f) deg += 360.0f;
+            directionDeg = deg;
+        }
+    } else if (pointCount == 1) {
         xKm = points[0].x;
         zKm = points[0].y;
     }

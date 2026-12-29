@@ -327,6 +327,39 @@ bool parseRegions(const Value& arr, std::vector<WeatherRegion>& regions) {
     return true;
 }
 
+float frontRegionInfluence(const WeatherRegion& r, float xKm, float zKm) {
+    const float s = std::clamp(r.strength, 0.0f, 1.5f);
+    if (r.pointCount >= 2) {
+        const float width = std::max(r.widthKm, 10.0f);
+        float best = 0.0f;
+        for (int i = 0; i + 1 < r.pointCount; ++i) {
+            const glm::vec2 a = r.points[static_cast<size_t>(i)];
+            const glm::vec2 b = r.points[static_cast<size_t>(i + 1)];
+            const glm::vec2 ab = b - a;
+            const float len2 = ab.x * ab.x + ab.y * ab.y;
+            float t = 0.0f;
+            if (len2 > 1.0e-6f) {
+                t = std::clamp(((xKm - a.x) * ab.x + (zKm - a.y) * ab.y) /
+                                   len2,
+                               0.0f, 1.0f);
+            }
+            const float dx = xKm - (a.x + ab.x * t);
+            const float dz = zKm - (a.y + ab.y * t);
+            const float d2 = dx * dx + dz * dz;
+            best = std::max(best, std::exp(-d2 / (width * width)));
+        }
+        return s * best;
+    }
+    const float rad = r.directionDeg * 0.017453292519943295f;
+    const float nx = std::cos(rad), nz = std::sin(rad);
+    const float dNormal = (xKm - r.xKm) * nx + (zKm - r.zKm) * nz;
+    const float dTangent = (xKm - r.xKm) * (-nz) + (zKm - r.zKm) * nx;
+    const float width = std::max(r.widthKm, 10.0f);
+    const float tangent = std::max(r.extentKm, 10.0f);
+    return s * std::exp(-(dNormal / width) * (dNormal / width)) *
+           std::exp(-(dTangent / tangent) * (dTangent / tangent) * 0.5f);
+}
+
 Value serializeCheckpoint(const WeatherLabCheckpoint& cp) {
     Value o = jobject();
     documentJsonSetMember(o, "name", jstr(cp.name));
@@ -402,6 +435,15 @@ void WeatherLabModel::clearRegions() {
     selected_ = -1;
 }
 
+void WeatherLabModel::setName(const std::string& name) {
+    if (name.empty()) {
+        name_ = "Weather Lab Experiment";
+    } else {
+        name_ = name;
+        if (name_.size() > 72) name_.resize(72);
+    }
+}
+
 void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds) {
     WeatherEvolutionSettings& settings = evolution.settings();
     WeatherEvolutionState& state = evolution.state();
@@ -414,9 +456,32 @@ void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds)
     state.forcingWindX = 0.0f;
     state.forcingWindZ = 0.0f;
     state.forcingPrecipitation = 0.0f;
-    if (settings.mode == WeatherEvolutionMode::Disabled) return;
+    if (settings.mode == WeatherEvolutionMode::Disabled) {
+        // Leave the renderer untouched and unwind any scalar override.
+        if (frontBaseline_.active) {
+            settings.frontEnabled = frontBaseline_.enabled;
+            settings.frontDirectionDeg = frontBaseline_.directionDeg;
+            settings.frontSpeedKmh = frontBaseline_.speedKmh;
+            settings.frontWidthKm = frontBaseline_.widthKm;
+            settings.frontStrength = frontBaseline_.strength;
+            settings.frontInitialPositionKm = frontBaseline_.initialPositionKm;
+            state.frontPositionKm = frontBaseline_.statePositionKm;
+            state.frontStrength = frontBaseline_.stateStrength;
+            frontBaseline_.active = false;
+        }
+        if (stormBaseline_.active) {
+            settings.stormEnabled = stormBaseline_.enabled;
+            settings.stormInitialStrength = stormBaseline_.initialStrength;
+            settings.stormRadiusKm = stormBaseline_.radiusKm;
+            state.stormCenterXKm = stormBaseline_.centerXKm;
+            state.stormCenterZKm = stormBaseline_.centerZKm;
+            stormBaseline_.active = false;
+        }
+        return;
+    }
 
     const float dt = std::max(dtSeconds, 0.0f);
+    const float simDt = dt * std::clamp(settings.timeScale, 0.0f, 20.0f);
     float pressure = 0.0f, temp = 0.0f, humidity = 0.0f, vertical = 0.0f;
     float convection = 0.0f, windX = 0.0f, windZ = 0.0f, precip = 0.0f;
     int bestFront = -1;
@@ -443,7 +508,7 @@ void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds)
             // map points follow so map and simulation stay synchronized.
             const float rad = r.directionDeg * 0.017453292519943295f;
             const float nx = std::cos(rad), nz = std::sin(rad);
-            const float step = r.speedKmh * dt / 3600.0f;
+            const float step = r.speedKmh * simDt / 3600.0f;
             r.xKm += nx * step;
             r.zKm += nz * step;
             for (int p = 0; p < r.pointCount; ++p) {
@@ -455,9 +520,9 @@ void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds)
                 bestFront = static_cast<int>(i);
             }
         } else if (r.type == WeatherRegionType::StormCell) {
-            // Storm cell advects with the evolved wind.
-            r.xKm += state.windX * dt * 0.001f;
-            r.zKm += state.windZ * dt * 0.001f;
+            // Storm cell advects with the evolved wind (simulation time).
+            r.xKm += state.windX * simDt * 0.001f;
+            r.zKm += state.windZ * simDt * 0.001f;
             if (s > bestStormStrength) {
                 bestStormStrength = s;
                 bestStorm = static_cast<int>(i);
@@ -474,6 +539,17 @@ void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds)
     state.forcingPrecipitation = std::clamp(precip, -0.4f, 0.9f);
 
     if (bestFront >= 0) {
+        if (!frontBaseline_.active) {
+            frontBaseline_.active = true;
+            frontBaseline_.enabled = settings.frontEnabled;
+            frontBaseline_.directionDeg = settings.frontDirectionDeg;
+            frontBaseline_.speedKmh = settings.frontSpeedKmh;
+            frontBaseline_.widthKm = settings.frontWidthKm;
+            frontBaseline_.strength = settings.frontStrength;
+            frontBaseline_.initialPositionKm = settings.frontInitialPositionKm;
+            frontBaseline_.statePositionKm = state.frontPositionKm;
+            frontBaseline_.stateStrength = state.frontStrength;
+        }
         WeatherRegion& r = regions_[static_cast<size_t>(bestFront)];
         settings.frontEnabled = true;
         settings.frontDirectionDeg = r.directionDeg;
@@ -485,8 +561,26 @@ void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds)
         settings.frontInitialPositionKm = signedPos;
         state.frontPositionKm = signedPos;
         state.frontStrength = std::clamp(r.strength, 0.0f, 1.0f);
+    } else if (frontBaseline_.active) {
+        settings.frontEnabled = frontBaseline_.enabled;
+        settings.frontDirectionDeg = frontBaseline_.directionDeg;
+        settings.frontSpeedKmh = frontBaseline_.speedKmh;
+        settings.frontWidthKm = frontBaseline_.widthKm;
+        settings.frontStrength = frontBaseline_.strength;
+        settings.frontInitialPositionKm = frontBaseline_.initialPositionKm;
+        state.frontPositionKm = frontBaseline_.statePositionKm;
+        state.frontStrength = frontBaseline_.stateStrength;
+        frontBaseline_.active = false;
     }
     if (bestStorm >= 0) {
+        if (!stormBaseline_.active) {
+            stormBaseline_.active = true;
+            stormBaseline_.enabled = settings.stormEnabled;
+            stormBaseline_.initialStrength = settings.stormInitialStrength;
+            stormBaseline_.radiusKm = settings.stormRadiusKm;
+            stormBaseline_.centerXKm = state.stormCenterXKm;
+            stormBaseline_.centerZKm = state.stormCenterZKm;
+        }
         WeatherRegion& r = regions_[static_cast<size_t>(bestStorm)];
         settings.stormEnabled = true;
         settings.stormRadiusKm = r.extentKm;
@@ -496,6 +590,13 @@ void WeatherLabModel::applyForcing(WeatherEvolution& evolution, float dtSeconds)
         state.stormRadiusKm = r.extentKm;
         state.stormIntensity =
             std::max(state.stormIntensity, std::clamp(r.strength, 0.0f, 1.0f));
+    } else if (stormBaseline_.active) {
+        settings.stormEnabled = stormBaseline_.enabled;
+        settings.stormInitialStrength = stormBaseline_.initialStrength;
+        settings.stormRadiusKm = stormBaseline_.radiusKm;
+        state.stormCenterXKm = stormBaseline_.centerXKm;
+        state.stormCenterZKm = stormBaseline_.centerZKm;
+        stormBaseline_.active = false;
     }
 }
 
@@ -538,14 +639,7 @@ WeatherLabSample WeatherLabModel::sampleAtmosphere(
         const float s = std::clamp(r.strength, 0.0f, 1.5f);
         float infl = 0.0f;
         if (weatherRegionIsFront(r.type)) {
-            const float rad = r.directionDeg * 0.017453292519943295f;
-            const float nx = std::cos(rad), nz = std::sin(rad);
-            const float dNormal = (xKm - r.xKm) * nx + (zKm - r.zKm) * nz;
-            const float dTangent = (xKm - r.xKm) * (-nz) + (zKm - r.zKm) * nx;
-            const float width = std::max(r.widthKm, 10.0f);
-            const float tangent = std::max(r.extentKm, 10.0f);
-            infl = s * std::exp(-(dNormal / width) * (dNormal / width)) *
-                   std::exp(-(dTangent / tangent) * (dTangent / tangent) * 0.5f);
+            infl = frontRegionInfluence(r, xKm, zKm);
             frontInfl = std::max(frontInfl, infl);
         } else {
             const float dx = xKm - r.xKm;
@@ -680,10 +774,31 @@ std::string WeatherLabModel::serialize(const WeatherEvolution& evolution) const 
     Value root = jobject();
     documentJsonSetMember(root, "format", jstr("vkweatherlab"));
     documentJsonSetMember(root, "version", jnum(1.0));
-    documentJsonSetMember(root, "name", jstr("Weather Lab Experiment"));
+    documentJsonSetMember(root, "name", jstr(name_));
     documentJsonSetMember(root, "settings",
                           serializeSettingsValue(evolution.settings()));
     documentJsonSetMember(root, "state", serializeStateValue(evolution.state()));
+    Value base = jobject();
+    documentJsonSetMember(base, "frontActive", jbool(frontBaseline_.active));
+    documentJsonSetMember(base, "frontEnabled", jbool(frontBaseline_.enabled));
+    documentJsonSetMember(base, "frontDirectionDeg", jnum(frontBaseline_.directionDeg));
+    documentJsonSetMember(base, "frontSpeedKmh", jnum(frontBaseline_.speedKmh));
+    documentJsonSetMember(base, "frontWidthKm", jnum(frontBaseline_.widthKm));
+    documentJsonSetMember(base, "frontStrength", jnum(frontBaseline_.strength));
+    documentJsonSetMember(base, "frontInitialPositionKm",
+                          jnum(frontBaseline_.initialPositionKm));
+    documentJsonSetMember(base, "frontStatePositionKm",
+                          jnum(frontBaseline_.statePositionKm));
+    documentJsonSetMember(base, "frontStateStrength",
+                          jnum(frontBaseline_.stateStrength));
+    documentJsonSetMember(base, "stormActive", jbool(stormBaseline_.active));
+    documentJsonSetMember(base, "stormEnabled", jbool(stormBaseline_.enabled));
+    documentJsonSetMember(base, "stormInitialStrength",
+                          jnum(stormBaseline_.initialStrength));
+    documentJsonSetMember(base, "stormRadiusKm", jnum(stormBaseline_.radiusKm));
+    documentJsonSetMember(base, "stormCenterXKm", jnum(stormBaseline_.centerXKm));
+    documentJsonSetMember(base, "stormCenterZKm", jnum(stormBaseline_.centerZKm));
+    documentJsonSetMember(root, "baseline", std::move(base));
     documentJsonSetMember(root, "regions", serializeRegionsValue(regions_));
     Value cps = jarray();
     for (const WeatherLabCheckpoint& cp : checkpoints_) {
@@ -717,6 +832,8 @@ bool WeatherLabModel::deserialize(const std::string& json,
         if (error) *error = "unsupported weather lab version";
         return false;
     }
+    std::string scenarioName = name_;
+    readStr(root, "name", scenarioName);
     WeatherEvolutionSettings settings = evolution.settings();
     WeatherEvolutionState state = evolution.state();
     const Value* settingsNode = documentJsonMember(root, "settings");
@@ -735,6 +852,7 @@ bool WeatherLabModel::deserialize(const std::string& json,
         if (error) *error = "invalid regions block";
         return false;
     }
+    if (regions.size() > 16) regions.resize(16);
     std::vector<WeatherLabCheckpoint> checkpoints;
     const Value* cpsNode = documentJsonMember(root, "checkpoints");
     if (cpsNode && cpsNode->isArray()) {
@@ -749,7 +867,29 @@ bool WeatherLabModel::deserialize(const std::string& json,
             const Value* rNode = documentJsonMember(node, "regions");
             if (rNode) parseRegions(*rNode, cp.regions);
             checkpoints.push_back(std::move(cp));
+            if (checkpoints.size() >= 16) break;
         }
+    }
+    BaselineFront parsedFront;
+    BaselineStorm parsedStorm;
+    const Value* baseNode = documentJsonMember(root, "baseline");
+    if (baseNode && baseNode->isObject()) {
+        readBoolVal(*baseNode, "frontActive", parsedFront.active);
+        readBoolVal(*baseNode, "frontEnabled", parsedFront.enabled);
+        readNum(*baseNode, "frontDirectionDeg", parsedFront.directionDeg);
+        readNum(*baseNode, "frontSpeedKmh", parsedFront.speedKmh);
+        readNum(*baseNode, "frontWidthKm", parsedFront.widthKm);
+        readNum(*baseNode, "frontStrength", parsedFront.strength);
+        readNum(*baseNode, "frontInitialPositionKm",
+                parsedFront.initialPositionKm);
+        readNum(*baseNode, "frontStatePositionKm", parsedFront.statePositionKm);
+        readNum(*baseNode, "frontStateStrength", parsedFront.stateStrength);
+        readBoolVal(*baseNode, "stormActive", parsedStorm.active);
+        readBoolVal(*baseNode, "stormEnabled", parsedStorm.enabled);
+        readNum(*baseNode, "stormInitialStrength", parsedStorm.initialStrength);
+        readNum(*baseNode, "stormRadiusKm", parsedStorm.radiusKm);
+        readNum(*baseNode, "stormCenterXKm", parsedStorm.centerXKm);
+        readNum(*baseNode, "stormCenterZKm", parsedStorm.centerZKm);
     }
     settings.sanitize();
     evolution.settings() = settings;
@@ -758,6 +898,12 @@ bool WeatherLabModel::deserialize(const std::string& json,
     regions_ = std::move(regions);
     checkpoints_ = std::move(checkpoints);
     selected_ = regions_.empty() ? -1 : 0;
+    name_ = scenarioName.empty() ? "Weather Lab Experiment" : scenarioName;
+    if (name_.size() > 72) name_.resize(72);
+    frontBaseline_ = parsedFront;
+    stormBaseline_ = parsedStorm;
+    experiments_[0] = WeatherLabExperiment{};
+    experiments_[1] = WeatherLabExperiment{};
     return true;
 }
 
@@ -791,9 +937,12 @@ bool WeatherLabModel::loadScenario(const std::string& path,
 }
 
 void WeatherLabModel::resetAll() {
+    name_ = "Weather Lab Experiment";
     regions_.clear();
     selected_ = -1;
     checkpoints_.clear();
     experiments_[0] = WeatherLabExperiment{};
     experiments_[1] = WeatherLabExperiment{};
+    frontBaseline_ = BaselineFront{};
+    stormBaseline_ = BaselineStorm{};
 }
