@@ -101,6 +101,7 @@ void OpenWorldTerrainSettings::sanitize() {
     worldGenesis.sanitize();
     surfaceFormation.sanitize();
     geologicalTime.sanitize();
+    hydrologicalEvolution.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -427,6 +428,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         timeNode && timeNode->isObject()) {
         geologicalTime.fromJson(*timeNode);
     }
+    if (const geojson::Value* hydroEvo = node.find("hydrologicalEvolution");
+        hydroEvo && hydroEvo->isObject()) {
+        hydrologicalEvolution.fromJson(*hydroEvo);
+    }
     sanitize();
 }
 
@@ -454,6 +459,8 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     documentJsonSetMember(root, "worldGenesis", worldGenesis.toJson());
     documentJsonSetMember(root, "surfaceFormation", surfaceFormation.toJson());
     documentJsonSetMember(root, "geologicalTime", geologicalTime.toJson());
+    documentJsonSetMember(root, "hydrologicalEvolution",
+                          hydrologicalEvolution.toJson());
     return root;
 }
 
@@ -472,6 +479,7 @@ WorldGenerationConfig OpenWorldTerrainSettings::toWorldGenerationConfig() const 
     config.erosion = erosion;
     config.surfaceFormation = surfaceFormation;
     config.geologicalTime = geologicalTime;
+    config.hydrologicalEvolution = hydrologicalEvolution;
     config.ecosystem = ecosystem;
     config.bounds = BoundingBox(
         glm::vec3(-OpenWorldTerrainConfig::kHalfExtent,

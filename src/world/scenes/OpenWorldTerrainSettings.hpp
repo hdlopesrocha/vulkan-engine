@@ -11,6 +11,7 @@
 #include "src/world/environment/SurfaceFormationConfig.hpp"
 #include "src/world/worldgen/WorldGenesisConfig.hpp"
 #include "src/world/geotime/GeologicalTimelineConfig.hpp"
+#include "src/world/hydrology/HydrologyEvolutionConfig.hpp"
 #include "src/world/erosion/ErosionConfig.hpp"
 #include "src/world/linear/LinearFeatureConfig.hpp"
 #include "src/world/vegetation/VegetationDensityConfig.hpp"
@@ -54,6 +55,9 @@ struct OpenWorldTerrainSettings {
     // Optional Phase 12 geological time machine timeline/history. Disabled by
     // default for exact legacy terrain parity.
     GeologicalTimelineConfig geologicalTime;
+    // Optional Phase 13 dynamic hydrological landscape evolution. Disabled by
+    // default for exact legacy parity.
+    HydrologyEvolutionConfig hydrologicalEvolution;
 
     OpenWorldTerrainSettings();
 

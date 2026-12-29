@@ -1358,6 +1358,24 @@ std::shared_ptr<const GeologicalState> SceneDocumentScene::geologicalState()
         ? impl_->activeComponent->geologicalState() : nullptr;
 }
 
+std::shared_ptr<const HydrologyEvolutionResult>
+SceneDocumentScene::hydrologicalEvolution() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->hydrologicalEvolution() : nullptr;
+}
+
+std::shared_ptr<const HydrologyEvolutionField>
+SceneDocumentScene::hydrologyEvolutionField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->hydrologyEvolutionField() : nullptr;
+}
+
+std::shared_ptr<const HydrologyEvolvedTerrainSurface>
+SceneDocumentScene::hydrologicalEvolvedSurface() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->hydrologicalEvolvedSurface() : nullptr;
+}
+
 IEventHandler* SceneDocumentScene::eventHandler() {
     return impl_->activeComponent
         ? impl_->activeComponent->eventHandler() : nullptr;

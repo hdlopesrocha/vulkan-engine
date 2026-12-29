@@ -23,6 +23,10 @@
 #include "src/world/geotime/GeologicalEvolutionResult.hpp"
 #include "src/world/geotime/GeologicalCrossSectionSettings.hpp"
 #include "src/world/geotime/GeologicalDebugMap.hpp"
+#include "src/world/hydrology/HydrologyEvolutionResult.hpp"
+#include "src/world/hydrology/HydrologyEvolutionDebugMap.hpp"
+#include "src/world/hydrology/HydrologyEvolutionDebugChannel.hpp"
+#include "src/world/hydrology/HydrologyLandscapePreset.hpp"
 #include "src/world/worldgen/WorldGenerationManifest.hpp"
 #include "src/world/worldgen/WorldGenerationProgress.hpp"
 
@@ -188,6 +192,19 @@ public:
         return geologicalEvolution_;
     }
 
+    // Read-only Phase 13 dynamic hydrological landscape result.
+    void setHydrologicalEvolution(
+        std::shared_ptr<const HydrologyEvolutionResult> evolution) {
+        if (hydroEvolution_.get() != evolution.get()) {
+            hydroEvolution_ = std::move(evolution);
+            hydroEvoDebugMapDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const HydrologyEvolutionResult>&
+    hydrologicalEvolution() const {
+        return hydroEvolution_;
+    }
+
     // Phase 9 live Open World atmosphere/sky/weather controls. These pointers
     // borrow the active scene's live renderer/weather blocks; null disables
     // the corresponding section gracefully.
@@ -216,6 +233,7 @@ private:
     void drawVegetationDensityControls(bool& changed);
     void drawLinearFeatureControls(bool& changed);
     void drawHydrologyControls(bool& changed);
+    void drawHydrologicalEvolutionControls(bool& changed);
     void drawClimateControls(bool& changed);
     void drawErosionControls(bool& changed);
     void drawGeologicalTimeControls(bool& changed);
@@ -231,6 +249,7 @@ private:
     void refreshEcosystemDebugMap();
     void refreshWorldGenesisDebugMap();
     void refreshGeotimeDebugMap();
+    void refreshHydroEvoDebugMap();
     void refreshGeologicalCrossSection();
     const GeologicalState* geologicalInspectionState() const;
     int geologicalSnapshotIndexForAge(double ageMa) const;
@@ -324,6 +343,15 @@ private:
     const GeologicalState* geologicalCrossSectionState_ = nullptr;
     bool geologicalCrossSectionDirty_ = true;
     float geologicalSampleXZ_[2] = {0.0f, 0.0f};
+    std::shared_ptr<const HydrologyEvolutionResult> hydroEvolution_;
+    int hydroEvoDebugChannel_ = 0;
+    int hydroEvoDebugResolution_ = 48;
+    std::vector<std::uint32_t> hydroEvoDebugMap_;
+    const HydrologyEvolutionField* hydroEvoDebugField_ = nullptr;
+    int hydroEvoDebugChannelLast_ = -1;
+    int hydroEvoDebugResolutionLast_ = -1;
+    bool hydroEvoDebugMapDirty_ = true;
+    float hydroEvoSampleXZ_[2] = {0.0f, 0.0f};
 
     int ecosystemDebugChannel_ = 0;
     int ecosystemDebugResolution_ = 48;

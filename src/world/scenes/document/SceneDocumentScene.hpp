@@ -52,6 +52,12 @@ public:
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution()
         const override;
     std::shared_ptr<const GeologicalState> geologicalState() const override;
+    std::shared_ptr<const HydrologyEvolutionResult> hydrologicalEvolution()
+        const override;
+    std::shared_ptr<const HydrologyEvolutionField> hydrologyEvolutionField()
+        const override;
+    std::shared_ptr<const HydrologyEvolvedTerrainSurface>
+    hydrologicalEvolvedSurface() const override;
 
     IEventHandler* eventHandler() override;
     void rebindEventHandlers(

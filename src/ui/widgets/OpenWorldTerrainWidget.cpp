@@ -158,6 +158,7 @@ void OpenWorldTerrainWidget::loadApplied(
     geologicalPreviewAgeMa_ = draft_.geologicalTime.startAgeMa;
     geotimeDebugMapDirty_ = true;
     geologicalCrossSectionDirty_ = true;
+    hydroEvoDebugMapDirty_ = true;
 }
 
 void OpenWorldTerrainWidget::drawClassicFbmControls(bool& changed) {
@@ -4362,6 +4363,304 @@ void OpenWorldTerrainWidget::refreshGeologicalCrossSection() {
     }
 }
 
+
+void OpenWorldTerrainWidget::refreshHydroEvoDebugMap() {
+    hydroEvoDebugMap_.clear();
+    hydroEvoDebugField_ = nullptr;
+    hydroEvoDebugChannelLast_ = hydroEvoDebugChannel_;
+    hydroEvoDebugResolutionLast_ = hydroEvoDebugResolution_;
+    hydroEvoDebugMapDirty_ = false;
+    if (!hydroEvolution_ || !hydroEvolution_->valid ||
+        !hydroEvolution_->field) {
+        return;
+    }
+    const auto channel = static_cast<HydrologyEvolutionDebugChannel>(
+        std::clamp(hydroEvoDebugChannel_, 0,
+                   static_cast<int>(HydrologyEvolutionDebugChannel::Count) - 1));
+    if (HydrologyEvolutionDebugMap::render(
+            *hydroEvolution_->field, channel, hydroEvoDebugResolution_,
+            hydroEvoDebugMap_)) {
+        hydroEvoDebugField_ = hydroEvolution_->field.get();
+    }
+}
+
+void OpenWorldTerrainWidget::drawHydrologicalEvolutionControls(bool& changed) {
+    if (!ImGui::CollapsingHeader(
+            "Dynamic Hydrological Landscapes and River Evolution (Phase 13)"))
+        return;
+    HydrologyEvolutionConfig& evo = draft_.hydrologicalEvolution;
+    ImGui::TextWrapped(
+        "Deterministic CPU multi-scale hydrological landscape evolution over "
+        "the existing HydrologyField/ErosionField/GeologicalState systems: "
+        "dynamic river networks/meanders/cutoffs/oxbows, floodplain floods/"
+        "levees/soil, grain-sorted sediment accounting/provenance, river "
+        "incision/waterfall retreat, lakes, groundwater/wetlands and deltas. "
+        "Background preprocessing only, not per-frame fluid simulation.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Enable Dynamic Hydrological Evolution", &evo.enabled,
+        "Run Phase 13 in World Genesis Stage E (after geological time when "
+        "enabled) or the legacy loader before final environment/hydrology/"
+        "water/forest; default off preserves exact legacy parity.");
+    if (!evo.enabled) {
+        if (changed) hydroEvoDebugMapDirty_ = true;
+        return;
+    }
+    std::vector<const char*> presetNames;
+    for (int i = 0; i < static_cast<int>(kHydrologyLandscapePresetCount); ++i)
+        presetNames.push_back(hydrologyLandscapePresetName(
+            static_cast<HydrologyLandscapePreset>(i)));
+    int presetIndex = std::clamp(static_cast<int>(evo.preset), 0,
+                                 static_cast<int>(kHydrologyLandscapePresetCount) - 1);
+    if (ImGui::Combo("Hydrological Landscape Preset", &presetIndex,
+                     presetNames.data(),
+                     static_cast<int>(presetNames.size()))) {
+        applyHydrologyLandscapePreset(
+            evo, static_cast<HydrologyLandscapePreset>(presetIndex));
+        changed = true;
+        hydroEvoDebugMapDirty_ = true;
+    }
+    float simulationYears = static_cast<float>(evo.simulationYears);
+    if (ImGuiComponents::SliderFloatField(
+            "Evolution Time (years)", &simulationYears, 1.0f, 20000.0f,
+            "%.0f yr",
+            "Configurable simulation period; bounded effective steps avoid "
+            "millions of tiny time steps.")) {
+        evo.simulationYears = simulationYears;
+        changed = true;
+    }
+    float timeStep = static_cast<float>(evo.timeStepYears);
+    if (ImGuiComponents::SliderFloatField(
+            "Evolution Time Step (years)", &timeStep, 0.5f, 500.0f,
+            "%.1f yr", "Requested process time step; automatically clamped "
+                       "when maxSteps is exceeded.")) {
+        evo.timeStepYears = timeStep;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Evolution Max Steps", &evo.maxSteps, 1, 32, "%d",
+        "Hard bound on simulation steps/time slices.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Evolution Resolution (m)", &evo.resolutionMeters, 8.0f, 128.0f,
+        "%.0f m", "Hydrological evolution/analysis grid resolution.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Channel Sample Spacing (m)", &evo.channelSampleSpacingMeters, 2.0f,
+        64.0f, "%.0f m", "Finer centerline geometry spacing (hierarchical "
+                          "river representation vs coarse field grid).");
+    changed |= ImGuiComponents::SliderFloatField(
+        "River Migration Rate", &evo.migrationRate, 0.0f, 5.0f, "%.2f",
+        "Lateral meander migration amplitude/rate.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Bank Erosion Intensity", &evo.migrationErosionIntensity, 0.0f, 4.0f,
+        "%.2f", "Outer-bank erosion strength during meander migration.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Cutoff Threshold (m)", &evo.cutoffThresholdMeters, 4.0f, 128.0f,
+        "%.0f m", "Neck/channel separation threshold that triggers cutoff "
+                  "and oxbow lake formation.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Meander Curvature Gain", &evo.meanderCurvatureGain, 0.1f, 4.0f,
+        "%.2f", "Curvature response multiplier for lateral migration.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Erosion Intensity", &evo.erosionIntensity, 0.0f, 4.0f, "%.2f",
+        "Channel incision/hillslope erosion strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Rock Resistance Scale", &evo.rockResistanceScale, 0.1f, 4.0f,
+        "%.2f", "Scales sampled geological resistance for incision/migration/"
+                "waterfall retreat.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Tectonic Uplift (m/yr)", &evo.upliftRateMetersPerYear, -0.005f,
+        0.005f, "%.4f m/yr",
+        "Relative uplift/sea-level fall rate driving river incision.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Waterfall Slope Threshold", &evo.waterfallSlopeThreshold, 0.05f,
+        1.0f, "%.2f", "Channel slope above which an abrupt drop becomes a "
+                      "knickpoint/waterfall.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Waterfall Retreat Rate", &evo.waterfallRetreatRate, 0.0f, 4.0f,
+        "%.2f", "Upstream knickpoint/waterfall retreat rate.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Use Existing Erosion Solver", &evo.useExistingErosionSolver,
+        "Delegate regional hillslope/thermal/weathering pass to the existing "
+        "ErosionField (accounted separately).");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Sediment Transport", &evo.sedimentTransport, 0.0f, 4.0f, "%.2f",
+        "Sediment entrainment/transport capacity multiplier.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Sediment Deposition", &evo.sedimentDeposition, 0.0f, 4.0f, "%.2f",
+        "Point-bar/alluvial deposition strength from tracked supply.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Flood Frequency", &evo.floodFrequency, 0.0f, 1.0f, "%.2f",
+        "Flood recurrence/discharge-spreading control.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Floodplain Deposition", &evo.floodplainDeposition, 0.0f, 4.0f,
+        "%.2f", "Overbank flood sediment deposition strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Natural Levees", &evo.leveeFormation, 0.0f, 4.0f, "%.2f",
+        "Channel-adjacent levee sediment bonus.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Floodplain Soil Formation", &evo.floodplainSoilFormation, 0.0f, 4.0f,
+        "%.2f", "Floodplain soil development rate.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Lake Evolution Strength", &evo.lakeEvolution, 0.0f, 4.0f, "%.2f",
+        "Lake water balance/shoreline/filling evolution strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Lake Sediment Filling", &evo.lakeSedimentFilling, 0.0f, 4.0f,
+        "%.2f", "Lake sediment fill/filling-to-wetland transition strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Wetland Formation", &evo.wetlandFormation, 0.0f, 4.0f, "%.2f",
+        "Groundwater/flood-driven wetland suitability strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Groundwater Strength", &evo.groundwaterStrength, 0.0f, 4.0f,
+        "%.2f", "Simplified regional water-table proximity strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Groundwater Depth Scale", &evo.groundwaterDepthScale, 0.1f, 4.0f,
+        "%.2f", "Scales simplified regional groundwater depth.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Seasonal Flooding", &evo.seasonalFlooding, 0.0f, 1.0f, "%.2f",
+        "Seasonal discharge/water-table amplitude.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Seasonal Water Table Amplitude", &evo.seasonalWaterTableAmplitude,
+        0.0f, 2.0f, "%.2f m",
+        "Seasonal groundwater/wetland water-table oscillation.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Delta Development", &evo.deltaDevelopment, 0.0f, 4.0f, "%.2f",
+        "River-mouth delta deposition/lobe/distributary growth strength.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Coastal Redistribution", &evo.coastalRedistribution, 0.0f, 4.0f,
+        "%.2f", "Longshore/coastal redistribution of tracked suspended "
+                "sediment around delta lobes.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Grain-Size Sorting", &evo.grainSizeSorting,
+        "Sort deposited sediment coarser near channels/levees and finer "
+        "distally while preserving source provenance.");
+    if (evo.grainSizeSorting) {
+        changed |= ImGuiComponents::SliderFloatField(
+            "Grain Sorting Strength", &evo.grainSortingStrength, 0.0f, 4.0f,
+            "%.2f", "Coarse/fine sorting bias strength.");
+    }
+
+    ImGui::Separator();
+    if (hydroEvolution_ && hydroEvolution_->valid &&
+        hydroEvolution_->field) {
+        const HydrologyEvolutionField& field = *hydroEvolution_->field;
+        const HydrologySedimentBudget& b = field.sedimentBudget();
+        ImGui::Text(
+            "Applied: channels %zu | lakes %zu | deltas %zu | waterfalls %zu "
+            "| steps %zu | sim %.2f ms",
+            field.channels().size(), field.lakes().size(),
+            field.deltas().size(), field.waterfalls().size(),
+            hydroEvolution_->completedSteps, hydroEvolution_->simulationMs);
+        ImGui::Text(
+            "Sediment budget: eroded %.1f m3 | deposited %.1f | exported %.1f "
+            "| suspended %.1f | balance %.4f m3",
+            b.erodedVolumeMeters3, b.depositedVolumeMeters3,
+            b.exportedVolumeMeters3, b.remainingSuspendedVolumeMeters3,
+            b.balanceErrorMeters3);
+        changed |= ImGuiComponents::SliderFloatField(
+            "Hydrology Evolution Sample X", &hydroEvoSampleXZ_[0], -4096.0f,
+            4096.0f, "%.0f m", "Sample location X.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Hydrology Evolution Sample Z", &hydroEvoSampleXZ_[1], -4096.0f,
+            4096.0f, "%.0f m", "Sample location Z.");
+        HydrologyEvolutionSample sample;
+        if (field.sample(hydroEvoSampleXZ_[0], hydroEvoSampleXZ_[1], sample) &&
+            sample.valid) {
+            ImGui::Text(
+                "Channel %s w %.1f m d %.1f m Q %.2f | slope %.3f | erosion "
+                "%.2f m deposition %.2f m",
+                sample.channel ? "yes" : "no", sample.channelWidthMeters,
+                sample.channelDepthMeters, sample.dischargeProxy, sample.slope,
+                sample.erosionDepthMeters, sample.depositionHeightMeters);
+            ImGui::Text(
+                "Flood extent %.2f depth %.2f m freq %.2f | GW depth %.2f m "
+                "wetland %.2f | lake depth %.2f | delta %.2f m",
+                sample.floodExtent, sample.floodDepthMeters,
+                sample.floodFrequency, sample.groundwaterDepthMeters,
+                sample.wetlandSuitability, sample.lakeDepthMeters,
+                sample.deltaThicknessMeters);
+            ImGui::Text(
+                "Alluvium %.2f m | provenance %s | grains G %.2f S %.2f Si %.2f "
+                "C %.2f",
+                sample.alluvialThicknessMeters,
+                geologicalClassName(sample.provenanceClass),
+                sample.grainFractions[0], sample.grainFractions[1],
+                sample.grainFractions[2], sample.grainFractions[3]);
+        }
+        if (ImGui::CollapsingHeader("Hydrological Evolution History")) {
+            const auto& history = field.history();
+            const int start = std::max(
+                0, static_cast<int>(history.size()) - 8);
+            for (int i = start; i < static_cast<int>(history.size()); ++i) {
+                const HydrologyEvolutionHistoryEntry& h =
+                    history[static_cast<std::size_t>(i)];
+                ImGui::BulletText(
+                    "step %d / %.1f yr: flood %.0f m2 depth %.2f m, wetland "
+                    "%.0f m2, delta %.0f m2, migration %.2f m, waterfalls %zu",
+                    h.step, h.timeYears, h.floodAreaSquareMeters,
+                    h.meanFloodDepthMeters, h.wetlandAreaSquareMeters,
+                    h.deltaAreaSquareMeters, h.maxChannelMigrationMeters,
+                    h.activeWaterfallCount);
+            }
+        }
+    } else {
+        ImGui::TextDisabled(
+            "No applied dynamic hydrological landscape yet. Enable World "
+            "Genesis or legacy Apply and press Generate World / Apply.");
+    }
+
+    ImGui::Separator();
+    const int channelCount =
+        static_cast<int>(HydrologyEvolutionDebugChannel::Count);
+    std::vector<const char*> channelNames;
+    for (int i = 0; i < channelCount; ++i) {
+        channelNames.push_back(hydrologyEvolutionDebugChannelName(
+            static_cast<HydrologyEvolutionDebugChannel>(i)));
+    }
+    int debugChannel = std::clamp(hydroEvoDebugChannel_, 0,
+                                  channelCount - 1);
+    if (ImGui::Combo("Hydrology Evolution Debug Channel", &debugChannel,
+                     channelNames.data(), channelCount)) {
+        hydroEvoDebugChannel_ = debugChannel;
+        hydroEvoDebugMapDirty_ = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Hydrology Evolution Debug Resolution",
+        &hydroEvoDebugResolution_, 16, 96, "%d",
+        "CPU diagnostic map resolution.");
+    if (hydroEvoDebugMapDirty_ ||
+        hydroEvoDebugField_ !=
+            (hydroEvolution_ ? hydroEvolution_->field.get() : nullptr) ||
+        hydroEvoDebugChannelLast_ != hydroEvoDebugChannel_ ||
+        hydroEvoDebugResolutionLast_ != hydroEvoDebugResolution_) {
+        refreshHydroEvoDebugMap();
+    }
+    if (!hydroEvoDebugMap_.empty()) {
+        const int resolution = std::clamp(hydroEvoDebugResolution_, 8, 96);
+        const float cell = 120.0f / static_cast<float>(resolution);
+        const float mapSize = cell * resolution;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        for (int row = 0; row < resolution; ++row) {
+            for (int col = 0; col < resolution; ++col) {
+                const std::uint32_t rgba = hydroEvoDebugMap_[
+                    static_cast<std::size_t>(row) *
+                        static_cast<std::size_t>(resolution) +
+                    static_cast<std::size_t>(col)];
+                const ImU32 color = IM_COL32(
+                    static_cast<int>(rgba & 0xffu),
+                    static_cast<int>((rgba >> 8u) & 0xffu),
+                    static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                const ImVec2 a(origin.x + col * cell, origin.y + row * cell);
+                draw->AddRectFilled(
+                    a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f), color);
+            }
+        }
+        draw->AddRect(origin, ImVec2(origin.x + mapSize, origin.y + mapSize),
+                      IM_COL32(160, 170, 184, 255));
+        ImGui::Dummy(ImVec2(mapSize, mapSize));
+    }
+    if (changed) hydroEvoDebugMapDirty_ = true;
+}
+
 void OpenWorldTerrainWidget::drawGeologicalTimeControls(bool& changed) {
     if (!ImGui::CollapsingHeader(
             "Geological Time Machine - Deep-Time Evolution (Phase 12)"))
@@ -5296,6 +5595,8 @@ void OpenWorldTerrainWidget::render() {
     drawLinearFeatureControls(changed);
     ImGui::Separator();
     drawHydrologyControls(changed);
+    ImGui::Separator();
+    drawHydrologicalEvolutionControls(changed);
     ImGui::Separator();
     drawClimateControls(changed);
     ImGui::Separator();
