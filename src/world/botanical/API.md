@@ -207,6 +207,35 @@
   `segmentsForLod`, `structuralForLod`, `visibleSurface`,
   `exposedSurfaceSegments`, `validate`.
 
+## Reproductive structures (Task 17)
+
+- `enum class BotanicalReproductiveStage` — `BudFormation`,
+  `FlowerEmergence`, `Flowering`, `Pollinated`, `FruitFormation`,
+  `FruitDevelopment`, `Maturation`, `SeedMaturity`, `DropOrPersistence`,
+  `Count`; name/key/fromKey helpers.
+- `enum class BotanicalFlowerModel`, `BotanicalFruitModel`,
+  `BotanicalSeedModel` — reusable procedural morphology selectors with
+  name/key/fromKey helpers.
+- `struct BotanicalReproductiveProfile` — identity/legacy, flower/fruit/seed
+  models, petal/cluster/flower morphology, fruit diameter/aspect/hanging/
+  spines/seeds, colours, density/height/cluster, persistence/overwintering,
+  seasonal windows, material references; `validate`, `stageAt`,
+  `flowerScaleAt`, `fruitScaleAt`, `seedScaleAt`, `fruitColorAt`,
+  `applyToTreeParameters`, `toJson`, `fromJson`.
+- `class BotanicalReproductiveCatalog` — `profiles`, `find`, `profileFor`,
+  `validateAll` (8 species).
+- `struct BotanicalReproductiveStructure` — stable id, attachmentNodeId,
+  position/axis, baseScale, development/maturity, stage, flower/fruit/seed
+  scales and visibility flags.
+- `class BotanicalReproductiveSystem` — `structures`;
+  `static generate(profile, seed, ageStage, branches = nullptr,
+  densityScale = 1.0f)`; `updateSeason(profile, seed, yearProgress,
+  maturity = 1.0f)`;
+  `toBotanicalFeatures(profile, seed)`; `validate`.
+- GLSL: `shaders/includes/botanical/BotanicalReproductive.glsl`
+  (`botanicalFlowerColor`, `botanicalFruitColor`, `botanicalFruitSpine`,
+  `botanicalSeedColor`).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

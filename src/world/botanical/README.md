@@ -150,6 +150,36 @@ variation data instead of duplicating it.
   surface-root visibility, LOD filtering (far = exposed surface only when
   visible) and `TreeSegment` SDF conversion.
 
+## Reproductive structures (Task 17)
+
+- `BotanicalReproductiveStage.hpp` defines the nine-stage developmental model
+  (bud formation, flower emergence, flowering, pollinated, fruit formation,
+  fruit development, maturation, seed maturity, drop/persistence).
+- `BotanicalFlowerModel.hpp`, `BotanicalFruitModel.hpp` and
+  `BotanicalSeedModel.hpp` select reusable procedural morphologies (five
+  petal, hanging bell, small cluster, catkin, syconium, tiny greenish, spiny
+  cluster; drupe, berry, acorn, nut, syconium, spiny bur, capsule, pome;
+  acorn/nut/stone/berry/syconium/capsule/bur-nut seeds).
+- `BotanicalReproductiveProfile.hpp/.cpp` stores petal/centre morphology,
+  fruit size/aspect/hanging/spines/seeds, green/ripening/mature/decay colours,
+  skin roughness/waxiness, seasonal calendar windows, persistence/overwintering
+  and procedural material references; evaluates stage/scale/colour and maps
+  onto the existing `TreeParameters` feature block only. JSON serialization
+  and validation are included.
+- `BotanicalReproductiveCatalog.hpp/.cpp` provides eight species profiles:
+  *Prunus dulcis*, *Arbutus unedo*, *Olea europaea*, *Quercus suber*,
+  *Quercus ilex*, *Castanea sativa*, *Ficus carica* and
+  *Laurus novocanariensis*.
+- `BotanicalReproductiveStructure.hpp` and
+  `BotanicalReproductiveSystem.hpp/.cpp` generate deterministic persistent
+  structure sites attached to `BotanicalBranchHierarchy` nodes (or crown
+  fallback), update seasonal stages/scales without changing ids/positions,
+  and convert visible structures into existing `tree::BotanicalFeature`
+  proxy records for the SDF/impostor/export pipeline.
+- `shaders/includes/botanical/BotanicalReproductive.glsl` provides pure
+  procedural flower/petal/pollen, fruit skin/ripening/spine, and seed shading
+  helpers compiled in isolation with `glslc`.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -185,3 +215,10 @@ growth-stage identity continuity, steep soil-depth constraints, rock obstacle
 avoidance, wet/dry moisture response, resistance, surface-root visibility
 independence, LOD, SDF segments, serialization and a CPU benchmark. GPU visual
 validation remains deferred.
+
+`scripts/test_botanical_reproductive.sh` runs
+`tests/botanical_reproductive_test.cpp` covering the eight species
+morphologies/calendars, full developmental sequence, stable seasonal
+identities/positions, branch attachment, crown fallback, feature proxy
+conversion, mapping isolation, serialization and a CPU benchmark. GPU visual
+captures remain deferred.
