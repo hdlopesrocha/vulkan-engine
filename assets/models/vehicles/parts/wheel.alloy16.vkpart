@@ -1,0 +1,1318 @@
+{
+  "format": "vulkan-vehicle-part",
+  "version": "1.0.0",
+  "metadata": {
+    "name": "16-inch Touring Wheel & Tyre",
+    "description": "Reusable wheel assembly: rounded tyre with tread blocks, 5-spoke alloy rim, hub, centre cap and lug bolts. Replaces the wheel components in one matching socket.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "id": "wheel.alloy16",
+  "name": "16-inch Touring Wheel & Tyre",
+  "description": "Reusable wheel assembly: rounded tyre with tread blocks, 5-spoke alloy rim, hub, centre cap and lug bolts. Replaces the wheel components in one matching socket.",
+  "category": "Wheels",
+  "subcategory": "Wheel and Tyre Assemblies",
+  "slots": [
+    "wheel.*"
+  ],
+  "vehicleCategories": [
+    "Sedan",
+    "Sports Coup\u00e9"
+  ],
+  "constraints": {
+    "requires": {
+      "wheelRadiusMin": 0.33,
+      "wheelRadiusMax": 0.36
+    }
+  },
+  "parameters": {},
+  "variants": {},
+  "materials": {
+    "rubber.tyre": {
+      "procedural": true,
+      "base": 13,
+      "hsv": [
+        0.0,
+        0.55,
+        0.055
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.92
+    },
+    "metal.alloy": {
+      "procedural": true,
+      "base": 5,
+      "hsv": [
+        0.0,
+        0.1,
+        0.72
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.26,
+      "metallic": 0.88
+    },
+    "metal.steel": {
+      "procedural": true,
+      "base": 97,
+      "hsv": [
+        0.0,
+        0.15,
+        0.46
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.42,
+      "metallic": 0.82
+    },
+    "metal.chrome": {
+      "procedural": true,
+      "base": 5,
+      "hsv": [
+        0.0,
+        0.02,
+        0.9
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.1,
+      "metallic": 0.96
+    },
+    "metal.cast": {
+      "procedural": true,
+      "base": 96,
+      "hsv": [
+        0.0,
+        0.24,
+        0.36
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.62,
+      "metallic": 0.66
+    },
+    "brake.disc": {
+      "procedural": true,
+      "base": 97,
+      "hsv": [
+        0.0,
+        0.12,
+        0.56
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.34,
+      "metallic": 0.85
+    },
+    "brake.caliper": {
+      "procedural": true,
+      "base": 19,
+      "hsv": [
+        0.0,
+        0.5,
+        0.3
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.32,
+      "metallic": 0.25
+    },
+    "brake.pad": {
+      "procedural": true,
+      "base": 91,
+      "hsv": [
+        0.0,
+        0.3,
+        0.07
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.86
+    },
+    "rubber.hose": {
+      "procedural": true,
+      "base": 13,
+      "hsv": [
+        0.0,
+        0.45,
+        0.08
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.8
+    },
+    "leather": {
+      "procedural": true,
+      "base": 90,
+      "hsv": [
+        20.0,
+        0.35,
+        0.16
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.42
+    },
+    "fabric": {
+      "procedural": true,
+      "base": 56,
+      "hsv": [
+        20.0,
+        0.3,
+        0.2
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.88
+    },
+    "trim.dark": {
+      "procedural": true,
+      "base": 13,
+      "hsv": [
+        0.0,
+        0.25,
+        0.1
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.72
+    },
+    "trim.gloss": {
+      "procedural": true,
+      "base": 19,
+      "hsv": [
+        0.0,
+        0.35,
+        0.06
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.18,
+      "metallic": 0.2
+    },
+    "plastic.dark": {
+      "procedural": true,
+      "base": 91,
+      "hsv": [
+        0.0,
+        0.35,
+        0.1
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.65,
+      "metallic": 0.0
+    },
+    "metal.dark": {
+      "procedural": true,
+      "base": 19,
+      "hsv": [
+        0.0,
+        0.42,
+        0.14
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.48,
+      "metallic": 0.55
+    }
+  },
+  "components": [
+    {
+      "id": "tyre",
+      "name": "Tyre",
+      "category": "Wheels",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tile": 0.03,
+      "material": "rubber.tyre",
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": 1.5935334872979214,
+            "child": {
+              "type": "torus",
+              "position": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.28305,
+              "minorRadius": 0.06495000000000001
+            }
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": 1.497921478060046,
+            "child": {
+              "type": "torus",
+              "position": [
+                -0.012,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.260406,
+              "minorRadius": 0.007
+            }
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": 1.497921478060046,
+            "child": {
+              "type": "torus",
+              "position": [
+                0.012,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.260406,
+              "minorRadius": 0.007
+            }
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.329,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              0.329,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.3129,
+              0.10167
+            ],
+            "rotationDeg": [
+              18.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.26617,
+              0.19338
+            ],
+            "rotationDeg": [
+              36.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              0.26617,
+              0.19338
+            ],
+            "rotationDeg": [
+              36.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.19338,
+              0.26617
+            ],
+            "rotationDeg": [
+              54.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.10167,
+              0.3129
+            ],
+            "rotationDeg": [
+              72.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              0.10167,
+              0.3129
+            ],
+            "rotationDeg": [
+              72.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.0,
+              0.329
+            ],
+            "rotationDeg": [
+              90.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.10167,
+              0.3129
+            ],
+            "rotationDeg": [
+              108.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              -0.10167,
+              0.3129
+            ],
+            "rotationDeg": [
+              108.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.19338,
+              0.26617
+            ],
+            "rotationDeg": [
+              126.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.26617,
+              0.19338
+            ],
+            "rotationDeg": [
+              144.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              -0.26617,
+              0.19338
+            ],
+            "rotationDeg": [
+              144.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.3129,
+              0.10167
+            ],
+            "rotationDeg": [
+              162.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.329,
+              0.0
+            ],
+            "rotationDeg": [
+              180.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              -0.329,
+              0.0
+            ],
+            "rotationDeg": [
+              180.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.3129,
+              -0.10167
+            ],
+            "rotationDeg": [
+              198.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.26617,
+              -0.19338
+            ],
+            "rotationDeg": [
+              216.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              -0.26617,
+              -0.19338
+            ],
+            "rotationDeg": [
+              216.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.19338,
+              -0.26617
+            ],
+            "rotationDeg": [
+              234.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.10167,
+              -0.3129
+            ],
+            "rotationDeg": [
+              252.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              -0.10167,
+              -0.3129
+            ],
+            "rotationDeg": [
+              252.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.0,
+              -0.329
+            ],
+            "rotationDeg": [
+              270.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.10167,
+              -0.3129
+            ],
+            "rotationDeg": [
+              288.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              0.10167,
+              -0.3129
+            ],
+            "rotationDeg": [
+              288.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.19338,
+              -0.26617
+            ],
+            "rotationDeg": [
+              306.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.26617,
+              -0.19338
+            ],
+            "rotationDeg": [
+              324.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0675,
+              0.26617,
+              -0.19338
+            ],
+            "rotationDeg": [
+              324.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0225,
+              0.01,
+              0.01907
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.3129,
+              -0.10167
+            ],
+            "rotationDeg": [
+              342.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0765,
+              0.012,
+              0.02243
+            ],
+            "cornerRadius": 0.0054
+          }
+        ]
+      },
+      "tags": [
+        "wheel-spin"
+      ],
+      "pivot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pivotAxis": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "rim",
+      "name": "Alloy Rim",
+      "category": "Wheels",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tile": 0.022,
+      "material": "metal.alloy",
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "subtraction",
+            "children": [
+              {
+                "type": "cylinder",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
+                "radius": 0.22610000000000002,
+                "height": 0.1845
+              },
+              {
+                "type": "cylinder",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
+                "radius": 0.20210000000000003,
+                "height": 0.2025
+              }
+            ]
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.13255,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0675,
+              0.08755,
+              0.022
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.04096,
+              0.12606
+            ],
+            "rotationDeg": [
+              72.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0675,
+              0.08755,
+              0.022
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.10724,
+              0.07791
+            ],
+            "rotationDeg": [
+              144.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0675,
+              0.08755,
+              0.022
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.10724,
+              -0.07791
+            ],
+            "rotationDeg": [
+              216.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0675,
+              0.08755,
+              0.022
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.04096,
+              -0.12606
+            ],
+            "rotationDeg": [
+              288.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0675,
+              0.08755,
+              0.022
+            ],
+            "cornerRadius": 0.007200000000000001
+          }
+        ]
+      },
+      "tags": [
+        "wheel-spin"
+      ],
+      "pivot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pivotAxis": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "hub",
+      "name": "Wheel Hub",
+      "category": "Wheels",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tile": 0.025,
+      "material": "metal.steel",
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.065,
+            "height": 0.15300000000000002
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.086,
+            "height": 0.026
+          }
+        ]
+      },
+      "tags": [
+        "wheel-spin"
+      ],
+      "pivot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pivotAxis": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "center-cap",
+      "name": "Centre Cap",
+      "category": "Wheels",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tile": 0.022,
+      "material": "metal.chrome",
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.036,
+            "height": 0.1935
+          },
+          {
+            "type": "sphere",
+            "position": [
+              0.09675,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.02
+          },
+          {
+            "type": "sphere",
+            "position": [
+              -0.09675,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.02
+          }
+        ]
+      },
+      "tags": [
+        "wheel-spin"
+      ],
+      "pivot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pivotAxis": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "lug-bolts",
+      "name": "Lug Bolts",
+      "category": "Wheels",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tile": 0.022,
+      "material": "metal.chrome",
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.046,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.2025
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.01421,
+              0.04375
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.2025
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              -0.03721,
+              0.02704
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.2025
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              -0.03721,
+              -0.02704
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.2025
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.01421,
+              -0.04375
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.2025
+          }
+        ]
+      },
+      "tags": [
+        "wheel-spin"
+      ],
+      "pivot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pivotAxis": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

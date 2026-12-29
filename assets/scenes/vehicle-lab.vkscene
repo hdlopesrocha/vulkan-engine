@@ -1,0 +1,186 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Vehicle Lab",
+    "description": "Independent Vehicle Lab studio: neutral ground, soft three-point lighting and the complete markup-free vehicle assembly library (sedan, sports coup\u00e9, SUV and variants).",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "vehicle-lab",
+  "sceneName": "Vehicle Lab",
+  "worldSize": 64,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Vehicle Lab",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      3.7,
+      2.05,
+      5.4
+    ],
+    "yawDeg": 34.4,
+    "pitchDeg": -13.0,
+    "rollDeg": 0.0,
+    "farPlane": 80.0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Studio Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.96,
+        0.9
+      ],
+      "intensity": 1.1,
+      "direction": [
+        -0.45,
+        -0.78,
+        -0.44
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Studio Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.74,
+        0.84,
+        1.0
+      ],
+      "intensity": 0.35,
+      "direction": [
+        0.62,
+        -0.35,
+        0.7
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Studio Rim",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.86,
+        0.92,
+        1.0
+      ],
+      "intensity": 0.55,
+      "direction": [
+        0.15,
+        -0.25,
+        0.96
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "vehicle-lab",
+    "painterScale": 1.0,
+    "rootHalfExtent": 16.0,
+    "vehicleLibrary": {
+      "defaultVehicle": "vehicle.sedan.standard"
+    },
+    "objects": [
+      {
+        "id": "studio-ground",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          0.0,
+          -0.08,
+          0.0
+        ],
+        "halfExtents": [
+          8.0,
+          0.08,
+          8.0
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.25,
+        "brush": {
+          "kind": "procedural",
+          "base": 90,
+          "hsv": [
+            0.0,
+            0.05,
+            0.42
+          ]
+        },
+        "label": "vehicle-lab-studio-ground"
+      },
+      {
+        "id": "studio-ground-inner",
+        "layer": 0,
+        "shape": "roundedBox",
+        "center": [
+          0.0,
+          0.005,
+          0.0
+        ],
+        "halfExtents": [
+          4.2,
+          0.012,
+          2.8
+        ],
+        "cornerRadius": 0.6,
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.12,
+        "simplifier": 0.02,
+        "brush": {
+          "kind": "procedural",
+          "base": 6,
+          "hsv": [
+            0.0,
+            0.04,
+            0.24
+          ]
+        },
+        "label": "vehicle-lab-display-pad"
+      }
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [
+    {
+      "id": 26,
+      "name": "Vehicle",
+      "renderer": "solid",
+      "role": "vehicle",
+      "enabled": true
+    }
+  ],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "vehicle-lab"
+  ],
+  "dependencyVersions": {
+    "vehicle-lab": "1.0.0"
+  }
+}

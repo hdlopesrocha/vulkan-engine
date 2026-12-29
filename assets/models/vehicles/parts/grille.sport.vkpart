@@ -1,0 +1,398 @@
+{
+  "format": "vulkan-vehicle-part",
+  "version": "1.0.0",
+  "metadata": {
+    "name": "Sport Front Grille",
+    "description": "Reusable front grille insert with surround frame and horizontal slats; installs into the front grille socket.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "id": "grille.sport",
+  "name": "Sport Front Grille",
+  "description": "Reusable front grille insert with surround frame and horizontal slats; installs into the front grille socket.",
+  "category": "Exterior",
+  "subcategory": "Grilles and Trim",
+  "slots": [
+    "grille.front"
+  ],
+  "vehicleCategories": [
+    "Sedan",
+    "Sports Coup\u00e9"
+  ],
+  "constraints": {
+    "requires": {}
+  },
+  "parameters": {},
+  "variants": {},
+  "materials": {
+    "rubber.tyre": {
+      "procedural": true,
+      "base": 13,
+      "hsv": [
+        0.0,
+        0.55,
+        0.055
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.92
+    },
+    "metal.alloy": {
+      "procedural": true,
+      "base": 5,
+      "hsv": [
+        0.0,
+        0.1,
+        0.72
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.26,
+      "metallic": 0.88
+    },
+    "metal.steel": {
+      "procedural": true,
+      "base": 97,
+      "hsv": [
+        0.0,
+        0.15,
+        0.46
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.42,
+      "metallic": 0.82
+    },
+    "metal.chrome": {
+      "procedural": true,
+      "base": 5,
+      "hsv": [
+        0.0,
+        0.02,
+        0.9
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.1,
+      "metallic": 0.96
+    },
+    "metal.cast": {
+      "procedural": true,
+      "base": 96,
+      "hsv": [
+        0.0,
+        0.24,
+        0.36
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.62,
+      "metallic": 0.66
+    },
+    "brake.disc": {
+      "procedural": true,
+      "base": 97,
+      "hsv": [
+        0.0,
+        0.12,
+        0.56
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.34,
+      "metallic": 0.85
+    },
+    "brake.caliper": {
+      "procedural": true,
+      "base": 19,
+      "hsv": [
+        0.0,
+        0.5,
+        0.3
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.32,
+      "metallic": 0.25
+    },
+    "brake.pad": {
+      "procedural": true,
+      "base": 91,
+      "hsv": [
+        0.0,
+        0.3,
+        0.07
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.86
+    },
+    "rubber.hose": {
+      "procedural": true,
+      "base": 13,
+      "hsv": [
+        0.0,
+        0.45,
+        0.08
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.8
+    },
+    "leather": {
+      "procedural": true,
+      "base": 90,
+      "hsv": [
+        20.0,
+        0.35,
+        0.16
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.42
+    },
+    "fabric": {
+      "procedural": true,
+      "base": 56,
+      "hsv": [
+        20.0,
+        0.3,
+        0.2
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.88
+    },
+    "trim.dark": {
+      "procedural": true,
+      "base": 13,
+      "hsv": [
+        0.0,
+        0.25,
+        0.1
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.72
+    },
+    "trim.gloss": {
+      "procedural": true,
+      "base": 19,
+      "hsv": [
+        0.0,
+        0.35,
+        0.06
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.18,
+      "metallic": 0.2
+    },
+    "plastic.dark": {
+      "procedural": true,
+      "base": 91,
+      "hsv": [
+        0.0,
+        0.35,
+        0.1
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.65,
+      "metallic": 0.0
+    },
+    "metal.dark": {
+      "procedural": true,
+      "base": 19,
+      "hsv": [
+        0.0,
+        0.42,
+        0.14
+      ],
+      "painterScale": 1.0,
+      "roughness": 0.48,
+      "metallic": 0.55
+    }
+  },
+  "components": [
+    {
+      "id": "front",
+      "name": "Sport Front Grille",
+      "category": "Exterior",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tile": 0.03,
+      "material": "trim.gloss",
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.085,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.4,
+              0.012,
+              0.026
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.085,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.4,
+              0.012,
+              0.026
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.39,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.014,
+              0.085,
+              0.026
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.39,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.014,
+              0.085,
+              0.026
+            ],
+            "cornerRadius": 0.007200000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.06,
+              0.02
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.375,
+              0.01,
+              0.012
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.03,
+              0.02
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.375,
+              0.01,
+              0.012
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.0,
+              0.02
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.375,
+              0.01,
+              0.012
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.03,
+              0.02
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.375,
+              0.01,
+              0.012
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.06,
+              0.02
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.375,
+              0.01,
+              0.012
+            ],
+            "cornerRadius": 0.0036000000000000003
+          }
+        ]
+      }
+    }
+  ]
+}
