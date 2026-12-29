@@ -181,6 +181,7 @@ Test source & Checks & Scope and runner \\
 \code{linear_feature_test.cpp} & 136 & Phase 4 terrain-aware linear features: config/style/request codec and scene-local settings; data-driven road/path types; variable-width Hermite curves, arc-length, degenerate/sharp-turn/explicit-up frames and closest point; grade/cut-fill vertical profile, anchors and feasibility reporting; hard/soft route suitability, deterministic bounded A* water detour/grade failure/resolved editable routes; network hits, camber/banking, cross-section continuity, conservative bounds and modification disables; existing material index resolver and road paint brush delegation; curved natural vegetation clearance and density-field integration; conservative modified terrain grid/SDF signs/bounds, disabled base parity, incremental height/slope parity, order/duplicate overlap, negative/large coordinates and chunk continuity. Runner \code{test_linear_features.sh}. \\
 \code{hydrology_field_test.cpp} & 135 & Phase 5 terrain-aware hydrology: config/codec/sanitize and scene-local isolation, disabled parity, EnvironmentalField attach/cache/zero extra height calls, priority-flood/D8/MFD/fill/raw/flat robustness, inclined plane/radial mountain/ridge valley/closed depression/twin tributaries joining/flat basin outlet/multiple watersheds, lake surface/shoreline/closed detection, river links/monotone elevation/width clamps/rebuild, geological/wetland/flood/moisture/erosion response, negative/large coordinates/determinism/terrain-change cache invalidation, road route weights/diagnostics crossings/wet lengths, vegetation wetland boost/channel/open-water suppression. Runner \code{test_hydrology_field.sh}. \\
 \code{hydrology_water_stamp_test.cpp} & 15 & Phase 5 existing-water integration: opaque river marker paint (RiverPaintBrush HSV, SDF unchanged, base material preserved, deterministic repeat, paint gate/segment cap), transparent lake prism stamping (SimpleBrush(1), derived surface/bounds, stamp gate/lake cap) and source reuse contract. Runner \code{test_hydrology_field.sh}. \\
+\code{world_generation_test.cpp} & 229 & Phase 11 integrated world generation: stage/quality/seed helpers, dependency graph ordering/missing prerequisites/cycles/invalidation, config/sanitize/JSON/Open World codec/conversion/scene isolation, world identity/effective independent stage seeds/resolutions/hashes, Stage F surface formation field/weights/regional rebuild/hydrology response, chunk grid/boundary continuity/order determinism, full A--I staged generation/exchange over existing terrain/environment/climate/hydrology/erosion/surface/ecosystem/vegetation/linear systems, manifest round-trip/compactness/compatibility, identical/parallel determinism, erosion accounting/original terrain policy, climate-to-hydrology/surface-to-ecosystem feedback, authored/route/road linear features, cache cancellation/failure retention/failed-stage recovery and Fibonacci/cycle paths. Runner \code{test_world_generation.sh}. \\
 \code{ecosystem_field_test.cpp} & 312 & Phase 10 deterministic ecosystem/emergent biomes: config defaults/sanitize/enums/JSON/OpenWorld \code{terrainConfiguration.ecosystem} codec and scene isolation, disabled/invalid fields, 12 species-profile invariants/sanitize, dry hillside/humid valley/riverbank/alpine/grassland/shrubland/dense-forest synthetic fixtures, continuous niches and normalized biome weights, competition/canopy/shade/forest floor, bounded root/soil outputs and source-field immutability, succession/disturbance types/recovery, seasonal no-rebake/no-regeneration/no-structure-change, spatial coherence/clearings, translated large coordinates, finite/non-finite safety, chunk-boundary continuity, incremental \code{rebuildRegion} consistency and tree-family/ground-cover placement helpers. Runner \code{test_ecosystem_field.sh}. \\
 \code{climate_field_test.cpp} & 157 & Phase 8 spatial climate/weather/seasonal: config defaults/sanitize/enum parsing/JSON/preset/scene-local settings and OpenWorld \code{terrainConfiguration.climate} round-trip, disabled parity and detached neutral samples, \code{EnvironmentalField} bits 25..31 attach/cache/zero extra height calls/selective mask/detach, deterministic rebuild/query-order/seed gust/chunk seam/negative/large translated coordinates/non-finite rejection/finite out-of-map clamping, flat/isolated-mountain/mountain-range/deep-valley/sheltered-basin/coastal fixtures, elevation lapse/offset/season/hemisphere/solar orientation, orographic windward/leeward/rain-shadow/wind reversal/elevation gain/strength controls, wind direction/exposure/shelter/overrides/gusts, weather modifiers and deterministic seeds, snowline seasonal/offset/consistency, snow accumulation/melt/slope/orientation, moisture/weather wetness, climate runoff grid (rain/clear/snowmelt/invalid/disabled) and hydrology integration/determinism, vegetation climate diagnostics/seasonal/species response, climate renderSettings packing/sun direction and disabled gate. Runner \code{test_climate_field.sh}. \\
 \code{erosion_field_test.cpp} & 84 & Phase 6 landscape evolution: config/codec/scene isolation, disabled exact parity, deterministic rebuild/partial volumes/original preservation, height/sediment accounting, inclined plane/isolated mountain/mountain range/V-valley/river channel/closed basin/alluvial fan/steep cliff fixtures, geological resistance/exposed layer differential erosion, independent process toggles, multi-scale/iteration effects, regional bounds exact outside preservation, negative/large coordinates, cache invalidation, evolved environment/vegetation/linear-feature/hydrology recalculation, conservative eroded SDF sign/magnitude/probe/containment and both Classic/Fibonacci generators. Runner \code{test_erosion_field.sh}. \\
@@ -303,7 +304,7 @@ script writes per-case logs, screenshots and summary CSV under
 the app on success.
 
 The CPU-only exceptions that do not launch the app are the standalone runners:
-\code{test_atmosphere_math.sh}, \code{test_ecosystem_field.sh}, \code{test_scene_lights.sh},
+\code{test_atmosphere_math.sh}, \code{test_ecosystem_field.sh}, \code{test_world_generation.sh}, \code{test_scene_lights.sh},
 \code{test_settings_documents.sh}, \code{test_model_documents.sh},
 \code{test_scene_documents.sh}, \code{test_scene_program.sh},
 \code{test_football_stadium_sdf.sh}, \code{test_football_stadium_scene.sh},
@@ -911,3 +912,23 @@ each; 159/304/360 forest instances), all with zero validation errors and clean
 exit. GPU frame means (2302--2823\,ms in the captured 3-frame runs) are
 host-dependent smoke measurements, not an ecosystem A/B claim; no GPU resource
 is added by Phase 10.
+
+\paragraph{Phase 11 integrated world generation validation and runtime evidence.}
+\fpath{scripts/test_world_generation.sh} runs 229 checks with zero failures;
+fresh regressions pass ecosystem 312, environment 121, vegetation density 76,
+scene documents 426, climate 157, erosion 84, hydrology 135+15, tree botanical
+895, Phase 9 atmosphere 92, Fibonacci terrain 322, model documents 142 and
+linear features 136. \fpath{scripts/generate_world_generation_maps.sh} writes
+13 channel maps plus manifest/summary JSON for both Classic/Fibonacci Open
+World generators (384$\times$384, all 147,456 pixels nonzero) under
+\fpath{logs/integrated-world-generation/debug-maps/}. Maximum-quality
+1280$\times$720 headless runtime scenes with \code{worldGenesis.enabled} and
+all A--I stages enabled complete validation-clean for both generators: Classic
+generates 11,204,597\,B/world id \code{wg1-74a9d171364dcd99-51a7f00d} and 139
+forest instances, GPU mean 1955.386\,ms; Fibonacci generates 11,224,441\,B/world
+id \code{wg1-40ca4a612072b0d8-51a7f00d} and 69 instances, GPU mean
+1932.006\,ms (debug build, host-dependent, 1280$\times$720 only). Full
+benchmark/quality/selective/regional/generator tables are in
+\fpath{docs/reports/integrated_world_generation.tex} and
+\fpath{logs/integrated-world-generation/}; \code{make -j8 debug} is
+warning-free.

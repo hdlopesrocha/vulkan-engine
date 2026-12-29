@@ -66,8 +66,9 @@ vegetation density, linear feature, climate, erosion and Phase 10
 `ecosystem` (`EcosystemConfig`) blocks. The `.vkscene`
 `terrainConfiguration` codec reads optional `environmentField` (with optional
 `geologicalFormation` nested object), `vegetationDensity`, `linearFeatures`,
-`hydrology`, `climate`, `erosion` and `ecosystem` objects and writes them
-deterministically; documents without them keep the disabled defaults. The vegetation density contract is
+`hydrology`, `climate`, `erosion`, `ecosystem`, `worldGenesis` and
+`surfaceFormation` objects and writes them deterministically; documents without
+them keep the disabled defaults. The vegetation density contract is
 [`vegetation-density-fields.md`](vegetation-density-fields.md); the Phase 4
 linear feature contract, curve/profile/route/terrain-grid/material/clearance
 rules and open-load order are
@@ -146,7 +147,24 @@ Per-tab ownership and build flow:
    existing tree placement multiplies Phase 3/8 density by ecosystem tree
    family placement/spacing/generation/scale guidance and the raymarch grass
    sampling job multiplies ground-cover density by the ecosystem field.
-   Disabled ecosystem allocates nothing and leaves existing placement exact. The same network is exposed by
+   When `worldGenesis.enabled` is true, Phase 11 instead builds one complete
+   `WorldGenerationConfig` from the per-tab settings and runs
+   `WorldGenerationCoordinator` with the app-owned `WorldGenerationCache` as
+   optional previous data before any live octree mutation. The coordinator
+   derives independent stage seeds/resolutions, validates the A--I dependency
+   graph (Foundation -> Geological Structure -> Climate -> Hydrology ->
+   Landscape Evolution -> Surface Formation -> Ecosystems -> Linear Features ->
+   Environment Preparation), produces `WorldGenerationData` (base/geological/
+   eroded/road/final terrain, environment/climate/hydrology/pre-erosion
+   hydrology/erosion/surface-formation/ecosystem/vegetation-density fields,
+   linear network, environment prep and compact manifest) and logs world
+   identity plus per-stage statuses/timings. `OpenWorldTerrain` assigns these
+   outputs to its existing stamping/water/forest pipeline and exposes
+   `surfaceFormationField()`, `worldGenerationManifest()` and
+   `worldGenerationProgress()` through `SceneDocumentScene`; failed/cancelled
+   generation throws before layer mutation and leaves the cached active world
+   unchanged. Legacy blocks remain the exact path when World Genesis is
+   disabled. The same network is exposed by
    `SceneContentBuilder::linearFeatureNetwork()`, passed to the grass job and
    `BuildSettings::linearFeatures`, used for curved vegetation clearance, and
    painted onto the opaque terrain via `PaintSignedDistanceOperation` +
@@ -253,12 +271,24 @@ regeneration/diversity/competition/forest-density/canopy/disturbance/seasonal/
 root-soil/grid-step controls, natural or forced succession stage, disturbance
 type/fire mortality mode, root/soil feedback toggle, seed, per-species profile
 toggles, 12-channel cached CPU preview with resolution/profile selection,
-world X/Z sample readout and applied summary), and a read-only diagnostic sample readout
+world X/Z sample readout and applied summary), a **World Genesis -
+Integrated Procedural World Formation (Phase 11)** section (enable, world seed,
+Draft/Standard/High quality, resolution scale, chunk size, preserve authored
+linear features, allow regional generation, A--I stage enable toggles,
+regeneration stage selection, Generate World, Regenerate Selected Stages,
+Rebuild Invalidated Stages, Reset to Original Generated Terrain, Restore Saved
+Configuration, Cancel Generation, progress/manifest readout and a 13-channel
+cached CPU debug preview), and a read-only diagnostic sample readout
 at an entered world X/Z plus a cached CPU geological debug-map preview
 (formation class, regional/ridge/valley/erosion influence, layer distribution,
 refinement band); the applied field, vegetation density field, linear-feature
-network, hydrology field, climate field and ecosystem field pointers are passed on the main
-thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+network, hydrology field, climate field, ecosystem field and surface-formation field
+pointers plus world-generation manifest/progress/cancel state are passed on the
+main thread by `MyApp::syncOpenWorldTerrainWidget()` and cleared outside Open World.
+`MyApp::applyOpenWorldTerrain()` clears cancellation and attaches the shared
+world-generation cache to the deferred rebuild; `MyApp::saveActiveSceneDocument()`
+writes the active Open World `terrainConfiguration` back into saved `.vkscene`
+recipes.
 `MyApp::syncActiveClimate()` applies the active Open World climate config once
 per applied field to the active scene WeatherSystem (existing presets/
 precipitation/transition/cloud/wind/temperature overrides) and publishes
@@ -419,6 +449,22 @@ from tab switching or mere draft edits.
   12-channel both-generator maps under `logs/advanced-ecosystems-emergent-biomes/`;
   Maximum-mode runtime evidence is under the same task folder; see
   [`../reports/advanced_ecosystems_emergent_biomes.tex`](../reports/advanced_ecosystems_emergent_biomes.tex).
+- `scripts/test_world_generation.sh` (`tests/world_generation_test.cpp`, 229
+  checks): Phase 11 stage/graph ordering, missing prerequisites, cycle/self
+  detection, transitive invalidation, config/sanitize/codec/conversion/scene
+  isolation, world identity/independent stage streams/effective seeds and
+  quality resolution scaling, surface formation field weights/regional rebuild,
+  chunk grid/boundary continuity/order determinism, full staged generation
+  with real climate/hydrology/erosion/surface/ecosystem/vegetation/linear data
+  exchange, manifest round-trip/compactness/compatibility, deterministic
+  parallel generation, erosion/original terrain policy, climate->hydrology,
+  surface->ecosystem, authored/route/road linear integration, cache
+  cancellation/failure retention and failed-stage recovery.
+  Companion `scripts/bench_world_generation.sh` and
+  `scripts/generate_world_generation_maps.sh` write fresh benchmark JSON and
+  13-channel both-generator maps/manifests under
+  `logs/integrated-world-generation/`; see
+  [`../reports/integrated_world_generation.tex`](../reports/integrated_world_generation.tex).
 - Maximum-mode Open World land-hole screenshots were fixed by restricting the
   global material-displacement activation scan in `MyApp::preRenderPass()` to
   materials referenced by the published raymarch table; SDF octree compression

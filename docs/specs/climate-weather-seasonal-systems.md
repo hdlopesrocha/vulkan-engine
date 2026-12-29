@@ -468,3 +468,7 @@ existing material mix and Phase 8 climate fields; meanwhile add a compact
 GPU-side climate lookup (or pre-baked material/snow masks) only if profiling
 shows shader spatial fidelity needs it, and extend `.vkweather` documents with
 optional spatial-climate overrides rather than duplicating the weather system.
+
+## Phase 11 integration
+
+Phase 11 orchestrates this system as a named dependency-graph stage in the unified world-generation coordinator; see [`integrated-world-generation.md`](integrated-world-generation.md).

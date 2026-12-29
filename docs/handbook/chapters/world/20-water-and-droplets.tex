@@ -725,3 +725,11 @@ while the sky probe still carries the physical on-screen sky and volumetric
 clouds. Existing Gerstner/ripple optics, reflection/refraction budgets,
 caustics, shoreline foam and the sky probe/water renderer are unchanged. See
 \fpath{docs/specs/physical-atmosphere-sky-volumetrics.md}.
+
+\paragraph{Phase 11 hydrology and world generation.}
+World Genesis Stage D consumes the existing climate runoff input grid and
+terrain/environmental fields through the existing terrain-aware hydrology
+network; Stage E explicitly recalculates hydrology on evolved terrain only when
+configured, preserving pre-erosion hydrology separately. Stage H retains the
+existing road/hydrology diagnostics and water-surface painting/stamping seams;
+see \fpath{docs/specs/integrated-world-generation.md}.

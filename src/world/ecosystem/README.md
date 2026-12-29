@@ -60,6 +60,11 @@ rendering behavior.
   toggles and a 12-channel cached CPU diagnostic map/readout (with profile
   selection). `MyApp::syncOpenWorldTerrainWidget()` publishes the active
   builder's field.
+- **Phase 11 surface input:** `EcosystemField` accepts an optional
+  `const SurfaceFormationField*` (`nullptr` default) in its constructor; when
+  valid, bounded Stage F substrate/soil/forest-soil/moisture outputs modestly
+  adjust cell fertility/moisture before niche/succession evaluation. Legacy
+  callers passing no surface pointer preserve Phase 10 behavior exactly.
 - **Levels/scenes:** The field is scene-local and immutable after construction;
   seasonal/weather changes use analytic query modifiers and never trigger
   forest regeneration or a field rebake. Source terrain, environmental,

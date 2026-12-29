@@ -500,3 +500,7 @@ and offline map fixtures are CPU files.
 - No new GPU resource, shader, material mixer, terrain generator, octree,
   vegetation renderer or SDF primitive exists; tests/benchmarks/logs are CPU
   or existing-renderer evidence as labelled.
+
+## Phase 11 integration
+
+Phase 11 orchestrates this system as a named dependency-graph stage in the unified world-generation coordinator; see [`integrated-world-generation.md`](integrated-world-generation.md).

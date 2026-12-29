@@ -582,3 +582,7 @@ and keep default-off parity plus Maximum-mode validation. That phase should
 also consider chunk-local hydrology rebuilds and a compact quantized CPU/GPU
 hydrology field for shader/water/vegetation sampling if a real GPU consumer is
 required.
+
+## Phase 11 integration
+
+Phase 11 orchestrates this system as a named dependency-graph stage in the unified world-generation coordinator; see [`integrated-world-generation.md`](integrated-world-generation.md).

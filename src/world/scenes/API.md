@@ -99,7 +99,16 @@ See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
   Phase 10 `EcosystemConfig ecosystem;` (default disabled; `sanitize()` calls
   `ecosystem.sanitize()`; `readConfiguration()`/`writeConfiguration()`
   read/write `terrainConfiguration.ecosystem` with
-  `EcosystemConfig::fromJson()/toJson()`).
+  `EcosystemConfig::fromJson()/toJson()`); Phase 11 adds `WorldGenesisConfig worldGenesis;`
+  (`terrainConfiguration.worldGenesis`) and `SurfaceFormationConfig surfaceFormation;`
+  (`terrainConfiguration.surfaceFormation`), both default disabled, plus
+  `WorldGenerationConfig toWorldGenerationConfig() const` snapshot conversion.
+- `scene::LoadOptions`: optional `std::shared_ptr<WorldGenerationCache> worldGenerationCache;`
+  shared across Open World rebuilds for selective reuse/progress/cancellation;
+  `OpenWorldTerrain` constructor accepts it as an optional third argument.
+- `SceneContentBuilder`/`SceneDocumentScene`: virtual `surfaceFormationField()`,
+  `worldGenerationManifest()` and `worldGenerationProgress()` (default null)
+  forward Open World Phase 11 diagnostics/state.
 - `GlobalTrees` (`GlobalTrees.hpp`), `BiomeForestBuilder`/`BiomeForestAssets`/
   `BiomeForestBuildSettings`/`BiomeTreeCache`/`PlantCache`: shared forest and
   plant model caches/builders and late-binding drain assets.

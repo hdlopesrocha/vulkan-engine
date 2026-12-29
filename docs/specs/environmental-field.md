@@ -479,3 +479,7 @@ verified; cross-platform transcendental functions (`Perlin2D`, `exp`, `pow`,
   terrain changes. Hydrological/climate fields are static deterministic
   terrain-derived approximations, not fluid/groundwater/climate-change/erosion
   simulations.
+
+## Phase 11 surface formation cross-link
+
+Phase 11 adds `SurfaceFormationField` under `src/world/environment/` as Stage F, consuming this field plus hydrology/erosion/climate; it does not add new `EnvironmentProperty` bits. See [`integrated-world-generation.md`](integrated-world-generation.md).

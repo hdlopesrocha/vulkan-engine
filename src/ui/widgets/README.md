@@ -110,6 +110,18 @@ builder's `ecosystemField()`; `setEcosystemField()` invalidates the cached
 preview. These are CPU diagnostic channels, not new GPU debug views or
 render passes.
 
+The panel also opens with **World Genesis - Integrated Procedural World
+Formation (Phase 11)** controls (enable, world seed, quality, resolution scale,
+chunk size, stage A-I enable toggles, regeneration stage selection, Generate
+World, Regenerate Selected Stages, Rebuild Invalidated Stages, Reset to
+Original Generated Terrain, Restore Saved Configuration, Cancel Generation,
+progress/manifest stage readout and 13-channel cached CPU debug preview:
+geological regions, elevation, slope, climate, precipitation, watersheds,
+rivers, erosion, soil, materials, biomes, species density and stage/chunk
+boundaries). `MyApp::syncOpenWorldTerrainWidget()` supplies the applied
+surface-formation field, manifest/progress and cancel callback. The channel
+map is a CPU diagnostic preview, not a new GPU debug pass/texture.
+
 The default-open **Performance Stats** panel also shows a compact SDF
 compression summary for the active scene (ratio, original/compressed KiB,
 templates/instances/symbols/reuse, CPU ms, max/RMS error and GPU cost estimate)

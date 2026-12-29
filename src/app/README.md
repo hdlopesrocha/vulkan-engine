@@ -89,6 +89,7 @@ scene loading.
   frames above 40 ms print. With `VULKAN_BENCH_REPORT=1` it keeps the fixed
   every-32nd-readback cadence used by the benchmark logs; ordinary runs are
   limited to one line per second (T12).
+- `MyApp` owns the shared `WorldGenerationCache` passed into Open World `LoadOptions`; `applyOpenWorldTerrain()` clears cancellation and queues coordinated generation, `syncOpenWorldTerrainWidget()` forwards surface-formation/manifest/progress state and the cancel callback, and `saveActiveSceneDocument()` writes the active Open World `terrainConfiguration` (including `worldGenesis`/`surfaceFormation`) back into saved `.vkscene` recipes.
 - With `VULKAN_BENCH_REPORT=1` the shutdown line keeps the mean keys
   `[Bench] frames=... gpu=... post=... sky=... cpu_update=... cpu_record=...
   cull=... brush=... video=... cards=... impostors=... traversal=... solid=...

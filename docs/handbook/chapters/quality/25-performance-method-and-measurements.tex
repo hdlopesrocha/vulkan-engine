@@ -1013,6 +1013,33 @@ validation-clean execution under
 \fpath{logs/advanced-ecosystems-emergent-biomes/}, with full tables in
 \fpath{docs/reports/advanced_ecosystems_emergent_biomes.tex}.
 
+\section{Integrated world-generation measurements (Phase 11)}
+
+The Phase 11 CPU benchmark \fpath{scripts/bench_world_generation.sh}
+(\fpath{tests/world_generation_benchmark.cpp}) writes
+\fpath{logs/integrated-world-generation/measurement/world_generation_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2},
+29 December 2026; host-dependent; peak RSS 70,744\,KiB). Synthetic 512\,m
+all-stage generation quality sweep Draft/Standard/High takes 7.081/8.057/
+12.865\,ms with 1,641,945/1,692,045/1,878,609\,B and Standard per-stage
+timings A 1.351/B 1.266/C 0.105/D 0.904/E 1.962/F 1.040/G 0.947/H 0.001/
+I 0.239\,ms; all-chunk sampling 2.687\,ms; synthetic world id
+\code{wg1-9f439e9e63e3cff3-51a7f00d}. Selective benchmark: unchanged reuse
+0.251\,ms (0 rebuilt), vegetation density 1.102\,ms (I only), climate seed
+3.851\,ms (C--I), ecosystem seed 1.925\,ms (G--I), material appearance
+0.232\,ms (none rebuilt), erosion iterations 2.900\,ms (E--I), seasonal/weather
+1.060\,ms (I only), forced climate 3.264\,ms (C--I), regional F/G derived
+rebuild 0.202\,ms. Open World 8.192\,km all-stage Classic/Fibonacci generation
+takes 813.294/321.458\,ms with 11,202,529/11,241,621\,B; stages A 643.2/187.4,
+B 31.2/29.6, C 0.78/0.77, D 25.3/8.9, E 49.7/33.5, F 10.7/8.9, G 49.7/50.7,
+I 2.6/1.4\,ms; 162/206 hydrology channel cells, 2,294/3,206 erosion-changed
+cells, deterministic true; world ids
+\code{wg1-f56cd6e302ebf6ca-51a7f00d}/\code{wg1-9c169eb40babac69-51a7f00d}.
+No GPU resources are added; Open World Maximum-quality 1280$\times$720 debug
+runtime evidence and all 13-channel offline maps are under
+\fpath{logs/integrated-world-generation/}; detailed tables are in
+\fpath{docs/reports/integrated_world_generation.tex}.
+
 \section{Profiler, benchmark harness and log inventory}
 
 \begin{longtable}{@{}L{4.0cm}L{10.4cm}@{}}

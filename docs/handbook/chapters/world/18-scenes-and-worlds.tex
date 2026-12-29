@@ -1436,6 +1436,169 @@ growth/mortality, no fire spread/fuel, bounded one-way root/soil feedback only,
 analytic seasonal response without structure regeneration; Phase 7 geological
 material formation remains unimplemented and no GPU ecosystem pass is added.
 
+\subsection{Integrated procedural world formation (Phase 11)}
+
+\input{figures/tikz/integrated-world-generation}
+
+The Phase 11 architecture is specified in
+\fpath{docs/specs/integrated-world-generation.md} with dated evidence in
+\fpath{docs/reports/integrated_world_generation.tex}. A fresh audit verified
+Phases 1--6 and 8--10, Open World settings/widget/loader, conservative terrain
+wrappers, octree raymarching, legacy forest/grass placement and scene/cache
+conventions. Phase 7 geological material formation remains missing (no spec,
+report or runtime); Phase 11 does not fabricate it and consumes existing
+Phase 1--2 geological/soil/rock/formation metadata. All 32
+\code{EnvironmentProperty} bits remain occupied. The phase is an integration
+and orchestration architecture over existing procedural systems, not a
+replacement terrain/SDF/hydrology/vegetation/material renderer and not a
+planetary or real-world prediction model. It adds \textbf{zero GPU resources};
+generation runs on the existing CPU content-build thread with no per-frame
+world simulation.
+
+\paragraph{Configuration, identity and manifest.}
+\code{OpenWorldTerrainSettings} adds default-disabled
+\code{WorldGenesisConfig} (serialized as \code{terrainConfiguration.worldGenesis})
+and Phase 11 Stage F \code{SurfaceFormationConfig}
+(\code{terrainConfiguration.surfaceFormation}); \code{toWorldGenerationConfig()}
+snapshots algorithm/Classic/Fibonacci parameters, all existing field blocks,
+bounds, water level and tile size into \code{WorldGenerationConfig}.
+\code{WorldGenesisConfig} carries enabled, seed, Draft/Standard/High quality,
+resolution scale [0.25,4], world size, chunk size, enabled A--I stage mask,
+authored-linear-feature preservation, regional allowance and transient
+force-regeneration mask. \code{makeWorldIdentity()} hashes the normalized
+config JSON into \code{worldId = wg1-<hex configHash>-<hex seed>} with
+\code{kWorldGenerationAlgorithmVersion = "phase11-worldgen-v1"}.
+\code{worldGenerationStageSeed()} mixes world seed, stage salt, base seed and
+substream via stable SplitMix64; effective configs derive independent seeds
+for environment/geology, climate, hydrology, erosion, linear features,
+ecosystems, vegetation density, Classic fBM flatten/ridge signals and
+Fibonacci curves, and scale environment/climate/hydrology/erosion/surface/
+ecosystem grid resolutions by quality$\times$resolutionScale while keeping
+the final octree SDF tile contract unchanged. Per-stage config hashes exclude
+runtime season/weather fields from Climate and presentation-only
+\code{SurfaceFormationConfig::materialTint} from all generation stages; stage
+output IDs mix world config hash, stage algorithm version, stage config hash
+and prerequisite output IDs. \code{WorldGenerationManifest} (format v1) is
+compact (<4\,KiB JSON in tests; no octree/arrays/timings), records world id,
+seed, algorithm version, config hash, stage masks, prerequisite dependency
+masks, stage status/config hash/output id/regional flag/message, round-trips
+deterministically and rejects incompatible algorithm versions via
+\code{compatible()}. Applied Open World objects are written back into saved
+\code{.vkscene} \code{terrainConfiguration} by \code{MyApp::saveActiveSceneDocument()}.
+
+\paragraph{Dependency DAG and stages.}
+\code{WorldGenerationDependencyGraph} implements the canonical chain A
+Foundation $\rightarrow$ B Geological Structure $\rightarrow$ C Climate
+$\rightarrow$ D Hydrology $\rightarrow$ E Landscape Evolution $\rightarrow$
+F Surface Formation $\rightarrow$ G Ecosystems $\rightarrow$ H Linear
+Features $\rightarrow$ I Environment Preparation, with custom graph
+construction, prerequisite/dependent queries, prerequisite closure,
+deterministic topological order, missing-prerequisite/self/cycle validation
+and transitive invalidation. When World Genesis is enabled the stage mask is
+authoritative and each stage's existing block parameterizes it; disabled
+World Genesis retains the exact legacy Open World path. Stage A reuses
+\code{OpenWorldSurface} or \code{FibonacciTerrainSurface}; B reuses optional
+\code{GeologicalTerrainSurface} + initial \code{EnvironmentalField}; C bakes
+and attaches \code{ClimateField}; D builds climate runoff input +
+\code{HydrologyField}; E runs \code{ErosionField}/\code{ErodedTerrainSurface}
+with explicit \code{recalculateHydrology} policy (if true rebuild environment
+over evolved terrain and hydrology with runoff; if false explicitly reuse
+pre-erosion hydrology; pre-erosion hydrology preserved separately); F builds
+the new \code{SurfaceFormationField}; G builds \code{EcosystemField} with
+optional Stage F surface input; H resolves authored/procedural routes via
+\code{LinearRoutePlanner}, builds \code{LinearFeatureNetwork} and optional
+\code{RoadModifiedTerrainSurface}; I refreshes final runtime climate over
+final terrain/hydrology, final environment, \code{VegetationDensityField}
+with linear clearance, and \code{WorldEnvironmentPreparation} runtime
+season/weather/atmosphere/material-tint snapshot. No cycle is introduced:
+season/weather changes belong to Stage I and do not rebuild geology/climate/
+hydrology/ecosystem; material appearance changes invalidate no stage;
+regional rebuild is limited to derived Stage F/G fields.
+
+\paragraph{Surface formation and ecosystem integration.}
+Phase 11 adds \code{SurfaceSubstrate}, \code{SurfaceFormationConfig},
+\code{SurfaceFormationSample} and \code{SurfaceFormationField} under
+\fpath{src/world/environment/}. The field samples the final environment,
+hydrology, erosion and climate fields on a world-space grid, producing bounded
+exposed rock, soil depth/fertility, moisture/wetness, organic matter,
+alluvium/sand/gravel/clay/loam, forest-soil potential and normalized substrate/
+material weights (Bedrock/Gravel/Sand/Alluvium/Loam/Organic), with O(1)
+bilinear sampling, non-finite/bounds handling, substrate coverage/summaries,
+memory accounting and regional \code{rebuildRegion()}. It is a lightweight
+substrate/material-distribution hint for Stage G and debug maps, not a
+replacement material renderer or Phase 7 implementation. \code{EcosystemField}
+accepts an optional fourth \code{const SurfaceFormationField*} parameter;
+when valid, Stage F fertility/forest-soil/organic/moisture modestly and
+boundedly adjust cell fertility/moisture before niche/succession evaluation;
+null preserves Phase 10 exactly.
+
+\paragraph{Regional, cache, cancellation and controls.}
+\code{WorldGenerationChunkGrid} deterministically partitions bounds with
+negative/large-coordinate support; \code{WorldChunkSampler::sampleChunk}
+samples height/environment/climate/hydrology/erosion/surface/ecosystem at
+inclusive chunk endpoints in deterministic row-major order, preserving
+request-order independence and adjacent-chunk boundary continuity.
+\code{WorldGenerationCoordinator::generate()} reuses compatible cached stage
+outputs from previous \code{WorldGenerationData}; \code{regenerateStages()}
+forces selected stages + dependents; \code{invalidatedStages()} previews the
+mask; \code{regenerateRegion()} calls \code{rebuildRegion()} on copied Stage
+F/G fields inside a region from compatible previous data, preserving outside
+values and marking F/G regional in the manifest. New complete data bundles are
+built separately and only \code{WorldGenerationCache::publishResult()}
+replaces the active world after full success; failed/cancelled passes
+(invalid bounds/missing prerequisites/cycle/cancel callback after A) retain
+previous data. Cancellation is cooperative before/after stages with progress
+callbacks. \code{MyApp} owns the shared cache, passes it in \code{LoadOptions},
+clears cancellation on apply, forwards manifest/progress/surface field/cancel
+callback to \code{OpenWorldTerrainWidget}; the widget adds the World Genesis
+section (enable, seed, quality, resolution scale, chunk size, stage toggles,
+regeneration selection, Generate World, Regenerate Selected Stages, Rebuild
+Invalidated Stages, Reset to Original Generated Terrain,
+Restore Saved Configuration, Cancel Generation, progress/manifest readout and
+13-channel cached CPU debug preview: geological regions, elevation, slope,
+climate, precipitation, watersheds, rivers, erosion, soil, materials, biomes,
+species density, stage/chunk boundaries). These are CPU previews/offline maps,
+not new GPU debug passes/textures. \code{OpenWorldTerrain} runs the coordinator
+before layer mutation when enabled, assigns surfaces/fields/manifest/data to
+existing stamping/water/forest paths, logs worldId/statuses and throws on
+failure/cancel without partial scene mutation.
+
+\paragraph{Measurements and evidence.}
+On the reference host (AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}, 29 December
+2026; host-dependent) the 512\,m synthetic quality sweep takes 7.081/8.057/
+12.865\,ms (Draft/Standard/High) with 1,641,945/1,692,045/1,878,609\,B and
+per-stage Standard timings A 1.351/B 1.266/C 0.105/D 0.904/E 1.962/F 1.040/
+G 0.947/H 0.001/I 0.239\,ms; all-chunk sampling costs 2.69\,ms; peak benchmark
+RSS 70,744\,KiB. Selective runs: unchanged reuse 0.251\,ms/0 rebuilt,
+vegetation density 1.102\,ms/I only, climate seed 3.851\,ms/C--I, ecosystem
+seed 1.925\,ms/G--I, material appearance 0.232\,ms/no stage, erosion
+iterations 2.900\,ms/E--I, seasonal/weather 1.060\,ms/I only, forced climate
+3.264\,ms/C--I, regional F/G 0.202\,ms. Open World 8.192\,km all-stage
+generation takes 813.294\,ms Classic / 321.458\,ms Fibonacci (memory
+11,202,529/11,241,621\,B; A 643.2/187.4, B 31.2/29.6, C 0.78/0.77,
+D 25.3/8.9, E 49.7/33.5, F 10.7/8.9, G 49.7/50.7, I 2.6/1.4\,ms; 162/206
+hydrology channel cells, 2,294/3,206 erosion-changed cells, deterministic
+true; world ids \code{wg1-f56cd6e302ebf6ca-51a7f00d}/
+\code{wg1-9c169eb40babac69-51a7f00d}). Offline maps write 13 channels for both
+generators at 384$\times$384 (all 147,456 nonzero pixels) with manifest/summary
+JSON under \fpath{logs/integrated-world-generation/debug-maps/}.
+Maximum-quality 1280$\times$720 Open World runtime scenes with all stages
+enabled complete validation-clean: Classic debug build A 13.1\,s/B 0.56\,s/C
+0.014/D 0.58\,s/E 0.84\,s/F 0.099/G 0.42/I 0.008\,s, 11,204,597\,B, 139 forest
+instances, GPU mean 1955.386\,ms; Fibonacci A 2.7\,s/B 0.43\,s/C 0.005/D
+0.10\,s/E 0.41\,s/F 0.099/G 0.40/I 0.008\,s, 11,224,441\,B, 69 instances, GPU
+mean 1932.006\,ms (debug \code{-O0} build, host-dependent). Dedicated suite
+\fpath{scripts/test_world_generation.sh} passes 229 checks; fresh regressions
+pass ecosystem 312, environment 121, vegetation density 76, scene documents
+426, climate 157, erosion 84, hydrology 135+15, tree botanical 895, Phase 9
+atmosphere 92, Fibonacci terrain 322, model documents 142 and linear features
+136; \code{make -j8 debug} is warning-free. Limitations: Phase 7 missing;
+Stage F heuristic substrate/soil not geochemistry/renderer; regional rebuild
+limited to F/G derived fields; Stage I prepares runtime params for existing
+weather/sky consumers without replacing them; host-dependent CPU timings and
+1280$\times$720 debug-build runtime evidence only. Full report:
+\fpath{docs/reports/integrated_world_generation.tex}.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM

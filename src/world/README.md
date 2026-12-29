@@ -18,8 +18,9 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 | [`characters/`](characters/README.md) | Character instances, deterministic walking/running gait, procedural locomotion/balance/IK/gesture runtime, analytic ground surfaces and Human Walk/Locomotion Animation Studio project builders. |
 | [`layers/`](layers/README.md) | Scene `Layer` container, renderer type and impostor/foliage layer descriptors. |
 | [`terrain/`](terrain/README.md) | Open World terrain generators and shared heightfield/SDF helpers: Classic fBM `OpenWorldSurface`, independent `FibonacciTerrainSurface`/`FibonacciCurveNetwork`, parameters, and `TerrainColumnGrid`. |
-| `environment/` | Scene-local CPU `EnvironmentalField`, geological formation/surface wrappers, geological/soil classes and property masks (Phases 1–2). |
+| [`environment/`](environment/README.md) | Scene-local CPU `EnvironmentalField`, geological formation/surface wrappers, geological/soil classes and property masks (Phases 1–2). |
 | `climate/` | Optional Phase 8 deterministic spatial `ClimateField`, terrain orography/wind/moisture/snow/season queries, presets and config/codec. |
+| [`worldgen/`](worldgen/README.md) | Optional Phase 11 integrated world-generation coordinator: `WorldGenerationStage` dependency DAG, `WorldGenesisConfig`/`WorldGenerationConfig`, deterministic stage streams, `WorldIdentity`/`WorldGenerationManifest`, `WorldGenerationCache`, selective/regional regeneration, chunk sampler, debug channels and `WorldGenerationData` over existing terrain/environment/climate/hydrology/erosion/surface/ecosystem/linear/vegetation systems. |
 | [`ecosystem/`](ecosystem/README.md) | Optional Phase 10 deterministic CPU `EcosystemField`: species profiles/niches, competition, succession, disturbance/recovery, forest structure/floor, root/soil outputs, continuous biomes and placement-debug queries. |
 | `erosion/` | Optional Phase 6 `ErosionField` hydraulic/thermal/weathering/sediment solver and `ErodedTerrainSurface` conservative wrapper. |
 | `hydrology/` | Optional Phase 5 terrain-aware hydrology routing/rivers/lakes/wetlands, water stamping and road interaction. |

@@ -1,0 +1,44 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=4.5cm] (config) at (2.2,7.2)
+    {\textbf{World configuration}\\\code{WorldGenesisConfig}\\\code{WorldGenerationConfig}\\ seed, algorithm, bounds, stage mask, quality/resolution, existing field blocks};
+  \node[phase,text width=4.5cm] (graph) at (7.7,7.2)
+    {\textbf{Dependency DAG}\\\mbox{\code{WorldGenerationDependencyGraph}}\\ canonical A--I chain, prerequisite closure, missing-prerequisite/cycle validation, transitive invalidation};
+  \node[io,text width=4.5cm] (identity) at (13.2,7.2)
+    {\textbf{Identity + streams}\\\code{WorldIdentity}, stage seeds\\ config hash + worldId, independent SplitMix64 stage streams, per-stage config/output hashes};
+  \node[phase,text width=4.5cm] (foundation) at (2.2,3.9)
+    {\textbf{A Foundation / B Geology}\\\code{OpenWorldSurface} / \mbox{\code{FibonacciTerrainSurface}}\\ optional \mbox{\code{GeologicalTerrainSurface}}\\ initial \code{EnvironmentalField}};
+  \node[phase,text width=4.5cm] (climate) at (7.7,3.9)
+    {\textbf{C Climate / D Hydrology / E Erosion}\\\code{ClimateField}\\ runoff grid -> \code{HydrologyField}\\ \code{ErosionField} + \code{ErodedTerrainSurface}\\ explicit hydrology recalculation policy};
+  \node[phase,text width=4.5cm] (surface) at (13.2,3.9)
+    {\textbf{F Surface / G Ecosystems}\\\mbox{\code{SurfaceFormationField}}\\ substrate/soil/material/exposure\\ \code{EcosystemField} climate/hydrology/soil/biomes};
+  \node[phase,text width=4.5cm] (linear) at (2.2,0.6)
+    {\textbf{H Linear features}\\\code{LinearRoutePlanner}\\\code{LinearFeatureNetwork}\\ optional \mbox{\code{RoadModifiedTerrainSurface}}\\ authored features preserved};
+  \node[phase,text width=4.5cm] (prep) at (7.7,0.6)
+    {\textbf{I Environment preparation}\\\code{ClimateField} refresh, final environment, \code{VegetationDensityField}, season/weather/atmosphere/material-tint snapshot};
+  \node[io,text width=4.5cm] (runtime) at (13.2,0.6)
+    {\textbf{Data/runtime/evidence}\\\code{WorldGenerationData}, compact manifest, cache/cancel/progress, chunk sampler, 13-channel CPU maps, widget, 229 checks};
+  \draw[flow] (config) -- (graph);
+  \draw[flow] (graph) -- (identity);
+  \draw[flow] (config) -- (foundation);
+  \draw[flow] (foundation) -- (climate);
+  \draw[flow] (climate) -- (surface);
+  \draw[flow] (surface) -- (linear);
+  \draw[flow] (linear) -- (prep);
+  \draw[flow] (prep) -- (runtime);
+  \draw[flowd] (identity) -- (surface);
+  \draw[flowd] (identity) -- (runtime);
+  \node[note,anchor=west,text width=15.4cm] at (0.0,-1.95)
+    {Default-off World Genesis coordinates existing generators/fields; legacy Open World path is unchanged and no terrain/SDF/hydrology/material/vegetation renderer is replaced};
+  \node[note,anchor=west,text width=15.4cm] at (0.0,-2.75)
+    {CPU-only generation on the existing content thread: selective stage reuse, regional F/G derived rebuild, manifest reproducibility, failed/cancelled passes publish no partial data};
+\end{tikzpicture}
+\caption{Phase 11 integrated world-generation architecture. Existing
+per-tab configuration becomes a world snapshot; the dependency-aware
+coordinator derives independent stage streams, runs/reuses A--I stages into
+an immutable data bundle and compact manifest, and connects the result to the
+existing Open World stamping, water, ecosystem, placement and widget/evidence
+paths.}
+\label{fig:integrated-world-generation}
+\end{figure}

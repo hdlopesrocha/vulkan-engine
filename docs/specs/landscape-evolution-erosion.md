@@ -251,3 +251,7 @@ exposed layers/sediment/alluvial/weathering fields from this phase through the
 existing material mix/surface properties; later add optional incremental
 regional erosion tiles and explicit user-triggered multi-cycle hydrology-
 erosion recomputation with measured feedback controls if required.
+
+## Phase 11 integration
+
+Phase 11 orchestrates this system as a named dependency-graph stage in the unified world-generation coordinator; see [`integrated-world-generation.md`](integrated-world-generation.md).

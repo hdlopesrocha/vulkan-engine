@@ -1087,3 +1087,13 @@ SDF density weights while preserving scoped/full rebuild equality and the
 existing SDF vegetation builder/renderer. Phase 10 adds no new tree/grass
 renderer, per-frame global simulation or GPU resources. See
 \fpath{docs/specs/advanced-ecosystems-emergent-biomes.md}.
+
+\paragraph{Phase 11 world-generation coupling.}
+World Genesis Stage F \code{SurfaceFormationField} provides optional bounded
+soil/forest-soil/organic/moisture inputs to \code{EcosystemField}; Stage I
+builds the existing \code{VegetationDensityField} over the final coordinated
+environment with linear-feature clearance, and authored/procedural road
+features from Stage H retain the existing clearance/deformation seams into
+tree and grass/SDF placement. Existing tree/grass/SDF renderers and default
+legacy path are unchanged; see
+path{docs/specs/integrated-world-generation.md}.

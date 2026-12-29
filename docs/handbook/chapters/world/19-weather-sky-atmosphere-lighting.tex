@@ -1067,3 +1067,11 @@ scenes and debug captures, and \fpath{scripts/bench_atmosphere_phase9.sh} /
 approximations and remaining limitations are detailed in
 \fpath{docs/specs/physical-atmosphere-sky-volumetrics.md} and
 \fpath{docs/reports/physical_atmosphere_sky_volumetrics.tex}.
+
+\paragraph{Phase 11 world-generation environment preparation.}
+World Genesis Stage I refreshes the existing spatial climate field over the
+final coordinated terrain/hydrology and produces a compact season/weather/
+atmosphere/material-tint preparation snapshot for the existing WeatherSystem,
+Phase 9 sky/cloud/fog/precipitation renderer and material paths. It does not
+replace those renderers or add new runtime weather simulation; see
+\fpath{docs/specs/integrated-world-generation.md} and chapter 18.

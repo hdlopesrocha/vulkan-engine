@@ -220,6 +220,8 @@ with a deterministic regeneration-dependent time constant.
   `ClimateQueryState` without changing densities, canopy, succession, root
   cohesion or memory. Season changes never regenerate forest structure.
 
+Phase 11 world generation optionally supplies a Stage F `SurfaceFormationField` to `EcosystemField` (bounded fertility/moisture adjustment) and orchestrates the existing field through the A--I dependency graph; see [`integrated-world-generation.md`](integrated-world-generation.md).
+
 ## Placement and rendering integration
 
 - **Existing tree forest:** `sceneforest::BuildSettings::ecosystem` is forwarded

@@ -75,3 +75,5 @@ procedural|alpha|normal|pattern|lab|slot|testDefault, ...}` or
 - `bool loadBuiltins(error)` — resolves and loads the staged built-in library.
 - `documents()`, `findByType(sceneType)`, `clear()`.
 - `static std::string findBuiltinDirectory()` — honours `VULKAN_SCENE_LIBRARY`, then `assets/scenes`, `bin/assets/scenes`, `../assets/scenes`, `../../assets/scenes`.
+
+Phase 11 forwarding: `SceneDocumentScene` also forwards the active Open World component's `surfaceFormationField()`, `worldGenerationManifest()` and `worldGenerationProgress()` in addition to environment/vegetation/linear/hydrology/climate/erosion/ecosystem fields; see `docs/specs/integrated-world-generation.md`.

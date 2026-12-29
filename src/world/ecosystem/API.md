@@ -151,7 +151,8 @@ public:
     EcosystemField(std::shared_ptr<const EnvironmentalField> field,
                    const EcosystemConfig& config,
                    std::vector<EcosystemSpeciesProfile> profiles =
-                       defaultEcosystemSpeciesProfiles());
+                       defaultEcosystemSpeciesProfiles(),
+                   const SurfaceFormationField* surfaceFormation = nullptr);
 
     bool valid() const;
     const EcosystemConfig& config() const;
@@ -197,7 +198,9 @@ public:
 };
 ```
 
-- Disabled/invalid construction leaves `valid() == false`; sampling returns
+- Optional `surfaceFormation` (Phase 11 Stage F) is read during construction
+  only to adjust cell fertility/moisture within bounds; null preserves prior
+  behavior exactly. Disabled/invalid construction leaves `valid() == false`; sampling returns
   `false` and clears `out.valid`.
 - Sampling is O(1) bilinear interpolation of the baked grid; non-finite inputs
   fail, out-of-bounds inputs clamp to finite boundary values. Seasonal query
