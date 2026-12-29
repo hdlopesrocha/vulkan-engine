@@ -1,0 +1,122 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Planetary Atmosphere and Sky Rendering\\\large Phase 4: Planet-Scale Atmosphere, Sky Scattering and Horizon Integration}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Planetary Atmosphere and Sky Rendering: Phase 4 Planet-Scale Atmosphere, Sky Scattering and Horizon Integration},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} extension of the existing Phase~9 physical sky/scattering LUTs and analytic atmosphere into a dual-mode local-world / planet-scale atmosphere with curvature-aware sky geometry, horizon and space transition, cloud-atmosphere integration, controls, diagnostics and CPU/static tests. The flat terrain/world coordinate representation, existing renderers and cloud SDF stay intact; this is not a replacement atmosphere renderer.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase; build, Maximum-quality GPU captures and measurements await release of the shared render-worktree lock. No unmeasured results are claimed.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing sky and atmosphere audit}
+
+\subsection{What already exists}
+\begin{itemize}
+\item \code{AtmosphereSettings} (\fpath{src/world/weather/AtmosphereSettings.hpp}) is the authored POD block packed into \code{SkyUniform}: height/distance fog, Rayleigh/Mie vectors, Mie anisotropy, scattering scale/height, phase/sun/ambient strengths, Phase~9 physical model/absorption/multi-scattering/sky exposure/sun attenuation/ambient sky light, terrain-aware local fog, cloud-shadow softness, quality tier/volumetric override and the nested Atmospheric SDF block.
+\item \code{AtmosphereLut} (\fpath{src/world/weather/AtmosphereLut.hpp/.cpp}) bakes fixed-capacity 64$\times$32 transmittance and 32$\times$24$\times$24 sky-view LUTs for a spherical planet with hard-coded $R=6360$\,km and top altitude $100$\,km, exponential Rayleigh/Mie/ozone density, single scattering and an isotropic multiple-scattering lift. The GLSL twin \code{AtmosphereLut.glsl} samples them bilinearly; \code{atmosphereSunAttenuation}, \code{atmosphereAmbientTint}, \code{atmosphereSkyEnvironment} and \code{atmosphereSunDisc} expose physical lighting.
+\item \code{Atmosphere.glsl} provides the analytic season/terrain-shared fog and aerial perspective: closed-form exponential height integral, homogeneous distance haze, Rayleigh/Mie extinction, ozone absorption and cloud-shadowed in-scatter. \code{applyAtmosphere()} is the post-composite surface path; solid/vegetation/water shaders use its shared terms; the equirect sky probe uses the same sky functions as the on-screen sky.
+\item Sky rendering (\code{SkyRenderer.frag}, \code{SkyRendererEquirect.frag}) blends authored day/night gradients, physical LUT sky when enabled, stars/Milky Way, Moon/halo/lunar scatter, aurora, sun flare/disc and the Phase~1/2/3 volumetric clouds. Camera altitude enters \code{atmospherePhysicalSky} and \code{atmosphereSunDisc}; cloud slabs are world-Y altitude bands; clouds already fade with atmospheric sun transmittance through the Phase~2 LUT-guarded helper.
+\item \code{AtmosphereWidget} edits fog, scattering, physical sky, local fog, cloud shadow softness and quality; debug modes 168--171 expose scattering/fog/extinction/precip post diagnostics.
+\end{itemize}
+
+\subsection{Limitations for planet-scale rendering}
+\begin{itemize}
+\item There is no explicit local-world vs planet-scale operating mode: all physical scenes use the spherical LUT at fixed Earth radius/thickness and a flat analytic fog, while altitude/space behavior is implicit and limited to the LUT's altitude scaling.
+\item The LUT planet radius and top altitude are compile-time constants; planetary parameters (radius, atmosphere thickness) cannot be configured.
+\item Sky shaders always render an atmosphere gradient even when the camera is above the atmosphere or looking into space: there is no geometric ray--shell/planet intersection, no planet limb/disc occlusion, no smooth transition from atmosphere to dark space and stars, and no geometric horizon dip from altitude.
+\item Aerosol density and meteorological visibility have no compact authored controls; Mie scaling is tied only to the global scattering multiplier.
+\item Cloud lighting uses atmospheric sun transmittance, but distant cloud integration with the atmosphere/horizon and an authored cloud-atmosphere attenuation control are limited; clouds on the horizon are composited over the sky without a geometric planet/space model.
+\item No diagnostics expose camera altitude, atmospheric path length, view transmittance, geometric horizon/ground hit, space blend or cloud-layer altitude relation.
+\end{itemize}
+
+\section{Proposed dual-mode planetary atmosphere}
+
+\subsection{Operating modes and compatibility}
+Add \code{AtmosphereScaleMode} (\code{LocalWorld = 0}, \code{PlanetScale = 1}) and append to \code{AtmosphereSettings}: \code{scaleMode} (default \code{LocalWorld} for exact backward compatibility), \code{planetRadiusKm} (default 6360), \code{atmosphereThicknessKm} (default 100), \code{aerosolDensity} (default 1), \code{visibilityKm} (default 25) and \code{cloudAtmosphereAttenuation} (default 1). Existing fields keep their names, units and defaults. The existing physical LUT remains the radiance core; local-world keeps the existing flat fog/aerial-perspective path and rendering behavior. Planet-scale activates curvature-aware sky geometry, configurable shell radii and space transition without requiring a planetary world coordinate system.
+
+\subsection{Configurable spherical shell and LUT}
+\code{AtmosphereLut::bake} takes planet radius and thickness from \code{AtmosphereSettings} (metres, clamped to sensible ranges) and uses them in both transmittance/sky integration and sampling coordinate mapping, replacing the hard-coded constants with per-bake members. The GLSL LUT twin uses the packed \code{sky.atmospherePlanet.y/z} values for its top-altitude mapping and the physical sky helpers stay otherwise unchanged; the shader radial geometry is computed relative to the camera's local surface tangent so large horizontal world coordinates do not degrade precision or require a curved terrain model. Aerosol density scales the Mie coefficient (and thus LUT scattering/haze), while visibility gives a meteorological extinction scale used by the planet-mode horizon/haze response.
+
+\subsection{Curvature-aware ray geometry}
+For a camera at altitude $h=y_\mathrm{cam}$ above the local surface, place the planet centre at distance $R+h$ along local nadir and express the camera radial position as $\mathbf C=(0,R+h,0)$. For a world view direction $\hat d$, ray--sphere intersections are
+\begin{equation}
+  \mathbf o=\mathbf C,\qquad
+  t_\pm(\rho) = -\mathbf o\cdot\hat d \pm \sqrt{(\mathbf o\cdot\hat d)^2 - (|\mathbf o|^2-\rho^2)},
+\end{equation}
+for ground sphere $\rho_g=R$ and shell top $\rho_t=R+H_\mathrm{top}$. A positive ground root marks the planet surface/occlusion; the atmosphere interval is the part of the top-shell segment before ground hit. This geometry naturally produces the geometric horizon dip and limb for high-altitude and space cameras. Six fixed midpoint samples along the atmosphere segment integrate the relative exponential density column
+\begin{equation}
+  \mathrm{col}=\int e^{-\max(r(t)-R,0)/H_\mathrm{scale}}\,dt
+\end{equation}
+(cheap; sky pixels only), giving view transmittance $T=\exp(-\boldsymbol\beta\,\mathrm{col})$ and a scattering presence $p=1-\exp(-\mathrm{col}/(0.18H_\mathrm{scale}))$. The existing physical LUT provides the spectral sky radiance for the direction and camera altitude; planet mode scales it by presence so it smoothly vanishes outside the atmosphere while the limb/horizon retains strong column/glow.
+
+\subsection{Space transition and horizon}
+Planet-mode sky composition derives from geometry, not a global opacity switch:
+\begin{itemize}
+\item Ground-hit rays occlude celestial objects behind the planet and show a planet surface/haze colour (tinted by day factor, fog/horizon colour and atmospheric presence), giving a planetary disc/limb when viewed from altitude/space.
+\item Atmosphere-only rays add the LUT physical sky scaled by presence; the path length and density naturally darken the zenith as the camera climbs and create a bright, thicker horizon band/limb.
+\item Space rays ($p\to0$) leave the authored night/day dome absent and reveal stars, Moon, aurora and celestial background, attenuated by the view transmittance $T$; the star mask gains a space reveal term so stars remain visible in space even with the Sun up, while the Sun/Moon/flare remain consistent.
+\item The transition is continuous across the top boundary in both directions because presence and transmittance are continuous functions of the ray--shell column; there is no binary altitude flag.
+\end{itemize}
+Local-world mode executes the existing shader path unchanged (no planet geometry change in existing scenes). Planet scale is a focused optional model, not a world-scale rewrite; terrain still uses the existing renderer and local flat coordinate convention. At surface level the physical LUT horizon colour blends with terrain aerial perspective; at high altitude the planet disc/limb and space appear in the sky pass.
+
+\subsection{Sky scattering, sun/time-of-day and weather}
+Rayleigh coefficients remain wavelength-dependent, Mie remains forward-scattering with autorhored anisotropy, ozone absorption remains a separate species and multiple scattering remains the existing bounded LUT lift. Configurable shell radius/thickness changes optical path lengths and horizon/limb geometry physically. Sun direction, authored light colour, time-of-day season palettes and weather-driven cloud/atmosphere state remain the single sources; no independent sky colour system is introduced. Aerosol/visibility controls scale the existing Mie/fog response, and future/Phase~3 weather fields can drive the same settings (no duplicate control of the same parameter).
+
+\subsection{Cloud integration}
+Phase~2 cloud sun/Moon lighting already samples the shared LUT transmittance at cloud altitude, so configurable atmosphere parameters flow into cloud illumination automatically. A new \code{cloudAtmosphereAttenuation} control (default 1) scales how strongly atmospheric transmittance attenuates direct cloud sunlight and ambient sky, allowing artistic balancing without changing the atmosphere itself. In planet-scale mode cloud rays still intersect the existing altitude slabs; from above the clouds are visible below against the planet disc/space, and at the horizon the sky/haze around them follows the geometry. Phase~5 will add the full distance-dependent cloud LOD/horizon integration; this phase keeps the cloud architecture and adds the atmospheric coupling.
+
+\subsection{Local-world, terrain, water and reflections}
+Local-world preserves the current flat analytic fog/aerial perspective, terrain/water/vegetation shading, sky probe and reflection behavior; planet scale only changes the sky/horizon/space composition and LUT parameters while terrain still renders through the existing pipeline and post aerial perspective. Water and reflection probes use the same SkyRenderer/Equirect shader functions, so planet sky/space/clouds appear consistently in probes; the equirect probe renders the same planet geometry using its fixed camera position (camera-dependent updates remain as before). No extra per-probe atmosphere recomputation is introduced beyond the existing shared LUTs.
+
+\section{Settings, uniforms, UI and diagnostics}
+\code{SkyUniform} appends two \code{vec4}s (1504 $\to$ 1536 bytes): \code{atmospherePlanet} @1504 (scaleMode, planetRadiusMeters, topAltitudeMeters, cloudAtmosphereAttenuation) and \code{atmosphereOptics} @1520 (aerosolDensity, visibilityKm, reserved, reserved). Existing offsets are untouched. \code{AtmosphereSettings} fields are appended so \code{SceneEnvironment} format 14 carries them and older prefixes load onto defaults. \code{SkySphere::fillSkyUniform} sanitises and packs them; \code{AtmosphereLut::bake} consumes radius/thickness/aerosol.
+
+\code{AtmosphereWidget} gains a \emph{Planetary Atmosphere} group in the scattering/config sections: operating mode combo (Local World / Planet Scale), planet radius (1000--20000\,km), atmosphere thickness (10--300\,km), aerosol density (0--3), visibility (1--100\,km), cloud atmosphere attenuation (0--1) and a concise explanation/tooltip of the local compatibility and physical LUT relation. Existing controls are preserved.
+
+New sky debug modes (appended after Phase~2 modes) visualise planet boundary/hit classification, view transmittance, horizon/geometry presence and space blend, all computed by the same \code{PlanetaryAtmosphere.glsl} functions. The UI also documents live diagnostic values (altitude dependence built into the modes); planet geometry state is encoded in the debug output and scene logs.
+
+\section{Performance and precision}
+The planet geometry helper performs two quadratic ray--sphere tests and a six-sample column integral only for sky/horizon pixels (and debug views); it adds no descriptors, textures or per-cloud-sample work. Configurable LUTs keep fixed storage capacities and existing quality-scaled resolutions/steps; changing planet parameters triggers the existing LUT rebake path (the settings signature is extended so caches invalidate when radius/thickness/aerosol change). Camera-local radial geometry avoids large-world precision loss in sky geometry, and all formulas clamp inputs and guard square roots/denormals for stability at surface, limb and space. Performance will be compared old vs new at identical scenes/quality once the render lock is released; no unmeasured speed claim is made.
+
+\section{Validation strategy}
+\begin{enumerate}
+\item CPU/static tests (\fpath{tests/planetary_atmosphere_test.cpp}): scale-mode/settings defaults and clamps, SkyUniform 1536-byte layout, AtmosphereLut configurable radius/thickness changes transmittance/sky output deterministically and remains finite, ray--shell geometry reference checks (ground hit/horizon dip increases with altitude, space rays miss the top shell, grazing limb path longer than zenith, transmittance bounded 0..1), shader/UI/serialization source contracts, GLSL compilation of sky/post/cloud consumers.
+\item GPU captures after lock release: surface clear sky, humid/hazy, sunrise/sunset, large cloud formations near/distant/horizon, high-altitude view, near-space ascent/descent, planet-scale horizon/curvature, local-world compatibility, weather evolution, and identical-camera before/after performance; evidence under \fpath{logs/planetary-atmosphere/}.
+\end{enumerate}
+
+\section{Limitations and report boundary}
+The planet-scale model is an atmospheric sky/horizon extension over the existing flat world renderer: terrain geometry is not re-projected onto a sphere, so curvature is expressed through atmospheric geometry, horizon/limb/planet disc in the sky pass and LUT optical paths rather than a curved terrain mesh. LUT resolution remains compact; single scattering plus the existing bounded multiple-scattering lift is not full radiative transfer. Visibility/aerosol controls map onto existing optical parameters without a separate meteorological model. GPU validation and measurements are pending release of the shared render lock and will be reported only from actual captures/runs.
+\end{document}
