@@ -1,0 +1,122 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Multi-Scale Cloud Rendering and Seamless LOD\\\large Phase 5: Cloud Scale, Distance, Continuity and Multi-Resolution Rendering}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Multi-Scale Cloud Rendering and Seamless LOD: Phase 5 Cloud Scale, Distance, Continuity and Multi-Resolution Rendering},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} multi-scale LOD and screen-space filtering layer inside the existing Phase~1--4 SDF cloud renderer, weather evolution and planetary atmosphere. One cloud representation and one renderer are preserved; detail levels are continuous filters of the same world-space hierarchical volumes, not separate geometry or a second renderer.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase; build, Maximum-mode GPU captures and measurements await release of the shared render-worktree lock. No unmeasured claim is made.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture and distance limitations}
+
+The cloud renderer now combines:
+\begin{itemize}
+\item Phase~1 hierarchical conservative SDF per formation cell: clipped base mass, profile growth lobes/towers, anchored secondary protrusions, optional cumulonimbus anvil; conservative ellipsoid bound, squared-distance cell culling, smooth union in world metres, inward-only density erosion and core/periphery density.
+\item Phase~2 energy-conserving optical-depth integration, bounded light march, multiple-scattering diffusion, height/sky ambient, structural silver lining, Moonlight and localized lightning.
+\item Phase~3 world-space dynamic weather modulators (coverage, vertical growth, anvil, density, erosion) with fronts, storm cells and deterministic fixed-step evolution.
+\item Phase~4 configurable spherical LUT atmosphere, planet-scale sky/horizon/space transition and cloud atmospheric sun/ambient attenuation.
+\end{itemize}
+
+Distance limitations: every density sample evaluates the same full hierarchy (base + three growth lobes + two protrusions + anvil where applicable), the same 5/4-octave fBm, detail octave and fine erosion regardless of how many pixels the formation projects to. At long range this burns shader work on sub-pixel micro protrusions and high-frequency noise, which can also alias/shimmer as the camera moves. Close-up, the same full hierarchy is needed but screen-space detail should remain anchored to world-space formations. Shadows evaluate the full SDF with no separate detail budget; reflection probes render through the same path at their own resolution, and camera-inside/fly-through views need full near detail and stable switching as the camera crosses boundaries.
+
+\section{Proposed hierarchical LOD representation}
+
+One underlying hierarchical field is filtered through four coherent levels:
+\begin{description}
+\item[Level A --- Macro] base mass, occupancy/coverage, regional weather field, primary growth lobe and cumulonimbus anvil volumes. Always evaluated: preserves large masses, base flatness, storm tower/anvil identity and spatial distribution at any distance.
+\item[Level B --- Meso] secondary growth lobes/towers and secondary anvil asymmetry. Projected-size controlled; when below the visual threshold, extra lobes collapse continuously into the base volume (center/radii blend toward the base shape and blend factor fades out) so the silhouette converges smoothly to the macro formation rather than popping.
+\item[Level C --- Micro] anchored secondary protrusions and fine edge erosion. Controlled by projected micro-feature size; children shrink/collapse continuously into their parent lobe and erosion width/amplitude reduces smoothly to a crisp macro boundary. Density core/periphery contrast remains.
+\item[Level D --- Fine volumetric] fBm octaves, detail noise band, internal variation noise and fine erosion noise. Filtered by the projected pixel footprint in the density domain: each octave's amplitude is attenuated when its feature wavelength falls below the pixel footprint (smooth band-limited fBm), and detail/erosion/internals are skipped or simplified when their projected factor reaches zero. Near/camera-inside views keep full fine detail.
+\end{description}
+
+All levels describe the same formations: profile selection, world position, SDF seed/cell identity, weather modulators and wind drift are unchanged by LOD. No re-seeding, per-LOD offset or object identity is introduced. The SDF remains conservative at every LOD: LOD only removes/collapses extra lobes toward containment inside the base volume and filters density noise support inward; it never adds density outside the SDF envelope or uses a non-conservative distance.
+
+\section{Projected screen-space detail and continuous transitions}
+
+\subsection{Metric}
+For each ray sample inside a tier we estimate the pixel angular footprint from screen-space derivatives of the view direction, with a fallback to the render-target resolution for block/raycast modes:
+\begin{equation}
+  \theta_\mathrm{px} = \max\!\left(\left\lVert \partial_x \hat d\right\rVert,\left\lVert \partial_y \hat d\right\rVert,\; \mathrm{invScreenSize}_y\right).
+\end{equation}
+For a sample at distance $t$ from the camera, the world metres covered by one pixel are $w_\mathrm{px}=\theta_\mathrm{px}t$. A feature of world radius/size $r$ projects to $N_\mathrm{px}=r/w_\mathrm{px}$ pixels. This automatically includes distance, field of view, resolution, feature dimensions, morphology profile/formation scale and camera altitude/view direction. Large far formations that still cover many pixels keep detail; small nearby specks drop detail early. The equirect/reflection probe uses the same derivative metric so probe resolution selects its own detail; the main on-screen sky and probe remain coherent.
+
+\subsection{Thresholds and smooth fading}
+The CloudSettings LOD controls are packed into SkyUniform: \code{lodFeaturePixels} (default 2.0 px), \code{lodTransitionWidth} (default 0.6), \code{lodCloseDetail} (1.0), \code{lodMediumDetail} (1.0), \code{lodDistantQuality} (0.85) and \code{shadowDetail} (0.8). Per tier, using the formation cell radius $r_\mathrm{cell}\approx 0.5/s_\mathrm{eff}$ and slab thickness $H$:
+\begin{align}
+  N_\mathrm{formation} &= r_\mathrm{cell}/( \theta_\mathrm{px} t ),\\
+  N_\mathrm{meso} &= 0.62\,N_\mathrm{formation},\qquad
+  N_\mathrm{micro} = 0.24\,N_\mathrm{formation},\\
+  N_\mathrm{fine} &= (0.04 H)/(\theta_\mathrm{px} t).
+\end{align}
+Each level factor is a smoothstep in $\log$-free projected pixel units with threshold scaled by the corresponding detail control and by \code{lodDistantQuality}, and transition half-width \code{lodTransitionWidth}:
+\begin{equation}
+  \ell = \operatorname{smoothstep}\!\big(T(1-\tfrac{w}{2}),\,T(1+\tfrac{w}{2}),\,N_\mathrm{px}\big).
+\end{equation}
+Because $\ell$ is a continuous function of distance/angle/resolution and the geometry/density contributions are blended continuously rather than switched, there are no hard LOD thresholds to flicker or pop. No temporal accumulation or state is needed; wind evolution moves the cloud through world-space cells, while LOD depends on projected size only and does not alter wind drift or formation identity.
+
+\subsection{Density frequency filtering}
+For density noise, the pixel footprint in the tier noise domain is
+\begin{equation}
+  \Delta_\mathrm{dom} = \theta_\mathrm{px}\,t\,s,
+\end{equation}
+where $s$ is the tier feature scale. A new \code{cloudFbmLod(p, octaves, pixelDomain)} evaluates the usual value-noise octaves with frequency $f_i=2^i$ and smoothly attenuates each octave by
+\begin{equation}
+  a_i = \operatorname{smoothstep}\!\big(0.35,\,1.2,\,1/(f_i\,\Delta_\mathrm{dom})\big),
+\end{equation}
+renormalising by the active weight sum (falling back to 0.5 if all weights vanish). This is a band-limited procedural filter: high frequencies disappear only when they are below the pixel footprint, rather than arbitrarily scaling noise amplitude. Detail-noise mix is multiplied by the fine LOD factor, fine erosion uses $erosion\cdot\ell_\mathrm{micro}$ (collapsing smoothly to the crisp SDF boundary), and internal variation noise is filtered/skipped at distance while core-periphery contrast stays.
+
+\section{Close-up volumetric and camera-inside handling}
+
+The camera ray starts at the camera position and slab intersection uses the origin inside/around slabs, so existing primary rays already handle starting inside cloud density. LOD uses $t$ from the camera to each sample and $\theta_\mathrm{px}$ from the view ray: when the camera is inside/adjacent to cloud, $t$ and metres-per-pixel are tiny, all four levels evaluate at full detail, density integration and lighting use the unchanged conservative SDF/Phase~2 model, and no special-case switch occurs when crossing the surface. Because LOD only changes micro/fine detail continuously with projected size and macro/meso geometry remains world-anchored, moving through/around lobes is stable. The density source terms are independent of camera step size, so near-boundary raymarch stability from Phase~2 is preserved.
+
+\section{Distant fields, storms, horizon and planetary integration}
+
+At long range the macro SDF (base + primary growth + anvil) and core density remain, so cumulonimbus towers and anvils remain recognizable; micro/fine fade first. Conservative empty-space skipping and slab bounds are unchanged, and distance LOD reduces SDF lobe evaluations and density noise work where features are sub-pixel. Phase~3 weather fields still modulate coverage/growth/density in world space; Phase~4 spherical shell/LUT atmosphere and cloud atmospheric transmittance continue to apply, including planet-scale view/horizon. The planetary sky pass handles distant clouds against the horizon/planet disc/space without changing the cloud renderer; Phase~5 adds the resolution/detail adaptation across those distances. Cloud layers keep their vertical slabs and are visible from above/below/inside; LOD is computed per tier using each tier's own scale/thickness and sample distance.
+
+\section{Shadows, reflections and quality}
+
+\code{cloudShadowFieldEx} uses a stable shadow LOD driven by \code{shadowDetail}: macro always present, meso silhouette blended by the shadow-detail control, micro/fine omitted. It depends only on settings (not camera LOD), so cast shadows do not pop as the camera moves and remain coherent with the visible formation silhouette. The high-altitude/equirect probe calls \code{raymarchClouds} with its existing half-step budget and gets the same LOD metrics from its own pixel derivatives; probe resolution therefore avoids close-up micro evaluation at far/low-res probe pixels while remaining coherent with the visible sky.
+
+\code{CloudWidget} gains a \emph{Scale LOD} section: feature pixel threshold, transition width, close-up detail, medium detail, distant quality and shadow detail. Existing CloudWidget sections, quality presets, texture/raycast resolution and weather controls are preserved. New sky debug modes append after Phase~4: LOD factors (R meso, G micro, B fine), projected formation pixel heat, LOD transition/band view and hierarchy component view; existing modes 1--23 and atmospheric debug modes remain intact.
+
+\section{Performance and validation}
+
+Per sample, LOD adds a handful of arithmetic operations plus two derivative operations per pixel; it removes expensive extra-lobe/protrusion SDF evaluations, fBm octave/noise samples and fine erosion at distance. No new texture/descriptor/memory is added (6 floats appended to CloudSettings; 2 vec4s to SkyUniform, 1536 to 1568 bytes; SceneEnvironment format 15). CPU/static validation: \fpath{tests/cloud_multiscale_lod_test.cpp} checks defaults/sanitisation, SkyUniform layout, the projected-pixel formula, continuity/boundedness of LOD factors, band-limited fBm weight behavior, conservative containment behavior, identity preservation (no seed/cell offset), shadow LOD stability and shader/UI/serialization source contracts; all cloud shaders are statically compiled. GPU validation after lock release will cover close-up/fly-through/camera-inside, cumulonimbus at progressive distances, ground horizon layers, high-altitude above-layer views, planet/space, rapid camera movement, wind evolution, shadow coherence, reflection probe comparison, low-end quality, and old-vs-new performance (camera iterations, SDF/meso/micro eval counts, cloud GPU time, frame time). Evidence goes to logs/cloud-lod/.
+
+\section{Limitations}
+LOD is a continuous detail filter over the same procedural hierarchy; it does not introduce a separate impostor/billboard mesh or temporal upscaling. At extreme distance where the formation is sub-pixel, macro volumes still evaluate (with cell culling) and the atmosphere/planet model dominates; distant fields rely on the planet mode for full planetary coverage. Fine-detail filtering approximates noise band-limiting per octave and may slightly change fringe density at transition distances by design; visual validation will confirm. No performance or visual numbers are claimed until measured after the shared render lock is released.
+\end{document}
