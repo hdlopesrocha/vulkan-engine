@@ -1,0 +1,1816 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{tipa}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc,decorations.pathreplacing}
+\usepackage{hyperref}
+\hypersetup{
+  pdftitle={Vulkan Engine -- Audit of the Existing Voice System and Design of an Original Real-Time Speech Engine (General American English)},
+  pdfauthor={Henrique Lopes Rocha},
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  urlcolor=blue!50!black,
+  citecolor=blue!50!black
+}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  backgroundcolor=\color{gray!6},
+  keepspaces=true,
+  showstringspaces=false
+}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\statusimpl}{\textcolor{blue!60!black}{\textbf{implemented}}}
+\newcommand{\statusprop}{\textcolor{red!55!black}{\textbf{proposed}}}
+\newcommand{\target}[1]{\textcolor{red!55!black}{\textbf{[E] #1}}}
+\newcommand{\src}[1]{\textcolor{black!60}{\scriptsize\code{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.12}
+
+\title{\textbf{Vulkan Engine --- Audit of the Existing Voice System and Design of\\an Original Real-Time Speech Engine (General American English)}}
+\author{Henrique Lopes Rocha\\[2pt]
+\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section*{Document status and reading guide}
+\addcontentsline{toc}{section}{Document status and reading guide}
+
+This is an \textbf{audit and architecture document only}. No source code, shader,
+audio asset, test, Makefile, build configuration, dependency or unrelated file
+was changed to produce it. Every statement about current behaviour below is
+based on the repository source at the time of the audit (session-start HEAD
+\code{99e99b338305e2a452451606199f30e48be62373}, with unrelated concurrent
+worktree changes present); no new audio measurements, listening tests or
+runtime captures were fabricated. Design targets are explicitly marked as
+estimates (\target{...}) and are not presented as measurements.
+
+The report separates:
+\begin{itemize}
+  \item \textbf{Existing implementation} (\statusimpl): what the current source
+  actually does, with file and symbol references.
+  \item \textbf{Findings}: verified causes of the current voice quality and
+  architectural limitations.
+  \item \textbf{Proposed design} (\statusprop): an original, local,
+  project-owned speech frontend and synthesis/streaming architecture. Nothing
+  in the proposal is claimed to exist yet.
+\end{itemize}
+
+The companion spec \fpath{docs/specs/human-voice-and-speech.md} and report
+\fpath{docs/human_voice_and_speech_upgrade.tex} were read for context, but the
+source files are treated as the authority wherever documentation and source
+differ.
+
+\section{Executive summary}
+
+\subsection{What exists today}
+The repository already has a real, deterministic, offline 48\,kHz speech path:
+text normalization (\fpath{src/core/voice/TextNormalizer.cpp}), a small embedded
+English lexicon plus rule-based grapheme-to-phoneme fallback
+(\fpath{src/core/voice/PhonemeMapper.cpp}), a three-resonator formant synthesizer
+(\fpath{src/core/voice/BuiltinFormantSpeechProvider.cpp}), a WAV/metadata cache
+and asynchronous job wrapper (\fpath{src/core/voice/SpeechSynthesisService.cpp}),
+a deterministic mock provider and an optional external-command adapter, a
+16-voice miniaudio playback backend
+(\fpath{src/app/controllers/MiniaudioSpeechAudioBackend.cpp}), and a
+multi-character speech/animation runtime
+(\fpath{src/world/characters/CharacterSpeechRuntime.cpp}) integrated with the
+facial rig, Animation Studio and validation projects. The existing architecture
+is useful scaffolding: provider abstraction, timing payloads, viseme payloads,
+cache invalidation hooks, deterministic test seams and a working audio device
+path.
+
+\subsection{Why the current voice is basic and often unintelligible}
+The current voice is not a subtle case of ``robotic prosody''. Source inspection
+identifies structural limitations at every stage of the acoustic and
+linguistic chain:
+\begin{enumerate}
+  \item \textbf{Pronunciation is mostly guessed by a very small rule table.}
+  The embedded English lexicon has only 79 entries; every other word goes
+  through a left-to-right letter rule table with no syllable model and no
+  context-sensitive stress. Examples derived directly from the rules:
+  ``make'' becomes \code{M AE K}, ``time'' becomes \code{T IH M}, ``phone''
+  becomes \code{F AA N}, ``bread'' becomes \code{B R IY D}, ``look'' becomes
+  \code{L UW K}, ``mother'' becomes \code{M AA TH ER}, and contractions are
+  mangled because apostrophes are skipped while letters are mapped literally.
+  Lexicon entries themselves simplify distinctions (``with'' is \code{W IH DH},
+  ``am'' is \code{AE M}, ``to'' is \code{T UW}, ``the'' is always
+  \code{DH AH}). See \S\ref{sec:audit-g2p}.
+  \item \textbf{Diphthongs and several vowels have no trajectories.} The builtin
+  provider gives each phoneme one static target. \code{OW}, \code{OY} and
+  \code{AO} share the same target (570/840/2410\,Hz); \code{EH} and \code{EY}
+  share 530/1840/2480\,Hz; \code{AW} is essentially \code{AH}; \code{AY} is a
+  static vowel. ``boy'', ``go'' and ``thought'' therefore collapse to nearly
+  the same vowel colour, and diphthongs do not glide.
+  \item \textbf{The formant filter is a crude three-resonator parallel sum.}
+  Three high-$Q$ resonators (fixed nominal bandwidths near 90/110/160\,Hz, gains
+  1.0/0.75/0.45) are driven by the same source in parallel, with no cascade
+  topology, no lip-radiation differentiation, no spectral-tilt control and no
+  nasal pole/zero pair. Consonant noise is plain white noise passed through the
+  same three resonators; place distinctions are weak and voiceless/voiced stop
+  bursts lack place-specific spectra, aspiration and voice-onset-time
+  modelling.
+  \item \textbf{The glottal source has only three harmonics.} The source is
+  $0.60\sin(2\pi\phi)+0.28\sin(4\pi\phi)+0.12\sin(6\pi\phi)$. It has no
+  realistic glottal pulse shape, no band-limited pulse train, no higher
+  harmonics for formant excitation and no proper spectral tilt. The output is
+  inherently buzzy and metallic.
+  \item \textbf{Coarticulation is a single 12\,ms one-pole lag with no
+  lookahead.} Formant frequencies, voicing, noise and gain are smoothed by the
+  same causal first-order filter. There are no consonant loci, no anticipatory
+  transitions, no diphthong targets, no overlap and no place-specific
+  formant transition trajectories. Segment durations are fixed per class
+  (vowel 115\,ms, plosive 55\,ms, fricative 80\,ms, nasal 72\,ms, liquid
+  65\,ms, glide 55\,ms) and only the first vowel of each word gets a stress
+  marker (duration $\times 1.18$, $f_0$ lift of 0.72 semitone).
+  \item \textbf{Prosody is nearly absent.} There is no lexical stress
+  placement beyond ``first vowel in the word'', no phrase-final lengthening, no
+  question/statement pitch distinction, no focus or accent placement and no
+  syllable structure. Punctuation changes only pause lengths. A 0.7\,Hz sine
+  wave adds a global pitch wobble, and declination is a fixed 8\% linear fall
+  over the whole utterance; jitter and tremor are deterministic sinusoids at
+  37/71\,Hz and 5.5\,Hz rather than stochastic or pulse-cycle jitter.
+  \item \textbf{Playback adds further problems.} The runtime applies
+  \code{pitchScale} once in synthesis and again as miniaudio varispeed playback
+  pitch (which also changes duration/playback speed while the stored timing and
+  lip-sync timeline remain unchanged). Volume/intensity is also applied in
+  both synthesis and playback. Stops and interruptions call
+  \code{ma_sound_stop}/\code{ma_sound_uninit} immediately with no gain fade, and
+  there is no priority/ducking mixer or shared audio clock between audio and
+  animation.
+  \item \textbf{Synthesis is not incremental.} Each utterance allocates a full
+  PCM vector for the entire normalized text, synthesizes every sample, writes
+  the complete 16-bit WAV, and only then can playback begin. There is no
+  streaming synthesis, no worker pool (one \code{std::async} thread per job),
+  no lock-free audio path owned by the project and no cancellation inside a
+  running synthesis.
+  \item \textbf{Tests do not measure speech quality.} The CPU contract checks
+  that the builtin output is non-silent (energy $>0.1$), has 48\,kHz PCM and
+  preserves timing; the benchmark measures speed/counters. No listening test,
+  intelligibility metric or spectral/pronunciation regression test exists in
+  the repository.
+\end{enumerate}
+
+\subsection{Recommended direction}
+Build our own fully local speech engine in explicit layers:
+\begin{center}
+\fbox{\parbox{0.93\linewidth}{\centering
+\textbf{Language data/rule packs} $\rightarrow$ \textbf{GA phoneme plan}
+(syllables, stress, boundaries) $\rightarrow$ \textbf{prosody/coarticulation}
+$\rightarrow$ \textbf{original formant source-filter kernel}
+$\rightarrow$ \textbf{streaming chunk pipeline} $\rightarrow$
+\textbf{real-time preallocated mixer}.}}
+\end{center}
+Start with an original rule/lexicon frontend and a structurally correct
+formant synthesizer (improved source, cascade/parallel filters, diphthong and
+consonant models, coarticulation and rule-based prosody). Add an original
+synthetic or in-house-recorded diphone layer behind the same control interface
+when the formant kernel is stable. Do not use pretrained neural TTS models or
+external services; do not copy third-party lexicons or recordings without a
+verified licence. Phase the work so intelligibility and deterministic tests
+come first, naturalness second, and voice variety third.
+
+\section{Existing implementation audit}
+
+\subsection{Source map}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.33\linewidth}>{\raggedright\arraybackslash}p{0.62\linewidth}}
+\toprule
+\textbf{Source} & \textbf{Actual responsibility (verified)} \\
+\midrule
+\endhead
+\fpath{src/core/voice/TextNormalizer.cpp} & English/Portuguese abbreviation replacement, integer/decimal expansion, sentence splitting on \code{.!?}, word segmentation and punctuation-derived pause values. \\
+\fpath{src/core/voice/PronunciationDictionary.cpp} & Case-insensitive per-profile word-to-phoneme map; parses space/hyphen/underscore-separated phoneme keys; no built-in dictionary. \\
+\fpath{src/core/voice/PhonemeMapper.cpp} & 79-entry English and 14-entry Portuguese embedded lexicons, rule-based English/Portuguese fallback, fixed per-class phoneme durations, word/phoneme timing, viseme-event creation. \\
+\fpath{src/core/voice/Phoneme.hpp/.cpp} & 42-value enum including \code{Silence}: 15 GA vowels, 24 GA consonants, plus \code{NH}/\code{LH}; key/display/predicate helpers. \\
+\fpath{src/core/voice/BuiltinFormantSpeechProvider.cpp} & 48\,kHz mono full-utterance synthesis: per-phoneme static formant targets, three parallel resonators, three-harmonic source, white-noise frication, 12\,ms one-pole smoothing, basic pitch/expression modulation, whole-vector normalization. \\
+\fpath{src/core/voice/SpeechSynthesisService.cpp} & Provider registry, FNV-1a cache key, WAV+JSON cache, \code{synthesizeSync}, one \code{std::async} per \code{submit}, cancellation flag, counters. \\
+\fpath{src/core/voice/ExternalCommandSpeechProvider.cpp} & Optional shell command from \code{VULKAN_TTS_COMMAND}; writes temp text, runs command, reads WAV, proportionally scales timing with \code{EstimatedAudio} confidence 0.35. \\
+\fpath{src/core/voice/WavCodec.cpp} & 16-bit mono PCM WAV write/read; 48\,kHz is a provider constant, not enforced by the codec. \\
+\fpath{src/core/voice/CharacterVoiceProfile.cpp} & Profile sanitization (F0 70--320\,Hz, etc.), JSON \code{.vkvoice} save/load, content hash, pronunciation map. \\
+\fpath{src/core/voice/VoiceExpression.cpp} & 13 expression presets mapping to parameter deltas/scales. \\
+\fpath{src/core/voice/VisemeMapper.cpp, VisemeTimeline.cpp} & Language-aware phoneme-to-viseme class mapping, continuous viseme target struct, smooth compact-support event sampler; phoneme-specific \code{targetFor()} exists but is not used by the timeline. \\
+\fpath{src/world/characters/CharacterSpeechRuntime.cpp} & Fixed-step (default 1/120\,s) multi-character runtime: polling synthesis, queues, conversation/turn-taking, utterances, vocalizations, breathing, viseme sampling, facial/pose application, speech diagnostic samples. \\
+\fpath{src/app/controllers/MiniaudioSpeechAudioBackend.cpp} & Lazy \code{ma_engine} initialization; 16 \code{ma_sound} slots; file playback with 3D spatialization, inverse attenuation and pitch/volume control; polled state/cursor. \\
+\fpath{src/core/animation/SpeechClip.hpp, SpeechTrack.hpp, AnimationProject.cpp} & Authored speech clips/tracks with timing, events, audio path and audio-track projection for Animation Studio. \\
+\fpath{src/world/characters/HumanVoiceSpeechValidationProject.cpp} & 12 demonstration sequences, 4 views, explicit voice profiles, scripted utterances and animation frames; calls blocking \code{synthesizePendingNow}. \\
+\fpath{tests/human_voice_test.cpp, tests/human_voice_benchmark.cpp} & CPU contract checks and deterministic benchmark harness. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Current end-to-end pipeline}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=1.5pt, align=center, minimum height=7mm, inner sep=3pt, fill=blue!4},
+  data/.style={draw, rounded corners=1.5pt, align=center, minimum height=7mm, inner sep=3pt, fill=orange!8},
+  arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[box] (text) {Dialogue text\\and \code{CharacterVoiceProfile}};
+\node[box, right=5mm of text] (norm) {\code{TextNormalizer}\\abbrev/numbers/words\\punctuation pauses};
+\node[box, right=5mm of norm] (g2p) {\code{PronunciationDictionary}\\\code{PhonemeMapper}\\lexicon + rules};
+\node[data, right=5mm of g2p] (timing) {\code{SpeechTiming}\\phonemes/words/visemes\\fixed durations};
+\node[box, below=8mm of g2p] (formant) {\code{BuiltinFormantSpeechProvider}\\full-sentence PCM vector\\3 parallel resonators};
+\node[data, left=5mm of formant] (pcm) {mono float 48\,kHz\\full utterance};
+\node[box, left=5mm of pcm] (wav) {\code{WavCodec}\\16-bit mono WAV\\+ timing JSON cache};
+\node[box, below=8mm of formant] (service) {\code{SpeechSynthesisService}\\async job / cache};
+\node[box, left=5mm of service] (runtime) {\code{CharacterSpeechRuntime}\\queue/state/polling\\viseme sampling};
+\node[box, left=5mm of runtime] (backend) {\code{MiniaudioSpeechAudioBackend}\\16 \code{ma_sound} slots\\own \code{ma_engine}};
+\node[data, right=5mm of service] (face) {\code{CharacterAnatomyProfile}\\facial actions + speech fields\\\code{CharacterAnatomyBuilder}};
+\draw[arr] (text) -- (norm);
+\draw[arr] (norm) -- (g2p);
+\draw[arr] (g2p) -- (timing);
+\draw[arr] (timing) |- (formant);
+\draw[arr] (formant) -- (pcm);
+\draw[arr] (pcm) -- (wav);
+\draw[arr] (wav) -- (service);
+\draw[arr] (service) -- (runtime);
+\draw[arr] (runtime) -- (backend);
+\draw[arr] (runtime) -- (face);
+\draw[arr] (timing) -- ++(1.5,0) |- ++(0,-1.9) -| ([xshift=6mm]runtime.north) node[pos=0.25,above,font=\scriptsize] {viseme events $\rightarrow$ \code{VisemeTimeline}};
+\draw[arr] (backend) -- ++(0,-0.9) node[below,font=\scriptsize] {platform audio device (miniaudio internal thread)};
+\end{tikzpicture}
+\caption{Implemented pipeline at audit time. All speech synthesis is full-utterance
+and file-backed for playback; facial animation is driven by timed visemes, not
+by measured audio.}
+\label{fig:current-pipeline}
+\end{figure}
+
+\subsection{Text normalization (implemented)}
+\fpath{TextNormalizer::normalize} performs the following operations in order:
+\begin{enumerate}
+  \item \code{expandAbbreviations}: a case-sensitive literal replacement list
+  with word boundaries. English entries are \code{Mr.}, \code{Mrs.}, \code{Ms.},
+  \code{Dr.}, \code{Prof.}, \code{St.}, \code{vs.}, \code{etc.}, \code{e.g.},
+  \code{i.e.} and \code{No.}; Portuguese adds \code{Sr.}, \code{Sra.},
+  \code{Dra.}, \code{p.ex.}, \code{n.º}. Lowercase or punctuated variants
+  (``mr.'', ``Dr'', ``e.g'', ``U.S.A.'') are not matched.
+  \item \code{expandNumbers}: detects runs of ASCII digits and converts integers
+  up to $10^9-1$ into English/Portuguese words. Dotted decimals read the
+  fractional digits separately (``3.14'' $\rightarrow$ ``three point one four'').
+  It does not handle commas, signs, currency, percentages, ordinals
+  (``21st'' becomes ``twenty one st''), times, years as paired numbers, phone
+  numbers, scientific notation, Roman numerals or numbers $>10^9$ (which fall
+  back to digit characters).
+  \item Whitespace/newline folding, then sentence splitting after any
+  \code{. ! ?} except a decimal point between digits. Sentence boundaries are
+  stored in \code{sentences}, but word splitting is done independently over
+  the whole cleaned string.
+  \item Word characters are alphanumeric bytes, any byte $\ge 0x80$, apostrophe
+  and hyphen. Non-ASCII punctuation (e.g.\ UTF-8 curly quotes or em dashes) is
+  therefore absorbed into words. Punctuation produces pause values:
+  comma $0.45\cdot$pause, semicolon/colon $0.70\cdot$pause, period
+  $1.00\cdot$pause, \code{!}/\code{?} $1.10\cdot$pause, hyphen
+  $0.25\cdot$pause, where pause is clamped to 0..1.5\,s (profile default 0.35).
+  A hyphen is both a word character and a pause trigger, creating an
+  inconsistency (\code{isWordChar} includes it, so the pause branch is only
+  reached outside words).
+  \item \code{sentencePauses} is computed but never consumed by
+  \code{PhonemeMapper}; only \code{wordPauses} is used.
+\end{enumerate}
+There is no Unicode normalization, no contraction expansion, no case/format
+preservation for acronyms, no language-aware token classification and no
+diagnostic for unhandled symbols. \code{NormalizedText} carries words and
+pauses only; there are no token spans, POS tags, sentence IDs per word or
+pronunciation hints.
+
+\subsection{Pronunciation and grapheme-to-phoneme (implemented)}
+\label{sec:audit-g2p}
+\paragraph{Phoneme set.}
+\fpath{Phoneme.hpp} defines \code{Silence} plus 41 speech symbols: 15 vowels
+(\code{AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW}), 24 General American
+consonants (\code{P B T D K G F V TH DH S Z SH ZH CH JH M N NG L R W Y HH}) and
+two Portuguese symbols (\code{NH}, \code{LH}). Total enum values including
+\code{Silence} are 42; the spec document's ``43 phonemes'' count does not match
+the enum. Phonemes carry only class predicates (vowel, consonant, voiced,
+plosive, fricative, nasal, liquid, glide, rounded/wide/open vowel); there is no
+feature matrix (place/manner/height/backness/rounding/strident/lateral/rhotic)
+and no stable numeric-ID compatibility contract beyond enum ordering.
+
+\paragraph{Dictionary and lexicons.}
+\code{PronunciationDictionary} contains only entries added explicitly, normally
+loaded from \code{CharacterVoiceProfile::pronunciation}. Keys are lowercased
+but not trimmed/normalized beyond that; values are whitespace/hyphen/underscore
+separated phoneme keys, each parsed to one enum member. There is no stress
+syntax, syllable boundary, multiple pronunciation variant or part-of-speech
+conditioning. \code{PhonemeMapper.cpp} embeds a static English map of 79 words
+and a static Portuguese map of 14 words, then falls back to deterministic
+character rules.
+
+\paragraph{Rule-based English.}
+The fallback scans letters left to right and uses fixed context rules:
+digraphs (\code{ph}->F, \code{th}->TH, \code{sh}->SH, \code{ch}->CH,
+\code{ng}->NG, \code{ck}->K, \code{qu}->K W, \code{kn}->N, \code{wr}->R), vowel
+digraphs with one fixed value (\code{ee}/\code{ea}->IY, \code{oo}->UW,
+\code{ou}/\code{ow}->AW, \code{oi}/\code{oy}->OY, \code{ai}/\code{ay}->EY,
+\code{au}/\code{aw}->AO, \code{ie}->IY, \code{ei}->EY, \code{oa}->OW,
+\code{ue}/\code{ui}->UW), an \code{r} rule after \code{a/o/e/i/u}, single-letter
+vowel defaults (\code{a}->AE, \code{e}->EH, \code{i}->IH, \code{o}->AA,
+\code{u}->AH), consonant defaults including \code{c/g} soft before
+\code{e/i/y}, intervocalic \code{s}->Z, and final silent \code{e} simply
+skipped. There is no silent-e vowel shift, no vowel reduction, no stress-rule
+system, no morpheme boundary awareness, no syllabification and no handling of
+\code{ti}/\code{si} beyond two hard-coded ``tion/sion'' patterns.
+
+Source-verified examples (derived by applying the exact rule code):
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Word} & \textbf{Current rule output} & \textbf{Expected GA (illustrative)} \\
+\midrule
+\code{make} & \code{M AE K} & \code{M EY K} \\
+\code{time} & \code{T IH M} & \code{T AY M} \\
+\code{phone} & \code{F AA N} & \code{F OW N} \\
+\code{bread} & \code{B R IY D} & \code{B R EH D} \\
+\code{look} & \code{L UW K} & \code{L UH K} \\
+\code{mother} & \code{M AA TH ER} & \code{M AH DH ER} \\
+\code{of} & \code{AA F} & \code{AH V} \\
+\code{boy} & \code{B OY} (static vowel target) & \code{B OY} with glide \\
+\code{the} & \code{DH AH} (always, lexicon) & \code{DH AH} / \code{DH IY} \\
+\code{with} & \code{W IH DH} (lexicon) & \code{W IH TH} \\
+\code{am} & \code{AE M} (lexicon) & \code{AE M} / \code{AH M} \\
+\bottomrule
+\end{tabular}
+\end{center}
+Stress is not stored in the word or dictionary. \code{PhonemeMapper} assigns
+\code{stress = 1} to the first vowel symbol encountered in each word and 0 to
+every other phoneme; it never considers syllable count, word class, suffix,
+phrase position or contrastive stress. Timing is a fixed base per class
+(\code{phonemeDuration}: silence 0.05\,s, vowel 0.115\,s, plosive 0.055\,s,
+fricative 0.080\,s, nasal 0.072\,s, liquid 0.065\,s, glide 0.055\,s, default
+0.075\,s), multiplied by 1.18 only for a stressed vowel and divided by
+\code{speakingRate} clamped to 0.5--2.0. Every word gets a 0.022\,s gap plus its
+punctuation pause, including the final word; a 0.045\,s lead silence and
+0.04\,s trailing duration are added. \code{buildTiming} unconditionally sets
+\code{alignmentSource = PhonemeTiming} and \code{confidence = 1.0} even when
+the output came from untested letter rules.
+
+\subsection{Synthesis provider and service (implemented)}
+\paragraph{Request and providers.}
+\code{SpeechSynthesisRequest} carries text, profile, expression, rate/pitch/
+volume scales, provider name, cache flag/tag. \code{SpeechSynthesisService}
+registers \code{builtin} (\code{BuiltinFormantSpeechProvider}), \code{mock}
+(\code{MockSpeechSynthesisProvider}) and \code{external}
+(\code{ExternalCommandSpeechProvider}). The external provider is optional,
+disabled unless a command template or \code{VULKAN_TTS_COMMAND} is set, works
+through \code{std::system} and temporary files under the system temp directory,
+and marks proportional alignment as \code{EstimatedAudio} (confidence 0.35).
+
+\paragraph{Builtin formant synthesis: exact algorithm.}
+\fpath{BuiltinFormantSpeechProvider::synthesize} sanitizes the request,
+applies expression and rate/pitch scaling to the profile, normalizes text,
+builds timing, then allocates a mono \code{float} vector of
+\code{round(durationSeconds * 48000)} samples and fills it in one loop:
+\begin{enumerate}
+  \item \textbf{Per-phoneme target table} \code{formantFor(Phoneme)} returns
+  $(F_1,F_2,F_3,\text{voiced},\text{noise},\text{gain},\text{closure},\text{burst})$.
+  All vowels are static targets. Collisions in the table:
+  \code{AO=OW=OY=(570,840,2410)}; \code{EH=EY=(530,1840,2480)};
+  \code{AW=(660,1200,2400)} is nearly identical to \code{AH=(640,1190,2390)};
+  \code{AY=(660,1700,2400)} is static; nasals \code{M/N/NG} share
+  \code{F1=250} and gain 0.55 with only F2/F3 differences; all plosives use
+  \code{F1=400} with closure 0.50--0.55 and burst 0.30 (CH/JH 0.30/0.25).
+  \item \textbf{12\,ms one-pole smoothing} of $F_1,F_2,F_3$, gain, voiced and
+  noise with $\alpha = 1-\exp(-1/(0.012\cdot 48000))$, applied once per sample
+  from the current phoneme's target to whatever target follows. There is no
+  anticipation, no transition target table, no diphthong interpolation and no
+  lookahead beyond the current event boundary.
+  \item \textbf{Three parallel resonators.} Each resonator implements
+  $y[n]=x[n]+a_1y[n-1]+a_2y[n-2]$ with
+  $r=\exp(-\pi\cdot BW/f_s)$, $a_1=2r\cos(2\pi f/f_s)$, $a_2=-r^2$.
+  Nominal bandwidths are \code{90+40(1-resonance)},
+  \code{110+50(1-resonance)}, \code{160+60(1-resonance)} Hz, clamped to
+ 40--600\,Hz. All three are driven by the same source and summed with gains
+  1.0, 0.75, 0.45 (peak gain of each resonator is $1/(1-r)$, so these are
+  high-Q parallel peaks, not a cascade vocal-tract transfer function). Filter
+  coefficients are recomputed every sample. There is no radiation zero, no
+  spectral tilt, no nasal antiformant/resonance branch, no fricative-specific
+  filter bank and no DC/level control other than a final DC removal.
+  \item \textbf{Glottal source.} Phase advances by $f_0/f_s$; the glottal wave is
+  the three-harmonic sum $0.60\sin(2\pi\phi)+0.28\sin(4\pi\phi)+0.12\sin(6\pi\phi)$.
+  Roughness multiplies it by a 0.5\,$f_0$ amplitude modulation. The source is
+  \code{curVoiced*(1-whisper)*glottal + curNoise*white*1.4 +
+  breathNoise*0.35}, where \code{white} is an xorshift32 sequence and
+  \code{breathNoise = white*(0.10 + 0.55*breathiness)}. White noise is thus
+  always mixed into voiced sounds at a baseline 0.10 even with zero
+  breathiness, and the exact same white noise feeds all fricatives and stop
+  bursts.
+  \item \textbf{Plosive envelope.} For a phoneme with \code{closure>0}, the
+  first \code{closure*localDur} of the segment multiplies the envelope by 0.05;
+  the next 25\,ms uses \code{source=white*1.8 + curVoiced*0.2*glottal} and
+  boosts envelope by \code{1+burst*2}. Place of articulation affects only the
+  smoothed resonator targets; there is no place-specific burst spectrum,
+  aspiration noise, VOT, voice bar or release transition.
+  \item \textbf{Pitch contour and expression.} $f_0=base\cdot
+  (1-0.08\,t/D)\cdot 2^{s/12}$ with $s=12\cdot(0.06\text{ if stress}>0)+
+  \text{pitchVariation}\cdot\text{rangeSemitones}\cdot0.25\sin(2\pi\cdot
+  0.7t)$; then multiplied by deterministic sinusoidal ``jitter'' at 37 and
+  71\,Hz and tremor at 5.5\,Hz, plus laugh/cry sinusoidal modulation.
+  Expression scales rate/pitch/range/intensity/breathiness/roughness/resonance
+  additively; \code{articulationScale} is not used by this provider. Profile
+  \code{expressiveness}, \code{voiceIdentity} and \code{accent} are not used
+  here either; \code{pauseDuration} affects only the normalizer.
+  \item \textbf{Output.} \code{filtered = r1(source)+r2(source)+r3(source)};
+  sample $=\tanh(1.1\cdot\text{filtered}\cdot env\cdot curGain\cdot intensity
+  \cdot0.0025)\cdot0.85$, where $intensity=profile.intensity\cdot req.volume$.
+  After the loop, DC mean is subtracted; if peak $>0.95$ the whole signal is
+  scaled to peak 0.90. If peak is below 0.95 no normalization is applied.
+  There are no attack/release fades at utterance boundaries apart from the
+  generator's own 45\,ms lead/22\,ms word gaps and 40\,ms tail; the sample
+  predicate in tests only checks energy $>0.1$.
+\end{enumerate}
+The output is deterministic: the noise seed is
+\code{0x9E3779B9 XOR hash(text + voice.id)}, and the loop is scalar and
+single-threaded. Synthesis time is linear in sample count.
+
+\paragraph{Service, caching and asynchronous jobs.}
+\code{SpeechSynthesisService} computes an FNV-1a 64-bit cache key over
+\code{v2|provider|text|voice.contentHash()|expression|rate|pitch|volume|cacheTag}.
+A cache hit reads the WAV and JSON metadata under \code{cacheMutex_}, parses
+timing via local JSON helpers, and returns a full PCM vector. A miss calls the
+provider under no lock (provider access is shared), writes a 16-bit mono WAV
+and JSON metadata (\code{provider,durationSeconds,sampleRate,audioHash,timing})
+under \code{cacheMutex_}. There is no eviction, expiry, schema migration or
+invalidation when phoneme/lexicon/synth algorithms change except the manual
+\code{v2} string; the service does not include a code version or lexicon
+version in the key. Cache directory defaults to
+\code{logs/human-voice-and-speech-upgrade/cache} in the character controller,
+while Animation Studio speech generation switches it to
+\code{assets/animations/voice_cache}. If the cache directory is empty or WAV
+writing fails, a synthesis result has no \code{audioPath}; the runtime then
+animates the mouth with no playback because the backend API accepts only a
+file path.
+
+\code{submit()} creates a \code{Job} and calls
+\code{std::async(std::launch::async, ...)} per request: there is no fixed worker
+pool, queue bound or admission control. \code{cancel(jobId)} only sets an
+atomic flag; a running provider call cannot be interrupted and continues to
+completion and may still write the cache. \code{wait()} blocks the caller on
+\code{future.get()}; \code{poll()} checks \code{wait\_for(0)} and then calls
+\code{get()}. The destructor calls \code{cancelAll()} and waits for every
+outstanding future, so destruction can block the render thread. Counters are
+atomics; job map, provider map and cache directory are mutex-protected.
+Metadata timing JSON is generated by local helpers in the service, while
+animation project serialization uses \fpath{src/core/voice/SpeechTimingJson.cpp}.
+
+\subsection{Audio playback, mixing and output (implemented)}
+\paragraph{Backend contract and implementation.}
+\code{SpeechAudioBackend} exposes file-based \code{play(voiceId, path, volume,
+pitch, loop)}, start/stop/pause/resume, volume/pitch/position/listener setters,
+\code{update}, state/cursor/duration and \code{stopAll}. Voice IDs are
+participant IDs 0..15. \code{MiniaudioSpeechAudioBackend} owns one
+\code{ma\_engine} (separate from the engine instance in
+\code{MusicWidget}), initializes it lazily on first play unless
+\code{VULKAN\_NO\_AUDIO} is set, allocates an array of 16 \code{ma\_sound}
+slots, and on \code{play} stops/uninits any previous sound in that slot,
+initializes from the WAV path with flags 0, sets absolute 3D positioning,
+inverse attenuation with rolloff 1.0, min distance 1\,m, max distance 30\,m,
+volume clamped 0..2, pitch clamped 0.25..4, calls \code{ma\_sound\_start}.
+\code{pause} calls \code{ma\_sound\_stop} (miniaudio documents that a stopped
+sound is not rewound; resume uses \code{ma\_sound\_start}); \code{stop} uninit's
+the sound immediately; \code{update} polls \code{ma\_sound\_at\_end} and
+\code{ma\_sound\_is\_playing} and sets \code{Stopped}/\code{Error}.
+\code{cursorSeconds} and \code{durationSeconds} query miniaudio frames and
+data-format sample rate with a 48000 fallback, but \code{CharacterSpeechRuntime}
+never calls them.
+
+\paragraph{Mixing and graph.}
+There is no project-owned speech mix graph, voice bus, effect chain, gain
+ramping, compressor/limiter, ducking, priority or fade envelope. All mixing is
+delegated to miniaudio's engine node graph per \code{ma\_sound}; there is no
+explicit shared speech/Music/ambience bus. Music playback has its own separate
+\code{ma\_engine} in \code{MusicWidget}. Offline video/MP4 export uses
+\code{AudioClipDecoder::decodeStereo} (FFmpeg/libswresample when built with
+\code{HAVE\_FFMPEG}) to decode project audio tracks into interleaved stereo float
+at the requested export rate; this is an export-only path, not a runtime mix
+graph. Runtime speech uses only cached WAV files; \code{SpeechSynthesisResult}
+PCM is not streamed and is discarded by the runtime after playback preparation.
+
+\paragraph{Audio buffers, formats and staging.}
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.26\linewidth}>{\raggedright\arraybackslash}p{0.68\linewidth}}
+\toprule
+\textbf{Stage} & \textbf{Actual format / buffer behaviour} \\
+\midrule
+Synthesis & 48\,kHz mono \code{float} vector sized to the full utterance; whole-utterance allocation and single loop. \\
+Cache & 16-bit signed PCM mono WAV, RIFF header; metadata JSON; whole-file read/write in memory. \\
+Playback source & WAV decoded by miniaudio from disk per play; no project-owned streaming decoder or PCM ring buffer. \\
+Device format & Delegated to miniaudio defaults; no explicit sample-rate/channel/period configuration in the speech backend. Resampling, if required by device, is internal to miniaudio. \\
+Microphone capture (separate) & \code{MiniaudioMicrophoneCapture} uses a \code{ma\_device} f32 mono callback with a \code{std::mutex} around a \code{std::vector<float>} capped at 48000*5 samples; it is not used by speech playback. \\
+Offline export & FFmpeg \code{swresample} stereo float at target export rate (optional build feature). \\
+\bottomrule
+\end{tabular}
+\end{center}
+No project-defined staging ring, chunk queue or device callback exists in the
+speech path. The only audio callback owned by project code is the microphone
+capture callback, which takes a mutex and appends to a vector; it is not a
+model for a no-allocation real-time output path.
+
+\subsection{Threading, synchronization and ownership (implemented)}
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.22\linewidth}>{\raggedright\arraybackslash}p{0.72\linewidth}}
+\toprule
+\textbf{Context} & \textbf{Actual behaviour} \\
+\midrule
+Main/render/simulation thread & Calls \code{MyApp} update, which calls \code{HumanCharacterStudioController::update} on the scene time; that calls \code{speechRuntime_.advance(frameDelta)} at fixed 1/120\,s steps. The runtime polls synthesis, updates conversation/participants, starts/stops playback, samples visemes and writes facial profiles. Main thread also owns \code{MiniaudioSpeechAudioBackend} and calls \code{setListener}/\code{update}. \\
+Synthesis workers & One detached-by-future OS thread per \code{SpeechSynthesisService::submit} via \code{std::async(std::launch::async)}. No pool, no thread count cap, no priority, no chunking. \\
+Locks & \code{SpeechSynthesisService::mutex\_} protects provider map/default/cache directory/jobs; \code{cacheMutex\_} serializes cache file checks/reads/writes; provider map access takes \code{mutex\_} briefly. \code{CharacterSpeechRuntime} itself is not internally synchronized. \\
+Atomics & Job \code{cancelled}/\code{done}, service cache hit/miss/synthesis counters. Cancellation is checked only before synthesis begins; it does not interrupt a running provider or prevent cache writes. \\
+Main-thread blocking & \code{waitForUtterance}, \code{synthesizePendingNow}, \code{SpeechSynthesisService::wait}, service destructor, and file cache hit/parse (inside worker then moved to main) can block the caller; validation project and Animation Studio use synchronous \code{synthesizePendingNow}/\code{synthesizeSync}. \\
+Audio thread & Miniaudio's internal device thread mixes \code{ma\_sound} nodes. The project has no output callback of its own for speech and passes no real-time constraints into miniaudio. \\
+Lifetime & \code{MyApp} owns \code{speechAudioBackend\_} and injects a non-owning pointer into the controller/runtime. \code{SpeechSynthesisService} owns \code{Job} shared pointers/futures; \code{CharacterSpeechRuntime} owns utterances and timeline. Backend calls occur on the main thread; miniaudio synchronizes its internal graph. \\
+Microphone callback & Takes \code{std::mutex} and may allocate in the device callback (\code{vector::insert}); explicit counterexample to the desired RT audio discipline. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Character speech and animation integration (implemented)}
+\paragraph{Runtime and timing.}
+\code{CharacterSpeechRuntime} is a deterministic fixed-step orchestrator
+(default $1/120$\,s) supporting up to 16 participants. Each \code{Participant}
+holds configuration, state, sample, \code{VisemeTimeline}, utterance queue,
+current utterance, event cursor, breathing/vocalization state and blend values.
+\code{submitSpeech} creates an utterance, submits a synthesis request, queues it
+and marks social cues dirty. In \code{stepOnce()} the order is: poll synthesis
+$\rightarrow$ update dialogue $\rightarrow$ update conversation/turn-taking
+$\rightarrow$ update participants (breathing, vocalization, utterance state,
+viseme sampling, facial articulation, dialogue events, backend play/stop,
+social events) $\rightarrow$ sync social cues. Playback starts only after the
+utterance is prepared (full synthesis complete) and simulation time reaches its
+start time; if no start time was supplied, preparation sets
+\code{startTime = simulationTime + 0.05}. The runtime records
+\code{lastSynthesisLatencyMs} and \code{lastPlaybackLatencyMs} from its own
+clocks; these are diagnostic values, not end-to-end measured audio-device
+latency.
+
+\paragraph{Visemes and face.}
+Each phoneme event produces one \code{VisemeEvent} with class
+\code{VisemeMapper::visemeFor(phoneme, language)}, weight 1 (0 for silence) and
+a coarticulation scalar based on broad class (plosive 0.20, fricative 0.30,
+vowel 0.55, otherwise 0.40). \code{VisemeMapper::targetFor(phoneme, language)}
+contains detailed per-phoneme articulation values, but it is never called by
+\code{VisemeTimeline::sample}; the timeline instead calls
+\code{visemeTarget(e.viseme)}, the coarser 13-class default targets. Sampling
+loops over all events, computes overlapping compact-support smooth kernel
+weights over an event core plus anticipation/release windows
+($0.020+0.045\cdot$coarticulation before, $0.025+0.055\cdot$coarticulation
+after), sums and normalizes the 17-field \code{VisemeTarget}. There is no
+syllable-level coarticulation plan and sampling cost is linear in event count
+per call (called every fixed step for each speaking participant). The result
+drives \code{CharacterSpeechArticulation} with amplitude derived from viseme
+intensity and expression, and \code{applyToProfile} writes max-composed facial
+actions plus seven \code{FacialParameters} fields
+(\code{speechLipContact}, \code{speechLabiodental}, \code{speechTongueHeight},
+\code{speechTongueTip}, \code{speechTongueRetract},
+\code{speechTongueExtension}, \code{speechTeethVisible}).
+\code{CharacterAnatomyBuilder} consumes those fields for lip closure,
+labiodental contact, tongue sweep and teeth visibility (e.g.\ lip gap scale
+$1-0.94\cdot contact$). The facial rig is animated from the
+\code{SpeechTiming} timeline, not from audio analysis or playback cursor.
+
+\paragraph{Authoring and manifests.}
+\code{SpeechClip} stores text, profile ID, language, provider, audio path,
+start time, duration, expression, \code{SpeechTiming}, events and diagnostics;
+\code{SpeechTrack} stores clips. \code{AnimationProject.cpp} serializes
+\code{speechTracks} and audio tracks using \code{speechTimingToJson}. Animation
+Studio's \code{generateSpeechClip} calls
+\code{synthesisService().synthesizeSync} on the UI/main thread with cache dir
+\code{assets/animations/voice_cache}, creates the \code{SpeechClip}, and adds
+an \code{AudioClip} with the same WAV path to the project audio track; it also
+builds a \code{SpeechTrack} manifest and asset manifest entry
+(\code{speech.<id>}). \code{HumanVoiceSpeechValidationProject} constructs 12
+demonstration sequences (short sentence, vowels, bilabial/labiodental, pauses,
+gesture, emotion, listener reaction, two-character conversation, multiple
+speakers including one \code{pt-PT} participant, laughing, walking, recorded
+playback), synthesizes all utterances synchronously via
+\code{synthesizePendingNow}, stores speech clips/audio assets, then simulates
+at fixed steps to bake animation tracks. The validation asset scene
+\code{assets/scenes/human-voice-speech-validation.vkscene} contains four
+participants with explicit profiles (F0 120/168/146/192\,Hz; ``british''
+accent for participant 2; ``pt-PT''/``lisbon'' for participant 3). In source,
+accent is metadata only: synthesis selects Portuguese rules only for language
+prefix \code{pt}, and otherwise uses English rules; there is no British accent
+model.
+
+\paragraph{Vocalizations and breathing.}
+Breathing is a deterministic cosine phase modulated around speech start
+(pre-speech inhale window 0.45\,s, scheduled at 0.32\,s before start) and
+randomized (hash-based) sighs. \code{scheduleVocalization} calls
+\code{VocalizationSynthesizer::synthesize} synchronously on the simulation
+thread, writes a WAV under the cache directory and immediately calls
+\code{audioBackend_->play(participantId, ...)} on the same participant slot.
+\code{VocalizationSynthesizer} uses a separate 2-resonator, 2-harmonic model
+with noise mix and attack/release; it is not fed into the utterance timeline
+and can replace an active utterance sound in the shared voice slot. Breathing
+also feeds torso geometry through controller paths outside the speech runtime.
+
+\subsection{Precise reasons the current voice is basic/unintelligible}
+\label{sec:why-basic}
+The following causes are cumulative; fixing only the formant filter or only
+the G2P will not make the voice intelligible.
+
+\begin{enumerate}
+  \item \textbf{Word pronunciation errors are systematic, not rare.}
+  Only 79 English words bypass the rule fallback; coverage of ordinary English
+  is tiny. The fallback lacks silent-e vowel shift, vowel reduction, stress
+  rules, context-sensitive \code{th}/\code{s}/\code{o}/\code{ou}/\code{ea}
+  alternatives, contraction handling and syllable structure. Source examples
+  in \S\ref{sec:audit-g2p} show high-frequency words rendered with wrong
+  vowels or consonants; wrong phonemes guarantee unintelligibility regardless
+  of audio quality.
+  \item \textbf{The phoneme-to-sound map collapses contrasts.}
+  The formant target table assigns identical or nearly identical static
+  targets to distinct vowels/diphthongs (\code{OW=OY=AO}, \code{EH=EY},
+  \code{AW$\approx$AH}); diphthongs do not have two targets or a glide. There
+  are no allophonic or positional variants. Listeners cannot reliably identify
+  vowels or diphthongs that are acoustically identical.
+  \item \textbf{Consonants are weakly differentiated.}
+  All fricatives and bursts use the same unfiltered white-noise generator and
+  the same three-resonator bank; place cues rely on small differences in a
+  static target that is additionally smoothed by 12\,ms. Plosives share
+  closure/burst timing and envelope shape, with no VOT, aspiration, place
+  burst spectrum or formant locus transitions. Voiced/voiceless distinctions
+  are largely amplitude differences in a 3-harmonic buzz; voiced stops still
+  carry full-band noise. This makes consonant place and voicing confusable.
+  \item \textbf{Source and filter acoustics are physically wrong.}
+  A three-harmonic sine sum has almost no energy above $\sim$600\,Hz for a
+  120\,Hz F0 (the third harmonic is 360\,Hz), so the upper formants are weakly
+  excited and the timbre is a low buzz. Parallel fixed-gain, high-Q resonators
+  with no radiation zero or spectral tilt create strong ringing peaks with
+  wrong relative levels; there is no cascade formant structure, no nasal
+  antiformant, no bandwidth variation by phoneme and no fricative shaping
+  network. Even with perfect phoneme labels, this filter cannot produce
+  natural vowel or consonant spectra.
+  \item \textbf{No diphthongs, transitions or coarticulation model.}
+  One 12\,ms causal one-pole filter on all formant/noise/gain parameters means
+  transitions are always late, uniform and featureless. There are no
+  formant loci for consonant place, no VCV transitions, no anticipatory
+  rounding/spreading, no lip closure target timing separate from formant
+  transitions, and no overlap of adjacent phoneme gestures. Speech sounds like
+  disconnected static vowels with blurred segment edges.
+  \item \textbf{Prosody is reduced to defaults and slow wobble.}
+  Stress placement is wrong for most multisyllabic words (always first vowel),
+  only one vowel per word is lengthened 18\% and raised 0.72 semitone, every
+  other segment has a fixed duration independent of context or phrase
+  position. There is no phrase-final lengthening, no question intonation, no
+  focus/contrastive accent and no emotional contour beyond sinusoidal
+  modulation. A constant 0.7\,Hz pitch sine and deterministic 37/71\,Hz
+  ``jitter'' create audible periodic wobble rather than natural microvariation.
+  \item \textbf{Choppy timing and envelope artifacts.}
+  Fixed durations and per-word 22\,ms gaps create metronomic rhythm; plosive
+  closure uses an abrupt envelope factor 0.05 and a 25\,ms white burst; word
+  and phoneme boundaries have no crossfade or release shaping. The only
+  end-of-utterance protection is built-in silence, and WAV quantization to
+  16-bit is applied to a signal whose peak may be far below 0.95 (no
+  normalization in that case).
+  \item \textbf{Playback and runtime add distortion and sync drift.}
+  \code{pitchScale} is applied twice for runtime utterances: once to base F0
+  in synthesis and once as miniaudio playback pitch (varispeed resampling),
+  which shifts formants and playback duration while the runtime's
+  \code{durationSeconds} and viseme timeline remain unscaled; the mouth and
+  audio drift apart and the voice becomes chipmunk-like for pitchScale $>1$.
+  Volume is also applied in synthesis (inside a nonlinear \code{tanh}) and
+  again as backend volume. Stops/pauses call \code{ma\_sound\_stop} and
+  \code{ma\_sound\_uninit} without gain ramps, risking clicks; the runtime
+  advances animation by simulation time rather than reading the audio cursor,
+  so device latency and drift are not corrected. Priority, ducking, loudness
+  consistency and fade-in/out are absent. Vocalizations can overwrite a
+  speaking participant's audio slot.
+  \item \textbf{The current contract cannot express a better voice.}
+  \code{PhonemeEvent} has only phoneme/start/duration/stress(0 or 1)/language;
+  there are no syllable, word-stress-level, phrase-break, pitch-accent,
+  duration-scale or acoustic-plan fields. \code{SpeechSynthesisProvider}
+  receives a request and returns a complete result synchronously; there is no
+  streaming or cancellation contract. The service cache key does not include
+  algorithm/lexicon versioning, so changing synthesis rules risks silently
+  serving stale cached audio.
+  \item \textbf{No quality gate exists.}
+  Automated tests assert non-silence, sample count, timing equality and cache
+  determinism; they do not assert pronunciations, spectral targets, listening
+  intelligibility or prosody. The existing validation project is an animation
+  and asset-plumbing test, not a speech intelligibility test.
+\end{enumerate}
+
+\subsection{Discrepancies between existing docs and source}
+The existing report describes the built-in provider as ``deterministic
+Klatt-style source-filter synthesis'' and lists a rich feature set. The
+provider source is deterministic source-filter synthesis, but its actual
+DSP is the simplified three-parallel-resonator/three-harmonic design above;
+it is not a Klatt cascade/parallel synthesizer, it has no diphthong
+trajectories, no lexical stress model and no streaming. The spec lists 43
+phonemes while \code{Phoneme.hpp} has 42 enum values including \code{Silence};
+it also describes a pronunciation dictionary/lexicon more capable than the
+79-word embedded map. These are documentation drift issues, not evidence of
+a hidden implementation; all findings here come from source.
+
+\section{Proposed original real-time speech engine}
+
+\subsection{Scope, constraints and design principles}
+The replacement engine is original, fully local and dependency-free at
+runtime for synthesis. Initial target is General American English at 48\,kHz
+mono float PCM internally, stereo output after mixing, with all assets and
+data ship-able in the repository or generated from project-authored data.
+No pretrained commercial or research speech models, no external TTS
+services and no runtime network are required. The synthesis must be able to
+start producing audio before a whole sentence is processed, be safe to call
+from a render thread (commands are queued, never blocking synthesis), and run
+the audio callback with bounded, preallocated work and no heap allocation or
+blocking locks.
+
+Four layers are kept separate so future languages and synthesis backends can
+change independently:
+\begin{enumerate}
+  \item \textbf{Language frontend} (normalization, tokenization, G2P,
+  pronunciation lexicon, syllabification, lexical stress, phrase breaks).
+  \item \textbf{Prosody and timing planner} (pitch accents, boundary tones,
+  durations, pauses, intensity, focus/style).
+  \item \textbf{Acoustic plan} (phone targets, formant loci/trajectories,
+  source/noise envelopes, transitions, acoustic frames at control rate).
+  \item \textbf{Waveform renderer} (formant source-filter kernel, synthetic
+  or recorded diphone concatenator, later unit selection) and
+  \textbf{streaming audio runtime} (worker pool, chunk rings, mixer,
+  device callback, animation event clock).
+\end{enumerate}
+
+\subsection{Proposed synthesis chain}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=1.5pt, align=center, minimum height=8mm, inner sep=3pt, fill=green!5},
+  arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[box] (text) {Utterance text\\+ language tag\\+ style/voice};
+\node[box, right=5mm of text] (norm) {\textbf{Normalizer}\\Unicode, tokens, numbers,\\dates, abbrev., contractions};
+\node[box, right=5mm of norm] (g2p) {\textbf{G2P / lexicon}\\project dictionary + rules\\heteronym context};
+\node[box, below=7mm of g2p] (syl) {\textbf{PhonemePlan}\\syllables, stress, word\\and phrase boundaries};
+\node[box, left=5mm of syl] (pros) {\textbf{Prosody planner}\\accents, boundary tones,\\durations, pauses, intensity};
+\node[box, left=5mm of pros] (acoustic) {\textbf{Acoustic planner}\\formant loci/trajectories,\\source/noise, coarticulation};
+\node[box, below=7mm of acoustic] (render) {\textbf{Waveform renderer}\\formant filters / diphone units\\48 kHz chunked};
+\node[box, right=5mm of render] (stream) {\textbf{Stream producer}\\fixed-size PCM chunks\\+ viseme/boundary events};
+\node[box, right=5mm of stream] (ring) {\textbf{SPSC ring buffer}\\per active utterance\\preallocated};
+\draw[arr] (text) -- (norm);
+\draw[arr] (norm) -- (g2p);
+\draw[arr] (g2p) -- (syl);
+\draw[arr] (syl) -- (pros);
+\draw[arr] (pros) -- (acoustic);
+\draw[arr] (acoustic) -- (render);
+\draw[arr] (render) -- (stream);
+\draw[arr] (stream) -- (ring);
+\node[box, right=5mm of syl, yshift=-1.4cm] (events) {Timed viseme/phoneme events\\(sample-indexed, for animation)};
+\draw[arr] (stream) |- (events);
+\end{tikzpicture}
+\caption{Proposed layered synthesis chain (\statusprop). Every stage emits
+sample-indexed, inspectable records; streaming only requires enough lookahead
+for the active prosodic phrase/chunk.}
+\label{fig:proposed-chain}
+\end{figure}
+
+\paragraph{Incremental execution model.}
+Text is normalized and tokenized incrementally by sentence/utterance into a
+token stream. G2P and syllabification process a bounded window (at least one
+word ahead, expanding to a phrase for heteronym and liaison context). The
+prosody planner works in intonational phrases with a planning lookahead of a
+phrase or a bounded number of syllables (design target: lookahead 150--350\,ms
+at normal rate; configurable) and emits a \code{ProsodyPlan}. The acoustic
+planner converts pairs/triples of phonemes into control frames at a fixed
+control rate (design target: 200--1000\,Hz, e.g.\ one frame every 1--5\,ms)
+containing formant targets/bandwidths, voicing/aspiration/frication amplitudes,
+noise spectral parameters, F0, gain and phoneme/viseme event markers. The
+renderer consumes frames and outputs PCM chunks of e.g.\ 10--20\,ms (480--960
+samples at 48\,kHz) while preserving filter state, oscillator phase, noise
+state and interpolation state across chunk boundaries. A phrase boundary can
+flush the lookahead; the first audible chunk only requires frontend/normalizer
+and prosody through the first phrase or chunk, not the whole paragraph.
+
+\subsection{English text normalization design (\statusprop)}
+The frontend must be deterministic, inspectable and independent of any
+statistical tagger. It emits \code{NormalizedToken} records with byte span in
+the original text, normalized text, kind (word, number, date, time, currency,
+abbreviation, symbol, punctuation, pause), language and flags. Stages:
+\begin{enumerate}
+  \item \textbf{Decode and normalize} UTF-8 to a canonical internal Unicode
+  scalar sequence; fold compatibility characters; normalize curly quotes,
+  dashes and whitespace; preserve original spans.
+  \item \textbf{Sentence and clause segmentation} using terminal punctuation
+  with abbreviation/decimal/initialism exceptions, ellipses, quotes and
+  parentheses; identify sentence type (declarative, question, exclamation,
+  imperative heuristic) and comma/semicolon/colon clause breaks.
+  \item \textbf{Tokenization} into words, numeric expressions, symbols and
+  punctuation; handle contractions and possessives (\code{don't},
+  \code{it's}, \code{John's}), hyphenated compounds, slashes, emails, URLs,
+  version numbers and alphanumeric identifiers.
+  \item \textbf{Number and special-token verbalization}: integers/floats,
+  negative signs, commas/grouping, ordinals (1st/2nd/3rd/21st), percentages,
+  currency (symbol and ISO code), units (\code{km}, \code{kg}, \code{°C}),
+  dates (numeric and month-name formats), clock times, years (context rule:
+  ``nineteen eighty-four'' vs ``two thousand twenty-six''), phone numbers,
+  fractions, Roman numerals (context gated), ranges and scores. Unsupported
+  forms emit a diagnostic and a deterministic digit-by-digit fallback, never
+  silent garbage.
+  \item \textbf{Abbreviation and symbol expansion} from a project-authored,
+  case-aware table with title/proper-noun exceptions (\code{Dr.}, \code{St.},
+  \code{U.S.}, \code{e.g.}, \code{i.e.}, \code{etc.}, \code{vs.},
+  \code{No.}, \code{Prof.}) and symbol names (\code{+}, \code{\&}, \code{=},
+  \code{\%}, \code{\$}, units). Do not blindly expand ambiguous forms.
+  \item \textbf{Pronunciation hints and homograph tags}: dictionary entries
+  may be keyed by surface form plus optional local context/part-of-speech
+  flag or project-authored sense ID; a small deterministic closed-class/
+  contextual rule set resolves common patterns (e.g.\ \code{read}, \code{lead},
+  \code{live}, \code{wind}, \code{record}, \code{content}, \code{close},
+  \code{use}, \code{present}, possessives). Unresolved ambiguities default to
+  the primary lexicon entry and are logged for corpus tuning.
+  \item \textbf{Phrase break and pause assignment}: punctuation, clause
+  structure, sentence boundaries and a style-aware pause scale; sentence type
+  is passed to the prosody planner (unlike the current normalizer, where it is
+  discarded).
+\end{enumerate}
+The normalizer has no network or model dependency; all tables are source
+data with provenance comments and regression tests.
+
+\subsection{General American English phoneme inventory and features (\statusprop)}
+The baseline GA inventory is the standard ARPAbet 39-phoneme set: 15 vowel
+phonemes and 24 consonant phonemes. The existing engine's \code{NH}/\code{LH}
+are Portuguese extensions and are not part of GA; they can remain in a shared
+registry for later languages. Stress is an attribute of a vowel/syllable
+(primary, secondary, unstressed, with reduced-vowel allophones), not a separate
+phoneme identity.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.22\linewidth}>{\raggedright\arraybackslash}p{0.41\linewidth}}
+\caption{General American vowel inventory, IPA (TIPA), example, and proposed
+viseme/articulation class. \code{AH} covers stressed STRUT and reduced schwa
+(an explicit \code{AH0}/schwa allophone can be an internal feature).}
+\label{tab:ga-vowels}\\
+\toprule
+\textbf{ARPAbet} & \textbf{Broad GA IPA} & \textbf{Example} & \textbf{Articulatory features / proposed viseme} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ARPAbet} & \textbf{Broad GA IPA} & \textbf{Example} & \textbf{Articulatory features / proposed viseme} \\
+\midrule
+\endhead
+\code{IY} & \textipa{i} & beat & high front tense unrounded; viseme Wide \\
+\code{IH} & \textipa{I} & bit & near-high front lax unrounded; Wide \\
+\code{EY} & \textipa{eI} & bait & mid front diphthong (e$\rightarrow$I); Wide/transition \\
+\code{EH} & \textipa{E} & bet & mid-low front lax unrounded; Wide \\
+\code{AE} & \textipa{\ae} & bat & low front unrounded; Open/Wide \\
+\code{AA} & \textipa{A} & father & low back unrounded; Open \\
+\code{AO} & \textipa{O} & thought & low-mid back rounded; Rounded \\
+\code{OW} & \textipa{oU} & boat & mid back diphthong (o$\rightarrow$U); Rounded \\
+\code{UH} & \textipa{U} & book & near-high back rounded; Rounded \\
+\code{UW} & \textipa{u} & boot & high back rounded; Rounded \\
+\code{UH} (foot) / \code{UW} (goose) & & & \\
+\code{AH} & \textipa{V} / \textipa{@} & but / sofa & mid central stressed / reduced schwa; Neutral/Open \\
+\code{ER} & \textipa{3} & bird & rhotic central (stressed/rhotic); Rounded/Palatal \\
+\code{AY} & \textipa{aI} & bite & low-to-high front diphthong; Open$\rightarrow$Wide \\
+\code{AW} & \textipa{aU} & bout & low-to-high back diphthong; Open$\rightarrow$Rounded \\
+\code{OY} & \textipa{OI} & boy & mid-back to high-front diphthong; Rounded$\rightarrow$Wide \\
+\bottomrule
+\end{longtable}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.23\linewidth}>{\raggedright\arraybackslash}p{0.43\linewidth}}
+\caption{General American consonant inventory and proposed viseme mapping.}\\
+\toprule
+\textbf{ARPAbet} & \textbf{Broad GA IPA} & \textbf{Class / example} & \textbf{Features and viseme} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ARPAbet} & \textbf{Broad GA IPA} & \textbf{Class / example} & \textbf{Features and viseme} \\
+\midrule
+\endhead
+\code{P} & \textipa{p} & plosive, pat & voiceless bilabial stop, aspirated; Bilabial \\
+\code{B} & \textipa{b} & plosive, bat & voiced bilabial stop; Bilabial \\
+\code{T} & \textipa{t} & plosive, top & voiceless alveolar stop (flap allophone); Alveolar/Dental \\
+\code{D} & \textipa{d} & plosive, dog & voiced alveolar stop; Alveolar/Dental \\
+\code{K} & \textipa{k} & plosive, cat & voiceless velar stop; Velar \\
+\code{G} & \textipa{g} & plosive, go & voiced velar stop; Velar \\
+\code{CH} & \textipa{tS} & affricate, chair & voiceless postalveolar affricate; Postalveolar \\
+\code{JH} & \textipa{dZ} & affricate, jump & voiced postalveolar affricate; Postalveolar \\
+\code{F} & \textipa{f} & fricative, fan & voiceless labiodental; Labiodental \\
+\code{V} & \textipa{v} & fricative, van & voiced labiodental; Labiodental \\
+\code{TH} & \textipa{T} & fricative, think & voiceless dental; Dental \\
+\code{DH} & \textipa{D} & fricative, this & voiced dental; Dental \\
+\code{S} & \textipa{s} & fricative, see & voiceless alveolar sibilant; Alveolar \\
+\code{Z} & \textipa{z} & fricative, zoo & voiced alveolar sibilant; Alveolar \\
+\code{SH} & \textipa{S} & fricative, she & voiceless post-alveolar sibilant; Postalveolar \\
+\code{ZH} & \textipa{Z} & fricative, measure & voiced post-alveolar sibilant; Postalveolar \\
+\code{HH} & \textipa{h} & fricative, hat & voiceless glottal/aspiration; Neutral \\
+\code{M} & \textipa{m} & nasal, man & voiced bilabial nasal; Bilabial \\
+\code{N} & \textipa{n} & nasal, no & voiced alveolar nasal; Alveolar \\
+\code{NG} & \textipa{N} & nasal, sing & voiced velar nasal; Velar \\
+\code{L} & \textipa{l} & liquid, let & voiced alveolar lateral; Alveolar \\
+\code{R} & \textipa{r} & liquid, red & voiced postalveolar approximant (GA rhotic); Postalveolar \\
+\code{W} & \textipa{w} & glide, we & voiced labial-velar approximant; Rounded \\
+\code{Y} & \textipa{j} & glide, yes & voiced palatal approximant; Wide \\
+\bottomrule
+\end{longtable}
+In addition to segmental features (manner, place, voicing, nasal, lateral,
+rhotic, strident, continuant, sonority, height/backness/rounding/tense), the
+proposed internal representation carries \code{syllableIndex}, stress level,
+accent flag, phrase position and allophone tags. A stable registry should
+assign each phoneme a namespaced string key and a stable numeric ID for cache
+and serialization, with a compatibility conversion to the existing
+\code{Phoneme} enum for the current viseme/animation pipeline. The existing
+\code{Viseme} enum (13 classes) is enough for coarse animation, but the
+proposed facial drive should eventually consume a continuous phoneme-level
+articulation target (reusing and extending \code{VisemeTarget}) and the
+prosody/acoustic events, not only a 13-class average.
+
+\subsection{Pronunciation lexicon, G2P and stress (\statusprop)}
+\paragraph{Hybrid strategy.}
+Pronunciation lookup order is:
+(1) project-authored exception lexicon tied to normalized token and optional
+context; (2) project-authored core lexicon of common English words with
+explicit stress and syllable boundaries; (3) deterministic rule-based
+letter-to-sound fallback over orthographic context, suffix patterns and
+morphology; (4) diagnostic for unknown/OOV and low-confidence rule output.
+No external pretrained model is used. The core lexicon is built in-house or
+from clearly licensed data with per-entry provenance. An optional build-time
+bootstrap from CMUdict may be used to seed candidate pronunciations, but is
+clearly marked as an external dataset under its own licence, retains its
+required notice/attribution, is not required at runtime, and is not copied
+into the project without licence review. ARPAbet phoneme names and the concept
+of a pronunciation dictionary are not a substitute for verifying dataset
+copies; see \S\ref{sec:licensing}.
+
+\paragraph{Original lexicon structure.}
+Each entry stores multiple variants with metadata: \code{word}, optional
+\code{context} (closed-class, before-vowel, part-of-speech-like tag or local
+token pattern), \code{phonemes} with stress on vowels, \code{syllables}
+(onset/nucleus/coda), source (\code{project-authored},
+\code{project-rule}, \code{external-bootstrap}) and review status. The
+dictionary is data-backed (plain repository files compiled into the engine)
+and versioned in the cache key. Initial target is broad coverage of common
+function words, conversational vocabulary and domain terms; coverage targets
+are engineering goals, not claims of current coverage. Tests include a
+minimum-pair pronunciation set, homograph sentences, number/date/unit
+verbalization, contractions, names with user overrides and a pseudo-word OOV
+suite.
+
+\paragraph{Rule-based G2P and morphology.}
+Rules consume letters plus context features (neighboring letters, word
+position, syllable position when available, morpheme suffix). Stages:
+handle digraphs/trigraphs and silent letters; apply vowel spelling patterns
+and silent-e/long-vowel rules; r-coloured vowels; suffix-aware patterns
+(\code{-tion}, \code{-sion}, \code{-ed}, \code{-s}, \code{-ing}, \code{-ly});
+stress assignment by suffix/word-class rules and syllable weight; reduce
+unstressed vowels to schwa in appropriate syllables; emit multiple candidates
+with confidence where rules conflict and log OOV/ambiguity diagnostics.
+Rules must be project-authored and unit-tested against a curated pronunciation
+corpus; no copied rule tables from GPL or restricted sources.
+
+\paragraph{Syllabification and lexical stress.}
+A deterministic syllabifier operates on phoneme or orthographic input with a
+sonority-based nucleus/onset/coda model and maximal-onset constraints
+(including legal English clusters, syllabic consonants and ambisyllabicity
+hints). Each syllable carries stress (primary/secondary/none) and weight;
+word-level stress comes from lexicon entries, suffix rules or compound rules.
+Function words receive weak forms in unstressed positions when permitted; the
+prosody planner can promote them under focus/contrastive stress. English
+rhythm is stress-timed in approximation: stressed syllables are longer/louder
+and unstressed vowels reduce; this is parameterized, not assumed exact.
+
+\paragraph{Morphophonology and allophones.}
+Optional rule layer derives surface allophones from phoneme sequences and
+context: aspiration of voiceless stops in stressed onset position, unreleased
+stops in coda, alveolar flap for \code{T}/\code{D} between vowels with
+stress conditions, glottal reinforcement/stop context, clear/dark \code{L},
+syllabic nasals/liquids, nasalization before nasal consonants, vowel
+reduction, \code{/t,d/} deletion in clusters, assimilation of place/voicing.
+Allophones modify the acoustic plan but keep the phoneme identity for timing,
+visemes and tests. This is a design target and needs careful rule validation.
+
+\subsection{Prosody, intonation and delivery (\statusprop)}
+Prosody is represented explicitly rather than as ad hoc per-phoneme F0
+offsets. The planner takes the phoneme/syllable plan, token kinds, punctuation,
+sentence type, focus annotations and an optional style/emotion profile and
+produces:
+\begin{itemize}
+  \item \textbf{Phrasing and breaks}: utterance, intonational phrase,
+  intermediate phrase and word boundaries with break strengths and pause
+  durations (pauses are part of the plan, not inserted as fake silence
+  phonemes only).
+  \item \textbf{Pitch accents and boundary tones}: a small inventory of
+  abstract targets (e.g.\ H*, L*, L+H*, L*+H, H+!H*, L-L\%, H-H\%, L-H\%)
+  placed on stressed syllables and phrase edges, interpolated as F0 contours
+  in semitones/ERB with declination, pitch range, downstep and final lowering.
+  Declarative statements end with a low boundary; yes/no questions use a
+  high final boundary unless the style says otherwise; continuation and
+  listing use continuation rises; focus promotes accent and compresses
+  post-focus pitch range.
+  \item \textbf{Duration and rhythm}: segment durations from intrinsic
+  duration, stress, accent, phrase-final lengthening, word/phrase boundary,
+  cluster complexity, speaking rate and style; optional rhythmic adjustment;
+  no fixed per-class duration independent of context.
+  \item \textbf{Intensity, spectral tilt and voice quality}: stress/accent
+  gain, phrase-final decay, breathiness/noise and tension correlated with
+  style; loudness normalization by a slow gain computer, not per-utterance
+  peak boost only.
+  \item \textbf{Style/emotion controls}: neutral, happy, sad, angry, calm,
+  whisper, shout, tired, curious, etc.\ mapped to pitch range, F0 mean,
+  rate, pause scale, intensity, breathiness, roughness and articulation
+  effort, reusing the existing \code{VoiceExpression} names where compatible.
+\end{itemize}
+A rule-based prosody model cannot match a trained model's naturalness, but
+explicit contours, lexical stress and boundary tones remove the largest
+current defects (wrong stress, monotone/Wobble, missing question melody) and
+provide a clean interface for later data-driven tuning.
+
+\subsection{Duration and coarticulation model (\statusprop)}
+\paragraph{Control representation.}
+The acoustic planner outputs frames at a fixed control rate (e.g.\ 200--1000\,Hz)
+with per-frame target values for F1--F5 (cascade formant frequencies and
+bandwidths), glottal source parameters (F0, open quotient/spectral tilt,
+aspiration noise, roughness), frication noise gains/band edges, nasal
+coupling, amplitude envelope, radiation/differentiation, and event markers.
+Interpolation between frames happens inside the renderer (linear or
+first-order coefficient interpolation at sample rate), so chunk boundaries
+do not introduce discontinuities.
+
+\paragraph{Durations.}
+Starting duration targets (design baseline, to be calibrated by listening and
+measurement; not claimed as observed) are expressed as ranges with rules:
+vowels 60--180\,ms (stressed/longer, unstressed reduced), diphthongs
+120--200\,ms with two-target glide, stops closure 30--70\,ms plus burst/VOT
+(voiceless aspirated 30--80\,ms VOT in stressed onset; voiced 0--30\,ms),
+fricatives 70--140\,ms, nasals 50--110\,ms, liquids/glides 40--100\,ms,
+pauses from phrase break/style and speaking rate. Durations are multiplied by
+local factors for stress, accent, phrase position, cluster and speaking rate,
+then normalized to the target rate. These are engineering starting points
+requiring perceptual calibration.
+
+\paragraph{Coarticulation and transitions.}
+Each consonant has place-specific formant loci/transition targets (e.g.\
+bilabial F2 lowering, alveolar F2/F3 loci, velar pinch, labial rounding) and
+each diphthong has start/end targets. A transition planner creates
+anticipatory and carry-over transitions with overlap windows (starting targets
+roughly 25--80\,ms depending on gestural class and speaking rate), a
+lookahead window of at least the next two phonemes, and undershoot for fast
+or unstressed speech. Plosive closure, burst, aspiration, voicing bar and
+release transitions are separate control envelopes; fricatives have
+place-specific noise spectra and voicing; nasals use a nasal pole/zero
+approximation and reduced oral amplitude; \code{L}/\code{R}/\code{W}/\code{Y}
+use locus/glide targets. All targets are data tables authored by the project,
+not copied from a third-party synthesiser.
+
+\subsection{Formant-based acoustic synthesis (\statusprop)}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=1.5pt, align=center, minimum height=8mm, inner sep=3pt, fill=green!5},
+  arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[box] (src) {Glottal source\\band-limited pulse train\\F0/phase/tilt/open quotient};
+\node[box, below=3mm of src] (noise) {Aspiration / frication / burst\\shaped noise sources};
+\node[box, right=9mm of $(src.east)!0.5!(noise.east)$] (mix) {Source mixer\\voicing, aspiration, frication,\\nasal branch};
+\node[box, right=8mm of mix] (cascade) {Oral tract cascade\\F1--F4 resonators\\+ radiation zero};
+\node[box, above=4mm of cascade] (nasal) {Nasal pole/zero\\approximation};
+\node[box, below=4mm of cascade] (parallel) {Parallel fricative/burst\\filter bank (place-specific)};
+\node[box, right=9mm of cascade] (out) {Gain/limiter\\DC block\\PCM chunk};
+\draw[arr] (src) -- (mix);
+\draw[arr] (noise) -- (mix);
+\draw[arr] (mix) -- (cascade);
+\draw[arr] (nasal) -- (cascade);
+\draw[arr] (parallel) -- (out);
+\draw[arr] (cascade) -- (out);
+\draw[arr] (mix) |- (parallel);
+\end{tikzpicture}
+\caption{Proposed formant source-filter structure (\statusprop). The cascade
+handles vowels/voiced sonorants; parallel branches handle frication and
+release bursts; a nasal branch approximates low-frequency nasal resonance.}
+\label{fig:formant-source-filter}
+\end{figure}
+\paragraph{Source model.}
+Generate a band-limited glottal flow derivative using an analytic pulse shape
+(e.g.\ a project-implemented Rosenberg/LF-inspired polynomial pulse or
+precomputed single-cycle wavetable with oversampling/PolyBLEP-style correction)
+at F0 from the prosody plan. Parameters: F0, pulse open quotient/shape,
+spectral tilt/low-pass, breathiness (aspiration noise mixed before/at glottal
+source), roughness (deterministic or seeded small cycle-to-cycle jitter,
+shimmer and subharmonic modulation applied at pulse rate, not 37/71\,Hz audio
+sines), and an optional diplophonia/tension control. Noise sources are
+seeded deterministic PRNG streams (separate streams for aspiration and
+frication) low-passed/band-passed per phoneme. Use band-limited synthesis at
+48\,kHz (e.g.\ 2--4x oversampled pulse + decimation or additive/table method)
+to avoid aliasing at high F0 and to allow upper formant excitation.
+
+\paragraph{Filter model.}
+Use a cascade of second-order resonators for F1--F4 (optionally F5) with
+phoneme/context-specific bandwidths, plus a lip-radiation zero or
+differentiation. Add a parallel branch for fricatives/plosive bursts with
+place-dependent band emphasis and bandwidths (e.g.\ sibilants high-frequency
+peaks, labiodentals weak diffuse high-pass, dental broad weak noise, velar
+mid-frequency burst). Add an approximate nasal pole/zero pair for nasals and
+nasalized vowels. Formant coefficient updates are computed at control-frame
+rate and interpolated (frequency/bandwidth or filter coefficients) within the
+renderer to avoid zipper noise and instability; overflow/denormal protection
+and state carry across chunks. Loudness control: slow release gain levelling
+to a target RMS, soft limiter, DC blocker, deterministic seed; do not rely on
+peak-only normalization that leaves most speech quiet.
+
+\paragraph{Honest limitations.}
+A rule-based formant synthesizer can be intelligible for constrained and
+general English if the frontend, consonant models and transitions are careful,
+but it will not reach natural human or neural-TTS quality. Vowels and
+sonorants are more tractable than fricatives/plosives and connected-speech
+reduction; formant synthesis has no real vocal-tract geometry, no turbulence
+physics and limited speaker identity cues. It is an excellent first step for
+intelligibility, controllability, streaming and zero-dataset provenance, and
+can later serve as the synthetic unit generator or fallback for a diphone
+backend.
+
+\subsection{Diphone concatenative and hybrid synthesis (\statusprop)}
+A diphone is the transition from the middle of one phoneme to the middle of
+the next; concatenating diphones captures coarticulation and natural
+transitions that a simple rule synth struggles with. Proposed design:
+\begin{itemize}
+  \item \textbf{Unit inventory}: project-defined unit set covering silence
+  boundaries, vowel--vowel, consonant--vowel, vowel--consonant and
+  consonant--consonant transitions, with stress/rate variants only where
+  perceptually needed. Inventory size and coverage are project data, not
+  copied from a third-party voice.
+  \item \textbf{Sources}: either (a) original synthetic diphones rendered by
+  our formant engine at target contexts (fully project-owned, deterministic,
+  no recording consent needed), or (b) original in-house recordings by
+  consenting contributors following a recording script in a quiet space
+  (48\,kHz mono dry recordings, metadata, prompt list, consent/release and
+  licence record). Do not use copied MBROLA/other voice databases or
+  extracted recordings from commercial TTS.
+  \item \textbf{Concatenation and modification}: overlap-add with phase/energy
+  matching at boundaries; TD-PSOLA/PSOLA pitch-synchronous overlap-add or
+  simpler resampling/pitch-synchronous grains for duration and F0 control;
+  boundary smoothing, gain continuity and click suppression. Selection rules
+  choose stress/phrase variants from the same unit family.
+  \item \textbf{Hybrid}: the prosody/coarticulation planner emits the same
+  acoustic control plan; the renderer chooses formant or diphone backend per
+  utterance/voice. Formant provides synthetic units and fallback; recorded
+  units provide naturalness when available. Later unit selection can add
+  larger segments (syllables, words) behind the same streaming interface.
+\end{itemize}
+The existing audio/animation pipeline consumes the same PCM/event chunks
+regardless of backend.
+
+\subsection{Waveform generation, interpolation and anti-aliasing (\statusprop)}
+All internal generation is 48\,kHz float32 mono; mixed output can be stereo
+float32 then converted to the device format. Key rules:
+\begin{itemize}
+  \item Band-limit pulse/train sources (oversampling/decimation or wavetable
+  with band-limited partials per F0) and avoid hard discontinuities at phones
+  and chunk edges.
+  \item Interpolate filter coefficients/targets at sample rate from control
+  frames; clamp formant/bandwidth ranges for stability; keep double precision
+  state where needed and handle denormals cheaply.
+  \item Shape envelopes with attack/release ramps (e.g.\ additive short
+  fades at utterance/chunk boundaries and fast anti-click fades for stops) and
+  avoid abrupt amplitude steps.
+  \item Noise should be band-shaped and deterministic per utterance/voice seed;
+  do not share one raw white stream across all consonant classes.
+  \item Add DC blocker, soft limiter and slow loudness leveling; keep headroom
+  in the mixer; no hidden clipping or per-utterance peak-only normalization
+  that makes speech inaudible.
+  \item Test chunked rendering versus one-shot rendering with a tight
+  numerical tolerance (bit-exact if state carry is exact, otherwise small
+  bounded difference) and check absence of discontinuities/DC/NaN.
+\end{itemize}
+
+\subsection{Incremental synthesis and streaming plan (\statusprop)}
+The planner and renderer are streamable from the start:
+\begin{itemize}
+  \item Frontend emits tokens/sentences incrementally; G2P/syllables process
+  word windows; prosody processes phrases with lookahead (target 150--350\,ms
+  of upcoming speech or one phrase, configurable/bounded).
+  \item Acoustic plan is produced as frame slices; renderer emits chunks
+  (design target 10--20\,ms, e.g.\ 480 or 960 samples at 48\,kHz) into a
+  bounded per-utterance ring; lookahead permits coarticulation across chunk
+  boundaries and phrase-final lengthening.
+  \item First-audio latency target: frontend/G2P/prosody for the first
+  phrase plus first chunk synthesis; design target 120--250\,ms after submit
+  for short conversational sentences on a modern desktop CPU (\target{estimate
+  requiring measurement}), with first chunk arriving much earlier than
+  full-sentence completion. For very short text the whole sentence may
+  naturally be ready first.
+  \item Streaming preserves renderer state (oscillator phase, filter states,
+  PRNG, current acoustic frame) across chunks and across pauses; cancellation
+  stops production at chunk boundaries and audio fades out at the mixer.
+\end{itemize}
+
+\subsection{Comparison of synthesis approaches}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.18\linewidth}>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}p{0.27\linewidth}>{\raggedright\arraybackslash}p{0.24\linewidth}}
+\toprule
+\textbf{Approach} & \textbf{Strengths} & \textbf{Weaknesses / risks} & \textbf{Role in plan} \\
+\midrule
+\endhead
+Rule-based formant & Fully original data/code, tiny footprint, deterministic, easy streaming/control, voice parameters direct & Hardest to make natural; consonants/transitions need careful DSP; identity limited & \textbf{Phase 1 core}; fallback and synthetic unit generator \\
+Diphone concatenative (synthetic units) & Captures coarticulation better than isolated rules; reuses formant/diphone target design; still project-owned & Unit inventory/coverage work; boundary artifacts; synthetic units inherit formant quality & \textbf{Phase 2 hybrid} after formant kernel stable \\
+Diphone concatenative (in-house recordings) & More natural timbre/transitions if recordings are good; distinct real voices possible & Recording effort, consent/licence, storage, segmentation, noise; not a substitute for G2P/prosody & Optional later voice pack; requires strict provenance \\
+Later unit selection (syllable/word) & Better naturalness and variety with large corpus & Large data, selection/search complexity, licensing/consent burden & Later phase after diphone core and evaluation harness; only original corpus \\
+Pure waveform concatenation / neural / external service & Potentially high naturalness & Pretrained models/weights and data licences conflict with independence; compute/streaming/model distribution issues; black box; cannot copy code/models & \textbf{Not chosen} for this project; no runtime external dependency \\
+\bottomrule
+\end{longtable}
+The realistic sequence is \textbf{intelligibility first} (correct G2P, phoneme targets, source/filter, durations, stress, consonant cues, streaming), \textbf{naturalness second} (prosody contours, coarticulation, hybrid diphone rendering, loudness), and \textbf{voice variety third} (parameterized voices, synthetic/recorded diphones, later unit selection). We do not claim the first formant version will sound human.
+
+\section{Proposed real-time streaming architecture}
+
+\subsection{Targets and non-goals}
+\textbf{Targets (\statusprop):} first audible speech before full sentence
+processing; incremental PCM generation; render thread never blocks on synthesis
+or file I/O; audio callback makes no heap allocations and takes no blocking
+locks (ideally lock-free/wait-free with bounded retries); interruptions and
+sentence replacement with short fade-out/fade-in; up to $N$ simultaneous
+characters (existing cap 16) with priority/ducking; continuous 48\,kHz PCM
+output with no clicks/gaps under normal load; graceful underrun handling.
+\textbf{Non-goals:} cloud TTS, pretrained weights, modifying unrelated render
+or scene systems in the first migration.
+
+\subsection{Component ownership and thread model}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=1.5pt, align=center, minimum height=9mm, inner sep=3pt},
+  main/.style={box, fill=blue!7},
+  work/.style={box, fill=green!7},
+  audio/.style={box, fill=orange!10},
+  arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[main] (director) {\textbf{Main/render thread}\\\code{SpeechDirector}\\accepts text/cancel commands\\allocates voice slots/rings, retires slots};
+\node[work, right=13mm of director] (planner) {\textbf{Synthesis workers (fixed pool)}\\\code{Frontend -> G2P -> Prosody -> Planner}\\\code{+ Formant/Diphone renderer}\\owns scratch/state per job};
+\node[work, below=11mm of planner] (chunk) {\textbf{Chunk producer}\\writes 10--20\,ms PCM chunks\\and event records into ring};
+\node[audio, left=13mm of chunk] (mixer) {\textbf{Audio callback (miniaudio device)}\\\code{SpeechMixer}\\reads rings, mixes voices,\\gain ramps/ducking, resample\\no malloc, no mutex, no file I/O};
+\node[audio, below=9mm of mixer] (device) {\textbf{OS audio device}\\\code{48 kHz} or native rate\\stereo float output};
+\node[main, below=9mm of director] (anim) {\textbf{Animation/simulation}\\\code{CharacterSpeechRuntime}\\viseme timeline driven by\\audio playhead/event queue};
+\draw[arr] (director) -- node[above,align=center]{commands\\start/cancel/replace} (planner);
+\draw[arr] (planner) -- (chunk);
+\draw[arr] (chunk) -- node[above,align=center]{SPSC PCM ring\\+ event ring} (mixer);
+\draw[arr] (mixer) -- (device);
+\draw[arr] (mixer) to[bend left=10] node[left,align=center]{status/underrun\\playhead atomics} (anim);
+\draw[arr] (anim) to[bend left=10] node[right,align=center]{retire/free\\after stop ack} (director);
+\draw[arr, dashed] (director) -- node[above,sloped,align=center]{event/command\\ring} (mixer);
+\end{tikzpicture}
+\caption{Proposed thread and ownership model (\statusprop). The main thread
+allocates/frees all buffers and slots; workers fill preallocated rings; the
+audio callback only touches preallocated audio-thread state and atomic
+indices.}
+\label{fig:threading}
+\end{figure}
+
+\paragraph{Main/render thread.}
+\code{SpeechDirector} accepts high-level requests (\code{SubmitUtterance},
+\code{Interrupt}, \code{Replace}, \code{SetVoice}, \code{SetListener},
+\code{Pause}) with generation/utterance IDs. It allocates a voice slot and a
+fixed-capacity PCM ring/event ring from a preallocated pool (outside the audio
+callback), pushes a job descriptor to a bounded multi-producer/single-consumer
+(MPSC) command queue read by workers, and never waits for synthesis. It
+receives completion/stop acknowledgements and frees slots only after the audio
+callback has released them (epoch/refcount protocol or deferred retirement
+queue processed on the main thread). It also consumes timing/viseme events for
+animation and cache/offline export.
+
+\paragraph{Synthesis worker pool.}
+A fixed number of worker threads (e.g.\ 1--2 per active job target, bounded by
+hardware and config) pull commands from a bounded queue. A worker owns all
+mutable synthesis state for one job (tokenizer/G2P scratch, prosody planner,
+renderer filter state, PRNG); jobs are cancelled by checking an atomic
+generation/cancel flag between chunks/frames (not only before start). Results
+are written as PCM chunks and timestamped event records into the job's
+preallocated SPSC ring. The worker never touches shared engine/simulation
+state; only the ring's producer index is published atomically (release
+semantics). Backpressure: when the ring lacks free space, the worker waits or
+suspends on a bounded condition/atomically polled signal, never blocking the
+audio thread; the director can cancel/replace to free space.
+
+\paragraph{Audio callback / mixer.}
+The output is driven by a single miniaudio \code{ma_device} (or equivalent
+platform device) callback configured with a fixed internal PCM format (e.g.\
+float32 stereo). All memory used by the callback---voice slots, rings,
+resampler states, gain-ramp state, limiter state---is preallocated on the main
+thread or at device initialization. The callback:
+\begin{enumerate}
+  \item drains lock-free command/mailbox updates (start/stop/gain/position
+  changes) by reading atomic slots/SPSC command queue;
+  \item per active voice, checks generation and consumes available PCM frames
+  from its SPSC ring (single consumer); handles partial buffers and any
+  device-rate resampling with a stateful preallocated resampler;
+  \item applies per-voice gain envelopes (attack/release ramps for start, stop,
+  interrupt, pause), spatial attenuation/panning computed from listener/voice
+  positions passed as command snapshots, priority/ducking gains and soft
+  limiter; mixes into a preallocated output buffer;
+  \item writes silence for underrun voices, increments an atomic underrun
+  counter, and publishes consumed sample count/playhead and active-voice
+  status via atomics/SPSC status ring back to the main thread;
+  \item on completion/stop, marks slot retired and never frees memory itself.
+\end{enumerate}
+No mutex, allocation, file access, logging, \code{std::string}, \code{std::vector}
+growth, or unbounded loop is allowed in this callback. If a future stage needs
+effects, they operate on fixed preallocated delay lines/state.
+
+\subsection{Buffering, formats, chunk and latency sizing}
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.24\linewidth}>{\raggedright\arraybackslash}p{0.70\linewidth}}
+\toprule
+\textbf{Item} & \textbf{Design choice (targets are estimates, not measured)} \\
+\midrule
+Internal synthesis format & 48\,kHz mono float32; deterministic per utterance/voice seed; state carried across chunks. \\
+Mixer/device format & float32 stereo mix; device opened at 48\,kHz if supported, otherwise a stateful resampler (polyphase/sinc or linear fallback) converts per voice or final mix; channel layout stereo; mono sources panned. \\
+Synthesis chunk & target 10--20\,ms (480--960 frames at 48\,kHz), configurable; smaller chunks lower latency, larger chunks reduce overhead. \\
+Per-utterance ring & target 200--500\,ms capacity (e.g.\ 16384--24576 frames) preallocated; enough to absorb scheduling jitter without huge memory; adaptive fill target 100--200\,ms. \\
+Device period / callback & target device buffer 5--15\,ms where platform permits; code handles variable callback \code{frameCount} without allocation. \\
+First-audio latency & target 120--250\,ms after submit for short conversational text (\target{estimate; measure per phase}); first chunk synthesis should start before full sentence G2P finishes. \\
+Lookahead & prosody/coarticulation lookahead target 100--350\,ms or one phrase; bounded by text window; G2P heteronym lookahead one word/sentence. \\
+Voices & 16 active character voices (matching existing participant cap), with priority/stealing policy; more can be added by raising fixed pool. \\
+Sampling conversion & per-voice or mix resampler state preallocated; no allocation or hidden file decoding in callback. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Backpressure, interruption, cancellation and lifetime}
+\begin{itemize}
+  \item \textbf{Backpressure}: submission has a bounded queue. If the job queue
+  is full, the director rejects/queues with priority or cancels lowest-priority
+  pending synthesis; workers produce only while ring space is available.
+  Render thread never waits for a worker.
+  \item \textbf{Generation IDs}: every utterance gets a monotonic
+  \code{utteranceId} and \code{generationId}; replacing speech increments the
+  generation on that character/voice slot. Workers check cancellation between
+  chunks; audio callback compares the slot generation and ignores stale chunks;
+  stale events are discarded. This prevents an old long synthesis from
+  overwriting a new utterance.
+  \item \textbf{Interruption/replacement}: \code{Interrupt} marks the slot's
+  old generation dead, requests a short release ramp (e.g.\ 5--20\,ms design
+  target) in the callback, starts the replacement in the same or a new slot
+  with a short attack ramp, and lets the old worker terminate at its next
+  chunk boundary. No abrupt sample step, no click.
+  \item \textbf{Completion/retirement}: worker publishes a final marker; the
+  callback consumes remaining samples, applies release tail, marks the slot
+  drained; the main thread observes the status and frees/reuses the slot. The
+  callback never frees memory. Shutdown first stops accepting commands, then
+  cancels jobs, waits for workers, and only then uninitializes the device.
+  \item \textbf{Underrun}: callback outputs silence/fade for missing frames,
+  increments an atomic counter (exposed as diagnostic) and can signal the
+  worker/producer to raise priority; it never blocks or allocates. Repeated
+  underruns are visible in tests/diagnostics. Device loss/error transitions
+  slots to error state and is reported to main thread for recovery.
+\end{itemize}
+
+\subsection{Sequence and timing diagram}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  x=1.15cm,y=1cm,
+  lane/.style={font=\scriptsize\bfseries, anchor=east},
+  arr/.style={-{Latex[length=2mm]}, thick},
+  ev/.style={draw, rounded corners=1pt, fill=blue!8, inner sep=2pt, align=center},
+  chunk/.style={draw, rounded corners=1pt, fill=green!10, minimum width=1.0cm, inner sep=2pt, align=center},
+  len/.style={very thick, red!55!black}
+]
+\node[lane] at (-0.1,0) {Main};
+\node[lane] at (-0.1,-1.2) {Worker};
+\node[lane] at (-0.1,-2.4) {Audio cb};
+\node[lane] at (-0.1,-3.6) {Animation};
+\draw[dashed,gray] (0,0.35) -- (0,-4.1);
+\draw[dashed,gray] (3.5,0.35) -- (3.5,-4.1);
+\draw[dashed,gray] (5.0,0.35) -- (5.0,-4.1);
+\draw[dashed,gray] (8.0,0.35) -- (8.0,-4.1);
+\node[ev] (submit) at (0.7,0) {Submit text\\gen=1};
+\node[ev] (plan) at (1.5,-1.2) {Normalize/G2P/Prosody};
+\node[ev] (chunk1) at (2.5,-1.2) {chunk 0\\10--20 ms};
+\node[ev] (ring) at (2.5,-2.4) {ring ready};
+\node[ev] (play) at (3.2,-2.4) {mix/start gen 1};
+\node[ev] (more) at (4.2,-1.2) {chunks 1..n\\lookahead};
+\node[ev] (events) at (4.5,-3.6) {viseme events\\sample indices};
+\node[ev] (replace) at (6.0,0) {Replace text\\gen=2};
+\node[ev] (cancel) at (6.6,-1.2) {cancel gen 1\\at chunk edge};
+\node[ev] (fade) at (6.6,-2.4) {release ramp\\start gen 2};
+\node[ev] (retire) at (8.6,0) {retire gen 1\\free slot};
+\draw[arr] (submit) -- (plan);
+\draw[arr] (plan) -- (chunk1);
+\draw[arr] (chunk1) -- (ring);
+\draw[arr] (ring) -- (play);
+\draw[arr] (chunk1) -- (more);
+\draw[arr] (more) -- (events);
+\draw[arr] (events) -- ++(0.2,0) node[right,font=\scriptsize]{audio clock};
+\draw[arr] (replace) -- (cancel);
+\draw[arr] (cancel) -- (fade);
+\draw[arr] (fade) -- ++(0,0.6) -| (retire.south);
+\draw[decorate,decoration={brace,amplitude=4pt,mirror}] (0.9,-0.6) -- (2.0,-0.6) node[midway,below=3pt,font=\scriptsize]{first-audio target};
+\draw[decorate,decoration={brace,amplitude=4pt}] (0.9,-4.25) -- (4.2,-4.25) node[midway,above=3pt,font=\scriptsize]{streaming continues while audio is already audible};
+\end{tikzpicture}
+\caption{Proposed submission-to-first-audio and interruption timeline
+(\statusprop; horizontal distance is conceptual, not measured latency).}
+\label{fig:sequence}
+\end{figure}
+
+\subsection{Integration with the existing engine and migration strategy}
+\paragraph{Reuse and new seams.}
+The existing provider abstraction, timing/viseme types, profile/expression
+model, cache/WAV codec, controller/Animation Studio authoring and the
+character facial rig can be retained as compatibility layers. Proposed seams:
+\begin{itemize}
+  \item Add a \code{LanguagePack} / frontend API producing rich
+  \code{PhonemePlan} and \code{ProsodyPlan}; adapt it to old
+  \code{SpeechTiming} (phoneme/word/viseme events) for projects and animation.
+  \item Add a new streaming provider interface, e.g.\
+  \code{SpeechStreamProvider} with \code{begin(request, generation)},
+  \code{pullChunk(...)}/callback, \code{cancel(generation)} and event output;
+  keep the old synchronous \code{SpeechSynthesisProvider} for offline bake,
+  mock tests and external-command compatibility. New provider names should be
+  distinct (e.g.\ \code{original-formant}); \code{builtin} remains available
+  as rollback via a provider/settings flag.
+  \item Replace live file-per-\code{ma_sound} speech playback with a
+  project-owned real-time speech mixer on a low-level miniaudio device
+  (or a unified engine audio output abstraction). Keep the existing
+  \code{SpeechAudioBackend} as a legacy adapter for one release cycle or adapt
+  it to the new streaming sink; do not run two independent speech playback
+  clock systems in production. MusicWidget's separate \code{ma_engine} should
+  eventually share the device/mix manager, but that is a separate refactor.
+  \item Add an audio-clock/status channel from the mixer to
+  \code{CharacterSpeechRuntime}: lip sync and dialogue events use sample-index
+  timestamps from the audio stream (with a simulation-time fallback for
+  headless/offline runs). Fix the current double pitch/volume application by
+  applying authoring pitch/volume once (voice profile synthesis parameters vs
+  mixer gain/varispeed only if explicitly desired; prefer pitch/f0 and formant
+  controls in synthesis rather than resampling unless a special effect is
+  requested).
+  \item Offline/Animation Studio export uses the same synthesis kernel and
+  plan to render deterministic WAV/48\,kHz PCM, optionally via a synchronous
+  streaming-to-buffer adapter; cached assets remain deterministic and
+  versioned. Cache keys include engine/frontend/voice-data version and
+  provider; cache storage can remain WAV for authored clips and exported assets.
+\end{itemize}
+
+\paragraph{Migration steps and rollback.}
+(1) Land the frontend/phoneme/prosody and new formant kernel behind a new
+provider while keeping old \code{builtin} intact. (2) Add offline renderer tests
+and language tests; validate chunked equals offline. (3) Add streaming mixer
+and route only opt-in scenes/profiles to it; keep legacy playback for all
+existing scenes. (4) Migrate \code{CharacterSpeechRuntime} to audio-clock events
+with old fallback. (5) Switch Animation Studio previews/validation to the new
+provider once listening tests pass; preserve old cache provider selection.
+(6) Remove legacy live path only after rollback window, keeping mock/external
+providers and spec documentation updated. Rollback is a provider ID/settings
+switch; no asset format break because \code{SpeechClip}, \code{SpeechTiming}
+and viseme data remain compatible.
+
+\subsection{Performance considerations and budgets (\target{unmeasured})}
+No new performance measurements were taken. The existing
+\code{tests/human_voice_benchmark.cpp} harness measures synthesis/cache
+latency, fixed-step runtime cost at 2/4/8/16 participants and playback-start
+latency, but its numbers are not re-measured here and do not cover the
+proposed streaming engine. Proposed engineering budgets to verify after
+implementation:
+\begin{itemize}
+  \item Synthesis real-time factor: target $\le 0.25$--$0.5$ of a single
+  desktop core per voice at normal rate (including frontend/prosody/renderer),
+  leaving headroom for multiple simultaneous speakers; must be measured on
+  target hardware with a benchmark that reports median/p95 and host details.
+  \item First-audio latency: target 120--250\,ms after submit for a short
+  sentence, with first chunk (10--20\,ms audio) produced without waiting for
+  full sentence; measure from submit timestamp to callback playhead start.
+  \item Audio callback: bounded work per callback; no allocation/locks/file
+  I/O; mix 16 voices with headroom within the callback deadline (e.g.\
+  ideally $<$25\% of the device period; measure with callback profiling and
+  underrun counters).
+  \item Memory: preallocated 16 voice slots + rings (e.g.\ 16 $\times$
+  200--500\,ms stereo/mono buffers) plus worker scratch; no per-chunk
+  allocations; reporting resident growth over time.
+  \item Underruns: zero underruns in normal single/multi-voice operation over
+  a measured soak test; non-zero underruns must be reported explicitly with
+  callback timing and scheduling context.
+\end{itemize}
+
+\section{Original voice identity and parameter mapping}
+
+\subsection{Voice parameter model (\statusprop)}
+A voice is an original parameter set plus optional project-owned unit banks.
+The existing profile fields are a useful starting point but need richer
+physical/distinct parameters and removal of ignored fields. Proposed axes:
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.26\linewidth}>{\raggedright\arraybackslash}p{0.28\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}}
+\caption{Proposed voice parameters, physiological correlates, synthesis modules
+and starting target ranges. Values in this table are engineering starting
+points for perceptual tuning, not measured natural voice distributions.}\\
+\toprule
+\textbf{Parameter} & \textbf{Physiological correlate} & \textbf{Module / implementation} & \textbf{Starting target} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Parameter} & \textbf{Physiological correlate} & \textbf{Module / implementation} & \textbf{Starting target} \\
+\midrule
+\endhead
+\code{f0Hz} (mean) & Vocal fold length/tension; speaker size & Prosody F0 base and source pulse rate & male 85--155\,Hz; female 165--255\,Hz; child higher; allow 70--350\,Hz profile range \\
+\code{f0RangeSemitones} & Punctuation/emotion/intensity range & Prosody pitch-range scale & 4--12 st neutral; style-dependent \\
+\code{pitchVariation} & Natural melody variability & Prosody accent/contour variation, not 0.7\,Hz sine & 0.2--0.8 normalized \\
+\code{rate} & Speaking tempo & Duration planner / pause scale & 0.7--1.3 normal (profile clamp 0.5--2.0) \\
+\code{vocalTractScale} & Vocal tract length/resonance & Formant frequencies scaling: male 1.0, female $\approx 1.15$--1.20 (starting target) & 0.85--1.25 relative \\
+\code{formantBands} & Pharyngeal/oral shape and individual vocal tract & Per-formant offsets (F1--F4) and bandwidths; keep vowel identity targets & small offsets around table values \\
+\code{resonance} (F2/F3 emphasis) & Oral/pharyngeal resonance & Formant gains/bandwidths/tilt & 0--1 \\
+\code{breathiness} & Glottal leakage/aspiration noise & Aspiration noise mix + source tilt & 0--1 default ~0.1 \\
+\code{roughness} & Irregular fold vibration/subharmonics & Pulse jitter/shimmer/subharmonic modulation & 0--1 default ~0.05--0.1 \\
+\code{intensity} & Subglottal pressure/effort & Source gain, spectral tilt, limiter target & 0--1; loudness normalized \\
+\code{articulation} & Precision/range of gestures & Vowel space expansion, transition overlap, cluster reduction & 0.7--1.15 \\
+\code{expressiveness} & Style/emotion scaling & Prosody/expression parameter weighting & 0--1 \\
+\code{pauseScale} & Habitual pause length & Break/pause planner & 0.5--1.5 \\
+\bottomrule
+\end{longtable}
+Existing profile fields \code{voiceIdentity} and \code{accent} are ignored by
+the current synthesizer; in the proposed design accent selects a language/
+pronunciation rule pack (e.g.\ \code{en-GA} vs \code{en-GB}) while
+\code{voiceIdentity} is an authoring identifier, not an acoustic parameter.
+Male/female distinctions from formant/F0 parameter scaling are approximate;
+formant synthesis has limited speaker individuality compared with recordings
+or diphone banks because it lacks exact vocal tract geometry, glottal
+details and subtle noise/source characteristics.
+
+\subsection{Distinct voices and styles}
+A project voice catalogue can define explicit original IDs (e.g.\
+\code{en-GA-v001-male-deep}, \code{en-GA-v002-female-bright}) with parameter
+diffs, documented and reproducible. Start with a small set of clearly distinct
+parameter extremes in F0/tract scale/formant offsets/rate/breathiness, then
+tune against listening tests. Do not imitate real people or use third-party
+voice model parameters. Expression presets reuse \code{VoiceExpression}
+semantics and adjust prosody/source parameters rather than only pitch/volume.
+Later recorded diphones/unit banks create truly distinct timbres only with
+original consenting speakers and a clear licence/consent record.
+
+\section{Licensing, ownership and original data requirements}
+\label{sec:licensing}
+
+\subsection{Resource categories and policy}
+The project should prefer maximum independence: original code, original
+lexicon/rules, original synthetic units and in-house recordings with explicit
+consent. Each external candidate must be classified by \emph{code licence},
+\emph{dataset licence}, \emph{recording ownership/consent}, \emph{model-weight
+licence} and \emph{commercial-use restrictions}; an open-source library does
+not make bundled recordings, dictionaries or models free. Verify the exact
+licence text and obligations before adoption; the notes below are engineering
+guidance, not legal advice.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.34\linewidth}>{\raggedright\arraybackslash}p{0.38\linewidth}}
+\caption{Licensing/ownership matrix for proposed components and candidates
+mentioned for comparison. Verify current licence texts and attribution
+requirements before any adoption; when in doubt, use project-authored data.}\\
+\toprule
+\textbf{Resource} & \textbf{Licence/ownership status (general)} & \textbf{Project decision} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Resource} & \textbf{Licence/ownership status (general)} & \textbf{Project decision} \\
+\midrule
+\endhead
+Original C++20 frontend/DSP/streaming code & Project-owned code under repository licence (not determined in this report) & Write from scratch in project style; record authorship in commits/docs; no copied GPL code. \\
+Project-authored rules/lexicon & Project-owned data; each entry source-tagged & Core and exception lexicon authored/validated by project; no proprietary dictionary ingestion. \\
+CMU Pronouncing Dictionary (cmudict) --- optional external dataset & Widely distributed BSD-style licence from Carnegie Mellon University with copyright/redistribution notice and disclaimer (verify current LICENSE/BUILD notes; attribution required) & Optional build-time bootstrap only; keep its licence/notice and attribution, do not hide it as project data; not required at runtime; prefer original lexicon for independence. \\
+ARPAbet phoneme names & ARPAbet is a phonetic notation/set of labels; source implementations/datasets each have their own terms & Use notation freely; do not copy any table from a restricted source; document mapping. \\
+eSpeak NG (mentioned as reference only) & GPLv3 (copyleft); its phoneme rules/lexicon/data may carry GPL obligations & Do not link, copy or derive code/data unless the project deliberately accepts GPLv3; audit/reference only, never a runtime dependency in this design. \\
+Festival / Flite (mentioned as comparison) & Permissive/BSD-style family licences in their distributions (verify exact version/licence files); voices/lexicons may have separate terms & Do not copy code, rules or voice data; reference concepts only. \\
+WORLD vocoder (mentioned as comparison) & Published with its own permissive licence (verify version); analysis/synthesis algorithms may be separately implemented & Not needed for formant-first design; if ever considered, verify licence and reimplement or use under compatible terms. \\
+PSOLA/TD-PSOLA algorithm & Algorithmic technique in public literature; specific implementations/patches can be separately licensed & Implement our own formant/Pitch-synchronous overlap-add code; avoid copying licensed implementations or voice data. \\
+MBROLA / third-party diphone voice databases & Voice databases and some tools have restrictive/non-commercial or own terms; voice recordings not free just because player is open & Do not copy; use project-generated synthetic diphones or original recorded units. \\
+Miniaudio (already vendored) & Header states ``public domain or MIT-0''; check LICENSE/header terms & Already used for playback/microphone; retain notice; design audio device layer compatible with it. \\
+FFmpeg (optional export path already present) & Licensing depends on build/configure flags (LGPL/GPL components); not a speech runtime dependency & Keep optional export path separate; do not introduce FFmpeg into speech synthesis runtime. \\
+In-house diphone recordings & Contributor owns their voice; require written consent/release, scope (project, modifications, distribution, commercial use), payment/royalty terms and withdrawal policy; store consent metadata & Only record with explicit consent; anonymize/secure data as agreed; no third-party recordings without rights. \\
+Synthetic diphones/units & Generated by our code from our parameters; project-owned assuming no copied data & Preferred first diphone inventory; deterministic generation provenance. \\
+Pretrained speech models/weights & Various dataset/model licences, often non-commercial or unclear; not used in this design & Do not download, bundle or call; if future research changes policy, separate approval/licence audit required. \\
+Runtime network services & External terms/privacy/availability & Not used; engine must work fully offline. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Original data provenance requirements}
+Maintain a repository data manifest for every original asset: author and
+contributor, date, source/tool, licence/consent document, consent scope,
+recording conditions/microphone if applicable, processing steps, and test
+coverage. Lexicon entries record source (project-authored vs external
+bootstrap) and reviewer. Synthetic units record generator version/seed and
+parameter file. Recordings require signed contributor consent/release and an
+originality statement; do not use voice cloning or impersonation. Any external
+dataset used only at build time must be downloadable only by an explicit
+developer action, not required for normal builds, and must not silently ship
+in the repository without its licence notice. This report itself adds no
+assets and no dependencies.
+
+\section{Implementation roadmap}
+
+The roadmap has \textbf{nine phases (0--8)}. Each phase has deliverables,
+tests/metrics, dependencies and rollback/backward-compatibility notes. It is
+intentionally incremental: the existing builtin provider, mock provider,
+timing/viseme animation pipeline and cached clip workflow remain usable until
+the new path passes evaluation.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.075\linewidth}>{\raggedright\arraybackslash}p{0.28\linewidth}>{\raggedright\arraybackslash}p{0.31\linewidth}>{\raggedright\arraybackslash}p{0.25\linewidth}}
+\toprule
+\textbf{Phase} & \textbf{Deliverables} & \textbf{Tests / evaluation} & \textbf{Dependencies / rollback} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Phase} & \textbf{Deliverables} & \textbf{Tests / evaluation} & \textbf{Dependencies / rollback} \\
+\midrule
+\endhead
+0 Baseline & Record current provider/cache/tests; add non-invasive regression harness for existing behavior; decide ownership/licence manifest format & Existing CPU tests green; capture golden timing/WAV hashes for rollback reference (no quality claim) & No change to current provider; old provider stays default. \\
+1 Frontend/data & English normalizer/tokenizer, GA phoneme registry/features, original core/exception lexicon, rule G2P, syllabifier, lexical stress, OOV diagnostics; data files & Unit tests for normalization, numbers, contractions, heteronyms, syllable/stress, minimum pairs; OOV report; compare against curated project word list & New provider path opt-in; adapter to old \code{Phoneme}/\code{SpeechTiming}; rollback provider switch. \\
+2 Formant kernel & New source (band-limited pulse, aspiration/frication), cascade/parallel formant filter banks, bandwidths/radiation/nasal approximation, diphthong targets, plosive/VOT/fricative models, loudness/limiter, 48\,kHz offline render & Spectral/waveform tests: finite bounded output, per-phoneme spectra/sanity, diphthong trajectories, no clicks/DC, deterministic seed; chunked vs offline equality; synthetic listening sanity & Builds only from original DSP; current \code{builtin} retained. \\
+3 Prosody \& coarticulation & Phrase hierarchy/accent/boundary-tone planner, duration model, pauses, focus/style/emotion mapping, context transition planner, acoustic control frames & Unit tests on duration/stress/phrase contour targets; audio-level controllability checks (e.g.\ question vs statement F0 slope, duration/pause differences, stress/emotion effect); listening review & Uses Phase 1 plans and Phase 2 renderer; style/expression disabled fallback to neutral. \\
+4 Streaming synthesis & Chunked frontend/planner/renderer, lookahead window, state carry, event timestamps, synchronous/offline adapter, cancellation at chunk boundaries & Chunk-size invariance tests, first-chunk timing tests, cancellation tests, deterministic stream vs offline; memory/allocation instrumentation & Needs Phase 2/3 core; output remains WAV/cache-compatible via adapter. \\
+5 Real-time audio engine & Preallocated voice slots/rings, fixed worker pool/queue, lock-free SPSC/command rings, audio callback mixer, gain ramps/ducking/priority, resampler, device init/recovery, diagnostics; optional reuse of miniaudio device layer & No-allocation callback audit/test hooks, stress/soak test (multi-voice, cancels, device format/rate variants), underrun counters, CPU callback budget measurement, sanitizers/thread checks & New mixer path opt-in; legacy \code{SpeechAudioBackend} adapter; rollback to file playback. \\
+6 Engine integration \& migration & \code{CharacterSpeechRuntime} streaming submission/interrupt/replace, audio-clock viseme/event consumption, priority/ducking, Animation Studio preview/offline bake using new provider, manifest/cache versioning, docs/specs & End-to-end tests: first audio before sentence completion, interruption/replacement no click, multi-character overlap, lip-sync alignment, offline export determinism, validation scenes, existing CPU suites & Depends Phase 4/5; default remains old provider behind flag until acceptance; rollback flag/cache namespace. \\
+7 Voice identity \& hybrid diphones & Parameter catalogue/ranges male/female/styles, project voice IDs, synthetic diphone generator/inventory + renderer backend selection; optional in-house recording protocol/consent tooling & Listening tests (intelligibility, preference, distinctness), parameter sweep tests, diphone boundary click tests, determinism; provenance manifest checks & Depends Phase 2/3/6; formant backend remains fallback; no external voice data. \\
+8 Evaluation, languages \& hardening & Listening evaluation protocol/corpus, intelligibility/comprehension metrics, regression audio suite, performance benchmarks, LanguagePack for \code{en-GB}, \code{pt-PT}, French data/rule scaffolding, security/robustness/cleanup & Measured benchmarks (labelled), listening panel results, language pack tests, long-run stability, docs update & Depends Phase 6/7; language/frontend plugins data-only; keep old provider and rollback path. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Recommended listening/evaluation protocol (after Phase 2).}
+Use project-authored sentence lists balanced across phoneme classes, minimal
+pairs (vowel/consonant contrasts), numbers/names/OOV, questions/statements,
+fast/slow and emotional styles, multi-speaker conversations. Metrics: listener
+word/sentence identification accuracy (open and closed set), confusion matrices
+by phoneme/feature, comprehension/response time, preference/CMOS for versions,
+and diagnostic checks (F0 range/contour, pause/duration, spectral balance,
+peak/RMS, clicks via derivative thresholds, cache determinism). Automated tests
+verify contracts and invariants; do not substitute a single ``energy $>0.1$''
+check for intelligibility. No quantitative quality claim should be made until
+this protocol is run with real listeners (or another approved evaluation).
+
+\section{Future language extensibility}
+
+\paragraph{LanguagePack boundary.}
+Define a data-driven language pack interface containing: script/Unicode
+normalization and tokenizer rules; number/date/currency/abbreviation
+verbalizers; pronunciation lexicon + rule G2P + exception entries; phoneme
+inventory with stable keys/IDs/features and allophone rules; syllable and
+stress rules; prosody contour/phrase rules and default style parameters;
+phoneme-to-viseme and phoneme-to-acoustic parameter tables; optional
+language-specific diphone inventory/selection; voice profile defaults. The
+core DSP, control-frame format, streaming rings, mixer, audio callback,
+animation event transport and cache remain language-agnostic. The existing
+fixed \code{Phoneme} enum should become a compatibility view over the stable
+registry; additional languages add phonemes/features rather than editing the
+DSP.
+
+\paragraph{Target languages.}
+\begin{itemize}
+  \item \textbf{British English (en-GB)}: shares much of the consonant set but
+  changes vowel system/lexical distributions (e.g.\ non-rhotic vowels,
+  BATH/TRAP, LOT/THOUGHT, GOAT/FACE qualities), pronunciation rules and
+  prosody defaults; new LanguagePack data/accent rules, same GA phoneme IDs
+  with dialect variants or additional symbols, no DSP redesign.
+  \item \textbf{European Portuguese (pt-PT)}: needs its own vowel inventory
+  including nasal vowels and central/reduced vowels, consonant allophones
+  (including /lh/, /nh/ already present as \code{LH}/\code{NH}, plus voiced
+  sibilants/affricates and r variants), stress/syllable rules, clitic/word
+  boundary phenomena and prosody; current Portuguese rule/lexicon (14 words)
+  is only a placeholder. New phoneme IDs/features map into the same
+  acoustic/control and viseme framework; existing \code{NH}/\code{LH} can be
+  retained as shared symbols.
+  \item \textbf{French}: needs nasal vowels, front rounded vowels
+  (\code{y}, \code{\o}, \code{\oe}), uvular \code{R} / voiced fricatives,
+  liaison, silent letters, phrase-final stress rather than lexical stress,
+  and French G2P/normalization; represented as new phoneme entries/features
+  and language rules, not a rewrite of the renderer/mixer.
+\end{itemize}
+Each new language is validated by its own lexicon/G2P/corpus and listening
+tests before becoming a default.
+
+\section{Existing audio/animation integration and known limitations/risks}
+
+\paragraph{Integration touchpoints to preserve.}
+\code{CharacterVoiceProfile}, \code{VoiceExpression},
+\code{VoiceExpressionParameters}, \code{SpeechTiming}, \code{VisemeMapper},
+\code{VisemeTimeline}, \code{CharacterSpeechRuntime}, \code{CharacterAnatomyProfile}
+speech fields, \code{CharacterAnatomyBuilder}, \code{SpeechClip}/\code{SpeechTrack},
+\code{AnimationProject} serialization, \code{HumanVoiceSpeechValidationProject},
+Animation Studio speech authoring, and the \code{SpeechAudioBackend} / mock
+backend tests are the compatibility surface. The old timing/viseme adapter
+should be preserved so scenes and saved clips keep loading; new fields are
+additive/versioned. Offline export/tests must remain deterministic; live audio
+timing may differ across devices, so tests use the mock/offline clock and
+report device-dependent measurements separately.
+
+\paragraph{Known limitations and risks.}
+\begin{itemize}
+  \item \textbf{Formant naturalness ceiling}: rule-based formant synthesis can
+  improve intelligibility and controllability substantially but will remain
+  less natural than recorded human speech; consonant transitions, fricative
+  spectra, voice individuality and connected-speech reduction are the hardest
+  parts. The hybrid diphone/recorded path is the planned naturalness lever.
+  \item \textbf{G2P coverage/ambiguity}: English orthography is irregular;
+  without a pretrained model, a project lexicon plus rules will encounter OOV
+  words, names and heteronyms. Coverage maintenance and user pronunciation
+  overrides/diagnostics are essential; no claims of unlimited G2P accuracy.
+  \item \textbf{Prosody and emotion}: rule-based prosody is an approximation of
+  intonation; listener expectations and contextual focus are hard to model.
+  Expect iterative perceptual tuning, not a single formula.
+  \item \textbf{Real-time scheduling/threading}: worker starvation, ring
+  sizing, device period variation, underruns and shutdown races are concrete
+  risks. Mitigate with bounded work, atomics, instrumentation, sanitizer tests,
+  soak tests and no-allocation callback discipline; do not hide underruns.
+  \item \textbf{Licence/provenance}: external lexicons, recordings and model
+  weights have separate terms; CMUdict attribution/verification, GPL
+  restrictions for eSpeak NG and recording consent must be managed in a
+  manifest. Prefer original data to reduce legal risk.
+  \item \textbf{Performance}: all budgets above are targets, not measured
+  results; DSP/worker/pool overhead must be measured on target hardware,
+  including 16-voice mixing and resampling.
+  \item \textbf{Evaluation}: intelligibility and naturalness require listening
+  tests and curated corpora; automated non-silence checks are insufficient.
+  \item \textbf{Migration risk}: dual playback paths, cache invalidation,
+  animation/audio drift and stale saved clips must be managed with provider
+  flags, versioned cache keys, adapter tests and a rollback path.
+\end{itemize}
+
+\section{References and source index}
+Primary source files inspected (paths relative to repository root):
+\begin{itemize}
+  \item Voice core: \fpath{src/core/voice/} --- \code{TextNormalizer.*},
+  \code{PronunciationDictionary.*}, \code{PhonemeMapper.*}, \code{Phoneme.*},
+  \code{BuiltinFormantSpeechProvider.*}, \code{SpeechSynthesisService.*},
+  \code{SpeechSynthesisRequest.hpp}, \code{SpeechSynthesisResult.hpp},
+  \code{WavCodec.*}, \code{CharacterVoiceProfile.*},
+  \code{VoiceExpression.*}, \code{VocalizationSynthesizer.*},
+  \code{VisemeMapper.*}, \code{VisemeTimeline.*}, \code{Viseme.*},
+  \code{SpeechTiming.*}, \code{SpeechTimingJson.*},
+  \code{ExternalCommandSpeechProvider.*}, \code{MockSpeechSynthesisProvider.*},
+  \code{SpeechAudioBackend.hpp}.
+  \item Runtime/animation/UI: \fpath{src/world/characters/CharacterSpeechRuntime.*},
+  \code{CharacterSpeechUtterance.hpp}, \code{CharacterSpeechSample.hpp},
+  \code{CharacterSpeechArticulation.hpp},
+  \code{HumanVoiceSpeechValidationProject.cpp},
+  \fpath{src/core/animation/SpeechClip.hpp}, \code{SpeechTrack.hpp},
+  \code{AnimationProject.cpp}, \fpath{src/app/controllers/AnimationStudioController.cpp},
+  \fpath{src/app/controllers/HumanCharacterStudioController.cpp},
+  \fpath{src/app/controllers/MiniaudioSpeechAudioBackend.*},
+  \fpath{src/app/controllers/MiniaudioMicrophoneCapture.cpp},
+  \fpath{src/app/MyApp.cpp}, \code{MyApp.hpp},
+  \fpath{src/core/character/FacialParameters.*},
+  \fpath{src/geometry/character/CharacterAnatomyBuilder.cpp},
+  \fpath{src/render/offline/AudioClipDecoder.cpp},
+  \fpath{src/ui/widgets/MusicWidget.cpp}.
+  \item Tests/benchmark: \fpath{tests/human_voice_test.cpp},
+  \fpath{tests/human_voice_benchmark.cpp}, \fpath{tests/human_voice_studio_test.cpp}
+  and related scripts under \fpath{scripts/}.
+  \item Context docs/specs (source remains authority): \fpath{docs/specs/human-voice-and-speech.md},
+  \fpath{docs/human_voice_and_speech_upgrade.tex},
+  \fpath{src/core/voice/README.md}, \fpath{src/core/voice/API.md}.
+  \item Build/external: \fpath{Makefile}, \fpath{third_party/miniaudio/miniaudio.h}
+  (header states public domain or MIT-0; retain notice).
+\end{itemize}
+
+\appendix
+\section{Proposed API contracts (illustrative, not implemented)}
+\label{app:api}
+\begin{lstlisting}[language=C++]
+// Illustrative only: names will be adapted to coding rules and existing types.
+struct PhonemeId { uint32_t value; };          // stable registry ID
+struct PhonemePlan {
+  // syllables, phonemes with stress/features/allophones, word/phrase spans
+};
+struct ProsodyPlan {
+  // break indices, accents/boundary tones, F0 targets, durations, pauses,
+  // intensity/style controls, and frame/event timestamps
+};
+struct AcousticFrame {
+  float f1..f5, bw1..bw5; float f0; float voiced, aspiration, frication;
+  float nasal, gain, spectralTilt; // plus noise band params
+};
+struct SpeechChunk {
+  uint64_t utteranceId, generationId;
+  uint64_t firstSample, sampleCount; // timeline sample index
+  std::span<const float> pcm;        // mono 48 kHz float32 or preallocated view
+  std::span<const SpeechEvent> events; // viseme/phoneme/word/phrase markers
+  bool finalChunk;
+};
+// Streaming provider: main allocates state/rings; workers produce chunks.
+class SpeechStreamProvider {
+ public:
+  virtual bool begin(const SpeechStreamRequest&, SpeechStreamSink&,
+                     std::string* error) = 0;
+  virtual void cancel(uint64_t utteranceId, uint64_t generationId) = 0;
+};
+// Audio callback contract: preallocated voice slots, SPSC PCM/event rings,
+// no allocation/locks/file I/O; atomic playhead/underrun status.
+\end{lstlisting}
+The exact public API must follow \fpath{docs/specs/coding-rules.md} and be
+documented in folder \code{README.md}/\code{API.md} when implemented.
+
+\end{document}
