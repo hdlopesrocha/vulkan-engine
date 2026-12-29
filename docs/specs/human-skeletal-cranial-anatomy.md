@@ -1,0 +1,204 @@
+# Human skeletal reconstruction, dentition, cranial/brain anatomy and skeletal profiles
+
+This specification covers the complete adult skeletal reconstruction upgrade of
+the Human Character Studio: shared anthropometric male/female/custom profiles,
+complete bone inventory and geometry, vertebral column and discs, individual
+ribs/costal cartilages/sternum, shoulder girdle, pelvis, skull and facial
+skeleton, permanent and optional primary dentition, internal brain anatomy,
+skeletal visualization modes and Validation Studio controls.
+
+## Authoritative profile model
+
+`CharacterAnatomyProfile` persists two new blocks:
+
+- `skeletal` (`SkeletalMorphology`): `preset` (`custom`, `male`, `female`),
+  robusticity (`0.80..1.20`), shoulder/clavicle/thoracic width/depth/length
+  scales, independent humerus/forearm/hand/femur/tibia/foot length scales,
+  pelvic width/depth/inlet-AP/inlet-transverse scales, `subpubicAngleDeg`
+  (55..110), `iliacFlareDeg` (4..28), sacrum width/length/tilt, ischial
+  tuberosity spacing, acetabular spacing/anteversion, femoral neck angle/head
+  scale, cranial length/width/height, facial width/height, forehead slope,
+  brow ridge, chin projection, brain length/width/height/volume scales,
+  `asymmetry` (-1..1), `ageYears` (18..85) and `variationSeed`.
+- `dental` (`CharacterDentalProfile`): `permanentDentition` (default true),
+  `primaryDentition` (default false), `thirdMolarsPresent` (default true),
+  `visibleTeethMask` (32 bits, default all), `archWidthScale`,
+  `toothSizeScale`, `spacingScale`, `rotationVariationDeg`, `overjetMm`,
+  `overbiteMm`, `variationSeed`.
+
+Missing blocks default to the backward-compatible neutral custom profile and
+complete permanent dentition. Both blocks sanitize, validate, serialize
+deterministically and participate in `CharacterAnatomyProfile::contentHash()`.
+`applySkeletalPreset(preset)` loads the centralized population-based reference
+table and sets the reference stature (male 1.76 m, female 1.62 m, custom
+1.75 m) while preserving independent user edits. `character.applySkeletalProfilePreset`
+in the controller applies a preset through the normal edit pipeline.
+
+Centralized metric getters on `SkeletalMorphology` (metres/degrees at a given
+stature): external head width/height/length, neurocranium dimensions, cranial
+cavity dimensions, brain width/height/length and volume (litres), shoulder
+joint width, thoracic width/depth, ribcage length, pelvic inlet AP/transverse,
+pelvic outlet AP/transverse, sacrum width/length, ischial-tuberosity spacing,
+acetabular spacing, femoral head diameter, humerus/forearm/femur/tibia/hand/
+foot lengths. Preset targets (population-based, statistical rather than
+universal rules) include: male broader shoulder/thoracic girdle, greater bone
+robusticity, larger brow ridge/chin, narrower android pelvic inlet, closer
+ischial tuberosities, steeper iliac wings, shorter subpubic angle, longer/
+narrower sacrum; female broader gynecoid inlet/outlet, wider iliac flare,
+wider subpubic arch, wider ischial/acetabular spacing, shorter/wider sacrum,
+smaller average stature/robusticity and smaller average femoral head.
+
+## Skeleton and morphing
+
+`CharacterSkeleton` owns the neutral calibrated 1.75 m rest table and a
+`CharacterSkeleton(SkeletalMorphology, statureMeters)` constructor that warps
+all rest joints/axes deterministically from the same profile. Existing 133
+bone identifier values/keys are preserved exactly; 104 appended stable
+identifiers cover: `Coccyx`; `Cervical4..7`, `Thoracic4..12`, `Lumbar4..5`;
+`Left/RightRib1..12`; 21 cranial/facial bones (`Frontal`, paired parietals,
+`Occipital`, paired temporals, `Sphenoid`, `Ethmoid`, paired zygomatics,
+maxillae, nasals, lacrimals, palatines, inferior nasal conchae, `Vomer`);
+`Hyoid`; paired `Malleus`/`Incus`/`Stapes`; paired `Ilium`/`Ischium`/`Pubis`;
+all 8 carpals per side (`Scaphoid`, `Lunate`, `Triquetrum`, `Pisiform`,
+`Trapezium`, `Trapezoid`, `Capitate`, `Hamate`); and all 7 tarsals per side
+(`Talus`, `Calcaneus`, `Navicular`, `Cuboid`, `Medial/Intermediate/Lateral
+Cuneiform`). Total stable IDs: 237, representing the 206-bone adult count plus
+legacy primary/grouping anchors. Anatomical variation (sesamoids, third
+molars, sacrococcygeal fusion, costal cartilage counts, ossicle fusion) is
+documented in the report.
+
+The shared rest-space warp (`SkeletalMorphology::warpPoint`) uses piecewise
+linear vertical scaling preserving stature at the vertex (foot/ankle, knee,
+hip, chest/shoulder, neck, head/vertex) and region-specific horizontal
+affines (craniofacial, neck, thoracic/clavicular-scapular girdle, abdomen,
+pelvis, arm/forearm/hand and leg/foot chains, limb robusticity, left/right
+asymmetry). Legacy soft-tissue, facial, hand/foot, nail and hair primitives
+are warped before their bone delta; dynamic muscle/tendon/fascia rest paths and
+attachments are warped in rest space and re-expressed through bone deltas;
+detailed bone, dental and brain geometry is generated directly in the morphed
+skeleton rest frame. `CharacterInstance::initialize` constructs the skeleton
+from the profile and `setAnatomyProfile` rebuilds it (preserving joint
+constraints) only when skeletal morphology/stature changes. Landmark
+generation warps through the same skeleton profile so bony landmarks, muscle
+origins/insertions and skin stay coherent for every profile and pose.
+`BiomechanicalPoseSolver` distributes spinal follow-through across all 7
+cervical, 12 thoracic and 5 lumbar segments and retains coupled
+scapulothoracic, forearm pronation and patellar motion.
+
+## Skeletal geometry
+
+`CharacterSkeletalGeometry::build(skeleton, profile)` emits analytic SDF
+primitives in the morphed rest frame (no meshes, no new primitive kinds);
+every stable bone ID has bone-layer geometry:
+
+- Skull: separate frontal, parietal, temporal, occipital, sphenoid, ethmoid,
+  zygomatic, maxilla, nasal, lacrimal, palatine, inferior concha, vomer and
+  mandible primitives with orbital walls/rims, zygomatic arch, nasal
+  aperture/septum/conchae, cranial base/occipital condyles/foramen-magnum gap,
+  mandibular rami/condyles/coronoid processes/mental protuberance and
+  hyoid/auditory ossicles.
+- Spine: 7 cervical, 12 thoracic and 5 lumbar geometrically distinct
+  vertebrae (C1 arches/lateral masses, C2 dens, bifid C2–C6 and prominent C7
+  spinous processes, thoracic costal demi-facets/transverse facets, lumbar
+  large bodies/facets/hatchet spinous processes), 23 annulus fibrosus +
+  nucleus pulposus discs from C2–C3 through L5–S1 (none at cranio-cervical
+  joints), five fused sacral segments with promontory, alae, auricular
+  surfaces, hiatus cornua and apex, four-segment coccyx, and anterior/posterior
+  longitudinal and ligamentum flavum paths. Neutral rest positions form
+  cervical lordosis, thoracic kyphosis and lumbar lordosis.
+- Ribs/sternum: 24 individual swept ribs with head/neck/tubercle/angle/body/
+  anterior end and level-dependent length, lateral reach, drop and flat
+  cross-section; ribs 1–7 true with costal cartilages to sternum notches,
+  ribs 8–10 false joining the costal margin, ribs 11–12 floating; separate
+  cartilage-style costal cartilages; manubrium/body/xiphoid sternum with
+  sternal angle and xiphisternal junction.
+- Shoulder: double-curved clavicle, scapula body with supraspinous/
+  infraspinous fossae, spine, acromion, coracoid, glenoid socket, borders and
+  angles; humeral head fitted to glenoid.
+- Pelvis: calibrated male/female ilium (flared wing/crest/ASIS/AIIS/PSIS/
+  auricular surface/acetabulum), ischium (body/spine/tuberosity), pubis
+  (superior/inferior rami/body) with subpubic angle and ischial spacing from
+  the profile, obturator membrane and pubic symphysis fibrocartilage.
+- Upper limbs: humerus (head/anatomical neck/tubercles/shaft/deltoid
+  tuberosity/capitulum/trochlea/epicondyles), radius (head/neck/tuberosity/
+  shaft/distal head/styloid), ulna (olecranon/shaft/head/styloid), all 8
+  carpals per side, 5 metacarpals with bases/shafts/heads (thumb saddle joint),
+  and two/three phalanges per digit with bases/shafts/heads.
+- Lower limbs/feet: femur (head/neck/trochanters/bowed shaft/linea aspera/
+  condyles/patellar surface), patella, tibia (plateau/eminence/tuberosity/
+  shaft/plafond/medial malleolus), fibula (head/shaft/lateral malleolus), all
+  7 tarsals per side, 5 metatarsals, hallux sesamoids, two/three toe phalanges
+  and plantar ligament arch support.
+
+## Dentition subsystem
+
+`CharacterDentitionGeometry` exposes `layoutPermanent`, `layoutPrimary` and
+`build`. Each permanent tooth uses a stable `DentalToothId` (FDI 11–18, 21–28,
+31–38, 41–48; 32 total) and `CharacterToothPlacement` with crown centre,
+occlusal edge, root apex, local tooth axes/rotation and width/height/root
+metrics. Maxillary teeth are attached to `Skull`, mandibular teeth to
+`Mandible`. Arches follow maxillary/mandibular curves with arch width and
+`FacialParameters.faceWidth`, tooth/arch/spacing scaling, deterministic
+rotation/inclination variation, overjet (maxillary labial advance) and overbite
+(maxillary incisal overlap). Morphology is class-specific: chisel incisors,
+pointed long-root canines, bicuspid premolars (maxillary first premolar two
+roots), multi-cusp molars (maxillary three roots, mandibular two roots),
+occlusal grooves represented by cusp gaps. Layers/styles: enamel crown
+(`TeethGums`/`Teeth`, legacy compatible) plus enamel edge/cusp detail
+(`DentalEnamel`/`DentalEnamel`), dentin core (`DentalDentin`), pulp chamber and
+root canal (`DentalPulp`), cementum root shells (`DentalCementum`),
+periodontal ligament shells (`DentalLigament`), gingiva sweeps
+(`TeethGums`/`Gums`) and alveolar bone ridges (`Bone`/`AlveolarBone`).
+`thirdMolarsPresent=false` suppresses all four third molars without breaking
+the arch; `visibleTeethMask` hides individual teeth; `primaryDentition=true`
+with `permanentDentition=false` builds 20 deciduous teeth as an explicit
+option.
+
+## Brain and cranial cavity
+
+`CharacterBrainGeometry` emits `AnatomicalLayer::Brain` primitives (style
+`Brain`) fitting inside the cranial cavity envelope: bilateral cerebral
+hemispheres with frontal/parietal/temporal/occipital lobe volumes in distinct
+left/right surface groups (preserving the interhemispheric boundary),
+cerebellar hemispheres plus vermis in the posterior fossa, and midbrain/pons/
+medulla brainstem descending toward the foramen magnum. Dimensions/volume come
+from the centralized morphology getters (adult envelope ranges width 130–145
+mm, length 156–181 mm, height 88–110 mm, ~1.2 L reference at the profile's
+reference stature). `Complete` rendering excludes the Brain layer; `Brain`,
+`Skull and Brain` and skull-only modes inspect it inside the unmodified
+external silhouette.
+
+## Visualization modes and Studio UI
+
+Appended visualization modes after the preserved 0..24 baseline:
+`dentition` (`Dentition`), `dental-enamel`, `dental-dentin`, `dental-pulp`,
+`dental-cementum`, `dental-ligament`, `brain`, `skull`, `spine`, `rib-cage`,
+`shoulder-girdle`, `pelvis`, `skull-brain`. `characterVisualizationBoneAllowed`
+restricts regional skeletal modes to their bone subsets; dental modes select
+`Mouth` region and dental layers; `Brain` selects the Brain layer; `Skull and
+Brain` selects Bone|Brain. `appendCharacterFieldBody` applies the optional
+single-bone inspection filter (`setInspectedBone`). The Studio section
+**Skeletal Profile, Dentition & Brain** exposes the skeletal preset selector,
+all morphology sliders with live measured readouts, dental profile controls
+including per-tooth visibility checkboxes, and inspection mode/bone buttons.
+
+Interactive/headless profile selection: `VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom`
+applies the preset in `HumanCharacterStudioController::configure` while
+preserving scene camera/lighting for identical-view comparisons.
+
+## Validation views, tests and performance
+
+34 skeletal/dental/brain camera views append after the preserved 87-view
+baseline (`CharacterAnatomyValidation::cameraViews` → 121 views, mirrored in
+`assets/scenes/human-anatomy-validation.vkscene` and
+`assets/scenes/human-character.vkscene`). The dedicated CPU suite is
+`tests/human_skeleton_cranial_anatomy_test.cpp` via
+`scripts/test_human_skeleton_cranial_anatomy.sh`; it measures both profiles at
+the same and reference statures plus custom morphology, checks all bone IDs,
+ribs, vertebrae/discs, spinal curvature, shoulder/pelvis/cranial/dental/brain
+dimensions, containment, occlusion, serialization/migration, determinism,
+CPU/GPU word parity and performance budgets. Visual evidence for both
+profiles is captured in Maximum graphics mode under
+`logs/human-skeleton-cranial-anatomy-upgrade/` with identical cameras/lighting
+per profile and mode. Hard budgets remain: combined-field packed words
+<= 65,536 vec4 (1 MiB) and total primitive collection < 2,400.

@@ -164,7 +164,7 @@ void testValidationScenes() {
     const std::vector<CharacterValidationCamera> catalogue =
         CharacterAnatomyValidation::cameraViews();
     check(views.size() == catalogue.size() && views.size() >= 17,
-          "validation scene authors all 87 catalogue camera views (68 previous + 19 facial views)");
+          "validation scene authors all 121 catalogue camera views (87 baseline + 34 skeletal/dental/brain views)");
     for (size_t i = 0; i < std::min(views.size(), catalogue.size()); ++i) {
         check(views[i].key == catalogue[i].key &&
                   views[i].focusRegion == catalogue[i].focusRegion &&
@@ -179,7 +179,7 @@ void testValidationScenes() {
         "closeup-muscle-thigh-anterior", "closeup-muscle-hamstrings",
         "closeup-muscle-calf", "closeup-muscle-achilles",
         "closeup-muscle-back-superficial"};
-    bool muscleViewsPresent = catalogue.size() == 87u;
+    bool muscleViewsPresent = catalogue.size() == 121u;
     for (const char* key : muscleViewKeys) {
         const CharacterValidationCamera* camera =
             CharacterAnatomyValidation::findCamera(key);
@@ -194,7 +194,7 @@ void testValidationScenes() {
             muscleViewsPresent = false;
     }
     check(muscleViewsPresent,
-          "dedicated musculature and expanded facial validation view catalogue exists (87 views)");
+          "dedicated musculature, facial, skeletal, dental and brain validation view catalogue exists (121 views)");
     const char* facialViewKeys[] = {
         "head-front", "head-left-profile", "head-right-profile",
         "head-three-quarter-left", "head-three-quarter-right", "head-side",

@@ -180,7 +180,7 @@ with far plane 200 m (authored `yawDeg 44.4`, `pitchDeg -7.1`).
   `squatting`, `sitting`, `forward-bending`, `head-rotation`, `smile`, `frown`,
   `surprise`, `angry`, `sadness`)
 - `visualizationMode`: `"complete"`
-- `views`: the 87 catalogue views (36 baseline + 18 advanced eye/canthus/lash/nail close-ups + 14 dedicated musculature views + 19 facial head/landmark close-ups) with `key`, `displayName`, `position`,
+- `views`: the 121 catalogue views (36 baseline + 18 advanced eye/canthus/lash/nail close-ups + 14 dedicated musculature views + 19 facial head/landmark close-ups) with `key`, `displayName`, `position`,
   `target`, `fovDeg`, `focusRegion` and `closeUp`. The original 17 remain
   first in order (`front`, `back`, `left`, `right`, `three-quarter`, `top`,
   `closeup-face`, `closeup-hand-left`, `closeup-hand-right`,
@@ -225,8 +225,8 @@ The validation contract accepts FOV 8--45 deg and target distances
 builds a clean (empty `overlayLayers`, no branding banner) PNG `ImageSequence`
 project with constant `camera.position`/`camera.target`/`camera.fov` tracks:
 
-- empty `viewKey`: 87 frames (`frame_000000.png`..`frame_000086.png`), one per
-  catalogue view in catalogue order, project duration `87/30 s` at 30 FPS;
+- empty `viewKey`: 121 frames (`frame_000000.png`..`frame_000086.png`), one per
+  catalogue view in catalogue order, project duration `121/30 s` at 30 FPS;
 - one catalogue key: 1 frame, duration `1/30 s`; unknown keys return an empty
   project.
 
@@ -268,7 +268,7 @@ VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
 `assets/animations/human_walk_4s.vkanim` / `human_walk_in_place_4s.vkanim`
 projects; `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` selects one PNG still.
 
-All 87 validation views in one run (clean PNG stills + manifest + saved
+All 121 validation views in one run (clean PNG stills + manifest + saved
 validation project under `logs/human-anatomy/validation/`):
 
 ```bash
@@ -420,13 +420,13 @@ previous phase's 54-view and 88-frame Maximum-mode passes remain under
 `logs/human-procedural-skin-material/final/` with selected eye/nail frames
 mirrored into the eyelid/eyelash and nail task folders; the historical musculature-phase 68-view and 107-frame Maximum-mode passes
 are stored under `logs/human-muscle-anatomy-upgrade/before/` and
-`logs/human-muscle-anatomy-upgrade/after/`; the facial-upgrade 87-view and
+`logs/human-muscle-anatomy-upgrade/after/`; the facial-upgrade 121-view and
 The facial-phase 143-frame Maximum-mode evidence lives under
 `logs/human-facial-anatomy-upgrade/`; the full-body biomechanics phase 42-frame before/after Maximum captures (same `biomech_*` frames with the profile on/off) live under `logs/human-full-body-biomechanics-upgrade/after/biomech_sweep/` and `before/biomech_sweep/` with report `docs/human_full_body_biomechanics_upgrade.tex`. The
 `VULKAN_HUMAN_ANATOMY_KEY_DIR` override and sweep key-light frames are
 applied after `WeatherSystem::update()` so weather sun writes cannot erase
 them. Earlier baseline/completed anatomy captures remain under
-`logs/human-anatomy-quality-upgrade/`. The current 185-frame sweep (185 = 143 previous frames including the 36 facial expression/asymmetry/combined/lighting frames + 42 appended `biomech_*` articulated movement/joint/gait frames), the 36 pose presets, the seven skin inspection modes and the 87-view catalogue (68 preserved + 19 facial anatomy views) are defined above; current eye/nail evidence lives under `logs/human-eyelid-eyelash-upgrade/` and `logs/human-nail-anatomy-upgrade/`; the musculature upgrade before/after 68-view and 107-frame Maximum-mode passes are stored under `logs/human-muscle-anatomy-upgrade/before/` and `logs/human-muscle-anatomy-upgrade/after/` (see also the musculature upgrade report `docs/human_muscle_anatomy_upgrade.tex`).
+`logs/human-anatomy-quality-upgrade/`. The current 185-frame sweep (185 = 143 previous frames including the 36 facial expression/asymmetry/combined/lighting frames + 42 appended `biomech_*` articulated movement/joint/gait frames), the 36 pose presets, the seven skin inspection modes and the 121-view catalogue (68 preserved + 19 facial anatomy views) are defined above; current eye/nail evidence lives under `logs/human-eyelid-eyelash-upgrade/` and `logs/human-nail-anatomy-upgrade/`; the musculature upgrade before/after 68-view and 107-frame Maximum-mode passes are stored under `logs/human-muscle-anatomy-upgrade/before/` and `logs/human-muscle-anatomy-upgrade/after/` (see also the musculature upgrade report `docs/human_muscle_anatomy_upgrade.tex`).
 
 ## Facial anatomy and structured facial actions (upgrade)
 
@@ -506,7 +506,7 @@ measured by `scripts/bench_human_biomechanics.sh` into
 
 The separate opt-in procedural movement system is validated by
 `HumanLocomotionValidationProject` and `CharacterLocomotionRuntime`; it
-preserves `CharacterGait`/`HumanWalkAnimation` and the 87-view anatomy
+preserves `CharacterGait`/`HumanWalkAnimation` and the 121-view anatomy
 validation project unchanged.
 
 - Scene: `assets/scenes/human-locomotion-validation.vkscene` (`sceneType`
@@ -603,7 +603,7 @@ written under the task folder; see
   pennation/skin-influence profile fields.
 - `scripts/test_human_anatomy_validation.sh`
   (`tests/human_anatomy_validation_test.cpp`): validation scene and metadata
-  validation against the 87-view catalogue (68 previous views preserved in order + 19 facial anatomy/landmark views),
+  validation against the 121-view catalogue (68 previous views preserved in order + 19 facial anatomy/landmark views),
   pose preset reachability through `PosePresetCatalogue`, clean validation
   project/frame/camera-view bounds, single-view and unknown-view behaviour,
   look-at orientation and deterministic round-trip (819 checks, 0 failures).
@@ -662,3 +662,54 @@ Portuguese), pronunciation entries, dialogue and synchronized events.
 views (48 sequences) with baked facial action/speech/tongue tracks; see
 `docs/specs/human-voice-and-speech.md` and
 `docs/human_voice_and_speech_upgrade.tex`.
+
+
+## Complete skeletal, dentition, cranial/brain anatomy and male/female profiles
+
+The complete anatomical upgrade adds the persisted `skeletal`
+(`SkeletalMorphology`: `custom`/`male`/`female` presets plus centralized
+anthropometric modifiers, pelvic/cranial/brain measurements, robusticity,
+individual asymmetry and age) and `dental` (`CharacterDentalProfile`) profile
+blocks. `CharacterSkeleton` (237 stable bone ids; existing 133 unchanged) is
+constructed or rebuilt from the profile together with all bone geometry,
+landmarks, muscle/tendon/fascia rest paths, soft-tissue warp, 32-tooth
+permanent dentition (optional 20-tooth primary), alveolar/gingival and
+brain/cranial structures. See `docs/specs/human-skeletal-cranial-anatomy.md`
+and `docs/human_skeleton_cranial_anatomy_upgrade.tex` for the full contract.
+
+Visualization modes appended after the 25 baseline modes:
+`dentition`, `dental-enamel`, `dental-dentin`, `dental-pulp`,
+`dental-cementum`, `dental-ligament`, `brain`, `skull`, `spine`, `rib-cage`,
+`shoulder-girdle`, `pelvis` and `skull-brain`. `characterVisualizationBoneAllowed`
+restricts regional skeletal modes to their bone subsets, dental modes restrict
+to `Mouth`, `Brain`/`Skull and Brain` select the internal brain/cranial layers,
+and the optional single-bone filter (`setInspectedBone`) isolates one bone on
+top of the active mode. The Brain layer is excluded from `Complete` external
+rendering. The Studio section **Skeletal Profile, Dentition & Brain** exposes
+the profile preset selector, morphology sliders with live measurements, dental
+and per-tooth visibility controls, and inspection mode/bone buttons.
+
+The validation catalogue appends 34 views after the preserved 87-view baseline
+(121 total) and the authored validation scenes
+(`assets/scenes/human-anatomy-validation.vkscene` and
+`assets/scenes/human-character.vkscene`) mirror the complete catalogue:
+`skeleton-head-front/side/three-quarter`, `skeleton-spine-front/side`,
+`skeleton-ribs-front/side`, `skeleton-shoulder-front/side`,
+`skeleton-pelvis-front/side`, `skeleton-hand-left/right`,
+`skeleton-foot-left/right`, `dentition-front`, `dentition-upper-arch`,
+`dentition-lower-arch`, `dentition-side-occlusion-left/right`,
+`dentition-tooth-incisor/molar`, `dentition-internal-enamel/dentin/pulp/
+cementum/ligament`, `brain-superior/anterior/lateral-left/right/oblique/
+in-cranial` and `brainstem-cerebellum`. Set
+`VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom` with any validation render
+command to compare profiles under identical cameras/lighting; combine with
+`VULKAN_HUMAN_ANATOMY_MODE=<mode-key>` (or `VULKAN_HUMAN_ANATOMY_SWEEP`) for
+skeletal/dental/brain inspection captures. The dedicated CPU suite is
+`scripts/test_human_skeleton_cranial_anatomy.sh`
+(`tests/human_skeleton_cranial_anatomy_test.cpp`), covering profile
+serialization/migration/presets, complete bone inventory/coverage,
+measurements (stature, cranial/external head, brain/cavity containment,
+rib/vertebra/disc counts and curvature, shoulder/glenohumeral, pelvic
+dimorphism, dental arches/occlusion/tooth layers, jaw motion, muscle
+attachment consistency), visualization modes, profile switching, determinism,
+CPU/GPU word parity and performance budgets.

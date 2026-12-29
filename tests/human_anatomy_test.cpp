@@ -6240,8 +6240,8 @@ static void testFacialAnatomyUpgrade() {
             ++tonguePrims;
     }
     check(oralCavityPrims >= 3, "oral cavity wall and palatal mucosa exist");
-    check(teeth == 28 && upperTeeth == 14 && lowerTeeth == 14,
-          "curved dental arches carry 14 upper and 14 lower individual teeth");
+    check(teeth == 32 && upperTeeth == 16 && lowerTeeth == 16,
+          "curved dental arches carry 16 upper and 16 lower permanent teeth");
     check(gums == 2 && upperGums == 1 && lowerGums == 1 &&
               tonguePrims == 1,
           "upper/lower gingival arches and curved tongue exist");
@@ -6296,8 +6296,8 @@ static void testFacialAnatomyUpgrade() {
         const float lowerShift = lowerCount > 0
             ? glm::length((lowerAfter - lowerBefore) / static_cast<float>(lowerCount))
             : 0.0f;
-        check(upperCount == 14 && lowerCount == 14 &&
-                  upperAfterCount == 14 && lowerAfterCount == 14 &&
+        check(upperCount == 16 && lowerCount == 16 &&
+                  upperAfterCount == 16 && lowerAfterCount == 16 &&
                   upperShift < 1.0e-5f && lowerShift > 0.001f,
               "jaw opening rotates the mandible lower teeth while maxillary teeth "
               "remain anchored to the skull");
