@@ -16,4 +16,9 @@ public:
     // forwards to paint(o).
     virtual int paint(const OctreeNode &o, const glm::vec3 &nodeCenter) const;
     virtual glm::vec3 paintHSV(const OctreeNode &o) const;
+    // Position-aware HSV overload: `Octree::shape` passes the node cube centre
+    // so appearance-only scene tints can be derived from world-space contour
+    // coordinates. Node-only painters keep their existing tint.
+    virtual glm::vec3 paintHSV(const OctreeNode &o,
+                               const glm::vec3 &nodeCenter) const;
 };

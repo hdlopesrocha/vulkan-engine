@@ -162,3 +162,9 @@ CPU mirror of the precomputed seamless noise array (`src/render/gpu/resources/No
 - `static glm::vec2 lensFlareGhostPosition(const glm::vec2& sourceUv, int index, int count)`
 - `static float lensFlareEnergy(float sourceMask, float threshold)`
 - `static float sphereImageHeightFraction(float radius, float distance, float fovDegrees)`
+
+## `BrushPainter` (`BrushPainter.hpp`)
+- `virtual int paint(const OctreeNode& o) const`
+- `virtual int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const` — position-aware material index override (forwards to `paint(o)` by default).
+- `virtual glm::vec3 paintHSV(const OctreeNode& o) const`
+- `virtual glm::vec3 paintHSV(const OctreeNode& o, const glm::vec3& nodeCenter) const` — position-aware HSV tint override (forwards to `paintHSV(o)` by default); `Octree::shape` passes the node cube centre.

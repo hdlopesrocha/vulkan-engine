@@ -1382,6 +1382,110 @@ SceneProgram SceneProgram::parse(const geojson::Value& programNode,
                 }
                 material.hasImpostorTint = true;
             }
+            if (const geojson::Value* rainbow = member(node, "contourRainbow")) {
+                if (!rainbow->isObject()) {
+                    return fail("program.materials." + name +
+                                ".contourRainbow must be an object");
+                }
+                if (!checkObjectKeysUnique(*rainbow,
+                                           "program.materials." + name +
+                                               ".contourRainbow",
+                                           localError)) {
+                    return fail(localError);
+                }
+                ContourRainbowConfig config;
+                auto readNumberField = [&](const char* key, float& target,
+                                           bool required) -> bool {
+                    const geojson::Value* field = member(*rainbow, key);
+                    if (!field) {
+                        if (required) {
+                            localError = "program.materials." + name +
+                                         ".contourRainbow." + key +
+                                         " is required";
+                            return false;
+                        }
+                        return true;
+                    }
+                    double value = 0.0;
+                    if (!finiteNumber(*field, value)) {
+                        localError = "program.materials." + name +
+                                     ".contourRainbow." + key +
+                                     " must be a finite number";
+                        return false;
+                    }
+                    target = static_cast<float>(value);
+                    return true;
+                };
+                auto readVec2Field = [&](const char* key, glm::vec2& target,
+                                         bool required) -> bool {
+                    const geojson::Value* field = member(*rainbow, key);
+                    if (!field) {
+                        if (required) {
+                            localError = "program.materials." + name +
+                                         ".contourRainbow." + key +
+                                         " is required";
+                            return false;
+                        }
+                        return true;
+                    }
+                    if (!field->isArray() || field->array.size() != 2) {
+                        localError = "program.materials." + name +
+                                     ".contourRainbow." + key +
+                                     " must be an array of 2 numbers";
+                        return false;
+                    }
+                    for (int i = 0; i < 2; ++i) {
+                        double component = 0.0;
+                        if (!finiteNumber(field->array[static_cast<std::size_t>(i)],
+                                          component)) {
+                            localError = "program.materials." + name +
+                                         ".contourRainbow." + key +
+                                         " must contain finite numbers";
+                            return false;
+                        }
+                        target[i] = static_cast<float>(component);
+                    }
+                    return true;
+                };
+                if (!readVec2Field("center", config.center, false) ||
+                    !readVec2Field("halfExtents", config.halfExtents, true) ||
+                    !readNumberField("cornerRadius", config.cornerRadius,
+                                     true) ||
+                    !readNumberField("hueOffsetDegrees",
+                                     config.hueOffsetDegrees, false) ||
+                    !readNumberField("sourceBaseHueDegrees",
+                                     config.sourceBaseHueDegrees, false) ||
+                    !readNumberField("brushSaturation",
+                                     config.brushSaturation, false) ||
+                    !readNumberField("brushValue", config.brushValue, false) ||
+                    !readNumberField("impostorSaturation",
+                                     config.impostorSaturation, false) ||
+                    !readNumberField("impostorValue", config.impostorValue,
+                                     false)) {
+                    return fail(localError);
+                }
+                if (!(config.halfExtents.x > 0.0f) ||
+                    !(config.halfExtents.y > 0.0f)) {
+                    return fail("program.materials." + name +
+                                ".contourRainbow.halfExtents must be positive");
+                }
+                if (config.cornerRadius < 0.0f ||
+                    config.cornerRadius >
+                        std::min(config.halfExtents.x, config.halfExtents.y)) {
+                    return fail("program.materials." + name +
+                                ".contourRainbow.cornerRadius is out of range");
+                }
+                if (config.brushSaturation < 0.0f ||
+                    config.brushValue < 0.0f ||
+                    config.impostorSaturation < 0.0f ||
+                    config.impostorValue < 0.0f) {
+                    return fail("program.materials." + name +
+                                ".contourRainbow tint parameters must be "
+                                "non-negative");
+                }
+                material.hasContourRainbow = true;
+                material.contourRainbow = config;
+            }
             data->materials.push_back(std::move(material));
         }
     }

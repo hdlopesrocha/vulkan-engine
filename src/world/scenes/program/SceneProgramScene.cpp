@@ -25,8 +25,10 @@
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/types/BrushMode.hpp"
 #include "src/core/types/SpaceType.hpp"
+#include "src/geometry/brushes/brush/ContourRainbowBrushPainter.hpp"
 #include "src/geometry/brushes/brush/SimpleBrush.hpp"
 #include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "src/geometry/sdf/operations/ContourRainbow.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/geometry/sdf/composition/BrushEntry.hpp"
@@ -224,6 +226,8 @@ struct ResolvedMaterial {
     glm::vec3 hsv{0.0f, 0.5f, 0.5f};
     bool hasImpostorTint = false;
     glm::vec3 impostorTint{1.0f};
+    bool hasContourRainbow = false;
+    ContourRainbowConfig contourRainbow;
 };
 
 struct ShapeTree {
@@ -260,6 +264,20 @@ glm::quat quatFromRotation(const RotationSpec& rotation) {
     const glm::quat qz =
         glm::angleAxis(rotation.rollRad, glm::vec3(0.0f, 0.0f, 1.0f));
     return qy * qx * qz;
+}
+
+ContourRainbowConfig latticeContourConfig(const ContourRainbowConfig& source,
+                                          const LatticeSpec& lattice) {
+    ContourRainbowConfig config = source;
+    config.quantizeToLattice = true;
+    config.latticeCounts = lattice.counts;
+    config.latticeSpacing = lattice.spacing;
+    config.latticeOrigin = lattice.origin;
+    config.latticeTranslate = lattice.transform.translate;
+    config.latticeScale = lattice.transform.scale;
+    config.latticeRotation =
+        safeQuat(quatFromRotation(lattice.transform.rotation));
+    return config;
 }
 
 glm::vec3 safeScaleVec(const glm::vec3& scale) {
@@ -439,6 +457,7 @@ private:
                                ImpostorEmission& out, std::string& error);
     bool emitLatticeInstances(const LatticeSpec& lattice,
                               const ImpostorEmission& emission,
+                              const ContourRainbowConfig* contourTint,
                               const std::string& context, std::string& error);
 
     // Impostor baking.
@@ -1299,6 +1318,8 @@ bool ProgramExecutor::resolveMaterial(const geojson::Value* materialNode,
                 out.hsv = material.hsv;
                 out.hasImpostorTint = material.hasImpostorTint;
                 out.impostorTint = material.impostorTint;
+                out.hasContourRainbow = material.hasContourRainbow;
+                out.contourRainbow = material.contourRainbow;
                 return true;
             }
         }
@@ -2280,18 +2301,24 @@ bool ProgramExecutor::executeStamp(const geojson::Value& payload,
         }
     }
     Octree* treePtr = octrees_[static_cast<std::size_t>(layerIndex)];
-    SimpleBrush brush(
-        material.procedural ? makeProceduralBrush(material.base) : material.base,
-        material.hsv);
+    const int brushIndex =
+        material.procedural ? makeProceduralBrush(material.base) : material.base;
+    std::unique_ptr<BrushPainter> brush;
+    if (material.hasContourRainbow) {
+        brush = std::make_unique<ContourRainbowBrushPainter>(
+            brushIndex, material.contourRainbow);
+    } else {
+        brush = std::make_unique<SimpleBrush>(brushIndex, material.hsv);
+    }
     TriplanarMappingPainter painter(
         glm::vec2(static_cast<float>(data_.painterScale)));
     Simplifier simplifier(static_cast<float>(simplifierTolerance));
     if (removeGeometry) {
-        treePtr->apply(DeleteSignedDistanceOperation(), *tree.root, brush,
+        treePtr->apply(DeleteSignedDistanceOperation(), *tree.root, *brush,
                        painter, static_cast<float>(minSize), simplifier,
                        updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
     } else {
-        treePtr->apply(AddSignedDistanceOperation(), *tree.root, brush, painter,
+        treePtr->apply(AddSignedDistanceOperation(), *tree.root, *brush, painter,
                        static_cast<float>(minSize), simplifier,
                        updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
     }
@@ -2384,6 +2411,7 @@ bool ProgramExecutor::parseImpostorEmission(
 
 bool ProgramExecutor::emitLatticeInstances(const LatticeSpec& lattice,
                                            const ImpostorEmission& emission,
+                                           const ContourRainbowConfig* contourTint,
                                            const std::string& context,
                                            std::string& error) {
     if (emission.definitionIndex >= data_.impostors.size()) {
@@ -2428,7 +2456,10 @@ bool ProgramExecutor::emitLatticeInstances(const LatticeSpec& lattice,
                 instance.yaw = yaw;
                 instance.scale = scale.x * emission.scale;
                 instance.sway = emission.sway;
-                instance.tint = emission.tint;
+                instance.tint = contourTint
+                                    ? ContourRainbow::impostorTint(*contourTint,
+                                                                   instance.position)
+                                    : emission.tint;
                 target.push_back(instance);
             }
         }
@@ -2579,18 +2610,28 @@ bool ProgramExecutor::executeRepeat(const geojson::Value& payload,
         }
     }
     Octree* treePtr = octrees_[static_cast<std::size_t>(layerIndex)];
-    SimpleBrush brush(
-        material.procedural ? makeProceduralBrush(material.base) : material.base,
-        material.hsv);
+    const int brushIndex =
+        material.procedural ? makeProceduralBrush(material.base) : material.base;
+    const ContourRainbowConfig contourConfig =
+        material.hasContourRainbow
+            ? latticeContourConfig(material.contourRainbow, lattice)
+            : ContourRainbowConfig{};
+    std::unique_ptr<BrushPainter> brush;
+    if (material.hasContourRainbow) {
+        brush = std::make_unique<ContourRainbowBrushPainter>(brushIndex,
+                                                              contourConfig);
+    } else {
+        brush = std::make_unique<SimpleBrush>(brushIndex, material.hsv);
+    }
     TriplanarMappingPainter painter(
         glm::vec2(static_cast<float>(data_.painterScale)));
     Simplifier simplifier(static_cast<float>(simplifierTolerance));
     if (removeGeometry) {
-        treePtr->apply(DeleteSignedDistanceOperation(), *tree.root, brush,
+        treePtr->apply(DeleteSignedDistanceOperation(), *tree.root, *brush,
                        painter, static_cast<float>(minSize), simplifier,
                        updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
     } else {
-        treePtr->apply(AddSignedDistanceOperation(), *tree.root, brush, painter,
+        treePtr->apply(AddSignedDistanceOperation(), *tree.root, *brush, painter,
                        static_cast<float>(minSize), simplifier,
                        updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
     }
@@ -2598,7 +2639,10 @@ bool ProgramExecutor::executeRepeat(const geojson::Value& payload,
     ++layerStampCounts_[static_cast<std::size_t>(layerIndex)];
     if (!label.empty()) ++labelCounts_[label];
     if (impostorNode) {
-        if (!emitLatticeInstances(lattice, emission, context, error))
+        if (!emitLatticeInstances(
+                lattice, emission,
+                material.hasContourRainbow ? &contourConfig : nullptr, context,
+                error))
             return false;
     }
     return true;
@@ -2648,7 +2692,12 @@ bool ProgramExecutor::executeEmitInstances(const geojson::Value& payload,
     }
     int layerIndex = -1;
     if (!resolveLayerByName(def.layer, layerIndex, error)) return false;
-    return emitLatticeInstances(lattice, emission, context, error);
+    return emitLatticeInstances(
+        lattice, emission,
+        materialPtr && materialPtr->hasContourRainbow
+            ? &materialPtr->contourRainbow
+            : nullptr,
+        context, error);
 }
 
 bool ProgramExecutor::executeBlock(const geojson::Value& block,

@@ -165,3 +165,15 @@ Finite lattice repetition of a referenced child SDF; inherits `SignedDistanceFun
 - `glm::ivec3 counts() const`, `glm::vec3 spacing() const`, `const SignedDistanceFunction& child() const`.
 - `float distance(const glm::vec3& p) const override` — clamps lattice indices to finite cells (zero-count axes are empty) and conservatively unions neighbouring cells near boundaries; never periodic/wrapping.
 - `BoundingSphere getSphere(const Transformation& model, float bias) const override` — finite conservative bound enclosing every copy.
+
+### `ContourRainbow` (`ContourRainbow.hpp`)
+- `static float contourLength(const ContourRainbowConfig& config)`
+- `static float normalizedPosition(const ContourRainbowConfig& config, const glm::vec2& worldXZ)` — continuous periodic arc-length parameter `[0,1)` projected onto the reference rounded rectangle, independent of radial tier offset.
+- `static float hueDegrees(const ContourRainbowConfig& config, const glm::vec2& worldXZ)`
+- `static glm::vec2 snappedContourPoint(const ContourRainbowConfig& config, const glm::vec3& worldPosition)` — snaps to nearest finite-repetition cell centre when `quantizeToLattice` is set.
+- `static glm::vec3 brushHsvTint(const ContourRainbowConfig&, const glm::vec3&)`
+- `static glm::vec3 impostorTint(const ContourRainbowConfig&, const glm::vec3&)`
+- `static glm::vec3 hsvToRgb(float hueDegrees, float saturation, float value)`
+- `static float rgbHueDegrees(const glm::vec3& rgb)`
+
+Defined in `src/geometry/sdf/types/ContourRainbowConfig.hpp` (shared POD config with `center`, `halfExtents`, `cornerRadius`, `hueOffsetDegrees`, `sourceBaseHueDegrees`, brush/impostor saturation/value, and optional finite-repetition lattice counts/spacing/origin/transform).

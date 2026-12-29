@@ -25,6 +25,7 @@ ones.
 | `ExtrudeDistanceFunction.*` | Extrudes a normalized `SignedDistance2D` profile along local Z; the model supplies profile scale and half thickness. |
 | `RevolveDistanceFunction.*` | Revolving a 2D profile around an arbitrary normalized local axis (default local Y); profile X is radial distance, Y is axial coordinate, `scale.x`/`scale.y` scale the profile and `scale.z` is unused. |
 | `BendDistanceFunction.*` / `TwistDistanceFunction.*` | Query-space deformations around local X / an arbitrary normalized local axis (default Y for twist), divided by a conservative Lipschitz factor. |
+| `ContourRainbow.hpp/.cpp` | Appearance-only periodic rounded-rectangle contour parameterization and rainbow HSV/RGB mapping shared by the SDF brush painter and impostor instance tint path; supports snapping to finite-repetition lattice cells. |
 
 ## Notes
 

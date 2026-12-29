@@ -100,3 +100,6 @@ None.
 - The `Sdf*Config` aggregates are plain tuning data, not uploaded state: the renderer packs them into the smoke/bullet buffers and rebuilds scenes from them.
 - `SdfProfileCounters` requires fragment stores and atomics; the renderer enables it only when the device advertises both.
 - Related: [../core/API.md](../core/API.md), [../../math/geometry/API.md](../../math/geometry/API.md), [../../services/API.md](../../services/API.md). Folder overview: [README.md](README.md).
+
+### `ContourRainbowConfig` (`ContourRainbowConfig.hpp`)
+POD shading config: `center`, `halfExtents`, `cornerRadius`, `hueOffsetDegrees`, `sourceBaseHueDegrees`, `brushSaturation`, `brushValue`, `impostorSaturation`, `impostorValue`, `quantizeToLattice`, `latticeCounts`, `latticeSpacing`, `latticeOrigin`, `latticeTranslate`, `latticeScale`, `latticeRotation`.

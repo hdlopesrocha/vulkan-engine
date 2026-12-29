@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -20,6 +21,7 @@
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/OctreeAllocator.hpp"
 #include "src/geometry/octree/OctreeNode.hpp"
+#include "src/geometry/sdf/operations/ContourRainbow.hpp"
 #include "src/world/layers/LayerImpostor.hpp"
 #include "src/world/layers/LayerImpostorAtlas.hpp"
 #include "src/world/scenes/SceneType.hpp"
@@ -59,6 +61,27 @@ size_t countNodes(OctreeNode* node, OctreeAllocator& allocator) {
     return count;
 }
 
+void collectLeafHueBins(OctreeNode* node, OctreeAllocator& allocator,
+                        int bins[12], size_t& leaves) {
+    if (!node) return;
+    if (node->isLeaf()) {
+        ++leaves;
+        const glm::vec3 hsv = node->getHSV();
+        if (std::isfinite(hsv.x) && std::isfinite(hsv.y) &&
+            std::isfinite(hsv.z) && hsv.y > 0.0f && hsv.z > 0.0f) {
+            const int bin = static_cast<int>(std::floor(
+                std::fmod(std::fmod(hsv.x, 360.0f) + 360.0f, 360.0f) /
+                30.0f)) % 12;
+            ++bins[bin];
+        }
+        return;
+    }
+    OctreeNode* children[8] = {};
+    node->getChildren(allocator, children);
+    for (OctreeNode* child : children)
+        collectLeafHueBins(child, allocator, bins, leaves);
+}
+
 struct LoadResult {
     size_t opaqueNodes = 0;
     size_t seatNodes = 0;
@@ -70,6 +93,8 @@ struct LoadResult {
     float impostorDistance = 0.0f;
     size_t bindingCount = 0;
     size_t bindingLayerIndex = static_cast<size_t>(-1);
+    size_t seatLeaves = 0;
+    int seatLeafHueBins[12] = {};
 };
 
 LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
@@ -84,7 +109,7 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
     trees.reserve(4);
     for (int i = 0; i < 4; ++i)
         trees.push_back(std::make_unique<Octree>(
-            BoundingCube(glm::vec3(0.0f), 380.0f), 16.0f));
+            BoundingCube(glm::vec3(-760.0f), 1520.0f), 16.0f));
     std::vector<Octree*> octrees;
     for (auto& tree : trees) octrees.push_back(tree.get());
     std::vector<Octree::OctreeNodeDataHandler> updateHandlers(4);
@@ -96,6 +121,10 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
     result.seatRootType = trees[3]->root->getType();
     result.opaqueNodes = countNodes(trees[0]->root, *trees[0]->allocator);
     result.seatNodes = countNodes(trees[3]->root, *trees[3]->allocator);
+    if (checkImpostor) {
+        collectLeafHueBins(trees[3]->root, *trees[3]->allocator,
+                           result.seatLeafHueBins, result.seatLeaves);
+    }
     result.emptyLayerNodes[0] =
         countNodes(trees[1]->root, *trees[1]->allocator);
     result.emptyLayerNodes[1] =
@@ -308,9 +337,84 @@ void testDocumentAndRegistrySurface(const SceneDocument* document) {
           "stadium lights are reduced and retain field-focused lights");
 }
 
+void checkContourRainbow() {
+    ContourRainbowConfig config;
+    config.center = glm::vec2(0.0f, 0.0f);
+    config.halfExtents = glm::vec2(62.0f, 43.5f);
+    config.cornerRadius = 18.0f;
+    config.hueOffsetDegrees = 0.0f;
+    config.sourceBaseHueDegrees = 220.0f;
+    config.impostorSaturation = 0.85f;
+    config.impostorValue = 0.80f;
+    const float expectedLength =
+        4.0f * (44.0f + 25.5f) + 2.0f * 3.14159265358979323846f * 18.0f;
+    check(std::fabs(ContourRainbow::contourLength(config) -
+                    expectedLength) < 1.0e-3f,
+          "rainbow contour arc length matches rounded rectangle");
+    const float total = expectedLength;
+    const float T = 88.0f;
+    const float S = 51.0f;
+    const float A = 0.5f * 3.14159265358979323846f * 18.0f;
+    struct Sample { glm::vec2 p; float s; };
+    const Sample samples[] = {
+        {glm::vec2(-44.0f, 43.5f), 0.0f},
+        {glm::vec2(0.0f, 43.5f), 0.5f * T / total},
+        {glm::vec2(44.0f, 43.5f), T / total},
+        {glm::vec2(62.0f, 25.5f), (T + A) / total},
+        {glm::vec2(62.0f, 0.0f), (T + A + 0.5f * S) / total},
+        {glm::vec2(62.0f, -25.5f), (T + A + S) / total},
+        {glm::vec2(44.0f, -43.5f), (T + A + S + A) / total},
+        {glm::vec2(-44.0f, -43.5f), (2.0f * T + 2.0f * A + S) / total},
+        {glm::vec2(-62.0f, -25.5f), (2.0f * T + 3.0f * A + S) / total},
+        {glm::vec2(-62.0f, 25.5f), (2.0f * T + 3.0f * A + 2.0f * S) / total},
+    };
+    bool contourOk = true;
+    for (const Sample& sample : samples) {
+        const float got = ContourRainbow::normalizedPosition(config, sample.p);
+        const float diff = std::fabs(got - sample.s);
+        if (std::min(diff, 1.0f - diff) > 1.0e-3f) contourOk = false;
+    }
+    check(contourOk, "rainbow contour positions match perimeter sectors");
+    const float rightInner =
+        ContourRainbow::normalizedPosition(config, glm::vec2(64.0f, 0.0f));
+    const float rightOuter =
+        ContourRainbow::normalizedPosition(config, glm::vec2(74.0f, 0.0f));
+    const float leftInner =
+        ContourRainbow::normalizedPosition(config, glm::vec2(-64.0f, 0.0f));
+    const float leftOuter =
+        ContourRainbow::normalizedPosition(config, glm::vec2(-74.0f, 0.0f));
+    check(std::fabs(rightInner - rightOuter) < 1.0e-4f &&
+              std::fabs(leftInner - leftOuter) < 1.0e-4f,
+          "rainbow hue is radially tier-consistent");
+    bool hueCoverage = false;
+    int covered[12] = {};
+    for (int i = 0; i < 24; ++i) {
+        const float angle = static_cast<float>(i) * 0.2617993878f;
+        const glm::vec2 p(std::cos(angle) * 70.0f, std::sin(angle) * 55.0f);
+        const float hue = ContourRainbow::hueDegrees(config, p);
+        const int bin = static_cast<int>(std::floor(
+            std::fmod(std::fmod(hue, 360.0f) + 360.0f, 360.0f) / 30.0f)) % 12;
+        ++covered[bin];
+    }
+    int coveredBins = 0;
+    for (int count : covered) if (count > 0) ++coveredBins;
+    hueCoverage = coveredBins == 12;
+    check(hueCoverage, "rainbow hue covers all twelve colour sectors");
+    const glm::vec3 tint =
+        ContourRainbow::impostorTint(config, glm::vec3(62.0f, 0.0f, 12.0f));
+    const float expectedHue =
+        ContourRainbow::hueDegrees(config, ContourRainbow::snappedContourPoint(
+                                                config, glm::vec3(62.0f, 0.0f, 12.0f)));
+    const float actualHue = ContourRainbow::rgbHueDegrees(tint);
+    float hueDiff = std::fabs(actualHue - expectedHue);
+    hueDiff = std::min(hueDiff, 360.0f - hueDiff);
+    check(hueDiff < 1.0e-3f, "rainbow impostor RGB hue matches contour hue");
+}
+
 }  // namespace
 
 int main() {
+    checkContourRainbow();
     SceneDocumentLibrary library;
     std::string error;
     const bool loaded = library.loadBuiltins(&error);
@@ -359,18 +463,71 @@ int main() {
               "impostor atlas canonical framing is valid");
         bool finiteTint = true;
         bool seatTints = false;
+        bool rainbowTints = true;
+        bool seatHueBins[12] = {};
+        ContourRainbowConfig rainbow;
+        rainbow.halfExtents = glm::vec2(62.0f, 43.5f);
+        rainbow.cornerRadius = 18.0f;
+        rainbow.hueOffsetDegrees = 0.0f;
+        rainbow.sourceBaseHueDegrees = 220.0f;
+        rainbow.impostorSaturation = 0.85f;
+        rainbow.impostorValue = 0.80f;
         for (const LayerImpostorInstance& inst : first.instances) {
             if (!finiteVec3(inst.position) || !finiteVec3(inst.tint) ||
                 !std::isfinite(inst.yaw) || !std::isfinite(inst.scale))
                 finiteTint = false;
             if (inst.tint.r > 0.6f && inst.tint.b < 0.3f) seatTints = true;
+            const glm::vec3 expected =
+                ContourRainbow::impostorTint(rainbow, inst.position);
+            float hueDiff = std::fabs(ContourRainbow::rgbHueDegrees(inst.tint) -
+                                      ContourRainbow::rgbHueDegrees(expected));
+            hueDiff = std::min(hueDiff, 360.0f - hueDiff);
+            if (hueDiff > 1.5f) rainbowTints = false;
+            const float hue = ContourRainbow::rgbHueDegrees(inst.tint);
+            const int bin = static_cast<int>(std::floor(
+                std::fmod(std::fmod(hue, 360.0f) + 360.0f, 360.0f) / 30.0f)) % 12;
+            seatHueBins[bin] = true;
         }
         check(finiteTint, "all seat impostor instance transforms are finite");
         check(seatTints, "seat instances carry coloured finish tints");
+        check(rainbowTints,
+              "all seat impostor tints follow the shared contour rainbow hue map");
+        int distinctBins = 0;
+        for (bool present : seatHueBins) if (present) ++distinctBins;
+        check(distinctBins == 12,
+              "seat impostor rainbow tints cover all twelve hue sectors");
+        int leafBins = 0;
+        for (int count : first.seatLeafHueBins) if (count > 0) ++leafBins;
+        check(first.seatLeaves > 10000u && leafBins == 12,
+              "SDF seat leaf nodes store the full contour rainbow HSV range");
     }
 
     // Deterministic regeneration: a fresh loader/tree pair must reproduce the
     // same geometry counts and identical seat placements/atlas framing.
+    // Seat placement checksum (position/yaw/scale only; tints may change when
+    // appearance-only shading changes while seats stay bit-identical).
+    auto seatPlacementHash = [](const std::vector<LayerImpostorInstance>& insts) {
+        uint64_t hash = 1469598103934665603ull;
+        auto mix = [&](const void* data, size_t bytes) {
+            const uint8_t* p = static_cast<const uint8_t*>(data);
+            for (size_t i = 0; i < bytes; ++i) {
+                hash ^= p[i];
+                hash *= 1099511628211ull;
+            }
+        };
+        for (const LayerImpostorInstance& inst : insts) {
+            mix(&inst.position, sizeof(inst.position));
+            mix(&inst.yaw, sizeof(inst.yaw));
+            mix(&inst.scale, sizeof(inst.scale));
+        }
+        return hash;
+    };
+    const uint64_t placementHash = seatPlacementHash(first.instances);
+    std::printf("baseline opaqueNodes=%zu seatNodes=%zu instances=%zu "
+                "placementHash=%016llx\n",
+                first.opaqueNodes, first.seatNodes, first.instances.size(),
+                static_cast<unsigned long long>(placementHash));
+
     const LoadResult second = runLoad(*document, false);
     check(second.opaqueNodes == first.opaqueNodes &&
               second.seatNodes == first.seatNodes,

@@ -12,6 +12,7 @@
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/geometry/sdf/composition/BrushEntry.hpp"
+#include "src/geometry/sdf/types/ContourRainbowConfig.hpp"
 
 // Internal parsed representation of one sceneConfiguration.program object.
 // Shared between SceneProgram (validation/accessors) and SceneProgramScene
@@ -23,6 +24,8 @@ struct SceneProgramMaterialData {
     glm::vec3 hsv{0.0f, 0.5f, 0.5f};
     bool hasImpostorTint = false;
     glm::vec3 impostorTint{1.0f};
+    bool hasContourRainbow = false;
+    ContourRainbowConfig contourRainbow;
 };
 
 struct SceneProgramBrushData {

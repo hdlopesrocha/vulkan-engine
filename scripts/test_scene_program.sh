@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mkdir -p logs/scene-program
+CORE_MEMORY_SRCS=$(find src/core/memory -name '*.cpp' | sort)
 OUT="${TMPDIR:-/tmp}/scene_program_test"
 SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 mkdir -p "$(dirname "$OUT")"
@@ -71,8 +72,10 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/text/TextDistanceFunction.cpp \
     src/geometry/text/TextObject.cpp \
     src/geometry/brushes/brush/SimpleBrush.cpp \
+    src/geometry/brushes/brush/ContourRainbowBrushPainter.cpp \
     src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
     $SDF_SRCS $OCTREE_SRCS $TERRAIN_SRCS $MATH_SRCS $GEOM_SRCS \
+    $CORE_MEMORY_SRCS \
     src/core/animation/AnimationAsset.cpp \
     src/core/animation/AnimationAssetManifest.cpp \
     src/core/animation/AnimationJson.cpp \

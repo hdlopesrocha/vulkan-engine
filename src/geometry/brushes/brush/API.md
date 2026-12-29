@@ -77,3 +77,11 @@ Per-vertex painter for SVG-extruded chunks: uses the brush's material index and 
 - Engine HSV uses `(0, 0.5, 0.5)` as neutral; the solid shader doubles saturation and value.
 - `paintHSV` has a neutral default in the `BrushPainter` base class; override it only when the material carries a tint.
 - See [../textureCoordinates/API.md](../textureCoordinates/API.md) for the mapping painter counterpart.
+
+### `ContourRainbowBrushPainter` (`ContourRainbowBrushPainter.hpp`)
+
+Inherits `BrushPainter`; reads a `ContourRainbowConfig` and calls the shared `ContourRainbow` mapping.
+- `ContourRainbowBrushPainter(int brush, ContourRainbowConfig config)`
+- `int paint(const OctreeNode& o) const override` / `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override`
+- `glm::vec3 paintHSV(const OctreeNode& o) const override` / `glm::vec3 paintHSV(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — position-aware tint used by `Octree::shape`.
+- `const ContourRainbowConfig& config() const`

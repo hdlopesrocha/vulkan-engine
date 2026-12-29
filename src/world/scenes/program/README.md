@@ -44,10 +44,22 @@ brush catalog).
 - `constants`: name -> JSON literal (number/bool/string/array/record),
   exposed as top-level variables; nested fields via `.field`.
 - `materials`: name -> `{base: int (or index: int), procedural?: true,
-  hsv?: [h,s,v], impostorTint?: [r,g,b]}`. `procedural` defaults to true
-  (procedural MSB brush); `hsv` defaults to `[0, 0.5, 0.5]`; `impostorTint`
-  defaults to white. Environment `VULKAN_SCENE_LOADED_MATERIALS` forces every
-  program material to its loaded brush base instead.
+  hsv?: [h,s,v], impostorTint?: [r,g,b], contourRainbow?: {...}}`.
+  `procedural` defaults to true (procedural MSB brush); `hsv` defaults to
+  `[0, 0.5, 0.5]`; `impostorTint` defaults to white. Environment
+  `VULKAN_SCENE_LOADED_MATERIALS` forces every program material to its loaded
+  brush base instead. Optional `contourRainbow` adds appearance-only,
+  position-aware continuous rainbow shading: `{center?: [x,z],
+  halfExtents: [hx,hz], cornerRadius, hueOffsetDegrees?,
+  sourceBaseHueDegrees?, brushSaturation?, brushValue?,
+  impostorSaturation?, impostorValue?}` maps world XZ to a periodic
+  rounded-rectangle arc-length hue shared by per-node SDF
+  `ContourRainbowBrushPainter` HSV tints and per-instance impostor RGB tints
+  (`src/geometry/sdf/operations/ContourRainbow.*`). For repeated props the
+  hue sample snaps to each finite-repetition cell centre so all nodes of one
+  propagated instance carry one constant tint while the hue remains continuous
+  around the full contour. The stadium seat material uses this path with no
+  change to seat geometry, instances, definitions or atlases.
 - `brushes`: name -> `BrushEntry` JSON parsed with `brushEntryFromJson` and
   validated/compiled when `useComposite` is true (the generic codec and
   compiler paths; there is no C++ built-in brush catalog).
@@ -182,10 +194,12 @@ brush catalog).
   composites, finite repetition, impostor baking/instances, layer reset,
   `VULKAN_SCENE_LOADED_MATERIALS`, determinism and error handling.
 - `scripts/test_football_stadium_scene.sh` (`tests/football_stadium_scene_test.cpp`,
-  50 checks, 0 failures) loads the built-in stadium through `SceneProgramScene`
-  and checks the compact program counts, octree/node budget, 6,620 seat
-  instances with one shared atlas at 15 m hand-off and deterministic rebuild.
+  98 checks, 0 failures) loads the built-in stadium through `SceneProgramScene`
+  and checks the compact program counts, octree/node budget, 6,000 seat
+  instances with one shared atlas at 15 m hand-off, unchanged placement hash,
+  full-period contour rainbow hue sectors on both SDF leaf HSV data and
+  impostor tints, and deterministic rebuild.
 - `scripts/test_football_stadium_sdf.sh` (`tests/football_stadium_sdf_test.cpp`,
-  168 checks, 0 failures) parses the eight brush definitions from
+  171 checks, 0 failures) parses the eight brush definitions from
   `sceneConfiguration.program.brushes` via `BrushEntryJson` and covers the
   stadium SDF fields and generic SDF impostor baker.

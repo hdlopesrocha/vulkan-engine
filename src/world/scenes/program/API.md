@@ -32,7 +32,9 @@ object or nullptr; `graphicsPolicyValue()` converts it to an `ExpressionValue`
 record; `proceduralMaterialBases()` returns the authored source-base list from
 top-level `proceduralMaterialBases` or `graphicsPolicy.proceduralMaterialBases`;
 `materialBaseHsv(base, hsv)` returns the HSV of the first material declaration
-using that base.
+using that base. Materials may also declare `contourRainbow` (see README) for
+position-aware periodic rainbow shading shared by SDF nodes and impostor
+instances.
 See [README.md](README.md) for the full schema and host-applied policy keys.
 
 ## `SceneProgramScene`
@@ -75,4 +77,4 @@ layer index. `error()` holds the last parse/load error and `succeeded()`
 reports the last `loadScene` result. Material resolution honors
 `VULKAN_SCENE_LOADED_MATERIALS` to force loaded brush bases. Tests:
 `scripts/test_scene_program.sh` (176 checks), `scripts/test_football_stadium_scene.sh`
-(50 checks).
+(98 checks).

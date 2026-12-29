@@ -21,6 +21,7 @@ brushes (OSM masks).
 | `LisbonBrush.hpp` / `.cpp` | Lisbon terrain brush: mapped woodland paints the Forest Floor group (`Ground_Forest_003` / `Ground_Forest_002` / `Forest_Floor_004` per node); everything else falls back to LandBrush. |
 | `RiverPaintBrush.hpp` / `.cpp` | Opaque-terrain river paint brush: delegates the material index to the scene terrain brush (preserving woodland/`LAND_BRUSH_INDEX` classification) and writes the reserved HSV marker `(-720, 4, 4)` consumed by `shaders/includes/octree/RiverSurface.glsl` to composite flowing procedural water over the terrain shading. |
 | `SvgBrush.hpp` / `.cpp` | Returns the brush's material index and a fallback HSV tint for SVG-extruded chunks. |
+| `ContourRainbowBrushPainter.hpp` / `.cpp` | Position-aware painter: writes a material index and per-node HSV hue delta from a periodic rounded-rectangle contour (`ContourRainbow`), optionally snapped to finite-repetition lattice cells so repeated props keep one constant tint per instance. |
 
 ## Notes
 
