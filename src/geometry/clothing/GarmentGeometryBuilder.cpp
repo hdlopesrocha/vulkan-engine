@@ -1450,7 +1450,6 @@ std::vector<GarmentBoneBinding> defaultBindingsFor(
             break;
         }
         case GarmentComponentType::Sleeve:
-        case GarmentComponentType::Cuff:
             bindings = {
                 make(left ? CharacterBoneId::LeftShoulder
                           : CharacterBoneId::RightShoulder,
@@ -1462,8 +1461,16 @@ std::vector<GarmentBoneBinding> defaultBindingsFor(
                           : CharacterBoneId::RightWrist,
                      0.20f)};
             break;
+        case GarmentComponentType::Cuff:
+            bindings = {
+                make(left ? CharacterBoneId::LeftWrist
+                          : CharacterBoneId::RightWrist,
+                     0.70f),
+                make(left ? CharacterBoneId::LeftElbow
+                          : CharacterBoneId::RightElbow,
+                     0.30f)};
+            break;
         case GarmentComponentType::Leg:
-        case GarmentComponentType::Hem:
             bindings = {
                 make(left ? CharacterBoneId::LeftHip
                           : CharacterBoneId::RightHip,
@@ -1474,6 +1481,31 @@ std::vector<GarmentBoneBinding> defaultBindingsFor(
                 make(left ? CharacterBoneId::LeftAnkle
                           : CharacterBoneId::RightAnkle,
                      0.20f)};
+            break;
+        case GarmentComponentType::Hem:
+            if (comp.attachmentRegion == "wrist" ||
+                comp.attachmentRegion == "cuff") {
+                bindings = {
+                    make(left ? CharacterBoneId::LeftWrist
+                              : CharacterBoneId::RightWrist,
+                         0.70f),
+                    make(left ? CharacterBoneId::LeftElbow
+                              : CharacterBoneId::RightElbow,
+                         0.30f)};
+            } else if (comp.attachmentRegion == "ankle") {
+                bindings = {
+                    make(left ? CharacterBoneId::LeftAnkle
+                              : CharacterBoneId::RightAnkle,
+                         0.70f),
+                    make(left ? CharacterBoneId::LeftKnee
+                              : CharacterBoneId::RightKnee,
+                         0.30f)};
+            } else {
+                bindings = {
+                    make(CharacterBoneId::Chest, 0.30f),
+                    make(CharacterBoneId::Spine, 0.40f),
+                    make(CharacterBoneId::Pelvis, 0.30f)};
+            }
             break;
         case GarmentComponentType::NeckOpening:
         case GarmentComponentType::Collar:
@@ -1497,14 +1529,22 @@ std::vector<GarmentBoneBinding> defaultBindingsFor(
             break;
         case GarmentComponentType::ShoeSole:
         case GarmentComponentType::ShoeUpper:
+            bindings = {
+                make(left ? CharacterBoneId::LeftAnkle
+                          : CharacterBoneId::RightAnkle,
+                     0.70f),
+                make(left ? CharacterBoneId::LeftTarsals
+                          : CharacterBoneId::RightTarsals,
+                     0.30f)};
+            break;
         case GarmentComponentType::ShoeShaft:
             bindings = {
                 make(left ? CharacterBoneId::LeftAnkle
                           : CharacterBoneId::RightAnkle,
-                     0.65f),
-                make(left ? CharacterBoneId::LeftTarsals
-                          : CharacterBoneId::RightTarsals,
-                     0.35f)};
+                     0.60f),
+                make(left ? CharacterBoneId::LeftKnee
+                          : CharacterBoneId::RightKnee,
+                     0.40f)};
             break;
         case GarmentComponentType::HatCrown:
         case GarmentComponentType::HatBrim:
@@ -1748,13 +1788,15 @@ GarmentGeometryTemplate GarmentGeometryBuilder::build(
             glm::vec3 pivot = result.anchor.valid ? result.anchor.center
                                                   : glm::vec3(0.0f);
             if (hasLocal && result.anchor.valid) result.anchor.center += offset;
+            const bool generatedDefaults = component.boneBindings.empty();
             std::vector<GarmentBoneBinding> bindings =
-                component.boneBindings.empty()
+                generatedDefaults
                     ? defaultBindingsFor(component, side < 0 ? 0 : side)
                     : component.boneBindings;
             bindings = normalizeBindings(std::move(bindings),
                                          side < 0 ? 0 : side,
-                                         component.mirrored);
+                                         component.mirrored &&
+                                             !generatedDefaults);
             CharacterBoneId primaryBone = CharacterBoneId::Root;
             if (!bindings.empty()) bindings.front().resolve(primaryBone);
             // Primitive local transforms were authored in world/rest space;

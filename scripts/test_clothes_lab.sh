@@ -53,11 +53,17 @@ case "$phase" in
         build_and_run tests/clothes_lab_fitting_test.cpp \
             clothes_lab_fitting_test
         ;;
+    phase3)
+        build_and_run tests/clothes_lab_animation_test.cpp \
+            clothes_lab_animation_test
+        ;;
     all)
         build_and_run tests/clothes_lab_geometry_test.cpp \
             clothes_lab_geometry_test
         build_and_run tests/clothes_lab_fitting_test.cpp \
             clothes_lab_fitting_test
+        build_and_run tests/clothes_lab_animation_test.cpp \
+            clothes_lab_animation_test
         ;;
     *)
         echo "Unknown Clothes Lab test phase: $phase" >&2

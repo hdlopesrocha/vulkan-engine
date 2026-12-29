@@ -1,0 +1,166 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 3: Skeleton, Skinning and Animation Integration}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary}
+
+Phase 3 adds skeleton-driven garment deformation on top of the Phase 1
+geometry engine and Phase 2 body fitting/clearance (Phase 2 commit
+\code{6e7dc30b}; audit baseline \code{a94e4f8362540567c573c3704c6a8a527060d50c}).
+It reuses the existing \code{CharacterSkeleton}, \code{SkeletonPose} and final
+bone world transforms; it introduces no second skeleton, no cloth physics, no
+triangle-mesh primary representation and no character/anatomy file changes.
+Deformation is component-aware rather than one global method: rigid/single-bone
+components remain rigid through the bone delta, multi-bone components use
+weighted linear blend skinning with bounded volume compensation, and local
+clearance corrections probe only affected swept-shell stations against an
+optional posed body SDF.
+
+\section{Skeleton attachment model}
+
+Every compiled garment component group stores normalized \code{GarmentBoneBinding}
+entries: stable \code{CharacterBoneId} string keys, influence weights, local
+offsets/rotation and anatomical region association. \code{GarmentDeformer::validateAttachments()}
+rejects missing component binding tables, unknown bone keys, bones absent from
+the skeleton, zero/negative weights, total zero weights and primitives with
+invalid component groups. Builder defaults provide reusable attachments:
+\begin{itemize}
+\item torso shell: chest/spine/pelvis weights; pelvis shell: pelvis;
+  sleeves: shoulder/elbow/wrist; cuffs: wrist/elbow; hems: wrist/elbow,
+  ankle/knee or chest/spine/pelvis by attachment; trousers legs:
+  hip/knee/ankle.
+\item collar/neck opening: neck/chest; front opening: chest/spine; hood:
+  head/neck/chest; shoes: ankle/tarsals for sole/upper and ankle/knee for
+  shafts; belts: pelvis/spine; hats: head; gloves: wrist/carpals; scarves:
+  neck/chest.
+\end{itemize}
+Explicit component bindings in garment definitions override the defaults and
+mirror left/right keys for paired components. No dense bone index or skeleton
+copy is stored in garment assets.
+
+\section{Deformation strategy and SDF behaviour}
+
+\code{GarmentDeformer} caches the immutable rest template, rest bone world
+matrices/inverses, rest bone positions, binding table, per-bone to component-
+group dependency map and per-group primitive indices. On update it takes the
+final bone transforms (either from \code{CharacterSkeleton::evaluateWorld(pose)}
+or provided by the animation system via \code{updateFromBoneTransforms()}, so
+skeleton evaluation is not duplicated per garment), computes per-bone delta
+matrices $M_b = W_b^{pose}(W_b^{rest})^{-1}$, and re-deforms only component
+groups bound to bones whose matrices changed. Unchanged poses skip primitive
+deformation entirely and report \code{deformedPrimitiveCount = 0}.
+
+For each primitive/station, point weights combine the component's binding
+weights with a smooth Gaussian proximity to the bound bone rest positions
+($\sigma = 0.16$\,m); this varies influence along limbs automatically (shoulder
+to elbow to wrist, hip to knee to ankle) without a per-garment skinning table.
+Swept-tube stations are skinned individually; their tangent/normal frames are
+transformed and station radii are scaled by bounded volume compensation from
+the blended linear matrix determinant ($\det^{-1/3}$ clamped to
+$[0.85,1.40]$), preventing elbow/knee/shoulder collapse while keeping
+thickness controlled. Non-swept primitives transform center and orientation
+(Gram--Schmidt/quaternion extraction) with the same bounded volume scale.
+Subtractive cut primitives share their parent component group and transform
+through the same bindings, keeping hollow cavities aligned with outer shells.
+
+The deformed primitives are rebuilt into an immutable rest-metadata copy and
+evaluated through the existing \code{CharacterSdfModel}; the conservative
+SDF/BVH shape is preserved and never replaced by an arbitrary non-conservative
+deformation. Root motion is just part of the bone transforms and therefore
+rigidly carried; the rest template/library stays immutable and can be shared
+across characters and instances.
+
+\section{Clearance during animation}
+
+After deformation, an optional \code{CharacterSdfModel} posed-body field can
+trigger \code{applyLocalClearanceCorrections()}: for each additive swept-tube
+component station, six ring points on the outer shell cross-section are tested
+against the body SDF. If a shell point is within \code{margin}, the station is
+pushed along the body SDF outward gradient by a bounded displacement (maximum
+5\,cm); companion subtractive primitives in the same component shift by the
+component's average local correction so cavities stay coherent. Unaffected
+stations/components are untouched; distant bodies produce zero corrections.
+This is a lightweight local corrective pass at update time, not a global
+search and not a cloth simulation.
+
+\section{Animation pipeline integration}
+
+Recommended per-frame order: (1) character animation evaluates one pose and
+final bone world transforms; (2) for each equipped garment instance,
+\code{GarmentDeformer::updateFromBoneTransforms(finalWorld, ...)} re-deforms
+only dirty component groups; (3) optional local clearance correction runs
+against the similarly posed body field; (4) packed garment/character SDF data
+is uploaded only when changed. Tests exercise both \code{update(pose)} and
+\code{updateFromBoneTransforms(world)} and confirm identical results. Existing
+Human Character Studio animation channels and skeleton joint constraints are
+untouched; no existing animation source file was modified.
+
+\section{Tests and validation status}
+
+\fpath{scripts/test_clothes_lab.sh phase3} runs
+\fpath{tests/clothes_lab_animation_test.cpp}: \textbf{91 checks, 0 failures}
+with no warnings from new files. Coverage includes attachment validation
+(missing/invalid/zero-weight/out-of-range groups), rest-pose identity,
+unchanged-pose skip, incremental elbow update dirtying only the affected sleeve
+component, arms-raised independence, hoodie hood/cuff/wrist attachment and
+volume preservation, jacket torso/collar/hem deformation, trousers left/right
+leg independence and knee volume during squat, boot ankle attachment, combined
+extreme pose across T-shirt/hoodie/jacket/trousers/boots, deterministic
+independent deformers, bone-transform reuse parity, local clearance correction
+position/scope and no-contact no-op, and the animation validation scene
+metadata document at
+\fpath{assets/clothes/validation/animation-validation.vkscene}. That scene
+document reuses the existing human character recipe/rendering path and lists
+arms-raised, elbows-bent, torso-rotation/bend, walking, squatting, knees-bent
+and combined poses with full-body/joint close-up views; GPU captures remain
+explicitly deferred/pending because the shared render lock was active during
+this implementation phase. No visual correctness is claimed from compilation.
+
+\section{Performance, limitations and deferred work}
+
+Update cost follows changed components rather than all garment primitives;
+all transient buffers are members of the deformer, and the immutable template
+is never rebuilt per frame. Measured timings are recorded in
+\code{GarmentDeformationStats}; no speedup claim is made without a hardware
+benchmark. Limitations: linear blend skinning approximates cloth bending and
+can produce mild shearing at very large joint angles; volume compensation is
+bounded/isotropic rather than a full cloth bending model; clearance correction
+probes swept-shell stations only and is a conservative local heuristic;
+smooth skins/triangle-mesh character rendering integration and final GPU word
+upload remain later phases. No incompatible replacement system was added;
+Phase 1/2 contracts remain intact.
+\end{document}
