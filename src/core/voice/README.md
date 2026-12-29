@@ -42,3 +42,5 @@ New original speech frontend: [phoneme/README.md](phoneme/README.md) (reviewed i
 
 
 Real-time formant synthesizer: [formant/README.md](formant/README.md) (report: [docs/real_time_formant_synthesizer.tex](../../../docs/real_time_formant_synthesizer.tex)).
+
+Real-time prosody engine: [prosody/README.md](prosody/README.md) (report: [docs/real_time_speech_engine_prosody.tex](../../../docs/real_time_speech_engine_prosody.tex)).

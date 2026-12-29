@@ -1,0 +1,257 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Real-Time Prosody Engine},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+
+\title{\textbf{Vulkan Engine --- Real-Time Prosody Engine}\\[3pt]
+\large Rule-Based Timing, Stress, Intonation, Intensity and Delivery Styles}
+\author{Henrique Lopes Rocha\\[2pt]
+\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Implemented scope}
+This phase adds a real-time rule-based General American English prosody layer
+to the original local speech pipeline. It consumes the actual
+\code{EnglishPronunciationPlan} produced by the Prompt 02 frontend (phonemes,
+stress, syllables, words, boundaries, tokens), produces a compact
+\code{ProsodyPlan} with timing/pitch/amplitude/pause/phrase instructions, and
+bridges those instructions into the existing \code{FormantSynthesisPlan}
+consumed by the Prompt 03 streaming synthesizer. The synthesizer now receives
+planned durations, pitch contours and intensity from prosody rather than only
+phase-3 fallback values.
+
+New source is in \fpath{src/core/voice/prosody/} (per-type headers + matching
+\code{.cpp}); the existing formant planner was narrowed to delegate to the
+prosody engine. Tests/benchmark live in
+\fpath{tests/prosody_engine_test.cpp} with runner
+\fpath{scripts/test_prosody_engine.sh}; generated diagnostic WAVs are under
+\fpath{logs/english-prosody/diagnostic/}. No unrelated systems, external
+models, datasets, recordings or dependencies were added.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize,box/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=blue!4},data/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=orange!8},arr/.style={-{Latex[length=2mm]},thick}]
+\node[data] (pp) {\code{EnglishPronunciationPlan}\\phonemes + stress + syllables\\tokens + boundaries};
+\node[box,right=7mm of pp] (pe) {\code{ProsodyEngine::build}\\stress demotion, durations,\\phrases, pauses, pitch curves};
+\node[data,right=7mm of pe] (pro) {\code{ProsodyPlan}\\per-phoneme pitch/amp/duration\\phrases/pauses + config};
+\node[box,below=8mm of pro] (bridge) {\code{applyToFormantPlan}\\seconds $\rightarrow$ frames, silence\\interleave pauses/lead/tail};
+\node[data,left=7mm of bridge] (sp) {\code{FormantSynthesisPlan}\\segments with frame counts,\\pitch/amplitude targets};
+\node[box,left=7mm of sp] (synth) {\code{FormantSynthesizer}\\persistent state block\\renderer, cancellation};
+\draw[arr](pp)--(pe);
+\draw[arr](pe)--(pro);
+\draw[arr](pro)--(bridge);
+\draw[arr](bridge)--(sp);
+\draw[arr](sp)--(synth);
+\end{tikzpicture}
+\caption{Implemented prosody integration. Planning and bridge work run on the
+synthesis/producer side before the audio callback; the renderer API and
+block-continuity behaviour are unchanged.}
+\end{figure}
+
+\section{Prosody data model}
+Linguistic information (phoneme IDs, stress, syllables, tokens/boundaries),
+prosody decisions, voice range/rate and low-level acoustic filter parameters
+remain separate:
+\begin{itemize}
+  \item \code{ProsodyStyle}: \code{Neutral}, \code{Question}, \code{Emphatic},
+  \code{Calm}, \code{Excited}.
+  \item \code{ProsodyContour}: \code{Statement}, \code{YesNoQuestion},
+  \code{WhQuestion}, \code{Exclamation}, \code{Continuation}.
+  \item \code{ProsodyConfig}: bounded utterance controls \code{style},
+  \code{speakingRate} [0.5,2.0], \code{pitchRangeScale} [0.25,2.0],
+  \code{intensityScale} [0,2], \code{pauseScale} [0,2], \code{emphasis} [0,1];
+  \code{sanitize()} clamps to finite defaults, \code{valid()} rejects
+  out-of-range values before sanitize.
+  \item \code{ProsodyPhoneme}: phoneme index/symbol, effective
+  \code{PhonemeStress}, syllable/word/phrase indices, start/duration in
+  seconds, \code{durationScale} relative to table hint, \code{stressProminence},
+  pitch start/end in semitones relative to voice base F0, amplitude envelope,
+  \code{voiced} gate, word-start/end, phrase/sentence-end flags. Unvoiced
+  phonemes store zero pitch and \code{voiced=false}.
+  \item \code{ProsodyPause}: after-phoneme index, start/duration seconds,
+  \code{EnglishBoundaryKind}, sentence-end flag.
+  \item \code{ProsodyPhrase}: first phoneme/count, sentence index, start/duration,
+  contour, effective pitch range and declination.
+  \item \code{ProsodyPlan}: config, phonemes, pauses, phrases, total seconds and
+  48\,kHz frame count, \code{valid()} structural checks and \code{framesAt()}.
+\end{itemize}
+The bridge converts seconds to frames at the synthesizer sample rate, inserts
+fixed 15\,ms lead and 25\,ms tail silence and interleaves prosodic pauses as
+silence segments. It derives a deterministic seed from spoken text, style,
+config values, voice base F0 and sample rate. Planning allocates only outside
+the render path; \code{FormantSynthesizer::renderBlock} remains allocation-free.
+
+\section{Implemented General American English rules}
+
+\subsection{Stress and prominence}
+The engine reads lexical stress from \code{PhonemeStress} assigned by the
+phoneme engine and applies a connected-speech closed-class demotion for
+function words (\code{a, an, the, to, of, and, or, in, on, at, for, from, with,
+as, is, are, was, were, be, been, am, do, does, did, have, has, had, can,
+could, will, would, shall, should, may, might, must, you, he, she, it, we,
+they, i, me, him, her, us, them, my, your, his, its, our, their, this, that,
+these, those, there}). Content words and wh-words keep their stress. Primary
+vowels receive longer duration ($1.25\times$ before style/emphasis), stronger
+amplitude/prominence and larger pitch accents than unstressed vowels; secondary
+stress uses $1.10\times$ duration and an intermediate accent; unstressed vowels
+shorten ($0.86\times$, function words $0.80\times$) and reduce amplitude
+($0.88\times$, function words $0.82\times$). Stress affects duration, pitch and
+intensity together rather than amplitude alone.
+
+\subsection{Duration, rhythm and pauses}
+Base duration hints come from the acoustic phoneme table (vowel/diphthong,
+plosive, affricate, fricative, nasal, liquid, glide classes), scaled by
+effective speaking rate $r=\text{clamp}(\text{config.rate}\cdot
+\text{voice.speakingRate}\cdot\text{styleRate})$, stress, voicing class
+(voiced consonants slightly longer, voiceless slightly shorter), word-final
+vowel and phrase-final lengthening (sentence-final vowel $1.32\times$,
+intermediate phrase final $1.15\times$; final consonants get smaller
+lengthening). Durations are clamped to $[0.020, 0.600]$\,s so extreme settings
+cannot produce zero/negative lengths. Pauses derive from punctuation boundary
+markers and nominal pauses (\code{Comma}, \code{Clause}, \code{Sentence},
+\code{Question}, \code{Exclamation}), scaled by style/config pause scale and
+speaking rate, clamped to $[0.015, 1.5]$\,s. Duplicate punctuation at one
+phoneme index merges to the highest-priority boundary kind and maximum pause.
+Word boundaries do not create silence.
+
+\subsection{Phrase grouping and intonation}
+Sentences come from token sentence indices and sentence-end boundary markers.
+Question type is assigned deterministically: a \code{?} sentence whose first
+word-like token is a wh-word (\code{who, what, where, when, why, how, which,
+whose, whom}) is \code{WhQuestion}; other \code{?} sentences are
+\code{YesNoQuestion}; \code{!} is \code{Exclamation}; otherwise
+\code{Statement}. Commas and clause punctuation split sentences into
+continuation phrases. \code{ProsodyStyle::Question} promotes a final statement
+to a yes/no question contour.
+
+Pitch is a continuous curve in semitones relative to voice base F0, evaluated
+at phoneme start/end times so adjacent voiced phonemes share boundary values
+within the same phrase. Each phrase has:
+\begin{equation}
+p(t)=\underbrace{oR + (0.5-u)D}_{\text{offset + declination}}
++\sum_{s} A_s e^{-\frac{(t-c_s)^2}{2\sigma_s^2}}
++\underbrace{T_{\text{contour}}\,\mathrm{smoothstep}
+\left(\frac{t-t_{\text{term}}}{t_{\text{end}}-t_{\text{term}}}\right)}_{\text{terminal boundary}}
+\end{equation}
+where $u\in[0,1]$ is phrase position, $D=0.18R\cdot\text{declinationScale}$,
+$R$ is effective pitch range (voice range $\times$ config and style scale),
+accent bumps $A_s$ come from stressed syllables (primary $\approx0.34R$,
+secondary $\approx0.16R$, scaled by style stress pitch and emphasis), and
+terminal heights are positive for yes/no questions and continuation, negative
+for statements and wh-questions. Wh-questions also get a first-vowel onset
+prominence bump. Effective pitches are clamped to $\pm24$ semitones. Unvoiced
+phonemes are flagged and receive zero pitch; the bridge also forces pitch zero
+when the acoustic table has no voiced source, and the synthesizer only
+generates voiced excitation when \code{target.voiced > 0}. Thus unvoiced
+segments are never forced into a voiced F0 signal.
+
+\subsection{Intensity and delivery styles}
+Amplitude combines table amplitude, stress amplitude factor, style intensity
+scale and config intensity scale, clamped to [0,1.5]; the synthesizer still
+applies its soft limiter and per-utterance fades for headroom. Styles are
+coordinated parameter sets applied to the same voice identity:
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Style} & \textbf{Rate} & \textbf{Pitch range} & \textbf{Intensity} & \textbf{Pause} & \textbf{Other} \\
+\midrule
+Neutral & 1.00 & 1.00 & 1.00 & 1.00 & baseline \\
+Question & 0.97 & 1.05 & 1.02 & 1.05 & final yes/no promotion, stronger continuation rise \\
+Emphatic & 0.95 & 1.15 & 1.20 & 1.10 & stress pitch/intensity/duration boosts \\
+Calm & 0.85 & 0.75 & 0.85 & 1.25 & lower pitch offset/declination, softer accents \\
+Excited & 1.15 & 1.35 & 1.25 & 0.80 & higher pitch offset/declination, stronger accents \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Verification and measurements}
+Runner: \code{scripts/test_prosody_engine.sh} compiles phoneme, prosody and
+formant modules with \code{g++ -std=c++23 -O2 -Wall -Wextra -Werror}, runs
+\code{tests/prosody_engine_test.cpp} with diagnostics WAV directory
+\fpath{logs/english-prosody/diagnostic/} and writes the log to
+\fpath{logs/english-prosody/tests/prosody_engine_test.log}. Actual result:
+\begin{lstlisting}
+PASS checks=79 failures=0
+\end{lstlisting}
+Coverage includes monotonic/bounded duration and timing (including extreme rate
+0.5/2.0 and zero/max pause scales), invalid-config rejection, stress-dependent
+duration/amplitude/prominence and pitch accent, phrase-final lengthening,
+punctuation pause kinds/scaling/ordering, declarative/yes-no/wh-question
+contours with final-slope/endpoint and wh-onset differences, smooth pitch
+boundary continuity and bounded slopes, unvoiced zero-pitch gating in both
+prosody and synthesis plans, speaking-rate per-phoneme scaling, all five
+delivery styles' duration/pitch-span/intensity/pause ordering, deterministic
+rendered output, measurable audio changes from style/rate/pitch controls, and
+streaming block-size invariance/cancellation. The previous phase-3 formant test
+suite still passes (132 checks, 0 failures) after integration.
+
+\paragraph{Diagnostic listening files.}
+Generated under \fpath{logs/english-prosody/diagnostic/}: \code{statement.wav}
+(``You are ready.''), \code{yes_no_question.wav} (``Are you ready?''),
+\code{wh_question.wav} (``What are you doing?''), \code{emphatic.wav},
+\code{calm.wav}, \code{excited.wav}. No subjective listening evaluation was
+performed in the automated run; these files are provided for future review and
+no naturalness claim is made.
+
+\subsection{Measured performance (host-specific)}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2},
+single-threaded; sentence ``The quick brown fox jumps over the lazy dog, and
+then it rests.'' (44 phonemes, 2 pauses, 2 phrases), 9 iterations, 480-frame
+blocks. Measured median prosody planning + bridge time $0.065$\,ms, synthesis
+time $75.69$\,ms for planned audio duration $4713.79$\,ms, total real-time
+factor $0.0161$ (about $62\times$ faster than real time on this host). These
+are measured on this host/build only; no real-time device-callback claim is
+made in this phase.
+
+\section{Known limitations and next steps}
+\begin{itemize}
+  \item Prosody is rule-based and heuristic: wh-question detection only looks
+    at the first word of the sentence; stress demotion uses a fixed function
+    word list; phrase splitting uses comma/clause punctuation rather than
+    syntactic/prosodic phrase parsing; contrastive focus, given/new information
+    structure, complex tone sequences and language-specific intonation are not
+    modeled.
+  \item Pitch accents are Gaussian bumps over syllables and terminal
+    contours are smoothstep ramps; this produces distinguishable contours and
+    smooth interpolation but is not a full ToBI/autosegmental model or a
+    naturalness guarantee. Acoustic formant synthesis still has major
+    intelligibility/naturalness limits from phase 3.
+  \item \code{ProsodyConfig} rate/pause/intensity extremes are clamped and
+    tested for safety, but perceptual calibration and listening tests are
+    required. Pauses are nominal boundary-derived hints, not measured speech
+    timing.
+  \item Prosody planning is done on the producer/control side; the next
+    streaming engine phase must ensure planning and synthesis stay off the
+    render thread, feed worker output through bounded queues and connect
+    cancel/replace generations to the mixer without blocking the audio
+    callback.
+  \item Recommended next steps: add richer lexical/phrase prominence,
+    context-aware question/statement classification (not punctuation-only),
+    optional emphasis/focus markers from text/dialogue events, listening-test
+    corpus calibration, and integrate the streaming audio engine/mixer with the
+    actual miniaudio device path.
+\end{itemize}
+
+\end{document}

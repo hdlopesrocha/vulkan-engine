@@ -6,16 +6,21 @@
 #include "src/core/voice/formant/FormantSynthesisPlan.hpp"
 #include "src/core/voice/formant/FormantVoice.hpp"
 #include "src/core/voice/phoneme/EnglishPronunciationPlan.hpp"
+#include "src/core/voice/prosody/ProsodyConfig.hpp"
 
-// Converts the Prompt 02 EnglishPronunciationPlan into a language-neutral
-// acoustic FormantSynthesisPlan with initial duration/pitch/amplitude prosody
-// fallbacks. This is the producer-side bridge until a dedicated prosody engine
-// replaces the fallback; the acoustic synthesizer itself consumes only plans.
+// Converts the Prompt 02 EnglishPronunciationPlan into a FormantSynthesisPlan
+// via the prosody engine (default neutral style or explicit ProsodyConfig).
 class EnglishFormantPlanner {
 public:
     static bool build(const EnglishPronunciationPlan& phonemePlan,
                       const FormantVoice& voice,
                       const FormantSynthConfig& config,
+                      FormantSynthesisPlan& out,
+                      std::string* error = nullptr);
+    static bool build(const EnglishPronunciationPlan& phonemePlan,
+                      const FormantVoice& voice,
+                      const FormantSynthConfig& config,
+                      const ProsodyConfig& prosodyConfig,
                       FormantSynthesisPlan& out,
                       std::string* error = nullptr);
 
