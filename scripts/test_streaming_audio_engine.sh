@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# CPU-only streaming speech engine tests (simulated consumer callback).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mkdir -p logs/real-time-speech-streaming-audio/tests
+BUILD_DIR="${TMPDIR:-/tmp}/streaming_audio_engine_test_build"
+FLAGS="-std=c++23 -O2 -Wall -Wextra -Werror -pthread -I."
+mkdir -p "$BUILD_DIR"
+if [ ! -f "$BUILD_DIR/flags.txt" ] || [ "$(cat "$BUILD_DIR/flags.txt")" != "$FLAGS" ]; then
+    rm -rf "$BUILD_DIR"
+    mkdir -p "$BUILD_DIR"
+    printf '%s\n' "$FLAGS" > "$BUILD_DIR/flags.txt"
+fi
+SRCS=(src/core/voice/phoneme/*.cpp src/core/voice/prosody/*.cpp src/core/voice/formant/*.cpp src/core/voice/streaming/*.cpp)
+OBJS=()
+for src in "${SRCS[@]}"; do
+    obj="$BUILD_DIR/$(basename "${src%.cpp}").o"
+    OBJS+=("$obj")
+    if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ]; then
+        g++ $FLAGS -c "$src" -o "$obj"
+    fi
+done
+g++ $FLAGS tests/streaming_audio_engine_test.cpp "${OBJS[@]}" \
+    -o "$BUILD_DIR/streaming_audio_engine_test"
+"$BUILD_DIR/streaming_audio_engine_test" | tee logs/real-time-speech-streaming-audio/tests/streaming_audio_engine_test.log

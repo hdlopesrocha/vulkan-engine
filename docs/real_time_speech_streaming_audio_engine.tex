@@ -1,0 +1,229 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage{booktabs}\usepackage{longtable}\usepackage{array}\usepackage{xcolor}\usepackage{listings}\usepackage{amsmath}\usepackage{enumitem}
+\usepackage{tikz}\usetikzlibrary{positioning,arrows.meta}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Real-Time Streaming Speech Audio Engine},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.35em}
+\title{\textbf{Vulkan Engine --- Real-Time Streaming Speech Audio Engine}\\[3pt]
+\large Bounded Worker Pool, SPSC Queues and Allocation-Free Mixer Callback}
+\author{Henrique Lopes Rocha\\[2pt]\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\begin{document}\maketitle
+\tableofcontents\newpage
+
+\section{Implemented scope and existing-backend reuse}
+This phase implements the real-time boundary between speech generation and
+audio playback. \code{SpeechStreamingEngine} owns a fixed synthesis worker pool
+that consumes \code{FormantSynthesisPlan}/voice data and produces bounded PCM
+blocks into per-voice SPSC queues. Its \code{render()} consumer is a
+lock-free, allocation-free mixer that outputs 48\,kHz stereo float32 PCM
+(interleaved), handling up to 16 simultaneous character voices, gain/pan,
+fades, soft clipping, underruns, pause/resume, cancellation/replacement and
+orderly shutdown.
+
+The engine was integrated into the existing
+\code{MiniaudioSpeechAudioBackend} rather than adding a second audio device
+layer: the backend now attaches the streaming engine as a custom
+\code{ma_data_source} on its existing \code{ma_engine}. The data source
+declares 48\,kHz stereo float32; miniaudio converts to the actual device
+rate/channel layout and mixes through the existing engine. Existing file-based
+\code{SpeechAudioBackend} playback remains unchanged.
+
+New source: \fpath{src/core/voice/streaming/} (README/API + per-type headers),
+tests \fpath{tests/streaming_audio_engine_test.cpp} and optional bridge test
+\fpath{tests/streaming_miniaudio_integration_test.cpp}, scripts
+\fpath{scripts/test_streaming_audio_engine.sh} and
+\fpath{scripts/test_streaming_miniaudio_bridge.sh}. No external dependencies,
+voices, models or unrelated systems were added.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[font=\scriptsize,box/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=blue!4},data/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=orange!8},arr/.style={-{Latex[length=2mm]},thick}]
+\node[box] (main) {\code{submitPlan / replace / stop / pause}\\\code{.gain / .pan}\\main/control thread};
+\node[data,right=7mm of main] (jobq) {\code{std::deque<Job>}\\bounded job queue\\mutex/condvar (workers only)};
+\node[box,right=7mm of jobq] (pool) {\code{workerCount} threads\\claim job, render one\\10 ms block, requeue};
+\node[data,below=9mm of pool] (ring) {per-voice \code{FormantBlockRing}\\SPSC blocks + generation/EOS};
+\node[box,below=9mm of ring] (mixer) {\code{SpeechStreamingEngine::render}\\atomics + scratch buffers\\ramps/pan/soft clip};
+\node[box,left=7mm of mixer] (backend) {\code{MiniaudioSpeechAudioBackend}\\\code{ma_data_source} on existing\\\code{ma_engine} $\rightarrow$ device};
+\node[box,left=7mm of backend] (diag) {\code{diagnostics()}\\atomics snapshot\\outside callback};
+\draw[arr](main)--(jobq);
+\draw[arr](jobq)--(pool);
+\draw[arr](pool)--(ring);
+\draw[arr](ring)--(mixer);
+\draw[arr](mixer)--(backend);
+\draw[arr](mixer)-|(diag);
+\end{tikzpicture}
+\caption{Streaming pipeline (\statusimpl). Control/worker paths may allocate;
+the audio consumer path performs no allocation, file I/O, logging or locks.}
+\end{figure}
+
+\section{Queues, jobs, ownership and threading}
+\begin{itemize}
+\item \textbf{Per-voice SPSC queue}: each voice owns a preallocated
+\code{FormantBlockRing} (reused from the formant module) of
+\code{blocksPerVoice} blocks $\times$ \code{blockFrames} float samples
+(default 32 $\times$ 480 = 15,360 frames / 320\,ms per voice; 61,856 bytes
+ring+metadata per voice, 989,696 bytes for 16 voices). Blocks carry
+generation and EOS flags. Only one producer step per voice touches the ring
+(guarded by a per-voice producer flag while the job renders/pushes one block),
+and only \code{render()} consumes. Acquire/release counter ordering in
+\code{FormantBlockRing} provides visibility.
+\item \textbf{Fixed worker pool}: \code{workerCount} (default 2) threads pop
+shared jobs from a bounded queue (mutex/condition only on control/worker side).
+Each job owns its \code{FormantSynthesizer} state and plan copy; a worker
+prepares on first step, renders one \code{blockFrames} block, pushes it, and
+requeues the job to the back of the queue. This round-robin one-block
+scheduling is important: with 16 simultaneous voices, a worker never
+monopolizes itself filling one full ring while other voices starve. If a ring
+is full or the producer flag is busy, the job is requeued and the worker
+sleeps 150\,$\mu$s (not the audio callback). Worker render time is accumulated
+per voice in nanoseconds.
+\item \textbf{Control API}: \code{submitPlan}/\code{replacePlan} validate
+voice ID, plan, sample rate, gain/pan, queue capacity; copy plan/voice data on
+the control thread; increment a monotonic generation, publish
+\code{activeGeneration} with release semantics and enqueue a job. Replacing an
+active generation counts a cancellation. \code{stopVoice}/\code{cancelVoice}
+publish generation 0 and clear active; \code{pauseVoice}/\code{resumeVoice}
+toggle an atomic; gain/pan setters validate and publish atomics. These methods
+must not be called from the audio callback.
+\item \textbf{Audio consumer}: \code{render(float* interleavedStereo,
+uint32_t frameCount)} reads desired generation/paused/gain/pan atomics once per
+voice per call, uses preallocated per-voice scratch blocks, and mixes into the
+zeroed output. No heap allocation, locking, logging, file access, synthesis or
+unbounded loop is performed. Rendering from multiple threads concurrently is
+not supported (one audio thread).
+\item \textbf{Shutdown}: sets shutdown flag, clears generations, drops queued
+jobs, wakes/joins all workers; \code{render()} after shutdown is safe and
+outputs silence. No render may run concurrently with shutdown; the miniaudio
+adapter must be detached/uninitialized before engine destruction.
+\end{itemize}
+
+\section{Format, mixing and real-time behavior}
+\paragraph{Format and channel conversion.}
+Core synthesis/mixing is 48\,kHz mono-to-stereo float32. Mono voice samples
+are panned with linear balance (\code{pan} $-1$ left only, $0$ equal, $+1$
+right only) and summed. The miniaudio bridge exposes stereo 48\,kHz float32 via
+\code{streamSourceGetFormat}; miniaudio performs any device sample-rate or
+channel conversion. No custom resampler is implemented in this phase.
+
+\paragraph{Gain ramps and cancellation.}
+Each voice has a linear \code{rampGain} for start/stop/pause/replace (default
+5\,ms = 240 frames) and a smoothed user gain. On start, gain ramps 0$\rightarrow$1
+while consuming blocks (fading in before full gain); on stop/cancel or
+replacement, the current block fades 1$\rightarrow$0 and stale-generation
+blocks are discarded with bounded \code{discardOlderGenerations()} before
+new-generation blocks play. Pause fades the current block down, stops
+consuming queued blocks while paused, and resumes from the remaining cursor on
+resume. Blocks are tagged with the job generation, and the consumer discards
+any block whose generation differs from the desired generation.
+
+\paragraph{EOS, completion and underrun.}
+The final rendered block is pushed with \code{eos=true}. When the consumer
+finishes that block it compare-exchanges \code{activeGeneration} from the
+playing generation to 0, marks the voice inactive and increments completion
+counters. If a voice is active, unpaused and no block is ready when the mixer
+needs one, it emits silence for that voice, counts one underrun block and the
+remaining frame count as underrun frames, resets its ramp gain, and allows
+other voices to continue (no blocking). Underrun counters are cumulative and
+visible in diagnostics. Repeated underruns are a scheduling warning, not hidden.
+
+\paragraph{Clipping protection and gain.}
+After summing all voices, each stereo sample is soft-clipped:
+$x\le T \Rightarrow x$; otherwise
+$\operatorname{sign}(x)\,[T+(1-T)\tanh(|x|-T)/(1-T)]$ with default
+$T=0.8$ (bounded to $\pm1$). Peak post-clip magnitude is tracked atomically as
+\code{peakMixed}. Voice limit is 16 fixed voice IDs (matching the existing
+speech backend); submitting an active voice ID replaces it with a fade rather
+than stealing another voice; job queue capacity is bounded (64 default) and
+overflow rejects with an error. No cross-voice priority/ducking policy beyond
+per-voice gain/pan is implemented in this phase.
+
+\section{Tests and measured results}
+\paragraph{Simulated consumer tests.}
+\code{scripts/test_streaming_audio_engine.sh} compiles the speech and
+streaming modules with \code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread}
+and runs \fpath{tests/streaming_audio_engine_test.cpp} (no audio device;
+deterministic generated speech plans via the actual frontend/prosody/synth
+pipeline). Actual result:
+\begin{lstlisting}
+PASS checks=183 failures=0
+\end{lstlisting}
+Coverage includes config validation/sanitization and ring memory accounting;
+submit validation before configure/bad voice/gain/pan/plan; single-stream
+audible finite bounded stereo, start fade, EOS completion and queue drain;
+pan $\pm1$ channel routing and gain 0.5 RMS scaling; four concurrent voices
+and 16-voice soft-clip protection; replacement generation/cancellation and
+absence of stale audio after completion; stop/cancel fade to silence; pause
+fade, frozen consumption and resume completion; deterministic worker-busy
+underrun counter increment and recovery; start ramp/no extreme discontinuity;
+shutdown while active streams without deadlock and silent render after
+shutdown; and a thread-local allocation counter confirming zero allocations
+inside \code{render()}.
+(One early underrun block per loud voice can occur only in the intentionally
+unpaced allocation check if workers are not prebuffered; the stress test
+measures its own underruns below.)
+
+\paragraph{Measured performance (simulated callback, host-specific).}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2}.
+16 simultaneous voices, 480-frame blocks (10\,ms), 200 callbacks (2\,s audio),
+5\,ms sleep between callbacks to model a paced consumer:
+\begin{lstlisting}
+BENCH voices=16 callbacks=200 audioMs=2000 elapsedMs=1041.82
+  medianCallbackMs=0.048524 maxCallbackMs=0.274604
+  underrunBlocks=16 underrunFrames=7680
+  producedBlocks=3712 consumedBlocks=3200 workerTotalMs=255.495
+  ringBytesPerVoice=61856 totalRingBytes=989696 peakMixed=0.999606
+\end{lstlisting}
+Measured median callback time 0.049\,ms and max 0.275\,ms for 16 active
+voices (callback work includes FIFO pops, ramps, pan, summation, soft clip and
+diagnostics atomics). The run produced/converted 256 voice-block misses
+(16 underrun blocks, 7,680 missing voice-frames, 0.5\% of the 1,536,000
+voice-frames consumed) with all output finite and bounded; these are
+measured scheduling gaps under this test, not a claim of zero underruns in all
+conditions. Worker total processing time across active jobs was 255.5\,ms CPU
+for 2\,s of 16-voice audio.
+
+\paragraph{Real-device bridge test (separate from simulated test).}
+\code{scripts/test_streaming_miniaudio_bridge.sh} compiles and links the actual
+\code{MiniaudioSpeechAudioBackend} + vendored miniaudio and runs
+\fpath{tests/streaming_miniaudio_integration_test.cpp}. In this environment a
+real miniaudio device initialized and the streaming data source was pulled:
+\begin{lstlisting}
+miniaudio bridge ready; producedBlocks=18 consumedBlocks=10 renderedFrames=4500 peakMixed=0.0927921
+PASS miniaudio streaming bridge pulled audio
+\end{lstlisting}
+The test reports \code{SKIP} gracefully if no device is available; it verifies
+device callback pulling through the existing backend, not perceptual playback
+quality. Output is not routed to anything else and file playback remains
+unchanged.
+
+\section{Known limitations and next step}
+\begin{itemize}
+\item Mixer soft-clip/gain handling is intentionally simple; no per-voice
+compression, priority/ducking, spatialization/attenuation bus, or shared
+music/speech mix graph is integrated yet (existing file speech playback and
+MusicWidget remain separate). The bridge pan is linear, not 3D positional.
+\item With 16 concurrent voices, 16 underrun blocks were measured in the paced
+stress run; further tuning (worker sleep/wakeup policy, ring capacity,
+scheduling hints, avoiding 150\,$\mu$s throttle sleeps) is needed to drive
+underruns to zero under target devices. Default queue sizes/latencies are
+engineering targets to be calibrated on real systems; measured callback times
+are host-specific.
+\item Worker job queue uses a mutex/condition on the producer/worker side
+(never audio callback); cancellation of in-flight synthesis occurs at the next
+one-block render boundary (the single block render is short). A formal
+lock-free control mailbox or command queue for cross-thread profile/gain/pan
+updates is future work.
+\item The core produces 48\,kHz stereo float32 only; non-48k devices rely on
+miniaudio's conversion in the adapter. Mid-utterance voice identity changes are
+handled by prompt 05's producer-thread \code{setVoiceTarget}; wiring that and
+CharacterSpeechRuntime/AnimationStudio to the new streaming engine is the next
+integration step (Prompt 06 scope here is the engine/boundary; existing
+file-based speech/scenes are preserved).
+\end{itemize}
+\end{document}

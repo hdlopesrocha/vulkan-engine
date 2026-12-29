@@ -46,3 +46,5 @@ Real-time formant synthesizer: [formant/README.md](formant/README.md) (report: [
 Real-time prosody engine: [prosody/README.md](prosody/README.md) (report: [docs/real_time_speech_engine_prosody.tex](../../../docs/real_time_speech_engine_prosody.tex)).
 
 Voice identity engine: [identity/README.md](identity/README.md) (report: [docs/real_time_speech_voice_identity.tex](../../../docs/real_time_speech_voice_identity.tex)).
+
+Real-time streaming speech engine: [streaming/README.md](streaming/README.md) (report: [docs/real_time_speech_streaming_audio_engine.tex](../../../docs/real_time_speech_streaming_audio_engine.tex)).

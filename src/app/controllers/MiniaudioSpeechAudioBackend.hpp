@@ -7,6 +7,8 @@
 
 #include "src/core/voice/SpeechAudioBackend.hpp"
 
+class SpeechStreamingEngine;
+
 // Real-time miniaudio playback backend for character speech and nonverbal
 // vocalizations. Supports 3D positioned voices, distance attenuation,
 // listener-relative volume, multiple simultaneous speakers, pause/resume,
@@ -37,6 +39,15 @@ public:
     double cursorSeconds(uint32_t voiceId) const override;
     double durationSeconds(uint32_t voiceId) const override;
     void stopAll() override;
+
+    // Optional bridge for the original real-time streaming speech engine. The
+    // engine is mixed by a custom miniaudio data source on this backend's
+    // existing ma_engine (48 kHz stereo float32 source; miniaudio handles any
+    // device-rate/channel conversion). The engine must outlive attachment or be
+    // detached before destruction.
+    void attachStreamingEngine(SpeechStreamingEngine* engine);
+    void detachStreamingEngine();
+    bool streamingSourceReady() const;
 
 private:
     struct Impl;
