@@ -41,7 +41,8 @@ public:
     void buildModel();
     bool valid() const { return valid_ && model.valid(); }
 
-    float evaluate(const glm::vec3& point) const;
+    float evaluate(const glm::vec3& point,
+                   CharacterSdfQueryStats* stats = nullptr) const;
     bool evaluateNormal(const glm::vec3& point, glm::vec3& outNormal,
                         float epsilon = 0.0005f) const;
     float conservativeStep(float approximateDistance) const;

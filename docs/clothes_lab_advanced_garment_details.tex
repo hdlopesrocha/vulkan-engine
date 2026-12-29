@@ -1,0 +1,319 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 8: Advanced Garment Details and Construction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary and verified base}
+
+Phase 8 extends the existing SDF-first garment system with reusable,
+data-driven construction details and applies them to the real 52-entry
+procedural catalogue. The implementation builds on the Phase 0--7 modules
+(Phase 6 commit \code{252daf93}, Phase 7 workspace commit \code{af22c5d6}),
+reuses \code{GarmentComponent}, \code{GarmentGeometryBuilder},
+\code{GarmentGeometryTemplate}/\code{CharacterSdfModel}, fitting, deformation,
+material records, outfit layer handling and the Phase 7 Clothes Lab inspector.
+No triangle-mesh garment pipeline, cloth physics or separate detail renderer
+was introduced.
+
+Phase 7's Clothes Lab workspace already existed in this worktree (controller,
+ImGui workspace panels, packed dynamic-SDF garment fields and a
+\code{clothes-lab} scene). During Phase 7 GPU validation, an uncommitted
+inclusion of the full \code{GarmentFabric.glsl} evaluator in the solid shade
+shader was found to push RADV debug cold compilation into a reproducible
+segfault. That change was reverted to the known-good shader baseline and the
+blocker was reported; the safe baseline is commit \code{af22c5d6}. This report
+documents Phase 8 details; all fabric shader changes were reverted to the
+committed safe shader baseline after the shared RADV cold-compile failure was
+reconfirmed, and visual GPU captures remain pending at the end of this
+report.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=2pt,align=center,font=\small,
+              minimum width=3.0cm,minimum height=1.0cm},
+  arr/.style={-{Latex[length=2.2mm]},thick},node distance=0.55cm and 0.7cm]
+  \node[box] (def) {GarmentDefinition\\components + parameters};
+  \node[box,right=of def] (lod) {Detail LOD filter\\Close / Normal / Distant};
+  \node[box,right=of lod] (comp) {Reusable detail\\builders (SDF primitives)};
+  \node[box,below=of comp] (model) {CharacterSdfModel\\group BVH + word packing};
+  \node[box,below=of lod] (fit) {GarmentBodyFitter\\body-relative placement};
+  \node[box,below=of def] (defm) {GarmentDeformer\\skeleton attachment};
+  \draw[arr] (def) -- (lod);
+  \draw[arr] (lod) -- (comp);
+  \draw[arr] (comp) -- (model);
+  \draw[arr] (def) -- (fit);
+  \draw[arr] (fit) -- (defm);
+  \draw[arr] (defm) -- (model);
+\end{tikzpicture}
+\caption{Detail pipeline. Details are ordinary data-driven components whose
+SDF primitives live in the same per-component groups as the main garment, so
+fitting, clearance, skinning, layered hiding and the existing character GPU
+word path apply without a new detail runtime.}
+\label{fig:details-pipeline}
+\end{figure}
+
+\section{Reusable detail architecture}
+
+A garment is now composed of: main shell components (torso, sleeves, legs,
+sole, upper, shaft, hat, glove, scarf), structural components (collar,
+lapels, cuffs, hems, waistbands, hoods, belt band/buckle), and optional
+construction details. Every component carries a stable string ID, component
+type key, material slot, anatomical attachment region, optional parent
+component, local transform, parameters and bone bindings. Components are
+serialized by the existing \code{GarmentDefinition} component array; no
+generated geometry, BVH, GPU buffers or caches are stored.
+
+New append-only component types (persistent string keys in parentheses):
+\code{Seam} (\code{seam}), \code{Panel} (\code{panel}), \code{Fold}
+(\code{fold}), \code{Pleat} (\code{pleat}), \code{Drawstring}
+(\code{drawstring}), \code{BeltLoop} (\code{belt_loop}), \code{Lapel}
+(\code{lapel}), \code{ShoeTongue} (\code{shoe_tongue}), \code{ShoeLace}
+(\code{shoe_lace}), \code{ShoeToeCap} (\code{shoe_toe_cap}), \code{ShoeHeel}
+(\code{shoe_heel}) and \code{ShoePanel} (\code{shoe_panel}). Existing
+components were extended with optional parameters while preserving old
+defaults: pocket style/body/flap/corner/opening, button style/holes,
+zipper track/teeth/slider/openness, collar styles, cuff/hem/waistband profiles
+(buttoned, folded, ribbed, elastic), hood/scarf fringe, shoe construction.
+
+Each detail is rendered as compact analytic SDF primitives inside its own
+component group (rounded boxes, ellipsoids, curved plates, swept tubes and
+tapered capsules), so the existing two-level BVH rejects it when a ray cannot
+reach the component domain. Repeated micro-detail is bounded (for example
+zipper teeth are at most 10 compact primitives, stitching dashes at most 12,
+laces at most 6 rows and belt loops at most 7). No detail creates a global
+SDF node per stitch, tooth or fibre.
+
+\section{Pocket construction}
+
+\code{PocketPatch} accepts dimensions, depth, offset, face, corner radius,
+opening width, angle, surface offset, optional flap/button and a construction
+style (0--5): patch, welt, inset, cargo/bellows, hoodie kangaroo and interior
+pocket. The builder produces a real protruding or layered pocket body plus
+opening/frame/flap geometry, not a decal:
+\begin{itemize}
+\item patch (0): rounded pocket body, optional topstitch mouth ridge and flap;
+\item welt (1): angled opening lip and inset bag/layer;
+\item inset (2): shallow body, raised mouth frame, inner facing and side frame
+  strips;
+\item cargo (3): expanded body, bellows gusset, vertical pleat ridges, flap
+  with button and topstitching;
+\item kangaroo (4): broad front pouch with subtraction cuts at both hand
+  openings;
+\item interior (5): thin interior bag/facing representation.
+\end{itemize}
+Flaps, buttons, corner radii and dimensions change primitive placement and
+\code{contentHash}; the component stays a child of the parent garment group so
+fit/body updates and skinning move it coherently.
+
+\section{Buttons, buttonholes and fasteners}
+
+\code{ButtonRow} supports count, spacing, rows/columns, radius, start offset,
+style (round, flat rimmed, large domed coat/toggle), and an optional
+buttonhole slit beside each button. Small shirt buttons, large coat buttons
+and double-breasted layouts are data presets. \code{Zipper} produces fabric
+boundary tapes, a main track (coil/metal style), a slider, pull tab, optional
+teeth approximation and an openness parameter that shortens the closed track
+and shifts the slider. `toothCount` is clamped to 3--10 lightweight repeated
+boxes, never hundreds of individual nodes. Open/closed states update the
+visual track consistently; they are not claimed to be functional fastening
+physics.
+
+\section{Seams, stitching and panels}
+
+\code{Seam} supports path presets for shoulder, torso side, sleeve, trouser
+inseam/outseam, waistband, center front/placket, decorative diagonal and
+footwear upper stitch. Style 0 builds a continuous thin ridge using a swept
+tube; style 1 builds a topstitch line as a bounded set of short tapered
+capsules controlled by stitch length/count. Seams use parent garment bounds
+so they terminate at the real hem instead of extending the garment silhouette.
+\code{Panel} provides reusable contrast/reinforcement/boundary panels
+(shirt front/back/yoke, sleeve, trouser leg/knee, reinforced elbow, jacket
+shoulder/front/back and footwear upper sections) with shape, dimensions,
+thickness, offset, corner radius, curvature, face and material slot. Panels
+can use a separate catalogue material slot (e.g.\ sleeve/torso contrast).
+
+\section{Collars, necklines, lapels, cuffs and hems}
+
+Collar style values now cover crew/neckband, folded shirt, jacket lapel,
+turtleneck, spread/button-down, shawl, broad coat lapel and raised jacket
+collar, with opening width, lapel width/length, spread, curve, thickness and
+optional collar buttons. A standalone \code{Lapel} component supports notch,
+peak and shawl designs, spread, thickness and optional buttonhole. Collar
+geometry remains neck-attached and hollow at the neck centre.
+
+Cuff/hem/waistband profiles support plain, buttoned, folded/rolled, ribbed
+knit and elastic casing. Models add compact rings, fold lips, rib ridges,
+buttons, seam ridges and buttonholes while preserving group continuity with
+the parent shell; waistband-style elastic casings and ribbed trims are applied
+to real trousers, sweaters and hoodies.
+
+\section{Hoods, scarves, drawstrings, folds and pleats}
+
+Hoods already provide a hollow head volume; hooded garments now add
+\code{Drawstring} cords with two hanging strings, aglets and optional eyelets
+(parented to the hood). Scarves accept fringe parameters that add bounded
+hem tassels at both tail ends. \code{Fold} and \code{Pleat} provide compact
+analytical construction folds: parallel curved-plate ridges with count, depth,
+width, length, spacing, orientation and placement on torso/waist/knee/cuff
+regions. They are static/structural design folds, not simulated cloth; they
+deform with the garment and stay within its group bounds.
+
+\section{Footwear construction}
+
+Footwear components now include sole, upper, shaft plus reusable
+\code{ShoeTongue}, \code{ShoeLace}, \code{ShoeToeCap}, \code{ShoeHeel},
+\code{ShoePanel} and \code{Seam} footwear stitching. Laces are lightweight
+polylines (one capsule per row plus a bounded diagonal crossing per gap);
+toe caps, heel blocks, side/heel panels, shaft panels, tongues and stitches
+follow the same foot/ankle bone bindings as the sole/upper/shaft. Style
+presets differentiate running shoes (thick sole, toe cap, mesh/contrast toe
+panel, more lacing), formal oxfords (slim upper, low toe cap, fewer laces,
+restrained panel), high-tops/boots (tall ankle shaft with shaft reinforcement
+panels) and low sneakers.
+
+\section{Applied catalogue mapping}
+
+The built-in catalogue was updated in code and re-exported to all 52
+\fpath{assets/clothing/*.vkclothing} assets. Representative applications:
+\begin{longtable}{L{0.20\textwidth}L{0.73\textwidth}}
+\toprule
+Detail type & Actual catalogue garments using it \\
+\midrule
+Pockets & All shirts (chest flap/topstitch), denim/leather/casual/hooded/varsity/bomber jackets, winter/trench coats, all trousers/shorts front pockets, rear/ cargo pockets on appropriate trousers and shorts, pullover/oversized hoodie kangaroo pocket, leather jacket zipped chest pockets. \\
+Buttons & Button-up shirts, cardigan, denim/leather/bomber/varsity/casual/hooded jackets, winter/trench coats, shorts/trouser waistband buttons, coat/denim flaps. Buttonholes on shirts, jackets, coats, formal/cargo trousers. \\
+Zippers & Zip hoodie, leather jacket (main + two pocket zippers), bomber/casual/hooded jackets, cargo/straight/loose/formal trousers fly (not shorts). \\
+Seams/stitches & Every upper garment: shoulder/side seams; shirts placket/yoke stitch; denim front/side topstitch; jackets/coats stitching; trousers fly/outseam/inseam stitch; footwear side upper stitch. \\
+Collars/lapels & T-shirts neckband; shirts folded/spread button-down; sweaters crew/v-neck/turtleneck; hoodies hoods; jackets folded/lapel/stand; coats broad coat lapels; leather jacket standalone peak lapel. \\
+Cuffs/hems & T-shirt sleeve hems; shirts buttoned cuffs; sweaters/hoodies/rib-trim jackets ribbed cuffs/hems; folded trouser hems; elastic waistbands; all waistbands/hems. \\
+Drawstrings/hoods & Pullover hoodie, zip hoodie, oversized hoodie, hooded jacket; ornamented fringed wool scarf. \\
+Folds/pleats & Sweater drape folds; hoodie waist folds; straight/loose/formal trouser front pleats; cargo knee folds; optional decorative folds. \\
+Panels & Shirt yoke; denim yoke/chest panels; leather/casual shoulder panels; coat front/back panels; cargo knee reinforcement; footwear side/toe/shaft panels. \\
+Footwear & All seven shoes/boots (running, low/high sneaker, casual, formal, ankle/work boots) receive tongue, laces, toe cap, heel, side/ankle panels and upper stitching; high-top/boots keep raised shafts and shaft panels. \\
+Fringe/trim & Wool scarf fringed tails; belt loops on all non-short trousers; shorts use waistband/elastic profiles. \\
+\bottomrule
+\end{longtable}
+
+\section{UI integration}
+
+The Phase 7 Clothes Lab inspector's contextual ``Garment Geometry \&
+Construction Details'' section derives controls from the selected garment's
+actual component list: pocket type/dimensions/flap/opening/angle, button
+spacing/radius/rows/style/buttonholes, zipper width/length/style/teeth/
+openness/offset, seam path/style/width/depth/stitch length/count, panel
+type/dimensions/thickness/offset/curve, fold/pleat parameters, drawstring
+length/thickness/separation/aglets/eyelets, belt loop count/dimensions, lapel
+style/height/width/spread, scarf fringe, and shoe tongue/laces/toe cap/heel/
+panel controls. Only components actually present on the selected garment are
+shown (for example no sleeve controls for a belt and no pleat controls for a
+cargo trouser without a pleat component). Changes use the existing
+\code{GarmentInstanceConfig::geometryOverrides} mechanism and refit only the
+selected garment/preview; reset-to-default removes only that garment's
+overrides. The inspector also exposes a Detail LOD selector.
+
+\section{Detail LOD and SDF safety}
+
+\code{GarmentDetailLod} defines Close/Normal/Distant policy with a deterministic
+projected-height selector (\code{garmentProjectedHeightPixels},
+\code{garmentDetailLodForDistance}). The builder filters component parameters
+per LOD:
+\begin{itemize}
+\item Close: all details, buttonholes, zipper teeth, all stitch dashes, all
+  laces, eyelets/aglets, full fold counts.
+\item Normal: micro holes/teeth/eyelets removed; stitch dashes capped at 4;
+  shoe lace rows capped at 4.
+\item Distant: pure topstitch seam components and belt loops removed;
+  button/zipper/fold/pleat/lace counts simplified; drawstring aglets/eyelets
+  simplified; rib/elastic micro-ridges simplified. Major collars, lapels,
+  hoods, pockets, flaps, panels, cuffs, hems, seams (structural), sole, upper,
+  shaft, tongue, toe cap, heel, side panels, laces (minimal) and silhouette
+  bounds are preserved.
+\end{itemize}
+The LOD is implemented as a filtered copy of the same definitions through
+the same builder; all output remains conservative SDF primitive geometry with
+the existing group BVH and conservative raymarch step convention. Outfit
+runtime exposes \code{setDetailLod()} and invalidates only fitted caches.
+CPU tests verify monotonic primitive reduction, preserved major groups and
+silhouette bounds, deterministic rebuilding and runtime refits.
+
+\section{Animation, fitting, layering and serialization}
+
+All detail primitives are assigned to their component group and receive the
+same bone bindings as the parent region (Shoulder/Chest/Spine/Neck/Head/
+Wrist/Hip/Knee/Ankle/hand/foot etc). Fitting recomputes body-relative
+placement every time body proportions/fit profile changes; tests verify
+pocket positions follow broader/taller body proportions and that refitting
+preserves detail groups. Deformation tests with raised arms, bent elbows,
+torso twist and bent hip/knee confirm pockets, buttons, panels, cargo
+pockets/knee panels and boot laces/shaft panels stay attached and move.
+Layering remains governed by outfit runtime visibility/layer ordering; details
+cannot bypass garment-level hiding or inter-garment clearance.
+
+Serialization reuses existing \code{GarmentDocument}/\code{GarmentDefinition}
+(\code{vulkan-clothing} v1) component schema, which already round-trips
+arbitrary component IDs, types and numeric parameters; the new type keys are
+backward compatible with earlier document versions and unknown types are
+rejected on load. Outfit \code{geometryOverrides} (key
+\code{<componentId>/<parameter>}) are already serialized in
+\code{vulkan-outfit} v1; tests verify detail overrides survive
+\code{.vkoutfit} round-trips. No transient GPU/buffer/acceleration data is
+serialized.
+
+\section{Validation and limitations}
+
+CPU runner \fpath{scripts/test_clothes_lab.sh phase8} compiles and runs
+\fpath{tests/clothes_lab_details_test.cpp}: \textbf{322 checks, 0 failures}.
+It covers component type keys, all reusable detail builders, six pocket
+styles, button rows/buttonholes, zipper teeth/openness, seam/stitch paths,
+eight collar styles, lapel, five cuff styles, belt loops, folds/pleats,
+drawstring eyelets, hood, scarf fringe, all footwear components, catalogue
+application mapping, fit response, outfit deformation attachment, detail
+serialization/malformed rejection, outfit override round-trip, Detail LOD
+monotonic simplification and controller contextual controls. A validation
+scene recipe was added at \fpath{assets/clothes/validation/details-validation.vkscene}
+with the detailed garments, close-up views, poses and LOD settings.
+
+Limitations (explicit): this phase implements procedural geometric detail and
+material-slot assignment, not real cloth simulation, physical fastening,
+fabric tearing, individual fibre/thread geometry or interior pocket contents.
+Micro patterns/stitches are bounded SDF primitives or material-driven shading,
+not per-fibre models. GPU visual captures of the detailed garments/close-up
+views are not yet available in this report (deferred); compile/CPU checks do
+not substitute for visual validation. Fabric-dependent shader appearance remains pending
+a separately validated compile-safe shader path; the current shared shader
+sources match the committed safe baseline.
+
+\end{document}

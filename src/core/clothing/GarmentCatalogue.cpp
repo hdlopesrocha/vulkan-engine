@@ -164,13 +164,23 @@ void addLegHem(GarmentDefinition& def, float height = 0.018f,
 }
 
 void addCollar(GarmentDefinition& def, float style, float height,
-               const std::string& mat = "body") {
-    GarmentComponent& c = addComponent(def, "collar",
+               const std::string& mat = "body", float openingWidth = 0.0f,
+               float lapelWidth = 0.0f, float lapelLength = 0.0f,
+               float spread = 16.0f, bool buttons = false) {
+    std::string id = "collar";
+    int suffix = 0;
+    while (def.findComponent(id)) id = "collar" + std::to_string(++suffix);
+    GarmentComponent& c = addComponent(def, id,
                                        GarmentComponentType::Collar, "neck",
                                        false, mat);
     c.mirrored = false;
     c.setParameter("style", style);
     c.setParameter("height", height);
+    if (openingWidth > 0.0f) c.setParameter("openingWidth", openingWidth);
+    if (lapelWidth > 0.0f) c.setParameter("lapelWidth", lapelWidth);
+    if (lapelLength > 0.0f) c.setParameter("lapelLength", lapelLength);
+    if (spread != 16.0f) c.setParameter("spread", spread);
+    if (buttons) c.setParameter("buttons", 1.0f);
 }
 
 void addFrontOpening(GarmentDefinition& def, float width = 0.026f,
@@ -186,7 +196,8 @@ void addFrontOpening(GarmentDefinition& def, float width = 0.026f,
 void addButtons(GarmentDefinition& def, float spacing = 0.085f,
                 float radius = 0.0085f, float startOffset = 0.10f,
                 int rows = 1, float columnSpacing = 0.03f,
-                const std::string& parent = "torso") {
+                const std::string& parent = "torso", int style = 0,
+                bool buttonholes = false, int count = 0) {
     std::string id = "buttons";
     int suffix = 0;
     while (def.findComponent(id)) id = "buttons" + std::to_string(++suffix);
@@ -200,23 +211,45 @@ void addButtons(GarmentDefinition& def, float spacing = 0.085f,
     c.setParameter("startOffset", startOffset);
     c.setParameter("rows", static_cast<float>(rows));
     c.setParameter("columnSpacing", columnSpacing);
+    if (style != 0) c.setParameter("style", static_cast<float>(style));
+    if (buttonholes) c.setParameter("buttonholes", 1.0f);
+    if (count > 0) c.setParameter("count", static_cast<float>(count));
 }
 
 void addZipper(GarmentDefinition& def, const std::string& parent = "torso",
-               float width = 0.014f) {
-    GarmentComponent& c = addComponent(def, "zipper",
-                                       GarmentComponentType::Zipper, "torso",
-                                       false, "trim");
-    c.mirrored = false;
+               float width = 0.014f, const std::string& id = "zipper",
+               int style = 0, bool teeth = false, float offsetX = 0.0f,
+               float length = 0.0f, float startOffset = 0.025f,
+               float openness = 0.0f, const std::string& materialSlot = "trim",
+               bool mirrored = false, const std::string& attachment = "torso") {
+    int suffix = 0;
+    std::string uniqueId = id;
+    while (def.findComponent(uniqueId)) uniqueId = id + std::to_string(++suffix);
+    GarmentComponent& c = addComponent(def, uniqueId,
+                                       GarmentComponentType::Zipper, attachment,
+                                       mirrored, materialSlot);
     c.parentComponent = parent;
     c.setParameter("width", width);
+    if (style != 0) c.setParameter("style", static_cast<float>(style));
+    if (teeth) {
+        c.setParameter("teeth", 1.0f);
+        c.setParameter("toothCount", 6.0f);
+    }
+    if (std::abs(offsetX) > 1.0e-5f) c.setParameter("offsetX", offsetX);
+    if (length > 0.0f) c.setParameter("length", length);
+    if (std::abs(startOffset - 0.025f) > 1.0e-5f)
+        c.setParameter("startOffset", startOffset);
+    if (openness != 0.0f) c.setParameter("openness", openness);
 }
 
 void addPocket(GarmentDefinition& def, const std::string& id,
                const std::string& attachment, const std::string& parent,
                bool mirrored, float width, float height, float offsetY,
                float offsetX = 0.0f, int face = 0,
-               const std::string& mat = "body") {
+               const std::string& mat = "body", int style = 0,
+               float flapHeight = 0.0f, bool flapButton = false,
+               float cornerRadius = 0.12f, float openingWidth = 0.0f,
+               bool topStitch = false, float angleDeg = 0.0f) {
     GarmentComponent& c = addComponent(def, id,
                                        GarmentComponentType::PocketPatch,
                                        attachment, mirrored, mat);
@@ -224,9 +257,17 @@ void addPocket(GarmentDefinition& def, const std::string& id,
     if (!parent.empty()) c.parentComponent = parent;
     c.setParameter("width", width);
     c.setParameter("height", height);
+    c.setParameter("depth", style == 4 ? 0.022f : 0.016f);
     c.setParameter("offsetY", offsetY);
     c.setParameter("offsetX", offsetX);
     c.setParameter("face", static_cast<float>(face));
+    if (style != 0) c.setParameter("style", static_cast<float>(style));
+    if (flapHeight > 0.0f) c.setParameter("flapHeight", flapHeight);
+    if (flapButton) c.setParameter("flapButton", 1.0f);
+    if (cornerRadius != 0.12f) c.setParameter("cornerRadius", cornerRadius);
+    if (openingWidth > 0.0f) c.setParameter("openingWidth", openingWidth);
+    if (topStitch) c.setParameter("topStitch", 1.0f);
+    if (angleDeg != 0.0f) c.setParameter("angleDeg", angleDeg);
 }
 
 void addHood(GarmentDefinition& def, float scale = 1.0f,
@@ -235,6 +276,108 @@ void addHood(GarmentDefinition& def, float scale = 1.0f,
                                        "head", false, mat);
     c.mirrored = false;
     c.setParameter("volumeScale", scale);
+}
+
+void addSeamDetail(GarmentDefinition& def, const std::string& id, int path,
+                   int style, const std::string& parent,
+                   const std::string& attachment, bool mirrored,
+                   float width = 0.004f, float depth = 0.0025f,
+                   const std::string& mat = "trim") {
+    GarmentComponent& c = addComponent(def, id, GarmentComponentType::Seam,
+                                       attachment, mirrored, mat);
+    c.parentComponent = parent;
+    c.setParameter("path", static_cast<float>(path));
+    c.setParameter("style", static_cast<float>(style));
+    c.setParameter("width", width);
+    c.setParameter("depth", depth);
+    if (style >= 1) {
+        c.setParameter("stitchLength", 0.008f);
+        c.setParameter("dashes", 6.0f);
+    }
+}
+
+void addPanelDetail(GarmentDefinition& def, const std::string& id, int style,
+                    const std::string& parent, const std::string& attachment,
+                    bool mirrored, float width, float height, float offsetY,
+                    float offsetX = 0.0f, int face = 0,
+                    const std::string& mat = "body", float thickness = 0.006f,
+                    float corner = 0.14f) {
+    GarmentComponent& c = addComponent(def, id, GarmentComponentType::Panel,
+                                       attachment, mirrored, mat);
+    c.parentComponent = parent;
+    c.setParameter("style", static_cast<float>(style));
+    c.setParameter("width", width);
+    c.setParameter("height", height);
+    c.setParameter("thickness", thickness);
+    c.setParameter("offsetY", offsetY);
+    c.setParameter("offsetX", offsetX);
+    c.setParameter("cornerRadius", corner);
+    c.setParameter("face", static_cast<float>(face));
+}
+
+void addFoldDetail(GarmentDefinition& def, const std::string& id,
+                   GarmentComponentType type, const std::string& parent,
+                   const std::string& attachment, int count, float depth,
+                   float width, float length, float spacing,
+                   float offsetY, float orientationDeg = 0.0f,
+                   int face = 0, const std::string& mat = "body") {
+    GarmentComponent& c = addComponent(def, id, type, attachment, false, mat);
+    c.parentComponent = parent;
+    c.setParameter("count", static_cast<float>(count));
+    c.setParameter("depth", depth);
+    c.setParameter("width", width);
+    c.setParameter("length", length);
+    c.setParameter("spacing", spacing);
+    c.setParameter("offsetY", offsetY);
+    c.setParameter("orientationDeg", orientationDeg);
+    c.setParameter("face", static_cast<float>(face));
+}
+
+void addDrawstringDetail(GarmentDefinition& def, const std::string& parent,
+                         float length = 0.20f, float thickness = 0.004f,
+                         float separation = 0.070f) {
+    GarmentComponent& c = addComponent(def, "drawstring",
+                                       GarmentComponentType::Drawstring, "neck",
+                                       false, "trim");
+    c.parentComponent = parent;
+    c.setParameter("length", length);
+    c.setParameter("thickness", thickness);
+    c.setParameter("separation", separation);
+    c.setParameter("agletLength", 0.024f);
+    c.setParameter("eyelets", 1.0f);
+}
+
+void addBeltLoopDetail(GarmentDefinition& def, const std::string& parent,
+                       int count = 5, float width = 0.014f,
+                       float height = 0.046f, const std::string& mat = "body") {
+    std::string id = "beltloops";
+    int suffix = 0;
+    while (def.findComponent(id)) id = "beltloops" + std::to_string(++suffix);
+    GarmentComponent& c = addComponent(def, id,
+                                       GarmentComponentType::BeltLoop, "waist",
+                                       false, mat);
+    c.parentComponent = parent;
+    c.setParameter("count", static_cast<float>(count));
+    c.setParameter("width", width);
+    c.setParameter("height", height);
+    c.setParameter("thickness", 0.004f);
+}
+
+void addLapelDetail(GarmentDefinition& def, int style, float height = 0.16f,
+                    float width = 0.060f, float spreadDeg = 18.0f,
+                    float openingWidth = 0.0f, const std::string& mat = "body",
+                    bool buttons = false) {
+    GarmentComponent& c = addComponent(def, "lapel",
+                                       GarmentComponentType::Lapel, "neck",
+                                       false, mat);
+    c.parentComponent = "torso";
+    c.setParameter("style", static_cast<float>(style));
+    c.setParameter("height", height);
+    c.setParameter("width", width);
+    c.setParameter("thickness", 0.006f);
+    c.setParameter("spread", spreadDeg);
+    c.setParameter("openingWidth", openingWidth);
+    if (buttons) c.setParameter("buttons", 1.0f);
 }
 
 void addWaistband(GarmentDefinition& def, float height = 0.045f,
@@ -353,9 +496,217 @@ GarmentDefinition addFullTop(const std::string& id, const std::string& name,
         addButtons(def, buttonSpacing, 0.0085f, 0.10f, buttonRows,
                    0.032f, "torso");
     if (zipper) addZipper(def, "torso");
-    if (withPocket)
-        addPocket(def, pocketId, "torso", "torso", false, 0.16f, 0.12f, 0.20f,
-                  0.0f, 0, "body");
+    if (withPocket) {
+        int pocketStyle = 0;
+        float flap = 0.0f;
+        bool flapButton = false;
+        float corner = 0.12f;
+        float opening = 0.0f;
+        bool topStitch = false;
+        float angleDeg = 0.0f;
+        if (subcat == GarmentSubcategory::Shirt) {
+            pocketStyle = 0;
+            flap = 0.034f;
+            topStitch = true;
+            corner = 0.10f;
+        } else if (subcat == GarmentSubcategory::Hoodie ||
+                   subcat == GarmentSubcategory::Sweatshirt) {
+            pocketStyle = pocketId.find("kangaroo") != std::string::npos ? 4 : 0;
+            corner = 0.22f;
+        } else if (subcat == GarmentSubcategory::Coat) {
+            pocketStyle = 0;
+            flap = 0.045f;
+            flapButton = true;
+            topStitch = true;
+            corner = 0.10f;
+        } else if (subcat == GarmentSubcategory::Jacket) {
+            if (id.find("leather") != std::string::npos) {
+                pocketStyle = 1;
+                opening = 0.12f;
+                angleDeg = 8.0f;
+            } else {
+                pocketStyle = 0;
+                flap = 0.042f;
+                flapButton = id.find("denim") != std::string::npos ||
+                             id.find("varsity") != std::string::npos;
+                topStitch = id.find("denim") != std::string::npos;
+                corner = 0.09f;
+            }
+        }
+        const bool pocketMirrored = subcat == GarmentSubcategory::Shirt ||
+                                    subcat == GarmentSubcategory::Jacket ||
+                                    subcat == GarmentSubcategory::Coat;
+        addPocket(def, pocketId, "torso", "torso", pocketMirrored, 0.16f,
+                  0.12f, 0.20f, 0.0f, 0, "body", pocketStyle, flap,
+                  flapButton, corner, opening, topStitch, angleDeg);
+    }
+
+    // ── Reusable construction details (Phases 8+) ────────────────────────
+    if (!def.findMaterialSlot("trim")) {
+        def.materialSlots.push_back(makeSlot("trim", "polyester",
+                                             glm::vec3(0.24f, 0.24f, 0.25f)));
+    }
+    // Every upper garment gets lightweight shoulder and side seams.
+    addSeamDetail(def, "seam.shoulder", 0, 0, "torso", "shoulders", true,
+                  0.0040f, 0.0025f, "trim");
+    addSeamDetail(def, "seam.side", 1, 0, "torso", "torso", true,
+                  0.0035f, 0.0022f, "body");
+    if (subcat == GarmentSubcategory::TShirt) {
+        // Crew/V-neck neckband and paired sleeve hems.
+        if (!def.findComponent("collar"))
+            addCollar(def, 0.0f, 0.018f, "body", 0.0f, 0.0f, 0.0f, 16.0f,
+                      false);
+        GarmentComponent& sleeveHem = addComponent(
+            def, "sleeve_hem", GarmentComponentType::Hem, "upper_arm", true,
+            "body");
+        sleeveHem.parentComponent = "sleeve";
+        sleeveHem.setParameter("height", 0.015f);
+        sleeveHem.setParameter("style", 0.0f);
+        addSeamDetail(def, "stitch.hem", 6, 1, "torso", "torso", false,
+                      0.0025f, 0.0018f, "body");
+    }
+    if (subcat == GarmentSubcategory::Shirt) {
+        if (GarmentComponent* collarComp = def.findComponent("collar")) {
+            const bool formal = collarStyle >= 2;
+            collarComp->setParameter("style", formal ? 4.0f : 1.0f);
+            collarComp->setParameter("openingWidth", 0.035f);
+            collarComp->setParameter("lapelWidth", 0.048f);
+            collarComp->setParameter("spread", formal ? 14.0f : 18.0f);
+            if (formal) collarComp->setParameter("buttons", 1.0f);
+        }
+        if (GarmentComponent* buttonsComp = def.findComponent("buttons")) {
+            buttonsComp->setParameter("style", 1.0f);
+            buttonsComp->setParameter("buttonholes", 1.0f);
+        }
+        if (GarmentComponent* cuffComp = def.findComponent("cuff")) {
+            cuffComp->setParameter("style", 1.0f);
+            cuffComp->setParameter("buttonCount", 1.0f);
+        }
+        addPanelDetail(def, "panel.yoke", 1, "torso", "torso", false,
+                       0.34f, 0.10f, 0.035f, 0.0f, 1, "body", 0.004f, 0.08f);
+        addSeamDetail(def, "stitch.placket", 6, 1, "torso", "torso", false,
+                      0.0030f, 0.0020f, "trim");
+        addSeamDetail(def, "stitch.yoke", 7, 1, "torso", "shoulders", true,
+                      0.0028f, 0.0018f, "trim");
+    }
+    if (subcat == GarmentSubcategory::Sweater) {
+        if (GarmentComponent* cuffComp = def.findComponent("cuff"))
+            cuffComp->setParameter("style", 3.0f);
+        if (GarmentComponent* hemComp = def.findComponent("hem")) {
+            hemComp->setParameter("style", 3.0f);
+            hemComp->setParameter("ribbingScale", 1.1f);
+        }
+        addFoldDetail(def, "fold.drape", GarmentComponentType::Fold,
+                      "torso", "torso", 3, 0.007f, 0.030f, 0.34f, 0.11f,
+                      0.035f, 0.0f, 0, "body");
+    }
+    if (subcat == GarmentSubcategory::Hoodie ||
+        subcat == GarmentSubcategory::Sweatshirt) {
+        if (GarmentComponent* cuffComp = def.findComponent("cuff"))
+            cuffComp->setParameter("style", 3.0f);
+        if (GarmentComponent* hemComp = def.findComponent("hem"))
+            hemComp->setParameter("style", 3.0f);
+        if (GarmentComponent* pocketComp = def.findComponent(pocketId))
+            pocketComp->setParameter("style", 4.0f);
+        if (withHood) addDrawstringDetail(def, "hood", 0.21f, 0.0042f, 0.072f);
+        if (GarmentComponent* zipComp = def.findComponent("zipper")) {
+            zipComp->setParameter("style", 1.0f);
+            zipComp->setParameter("teeth", 1.0f);
+            zipComp->setParameter("toothCount", 6.0f);
+        }
+        addFoldDetail(def, "fold.waist", GarmentComponentType::Fold,
+                      "torso", "torso", 2, 0.006f, 0.030f, 0.16f, 0.13f,
+                      0.28f, 0.0f, 0, "body");
+    }
+    if (subcat == GarmentSubcategory::Jacket ||
+        subcat == GarmentSubcategory::Coat) {
+        if (GarmentComponent* buttonsComp = def.findComponent("buttons")) {
+            const bool coat = subcat == GarmentSubcategory::Coat;
+            buttonsComp->setParameter("style", coat ? 2.0f : 1.0f);
+            buttonsComp->setParameter("buttonholes", 1.0f);
+        }
+        if (GarmentComponent* cuffComp = def.findComponent("cuff")) {
+            const bool rib = ribTrim;
+            cuffComp->setParameter("style", rib ? 3.0f : 1.0f);
+            if (!rib) cuffComp->setParameter("buttonCount", 1.0f);
+        }
+        if (GarmentComponent* hemComp = def.findComponent("hem")) {
+            if (ribTrim) hemComp->setParameter("style", 3.0f);
+            else if (subcat == GarmentSubcategory::Coat)
+                hemComp->setParameter("style", 0.0f);
+        }
+        if (GarmentComponent* zipComp = def.findComponent("zipper")) {
+            zipComp->setParameter("style", 1.0f);
+            zipComp->setParameter("teeth", 1.0f);
+            zipComp->setParameter("toothCount", 7.0f);
+            zipComp->setParameter("style", 1.0f);
+        }
+        if (subcat == GarmentSubcategory::Coat) {
+            if (GarmentComponent* collarComp = def.findComponent("collar")) {
+                collarComp->setParameter("style", 6.0f);
+                collarComp->setParameter("openingWidth", 0.060f);
+                collarComp->setParameter("lapelWidth", 0.072f);
+                collarComp->setParameter("lapelLength", 0.21f);
+                collarComp->setParameter("spread", 22.0f);
+                collarComp->setParameter("buttons", 1.0f);
+            }
+            addPanelDetail(def, "panel.front", 0, "torso", "torso", true,
+                           0.16f, 0.42f, 0.05f, 0.085f, 0, "body", 0.005f,
+                           0.10f);
+            addPanelDetail(def, "panel.back", 1, "torso", "torso", false,
+                           0.26f, 0.46f, 0.05f, 0.0f, 1, "body", 0.005f,
+                           0.08f);
+            addSeamDetail(def, "stitch.coat", 7, 1, "torso", "torso", false,
+                          0.0032f, 0.0020f, "trim");
+        } else if (id.find("denim") != std::string::npos) {
+            if (GarmentComponent* collarComp = def.findComponent("collar")) {
+                collarComp->setParameter("style", 1.0f);
+                collarComp->setParameter("openingWidth", 0.04f);
+            }
+            addPanelDetail(def, "panel.yoke", 1, "torso", "torso", false,
+                           0.32f, 0.105f, 0.035f, 0.0f, 1, "body", 0.0045f,
+                           0.08f);
+            addPanelDetail(def, "panel.chest", 0, "torso", "torso", true,
+                           0.135f, 0.14f, 0.14f, 0.075f, 0, "body", 0.004f,
+                           0.10f);
+            addSeamDetail(def, "stitch.denim.front", 6, 1, "torso", "torso",
+                          false, 0.0030f, 0.0018f, "trim");
+            addSeamDetail(def, "stitch.denim.side", 7, 1, "torso", "torso",
+                          true, 0.0030f, 0.0018f, "trim");
+        } else if (id.find("leather") != std::string::npos) {
+            if (GarmentComponent* collarComp = def.findComponent("collar")) {
+                collarComp->setParameter("style", 2.0f);
+                collarComp->setParameter("openingWidth", 0.045f);
+            }
+            addLapelDetail(def, 1, 0.17f, 0.060f, 20.0f, 0.04f, "body", true);
+            if (GarmentComponent* zipComp = def.findComponent("zipper")) {
+                zipComp->setParameter("style", 1.0f);
+                zipComp->setParameter("teeth", 1.0f);
+                zipComp->setParameter("toothCount", 7.0f);
+                zipComp->setParameter("offsetX", 0.0f);
+            }
+            addZipper(def, "torso", 0.010f, "zipper.pocket.left", 1, true,
+                      -0.105f, 0.115f, 0.255f, 0.0f, "trim", false, "torso");
+            addZipper(def, "torso", 0.010f, "zipper.pocket.right", 1, true,
+                      0.105f, 0.115f, 0.255f, 0.0f, "trim", false, "torso");
+            addPanelDetail(def, "panel.shoulder", 2, "torso", "shoulders",
+                           true, 0.075f, 0.13f, 0.025f, 0.13f, 0, "body",
+                           0.0045f, 0.12f);
+            GarmentComponent& belt = addComponent(
+                def, "waist_adjuster", GarmentComponentType::BeltBand,
+                "waist", false, "body");
+            belt.setParameter("height", 0.026f);
+            belt.setParameter("radialThickness", 0.0045f);
+            addSeamDetail(def, "stitch.jacket", 7, 1, "torso", "torso", true,
+                          0.0028f, 0.0017f, "trim");
+        } else {
+            addPanelDetail(def, "panel.shoulder", 2, "torso", "shoulders",
+                           true, 0.095f, 0.11f, 0.02f, 0.14f, 0, "trim",
+                           0.004f, 0.12f);
+            addSeamDetail(def, "stitch.jacket", 7, 1, "torso", "torso", true,
+                          0.0028f, 0.0017f, "trim");
+        }
+    }
     return def;
 }
 
@@ -403,6 +754,89 @@ GarmentDefinition addTrousersDef(const std::string& id, const std::string& name,
         c.setParameter("radius", 0.009f);
         c.setParameter("startOffset", 0.045f);
         c.setParameter("count", 1.0f);
+        c.setParameter("style", 1.0f);
+        c.setParameter("buttonholes", 1.0f);
+    }
+    // ── Reusable trouser construction details ───────────────────────────
+    const bool formalTrousers = id.find("formal") != std::string::npos;
+    const bool shorts = subcat == GarmentSubcategory::Shorts;
+    const bool elastic = id.find("athletic") != std::string::npos ||
+                         (id.find("casual") != std::string::npos && shorts);
+    if (GarmentComponent* waist = def.findComponent("waistband")) {
+        if (elastic) {
+            waist->setParameter("style", 4.0f);
+            waist->setParameter("height", 0.052f);
+        } else {
+            waist->setParameter("style", formalTrousers ? 0.0f : 0.0f);
+        }
+    }
+    if (GarmentComponent* hem = def.findComponent("hem")) {
+        if (!shorts && !elastic)
+            hem->setParameter("style", id.find("cargo") != std::string::npos
+                                           ? 1.0f : 0.0f);
+    }
+    // Pocket styles: inset front pockets, rear welt/patch, cargo bellows.
+    if (GarmentComponent* front = def.findComponent("pocket.front")) {
+        front->setParameter("style", 2.0f);
+        front->setParameter("openingWidth", 0.085f);
+        front->setParameter("cornerRadius", 0.10f);
+        front->setParameter("topStitch", 1.0f);
+        if (shorts) {
+            front->setParameter("width", 0.10f);
+            front->setParameter("height", 0.10f);
+            front->setParameter("offsetY", 0.065f);
+        }
+    }
+    if (GarmentComponent* rear = def.findComponent("pocket.rear")) {
+        if (formalTrousers) {
+            rear->setParameter("style", 1.0f);
+            rear->setParameter("openingWidth", 0.11f);
+            rear->setParameter("angleDeg", 0.0f);
+        } else {
+            rear->setParameter("style", 0.0f);
+            rear->setParameter("flapHeight", 0.032f);
+            rear->setParameter("flapButton", 1.0f);
+            rear->setParameter("topStitch", 1.0f);
+            rear->setParameter("cornerRadius", 0.10f);
+        }
+    }
+    if (GarmentComponent* cargo = def.findComponent("pocket.cargo")) {
+        cargo->setParameter("style", 3.0f);
+        cargo->setParameter("width", 0.16f);
+        cargo->setParameter("height", 0.17f);
+        cargo->setParameter("depth", 0.026f);
+        cargo->setParameter("bellows", 0.016f);
+        cargo->setParameter("flapHeight", 0.050f);
+        cargo->setParameter("flapButton", 1.0f);
+        cargo->setParameter("topStitch", 1.0f);
+        cargo->setParameter("cornerRadius", 0.13f);
+        cargo->setParameter("offsetX", 0.0f);
+    }
+    if (!shorts) {
+        addZipper(def, "pelvis", 0.012f, "zipper.fly", 1, true, 0.0f, 0.13f,
+                  0.020f, 0.0f, "trim", false, "waist");
+        addSeamDetail(def, "seam.fly", 6, 0, "pelvis", "waist", false,
+                      0.0032f, 0.0022f, "trim");
+        addSeamDetail(def, "seam.outseam", 4, 0, "", "thigh", true,
+                      0.0040f, 0.0024f, "body");
+        addSeamDetail(def, "seam.inseam", 3, 0, "", "thigh", true,
+                      0.0036f, 0.0022f, "body");
+        addSeamDetail(def, "stitch.outseam", 4, 1, "", "thigh", true,
+                      0.0026f, 0.0018f, "trim");
+        addBeltLoopDetail(def, "waistband", 5, 0.014f, 0.046f, "body");
+        if (formalTrousers || id.find("straight") != std::string::npos ||
+            id.find("loose") != std::string::npos) {
+            addFoldDetail(def, "pleat.front", GarmentComponentType::Pleat, "",
+                          "waist", 2, 0.014f, 0.020f, 0.20f, 0.050f,
+                          0.020f, 0.0f, 0, "body");
+        }
+        if (id.find("cargo") != std::string::npos) {
+            addPanelDetail(def, "panel.knee", 5, "", "knee", true, 0.125f,
+                           0.17f, 0.0f, 0.0f, 0, "body", 0.0050f, 0.18f);
+            addFoldDetail(def, "fold.knee", GarmentComponentType::Fold, "",
+                          "knee", 2, 0.006f, 0.024f, 0.12f, 0.085f, 0.075f,
+                          12.0f, 0, "body");
+        }
     }
     return def;
 }
@@ -783,7 +1217,7 @@ GarmentCatalogue buildBuiltinCatalogue() {
         "Slim formal trousers with high-rise waistband, tapered leg and clean front pockets.",
         "design.trousers.formal", GarmentFitProfile::Fitted, 0.0016f, "wool",
         glm::vec3(0.14f, 0.14f, 0.16f), 0.19f, 0.034f, 0.85f, 0.98f, 0.98f, 0.94f,
-        0.90f, 0.86f, false, false, true, "body"), trouserMaterials,
+        0.90f, 0.86f, false, true, true, "body"), trouserMaterials,
         {"formal"});
 
     // --- Footwear (7) ---------------------------------------------------
@@ -812,6 +1246,78 @@ GarmentCatalogue buildBuiltinCatalogue() {
         def.materialSlots.push_back(makeSlot("sole", soleProfile, soleColor));
         addShoe(def, soleHeight, heelHeight, toeSpring, length, width,
                 upperHeight, toeScale, shaftHeight, "upper", "sole");
+        // ── Reusable footwear construction details ──────────────────────
+        const bool running = id.find("running") != std::string::npos;
+        const bool formal = subcat == GarmentSubcategory::FormalShoes ||
+                            id.find("formal") != std::string::npos;
+        const bool boot = subcat == GarmentSubcategory::Boots ||
+                          shaftHeight > 0.075f;
+        const bool highTop = id.find("high") != std::string::npos;
+        def.materialSlots.push_back(makeSlot(
+            "trim", formal || boot ? "leather" : "synthetic",
+            formal ? glm::vec3(0.07f, 0.065f, 0.06f)
+                   : (running ? glm::vec3(0.84f, 0.86f, 0.88f)
+                              : glm::vec3(0.78f, 0.78f, 0.74f))));
+        auto addShoePart = [&](const std::string& partId,
+                               GarmentComponentType type,
+                               const std::string& mat) -> GarmentComponent& {
+            GarmentComponent& c = addComponent(def, partId, type, "foot", true,
+                                               mat);
+            c.setParameter("soleHeight", soleHeight);
+            c.setParameter("length", length);
+            c.setParameter("width", width);
+            c.setParameter("upperHeight", upperHeight);
+            return c;
+        };
+        GarmentComponent& tongue = addShoePart("tongue",
+            GarmentComponentType::ShoeTongue, "upper");
+        tongue.setParameter("width", width * (formal ? 0.54f : 0.62f));
+        tongue.setParameter("length", length * (boot ? 0.44f : 0.36f));
+        tongue.setParameter("offsetY", boot ? 0.012f : 0.0f);
+        GarmentComponent& laces = addShoePart("laces",
+            GarmentComponentType::ShoeLace, "trim");
+        laces.setParameter("laceCount", formal ? 3.0f : (boot ? 5.0f : 4.0f));
+        laces.setParameter("spacing", running ? 0.012f : 0.014f);
+        laces.setParameter("offsetY", boot ? 0.010f : 0.0f);
+        GarmentComponent& toeCap = addShoePart("toe_cap",
+            GarmentComponentType::ShoeToeCap,
+            running ? "trim" : "upper");
+        toeCap.setParameter("widthScale", running ? 0.96f : 0.90f);
+        toeCap.setParameter("heightScale", running ? 0.64f : 0.58f);
+        toeCap.setParameter("lengthScale", formal ? 0.22f : 0.27f);
+        GarmentComponent& heel = addShoePart("heel",
+            GarmentComponentType::ShoeHeel, "sole");
+        heel.setParameter("height", formal ? 0.022f :
+            (running ? 0.026f : (boot ? heelHeight + 0.008f : 0.016f)));
+        heel.setParameter("widthScale", formal ? 0.64f : 0.70f);
+        heel.setParameter("lengthScale", formal ? 0.20f : 0.24f);
+        GarmentComponent& sidePanel = addShoePart("side_panel",
+            GarmentComponentType::ShoePanel,
+            running || highTop ? "trim" : "upper");
+        sidePanel.setParameter("width", width * (running ? 0.40f : 0.30f));
+        sidePanel.setParameter("height", upperHeight * (boot ? 0.85f : 0.66f));
+        sidePanel.setParameter("thickness", running ? 0.005f : 0.004f);
+        sidePanel.setParameter("offsetZ", running ? 0.03f : 0.015f);
+        if (boot) {
+            GarmentComponent& anklePanel = addShoePart("shaft_panel",
+                GarmentComponentType::ShoePanel, "upper");
+            anklePanel.setParameter("width", width * 0.34f);
+            anklePanel.setParameter("height", upperHeight * 0.62f);
+            anklePanel.setParameter("thickness", 0.0045f);
+            anklePanel.setParameter("offsetY", shaftHeight * 0.30f);
+            anklePanel.setParameter("offsetZ", -0.06f);
+            anklePanel.setParameter("face", 1.0f);
+        }
+        if (running) {
+            GarmentComponent& toePanel = addShoePart("toe_panel",
+                GarmentComponentType::ShoePanel, "trim");
+            toePanel.setParameter("width", width * 0.26f);
+            toePanel.setParameter("height", upperHeight * 0.54f);
+            toePanel.setParameter("thickness", 0.004f);
+            toePanel.setParameter("offsetZ", 0.34f);
+        }
+        addSeamDetail(def, "stitch.shoe", 8, 1, "", "foot", true,
+                      0.0022f, 0.0015f, "trim");
         return def;
     };
     registerShoe(shoeDef(
@@ -959,6 +1465,9 @@ GarmentCatalogue buildBuiltinCatalogue() {
         scarf.setParameter("loopWidth", 0.078f);
         scarf.setParameter("tailLength", 0.26f);
         scarf.setParameter("tailWidth", 0.070f);
+        scarf.setParameter("fringe", 1.0f);
+        scarf.setParameter("fringeCount", 3.0f);
+        scarf.setParameter("fringeLength", 0.036f);
         registerAccessory(def, accessoryMaterials);
     }
     return catalogue;

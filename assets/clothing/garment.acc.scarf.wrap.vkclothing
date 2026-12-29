@@ -98,6 +98,9 @@
           0
         ],
         "parameters": {
+          "fringe": 1,
+          "fringeCount": 3,
+          "fringeLength": 0.035999998450279236,
           "loopWidth": 0.07800000160932541,
           "tailLength": 0.25999999046325684,
           "tailWidth": 0.07000000029802322,

@@ -1,0 +1,273 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 9: Performance Optimization, Quality Assurance and Validation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope, evidence policy and environment}
+
+Phase 9 profiles and optimizes the Clothes Lab pipeline built in Phases 1--8
+without replacing the SDF-first architecture, adding cloth simulation or
+substituting a triangle-mesh clothing path. Every numerical claim below is
+labeled \textbf{measured CPU} (from
+\fpath{logs/clothes-lab/benchmarks/clothes_lab_cpu_benchmark.json}, generated
+by \fpath{scripts/bench_clothes_lab.sh} / \code{phase9-bench} in this
+session), \textbf{unavailable/pending} (GPU measurements and visual captures
+not executed), or a \textbf{target} clearly marked as such. No GPU timing,
+frame-rate or memory number is synthesized.
+
+Measured CPU environment (captured from the machine):
+AMD Ryzen 9 6900HX, 8 cores / 16 logical CPUs, x86\_64, Linux
+6.8.0-155-generic; g++ 13.3.0; Vulkan API 1.4.318 reported by vulkaninfo;
+RADV REMBRANDT (AMD Radeon 680M) present. The CPU benchmark runs without a
+Vulkan device/window and uses \code{-O2} standalone builds. Its JSON output is
+the canonical measurement record; scene/camera/resolution GPU configs are
+specified in \fpath{assets/clothes/validation/performance-validation.vkscene}
+and \fpath{scripts/bench_clothes_lab.sh --gpu}.
+
+\section{Verified Phase 1--8 status at start of Phase 9}
+
+Phases 1--6 were committed before Phase 7. Phase 7 workspace code/UI and
+Phase 8 advanced construction details were verified with CPU contracts and
+committed in the task branch before this phase's optimizations. The actual
+system includes: 52 built-in catalogue entries exported as
+\code{.vkclothing}; reusable SDF garment components (shells, limbs, footwear,
+accessories, pockets, buttons, zippers, seams, panels, folds, pleats,
+drawstrings, belt loops, lapels, footwear details); fitting/clearance
+correction; deformation through the character skeleton; fabric profiles and
+material records; outfit layering/compatibility/serialization; Clothes Lab
+controller/widget workspace; and packed dynamic-SDF garment fields.
+Explicitly incomplete/not yet visually validated at the start of Phase 9:
+GPU visual captures for Phase 7/8, production-scale GPU performance
+measurements, and final GPU validation of fabric-dependent shading (all
+shared shader WIP has been reverted to the committed safe baseline pending a
+separately proven compile-safe implementation). The full \code{GarmentFabric.glsl} shader inclusion that triggered a
+RADV cold-compile segfault was already reverted to a safe baseline (commit
+\code{af22c5d6}); Phase 9 does not estimate GPU cost from CPU timings.
+
+\section{Profiling instrumentation}
+
+\code{ClothesLabProfiler} (\fpath{src/core/clothing/ClothesLabProfile.*})
+records call count, total, last and maximum milliseconds for CPU stages:
+Measurement Extraction, Garment Fitting, Garment Deformation, Outfit
+Dependency Update, Inter-Garment Clearance, Material Resolution, Outfit
+Serialization, Catalogue Filtering, Preview Generation, Render Packing and
+SDF Evaluation. Timers are RAII scoped in \code{OutfitRuntime}
+(\code{fitAllWithAdjustments}, builder fit call, \code{ensureMaterials},
+\code{deformOutfit}, \code{analyzeInterGarmentClearance}),
+\code{ClothesLabController} (measurement extraction, cached catalogue query,
+preview generation, outfit load/save, render packing) and exposed through
+the controller/widget validation readout. Stage timings distinguish CPU work
+from GPU rendering; existing engine GPU profiler and ray-march debug views
+remain the source of GPU/ray-step metrics. Existing counters
+(\code{fitBuildCount}, \code{fitReuseCount}, \code{materialBuildCount},
+\code{materialUpdateCount}, \code{deformationUpdateCount}, deformer
+\code{skippedUnchangedUpdates}, \code{GarmentSdfQueryStats}) supply
+deterministic correctness/performance invariants alongside wall-clock
+measurements.
+
+\section{Reproducible benchmark configuration}
+
+\code{scripts/bench_clothes_lab.sh cpu} compiles and runs
+\fpath{tests/clothes_lab_benchmark_test.cpp} with the fixed reference human
+skeleton/body measurements (1.75 m, standard proportions; same character in
+every scenario) and writes JSON. Scenarios:
+\begin{itemize}
+\item A Basic: T-shirt, regular jeans, low-top sneakers (3 garments).
+\item B Layered: classic shirt, crew sweater, winter coat, straight
+  trousers, ankle boots, wool scarf (6).
+\item C Detailed: classic shirt, denim jacket, leather jacket, cargo
+  trousers, ankle boots, scarf, baseball cap, leather gloves (8; includes
+  detailed pockets/buttons/zippers/seams/panels/footwear/accessories).
+\item C-distant: same detailed outfit with Distant detail LOD.
+\item D Animated: 30-frame in-place walking sequence on the detailed outfit;
+  compares optimized \code{deformOutfit} against a forced per-frame
+  \code{fitAll+deformOutfit} baseline mimicking the pre-optimization call
+  pattern; also measures repeated identical-pose updates.
+\item E Catalogue/UI: 600 filter/search/category/fit/material queries over
+  the 52-entry catalogue, preview generation over five garments and ten
+  equip/remove cycles through \code{ClothesLabController}.
+\end{itemize}
+Additional benchmark blocks measure material edits (50 edits), detail LOD
+builds on the denim jacket, CPU SDF grid evaluation (2025 samples), and
+outfit serialization/deserialization (50 iterations). The scene/config
+artifact \fpath{assets/clothes/validation/performance-validation.vkscene}
+lists all scenarios, ten proportion variants, nine animation states, twelve
+viewpoints and debug controls; \fpath{assets/scenes/clothes-lab.vkscene}
+references it. \code{scripts/bench_clothes_lab.sh gpu} records a real locked
+Maximum run when executed; GPU timings/captures are \textbf{pending/not
+included} in the numbers below.
+
+\section{Measured CPU results}
+
+\subsection{Scenario timing and memory}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{L{0.22\textwidth}rrrrrr}
+\toprule
+Scenario & Garments & Fit ms & Deform ms/fr & Pack ms & Validate ms & Total bytes \\
+\midrule
+A Basic & 3 & 0.588 & 0.199 & 0.0147 & 2.14 & 40,880 \\
+B Layered & 6 & 1.179 & 0.408 & 0.0286 & 55.75 & 92,320 \\
+C Detailed & 8 & 1.414 & 0.473 & 0.0369 & 61.01 & 105,904 \\
+C Detailed Distant LOD & 8 & 1.492 & 0.404 & 0.0162 & 60.01 & 82,896 \\
+\bottomrule
+\end{tabular}
+\caption{Measured CPU benchmark (milliseconds unless noted). ``Fit ms'' is
+fresh runtime load+fit median of 3; deformation mean over walking frames;
+Total bytes = garment dynamic-SDF body bytes + shared word bytes, excluding
+the unchanged base character field.}
+\end{table}
+
+Primitive counts were 147 (A), 352 (B), 405 (C) and 267 (C distant), with 3,
+6, 8 and 8 garment body records and 7, 13, 14 and 14 fabric records.
+Representative packed GPU-data sizes are 40.9 KiB (basic), 90.2 KiB
+(layered) and 103.4 KiB (detailed) for garment fields/tables in the existing
+192-byte body and 16-byte word layout; Distant LOD reduces detailed data to
+80.9 KiB while keeping 8 body records and 14 fabric records. These are
+measured word/body counts converted with the existing structures
+(\code{sizeof(DynamicSdfBodyGpu)=192}, \code{vec4=16}); no compression or
+packing layout change was needed.
+
+\subsection{Garment/outfit update optimization}
+
+\code{OutfitRuntime} now tracks a fit-dirty state. Pose-only
+\code{deformOutfit} calls skip the full fit/dependency/material-key loop when
+the fit is clean and all fitted templates are valid; material-only edits are
+refreshed through \code{ensureMaterials} without geometry rebuild. Geometry,
+fit, body, load, layer-order/enable and detail-LOD changes mark fit dirty and
+invalidate the fitted/posed caches. Measured effects:
+\begin{itemize}
+\item Animated detailed outfit (30 walking frames): optimized deformation
+  mean \textbf{0.472 ms/frame} versus forced per-frame fit+deformation
+  \textbf{1.291 ms/frame}, a measured \textbf{2.74$\times$} CPU speedup for
+  the same 30 poses. Fit builds stayed 8 before and after the 30 frames (no
+  geometry rebuild during animation).
+\item Repeated identical pose updates: \textbf{0.156 ms/frame} mean (deformer
+  unchanged-pose skip path).
+\item Material-only edits (50 colour edits with deformation): mean
+  \textbf{0.211 ms/edit}; fit builds stayed 8 before and after, while
+  material builds increased 8 $\rightarrow$ 58 as expected for material
+  refresh only.
+\item Stress fit-edit invariant: changing the inner shirt profile in the
+  6-layer winter outfit rebuilt only 4 affected layers (shirt + dependent
+  layers), not the full outfit or catalogue.
+\end{itemize}
+
+\subsection{Catalogue and UI latency}
+
+Measured through the real controller/catalogue on the 52-entry catalogue:
+600 filter/search/category/fit/material queries took 3.124 ms total
+(\textbf{5.21 $\mu$s/query} including cache invalidation and result list
+regeneration); preview generation averaged \textbf{0.306 ms}; equip/remove
+cycles averaged \textbf{0.656 ms}; controller profiler recorded 6.207 ms over
+606 timed calls for the workload. The visible-entry cache invalidates only
+on filter/favourite/recent mutations; browsing never reconstructs garment
+geometry or rebuilds the catalogue. Preview uses a separate runtime and only
+fits the single preview garment.
+
+\subsection{SDF and detail costs}
+
+CPU SDF grid evaluation on the detailed denim jacket (Close LOD, 2025
+in-box samples) took 5.084 ms total, \textbf{2.51 $\mu$s/eval} on average,
+evaluating \textbf{3.33 groups} and \textbf{7.79 primitives} per sample on
+average through the existing group/primitive BVH. Detail LOD primitive
+counts for the denim jacket are 74 (Close), 62 (Normal) and 46 (Distant);
+measured build times were 0.114 / 0.101 / 0.130 ms (single-run measurements;
+build-time differences at this scale are close to timer noise, so no
+build-speed claim is made). The LOD retains major construction groups and
+silhouette bounds while removing micro holes/teeth/stitches/loops/repeated
+detail counts (validated in Phase 8 tests). Outfit serialization/
+deserialization averaged \textbf{0.029 ms} for a 3,375-byte detailed outfit
+document.
+
+\subsection{Stress, fitting and intersection validation}
+
+\fpath{scripts/test_clothes_lab.sh phase9} runs
+\fpath{tests/clothes_lab_stress_test.cpp}: \textbf{2241 checks, 0 failures}.
+The fitting matrix covered 10 proportion classes (reference, narrow/broad
+shoulders, narrow/broad waist, wide hips, long/short arms, thick
+thighs/calves, long legs; torso-length scaling varied) $\times$ 4 fit profiles
+(Fitted/Regular/Loose/Oversized) $\times$ 2 garment families = 80 fitted
+templates, each deterministically rebuilt and SDF-probed; 216 deformer
+updates covered 9 animation states including neutral, arms raised, arms
+extended, bent elbows, torso rotation, forward bending, squatting, bent knees
+and walking. Layered stress loaded/fitted 30 winter/urban/formal outfit
+instances across all proportion classes and performed articulated layered
+deformation; 8 diagnostic validations produced 57 warnings and 0 blocking
+errors on the exercised combinations. Warnings/errors remain exposed with
+garment/region attribution; no global garment inflation or hiding was added.
+
+\section{GPU, visual and outstanding validation status}
+
+\textbf{Unavailable/pending in this report:} real GPU rendering timings
+(frame time, ray-march iterations, shader/material cost, GPU memory budget),
+web/UI frame rate on Radeon 680M, and visual regression captures for the
+Phase 7/8 detailed garments and Clothes Lab workspace. These were not run/
+captured in this phase's CPU validation pass and are not estimated here.
+The scene/config/scripts above and the view list (front, rear, side,
+three-quarter, torso, shoulder/sleeve, elbow, waist/hip, knee, footwear,
+details, multiple layers) are prepared for locked GPU capture once the
+shared render lock is available; all shared shader changes are reverted to the committed baseline; any future
+fabric shader implementation must first be proven compile-safe in isolation
+under the lock before production GPU/perf claims. The earlier full-fabric and subsequent bounded shader cold-compile failures
+are documented as a reverted shared-shader blocker (baseline commit
+\code{af22c5d6} and safe shared baseline thereafter); the remaining GPU
+smoke/capture and any future compile-safe fabric shader work remain required
+follow-up.
+
+\section{Remaining bottlenecks and limitations}
+
+\begin{itemize}
+\item CPU validation clearance probes (\code{OutfitRuntime::validate}) cost
+  55--61 ms for layered/detailed outfits; it is an on-demand diagnostic,
+  not a per-frame path. Further acceleration could pre-sample region probes
+  or cache by fitted template hashes.
+\item Fit/dependency updates still copy/filter resolved definitions for each
+  garment; the measured fresh-fit cost is small for these outfits, so no
+  risky caching/data-layout rewrite was introduced.
+\item SDF CPU evaluation is a validation reference, not the GPU runtime
+  metric; GPU/ray-march cost, fabric detail LOD shader cost and texture/fabric
+  biological variation must be measured on real hardware.
+\item Detail geometry is bounded procedural SDF geometry, not cloth
+  simulation; micro detail is not per-fibre/per-stitch geometry. LOD build
+  time has not shown a significant monotonic difference at the scale measured.
+\item Visual regression/image diff and appliance capture are pending; no
+  claim of visual appearance equivalence is made from CPU/compile checks.
+\end{itemize}
+
+\end{document}

@@ -26,6 +26,18 @@ const char* garmentComponentTypeKey(GarmentComponentType type) {
         case GarmentComponentType::ButtonRow: return "button_row";
         case GarmentComponentType::PocketPatch: return "pocket_patch";
         case GarmentComponentType::Zipper: return "zipper";
+        case GarmentComponentType::Seam: return "seam";
+        case GarmentComponentType::Panel: return "panel";
+        case GarmentComponentType::Fold: return "fold";
+        case GarmentComponentType::Pleat: return "pleat";
+        case GarmentComponentType::Drawstring: return "drawstring";
+        case GarmentComponentType::BeltLoop: return "belt_loop";
+        case GarmentComponentType::Lapel: return "lapel";
+        case GarmentComponentType::ShoeTongue: return "shoe_tongue";
+        case GarmentComponentType::ShoeLace: return "shoe_lace";
+        case GarmentComponentType::ShoeToeCap: return "shoe_toe_cap";
+        case GarmentComponentType::ShoeHeel: return "shoe_heel";
+        case GarmentComponentType::ShoePanel: return "shoe_panel";
         case GarmentComponentType::Count: break;
     }
     return "unknown";
@@ -55,6 +67,18 @@ const char* garmentComponentTypeDisplayName(GarmentComponentType type) {
         case GarmentComponentType::ButtonRow: return "Button Row";
         case GarmentComponentType::PocketPatch: return "Pocket Patch";
         case GarmentComponentType::Zipper: return "Zipper";
+        case GarmentComponentType::Seam: return "Seam / Stitching";
+        case GarmentComponentType::Panel: return "Reinforced Panel";
+        case GarmentComponentType::Fold: return "Constructed Fold";
+        case GarmentComponentType::Pleat: return "Pleat";
+        case GarmentComponentType::Drawstring: return "Drawstring";
+        case GarmentComponentType::BeltLoop: return "Belt Loop";
+        case GarmentComponentType::Lapel: return "Lapel";
+        case GarmentComponentType::ShoeTongue: return "Shoe Tongue";
+        case GarmentComponentType::ShoeLace: return "Shoe Laces";
+        case GarmentComponentType::ShoeToeCap: return "Shoe Toe Cap";
+        case GarmentComponentType::ShoeHeel: return "Shoe Heel";
+        case GarmentComponentType::ShoePanel: return "Shoe Upper Panel";
         case GarmentComponentType::Count: break;
     }
     return "Unknown";
@@ -88,6 +112,11 @@ bool garmentComponentIsPairedByDefault(GarmentComponentType type) {
         case GarmentComponentType::ShoeShaft:
         case GarmentComponentType::GloveHand:
         case GarmentComponentType::PocketPatch:
+        case GarmentComponentType::ShoeTongue:
+        case GarmentComponentType::ShoeLace:
+        case GarmentComponentType::ShoeToeCap:
+        case GarmentComponentType::ShoeHeel:
+        case GarmentComponentType::ShoePanel:
             return true;
         default:
             return false;

@@ -1,6 +1,7 @@
 #include "src/world/clothing/OutfitRuntime.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <set>
@@ -293,6 +294,20 @@ bool applyGeometryOverrides(const GarmentDefinition& base,
     return true;
 }
 
+struct OutfitProfileScope {
+    ClothesLabProfiler* profiler = nullptr;
+    ClothesLabProfileStage stage = ClothesLabProfileStage::Fitting;
+    std::chrono::steady_clock::time_point start;
+    OutfitProfileScope(ClothesLabProfiler* p, ClothesLabProfileStage s)
+        : profiler(p), stage(s), start(std::chrono::steady_clock::now()) {}
+    ~OutfitProfileScope() {
+        if (!profiler || !profiler->enabled()) return;
+        const double ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        profiler->record(stage, ms);
+    }
+};
+
 }  // namespace
 
 OutfitRuntime::OutfitRuntime(const GarmentCatalogue& catalogue,
@@ -329,11 +344,29 @@ int OutfitRuntime::effectivePriority(const GarmentInstanceConfig& config,
            config.layerPriorityOffset;
 }
 
+bool OutfitRuntime::setDetailLod(GarmentDetailLod lod, std::string* error) {
+    (void)error;
+    if (static_cast<uint32_t>(lod) >=
+        static_cast<uint32_t>(GarmentDetailLod::Count))
+        return false;
+    if (detailLod_ == lod) return true;
+    detailLod_ = lod;
+    fitDirty_ = true;
+    for (auto& [id, entry] : entries_) {
+        (void)id;
+        entry.fittedValid = false;
+        entry.posedValid = false;
+        entry.deformerReady = false;
+    }
+    return true;
+}
+
 void OutfitRuntime::setBody(const GarmentBodyMeasurements& measurements) {
     GarmentBodyMeasurements sanitized = measurements;
     sanitized.sanitize();
     if (sanitized.contentHash() == body_.contentHash()) return;
     body_ = sanitized;
+    fitDirty_ = true;
     layerAdjustments_.clear();
     for (auto& [id, entry] : entries_) {
         (void)id;
@@ -433,6 +466,18 @@ uint32_t OutfitRuntime::bodyRegionMask(const GarmentDefinition& definition) {
             case GarmentComponentType::ButtonRow:
             case GarmentComponentType::PocketPatch:
             case GarmentComponentType::Zipper:
+            case GarmentComponentType::Seam:
+            case GarmentComponentType::Panel:
+            case GarmentComponentType::Fold:
+            case GarmentComponentType::Pleat:
+            case GarmentComponentType::Drawstring:
+            case GarmentComponentType::BeltLoop:
+            case GarmentComponentType::Lapel:
+            case GarmentComponentType::ShoeTongue:
+            case GarmentComponentType::ShoeLace:
+            case GarmentComponentType::ShoeToeCap:
+            case GarmentComponentType::ShoeHeel:
+            case GarmentComponentType::ShoePanel:
                 mask |= attachmentMask(component);
                 break;
             case GarmentComponentType::Count:
@@ -508,6 +553,8 @@ bool OutfitRuntime::validateInstanceConfig(const GarmentInstanceConfig& config,
 bool OutfitRuntime::ensureMaterials(Entry& entry,
                                     const GarmentDefinition& definition,
                                     std::string* error) {
+    OutfitProfileScope profile(&profiler_,
+                               ClothesLabProfileStage::MaterialResolution);
     const uint64_t key = definition.contentHash() ^
                          (materialOverrideHash(entry.config.materialOverrides) *
                           0x9e3779b97f4a7c15ull);
@@ -806,6 +853,7 @@ bool OutfitRuntime::equipConfig(const GarmentInstanceConfig& config,
     Entry entry;
     entry.config = candidate;
     entries_.emplace(candidate.instanceId, std::move(entry));
+    fitDirty_ = true;
     if (report) *report = local;
     return true;
 }
@@ -892,6 +940,7 @@ bool OutfitRuntime::replace(const std::string& instanceId,
     replacement.config = config;
     it->second = std::move(replacement);
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     invalidatePoseCaches();
     if (report) *report = local;
     return true;
@@ -902,6 +951,7 @@ bool OutfitRuntime::remove(const std::string& instanceId) {
     if (it == entries_.end()) return false;
     entries_.erase(it);
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     invalidatePoseCaches();
     return true;
 }
@@ -909,6 +959,7 @@ bool OutfitRuntime::remove(const std::string& instanceId) {
 void OutfitRuntime::clear() {
     entries_.clear();
     layerAdjustments_.clear();
+    fitDirty_ = true;
     invalidatePoseCaches();
 }
 
@@ -935,6 +986,7 @@ bool OutfitRuntime::setFitProfile(const std::string& instanceId,
     if (!validateInstanceConfig(candidate, error)) return false;
     *config = std::move(candidate);
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     return true;
 }
 
@@ -959,6 +1011,7 @@ bool OutfitRuntime::setFitOverride(const std::string& instanceId,
     if (!validateInstanceConfig(candidate, error)) return false;
     *config = std::move(candidate);
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     return true;
 }
 
@@ -994,6 +1047,7 @@ bool OutfitRuntime::setGeometryOverride(const std::string& instanceId,
     if (!validateInstanceConfig(candidate, error)) return false;
     *config = std::move(candidate);
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     return true;
 }
 
@@ -1009,6 +1063,7 @@ bool OutfitRuntime::clearGeometryOverride(const std::string& instanceId,
     const std::string key = componentId + "/" + parameter;
     if (config->geometryOverrides.erase(key) == 0u) return false;
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     return true;
 }
 
@@ -1021,6 +1076,7 @@ bool OutfitRuntime::clearGeometryOverrides(const std::string& instanceId,
     }
     config->geometryOverrides.clear();
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     return true;
 }
 
@@ -1068,6 +1124,7 @@ bool OutfitRuntime::setLayerPriorityOffset(const std::string& instanceId,
     }
     *config = std::move(candidate);
     layerAdjustments_.clear();
+    fitDirty_ = true;
     return true;
 }
 
@@ -1084,6 +1141,7 @@ bool OutfitRuntime::setInterGarmentClearance(const std::string& instanceId,
     }
     config->interGarmentClearance = value;
     layerAdjustments_.clear();
+    fitDirty_ = true;
     return true;
 }
 
@@ -1093,6 +1151,7 @@ bool OutfitRuntime::setInstanceEnabled(const std::string& instanceId,
     if (!config) return false;
     config->enabled = enabled;
     layerAdjustments_.clear();
+    fitDirty_ = true;
     invalidatePoseCaches();
     return true;
 }
@@ -1128,6 +1187,7 @@ bool OutfitRuntime::resetGarmentDefaults(const std::string& instanceId,
     it->second.config = std::move(fresh);
     it->second.materialsValid = false;
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     invalidatePoseCaches();
     return true;
 }
@@ -1151,6 +1211,7 @@ bool OutfitRuntime::resetFit(const std::string& instanceId,
     if (!validateInstanceConfig(candidate, error)) return false;
     it->second.config = std::move(candidate);
     layerAdjustments_.erase(instanceId);
+    fitDirty_ = true;
     return true;
 }
 
@@ -1422,6 +1483,8 @@ void OutfitRuntime::invalidatePoseCaches() {
 }
 
 bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
+    OutfitProfileScope profile(&profiler_,
+                               ClothesLabProfileStage::OutfitDependencyUpdate);
     if (!catalogue_ || !fabricLibrary_) {
         if (error) *error = "outfit runtime missing catalogue/fabric library";
         return false;
@@ -1513,8 +1576,10 @@ bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
         if (entry.fittedValid && entry.fittedKey == combined) {
             ++fitReuseCount_;
         } else {
-            GarmentGeometryTemplate built = GarmentBodyFitter::fit(
-                *def, body_, fit, &localError);
+            OutfitProfileScope fitProfile(
+                &profiler_, ClothesLabProfileStage::Fitting);
+            GarmentGeometryTemplate built = GarmentBodyFitter::fitAtDetailLod(
+                *def, body_, fit, detailLod_, &localError);
             if (!built.valid()) {
                 if (error) *error = id + ": " + localError;
                 return false;
@@ -1531,10 +1596,13 @@ bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
             return false;
         }
     }
+    fitDirty_ = false;
     return true;
 }
 
 OutfitValidationReport OutfitRuntime::analyzeInterGarmentClearance() const {
+    OutfitProfileScope profile(&profiler_,
+                               ClothesLabProfileStage::InterGarmentClearance);
     OutfitValidationReport report;
     std::vector<std::string> ordered;
     for (const auto& [id, entry] : entries_) {
@@ -1692,6 +1760,7 @@ bool OutfitRuntime::loadOutfit(const OutfitDefinition& outfit,
                             compat.issues.end());
         *report = local;
     }
+    fitDirty_ = true;
     return true;
 }
 
@@ -1792,10 +1861,36 @@ const GarmentMaterialSet* OutfitRuntime::materials(
 bool OutfitRuntime::deformOutfit(const CharacterSkeleton& skeleton,
                                  const SkeletonPose& pose,
                                  std::string* error) {
+    OutfitProfileScope profile(&profiler_,
+                               ClothesLabProfileStage::Deformation);
     std::string fitError;
-    if (!fitAll(&fitError)) {
-        if (error) *error = fitError;
-        return false;
+    bool needFit = fitDirty_;
+    if (!needFit) {
+        for (const auto& [id, entry] : entries_) {
+            (void)id;
+            if (entry.config.enabled && !entry.fittedValid) {
+                needFit = true;
+                break;
+            }
+        }
+    }
+    if (needFit) {
+        if (!fitAll(&fitError)) {
+            if (error) *error = fitError;
+            return false;
+        }
+    } else {
+        for (auto& [id, entry] : entries_) {
+            (void)id;
+            if (!entry.config.enabled) continue;
+            if (entry.materialsValid) continue;
+            const GarmentDefinition* def =
+                definitionFor(entry.config.garmentId);
+            if (def && !ensureMaterials(entry, *def, &fitError)) {
+                if (error) *error = fitError;
+                return false;
+            }
+        }
     }
     for (auto& [id, entry] : entries_) {
         if (!entry.config.enabled || !entry.fittedValid) continue;

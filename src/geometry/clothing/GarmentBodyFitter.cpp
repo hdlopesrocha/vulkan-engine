@@ -311,6 +311,15 @@ GarmentGeometryTemplate GarmentBodyFitter::fit(
     return GarmentGeometryBuilder::build(definition, measurements, fit, error);
 }
 
+GarmentGeometryTemplate GarmentBodyFitter::fitAtDetailLod(
+    const GarmentDefinition& definition,
+    const GarmentBodyMeasurements& measurements,
+    const GarmentFitParameters& fit, GarmentDetailLod lod,
+    std::string* error) {
+    return GarmentGeometryBuilder::buildAtDetailLod(
+        definition, measurements, fit, lod, error);
+}
+
 uint32_t GarmentBodyFitter::allBodyRegionMask() {
     return (uint32_t{1} << static_cast<uint32_t>(GarmentBodyRegion::Count)) -
            uint32_t{1};

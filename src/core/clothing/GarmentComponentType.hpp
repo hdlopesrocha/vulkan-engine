@@ -27,6 +27,19 @@ enum class GarmentComponentType : uint32_t {
     ButtonRow,
     PocketPatch,
     Zipper,
+    // Advanced construction details (append-only; persistent string keys).
+    Seam,
+    Panel,
+    Fold,
+    Pleat,
+    Drawstring,
+    BeltLoop,
+    Lapel,
+    ShoeTongue,
+    ShoeLace,
+    ShoeToeCap,
+    ShoeHeel,
+    ShoePanel,
     Count
 };
 

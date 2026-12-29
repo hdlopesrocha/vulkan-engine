@@ -143,7 +143,8 @@
           0
         ],
         "parameters": {
-          "height": 0.03999999910593033
+          "height": 0.03999999910593033,
+          "style": 0
         },
         "boneBindings": []
       },
@@ -217,11 +218,16 @@
           0
         ],
         "parameters": {
+          "cornerRadius": 0.10000000149011612,
+          "depth": 0.01600000075995922,
           "face": 0,
-          "height": 0.11999999731779099,
+          "height": 0.10000000149011612,
           "offsetX": 0.07500000298023224,
-          "offsetY": 0.07999999821186066,
-          "width": 0.10999999940395355
+          "offsetY": 0.06499999761581421,
+          "openingWidth": 0.08500000089406967,
+          "style": 2,
+          "topStitch": 1,
+          "width": 0.10000000149011612
         },
         "boneBindings": []
       },
@@ -244,10 +250,16 @@
           0
         ],
         "parameters": {
+          "cornerRadius": 0.10000000149011612,
+          "depth": 0.01600000075995922,
           "face": 1,
+          "flapButton": 1,
+          "flapHeight": 0.03200000151991844,
           "height": 0.11999999731779099,
           "offsetX": 0.07500000298023224,
           "offsetY": 0.07500000298023224,
+          "style": 0,
+          "topStitch": 1,
           "width": 0.11999999731779099
         },
         "boneBindings": []
@@ -271,10 +283,12 @@
           0
         ],
         "parameters": {
+          "buttonholes": 1,
           "count": 1,
           "radius": 0.008999999612569809,
           "spacing": 0.07000000029802322,
-          "startOffset": 0.04500000178813934
+          "startOffset": 0.04500000178813934,
+          "style": 1
         },
         "boneBindings": []
       }

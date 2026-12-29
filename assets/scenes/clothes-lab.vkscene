@@ -2375,7 +2375,26 @@
       "catalogueDirectory": "assets/clothing",
       "defaultView": "three_quarter",
       "showWorkspace": true,
-      "validationScene": "assets/clothes/validation/outfit-validation.vkscene"
+      "validationScene": "assets/clothes/validation/outfit-validation.vkscene",
+      "performanceValidation": {
+        "validationScene": "assets/clothes/validation/performance-validation.vkscene",
+        "benchmarkScript": "scripts/bench_clothes_lab.sh",
+        "scenarios": [
+          "A_basic",
+          "B_layered",
+          "C_detailed",
+          "D_animated",
+          "E_catalogue"
+        ],
+        "defaultDetailLod": "close",
+        "debugControls": [
+          "individualLayerVisibility",
+          "layerIsolation",
+          "bodyOnlyGarmentOnlyModes",
+          "detailLodSelector",
+          "cpuProfilerReadout"
+        ]
+      }
     }
   },
   "terrainConfiguration": {},

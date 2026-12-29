@@ -143,7 +143,8 @@
           0
         ],
         "parameters": {
-          "height": 0.03999999910593033
+          "height": 0.03999999910593033,
+          "style": 0
         },
         "boneBindings": []
       },
@@ -194,7 +195,8 @@
           0
         ],
         "parameters": {
-          "height": 0.017999999225139618
+          "height": 0.017999999225139618,
+          "style": 0
         },
         "boneBindings": []
       },
@@ -217,10 +219,15 @@
           0
         ],
         "parameters": {
+          "cornerRadius": 0.10000000149011612,
+          "depth": 0.01600000075995922,
           "face": 0,
           "height": 0.11999999731779099,
           "offsetX": 0.07500000298023224,
           "offsetY": 0.07999999821186066,
+          "openingWidth": 0.08500000089406967,
+          "style": 2,
+          "topStitch": 1,
           "width": 0.10999999940395355
         },
         "boneBindings": []
@@ -244,10 +251,16 @@
           0
         ],
         "parameters": {
+          "cornerRadius": 0.10000000149011612,
+          "depth": 0.01600000075995922,
           "face": 1,
+          "flapButton": 1,
+          "flapHeight": 0.03200000151991844,
           "height": 0.11999999731779099,
           "offsetX": 0.07500000298023224,
           "offsetY": 0.07500000298023224,
+          "style": 0,
+          "topStitch": 1,
           "width": 0.11999999731779099
         },
         "boneBindings": []
@@ -271,10 +284,172 @@
           0
         ],
         "parameters": {
+          "buttonholes": 1,
           "count": 1,
           "radius": 0.008999999612569809,
           "spacing": 0.07000000029802322,
-          "startOffset": 0.04500000178813934
+          "startOffset": 0.04500000178813934,
+          "style": 1
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "zipper.fly",
+        "type": "zipper",
+        "materialSlot": "trim",
+        "attachmentRegion": "waist",
+        "parentComponent": "pelvis",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.12999999523162842,
+          "startOffset": 0.019999999552965164,
+          "style": 1,
+          "teeth": 1,
+          "toothCount": 6,
+          "width": 0.012000000104308128
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.fly",
+        "type": "seam",
+        "materialSlot": "trim",
+        "attachmentRegion": "waist",
+        "parentComponent": "pelvis",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.002199999988079071,
+          "path": 6,
+          "style": 0,
+          "width": 0.0031999999191612005
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.outseam",
+        "type": "seam",
+        "materialSlot": "body",
+        "attachmentRegion": "thigh",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.002400000113993883,
+          "path": 4,
+          "style": 0,
+          "width": 0.004000000189989805
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.inseam",
+        "type": "seam",
+        "materialSlot": "body",
+        "attachmentRegion": "thigh",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.002199999988079071,
+          "path": 3,
+          "style": 0,
+          "width": 0.003599999938160181
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "stitch.outseam",
+        "type": "seam",
+        "materialSlot": "trim",
+        "attachmentRegion": "thigh",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "dashes": 6,
+          "depth": 0.0017999999690800905,
+          "path": 4,
+          "stitchLength": 0.00800000037997961,
+          "style": 1,
+          "width": 0.0026000000070780516
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "beltloops",
+        "type": "belt_loop",
+        "materialSlot": "body",
+        "attachmentRegion": "waist",
+        "parentComponent": "waistband",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "count": 5,
+          "height": 0.04600000008940697,
+          "thickness": 0.004000000189989805,
+          "width": 0.014000000432133675
         },
         "boneBindings": []
       }

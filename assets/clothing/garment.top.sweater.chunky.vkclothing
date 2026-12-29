@@ -204,7 +204,8 @@
           0
         ],
         "parameters": {
-          "height": 0.029999999329447746
+          "height": 0.029999999329447746,
+          "style": 3
         },
         "boneBindings": []
       },
@@ -227,7 +228,9 @@
           0
         ],
         "parameters": {
-          "height": 0.03500000014901161
+          "height": 0.03500000014901161,
+          "ribbingScale": 1.100000023841858,
+          "style": 3
         },
         "boneBindings": []
       },
@@ -252,6 +255,88 @@
         "parameters": {
           "height": 0.035999998450279236,
           "style": 0
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.shoulder",
+        "type": "seam",
+        "materialSlot": "trim",
+        "attachmentRegion": "shoulders",
+        "parentComponent": "torso",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.0024999999441206455,
+          "path": 0,
+          "style": 0,
+          "width": 0.004000000189989805
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.side",
+        "type": "seam",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.002199999988079071,
+          "path": 1,
+          "style": 0,
+          "width": 0.0035000001080334187
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "fold.drape",
+        "type": "fold",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "count": 3,
+          "depth": 0.007000000216066837,
+          "face": 0,
+          "length": 0.3400000035762787,
+          "offsetY": 0.03500000014901161,
+          "orientationDeg": 0,
+          "spacing": 0.10999999940395355,
+          "width": 0.029999999329447746
         },
         "boneBindings": []
       }

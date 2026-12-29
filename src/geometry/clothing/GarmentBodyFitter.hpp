@@ -7,6 +7,7 @@
 
 #include "src/core/clothing/GarmentBodyMeasurements.hpp"
 #include "src/core/clothing/GarmentDefinition.hpp"
+#include "src/core/clothing/GarmentDetailLod.hpp"
 #include "src/core/clothing/GarmentFitParameters.hpp"
 #include "src/geometry/character/CharacterSdfModel.hpp"
 #include "src/geometry/clothing/GarmentClearanceReport.hpp"
@@ -41,6 +42,11 @@ public:
         const GarmentDefinition& definition,
         const GarmentBodyMeasurements& measurements,
         const GarmentFitParameters& fit, std::string* error = nullptr);
+    static GarmentGeometryTemplate fitAtDetailLod(
+        const GarmentDefinition& definition,
+        const GarmentBodyMeasurements& measurements,
+        const GarmentFitParameters& fit, GarmentDetailLod lod,
+        std::string* error = nullptr);
 
     // Fitting-time clearance/air-gap analysis against a body SDF model.
     static GarmentClearanceReport analyzeClearance(

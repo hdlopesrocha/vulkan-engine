@@ -191,7 +191,9 @@
           0
         ],
         "parameters": {
-          "height": 0.02199999988079071
+          "buttonCount": 1,
+          "height": 0.02199999988079071,
+          "style": 1
         },
         "boneBindings": []
       },
@@ -214,7 +216,8 @@
           0
         ],
         "parameters": {
-          "height": 0.029999999329447746
+          "height": 0.029999999329447746,
+          "style": 0
         },
         "boneBindings": []
       },
@@ -237,8 +240,13 @@
           0
         ],
         "parameters": {
+          "buttons": 1,
           "height": 0.05999999865889549,
-          "style": 2
+          "lapelLength": 0.20999999344348907,
+          "lapelWidth": 0.07199999690055847,
+          "openingWidth": 0.05999999865889549,
+          "spread": 22,
+          "style": 6
         },
         "boneBindings": []
       },
@@ -284,17 +292,133 @@
           0
         ],
         "parameters": {
+          "buttonholes": 1,
           "columnSpacing": 0.03200000151991844,
           "radius": 0.008500000461935997,
           "rows": 2,
           "spacing": 0.10000000149011612,
-          "startOffset": 0.10000000149011612
+          "startOffset": 0.10000000149011612,
+          "style": 2
         },
         "boneBindings": []
       },
       {
         "id": "pocket.trench",
         "type": "pocket_patch",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "cornerRadius": 0.10000000149011612,
+          "depth": 0.01600000075995922,
+          "face": 0,
+          "flapButton": 1,
+          "flapHeight": 0.04500000178813934,
+          "height": 0.11999999731779099,
+          "offsetX": 0,
+          "offsetY": 0.20000000298023224,
+          "topStitch": 1,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.shoulder",
+        "type": "seam",
+        "materialSlot": "trim",
+        "attachmentRegion": "shoulders",
+        "parentComponent": "torso",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.0024999999441206455,
+          "path": 0,
+          "style": 0,
+          "width": 0.004000000189989805
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "seam.side",
+        "type": "seam",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "depth": 0.002199999988079071,
+          "path": 1,
+          "style": 0,
+          "width": 0.0035000001080334187
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "panel.front",
+        "type": "panel",
+        "materialSlot": "body",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "cornerRadius": 0.10000000149011612,
+          "face": 0,
+          "height": 0.41999998688697815,
+          "offsetX": 0.08500000089406967,
+          "offsetY": 0.05000000074505806,
+          "style": 0,
+          "thickness": 0.004999999888241291,
+          "width": 0.1599999964237213
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "panel.back",
+        "type": "panel",
         "materialSlot": "body",
         "attachmentRegion": "torso",
         "parentComponent": "torso",
@@ -311,11 +435,42 @@
           0
         ],
         "parameters": {
-          "face": 0,
-          "height": 0.11999999731779099,
+          "cornerRadius": 0.07999999821186066,
+          "face": 1,
+          "height": 0.46000000834465027,
           "offsetX": 0,
-          "offsetY": 0.20000000298023224,
-          "width": 0.1599999964237213
+          "offsetY": 0.05000000074505806,
+          "style": 1,
+          "thickness": 0.004999999888241291,
+          "width": 0.25999999046325684
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "stitch.coat",
+        "type": "seam",
+        "materialSlot": "trim",
+        "attachmentRegion": "torso",
+        "parentComponent": "torso",
+        "mirrored": false,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "dashes": 6,
+          "depth": 0.0020000000949949026,
+          "path": 7,
+          "stitchLength": 0.00800000037997961,
+          "style": 1,
+          "width": 0.0031999999191612005
         },
         "boneBindings": []
       },

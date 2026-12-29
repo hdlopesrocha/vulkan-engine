@@ -19,14 +19,20 @@
 // place so outfit/UI validation and the builder never drift apart.
 bool GarmentGeometryBuilder::supportsParameter(const std::string& key) {
     static const std::set<std::string> kKeys = {
-        "backDrop", "calfScale", "columnSpacing", "count", "depth",
-        "depthScale", "drop", "face", "frontDrop", "heelHeight",
-        "heelWidthScale", "height", "heightScale", "hemFlare", "hemScale",
-        "kneeScale", "length", "loopWidth", "lowerBody", "offsetX", "offsetY",
-        "profilePower", "radialThickness", "radius", "rows",
-        "shoulderCapScale", "soleHeight", "spacing", "startOffset", "style",
-        "tailLength", "tailWidth", "thickness", "thighScale", "toeScale",
-        "toeSpring", "volumeScale", "width", "widthScale"};
+        "agletLength", "angleDeg", "backDrop", "beltLoops", "buttonCount",
+        "buttonholes", "calfScale", "columnSpacing", "cornerRadius", "count",
+        "curve", "dashes", "depth", "depthScale", "drop", "eyelets", "face",
+        "flapButton", "flapHeight", "foldDepth", "frontDrop", "height",
+        "heightScale", "heelHeight", "heelWidthScale", "hemFlare", "hemScale",
+        "kneeScale", "laceCount", "lapelWidth", "lapelLength", "length",
+        "loopWidth", "lowerBody", "offsetX", "offsetY", "openness",
+        "openingWidth", "orientationDeg", "path", "pleats", "profilePower",
+        "pullTabLength", "radialThickness", "radius", "ribbingScale", "rows",
+        "segments", "separation", "shape", "shoulderCapScale", "sliderStyle",
+        "soleHeight", "spacing", "spread", "startOffset", "stitchLength",
+        "style", "surfaceOffset", "tailLength", "tailWidth", "teeth",
+        "thickness", "thighScale", "toeScale", "toeSpring", "trackStyle",
+        "volumeScale", "width", "widthScale"};
     return kKeys.find(key) != kKeys.end();
 }
 
@@ -37,6 +43,11 @@ constexpr float kPi = 3.14159265358979323846f;
 
 float clamp01(float value) { return std::clamp(value, 0.0f, 1.0f); }
 float lerp(float a, float b, float t) { return a + (b - a) * t; }
+float intensityOr(const GarmentComponent& comp, const char* key,
+                  float fallback) {
+    return comp.hasParameter(key) ? comp.parameter(key, fallback) : fallback;
+}
+
 
 struct BodyRef {
     BodyProportions prop;
@@ -813,48 +824,114 @@ ComponentResult buildCollar(const BuildContext& ctx,
     const GarmentFitParameters& fit = ctx.fit;
     const float height = std::max(0.008f, comp.parameter("height", fit.collarHeight));
     const float radial = std::max(0.004f, comp.parameter("radialThickness", 0.009f));
+    const float openingWidth = std::max(0.0f, comp.parameter("openingWidth", 0.0f));
     const float bodyClearance = fit.shoulderClearance + fit.skinClearance * 0.3f;
     const float y = body.neck.y - 0.025f + height * 0.25f;
     const float halfX = 0.062f + bodyClearance + radial * 0.5f;
     const float halfZ = 0.056f + bodyClearance + radial * 0.5f;
     const float style = comp.parameter("style", 0.0f);
+    const float thickness = fit.fabricThickness;
     const CharacterRegion region = regionForAttachment(comp.attachmentRegion);
     const CharacterBoneId bone = CharacterBoneId::Neck;
+    // Base neckband ring.
     addClosedRing(result.additive, glm::vec3(0.0f, y, 0.0f), halfX, halfZ,
                   radial * 0.5f, height * 0.5f, ctx.style, group, region, bone);
-    const bool folded = (style >= 0.5f && style < 2.5f) || style >= 4.0f;
-    const bool lapel = style >= 1.5f && style < 2.5f;
-    const bool turtleneck = style >= 3.0f && style < 3.5f;
-    if (folded || turtleneck) {
+    const bool shirtFold = (style >= 0.5f && style < 1.5f) ||
+                           (style >= 3.5f && style < 5.5f);
+    const bool lapel = (style >= 1.5f && style < 2.5f) ||
+                       (style >= 5.5f && style < 7.5f);
+    const bool turtleneck = style >= 2.5f && style < 3.5f;
+    const bool spread = style >= 3.5f && style < 4.5f;
+    const bool shawl = style >= 4.5f && style < 5.5f;
+    const bool coatLapel = style >= 5.5f && style < 6.5f;
+    const bool raisedJacket = style >= 6.5f;
+    if (shirtFold || turtleneck || lapel) {
         // Standing/folded/turtleneck collar: second raised ring around neck.
         addClosedRing(result.additive,
-                      glm::vec3(0.0f, y + height * (turtleneck ? 0.85f : 0.55f), 0.0f),
+                      glm::vec3(0.0f, y + height * (turtleneck || raisedJacket
+                                                       ? 0.85f : 0.55f),
+                                0.0f),
                       halfX + 0.011f, halfZ + 0.011f, radial * 0.55f,
-                      height * (turtleneck ? 0.60f : 0.45f), ctx.style, group,
-                      region, bone);
+                      height * (turtleneck || raisedJacket ? 0.60f : 0.45f),
+                      ctx.style, group, region, bone);
     }
-    if (lapel) {
+    if (spread) {
+        // Spread/button-down collar: two pointed collar leaves folded forward.
+        const float leafW = std::max(0.030f, comp.parameter("lapelWidth", 0.045f));
+        const float leafL = std::max(0.045f, comp.parameter("lapelLength", height * 1.7f));
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            const glm::quat rot = quatFromEulerDeg(
+                glm::vec3(24.0f, sgn * 18.0f, sgn * -28.0f));
+            addCurvedPlate(result.additive,
+                           glm::vec3(sgn * (0.034f + openingWidth * 0.22f),
+                                     y - leafL * 0.34f,
+                                     halfZ + 0.022f),
+                           glm::vec3(leafW, leafL, thickness * 2.0f + 0.002f),
+                           0.003f, glm::vec2(0.12f, 0.06f), rot, 2.4f, 0.72f,
+                           ctx.style, group, region, bone);
+            if (comp.parameter("buttons", 0.0f) > 0.5f ||
+                comp.parameter("buttonCount", 0.0f) > 0.5f) {
+                addEllipsoid(result.additive,
+                             glm::vec3(sgn * 0.060f, y - height * 0.85f,
+                                       halfZ + 0.036f),
+                             glm::vec3(0.0055f, 0.0055f, 0.0025f),
+                             glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style,
+                             group, region, bone);
+            }
+        }
+    } else if (shawl) {
+        // Soft rounded shawl collar sweeping from back of neck to chest.
+        const float leafW = std::max(0.032f, comp.parameter("lapelWidth", 0.055f));
+        const float leafL = std::max(0.07f, comp.parameter("lapelLength", height * 2.5f));
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            const glm::quat rot = quatFromEulerDeg(
+                glm::vec3(16.0f, sgn * 10.0f, sgn * -14.0f));
+            addCurvedPlate(result.additive,
+                           glm::vec3(sgn * (0.042f + openingWidth * 0.18f),
+                                     y - leafL * 0.42f,
+                                     halfZ + 0.020f),
+                           glm::vec3(leafW, leafL, thickness * 2.2f + 0.002f),
+                           0.006f, glm::vec2(0.08f, 0.12f), rot, 2.8f, 0.90f,
+                           ctx.style, group, region, bone);
+        }
+    } else if (lapel) {
         // Jacket/coat lapels: two curved plates angled at the front opening.
-        const float plateW = 0.044f;
-        const float plateL = std::max(0.055f, height * 2.2f);
-        const float t = fit.fabricThickness;
+        const float plateW = std::max(0.034f, comp.parameter(
+            "lapelWidth", coatLapel ? 0.058f : 0.044f));
+        const float plateL = std::max(0.055f, comp.parameter(
+            "lapelLength", height * (coatLapel ? 2.8f : 2.2f)));
+        const float spreadDeg = comp.parameter("spread", coatLapel ? 20.0f : 16.0f);
         for (int s = -1; s <= 1; s += 2) {
             const glm::quat rot = quatFromEulerDeg(
-                glm::vec3(18.0f, s * 16.0f, s * -18.0f));
+                glm::vec3(18.0f, s * spreadDeg, s * -18.0f));
             addCurvedPlate(result.additive,
-                           glm::vec3(s * 0.050f, y - plateL * 0.45f,
-                                     halfZ + 0.020f),
-                           glm::vec3(plateW, plateL, t * 2.0f + 0.002f), 0.003f,
-                           glm::vec2(0.10f, 0.08f), rot, 2.4f, 0.85f, ctx.style,
+                           glm::vec3(s * (0.050f + openingWidth * 0.25f),
+                                     y - plateL * 0.45f, halfZ + 0.020f),
+                           glm::vec3(plateW, plateL, thickness * 2.0f + 0.002f),
+                           0.003f, glm::vec2(coatLapel ? 0.09f : 0.10f, 0.08f),
+                           rot, 2.4f, coatLapel ? 0.78f : 0.85f, ctx.style,
                            group, region, bone);
+            if (comp.parameter("buttons", 0.0f) > 0.5f) {
+                addEllipsoid(result.additive,
+                             glm::vec3(s * (0.052f + openingWidth * 0.25f),
+                                       y - plateL * 0.72f, halfZ + 0.031f),
+                             glm::vec3(0.006f, 0.006f, 0.003f),
+                             glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style,
+                             group, region, bone);
+            }
         }
-    }
-    if (lapel) {
         addRoundedBox(result.additive,
                       glm::vec3(0.0f, y - height * 0.4f, halfZ + 0.022f),
                       glm::vec3(0.012f, height * 1.6f, 0.005f), 0.004f,
                       glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
                       region, bone);
+    }
+    if (raisedJacket) {
+        // Tall raised jacket collar with slightly flared outer lip.
+        addClosedRing(result.additive,
+                      glm::vec3(0.0f, y + height * 0.78f, 0.0f),
+                      halfX + 0.015f, halfZ + 0.015f, radial * 0.75f,
+                      height * 0.18f, ctx.style, group, region, bone, 2.6f);
     }
     result.anchor.valid = true;
     result.anchor.center = glm::vec3(0.0f, y, 0.0f);
@@ -880,10 +957,33 @@ ComponentResult buildWaistband(const BuildContext& ctx,
     const float halfZ = body.prop.waistDepth * 0.5f * fit.volume +
                         fit.waistHipAllowance * 0.25f + clearance +
                         radial * 0.5f;
+    const float style = comp.parameter("style", 0.0f);
+    const float profilePower = std::clamp(comp.parameter("profilePower",
+        style >= 3.5f ? 3.0f : 2.0f), 2.0f, 4.0f);
     addClosedRing(result.additive, glm::vec3(0.0f, y, 0.0f), halfX, halfZ,
                   radial * 0.5f, height * 0.5f, ctx.style, group,
                   regionForAttachment(comp.attachmentRegion),
-                  CharacterBoneId::Pelvis);
+                  CharacterBoneId::Pelvis, profilePower);
+    if (style >= 2.5f && style < 3.5f) {
+        // Ribbed knit waistband: compact vertical rib ridges around front.
+        for (int i = 0; i < 4; ++i) {
+            const float a = -0.9f + 1.8f * static_cast<float>(i) / 3.0f;
+            addRoundedBox(result.additive,
+                          glm::vec3(std::sin(a) * (halfX + radial * 0.3f),
+                                    y, std::cos(a) * (halfZ + radial * 0.3f)),
+                          glm::vec3(0.004f, height * 0.42f, radial * 0.35f),
+                          0.002f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style,
+                          group, CharacterRegion::Abdomen,
+                          CharacterBoneId::Pelvis);
+        }
+    } else if (style >= 3.5f) {
+        // Elastic waistband outer casing and drawcord channel seam.
+        addClosedRing(result.additive,
+                      glm::vec3(0.0f, y, 0.0f), halfX + radial * 0.15f,
+                      halfZ + radial * 0.15f, radial * 0.22f,
+                      height * 0.42f, ctx.style, group,
+                      CharacterRegion::Abdomen, CharacterBoneId::Pelvis, 3.0f);
+    }
     result.anchor.valid = true;
     result.anchor.center = glm::vec3(0.0f, y, 0.0f);
     result.anchor.halfWidth = halfX;
@@ -945,15 +1045,73 @@ ComponentResult buildRingDetail(const BuildContext& ctx,
         halfWireZ = body.prop.hipDepth * 0.5f + fit.hipClearance +
                     fit.easeAllowance + radial * 0.5f;
     }
-    addClosedRing(result.additive, center, halfWireX, halfWireZ,
-                  radial * 0.5f, height * 0.5f, ctx.style, group,
-                  regionForAttachment(comp.attachmentRegion),
-                  CharacterBoneId::Spine);
+    const float style = comp.parameter("style", 0.0f);
+    const float profilePower = std::clamp(comp.parameter("profilePower", 2.0f),
+                                          2.0f, 4.0f);
+    const float foldDepth = std::max(0.0f, comp.parameter("foldDepth", 0.008f));
+    const float ribbingScale = std::max(1.0f, comp.parameter("ribbingScale", 1.0f));
+    const float surfaceOffset = comp.parameter("surfaceOffset", 0.0f);
+    const float styleOffset = (style >= 3.0f ? radial * 0.35f : 0.0f) +
+                              surfaceOffset;
+    const glm::vec3 ringCenter = center + glm::vec3(0.0f, 0.0f, styleOffset);
+    const CharacterRegion ringRegion = regionForAttachment(comp.attachmentRegion);
+    addClosedRing(result.additive, ringCenter, halfWireX, halfWireZ,
+                  radial * 0.5f, height * 0.5f, ctx.style, group, ringRegion,
+                  CharacterBoneId::Spine, profilePower);
+    if (style >= 0.5f && style < 1.5f) {
+        // Buttoned shirt cuff style: one or two compact buttons on outer face.
+        const int buttons = std::clamp(static_cast<int>(std::llround(
+            comp.parameter("buttonCount", 1.0f))), 0, 2);
+        const float r = std::max(0.0045f, comp.parameter("buttonRadius", 0.0065f));
+        for (int i = 0; i < buttons; ++i) {
+            const float bx = halfWireX + radial * 0.35f;
+            const float by = center.y + (i == 0 ? height * 0.12f : -height * 0.18f);
+            const float bz = (i == 0 ? 0.018f : -0.010f);
+            addEllipsoid(result.additive, glm::vec3(bx, by, center.z + bz),
+                         glm::vec3(r * 0.45f, r, r),
+                         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                         ringRegion, CharacterBoneId::Spine);
+        }
+    } else if (style >= 1.5f && style < 2.5f) {
+        // Folded/rolled cuff or hem: doubled outer lip.
+        const float up = comp.parameter("foldDirection", 1.0f) >= 0.0f ? 1.0f : -1.0f;
+        addClosedRing(result.additive,
+                      ringCenter + glm::vec3(0.0f, up * (height * 0.5f +
+                                                        foldDepth * 0.25f), 0.0f),
+                      halfWireX + radial * 0.35f, halfWireZ + radial * 0.35f,
+                      radial * 0.55f, std::max(0.004f, foldDepth * 0.55f),
+                      ctx.style, group, ringRegion, CharacterBoneId::Spine);
+    } else if (style >= 2.5f && style < 3.5f) {
+        // Ribbed knit cuff/hem with compact raised rib ridges.
+        const float ribCount = 4.0f;
+        for (int i = 0; i < static_cast<int>(ribCount); ++i) {
+            const float a = -0.9f + 1.8f * static_cast<float>(i) /
+                                       (ribCount - 1.0f);
+            const float x = std::sin(a) * (halfWireX + radial * 0.35f);
+            const float z = std::cos(a) * (halfWireZ + radial * 0.35f);
+            addRoundedBox(result.additive,
+                          ringCenter + glm::vec3(x, 0.0f, z),
+                          glm::vec3(0.0028f * std::sqrt(ribbingScale),
+                                    height * 0.42f,
+                                    radial * 0.32f),
+                          0.002f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style,
+                          group, ringRegion, CharacterBoneId::Spine);
+        }
+    } else if (style >= 3.5f) {
+        // Elastic/ribbed waistband profile: slightly boxier outer ring + seam.
+        addClosedRing(result.additive,
+                      ringCenter + glm::vec3(0.0f, 0.0f, radial * 0.25f),
+                      halfWireX + radial * 0.20f, halfWireZ + radial * 0.20f,
+                      radial * 0.28f, height * 0.38f, ctx.style, group,
+                      ringRegion, CharacterBoneId::Spine, 3.0f);
+    }
     result.anchor.valid = true;
-    result.anchor.center = center;
+    result.anchor.center = ringCenter;
     result.anchor.halfWidth = halfWireX;
     result.anchor.halfDepth = halfWireZ;
     result.anchor.radius = std::max(halfWireX, halfWireZ);
+    result.anchor.topY = ringCenter.y + height * 0.5f;
+    result.anchor.bottomY = ringCenter.y - height * 0.5f;
     return result;
 }
 
@@ -1028,6 +1186,9 @@ ComponentResult buildButtonRow(const BuildContext& ctx,
     const float columnSpacing = std::max(0.015f,
         comp.parameter("columnSpacing", 0.030f));
     const float thickness = ctx.fit.fabricThickness;
+    const float style = comp.parameter("style", 0.0f);
+    const bool buttonholes = comp.parameter("buttonholes", 0.0f) > 0.5f;
+    const float holeWidth = std::max(0.006f, comp.parameter("holeWidth", 0.010f));
     const CharacterRegion region = CharacterRegion::Thorax;
     const CharacterBoneId bone = CharacterBoneId::Chest;
     for (int i = 0; i < count; ++i) {
@@ -1039,8 +1200,6 @@ ComponentResult buildButtonRow(const BuildContext& ctx,
         if (parent && parent->valid) {
             frontZ = lerp(parent->hemHalfDepth, parent->topHalfDepth, t) +
                      0.004f + thickness;
-            if (parent->frontZ > 0.0f)
-                frontZ = std::max(frontZ, parent->frontZ * 0.0f + frontZ);
         }
         for (int row = 0; row < rows; ++row) {
             const float x = (rows == 1)
@@ -1048,10 +1207,45 @@ ComponentResult buildButtonRow(const BuildContext& ctx,
                                 : (static_cast<float>(row) -
                                    static_cast<float>(rows - 1) * 0.5f) *
                                       columnSpacing;
-            addEllipsoid(result.additive, glm::vec3(x, y, frontZ),
-                         glm::vec3(radius, radius, radius * 0.45f),
-                         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
-                         region, bone);
+            const glm::quat buttonRot = style >= 1.0f
+                ? quatFromEulerDeg(glm::vec3(0.0f, 0.0f, 35.0f))
+                : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            if (style >= 2.0f) {
+                // Large coat/toggle button: slightly domed disc with rim.
+                addEllipsoid(result.additive,
+                             glm::vec3(x, y, frontZ + radius * 0.25f),
+                             glm::vec3(radius * 1.15f, radius * 1.15f,
+                                       radius * 0.35f),
+                             buttonRot, ctx.style, group, region, bone);
+                addRoundedBox(result.additive,
+                              glm::vec3(x, y, frontZ + radius * 0.12f),
+                              glm::vec3(radius * 1.05f, radius * 1.05f,
+                                        thickness * 0.7f),
+                              radius * 0.25f, buttonRot, ctx.style, group,
+                              region, bone);
+            } else {
+                addEllipsoid(result.additive,
+                             glm::vec3(x, y, frontZ),
+                             glm::vec3(radius, radius, radius * 0.45f),
+                             buttonRot, ctx.style, group, region, bone);
+                if (style >= 1.0f) {
+                    // Raised rim profile for flat shirt buttons.
+                    addRoundedBox(result.additive,
+                                  glm::vec3(x, y, frontZ - thickness * 0.2f),
+                                  glm::vec3(radius * 0.9f, radius * 0.9f,
+                                            thickness * 0.45f),
+                                  radius * 0.35f, buttonRot, ctx.style, group,
+                                  region, bone);
+                }
+            }
+            if (buttonholes) {
+                addRoundedBox(result.additive,
+                              glm::vec3(x, y, frontZ + thickness * 0.25f),
+                              glm::vec3(holeWidth * 0.5f, 0.0015f,
+                                        thickness * 0.22f),
+                              0.001f, buttonRot, ctx.style, group, region,
+                              bone);
+            }
         }
     }
     result.anchor.valid = true;
@@ -1064,28 +1258,45 @@ ComponentResult buildPocketPatch(const BuildContext& ctx,
                                  uint32_t group, const Anchor* parent) {
     ComponentResult result;
     const BodyRef& body = ctx.body;
-    const float width = std::clamp(comp.parameter("width", 0.125f), 0.04f, 0.30f);
-    const float height = std::clamp(comp.parameter("height", 0.13f), 0.04f, 0.30f);
+    const float width = std::clamp(comp.parameter("width", 0.125f), 0.04f, 0.36f);
+    const float height = std::clamp(comp.parameter("height", 0.13f), 0.04f, 0.34f);
     const float depth = std::clamp(comp.parameter("depth", 0.016f), 0.006f, 0.06f);
     const float offsetX = comp.parameter("offsetX", 0.0f);
     const float offsetY = comp.parameter("offsetY", 0.12f);
+    const float surfaceOffset = comp.parameter("surfaceOffset", 0.0f);
     const int face = static_cast<int>(std::llround(comp.parameter("face", 0.0f)));
     const float faceSign = face == 0 ? 1.0f : -1.0f;
+    const int style = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("style", 0.0f))), 0, 5);
+    const float cornerParam = comp.parameter("cornerRadius", 0.12f);
+    const float bevel = std::clamp(std::min(width, height) *
+                                       std::max(0.02f, cornerParam),
+                                   0.002f, std::min(width, height) * 0.45f);
+    const float flapHeight = std::max(0.0f, comp.parameter("flapHeight", 0.0f));
+    const float openingWidth = comp.parameter("openingWidth", width * 0.72f);
+    const float angleDeg = comp.parameter("angleDeg", 0.0f);
+    const float thickness = ctx.fit.fabricThickness;
     glm::vec3 center(0.0f);
+    float pocketDepth = depth;
     const bool legRegion = comp.attachmentRegion == "thigh" ||
                            comp.attachmentRegion == "knee" ||
                            comp.attachmentRegion == "calf" ||
                            comp.attachmentRegion == "legs";
+    const int s = side < 0 ? 0 : side;
+    const float sideSign = s == 0 ? 1.0f : -1.0f;
+    if (style == 5) {
+        // Interior pocket: thin floating pocket bag slightly inside garment.
+        pocketDepth = std::min(depth, 0.009f);
+    }
     if (legRegion) {
-        const int s = side < 0 ? 0 : side;
-        const float sideSign = s == 0 ? 1.0f : -1.0f;
         const float thighRadius = 0.080f + ctx.fit.thighClearance +
                                   ctx.fit.easeAllowance * 0.45f +
                                   ctx.fit.fabricThickness;
         center = glm::vec3(body.hip[s].x +
-                               (face == 2 ? sideSign * thighRadius : 0.0f),
+                               (face == 2 ? sideSign * thighRadius : 0.0f) +
+                               (comp.mirrored ? sideSign * offsetX : offsetX),
                            body.hip[s].y - offsetY,
-                           faceSign * (thighRadius * 0.92f));
+                           faceSign * (thighRadius * 0.92f + surfaceOffset));
     } else if (parent && parent->valid) {
         const float topY = parent->topY;
         const float bottomY = parent->bottomY;
@@ -1098,30 +1309,170 @@ ComponentResult buildPocketPatch(const BuildContext& ctx,
                                     : parent->halfDepth;
         float x = offsetX;
         if (comp.mirrored) {
-            const float sideSign = side == 0 ? 1.0f : -1.0f;
+            const float parentHalf = parent->shell ? parent->topHalfWidth
+                                                   : parent->halfWidth;
+            const float bodyFollow = parentHalf > 0.0f
+                ? parentHalf * 0.55f : 0.0f;
             const float baseX = std::abs(offsetX) > 1.0e-4f
                                     ? std::abs(offsetX)
-                                    : width * 0.5f + 0.025f;
+                                    : std::max(width * 0.5f + 0.025f,
+                                               bodyFollow);
             x = sideSign * baseX;
         }
         center = glm::vec3(x, y,
-                           faceSign * (halfDepth + depth * 0.35f));
+                           faceSign * (halfDepth + pocketDepth * 0.35f +
+                                       surfaceOffset));
     } else {
-        center = glm::vec3(offsetX, body.chest.y - offsetY,
+        center = glm::vec3(offsetX + (comp.mirrored ? sideSign * width * 0.35f : 0.0f),
+                           body.chest.y - offsetY,
                            faceSign * (body.prop.chestDepth * 0.5f +
                                        ctx.fit.chestClearance +
-                                       ctx.fit.fabricThickness + depth * 0.35f));
+                                       ctx.fit.fabricThickness +
+                                       pocketDepth * 0.35f + surfaceOffset));
     }
-    addRoundedBox(result.additive, center,
-                  glm::vec3(width * 0.5f, height * 0.5f, depth * 0.5f),
-                  std::min(width, height) * 0.12f,
-                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
-                  regionForAttachment(comp.attachmentRegion),
-                  CharacterBoneId::Root);
+    const CharacterRegion region = regionForAttachment(comp.attachmentRegion);
+    const CharacterBoneId bone = legRegion ? CharacterBoneId::LeftHip
+                                           : CharacterBoneId::Chest;
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    if (style == 1) {
+        // Welt pocket: slanted opening lip + thin interior bag.
+        const glm::quat rot = quatFromEulerDeg(glm::vec3(0.0f, 0.0f, angleDeg +
+                                                        (face == 0 ? 12.0f : -12.0f)));
+        const float lipWidth = std::max(0.045f, openingWidth);
+        addRoundedBox(result.additive, center,
+                      glm::vec3(lipWidth * 0.5f, 0.006f, pocketDepth * 0.65f),
+                      0.003f, rot, ctx.style, group, region, bone);
+        addRoundedBox(result.additive,
+                      center - glm::vec3(0.0f, 0.003f, faceSign * 0.008f),
+                      glm::vec3(lipWidth * 0.46f, 0.0025f, pocketDepth * 0.25f),
+                      0.0015f, rot, ctx.style, group, region, bone);
+    } else if (style == 2) {
+        // Inset pocket: shallow body, raised welt frame and opening lip.
+        addRoundedBox(result.additive, center,
+                      glm::vec3(width * 0.5f, height * 0.5f, pocketDepth * 0.30f),
+                      bevel, identity, ctx.style, group, region, bone);
+        const float frame = std::max(0.004f, comp.parameter("frameWidth", 0.006f));
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, height * 0.5f - frame * 0.5f,
+                                         faceSign * (pocketDepth * 0.30f +
+                                                     thickness * 0.6f)),
+                      glm::vec3(width * 0.5f, frame, thickness * 0.8f),
+                      0.002f, identity, ctx.style, group, region, bone);
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, 0.0f,
+                                         faceSign * (pocketDepth * 0.30f +
+                                                     thickness * 0.55f)),
+                      glm::vec3(width * 0.42f, height * 0.42f,
+                                thickness * 0.35f),
+                      0.001f, identity, ctx.style, group, region, bone);
+        for (int fs = -1; fs <= 1; fs += 2) {
+            addRoundedBox(result.additive,
+                          center + glm::vec3(fs * width * 0.46f, 0.0f,
+                                             faceSign * (pocketDepth * 0.20f +
+                                                         thickness * 0.50f)),
+                          glm::vec3(frame * 0.65f, height * 0.45f,
+                                    thickness * 0.65f),
+                          0.0015f, identity, ctx.style, group, region, bone);
+        }
+    } else if (style == 3) {
+        // Cargo/bellows pocket with expanded gusset and flap.
+        const float bellows = std::max(0.006f, comp.parameter("bellows", 0.014f));
+        addRoundedBox(result.additive, center,
+                      glm::vec3(width * 0.5f, height * 0.5f, pocketDepth * 0.5f),
+                      bevel, identity, ctx.style, group, region, bone);
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, -height * 0.04f,
+                                         faceSign * (pocketDepth * 0.45f +
+                                                     bellows * 0.35f)),
+                      glm::vec3(width * 0.46f, height * 0.42f,
+                                bellows * 0.45f),
+                      bevel * 0.75f, identity, ctx.style, group, region, bone);
+        // Vertical gusset pleats.
+        for (int ps = -1; ps <= 1; ps += 2) {
+            addRoundedBox(result.additive,
+                          center + glm::vec3(ps * width * 0.16f,
+                                             -height * 0.02f,
+                                             faceSign * (pocketDepth * 0.72f +
+                                                         thickness)),
+                          glm::vec3(width * 0.025f, height * 0.36f,
+                                    thickness * 0.9f),
+                          0.002f, identity, ctx.style, group, region, bone);
+        }
+    } else if (style == 4) {
+        // Hoodie kangaroo pocket: broad curved pouch with side hand entries.
+        const float pouchW = std::max(width, 0.20f);
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, -height * 0.12f, 0.0f),
+                      glm::vec3(pouchW * 0.5f, height * 0.42f,
+                                pocketDepth * 0.5f),
+                      std::min(pouchW, height) * 0.28f, identity, ctx.style,
+                      group, region, bone);
+        for (int ss = -1; ss <= 1; ss += 2) {
+            addEllipsoid(result.subtractive,
+                         center + glm::vec3(ss * pouchW * 0.36f,
+                                            height * 0.16f,
+                                            faceSign * (pocketDepth * 0.52f)),
+                         glm::vec3(pouchW * 0.12f, height * 0.10f,
+                                   pocketDepth * 0.75f),
+                         quatFromEulerDeg(glm::vec3(0.0f, 0.0f, ss * -18.0f)),
+                         ctx.style, group, region, bone, true, 0.004f);
+        }
+    } else {
+        addRoundedBox(result.additive, center,
+                      glm::vec3(width * 0.5f, height * 0.5f,
+                                pocketDepth * 0.5f),
+                      bevel, identity, ctx.style, group, region, bone);
+        if (style == 0 && comp.parameter("topStitch", 0.0f) > 0.5f) {
+            // Surface topstitch ridge at pocket mouth.
+            addRoundedBox(result.additive,
+                          center + glm::vec3(0.0f, height * 0.5f - 0.004f,
+                                             faceSign * (pocketDepth * 0.46f +
+                                                         thickness)),
+                          glm::vec3(width * 0.43f, 0.0025f, thickness * 0.9f),
+                          0.001f, identity, ctx.style, group, region, bone);
+        }
+    }
+    if (flapHeight > 0.005f) {
+        const float flapDepth = std::max(0.005f, intensityOr(comp, "flapThickness", depth * 0.30f));
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, height * 0.5f -
+                                               flapHeight * 0.42f,
+                                         faceSign * (pocketDepth * 0.55f +
+                                                     flapDepth * 0.35f)),
+                      glm::vec3(width * 0.52f, flapHeight * 0.5f,
+                                flapDepth * 0.5f),
+                      std::min(bevel, flapHeight * 0.35f), identity, ctx.style,
+                      group, region, bone);
+        if (comp.parameter("flapButton", 0.0f) > 0.5f) {
+            const float r = std::max(0.004f, comp.parameter("buttonRadius", 0.007f));
+            addEllipsoid(result.additive,
+                         center + glm::vec3(0.0f, height * 0.5f -
+                                                    flapHeight * 0.78f,
+                                            faceSign * (pocketDepth * 0.55f +
+                                                        flapDepth + r * 0.3f)),
+                         glm::vec3(r, r, r * 0.5f), identity, ctx.style, group,
+                         region, bone);
+        }
+        // Top seam of flap.
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, height * 0.5f - 0.004f,
+                                         faceSign * (pocketDepth * 0.55f +
+                                                     flapDepth * 0.8f)),
+                      glm::vec3(width * 0.46f, 0.002f, thickness * 0.8f),
+                      0.001f, identity, ctx.style, group, region, bone);
+    }
+    if (style == 5) {
+        // Small interior facing strip visible at the pocket mouth.
+        addRoundedBox(result.additive,
+                      center + glm::vec3(0.0f, height * 0.5f - 0.003f,
+                                         faceSign * (pocketDepth * 0.4f)),
+                      glm::vec3(width * 0.45f, 0.002f, thickness * 0.8f),
+                      0.001f, identity, ctx.style, group, region, bone);
+    }
     result.anchor.valid = true;
     result.anchor.center = center;
     result.anchor.halfWidth = width * 0.5f;
-    result.anchor.halfDepth = depth * 0.5f;
+    result.anchor.halfDepth = pocketDepth * 0.5f;
     result.anchor.radius = std::max(result.anchor.halfWidth,
                                     result.anchor.halfDepth);
     return result;
@@ -1132,18 +1483,30 @@ ComponentResult buildZipper(const BuildContext& ctx,
                             const Anchor* parent) {
     ComponentResult result;
     const BodyRef& body = ctx.body;
+    const int style = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("style", 0.0f))), 0, 2);
     const float topY = parent && parent->valid ? parent->topY
                                                : body.shoulderY() - 0.015f;
     const float bottomY = parent && parent->valid
                               ? parent->bottomY
                               : body.pelvis.y - 0.35f;
     const float span = std::max(0.08f, topY - bottomY);
+    const float startOffset = comp.parameter("startOffset", 0.025f);
     const float length = std::clamp(comp.parameter("length", span - 0.05f),
                                     0.05f, span);
     const float width = std::clamp(comp.parameter("width", 0.014f), 0.006f, 0.035f);
     const float thickness = std::clamp(comp.parameter("thickness", 0.006f),
                                        0.002f, 0.02f);
-    const float bottom = std::clamp(bottomY + 0.025f,
+    const float offsetX = comp.parameter("offsetX", 0.0f);
+    const int s = comp.mirrored ? (comp.parentComponent.empty() ? 0 : 0) : 0;
+    (void)s;
+    float x = offsetX;
+    if (comp.mirrored) {
+        // Left/right placement is resolved by the component's instance id
+        // suffix in callers that mirror pocket zippers; default to front.
+        x = offsetX;
+    }
+    const float bottom = std::clamp(bottomY + startOffset,
                                     0.0f, topY - length);
     const float centerY = bottom + length * 0.5f;
     const float t = clamp01((centerY - bottomY) / span);
@@ -1154,19 +1517,785 @@ ComponentResult buildZipper(const BuildContext& ctx,
                              : body.prop.chestDepth * 0.5f +
                                    ctx.fit.chestClearance +
                                    ctx.fit.fabricThickness + thickness * 0.5f;
-    addRoundedBox(result.additive, glm::vec3(0.0f, centerY, frontZ),
-                  glm::vec3(width * 0.5f, length * 0.5f, thickness * 0.5f),
-                  0.003f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
-                  CharacterRegion::Thorax, CharacterBoneId::Chest);
-    // Slider tab near the top of the zipper.
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const float openness = std::clamp(comp.parameter("openness", 0.0f), 0.0f, 1.0f);
+    const float effectiveLength = length * (1.0f - 0.12f * openness);
+    // Fabric boundary tapes either side of the fastener track.
+    const float tapeWidth = std::max(0.004f, width * 0.32f);
+    for (int ts = -1; ts <= 1; ts += 2) {
+        addRoundedBox(result.additive,
+                      glm::vec3(x + ts * (width * 0.5f + tapeWidth * 0.4f),
+                                centerY, frontZ - thickness * 0.15f),
+                      glm::vec3(tapeWidth, effectiveLength * 0.5f,
+                                thickness * 0.35f),
+                      0.002f, identity, ctx.style, group,
+                      CharacterRegion::Thorax, CharacterBoneId::Chest);
+    }
+    // Main zipper track (lightweight repeated rail, not hundreds of nodes).
+    const float trackW = style == 1 ? width * 0.42f : width * 0.30f;
     addRoundedBox(result.additive,
-                  glm::vec3(0.0f, bottom + length * 0.92f,
-                            frontZ + thickness * 0.55f),
-                  glm::vec3(width * 0.75f, width * 1.1f, thickness * 0.9f),
-                  0.002f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                  glm::vec3(x, centerY, frontZ),
+                  glm::vec3(trackW, effectiveLength * 0.5f,
+                            thickness * 0.45f),
+                  0.0025f, identity, ctx.style, group,
+                  CharacterRegion::Thorax, CharacterBoneId::Chest);
+    if (style >= 1 && comp.parameter("teeth", 0.0f) > 0.5f) {
+        const int teeth = std::clamp(
+            static_cast<int>(std::llround(comp.parameter("toothCount", 6.0f))),
+            3, 10);
+        for (int i = 0; i < teeth; ++i) {
+            const float f = (static_cast<float>(i) + 0.5f) /
+                            static_cast<float>(teeth);
+            const float ty = bottom + effectiveLength * f;
+            addRoundedBox(result.additive,
+                          glm::vec3(x + ((i & 1) ? 1.0f : -1.0f) *
+                                             trackW * 0.28f, ty,
+                                    frontZ + thickness * 0.28f),
+                          glm::vec3(width * 0.23f, 0.0022f, thickness * 0.32f),
+                          0.0008f, identity, ctx.style, group,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest);
+        }
+    }
+    const float sliderY = bottom + effectiveLength * (1.0f - 0.08f * openness);
+    addRoundedBox(result.additive,
+                  glm::vec3(x, sliderY, frontZ + thickness * 0.6f),
+                  glm::vec3(width * 0.72f, width * 0.95f, thickness * 0.7f),
+                  0.002f, identity, ctx.style, group,
+                  CharacterRegion::Thorax, CharacterBoneId::Chest);
+    const float pullLen = std::max(0.008f,
+                                   comp.parameter("pullTabLength", width * 1.4f));
+    addRoundedBox(result.additive,
+                  glm::vec3(x, sliderY - pullLen * 0.5f,
+                            frontZ + thickness * 1.05f),
+                  glm::vec3(width * 0.38f, pullLen * 0.5f, thickness * 0.28f),
+                  0.002f, identity, ctx.style, group,
                   CharacterRegion::Thorax, CharacterBoneId::Chest);
     result.anchor.valid = true;
-    result.anchor.center = glm::vec3(0.0f, centerY, frontZ);
+    result.anchor.center = glm::vec3(x, centerY, frontZ);
+    result.anchor.halfWidth = width * 0.5f;
+    result.anchor.halfDepth = thickness;
+    result.anchor.radius = width * 0.75f;
+    return result;
+}
+
+ComponentResult buildSeam(const BuildContext& ctx,
+                           const GarmentComponent& comp, int side,
+                           uint32_t group, const Anchor* parent) {
+    ComponentResult result;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const int path = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("path", 0.0f))), 0, 7);
+    const int style = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("style", 0.0f))), 0, 1);
+    const float width = std::clamp(comp.parameter("width", 0.004f), 0.0015f,
+                                   0.020f);
+    const float depth = std::clamp(comp.parameter("depth", 0.0025f), 0.001f,
+                                   0.012f);
+    const float startOffset = comp.parameter("startOffset", 0.0f);
+    const float endOffset = comp.parameter("endOffset", 0.0f);
+    const float surfaceOffset = comp.parameter("surfaceOffset", 0.004f);
+    const float stitchLength = std::clamp(
+        comp.parameter("stitchLength", 0.008f), 0.002f, 0.035f);
+    const int dashCount = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("dashes", 6.0f))), 2, 12);
+    const int sIdx = side < 0 ? 0 : side;
+    const float sideSign = sIdx == 0 ? 1.0f : -1.0f;
+    float topY = body.shoulderY() - 0.015f;
+    float bottomY = body.pelvis.y - 0.32f;
+    float halfW = body.prop.chestWidth * 0.5f * fit.volume +
+                  fit.easeAllowance + depth;
+    if (parent && parent->valid) {
+        if (parent->topY != 0.0f || parent->bottomY != 0.0f) {
+            topY = parent->topY;
+            bottomY = parent->bottomY;
+        }
+        if (parent->halfWidth > 0.0f) halfW = parent->halfWidth + depth;
+    }
+    const float seamHeight = std::max(0.03f, topY - bottomY);
+    glm::vec3 p0(0.0f), p1(0.0f), p2(0.0f);
+    bool hasMiddle = false;
+    if (path == 0) {  // shoulder seam
+        p0 = glm::vec3(sideSign * 0.030f, topY - 0.012f + startOffset,
+                       0.012f);
+        p1 = glm::vec3(sideSign * (body.shoulder[sIdx].x * 0.92f),
+                       topY - 0.038f + endOffset, 0.0f);
+    } else if (path == 1) {  // torso side seam bounded by parent garment length
+        const float midY = topY - seamHeight * 0.5f;
+        const float midW = body.prop.waistWidth * 0.5f + fit.easeAllowance +
+                           depth;
+        p0 = glm::vec3(sideSign * halfW, topY - 0.03f + startOffset, 0.0f);
+        p1 = glm::vec3(sideSign * midW, midY + endOffset, 0.0f);
+        p2 = glm::vec3(sideSign * (body.prop.hipWidth * 0.5f +
+                                   fit.easeAllowance + depth),
+                       bottomY + 0.03f, 0.0f);
+        hasMiddle = true;
+    } else if (path == 2) {  // sleeve seam
+        const glm::vec3 shoulder = body.shoulder[sIdx];
+        const glm::vec3 elbow = body.elbow[sIdx];
+        const glm::vec3 wrist = body.wrist[sIdx];
+        p0 = shoulder + glm::vec3(sideSign * 0.025f, startOffset, 0.012f +
+                                  surfaceOffset);
+        p1 = 0.5f * (elbow + wrist) +
+             glm::vec3(sideSign * 0.010f, endOffset, 0.012f + surfaceOffset);
+        (void)elbow;
+    } else if (path == 3 || path == 4) {  // trouser inseam/outseam
+        const float scale = path == 3 ? -0.55f : 0.92f;
+        const float offset = path == 3 ? -0.035f : 0.045f;
+        p0 = glm::vec3(body.hip[sIdx].x + sideSign * (offset + startOffset),
+                       body.hip[sIdx].y - 0.03f, 0.0f);
+        p1 = glm::vec3(body.knee[sIdx].x + sideSign * (offset * scale + 0.045f),
+                       body.knee[sIdx].y + endOffset,
+                       0.0f);
+        p2 = glm::vec3(body.ankle[sIdx].x + sideSign * (offset * 0.75f + 0.035f),
+                       body.ankle[sIdx].y, 0.0f);
+        hasMiddle = true;
+    } else if (path == 5) {  // waistband seam
+        const float halfX = body.prop.waistWidth * 0.5f + fit.waistHipAllowance +
+                            fit.easeAllowance * 0.5f + surfaceOffset;
+        const float halfZ = body.prop.waistDepth * 0.5f + fit.waistHipAllowance +
+                            fit.easeAllowance * 0.5f + surfaceOffset;
+        const float y = body.waistY() - 0.015f + startOffset;
+        p0 = glm::vec3(-halfX * 0.82f, y, halfZ * 0.88f);
+        p1 = glm::vec3(0.0f, y, halfZ);
+        p2 = glm::vec3(halfX * 0.82f, y, halfZ * 0.88f);
+        hasMiddle = true;
+    } else if (path == 6) {  // front panel/placket seam
+        const float z = (parent && parent->valid && parent->halfDepth > 0.0f
+                             ? parent->halfDepth
+                             : body.prop.chestDepth * 0.5f) +
+                        fit.chestClearance + fit.fabricThickness +
+                        surfaceOffset;
+        p0 = glm::vec3(0.0f, topY - 0.045f + startOffset, z);
+        p1 = glm::vec3(0.0f, bottomY + 0.045f + endOffset, z + 0.012f);
+    } else if (path == 8) {  // footwear upper stitch / seam
+        const float baseY = std::max(0.0f, body.ankle[sIdx].y - 0.08f);
+        const float footLen = body.footLength[sIdx];
+        p0 = glm::vec3(body.ankle[sIdx].x + sideSign * 0.050f,
+                       baseY + 0.062f + startOffset,
+                       body.ankle[sIdx].z + footLen * 0.30f);
+        p1 = glm::vec3(body.ankle[sIdx].x + sideSign * 0.054f,
+                       baseY + 0.052f + endOffset,
+                       body.ankle[sIdx].z - footLen * 0.10f);
+    } else {  // decorative diagonal stitch
+        const float z = body.prop.chestDepth * 0.5f + fit.chestClearance +
+                        fit.fabricThickness + surfaceOffset;
+        p0 = glm::vec3(sideSign * 0.035f, body.chestY() + 0.10f + startOffset,
+                       z);
+        p1 = glm::vec3(sideSign * 0.11f, body.chestY() - 0.06f + endOffset,
+                       z + 0.01f);
+    }
+    if (style == 0) {
+        std::vector<glm::vec3> positions{p0, p1};
+        if (hasMiddle) positions.push_back(p2);
+        std::vector<glm::vec2> radii(positions.size(),
+                                     glm::vec2(width * 0.5f, depth * 0.5f));
+        addSweptTube(result.additive, positions, radii, glm::vec3(0.0f, 0.0f, 1.0f),
+                     2.0f, 0.75f, ctx.style, group,
+                     regionForAttachment(comp.attachmentRegion),
+                     CharacterBoneId::Chest);
+    } else {
+        // Topstitch line: compact dashes, never a per-fibre SDF chain.
+        const glm::vec3 start = p0;
+        const glm::vec3 end = hasMiddle ? p2 : p1;
+        const glm::vec3 dir = end - start;
+        const float len = glm::length(dir);
+        if (len > 1.0e-4f) {
+            const glm::vec3 unit = dir / len;
+            const glm::quat rot = quatAlignY(unit);
+            const float dashRadius = std::max(0.0012f, width * 0.42f);
+            const float dashHalf = std::min(stitchLength * 0.5f,
+                                            len / (2.0f * dashCount) * 0.8f);
+            for (int i = 0; i < dashCount; ++i) {
+                const float t = (static_cast<float>(i) + 0.5f) /
+                                static_cast<float>(dashCount);
+                addTaperedCapsule(result.additive, start + dir * t, dashRadius,
+                                  dashRadius, std::max(0.0015f, dashHalf), rot,
+                                  ctx.style, group,
+                                  regionForAttachment(comp.attachmentRegion),
+                                  CharacterBoneId::Chest);
+            }
+        }
+    }
+    result.anchor.valid = true;
+    result.anchor.center = hasMiddle ? p1 : 0.5f * (p0 + p1);
+    result.anchor.halfWidth = width;
+    result.anchor.halfDepth = depth;
+    result.anchor.radius = 0.02f;
+    return result;
+}
+
+ComponentResult buildPanel(const BuildContext& ctx,
+                           const GarmentComponent& comp, int side,
+                           uint32_t group, const Anchor* parent) {
+    ComponentResult result;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const int style = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("style", 0.0f))), 0, 8);
+    const int face = static_cast<int>(std::llround(comp.parameter("face", 0.0f)));
+    const float faceSign = face == 0 ? 1.0f : -1.0f;
+    const float width = std::clamp(comp.parameter("width", 0.16f), 0.025f, 0.38f);
+    const float height = std::clamp(comp.parameter("height", 0.14f), 0.025f, 0.42f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.006f),
+                                       0.002f, 0.025f);
+    const float offsetX = comp.parameter("offsetX", 0.0f);
+    const float offsetY = comp.parameter("offsetY", 0.06f);
+    const float corner = std::clamp(comp.parameter("cornerRadius", 0.14f),
+                                    0.02f, 0.5f);
+    const float curve = comp.parameter("curve", 0.08f);
+    const int sIdx = side < 0 ? 0 : side;
+    const float sideSign = sIdx == 0 ? 1.0f : -1.0f;
+    const CharacterRegion region = regionForAttachment(comp.attachmentRegion);
+    const CharacterBoneId bone = CharacterBoneId::Chest;
+    glm::vec3 center(0.0f);
+    glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);
+    if (style == 6 || comp.attachmentRegion == "elbow" ||
+        comp.attachmentRegion == "forearm") {  // elbow / sleeve reinforcement
+        const glm::vec3 elbow = body.elbow[sIdx];
+        center = elbow + glm::vec3(sideSign * (0.042f + fit.forearmClearance +
+                                              thickness * 0.5f),
+                                   offsetY, 0.0f);
+        rot = glm::normalize(quatFromEulerDeg(glm::vec3(0.0f, 0.0f,
+            sideSign * 90.0f)));
+    } else if (style == 4 || style == 5 || comp.attachmentRegion == "thigh" ||
+               comp.attachmentRegion == "knee" ||
+               comp.attachmentRegion == "calf" ||
+               comp.attachmentRegion == "legs") {  // trouser/leg panel
+        const glm::vec3 knee = body.knee[sIdx];
+        const float legR = 0.072f + fit.thighClearance +
+                           fit.easeAllowance * 0.35f + thickness;
+        center = glm::vec3(knee.x + (comp.mirrored ? sideSign * legR * 0.6f : 0.0f),
+                           knee.y + offsetY,
+                           faceSign * (legR + thickness * 0.5f));
+    } else if (style == 7 || style == 8 || comp.attachmentRegion == "foot") {
+        const float footLen = body.footLength[sIdx];
+        center = glm::vec3(body.ankle[sIdx].x + sideSign * 0.045f,
+                           std::max(0.02f, body.ankle[sIdx].y - 0.05f) + offsetY,
+                           body.ankle[sIdx].z + footLen * 0.04f);
+        rot = glm::normalize(quatFromEulerDeg(glm::vec3(0.0f, 0.0f,
+            sideSign * 90.0f)));
+    } else if (parent && parent->valid) {  // torso/back/shoulder panels
+        const float topY = parent->topY;
+        const float bottomY = parent->bottomY;
+        const float span = std::max(0.05f, topY - bottomY);
+        const float y = topY - offsetY - height * 0.5f;
+        const float t = clamp01((y - bottomY) / span);
+        const float halfDepth = parent->shell
+            ? lerp(parent->hemHalfDepth, parent->topHalfDepth, t)
+            : parent->halfDepth;
+        float x = offsetX;
+        if (comp.mirrored) x = sideSign * std::max(0.025f, std::abs(offsetX));
+        center = glm::vec3(x, y, faceSign * (halfDepth + thickness * 0.55f +
+                                             0.001f));
+        if (faceSign < 0.0f)
+            rot = glm::normalize(glm::angleAxis(kPi, glm::vec3(0.0f, 1.0f, 0.0f)));
+    } else {
+        center = glm::vec3(offsetX, body.chest.y - offsetY,
+                           faceSign * (body.prop.chestDepth * 0.5f +
+                                       fit.chestClearance +
+                                       fit.fabricThickness + thickness * 0.55f));
+        if (faceSign < 0.0f)
+            rot = glm::normalize(glm::angleAxis(kPi, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    const glm::quat finalRot = rot;
+    if (style == 0 || style == 1 || style == 2 || style == 4) {
+        addCurvedPlate(result.additive, center,
+                       glm::vec3(width * 0.5f, height * 0.5f,
+                                 thickness * 0.5f + 0.001f),
+                       std::min(width, height) * corner * 0.25f,
+                       glm::vec2(curve, curve * 0.6f), finalRot, 2.6f, 0.88f,
+                       ctx.style, group, region, bone);
+    } else {
+        addRoundedBox(result.additive, center,
+                      glm::vec3(width * 0.5f, height * 0.5f, thickness * 0.5f),
+                      std::min(width, height) * corner * 0.25f, finalRot,
+                      ctx.style, group, region, bone);
+    }
+    result.anchor.valid = true;
+    result.anchor.center = center;
+    result.anchor.halfWidth = width * 0.5f;
+    result.anchor.halfDepth = thickness * 0.5f;
+    result.anchor.radius = std::max(result.anchor.halfWidth,
+                                    result.anchor.halfDepth);
+    return result;
+}
+
+ComponentResult buildFoldPleat(const BuildContext& ctx,
+                               const GarmentComponent& comp, int side,
+                               uint32_t group, const Anchor* parent,
+                               bool pleat) {
+    ComponentResult result;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const int count = std::clamp(
+        static_cast<int>(std::llround(comp.parameter(
+            "count", pleat ? 2.0f : 3.0f))),
+        1, pleat ? 6 : 5);
+    const float depth = std::clamp(comp.parameter("depth", 0.010f), 0.002f,
+                                   0.030f);
+    const float width = std::clamp(comp.parameter("width", 0.018f), 0.006f,
+                                   0.062f);
+    const float length = std::clamp(comp.parameter("length", 0.24f), 0.04f,
+                                    0.55f);
+    const float orientationDeg = comp.parameter("orientationDeg", 0.0f);
+    const float offsetX = comp.parameter("offsetX", 0.0f);
+    const float offsetY = comp.parameter("offsetY", 0.0f);
+    const float spacing = std::clamp(comp.parameter("spacing", 0.055f), 0.015f,
+                                     0.14f);
+    const int face = static_cast<int>(std::llround(comp.parameter("face", 0.0f)));
+    const float faceSign = face == 0 ? 1.0f : -1.0f;
+    const int sIdx = side < 0 ? 0 : side;
+    const float sideSign = sIdx == 0 ? 1.0f : -1.0f;
+    const CharacterRegion region = regionForAttachment(comp.attachmentRegion);
+    const CharacterBoneId bone = (comp.attachmentRegion == "knee" ||
+                                  comp.attachmentRegion == "thigh")
+        ? CharacterBoneId::LeftKnee : CharacterBoneId::Chest;
+    const bool lower = comp.attachmentRegion == "knee" ||
+                       comp.attachmentRegion == "thigh" ||
+                       comp.attachmentRegion == "calf" ||
+                       comp.attachmentRegion == "waist";
+    float baseY = body.chest.y - length * 0.5f;
+    float baseZ = body.prop.chestDepth * 0.5f + fit.chestClearance +
+                  fit.fabricThickness + depth * 0.5f;
+    float halfWidth = body.prop.chestWidth * 0.5f + fit.easeAllowance;
+    glm::vec3 centerOffset(offsetX, 0.0f, 0.0f);
+    if (parent && parent->valid) {
+        baseY = parent->topY - offsetY - length * 0.5f;
+        baseZ = (parent->shell ? parent->hemHalfDepth : parent->halfDepth) +
+                fit.fabricThickness + depth * 0.5f;
+        halfWidth = parent->shell ? parent->hemHalfWidth : parent->halfWidth;
+    } else if (lower) {
+        const glm::vec3 center = comp.attachmentRegion == "waist"
+            ? glm::vec3(0.0f, body.waistY() - offsetY - length * 0.5f, 0.0f)
+            : body.knee[sIdx] + glm::vec3(0.0f, offsetY, 0.0f);
+        baseY = lower && comp.attachmentRegion != "waist"
+            ? center.y - length * 0.45f : center.y;
+        baseZ = (comp.attachmentRegion == "waist"
+                     ? body.prop.waistDepth * 0.5f + fit.waistHipAllowance +
+                           fit.easeAllowance * 0.5f
+                     : 0.065f + fit.kneeClearance + fit.fabricThickness) +
+                depth * 0.5f;
+        halfWidth = comp.attachmentRegion == "waist"
+            ? body.prop.waistWidth * 0.5f + fit.waistHipAllowance
+            : 0.052f;
+        centerOffset.x += sideSign * (comp.attachmentRegion == "waist"
+                                          ? 0.0f : 0.042f);
+    }
+    const glm::vec3 baseCenter = glm::vec3(0.0f, baseY, faceSign * baseZ) +
+                                 centerOffset;
+    const glm::quat rot = quatFromEulerDeg(glm::vec3(0.0f, 0.0f,
+                                                     orientationDeg));
+    for (int i = 0; i < count; ++i) {
+        const float x = (static_cast<float>(i) -
+                         static_cast<float>(count - 1) * 0.5f) * spacing;
+        const glm::vec3 pos = baseCenter + glm::vec3(x, 0.0f,
+                                                     faceSign * ((i % 2 == 0)
+                                                                     ? 0.0f
+                                                                     : -depth * 0.15f));
+        addCurvedPlate(result.additive, pos,
+                       glm::vec3(width * 0.5f, length * 0.5f, depth * 0.45f),
+                       0.003f, glm::vec2(0.25f, 0.06f), rot, 2.4f, 0.80f,
+                       ctx.style, group, region, bone);
+    }
+    result.anchor.valid = true;
+    result.anchor.center = baseCenter;
+    result.anchor.halfWidth = halfWidth;
+    result.anchor.halfDepth = depth;
+    result.anchor.radius = std::max(halfWidth, depth);
+    return result;
+}
+
+ComponentResult buildDrawstring(const BuildContext& ctx,
+                                const GarmentComponent& comp, uint32_t group,
+                                const Anchor* parent) {
+    ComponentResult result;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const float length = std::clamp(comp.parameter("length", 0.20f), 0.05f,
+                                    0.36f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.004f),
+                                       0.0015f, 0.010f);
+    const float separation = std::clamp(comp.parameter("separation", 0.070f),
+                                        0.02f, 0.14f);
+    const float agletLength = std::clamp(comp.parameter("agletLength", 0.022f),
+                                         0.006f, 0.06f);
+    const float topY = parent && parent->valid
+        ? parent->bottomY - 0.005f
+        : body.neck.y - 0.045f;
+    const float frontZ = parent && parent->valid
+        ? parent->center.z + parent->halfDepth + 0.012f
+        : body.prop.chestDepth * 0.5f + fit.chestClearance +
+              fit.fabricThickness + 0.012f;
+    const CharacterRegion region = CharacterRegion::Neck;
+    const CharacterBoneId bone = CharacterBoneId::Neck;
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+        const float x = sgn * separation * 0.5f;
+        std::vector<glm::vec3> pts;
+        std::vector<glm::vec2> radii;
+        for (int i = 0; i <= 2; ++i) {
+            const float t = static_cast<float>(i) / 2.0f;
+            pts.emplace_back(x + sgn * 0.006f * t,
+                             topY - length * t,
+                             frontZ + 0.003f * std::sin(t * kPi));
+            radii.emplace_back(thickness * 0.5f, thickness * 0.5f);
+        }
+        addSweptTube(result.additive, pts, radii, glm::vec3(0.0f, 0.0f, 1.0f),
+                     2.0f, 0.9f, ctx.style, group, region, bone);
+        if (agletLength > 0.006f) {
+            addRoundedBox(result.additive,
+                          glm::vec3(x + sgn * 0.006f,
+                                    topY - length - agletLength * 0.35f,
+                                    frontZ),
+                          glm::vec3(thickness * 0.55f, agletLength * 0.5f,
+                                    thickness * 0.55f),
+                          0.002f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style,
+                          group, region, bone);
+        }
+        if (comp.parameter("eyelets", 1.0f) > 0.5f) {
+            addEllipsoid(result.additive,
+                         glm::vec3(x, topY + 0.006f, frontZ - 0.001f),
+                         glm::vec3(thickness * 1.5f, thickness * 1.5f, 0.002f),
+                         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                         region, bone);
+        }
+    }
+    result.anchor.valid = true;
+    result.anchor.center = glm::vec3(0.0f, topY - length * 0.5f, frontZ);
+    result.anchor.halfWidth = separation * 0.5f;
+    result.anchor.halfDepth = thickness;
+    result.anchor.radius = separation * 0.5f;
+    return result;
+}
+
+ComponentResult buildBeltLoop(const BuildContext& ctx,
+                              const GarmentComponent& comp, uint32_t group,
+                              const Anchor* parent) {
+    ComponentResult result;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const int count = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("count", 5.0f))), 3, 7);
+    const float width = std::clamp(comp.parameter("width", 0.013f), 0.006f,
+                                   0.026f);
+    const float height = std::clamp(comp.parameter("height", 0.046f), 0.025f,
+                                    0.080f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.0040f),
+                                       0.0015f, 0.009f);
+    const float offsetY = comp.parameter("offsetY", 0.0f);
+    const float halfX = parent && parent->valid && parent->shell
+        ? parent->halfWidth : body.prop.waistWidth * 0.5f +
+              fit.waistHipAllowance + fit.easeAllowance * 0.5f;
+    const float halfZ = parent && parent->valid && parent->shell
+        ? parent->halfDepth : body.prop.waistDepth * 0.5f +
+              fit.waistHipAllowance + fit.easeAllowance * 0.5f;
+    const float y = body.waistY() - 0.012f + offsetY;
+    const float radial = thickness * 0.5f + 0.0015f;
+    for (int i = 0; i < count; ++i) {
+        const float angle = -0.95f +
+            (kPi * 2.0f - 1.9f) * static_cast<float>(i) /
+                static_cast<float>(std::max(1, count - 1));
+        const float x = std::sin(angle) * (halfX + radial);
+        const float z = std::cos(angle) * (halfZ + radial);
+        const glm::quat rot = glm::angleAxis(-angle, glm::vec3(0.0f, 1.0f, 0.0f));
+        addRoundedBox(result.additive, glm::vec3(x, y, z),
+                      glm::vec3(thickness * 0.5f, height * 0.5f, width * 0.5f),
+                      0.002f, rot, ctx.style, group, CharacterRegion::Abdomen,
+                      CharacterBoneId::Pelvis);
+    }
+    result.anchor.valid = true;
+    result.anchor.center = glm::vec3(0.0f, y, halfZ);
+    result.anchor.halfWidth = halfX;
+    result.anchor.halfDepth = halfZ;
+    result.anchor.radius = std::max(halfX, halfZ);
+    return result;
+}
+
+ComponentResult buildLapel(const BuildContext& ctx,
+                           const GarmentComponent& comp, uint32_t group,
+                           const Anchor* parent) {
+    ComponentResult result;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const int style = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("style", 0.0f))), 0, 2);
+    const float height = std::clamp(comp.parameter("height", 0.16f), 0.06f,
+                                    0.30f);
+    const float width = std::clamp(comp.parameter("width", 0.060f), 0.03f,
+                                   0.14f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.006f),
+                                       0.002f, 0.02f);
+    const float spread = comp.parameter("spread", 18.0f);
+    const float openingWidth = comp.parameter("openingWidth", 0.0f);
+    const float topY = parent && parent->valid
+        ? parent->topY - 0.035f
+        : body.shoulderY() - 0.04f;
+    const float frontZ = parent && parent->valid
+        ? parent->center.z + parent->halfDepth + thickness + 0.006f
+        : body.prop.chestDepth * 0.5f + fit.chestClearance +
+              fit.fabricThickness + thickness + 0.006f;
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+        const float x = sgn * (0.040f + openingWidth * 0.25f +
+                               width * 0.15f);
+        const glm::vec3 center(x, topY - height * 0.5f, frontZ);
+        if (style == 2) {
+            const glm::quat rot = quatFromEulerDeg(
+                glm::vec3(14.0f, sgn * 8.0f, sgn * -12.0f));
+            addCurvedPlate(result.additive, center,
+                           glm::vec3(width * 0.5f, height * 0.5f,
+                                     thickness * 0.5f + 0.001f),
+                           0.004f, glm::vec2(0.10f, 0.08f), rot, 2.8f, 0.9f,
+                           ctx.style, group, CharacterRegion::Neck,
+                           CharacterBoneId::Chest);
+        } else {
+            const glm::quat rot = quatFromEulerDeg(
+                glm::vec3(style == 1 ? 12.0f : 18.0f, sgn * spread,
+                          sgn * -18.0f));
+            addCurvedPlate(result.additive, center,
+                           glm::vec3(width * 0.5f, height * 0.5f,
+                                     thickness * 0.5f + 0.001f),
+                           0.003f, glm::vec2(0.10f, 0.08f), rot, 2.4f, 0.84f,
+                           ctx.style, group, CharacterRegion::Neck,
+                           CharacterBoneId::Chest);
+            if (comp.parameter("buttons", 0.0f) > 0.5f) {
+                addEllipsoid(result.additive,
+                             center + glm::vec3(0.0f, -height * 0.35f, 0.008f),
+                             glm::vec3(0.006f, 0.006f, 0.003f),
+                             glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style,
+                             group, CharacterRegion::Neck,
+                             CharacterBoneId::Chest);
+            }
+        }
+    }
+    result.anchor.valid = true;
+    result.anchor.center = glm::vec3(0.0f, topY - height * 0.5f, frontZ);
+    result.anchor.halfWidth = width + openingWidth * 0.25f;
+    result.anchor.halfDepth = thickness;
+    result.anchor.radius = result.anchor.halfWidth;
+    return result;
+}
+
+struct ShoeMetrics {
+    float ankleX = 0.0f;
+    float ankleY = 0.0f;
+    float ankleZ = 0.0f;
+    float length = 0.265f;
+    float width = 0.100f;
+    float baseY = 0.0f;
+    float soleHeight = 0.030f;
+    float topBase = 0.030f;
+    float upperHeight = 0.085f;
+    CharacterRegion region = CharacterRegion::LeftFoot;
+    CharacterBoneId bone = CharacterBoneId::LeftAnkle;
+};
+
+ShoeMetrics shoeMetricsFor(const BuildContext& ctx,
+                           const GarmentComponent& comp, int side) {
+    ShoeMetrics m;
+    const int s = side < 0 ? 0 : side;
+    const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    m.ankleX = body.ankle[s].x;
+    m.ankleY = body.ankle[s].y;
+    m.ankleZ = body.ankle[s].z;
+    const float footPad = std::max(0.0f, fit.hemClearance) + fit.fabricThickness;
+    m.soleHeight = std::max(0.012f,
+        comp.parameter("soleHeight", 0.030f) + fit.fabricThickness * 1.5f);
+    m.length = std::max(0.12f,
+        comp.parameter("length", 0.265f) * (body.footLength[s] / 0.26f) +
+            2.0f * footPad);
+    m.width = std::max(0.055f,
+        comp.parameter("width", 0.100f) * (body.footWidth[s] / 0.10f) +
+            2.0f * footPad);
+    m.baseY = std::max(0.0f, m.ankleY - 0.08f);
+    m.upperHeight = 0.085f * std::max(0.55f,
+        comp.parameter("upperHeight", 1.0f));
+    m.topBase = m.baseY + m.soleHeight;
+    m.region = s == 0 ? CharacterRegion::LeftFoot : CharacterRegion::RightFoot;
+    m.bone = s == 0 ? CharacterBoneId::LeftAnkle
+                    : CharacterBoneId::RightAnkle;
+    return m;
+}
+
+ComponentResult buildShoeTongue(const BuildContext& ctx,
+                                const GarmentComponent& comp, int side,
+                                uint32_t group) {
+    ComponentResult result;
+    const ShoeMetrics m = shoeMetricsFor(ctx, comp, side);
+    const float width = std::clamp(comp.parameter("width", m.width * 0.62f),
+                                   0.03f, m.width * 0.95f);
+    const float length = std::clamp(comp.parameter("length", m.length * 0.36f),
+                                    0.04f, m.length * 0.65f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.006f),
+                                       0.002f, 0.02f);
+    const glm::quat rot = quatFromEulerDeg(glm::vec3(-22.0f, 0.0f, 0.0f));
+    const glm::vec3 center(m.ankleX,
+                           m.topBase + m.upperHeight * 0.48f +
+                               comp.parameter("offsetY", 0.0f),
+                           m.ankleZ + m.length * 0.02f);
+    addCurvedPlate(result.additive, center,
+                   glm::vec3(width * 0.5f, length * 0.5f,
+                             thickness * 0.5f + 0.001f),
+                   0.003f, glm::vec2(0.10f, 0.18f), rot, 2.6f, 0.86f,
+                   ctx.style, group, m.region, m.bone);
+    addRoundedBox(result.additive,
+                  center + glm::vec3(0.0f, m.upperHeight * 0.22f,
+                                     m.length * 0.12f),
+                  glm::vec3(width * 0.38f, 0.006f, length * 0.22f),
+                  0.003f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                  m.region, m.bone);
+    result.anchor.valid = true;
+    result.anchor.center = center;
+    result.anchor.halfWidth = width * 0.5f;
+    result.anchor.halfDepth = length * 0.4f;
+    result.anchor.radius = width * 0.5f;
+    return result;
+}
+
+ComponentResult buildShoeLace(const BuildContext& ctx,
+                              const GarmentComponent& comp, int side,
+                              uint32_t group) {
+    ComponentResult result;
+    const ShoeMetrics m = shoeMetricsFor(ctx, comp, side);
+    const int laces = std::clamp(
+        static_cast<int>(std::llround(comp.parameter("laceCount", 4.0f))), 2, 6);
+    const float width = std::clamp(comp.parameter("width", m.width * 0.62f),
+                                   0.03f, m.width * 0.95f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.0026f),
+                                       0.0012f, 0.008f);
+    const float spacing = std::clamp(comp.parameter("spacing", 0.014f),
+                                     0.006f, 0.03f);
+    for (int i = 0; i < laces; ++i) {
+        const float t = static_cast<float>(i) /
+                        static_cast<float>(std::max(1, laces - 1));
+        const float z = m.ankleZ + m.length * (0.22f - 0.20f * t);
+        const float y = m.topBase + m.upperHeight * (0.72f - 0.25f * t) +
+                        comp.parameter("offsetY", 0.0f);
+        const glm::quat rot = quatFromEulerDeg(
+            glm::vec3(0.0f, 0.0f, 90.0f + ((i & 1) ? 12.0f : -12.0f)));
+        addTaperedCapsule(result.additive, glm::vec3(m.ankleX, y, z),
+                          thickness, thickness, width * 0.46f, rot, ctx.style,
+                          group, m.region, m.bone);
+        if (i + 1 < laces) {
+            const float zNext = m.ankleZ + m.length * (0.22f - 0.20f *
+                (static_cast<float>(i + 1) / static_cast<float>(std::max(1, laces - 1))));
+            const float yNext = m.topBase + m.upperHeight * (0.72f - 0.25f *
+                (static_cast<float>(i + 1) / static_cast<float>(std::max(1, laces - 1))));
+            // One diagonal crossing lace per gap, compact and bounded.
+            const glm::vec3 a(m.ankleX - width * 0.42f, y, z);
+            const glm::vec3 b(m.ankleX + width * 0.42f, yNext, zNext);
+            const glm::vec3 mid = 0.5f * (a + b);
+            const glm::vec3 dir = b - a;
+            const float half = 0.5f * glm::length(dir);
+            addTaperedCapsule(result.additive, mid, thickness * 0.8f,
+                              thickness * 0.8f, half, quatAlignY(dir),
+                              ctx.style, group, m.region, m.bone);
+        }
+        (void)spacing;
+    }
+    result.anchor.valid = true;
+    result.anchor.center = glm::vec3(m.ankleX,
+                                     m.topBase + m.upperHeight * 0.55f,
+                                     m.ankleZ + m.length * 0.12f);
+    result.anchor.halfWidth = width * 0.5f;
+    result.anchor.halfDepth = m.length * 0.18f;
+    result.anchor.radius = width * 0.5f;
+    return result;
+}
+
+ComponentResult buildShoeToeCap(const BuildContext& ctx,
+                                const GarmentComponent& comp, int side,
+                                uint32_t group) {
+    ComponentResult result;
+    const ShoeMetrics m = shoeMetricsFor(ctx, comp, side);
+    const float widthScale = std::clamp(comp.parameter("widthScale", 0.92f),
+                                        0.5f, 1.2f);
+    const float heightScale = std::clamp(comp.parameter("heightScale", 0.62f),
+                                         0.25f, 1.2f);
+    const float lengthScale = std::clamp(comp.parameter("lengthScale", 0.27f),
+                                         0.10f, 0.5f);
+    const glm::vec3 center(m.ankleX, m.topBase + m.upperHeight * heightScale * 0.5f,
+                           m.ankleZ + m.length * 0.37f);
+    addRoundedBox(result.additive, center,
+                  glm::vec3(m.width * 0.48f * widthScale,
+                            m.upperHeight * heightScale * 0.42f,
+                            m.length * 0.5f * lengthScale),
+                  std::min(m.width, m.length) * 0.16f,
+                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                  m.region, m.bone);
+    result.anchor.valid = true;
+    result.anchor.center = center;
+    result.anchor.halfWidth = m.width * 0.48f * widthScale;
+    result.anchor.halfDepth = m.length * 0.5f * lengthScale;
+    result.anchor.radius = m.width * 0.5f;
+    return result;
+}
+
+ComponentResult buildShoeHeel(const BuildContext& ctx,
+                              const GarmentComponent& comp, int side,
+                              uint32_t group) {
+    ComponentResult result;
+    const ShoeMetrics m = shoeMetricsFor(ctx, comp, side);
+    const float height = std::clamp(comp.parameter("height", 0.018f), 0.005f,
+                                    0.06f);
+    const float widthScale = std::clamp(comp.parameter("widthScale", 0.68f),
+                                        0.4f, 1.0f);
+    const float lengthScale = std::clamp(comp.parameter("lengthScale", 0.24f),
+                                         0.12f, 0.45f);
+    const glm::vec3 center(m.ankleX,
+                           m.baseY + (m.soleHeight + height) * 0.5f,
+                           m.ankleZ - m.length * 0.29f);
+    addRoundedBox(result.additive, center,
+                  glm::vec3(m.width * 0.5f * widthScale,
+                            (m.soleHeight + height) * 0.5f,
+                            m.length * 0.5f * lengthScale),
+                  0.004f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                  m.region, m.bone);
+    addRoundedBox(result.additive,
+                  center + glm::vec3(0.0f, -((m.soleHeight + height) * 0.42f),
+                                     0.0f),
+                  glm::vec3(m.width * 0.42f * widthScale, 0.0035f,
+                            m.length * 0.5f * lengthScale),
+                  0.002f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
+                  m.region, m.bone);
+    result.anchor.valid = true;
+    result.anchor.center = center;
+    result.anchor.halfWidth = m.width * 0.5f * widthScale;
+    result.anchor.halfDepth = m.length * 0.5f * lengthScale;
+    result.anchor.radius = m.width * 0.4f;
+    return result;
+}
+
+ComponentResult buildShoePanel(const BuildContext& ctx,
+                               const GarmentComponent& comp, int side,
+                               uint32_t group) {
+    ComponentResult result;
+    const ShoeMetrics m = shoeMetricsFor(ctx, comp, side);
+    const int face = static_cast<int>(std::llround(comp.parameter("face", 0.0f)));
+    const int s = side < 0 ? 0 : side;
+    const float sideSign = (s == 0 ? 1.0f : -1.0f) * (face == 1 ? -1.0f : 1.0f);
+    const float width = std::clamp(comp.parameter("width", m.width * 0.32f),
+                                   0.02f, m.width * 0.65f);
+    const float height = std::clamp(comp.parameter("height", m.upperHeight * 0.7f),
+                                    0.02f, m.upperHeight * 1.2f);
+    const float thickness = std::clamp(comp.parameter("thickness", 0.004f),
+                                       0.0015f, 0.015f);
+    const float offsetZ = comp.parameter("offsetZ", 0.02f);
+    const glm::vec3 center(m.ankleX + sideSign * (m.width * 0.43f),
+                           m.topBase + m.upperHeight * 0.42f +
+                               comp.parameter("offsetY", 0.0f),
+                           m.ankleZ + m.length * offsetZ);
+    const glm::quat rot = glm::angleAxis(
+        glm::radians(-sideSign * 8.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    addRoundedBox(result.additive, center,
+                  glm::vec3(thickness * 0.5f, height * 0.5f, width * 0.5f),
+                  std::min(width, height) * 0.22f, rot, ctx.style, group,
+                  m.region, m.bone);
+    result.anchor.valid = true;
+    result.anchor.center = center;
+    result.anchor.halfWidth = thickness;
+    result.anchor.halfDepth = width * 0.5f;
+    result.anchor.radius = width * 0.5f;
     return result;
 }
 
@@ -1641,6 +2770,27 @@ ComponentResult buildScarfLoop(const BuildContext& ctx,
                          glm::vec3(0.0f, 0.0f, 1.0f), 2.2f, 0.45f, ctx.style,
                          group, CharacterRegion::Thorax,
                          CharacterBoneId::Chest);
+            if (comp.parameter("fringe", 0.0f) > 0.5f) {
+                const int tassels = std::clamp(static_cast<int>(std::llround(
+                    comp.parameter("fringeCount", 3.0f))), 1, 4);
+                const float fringeLen = std::clamp(
+                    comp.parameter("fringeLength", 0.035f), 0.01f, 0.08f);
+                const float yEnd = y - 0.01f - tailLength;
+                for (int fi = 0; fi < tassels; ++fi) {
+                    const float fx = s * 0.040f + (static_cast<float>(fi) -
+                        static_cast<float>(tassels - 1) * 0.5f) *
+                        (tailWidth / static_cast<float>(tassels + 1));
+                    addTaperedCapsule(result.additive,
+                                      glm::vec3(fx, yEnd - fringeLen * 0.5f,
+                                                frontZ + 0.006f * s),
+                                      thickness * 0.28f, thickness * 0.18f,
+                                      fringeLen * 0.5f,
+                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                      ctx.style, group,
+                                      CharacterRegion::Thorax,
+                                      CharacterBoneId::Chest);
+                }
+            }
         }
     }
     result.anchor.valid = true;
@@ -1788,8 +2938,34 @@ std::vector<GarmentBoneBinding> defaultBindingsFor(
             break;
         case GarmentComponentType::ButtonRow:
         case GarmentComponentType::Zipper:
+        case GarmentComponentType::Seam:
+        case GarmentComponentType::Panel:
+        case GarmentComponentType::Fold:
+        case GarmentComponentType::Pleat:
+        case GarmentComponentType::Lapel:
             bindings = {make(CharacterBoneId::Chest, 0.60f),
                         make(CharacterBoneId::Spine, 0.40f)};
+            break;
+        case GarmentComponentType::Drawstring:
+            bindings = {make(CharacterBoneId::Neck, 0.60f),
+                        make(CharacterBoneId::Chest, 0.40f)};
+            break;
+        case GarmentComponentType::BeltLoop:
+            bindings = {make(CharacterBoneId::Pelvis, 0.65f),
+                        make(CharacterBoneId::Spine, 0.35f)};
+            break;
+        case GarmentComponentType::ShoeTongue:
+        case GarmentComponentType::ShoeLace:
+        case GarmentComponentType::ShoeToeCap:
+        case GarmentComponentType::ShoeHeel:
+        case GarmentComponentType::ShoePanel:
+            bindings = {
+                make(left ? CharacterBoneId::LeftAnkle
+                          : CharacterBoneId::RightAnkle,
+                     0.70f),
+                make(left ? CharacterBoneId::LeftTarsals
+                          : CharacterBoneId::RightTarsals,
+                     0.30f)};
             break;
         case GarmentComponentType::PocketPatch:
             if (comp.attachmentRegion == "thigh" ||
@@ -1842,6 +3018,69 @@ std::string suffixForSide(int side) {
     return side == 0 ? ".left" : ".right";
 }
 
+GarmentDefinition filterDefinitionForDetailLod(
+    const GarmentDefinition& source, GarmentDetailLod lod) {
+    if (lod == GarmentDetailLod::Close) return source;
+    GarmentDefinition def = source;
+    std::vector<GarmentComponent> kept;
+    kept.reserve(def.components.size());
+    for (GarmentComponent c : def.components) {
+        if (lod == GarmentDetailLod::Normal) {
+            if (c.type == GarmentComponentType::ButtonRow)
+                c.setParameter("buttonholes", 0.0f);
+            else if (c.type == GarmentComponentType::Zipper)
+                c.setParameter("teeth", 0.0f);
+            else if (c.type == GarmentComponentType::Drawstring)
+                c.setParameter("eyelets", 0.0f);
+            else if (c.type == GarmentComponentType::Seam &&
+                     c.parameter("style", 0.0f) > 0.5f) {
+                c.setParameter("dashes", std::min(
+                    4.0f, c.parameter("dashes", 6.0f)));
+            } else if (c.type == GarmentComponentType::ShoeLace) {
+                c.setParameter("laceCount", std::min(
+                    4.0f, c.parameter("laceCount", 4.0f)));
+            }
+        } else {  // Distant: retain major construction, simplify/remove micro detail
+            if (c.type == GarmentComponentType::Seam &&
+                c.parameter("style", 0.0f) > 0.5f)
+                continue;  // pure topstitch lines are sub-pixel at distance
+            if (c.type == GarmentComponentType::BeltLoop)
+                continue;
+            if (c.type == GarmentComponentType::ButtonRow) {
+                c.setParameter("buttonholes", 0.0f);
+                c.setParameter("rows", 1.0f);
+                if (c.parameter("count", 0.0f) > 0.0f)
+                    c.setParameter("count", std::min(
+                        4.0f, c.parameter("count", 4.0f)));
+            } else if (c.type == GarmentComponentType::Zipper) {
+                c.setParameter("teeth", 0.0f);
+                c.setParameter("style", 0.0f);
+            } else if (c.type == GarmentComponentType::PocketPatch) {
+                c.setParameter("flapButton", 0.0f);
+                c.setParameter("topStitch", 0.0f);
+            } else if (c.type == GarmentComponentType::Drawstring) {
+                c.setParameter("eyelets", 0.0f);
+                c.setParameter("agletLength", 0.006f);
+            } else if (c.type == GarmentComponentType::ShoeLace) {
+                c.setParameter("laceCount", std::min(
+                    2.0f, c.parameter("laceCount", 4.0f)));
+            } else if (c.type == GarmentComponentType::Fold ||
+                       c.type == GarmentComponentType::Pleat) {
+                c.setParameter("count", std::min(
+                    2.0f, c.parameter("count", 2.0f)));
+            } else if (c.type == GarmentComponentType::Cuff ||
+                       c.type == GarmentComponentType::Hem ||
+                       c.type == GarmentComponentType::Waistband) {
+                if (c.parameter("style", 0.0f) >= 2.5f)
+                    c.setParameter("style", 0.0f);
+            }
+        }
+        kept.push_back(std::move(c));
+    }
+    def.components = std::move(kept);
+    return def;
+}
+
 }  // namespace
 
 GarmentGeometryTemplate GarmentGeometryBuilder::build(
@@ -1857,8 +3096,20 @@ GarmentGeometryTemplate GarmentGeometryBuilder::build(
     const GarmentDefinition& definition,
     const GarmentBodyMeasurements& measurements,
     const GarmentFitParameters& fit, std::string* error) {
+    return buildAtDetailLod(definition, measurements, fit,
+                            GarmentDetailLod::Close, error);
+}
+
+GarmentGeometryTemplate GarmentGeometryBuilder::buildAtDetailLod(
+    const GarmentDefinition& sourceDefinition,
+    const GarmentBodyMeasurements& measurements,
+    const GarmentFitParameters& fit, GarmentDetailLod lod,
+    std::string* error) {
     GarmentGeometryTemplate out;
-    if (!validateDefinition(definition, error)) return out;
+    if (!validateDefinition(sourceDefinition, error)) return out;
+    const GarmentDefinition filtered = filterDefinitionForDetailLod(
+        sourceDefinition, lod);
+    const GarmentDefinition& definition = filtered;
     GarmentFitParameters sanitizedFit = fit;
     sanitizedFit.sanitize();
     BuildContext ctx{definition, sanitizedFit, makeBodyRef(measurements),
@@ -2039,6 +3290,54 @@ GarmentGeometryTemplate GarmentGeometryBuilder::build(
                 case GarmentComponentType::Zipper:
                     result = buildZipper(ctx, component, group,
                                          componentParentAnchor);
+                    break;
+                case GarmentComponentType::Seam:
+                    result = buildSeam(ctx, component, side, group,
+                                       componentParentAnchor);
+                    break;
+                case GarmentComponentType::Panel:
+                    result = buildPanel(ctx, component, side, group,
+                                        componentParentAnchor);
+                    break;
+                case GarmentComponentType::Fold:
+                    result = buildFoldPleat(ctx, component, side, group,
+                                            componentParentAnchor, false);
+                    break;
+                case GarmentComponentType::Pleat:
+                    result = buildFoldPleat(ctx, component, side, group,
+                                            componentParentAnchor, true);
+                    break;
+                case GarmentComponentType::Drawstring:
+                    result = buildDrawstring(ctx, component, group,
+                                             componentParentAnchor);
+                    break;
+                case GarmentComponentType::BeltLoop:
+                    result = buildBeltLoop(ctx, component, group,
+                                           componentParentAnchor);
+                    break;
+                case GarmentComponentType::Lapel:
+                    result = buildLapel(ctx, component, group,
+                                        componentParentAnchor);
+                    break;
+                case GarmentComponentType::ShoeTongue:
+                    result = buildShoeTongue(ctx, component,
+                                             side < 0 ? 0 : side, group);
+                    break;
+                case GarmentComponentType::ShoeLace:
+                    result = buildShoeLace(ctx, component,
+                                           side < 0 ? 0 : side, group);
+                    break;
+                case GarmentComponentType::ShoeToeCap:
+                    result = buildShoeToeCap(ctx, component,
+                                             side < 0 ? 0 : side, group);
+                    break;
+                case GarmentComponentType::ShoeHeel:
+                    result = buildShoeHeel(ctx, component,
+                                           side < 0 ? 0 : side, group);
+                    break;
+                case GarmentComponentType::ShoePanel:
+                    result = buildShoePanel(ctx, component,
+                                            side < 0 ? 0 : side, group);
                     break;
                 case GarmentComponentType::NeckOpening:
                 case GarmentComponentType::FrontOpening:

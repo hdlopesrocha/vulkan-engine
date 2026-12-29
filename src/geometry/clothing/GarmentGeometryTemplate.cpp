@@ -61,9 +61,10 @@ void GarmentGeometryTemplate::buildModel() {
     }
 }
 
-float GarmentGeometryTemplate::evaluate(const glm::vec3& point) const {
+float GarmentGeometryTemplate::evaluate(const glm::vec3& point,
+                                        CharacterSdfQueryStats* stats) const {
     if (!valid()) return 1.0e30f;
-    return model.evaluate(point);
+    return model.evaluate(point, kAllAnatomicalLayersMask, stats);
 }
 
 bool GarmentGeometryTemplate::evaluateNormal(const glm::vec3& point,

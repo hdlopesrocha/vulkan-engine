@@ -11,11 +11,13 @@
 #include "src/core/clothing/GarmentBodyMeasurements.hpp"
 #include "src/core/clothing/GarmentBodyRegion.hpp"
 #include "src/core/clothing/GarmentCatalogue.hpp"
+#include "src/core/clothing/GarmentDetailLod.hpp"
 #include "src/core/clothing/GarmentFabricLibrary.hpp"
 #include "src/core/clothing/GarmentInstanceConfig.hpp"
 #include "src/core/clothing/OutfitCompatibilityStatus.hpp"
 #include "src/core/clothing/OutfitDefinition.hpp"
 #include "src/core/clothing/OutfitValidationReport.hpp"
+#include "src/core/clothing/ClothesLabProfile.hpp"
 #include "src/geometry/clothing/GarmentDeformer.hpp"
 #include "src/geometry/clothing/GarmentGeometryTemplate.hpp"
 #include "src/core/clothing/GarmentMaterialSet.hpp"
@@ -32,6 +34,8 @@ public:
                   const GarmentFabricLibrary& fabricLibrary);
 
     void setBody(const GarmentBodyMeasurements& measurements);
+    bool setDetailLod(GarmentDetailLod lod, std::string* error = nullptr);
+    GarmentDetailLod detailLod() const { return detailLod_; }
     const GarmentBodyMeasurements& body() const { return body_; }
 
     bool equip(const std::string& garmentId,
@@ -145,6 +149,8 @@ public:
     uint32_t materialBuildCount() const { return materialBuildCount_; }
     uint32_t materialUpdateCount() const { return materialUpdateCount_; }
     uint32_t deformationUpdateCount() const { return deformationUpdateCount_; }
+    ClothesLabProfiler& profiler() { return profiler_; }
+    const ClothesLabProfiler& profiler() const { return profiler_; }
     uint32_t compatibilityCheckCount() const {
         return compatibilityCheckCount_;
     }
@@ -189,6 +195,7 @@ private:
     const GarmentCatalogue* catalogue_ = nullptr;
     const GarmentFabricLibrary* fabricLibrary_ = nullptr;
     GarmentBodyMeasurements body_;
+    GarmentDetailLod detailLod_ = GarmentDetailLod::Close;
     std::map<std::string, Entry> entries_;
     std::map<std::string, std::map<int, float>> layerAdjustments_;
     uint32_t fitBuildCount_ = 0;
@@ -197,4 +204,6 @@ private:
     uint32_t materialUpdateCount_ = 0;
     uint32_t deformationUpdateCount_ = 0;
     mutable uint32_t compatibilityCheckCount_ = 0;
+    bool fitDirty_ = true;
+    mutable ClothesLabProfiler profiler_;
 };

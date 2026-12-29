@@ -104,6 +104,20 @@
         "colorVariation": 0.3499999940395355,
         "surfaceDetail": 1,
         "wearEnabled": true
+      },
+      {
+        "slot": "trim",
+        "profile": "synthetic",
+        "materialReference": "",
+        "baseColor": [
+          0.7799999713897705,
+          0.7799999713897705,
+          0.7400000095367432
+        ],
+        "pattern": "solid",
+        "colorVariation": 0.3499999940395355,
+        "surfaceDetail": 1,
+        "wearEnabled": true
       }
     ],
     "components": [
@@ -155,6 +169,177 @@
           "heightScale": 0.7799999713897705,
           "soleHeight": 0.02199999988079071,
           "toeScale": 0.8500000238418579
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "tongue",
+        "type": "shoe_tongue",
+        "materialSlot": "upper",
+        "attachmentRegion": "foot",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "length": 0.09359999746084213,
+          "offsetY": 0,
+          "soleHeight": 0.02199999988079071,
+          "upperHeight": 0.7799999713897705,
+          "width": 0.06014000251889229
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "laces",
+        "type": "shoe_lace",
+        "materialSlot": "trim",
+        "attachmentRegion": "foot",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "laceCount": 4,
+          "length": 0.25999999046325684,
+          "offsetY": 0,
+          "soleHeight": 0.02199999988079071,
+          "spacing": 0.014000000432133675,
+          "upperHeight": 0.7799999713897705,
+          "width": 0.09700000286102295
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "toe_cap",
+        "type": "shoe_toe_cap",
+        "materialSlot": "upper",
+        "attachmentRegion": "foot",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "heightScale": 0.5799999833106995,
+          "length": 0.25999999046325684,
+          "lengthScale": 0.27000001072883606,
+          "soleHeight": 0.02199999988079071,
+          "upperHeight": 0.7799999713897705,
+          "width": 0.09700000286102295,
+          "widthScale": 0.8999999761581421
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "heel",
+        "type": "shoe_heel",
+        "materialSlot": "sole",
+        "attachmentRegion": "foot",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.01600000075995922,
+          "length": 0.25999999046325684,
+          "lengthScale": 0.23999999463558197,
+          "soleHeight": 0.02199999988079071,
+          "upperHeight": 0.7799999713897705,
+          "width": 0.09700000286102295,
+          "widthScale": 0.699999988079071
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "side_panel",
+        "type": "shoe_panel",
+        "materialSlot": "upper",
+        "attachmentRegion": "foot",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "height": 0.5148000121116638,
+          "length": 0.25999999046325684,
+          "offsetZ": 0.014999999664723873,
+          "soleHeight": 0.02199999988079071,
+          "thickness": 0.004000000189989805,
+          "upperHeight": 0.7799999713897705,
+          "width": 0.029100002720952034
+        },
+        "boneBindings": []
+      },
+      {
+        "id": "stitch.shoe",
+        "type": "seam",
+        "materialSlot": "trim",
+        "attachmentRegion": "foot",
+        "parentComponent": "",
+        "mirrored": true,
+        "enabled": true,
+        "localOffset": [
+          0,
+          0,
+          0
+        ],
+        "localRotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "parameters": {
+          "dashes": 6,
+          "depth": 0.001500000013038516,
+          "path": 8,
+          "stitchLength": 0.00800000037997961,
+          "style": 1,
+          "width": 0.002199999988079071
         },
         "boneBindings": []
       }
