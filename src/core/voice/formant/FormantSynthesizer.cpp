@@ -158,6 +158,8 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     }
     config_ = config;
     voice_ = voice;
+    targetVoice_ = voice;
+    voiceSmoothAlpha_ = 1.0;
     plan_ = plan;  // allocation outside render path
     State& s = *state_;
     s.voiced = 0.0; s.noise = 0.0; s.amplitude = 0.0; s.nasal = 0.0;
@@ -200,9 +202,29 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
 void FormantSynthesizer::reset() {
     if (!prepared_) return;
     FormantSynthConfig config = config_;
-    FormantVoice voice = voice_;
+    FormantVoice voice = targetVoice_;
     FormantSynthesisPlan plan = plan_;
     prepare(plan, voice, config, nullptr);
+}
+
+void FormantSynthesizer::setVoiceTarget(const FormantVoice& inputVoice,
+                                        float transitionSeconds) {
+    FormantVoice target = inputVoice;
+    target.sanitize();
+    targetVoice_ = target;
+    if (!prepared_) {
+        voice_ = target;
+        voiceSmoothAlpha_ = 1.0;
+        return;
+    }
+    if (!std::isfinite(transitionSeconds) || transitionSeconds <= 0.0f) {
+        voice_ = target;
+        voiceSmoothAlpha_ = 1.0;
+        return;
+    }
+    const double seconds = std::min(static_cast<double>(transitionSeconds), 2.0);
+    voiceSmoothAlpha_ =
+        1.0 - std::exp(-1.0 / (seconds * static_cast<double>(config_.sampleRate)));
 }
 
 void FormantSynthesizer::cancel() {
@@ -237,20 +259,8 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
     const double invSampleRate = 1.0 / sampleRate;
     const double burstDecay =
         std::max(0.001, static_cast<double>(config_.burstDecaySeconds));
-    const double brightness =
-        clampDouble(static_cast<double>(voice_.spectralBrightness), 0.0, 1.0);
-    const double openQuotient = 0.72 - 0.18 * brightness;
-    const double pulseExponent = 2.1 - 1.3 * brightness;
-    const double breathLevel =
-        clampDouble(static_cast<double>(voice_.breathiness), 0.0, 1.0);
-    const double roughness =
-        clampDouble(static_cast<double>(voice_.roughness), 0.0, 1.0);
-    const double basePitch = clampDouble(
-        static_cast<double>(voice_.baseF0Hz), 70.0, 320.0);
     const double outputLimit =
         clampDouble(static_cast<double>(config_.outputLimit), 0.5, 1.0);
-    const double masterGain =
-        clampDouble(static_cast<double>(voice_.overallGain), 0.0, 1.5);
     const double fadeFrames = std::min(0.005 * sampleRate,
                                        double(plan_.totalFrames) * 0.25);
     std::size_t rendered = 0u;
@@ -270,6 +280,41 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
                                    plan_.segments[segmentIndex_].frameCount) {
             ++segmentIndex_;
         }
+        if (voiceSmoothAlpha_ < 1.0) {
+            const float a = static_cast<float>(voiceSmoothAlpha_);
+            voice_.baseF0Hz += (targetVoice_.baseF0Hz - voice_.baseF0Hz) * a;
+            voice_.pitchRangeSemitones +=
+                (targetVoice_.pitchRangeSemitones - voice_.pitchRangeSemitones) * a;
+            voice_.pitchVariation +=
+                (targetVoice_.pitchVariation - voice_.pitchVariation) * a;
+            voice_.formantScale +=
+                (targetVoice_.formantScale - voice_.formantScale) * a;
+            voice_.formantBandwidthScale +=
+                (targetVoice_.formantBandwidthScale - voice_.formantBandwidthScale) * a;
+            voice_.overallGain +=
+                (targetVoice_.overallGain - voice_.overallGain) * a;
+            voice_.breathiness +=
+                (targetVoice_.breathiness - voice_.breathiness) * a;
+            voice_.spectralBrightness +=
+                (targetVoice_.spectralBrightness - voice_.spectralBrightness) * a;
+            voice_.roughness += (targetVoice_.roughness - voice_.roughness) * a;
+            voice_.voicingStrength +=
+                (targetVoice_.voicingStrength - voice_.voicingStrength) * a;
+            voice_.speakingRate +=
+                (targetVoice_.speakingRate - voice_.speakingRate) * a;
+        }
+        const double brightness = clampDouble(
+            static_cast<double>(voice_.spectralBrightness), 0.0, 1.0);
+        const double openQuotient = 0.72 - 0.18 * brightness;
+        const double pulseExponent = 2.1 - 1.3 * brightness;
+        const double breathLevel = clampDouble(
+            static_cast<double>(voice_.breathiness), 0.0, 1.0);
+        const double roughness = clampDouble(
+            static_cast<double>(voice_.roughness), 0.0, 1.0);
+        const double basePitch = clampDouble(
+            static_cast<double>(voice_.baseF0Hz), 70.0, 320.0);
+        const double masterGain = clampDouble(
+            static_cast<double>(voice_.overallGain), 0.0, 1.5);
         const FormantSegment& seg = plan_.segments[segmentIndex_];
         const uint64_t localFrame = frameIndex_ - seg.startFrame;
         const double u = seg.frameCount > 1u
@@ -429,6 +474,7 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
 
 const FormantSynthesisPlan& FormantSynthesizer::plan() const { return plan_; }
 const FormantVoice& FormantSynthesizer::voice() const { return voice_; }
+const FormantVoice& FormantSynthesizer::targetVoice() const { return targetVoice_; }
 const FormantSynthConfig& FormantSynthesizer::config() const { return config_; }
 uint64_t FormantSynthesizer::renderedFrames() const { return frameIndex_; }
 uint64_t FormantSynthesizer::totalFrames() const {

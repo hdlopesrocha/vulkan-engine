@@ -26,6 +26,10 @@ public:
                  std::string* error = nullptr);
     void reset();
     void cancel();
+    // Smoothly retarget voice parameters on the producer/render thread
+    // (between renderBlock calls). No allocation; phase/filter state and the
+    // current utterance plan are preserved. A non-positive transition snaps.
+    void setVoiceTarget(const FormantVoice& voice, float transitionSeconds = 0.06f);
     bool cancelled() const;
     bool isFinished() const;
     bool prepared() const;
@@ -37,6 +41,7 @@ public:
 
     const FormantSynthesisPlan& plan() const;
     const FormantVoice& voice() const;
+    const FormantVoice& targetVoice() const;
     const FormantSynthConfig& config() const;
     uint64_t renderedFrames() const;
     uint64_t totalFrames() const;
@@ -48,6 +53,8 @@ private:
 
     FormantSynthConfig config_;
     FormantVoice voice_;
+    FormantVoice targetVoice_;
+    double voiceSmoothAlpha_ = 1.0;
     FormantSynthesisPlan plan_;
     std::unique_ptr<State> state_;
     std::atomic<bool> cancelled_{false};

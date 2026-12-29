@@ -1,0 +1,193 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Voice Identity Engine},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+
+\title{\textbf{Vulkan Engine --- Voice Identity Engine}\\[3pt]
+\large Versioned Profiles, Neutral Presets and Smooth Per-Character Switching}
+\author{Henrique Lopes Rocha\\[2pt]
+\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Implemented scope}
+This phase adds a compact versioned voice identity layer to the original local
+speech engine. A \code{VoiceIdentityProfile} holds stable vocal
+characteristics independently of language pronunciation and temporary delivery
+style; every acoustic field maps directly to a \code{FormantVoice} control that
+actually affects the formant/prosody synthesis pipeline. Three neutral
+descriptive starting presets (lower-pitched, mid-range, higher-pitched) are
+differentiated across multiple acoustic traits rather than pitch alone and are
+not labelled by gender. Per-character \code{VoiceIdentityRuntime} instances own
+isolated profile state and can smoothly retarget a running
+\code{FormantSynthesizer} without resetting oscillator phase/filter state or
+changing the current utterance plan.
+
+New source: \fpath{src/core/voice/identity/} (per-type headers + matching
+\code{.cpp}, README/API). The synthesizer gained an allocation-free
+\code{setVoiceTarget()} extension for smooth voice transitions. Tests and
+benchmark: \fpath{tests/voice_identity_engine_test.cpp},
+\fpath{scripts/test_voice_identity.sh}; diagnostic WAVs:
+\fpath{logs/english-voice-identity/diagnostic/}. No external voices, models,
+recordings, dependencies or unrelated systems were added.
+
+\section{Voice identity data model and acoustic mapping}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.37\linewidth}}
+\toprule
+\textbf{Field} & \textbf{Default} & \textbf{Valid range} & \textbf{Actual synthesis effect} \\
+\midrule
+\endhead
+\code{baseF0Hz} & 120 & 70--320 Hz & Glottal pulse base rate; prosody accents/terminal contours are semitone offsets from this base. \\
+\code{pitchRangeSemitones} & 8 & 0--24 & Effective prosody pitch span: scales stress accents, declination and terminal contours. \\
+\code{pitchVariation} & 0.45 & 0--1 & Scales effective prosody range variation factor (0.85+0.15*variation). \\
+\code{formantScale} & 1.0 & 0.75--1.35 & Multiplies all formant/noise-band frequencies in the acoustic planner/synth (vocal-tract scaling). \\
+\code{formantBandwidthScale} & 1.0 & 0.5--2.0 & Scales formant resonator/noise bandwidths (resonance/timbre). \\
+\code{overallGain} & 0.85 & 0--1.5 & Final master gain before DC/limiter; audible level change. \\
+\code{breathiness} & 0.10 & 0--1 & Breath-noise mix into the voiced cascade. \\
+\code{spectralBrightness} & 0.50 & 0--1 & Glottal pulse open quotient/exponent and spectral tilt control. \\
+\code{roughness} & 0.05 & 0--1 & Deterministic per-cycle amplitude/F0 perturbation. \\
+\code{voicingStrength} & 1.0 & 0--1 & Scales voiced excitation level. \\
+\code{speakingRate} & 1.0 & 0.5--2.0 & Baseline rate multiplier consumed by prosody duration/pause planning. \\
+\bottomrule
+\end{longtable}
+\code{VoiceIdentityProfile::toFormantVoice()} clamps and maps all eleven
+numeric fields one-to-one with no allocation (strings are not copied).
+\code{fromFormantVoice()} provides the inverse for custom/neutral profiles.
+Identity intentionally excludes pronunciation/lexicon, language/accent,
+prosody style/emotion, and per-utterance rate/pitch/pause scales; those remain
+in the language, frontend and prosody layers so the same identity can later
+speak English, Portuguese or French without redesign.
+
+\subsection{Validation and serialization}
+The profile carries \code{version=1}, non-empty \code{id}/\code{name} and the
+eleven bounded floats. \code{sanitize()} clamps finite values into documented
+ranges and supplies non-empty defaults; \code{valid()} checks version, names
+and ranges. \code{toJson()} writes deterministic JSON using the repository
+\code{DocumentJson} helpers; \code{fromJson()} is strict: it requires version
+1, id/name strings and every numeric field as a finite number within range and
+rejects malformed/truncated/out-of-range input without mutating the target
+profile. \code{saveToFile()}/\code{loadFromFile()} use the same codec;
+\code{contentHash()} hashes the JSON for cache/identity checks.
+
+\subsection{Neutral presets}
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Preset (display name)} & \textbf{F0 Hz} & \textbf{Range st} & \textbf{Formant scale} & \textbf{Bandwidth} & \textbf{Other differences} \\
+\midrule
+Lower-pitched neutral & 92 & 7.0 & 0.94 & 1.10 & variation .35, gain .90, breath .08, brightness .42, rough .08, rate .98 \\
+Mid-range neutral & 120 & 8.0 & 1.00 & 1.00 & variation .45, gain .85, breath .10, brightness .50, rough .05, rate 1.00 \\
+Higher-pitched neutral & 184 & 9.0 & 1.12 & 0.90 & variation .55, gain .85, breath .14, brightness .58, rough .04, rate 1.03 \\
+\bottomrule
+\end{tabular}
+\end{center}
+These are editable starting points for perceptual tuning, not claims of
+realistic male/female voice models; no gender labels are used. Every preset
+maps to valid synthesis controls and differs in multiple dimensions.
+
+\section{Runtime ownership and smooth switching}
+\code{VoiceIdentityRuntime} owns one character's selected profile; there are no
+globals or shared mutable profiles. Its API is:
+\code{setProfile()}, \code{profile()}, \code{formantVoice()},
+\code{switchTo(FormantSynthesizer\&, profile, transitionSeconds, error)} and
+\code{applyToSynthesizer()}. Invalid profiles or negative/non-finite
+transition times are rejected without changing runtime or synthesizer state.
+
+For mid-utterance changes, \code{FormantSynthesizer::setVoiceTarget(target,
+transitionSeconds)} stores the sanitized target and a per-sample one-pole
+smoothing coefficient $\alpha=1-\exp(-1/(\tau f_s))$ (default $\tau=60$\,ms;
+$\tau=0$ snaps). During rendering, the active \code{voice_} fields move toward
+\code{targetVoice_} each sample before deriving glottal constants, formant
+scale/bandwidths, noise/voicing levels and master gain. Phase, PRNG, filter
+states and the current \code{FormantSynthesisPlan} (phonemes, durations,
+semitones) are preserved; the plan's pitch/amplitude/duration are not
+rewritten. Thus pronunciation and timing remain stable, acoustic timbre/F0
+base transitions smoothly, and a profile change affects subsequent prosody
+plans through the runtime's selected profile. \code{setVoiceTarget()} is
+documented as producer/render-thread only (called between \code{renderBlock}
+calls, never from the audio callback); per-character state isolation and a
+future command boundary prevent updates from racing active synthesis.
+
+\section{Testing, diagnostics and measured results}
+Runner: \code{scripts/test_voice_identity.sh} compiles phoneme, prosody,
+formant, identity, JSON and WAV modules with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror}, runs
+\code{tests/voice_identity_engine_test.cpp --wav-dir logs/english-voice-identity/diagnostic}
+and logs to
+\fpath{logs/english-voice-identity/tests/voice_identity_engine_test.log}.
+Actual result:
+\begin{lstlisting}
+PASS checks=69 failures=0
+\end{lstlisting}
+Coverage: default profile validity/exact neutral mapping; sanitize clamps all
+fields/id/name; out-of-range profiles invalid before sanitize; preset validity,
+distinct ids/hashes, neutral non-gender names, at least five differing acoustic
+fields between neighbouring presets and eight between outer presets; actual
+preset synthesis with measured F0 ordering low $<$ mid $<$ high, finite bounded
+audible output and all pairwise audio differences; JSON and file roundtrip
+preserving all fields/hash; strict rejection of wrong version, missing
+name/field, out-of-range number, wrong type, non-object and no mutation on
+failure; runtime default profile, invalid rejection, per-character isolation,
+interleaved multi-character synthesis matching solo renders, different
+identity audio, independent profile changes; \code{switchTo} target updates and
+invalid rejection; smoothing behavior (no immediate jump, intermediate after
+one block, convergence after render, measured F0 increase, no abnormal sample
+discontinuity), immediate vs smooth transition difference, block-size
+invariance with a switch at a shared sample boundary; and an allocation
+counter showing zero allocations in \code{renderBlock} + \code{setVoiceTarget}
+with repeated switches (including allocation-free \code{toFormantVoice}).
+
+Diagnostic WAVs generated (not committed): \fpath{identity_lower.wav},
+\fpath{identity_mid.wav}, \fpath{identity_higher.wav},
+\fpath{identity_switch.wav} under
+\fpath{logs/english-voice-identity/diagnostic/}. No subjective listening
+evaluation is claimed.
+
+\paragraph{Measured performance (host-specific).}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2},
+single-threaded. Sentence ``The quick brown fox jumps over the lazy dog.''
+(3394.67\,ms audio), 9 iterations, 480-frame blocks: median render time
+17.55\,ms, real-time factor 0.00517 (about 193$\times$ faster than real time).
+Switch-stress benchmark rendering 100 blocks (1000\,ms audio) with 16 profile
+switches (60\,ms smoothing) took 7.49\,ms, real-time factor 0.00749. These are
+measured on this host/build and exclude audio-device/mixer overhead.
+
+\section{Known limitations and next dependency}
+\begin{itemize}
+  \item Presets are neutral starting parameter sets, not validated realistic
+    voice identities; formant synthesis limits speaker individuality and
+    naturalness. Parameter values require perceptual/listening calibration.
+  \item Mid-utterance switching changes acoustic render controls smoothly but
+    does not recompute the current utterance's prosody plan (durations/pitch
+    contour); rate/range changes take effect in the next prosody build. This is
+    predictable but differs from fully dynamic replanning.
+  \item Smoothing constants are fixed defaults; per-parameter smoothing times
+    or a command queue for cross-thread profile changes are future work.
+  \item Profile updates must be issued on the synthesis producer thread between
+    blocks; there is no lock-free control mailbox yet. The next concrete
+    dependency is the real-time streaming audio engine (bounded queues/worker
+    and callback mixer) plus the coarticulation/glottal/vocal-tract refinements
+    in subsequent phases.
+\end{itemize}
+
+\end{document}
