@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Phase 9 CPU benchmark for the precomputed atmosphere LUTs and the compact
+# terrain-aware fog map. Stores fresh JSON under logs/physical-atmosphere-
+# sky-volumetrics/measurement/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT="logs/physical-atmosphere-sky-volumetrics/measurement"
+mkdir -p "$OUT"
+BIN="/tmp/opencode/atmosphere_phase9_benchmark"
+mkdir -p "$(dirname "$BIN")"
+
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
+    tests/atmosphere_phase9_benchmark.cpp \
+    src/world/weather/AtmosphereLut.cpp \
+    src/world/weather/AtmosphereFogMap.cpp \
+    src/world/hydrology/HydrologyField.cpp \
+    src/world/hydrology/HydrologyConfig.cpp \
+    src/world/hydrology/HydrologyFlowAlgorithm.cpp \
+    src/world/hydrology/HydrologyDepressionMode.cpp \
+    src/world/hydrology/HydrologyFlowDirection.cpp \
+    src/world/hydrology/HydrologyChannelClass.cpp \
+    src/world/hydrology/HydrologyLakeClass.cpp \
+    src/world/hydrology/HydrologyWetnessClass.cpp \
+    src/world/hydrology/HydrologyRoadInteraction.cpp \
+    src/world/environment/EnvironmentalField.cpp \
+    src/world/climate/ClimateConfig.cpp \
+    src/world/climate/ClimatePreset.cpp \
+    src/world/climate/ClimateSeason.cpp \
+    src/world/climate/ClimateWeatherState.cpp \
+    src/world/climate/ClimateWeatherModifiers.cpp \
+    src/world/climate/ClimateField.cpp \
+    src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalFormationConfig.cpp \
+    src/world/environment/GeologicalFormation.cpp \
+    src/world/environment/GeologicalFormationClass.cpp \
+    src/world/environment/GeologicalClass.cpp \
+    src/world/environment/SoilClass.cpp \
+    src/world/terrain/TerrainColumnGrid.cpp \
+    src/world/terrain/OpenWorldSurface.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/terrain/FibonacciTerrainCurve.cpp \
+    src/world/terrain/FibonacciCurveNetwork.cpp \
+    src/world/terrain/FibonacciTerrainSurface.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/erosion/ErosionConfig.cpp \
+    src/world/linear/LinearFeatureType.cpp \
+    src/world/linear/LinearFeatureSurface.cpp \
+    src/world/linear/LinearFeatureStyle.cpp \
+    src/world/linear/LinearFeature.cpp \
+    src/world/linear/LinearFeatureConfig.cpp \
+    src/world/linear/LinearRouteRequest.cpp \
+    src/world/linear/LinearFeatureCurve.cpp \
+    src/world/linear/LinearFeatureVerticalProfile.cpp \
+    src/world/linear/LinearRoutePlanner.cpp \
+    src/world/linear/LinearFeatureNetwork.cpp \
+    src/world/vegetation/VegetationLayer.cpp \
+    src/world/vegetation/VegetationProfile.cpp \
+    src/world/vegetation/VegetationDensityConfig.cpp \
+    src/world/vegetation/VegetationProfileCatalog.cpp \
+    src/world/vegetation/VegetationDensityField.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/math/Perlin2D.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/Math.cpp \
+    -lstb -lz \
+    -o "$BIN"
+
+"$BIN" | tee "$OUT/atmosphere_benchmark.json"
