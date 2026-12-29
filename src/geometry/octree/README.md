@@ -34,6 +34,7 @@ GPU from these nodes.
 - Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged so a new apply invalidates it without clearing storage.
 - Node payloads are immutable and interned in 16 shards; editing a node setter (`setSDF`, `setBrush`, `setHSV`, `setTextureType`, `setData`, `setState`) re-interns a new payload (copy-on-write), so concurrent node materialization is safe. `OctreeAllocator::allocate()` binds the pool before `init()`, `deallocate()`/`reset()` release references and the pool destructor frees entries. Serialization (`OctreeNodeFile`) packs/unpacks through the accessors unchanged. `Octree::payloadPoolStats()` exposes intern/reuse/uniqueness counters; measured repeated-shape trees demonstrate the dedup ratio under `logs/sdf-compression/octree_payload_pool.log`.
 - Node addresses are recycled, so change collectors key on address and replace entries rather than comparing node versions.
+- `Octree::expand` wraps the old root into a doubled root; the new root is initialized before allocating its child block so the previous subtree stays attached.
 - Task 27 memory protection: `Allocator<T>` slab growth is admitted through
   `MemoryBudgetController` (AuthoritativeWorld/Octree); payload slabs are
   admitted as AuthoritativeWorld/SdfPayload. `Octree::apply` takes the

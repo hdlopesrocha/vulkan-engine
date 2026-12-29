@@ -346,11 +346,19 @@ void Octree::expand(const ShapeArgs &args) {
         // Allocate the new root/block before mutating the root cube so a
         // memory-budget denial leaves the tree and its coordinate frame
         // unchanged.
+        // The new root cube is the doubled cube centred at getCenter() - shift
+        // along the old cube's coordinate frame; compute the centre from the
+        // new bounds before mutating this->min/length.
+        const BoundingCube nextCube(newMin, newLength);
         OctreeNode* newRoot = allocator->allocate();
         if (!newRoot) {
             budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
+        // init() resets blockId, so it must run before allocating the child
+        // block; allocating the block first orphaned it and detached oldRoot
+        // from the new root (erasing the existing tree on the next shape).
+        newRoot->init(nextCube.getCenter());
         ChildBlock* newBlock = newRoot->allocate(*allocator);
         if (!newBlock) {
             allocator->deallocate(newRoot);
@@ -358,11 +366,6 @@ void Octree::expand(const ShapeArgs &args) {
             return;
         }
         newBlock->init();
-        // The new root cube is the doubled cube centred at getCenter() - shift
-        // along the old cube's coordinate frame; compute the centre from the
-        // new bounds before mutating this->min/length.
-        const BoundingCube nextCube(newMin, newLength);
-        newRoot->init(nextCube.getCenter());
 
         setMin(newMin);
         setLength(newLength);
