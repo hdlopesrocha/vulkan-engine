@@ -62,6 +62,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/hydrology/HydrologyEvolutionConfig.cpp \
+    src/world/hydrology/HydrologyLandscapePreset.cpp \
+    src/world/hydrology/HydrologyEvolutionField.cpp \
+    src/world/hydrology/HydrologyEvolutionSimulator.cpp \
+    src/world/hydrology/HydrologyEvolvedTerrainSurface.cpp \
+    src/world/hydrology/HydrologyEvolutionDebugMap.cpp \
     src/world/geotime/GeologicalCrossSection.cpp \
     src/world/geotime/GeologicalDebugMap.cpp \
     src/world/geotime/GeologicalEvent.cpp \

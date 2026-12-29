@@ -43,6 +43,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/hydrology/HydrologyEvolutionConfig.cpp \
+    src/world/hydrology/HydrologyLandscapePreset.cpp \
     src/world/geotime/GeologicalTime.cpp \
     src/world/geotime/GeologicalEventType.cpp \
     src/world/geotime/GeologicalSpatialInfluence.cpp \
