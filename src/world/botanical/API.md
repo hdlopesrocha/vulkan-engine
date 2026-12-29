@@ -325,6 +325,42 @@
   `botanicalMossLichenColor`, `botanicalWildflowerColor`,
   `botanicalLitterColor`).
 
+## Ecosystems and succession (Task 21)
+
+- `enum class BotanicalBiome` — `MediterraneanWoodland`, `CorkOakWoodland`,
+  `HolmOakWoodland`, `MaritimePineForest`, `StonePineWoodland`,
+  `MediterraneanScrubland`, `Grassland`, `RiparianWoodland`, `MoistWoodland`,
+  `RockyVegetation`, `Count`; name/key/fromKey.
+- `enum class BotanicalStratum` — `Canopy`, `Subcanopy`, `UnderstoryShrub`,
+  `Herbaceous`, `Ground`, `Litter`, `Count`.
+- `enum class BotanicalRegenerationStrategy` — `Seed`, `Resprout`,
+  `SeedAndResprout`, `Rhizome`, `WindSeed`, `Count`.
+- `enum class BotanicalSuccessionStage` — `Bare`, `Pioneer`, `Herbaceous`,
+  `Shrub`, `YoungWoodland`, `MatureWoodland`, `OldWoodland`, `Count`.
+- `enum class BotanicalDisturbanceType` — `None`, `Clearing`, `Trampling`,
+  `Drought`, `Storm`, `Fire`, `Count`.
+- `struct BotanicalHabitatSample` — temperature/precipitation/seasonality/
+  moisture/soil depth/fertility/elevation/slope/solar/canopy/rock/water/
+  disturbance.
+- `struct BotanicalEcologicalProfile` — identity, stratum, regeneration,
+  typical biome, climate/soil/light/topography tolerances, life history and
+  succession traits; `validate`, `suitability(habitat)`, `toJson`, `fromJson`.
+- `class BotanicalEcologicalCatalog` — `profiles`, `find`, `profileFor`,
+  `validateAll`.
+- `struct BotanicalSpeciesSuitability` — speciesId, stratum, suitability,
+  adjustedSuitability, density.
+- `struct BotanicalCommunitySample` — biomeWeights, dominant/secondary biome,
+  stratumDensity[6], totalDensity, canopyCoverage, litterCoverage,
+  competitionPressure, facilitationBoost, speciesRichness, species vector.
+- `struct BotanicalSuccessionState` — stage, yearsSinceDisturbance,
+  canopy/shrub/herbaceous coverage, regenerationPotential, lastDisturbance,
+  lastDisturbanceSeverity, version.
+- `class BotanicalCommunityGenerator` — `biomeWeights(habitat)`,
+  `dominantBiome(habitat)`, `evaluateSuccession(habitat, years,
+  previous = nullptr)`, `applyDisturbance(state, habitat, type, severity)`,
+  `sampleCommunity(habitat, succession, worldX = 0, worldZ = 0, seed = 1)`,
+  `updateSuccession(state, habitat, yearsDelta)`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

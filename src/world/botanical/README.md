@@ -252,6 +252,31 @@ variation data instead of duplicating it.
   grass/fern/moss/lichen/wildflower/litter colour helpers compiled in
   isolation with `glslc`.
 
+## Ecological communities, biomes and succession (Task 21)
+
+- `BotanicalBiome.hpp` (10 Mediterranean/forest/scrub/grassland/riparian/
+  moist/rocky biomes), `BotanicalStratum.hpp` (canopy to litter),
+  `BotanicalRegenerationStrategy.hpp`, `BotanicalSuccessionStage.hpp` and
+  `BotanicalDisturbanceType.hpp` define the ecological vocabulary.
+- `BotanicalHabitatSample.hpp` is the continuous environment input;
+  `BotanicalEcologicalProfile.hpp/.cpp` stores habitat tolerances, life
+  history, competition/shade/drought/fire/wind traits, growth/maturity and
+  regeneration strategy for existing tree and ground species IDs (no
+  duplicate morphology). `BotanicalEcologicalCatalog.hpp/.cpp` covers 11 tree
+  species and 12 ground species. Profiles validate and serialize as JSON.
+- `BotanicalSpeciesSuitability.hpp`, `BotanicalCommunitySample.hpp`,
+  `BotanicalSuccessionState.hpp` and `BotanicalCommunityGenerator.hpp/.cpp`
+  implement continuous normalized biome weights (no hard threshold), species
+  suitability/stage gating, light/root competition and shelter facilitation,
+  stratum densities, deterministic world-space sampling, site-dependent
+  succession trajectories, disturbance resets (fire/clearing/drought/storm/
+  trampling) and time-stepped recovery.
+- Tests in `tests/botanical_community_test.cpp` cover habitat suitability,
+  all nine reference biome scenarios, community composition/vertical layers,
+  competition/facilitation, deterministic sampling, succession monotonicity/
+  site differences, disturbance impact/recovery, serialization and a CPU
+  benchmark.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -315,3 +340,9 @@ deferred until the app lock is released.
 deterministic chunk-split consistency, terrain conformity, jitter, seasonal
 change, LOD identity stability, forest-floor litter and a CPU benchmark). GPU
 rendering/scene captures and real GPU cost remain deferred.
+
+`scripts/test_botanical_community.sh` runs `tests/botanical_community_test.cpp`
+(357 checks) for ecological profiles, nine habitat scenarios, community
+composition, ecological relationships, succession, disturbance/recovery,
+determinism and CPU performance. Visual ecological-region captures and GPU
+overlays remain deferred until the app lock is released.
