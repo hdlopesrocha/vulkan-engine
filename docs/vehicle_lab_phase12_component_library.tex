@@ -1,0 +1,134 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 12: Extensible Vehicle Component Library}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Centralized component library}
+\code{VehiclePartLibrary} loads reusable definitions from versioned
+\code{.vkpart} JSON files under \fpath{assets/models/vehicles/parts}
+(built-in, protected) and \fpath{assets/models/vehicles/parts/user}
+(modifiable, \fpath{VULKAN_VEHICLE_PART_USER_DIR} override). The library has no
+hard-coded component table: adding a new \code{.vkpart} file is sufficient for
+the Creator/browser to discover, validate, search, preview, check compatibility
+and instantiate it. Procedural generators that need new C++ algorithms can be
+registered in the same library/controller later without changing the Creator
+flow; current definitions are purely data (geometry recipes using the existing
+SDF primitives and CSG operations, materials and parameter placeholders).
+
+\begin{table}[h]\centering\small
+\begin{tabular}{L{2.8cm}L{3.4cm}L{1.4cm}L{2.4cm}L{1.6cm}L{2.8cm}}
+\toprule
+ID & Name & Category & Subcategory & Slots & Vehicle categories \\
+\midrule
+brake.performance & Performance Brake Assembly & Braking & Disc and Caliper & brake.* & Sedan, Sports Coupé, SUV \\
+brake.standard & Standard Brake Assembly & Braking & Disc and Caliper & brake.* & Sedan, Sports Coupé, SUV \\
+grille.sport & Sport Front Grille & Exterior & Grilles and Trim & grille.front & Sedan, Sports Coupé \\
+seat.fabric & Fabric Touring Seat & Interior & Seats & seat.driver, seat.passenger & Sedan, Sports Coupé, SUV \\
+seat.luxury & Luxury Comfort Seat & Interior & Seats & seat.driver, seat.passenger & Sedan, SUV \\
+seat.sport & Sport Bucket Seat & Interior & Seats & seat.driver, seat.passenger & Sedan, Sports Coupé, SUV \\
+wheel.alloy16 & 16-inch Touring Wheel \& Tyre & Wheels & Wheel and Tyre Assemblies & wheel.* & Sedan, Sports Coupé \\
+wheel.offroad17 & 17-inch Off-road Wheel \& All-Terrain Tyre & Wheels & Wheel and Tyre Assemblies & wheel.* & SUV \\
+wheel.performance19 & 19-inch Performance Wheel \& Tyre & Wheels & Wheel and Tyre Assemblies & wheel.* & Sports Coupé, Sedan \\
+wheel.sport18 & 18-inch Sport Wheel \& Tyre & Wheels & Wheel and Tyre Assemblies & wheel.* & Sedan, Sports Coupé \\
+\bottomrule
+\end{tabular}
+\caption{Reusable built-in component library definitions (\code{.vkpart}).}
+\end{table}
+
+\section{Definition format and reusable geometry}
+Each \code{.vkpart} record carries: format/version metadata; stable unique
+\code{id}; name/description; category/subcategory; semantic version; slot
+patterns (wildcards such as \code{wheel.*}); compatible vehicle categories;
+compatibility constraints; default numeric parameters; variants (parameter
+overrides); local materials; and component templates. Numeric geometry fields
+can reference parameters as \code{"$parameterName"}; instantiation substitutes
+parameters and parses components through the same shared component codec as
+vehicles. Part components are instantiated with a stable prefix
+(\code{socket.partId}), local materials prefixed with that namespace, root
+components parented to the socket's parent and offset by socket position, and
+the slot/part provenance recorded. Shared definitions are immutable; each
+installed instance is an independent copy inside its vehicle assembly, so
+editing/replacing one vehicle's part does not mutate the definition or other
+vehicles. Definitions are small recipes rather than generated geometry copies;
+geometry is generated when stamped.
+
+\section{Component browser and isolated preview}
+The widget's Component Library section provides category navigation (All plus
+library categories), text search across id/name/description/category/
+subcategory, compatible-only filtering by the selected vehicle, a scrollable
+list with compatibility/installed markers and a detail panel showing id,
+version, category/subcategory, description, compatibility explanation, slots,
+variants, sockets and parameter/variant selection. Actions include Apply to
+selected socket, Apply to matching sockets, Preview Part and Close Preview.
+Preview creates a temporary independent preview vehicle instance beside the
+active vehicle (offset in the scene) using the same octree renderer and can be
+rotated/inspected with normal camera controls; it never modifies the active
+vehicle, and closing it removes the temporary instance. Installed parts are
+listed with their socket.
+
+\section{Creator integration, management and persistence}
+Installing a part replaces all components in the target socket (slot match),
+preserving unrelated parts/transforms/hierarchy; optional parts can be added
+by defining new sockets or parts with non-matching slots. Compatibility is
+validated before applying; incompatible parts show the reason and are
+blocked. Built-in parts can be duplicated to user parts, edited (name/
+description), saved and deleted only when user-created; built-in parts are
+protected from deletion/overwrite. User definitions persist across sessions
+in the user directory and reload into the library; missing or invalid files
+produce clear load errors with path context. Vehicle configs reference stable
+component ids and part/slot fields; loading existing vehicles without optional
+parts still works.
+
+\section{Shared definitions, independent instances, validation}
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+CPU tests verify external \code{.vkpart} discovery from a separate directory,
+parameter and variant parsing and substitution, compatibility evaluation,
+part installation into matching sockets (wheel, brake, seat, grille),
+materials prefix registration, incompatible part rejection with reason,
+isolated preview instance creation/removal without modifying the active
+vehicle, user part save/delete and built-in protection, invalid external file
+error reporting, and independent vehicle instances sharing the same library
+definitions without shared mutable state.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+Preview framing/appearance and installed part visual fit have not yet been
+reviewed in GPU captures.
+
+\section{Limitations and future improvements}
+The UI supports variants and selection but not editing arbitrary numeric part
+parameters at install time (the data model and instantiator already accept
+parameter overrides, so exposing sliders is straightforward). Component
+definitions use procedural SDF geometry only; external mesh/brush references
+are not wired. Compatibility covers categories and simple numeric/exact
+constraints, not full geometric clearance checks. Future work could add
+parameter editing, richer socket/attachment metadata and optional direct use
+of \code{.vkmodel}/composite brush assets as part geometry.
+
+\end{document}
