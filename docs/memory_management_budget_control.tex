@@ -1,0 +1,383 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.3em,
+  xrightmargin=0.3em,
+  showstringspaces=false
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Safe Hierarchical Memory Management and Octree Budget Control\\[0.35em]
+\large Task 27 --- Accounting, Admission Control, Eviction Safety and Graceful Degradation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Safe Hierarchical Memory Management and Octree Budget Control},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Document type & Implementation report \\
+Scope & Memory safety/resource management (not an octree redesign) \\
+Source module & \fpath{src/core/memory/} \\
+Acceptance suite & \fpath{tests/memory_budget_test.cpp}, \fpath{scripts/test_memory_budget.sh} \\
+CPU tests run & \textbf{Passed}: 85 checks, 0 failures (Task 27 suite) \\
+Build/GPU runs & \textbf{Deferred} while the parent Brush Showcase \code{bin/app} holds the shared worktree lock \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Executive summary and scope}
+
+Task 27 adds a measurable, configurable and safe memory-management layer for
+large procedural worlds. It does not redesign the octree data model, does not
+add a second allocator/cache/streaming system, does not compress SDF data
+lossily, and does not change SDF evaluation semantics. The immediate safety
+target is that existing octree, SDF payload, terrain, vegetation/streaming and
+GPU systems remain bounded within a configured engine budget (derived
+conservatively from reliable host availability, never assuming all 32~GB of
+installed RAM is free) while preserving authoritative world data and degrading
+detail gracefully under pressure.
+
+The work was implemented in the shared worktree while another process rendered
+Brush Showcase from \code{bin/app}. No \code{make}, GPU run or binary rebuild
+was attempted. CPU-only standalone compilation and execution of the new
+acceptance suite and existing octree regression tests were performed with
+direct \code{g++} invocations into \fpath{/tmp}. Full project build, Vulkan
+validation, real 32~GB memory stress and before/after performance benchmarks
+are explicitly deferred until the parent releases the build/render lock; no
+unexecuted result is claimed.
+
+\section{Mandatory repository audit}
+
+\subsection{Actual state of the prerequisite roadmap}
+
+Searches of \fpath{docs/} did not find a file named
+\fpath{docs/botanical_engine_master_architecture_roadmap.tex} at the time of
+implementation. The closest available architecture documents were
+\fpath{docs/layered_botanical_architecture.tex} and
+\fpath{docs/unified_botanical_lab_editor.tex}, together with the untracked
+botanical task request files under \fpath{/tmp/opencode/}. Tasks 12--26 were
+being implemented concurrently by another subagent (new files under
+\fpath{src/world/botanical/}, new docs and tests in the worktree); their
+prompts were not assumed to be implemented. The source tree was treated as the
+source of truth. The audit found the pre-existing Phase~11--16 systems
+(World Genesis/chunk grid/cache, EnvironmentalField, erosion/hydrology,
+geological time machine, ecology, climate, stream upload manager, VMA) already
+present and reused rather than duplicated.
+
+\subsection{Major memory owners and ownership map}
+
+\begin{longtable}{L{0.22\textwidth}L{0.22\textwidth}L{0.48\textwidth}}
+\toprule
+Owner & Category & Ownership/allocation mechanism observed \\
+\midrule
+\endfirsthead
+\toprule
+Owner & Category & Ownership/allocation mechanism observed \\
+\midrule
+\endhead
+\code{Octree} / \code{OctreeAllocator} & A authoritative & \code{Allocator<T>} block slabs (1024 slots, \code{malloc}) for \code{OctreeNode} and \code{ChildBlock}; index-based child links; \code{reset()} recycles slots; destructor frees blocks; serialization uses packed records. \\
+\code{OctreeNodePayloadPool} & A authoritative & 16-shard exact intern table of immutable \code{OctreeNodePayload} (SDF 8 floats + brush/texture/UV/HSV), atomic reference counts; previously heap-allocated per unique payload, now 256-slot slab allocator with accounting. Canonicalizes $\pm0$/NaN keys; preserves infinities. \\
+\code{ShapeSdfCache} & C transient & Per-thread generation-tagged shape evaluation cache; flat lattice table + fallback/heightfield maps; capacity retained across applies today; now has retained-bytes/trim support under pressure. \\
+\code{BiomeTreeCache}, \code{PlantCache}, \code{WorldGenerationCache} & B reconstructible & Thread-safe shared immutable baked models/generated world data; shared\_ptr references may outlive cache entries (pin semantics). \\
+\code{InfiniteTerrainListener} & A authoritative & Camera-following \code{Octree::apply(AddSignedDistanceOperation)} stamps generated terrain; existing content is never replaced. \\
+\code{OpenWorldSurface}, WorldGenerationData & A/B terrain & Baked height column grid; world generation data bundle with \code{memoryBytes()} reporting. \\
+\code{GeologicalState}, checkpoints & B/A mixed & CPU grid fields + strata/layers/event history; existing bounded checkpoints. \\
+\code{VulkanApp} / VMA / \code{VulkanResourceManager} & D GPU & VMA allocator; buffers/images tracked in \code{VulkanResourceManager}; deferred destruction via \code{deferDestroyUntilFence}/\code{m_deferredDestroys} and per-frame fences/timeline semaphores; \code{StagingRingBuffer}, \code{StagingBufferPool}/\code{UploadManager}. \\
+\bottomrule
+\end{longtable}
+
+No existing accurate process-wide memory accounting was found beyond
+\code{SceneStatistics} traversal estimates, \code{WorldGenerationData::memoryBytes},
+\code{EnvironmentalField::memoryBytes}, \code{GeologicalState::memoryBytes},
+VMA heap logging and the host-memory guard
+\code{memorySafeTreesPerFamily()} in \fpath{BiomeForestBuildSettings.cpp}
+(which uses \code{MemAvailable}/total conservative fractions). The audit found
+no central budget/admission controller, no safe reconstructible-cache eviction
+interface, no pressure levels/hysteresis and no octree refinement admission
+control.
+
+\section{Memory categories}
+
+Four explicit, separately reported categories are defined in
+\fpath{src/core/memory/MemoryCategory.hpp}:
+\begin{enumerate}[label=\textbf{\Alph*.}]
+\item \textbf{Authoritative world} (\code{AuthoritativeWorld}) --- persistent
+  octree node/child-block/payload slabs, user-modified terrain and saved
+  brushes/world edits. Never silently discarded or evicted for budget; octree
+  allocators charge this category.
+\item \textbf{Reconstructible derived} (\code{ReconstructibleDerived}) ---
+  regenerable baked models, generated caches and derived data. Eviction only
+  through a registered \code{MemoryReclaimProvider} that enforces pinning,
+  active-use and GPU-lifetime rules.
+\item \textbf{Transient} (\code{Transient}) --- per-apply shape SDF caches,
+  scratch/compression temporaries, upload staging CPU copies. Owners report
+  bytes and can trim retained capacity under pressure.
+\item \textbf{GPU resident} (\code{GpuResident}) --- Vulkan buffers, images,
+  textures, acceleration structures (future), staging and temporary GPU
+  resources; tracked by \code{GpuMemoryAccounting} separately from CPU totals
+  and never folded into a misleading single CPU counter.
+\end{enumerate}
+
+\section{Reliable accounting}
+
+\code{MemoryAccounting} uses atomic fixed arrays for category and subsystem
+totals and an optional mutex-protected per-region map only when a region id is
+supplied (never per octree node). It tracks allocated bytes, used logical
+bytes, reserved/capacity bytes, peaks, allocation and deallocation counts,
+pending admission reservations, shared-bytes-saved, per-category and
+per-subsystem usages, per-region usages and admission/eviction counters. Pool
+accounting charges slab capacity once at block growth and tracks live slots via
+used deltas; shared payload entries are charged once, not per referencing node.
+CPU and GPU bytes are separate fields and separate budgets. For caches owned
+through tracked \code{shared\_ptr} deleters, bytes remain accounted until the
+last reference dies, avoiding under-counting external scene references.
+
+\section{Configurable budgets and admission control}
+
+\code{MemoryBudgetConfig} provides:
+\begin{itemize}
+\item CPU budget, GPU budget, optional total engine budget; per-subsystem
+  limits and a default per-region limit; configurable safety margin
+  (fraction) and reserved emergency headroom (fraction or explicit bytes).
+\item Defaults derived from \code{/proc/meminfo} \code{MemAvailable} (fallback
+  \code{sysconf}): at most 60\% of currently available RAM and at most 50\% of
+  physical RAM; conservative quarter-total fallback when availability is
+  unknown; final 1~GiB fallback only if the host exposes nothing. GPU budget is
+  reported by the Vulkan host from device-local heap size (or the configured
+  override); CPU/GPU budgets are never inferred from ``installed 32~GB'' as if
+  all of it were free.
+\item Environment overrides: \code{VULKAN_MEMORY_BUDGET_MB},
+  \code{VULKAN_MEMORY_GPU_BUDGET_MB}, \code{VULKAN_MEMORY_TOTAL_MB},
+  \code{VULKAN_MEMORY_SAFETY_MARGIN_PCT},
+  \code{VULKAN_MEMORY_HEADROOM_MB}/\code{_PCT},
+  \code{VULKAN_MEMORY_ELEVATED_PCT}, \code{VULKAN_MEMORY_HIGH_PCT}, \code{VULKAN_MEMORY_CRITICAL_PCT},
+  \code{VULKAN_MEMORY_HYSTERESIS_PCT}, \code{VULKAN_MEMORY_RECOVERY_SAMPLES},
+  \code{VULKAN_MEMORY_UPDATE_MS}, detail scales.
+\end{itemize}
+
+\code{MemoryBudgetController::admit()} checks the applicable budgets,
+subsystem/region limits, safety margin and emergency headroom before an
+expensive allocation, reserves bytes atomically (so concurrent admissions
+cannot overrun the budget) and returns one of five explicit outcomes:
+\begin{enumerate}
+\item \textbf{Granted} --- full request admitted (reservation committed or
+  cancelled by RAII).
+\item \textbf{Deferred} --- temporary unavailability; deferrable low-priority
+  work keeps its request pending and retries later.
+\item \textbf{ReducedDetail} --- request admitted with reduced detail scale
+  bounded by its declared \code{minimumBytes}.
+\item \textbf{EvictedReconstructible} --- admitted after safe eviction through
+  registered reconstructible providers (never authoritative providers).
+\item \textbf{Failed} --- clean failure with an explicit diagnostic and zero
+  partial construction (pending reservation cancelled; caller observes no
+  accounted bytes).
+\end{enumerate}
+Emergency-priority requests may use the reserved emergency headroom but never
+the safety margin; routine requests cannot use either. Reservations are
+removed from pending on commit/cancel; over-commit beyond the admitted amount
+is clamped and not silently accounted outside the budget.
+
+\section{Safe eviction and GPU lifetime safety}
+
+\code{MemoryReclaimProvider} requires the owner to enforce safety and keep
+accounting in sync. Registered providers are filtered to non-authoritative
+categories; the controller never evicts authoritative data. Region residency
+\code{MemoryRegionResidency} records track authoritative/unsaved/pinned/active/
+in-flight barriers, stable identity and reload generation; eviction selection
+prefers lower priority, greater camera distance, older last-use and lower
+regeneration cost, never selecting protected regions. \code{BiomeTreeCache}
+implements the provider using LRU order and only evicts entries whose
+\code{shared\_ptr} has no external references (pinned/in-use models are kept).
+
+Vulkan lifetime safety was verified in the existing code: deferred destruction
+runs only after the associated fence (or all pending frames) has signalled;
+resources tracked by \code{VulkanResourceManager} now record GPU bytes on
+creation and release them only when the actual VMA destroy executes
+(\code{removeBufferVma}/\code{removeImageVma}), including resource callbacks
+deferred by \code{deferDestroyUntilFence}. \code{GpuMemoryAccounting} keeps
+pending-deferred-destruction bytes visible until completion and reports driver
+heap usage/budget, staging capacity/use, in-flight uploads and per-kind usage.
+No second Vulkan allocator was introduced; VMA remains the only GPU allocator.
+
+\section{Octree-specific memory protection}
+
+The existing octree model, pool allocator and payload pool are preserved.
+Slab growth in \code{Allocator<T>} is admitted through the controller
+(AuthoritativeWorld/Octree) before \code{malloc}; denial returns \code{nullptr}
+cleanly. \code{Octree::apply} computes a pressure detail scale before
+allocation (coarser leaf size under High/Critical), derives a per-apply new-node
+allowance from free pool slots plus admission headroom, passes a shared
+\code{OctreeRefinementControl} to recursive worker tasks and supports an
+optional cooperative cancel flag. When budget/cancellation stops refinement,
+existing nodes/subtrees are preserved untouched; new cells may be created at a
+coarser detail. Newly created child nodes/blocks are recycled if a cell aborts,
+\code{OctreeNode::setChildren} reports allocation failure without changing the
+existing block, and serialization loading guards null allocations. Octree
+diagnostics expose \code{OctreeMemoryStats} (live/capacity slots, blocks,
+payload entries/references, reserved vs used bytes, shared savings, budget
+denials/failures), \code{reducedApplyCount()},
+\code{budgetDeniedApplyCount()} and on-demand \code{countNodesByRegion()}.
+Under pressure the priority is always delaying/reducing refinement, never
+deleting world data.
+
+\section{Exact SDF data deduplication}
+
+The existing \code{OctreeNodePayloadPool} is the exact persistent deduplicator
+for octree SDF lattices and material state. Its stable identity includes every
+relevant field (brush, texture type, UV data, HSV, all 8 SDF corner floats);
+floats are canonicalized with the existing convention ($\pm0$ equal, NaNs to one
+quiet NaN, infinities signed) and compared bit-exactly after canonicalization;
+no similarity/approximate merging and no SDF evaluation change are introduced.
+Lookup hashes the value and compares exact canonical fields without copying
+payloads. Interned entries are immutable, reference-counted and sharded;
+copy-on-write updates re-intern. The pool now uses a bounded slab allocator so
+capacity and live entries are accounted once in the
+AuthoritativeWorld/SdfPayload account. Measured on the existing repeated-box
+benchmark (\fpath{tests/octree_payload_pool_test.cpp}):
+1737 nodes, 730 unique full payloads, 493 unique SDF lattices, 6 unique
+material states, 8757 intern calls, 6141 hits; inline baseline 125\,064 bytes
+vs pooled 102\,304 bytes (22\,760 bytes saved, 1.22$\times$). Separate
+SDF-lattice-only sharing (keeping SDF arrays shared across differing material
+states) would theoretically save 86\,304 bytes on that scene, but it would
+change the existing 64-byte \code{OctreeNodePayload} data model; it is
+documented as a measured future option rather than applied without further
+measured runtime need. Lookup overhead benchmark before/after is deferred with
+the build lock.
+
+\section{Streaming and graceful degradation}
+
+\code{InfiniteTerrainListener} checks the controller's work policy before
+stamping terrain: when non-essential streaming is disallowed (High/Critical),
+it defers the pending request (preserving it for a later frame) and never drops
+world data; generated terrain regions are registered as authoritative
+residency records with byte deltas from \code{Octree::memoryStats()}. The
+existing world-generation chunk grid/cache system is reused as the streaming
+foundation (no new planetary streaming). Pressure levels and policies:
+\begin{longtable}{L{0.14\textwidth}L{0.28\textwidth}L{0.5\textwidth}}
+\toprule
+Level & Threshold (usable) & Behaviour \\
+\midrule
+Normal & $<75\%$ & Full requested detail, normal retention, speculative/background allowed. \\
+Elevated & $\ge75\%$ & Evict unused reconstructible caches, background scale 0.65, speculative disabled, background refinement limited. \\
+High & $\ge88\%$ & Delay non-essential streaming, detail scale 0.5, background scale 0.25, background refinement off, distant-detail eviction eligible, new caches off. \\
+Critical & $\ge96\%$ & Detail scale 0.125, background scale 0, stop expensive/non-authoritative new allocations, explicit Deferred/Failed outcomes, authoritative data preserved, cache trimming. \\
+\bottomrule
+\end{longtable}
+Upward transitions are immediate; downward transitions require usage below the
+current threshold minus the configured hysteresis fraction for
+\code{recoveryHoldSamples} consecutive updates, preventing oscillation.
+
+\section{Diagnostics and integration}
+
+\code{MemoryDiagnostics::formatText} and \code{formatJson} expose total
+CPU/GPU usage, separate budget/usable bytes, pressure/ratio, category
+breakdown (authoritative/reconstructible/transient), per-subsystem and
+per-region usage, cache bytes/reclaimable, allocation/deallocation/peak
+counters, admission/eviction statistics and last diagnostic; GPU variant adds
+driver heap usage/budget, tracked bytes, pending deferred destruction, staging
+and in-flight uploads. Existing diagnostics were extended:
+\code{SceneStatistics}/\code{SceneLayerStatistics} now carry octree
+reserved/used bytes, unique payloads, shared savings and budget denials;
+\code{AnimationStudioController} MP4 stats JSON exports them;
+\code{VulkanApp::gpuMemorySnapshot()} returns synchronized GPU accounting;
+existing \code{VulkanResourceManager} remains the single resource tracker.
+No separate editor or rival diagnostic system was added.
+
+\section{Testing and deferred verification}
+
+\subsection{Executed CPU-only validation (actual)}
+
+The new suite \fpath{tests/memory_budget_test.cpp} was compiled directly with
+\code{g++ -std=c++23 -O2 -Wall -Wextra} (no \code{make}, no app lock) and run
+via \fpath{scripts/test_memory_budget.sh}: \textbf{85 checks, 0 failures}.
+Coverage includes accounting/no double counting, host-derived defaults, all
+five admission outcomes, pending-reservation concurrency, safety
+margin/headroom, subsystem/region limits, separate GPU budget, pressure levels
+and hysteresis, eviction provider safety (authoritative provider never called),
+region residency protection and stable reload, GPU deferred-destruction
+accounting, octree memory stats/per-region counts/budget protection,
+cancellation preservation, serialization after pressure and text/JSON
+diagnostics. The existing repeated-payload benchmark
+(\fpath{tests/octree_payload_pool_test.cpp}) passes (12 checks, 0 failures);
+the existing octree paint-refinement regression test passes (18 checks,
+0 failures). The 18-check paint refinement test and \code{memory_budget_test} were
+compiled standalone into \fpath{/tmp}.
+
+\subsection{Deferred until the parent releases the build/render lock}
+
+\begin{itemize}
+\item \code{make -j8 debug} full build with zero warnings and Vulkan
+  validation/GPU-assisted validation in Maximum graphics quality.
+\item Real constrained-memory stress on the 32~GB host (progressive octree
+  size, generated regions, vegetation density, cache population, concurrent
+  generation requests, GPU resource pressure) with configured OS/application
+  headroom, measuring RSS, allocated/reserved, fragmentation, allocation
+  latency, eviction time and regeneration cost.
+\item Before/after performance benchmarks for accounting/admission overhead
+  and SDF dedup lookup.
+\item Any GPU/visual captures or app-level diagnostics screenshot.
+\end{itemize}
+No real memory benchmark numbers are invented; only the CPU test counts and
+existing recorded payload-pool measurements above are actual.
+
+\section{Known limitations and future work}
+
+\begin{itemize}
+\item App-wide single controller wiring: \code{Octree} accepts an explicit
+  shared \code{MemoryBudgetController*} (tests/geology/streaming can share one)
+  and otherwise owns a private host-configured controller so standalone trees
+  stay bounded. Wiring every scene/application octree to one long-lived app
+  controller (and exposing its snapshot in the Stats widget) is a small
+  integration step that was not forced into shared \code{MyApp} files during
+  the concurrent-task worktree freeze; it must be completed/verified when the
+  parent releases the worktree.
+\item GPU budget enforcement is observational plus controller accounting for
+  VMA resources; existing Vulkan call sites do not yet route every future GPU
+  allocation through admission before creation (only CPU/octree/streaming and
+  explicit controller clients do). GPU lifetime safety and separate accounting
+  are implemented.
+\item Exact SDF-only sharing across differing material states is measured as a
+  future memory/data-model change; exact full-payload sharing is implemented.
+\item The existing vegetation host-memory guard remains for authored tree
+  counts; it can be migrated to the central controller in a follow-up.
+\end{itemize}
+
+\end{document}
