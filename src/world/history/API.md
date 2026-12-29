@@ -42,7 +42,9 @@ One public type per header, all Vulkan-free. Include the owning header directly.
 - `Crop`: `id`, `name`, `scientificName`, `category`, `description`,
   `originRegionIds`, `notBeforeYear`, `notBeforeNote`, `availability`,
   `climateSuitability`, `soilNotes`, `waterNeeds`, `sowMonths`,
-  `harvestMonths`, `rotationRole`, `landscapeForms`, `evidence`.
+  `harvestMonths`, `growthStages`, `plantingDensity`, `rowSpacingMeters`,
+  `plantSpacingMeters`, `rotationRole`, `rotationCompatibility`,
+  `cultivationTechniques`, `landscapeForms`, `evidence`.
 - `AgriculturalPractice`: `id`, `name`, `category`, `description`,
   `availability`, `evidence`.
 - `AgriculturalSystem`: `id`, `name`, `description`, `regionIds`,
@@ -82,12 +84,12 @@ One public type per header, all Vulkan-free. Include the owning header directly.
 `assets/history/european_civilizations.vkhistory` (format `vulkan-history`,
 version 1). Regions include Portugal's Minho, Trás-os-Montes, Douro, Beira,
 Estremadura, Ribatejo, Alentejo, Algarve, Madeira and Azores plus Iberian and
-European macro/regions. It carries 29 periods, 34 styles, 72 typologies, 26
-crops, 22 garden plants, 15 garden traditions, 16 agricultural practices,
-12 agricultural systems, 23 materials, 21 techniques and documented examples.
+European macro/regions. It carries 29 periods, 34 styles, 72 typologies, 37
+crops, 22 garden plants, 15 garden traditions, 23 agricultural practices,
+13 agricultural systems, 23 materials, 21 techniques and documented examples.
 
 ## Test
 
 `scripts/test_history_database.sh` compiles and runs
-`tests/history_database_test.cpp` (CPU only; 129 checks) and writes
+`tests/history_database_test.cpp` (CPU only; 150 checks) and writes
 `logs/history/history_database_test.log`.

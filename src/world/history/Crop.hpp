@@ -24,7 +24,13 @@ struct Crop {
     std::string waterNeeds;
     std::vector<int> sowMonths;
     std::vector<int> harvestMonths;
+    std::vector<std::string> growthStages;
+    std::string plantingDensity;
+    float rowSpacingMeters = 0.0f;
+    float plantSpacingMeters = 0.0f;
     std::vector<std::string> rotationRole;
+    std::vector<std::string> rotationCompatibility;
+    std::vector<std::string> cultivationTechniques;
     std::vector<std::string> landscapeForms;
     HistoricalEvidence evidence;
 

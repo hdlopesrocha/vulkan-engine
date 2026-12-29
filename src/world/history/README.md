@@ -37,4 +37,7 @@ rendering, SDF, scene or procedural-geometry code.
   explanations and provenance.
 - Historical accuracy is data-driven: crop introduction boundaries
   (`notBeforeYear`), regional/date availability windows and evidence levels
-  live in the database document, not in generator conditionals.
+  live in the database document, not in generator conditionals. Crop records
+  also carry growth stages, planting density/spacing, rotation compatibility
+  and cultivation techniques; the asset holds 37 crops, 23 practices and 13
+  agricultural systems (including Beira mixed farming).

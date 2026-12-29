@@ -90,13 +90,16 @@ adaptation, water relationship, elements, planting systems, plants), including
 Greek/Roman, medieval monastic, Islamic Iberian, Mud\'ejar, Portuguese
 Renaissance/Baroque/Romantic, Italian Renaissance, French formal, English
 landscape, Victorian/botanical, Mediterranean terraced and kitchen gardens,
-grounded in 129 documented example records. Twenty-six crops include
-Old World cereals/pulses/vines/olives/fruits and period-gated New World and
-industrial crops; sixteen practices and twelve regional agricultural systems
-(Portuguese Minho, Tr\'as-os-Montes, Douro, Alentejo, Algarve, Ribatejo,
-Madeira, Azores; Mediterranean triad, northern open field, Islamic huerta,
-Roman villa) describe rotations, field layouts, irrigation, livestock and
-rural buildings.
+grounded in 129 documented example records. Prompt~6 extended the crop
+schema with growth stages, planting density/spacing, rotation compatibility
+and historical cultivation techniques. Thirty-seven crops include Old World
+cereals/pulses/vegetables/fibre/vines/olives/fruits, medicinal/aromatic and
+pasture/forage species plus period-gated New World and industrial crops;
+twenty-three practices and thirteen regional agricultural systems (Portuguese
+Minho, Beira, Tr\'as-os-Montes, Douro, Alentejo, Algarve, Ribatejo, Madeira,
+Azores; Mediterranean triad, northern open field, Islamic huerta, Roman
+villa) describe rotations, field layouts, irrigation, livestock and rural
+buildings.
 
 \section{Serialization, validation and extensibility}
 Records round-trip through the existing \code{geojson::Value} and
@@ -108,7 +111,7 @@ cultures, styles, plants and crops purely by adding records.
 
 \section{Tests and validation scenarios}
 \code{scripts/test_history_database.sh} compiles and runs
-\code{tests/history_database_test.cpp} on CPU (129 checks, 0 failures):
+\code{tests/history_database_test.cpp} on CPU (150 checks, 0 failures):
 schema/round-trip/hash, validation negative cases, region hierarchy, crop
 introduction gates, weighted compatibility and the seven required scenarios:
 (1) medieval Portuguese rural settlement (Minho 1300: Romanesque/vernacular,

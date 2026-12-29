@@ -18,7 +18,7 @@ Format identifier `vulkan-history`, version `1`, builtin asset
 `agriculturalSystems`, `examples`, `sources`. Every dated/placed assertion
 uses applicability (or crop availability) entries with `regionId`,
 `dateRange` and `evidence`; crops additionally carry `notBeforeYear` for
-historical introduction boundaries (e.g. 1492 for American crops).
+historical introduction boundaries (e.g. 1492 for American crops such as maize, potato, tomato and tobacco).
 
 ## Compatibility model
 
@@ -55,7 +55,18 @@ Roman Lusitania, Visigothic/Suebi, Al-Andalus, Portuguese Romanesque, Gothic,
 Manueline, Mannerism, Baroque/Rococo, Pombaline, Neoclassicism/Romanticism,
 Modernism/Contemporary, vernacular architecture, religious typologies,
 gardens (monastic, Islamic/Mudéjar, Renaissance, Baroque, landscape,
-romantic) and regional agricultural systems/crops.
+romantic) and regional agricultural systems/crops. Prompt 5 added garden
+material roles/plants usage (the database already held 22 garden plants and
+15 traditions), and Prompt 6 extended the agricultural dataset to 37 crops
+(cereals, legumes, vegetables, fibre, vineyards, olive/tree crops, fruit,
+agroforestry, medicinal/aromatic plants and pasture/forage species), 23
+practices (including ard/traditional ploughing, manual cultivation, sickle
+harvesting, threshing/winnowing, haymaking, traditional grain storage and
+managed grazing) and 13 agricultural systems (adding the Beira mixed system
+and expanding regional crop/practice lists). Crop records carry introduction
+boundaries, availability windows, climate/soil/water needs, sowing/harvest
+months, growth stages, expected planting density, row/plant spacing, rotation
+role/compatibility and historical cultivation techniques.
 
 ## Integration
 
@@ -76,6 +87,14 @@ validation scenarios: medieval Portuguese rural settlement, Portuguese
 Manueline religious building, Roman Iberian settlement, Islamic-influenced
 Iberian garden, northern European medieval village, Renaissance European
 garden and regional agricultural landscapes.
+
+## Tests
+
+`scripts/test_history_database.sh` / `tests/history_database_test.cpp` (CPU
+only, 150 checks) cover schema/round-trip, validation, hierarchy, weighted
+compatibility, crop introduction boundaries, extended crop/practice/system
+records (growth stages, planting density/spacing, rotation compatibility,
+cultivation techniques, Beira system) and the Prompt 2 validation scenarios.
 
 ## Limits
 

@@ -14454,7 +14454,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.86
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "160-220 kg seed/ha; 12-20 cm rows",
+      "rowSpacingMeters": 0.18,
+      "plantSpacingMeters": 0.04,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "barley",
@@ -14511,7 +14535,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.86
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "140-190 kg seed/ha; 12-20 cm rows",
+      "rowSpacingMeters": 0.18,
+      "plantSpacingMeters": 0.04,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "rye",
@@ -14567,7 +14615,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "120-160 kg seed/ha; 15-20 cm rows",
+      "rowSpacingMeters": 0.2,
+      "plantSpacingMeters": 0.04,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "oats",
@@ -14623,7 +14695,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "120-160 kg seed/ha; 15-20 cm rows",
+      "rowSpacingMeters": 0.2,
+      "plantSpacingMeters": 0.04,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "millet",
@@ -14667,7 +14763,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "160-220 kg seed/ha; dense broadcast or 12-20 cm drill rows",
+      "rowSpacingMeters": 0.18,
+      "plantSpacingMeters": 0.04,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "peas",
@@ -14713,7 +14833,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative",
+        "flowering",
+        "pod set",
+        "pod filling",
+        "harvest"
+      ],
+      "plantingDensity": "80-140 kg seed/ha; 30-45 cm rows",
+      "rowSpacingMeters": 0.4,
+      "plantSpacingMeters": 0.12,
+      "rotationCompatibility": [
+        "legume",
+        "nitrogen-fixing",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "sowing",
+        "harvesting-sickle",
+        "grain-storage"
+      ]
     },
     {
       "id": "lentils",
@@ -14769,7 +14912,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative",
+        "flowering",
+        "pod set",
+        "pod filling",
+        "harvest"
+      ],
+      "plantingDensity": "80-140 kg seed/ha; 30-45 cm rows",
+      "rowSpacingMeters": 0.4,
+      "plantSpacingMeters": 0.12,
+      "rotationCompatibility": [
+        "legume",
+        "nitrogen-fixing",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "sowing",
+        "harvesting-sickle",
+        "grain-storage"
+      ]
     },
     {
       "id": "broad-bean",
@@ -14815,7 +14981,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative",
+        "flowering",
+        "pod set",
+        "pod filling",
+        "harvest"
+      ],
+      "plantingDensity": "80-140 kg seed/ha; 30-45 cm rows",
+      "rowSpacingMeters": 0.4,
+      "plantSpacingMeters": 0.12,
+      "rotationCompatibility": [
+        "legume",
+        "nitrogen-fixing",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "sowing",
+        "harvesting-sickle",
+        "grain-storage"
+      ]
     },
     {
       "id": "flax",
@@ -14860,7 +15049,28 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "stem growth",
+        "flowering",
+        "retting",
+        "fibre harvest"
+      ],
+      "plantingDensity": "80-120 kg seed/ha; 15-25 cm rows for fibre",
+      "rowSpacingMeters": 0.2,
+      "plantSpacingMeters": 0.05,
+      "rotationCompatibility": [
+        "fibre",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "retting"
+      ]
     },
     {
       "id": "grapevine",
@@ -14915,6 +15125,39 @@
             "level": "archaeological",
             "confidence": 0.82
           }
+        },
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -1500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "greece",
+          "dateRange": {
+            "fromYear": -1500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
         }
       ],
       "climateSuitability": "regional",
@@ -14940,7 +15183,32 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.84
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "leaf development",
+        "flowering",
+        "fruit set",
+        "veraison",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "4,000-8,000 vines/ha; terraced rows 1.5-2.2 m x 0.9-1.2 m",
+      "rowSpacingMeters": 1.8,
+      "plantSpacingMeters": 1.0,
+      "rotationCompatibility": [
+        "vine",
+        "permanent-crop",
+        "terrace-compatible"
+      ],
+      "cultivationTechniques": [
+        "vineyard-terracing",
+        "pruning",
+        "staking",
+        "harvesting",
+        "pressing"
+      ]
     },
     {
       "id": "olive",
@@ -14995,6 +15263,50 @@
             "level": "documented",
             "confidence": 0.8
           }
+        },
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -2000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "greece",
+          "dateRange": {
+            "fromYear": -2000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "france",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
         }
       ],
       "climateSuitability": "regional",
@@ -15020,7 +15332,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.84
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "spring growth",
+        "flowering",
+        "fruit set",
+        "fruit development",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "80-150 trees/ha; 8-10 m spacing, irregular historic groves",
+      "rowSpacingMeters": 8.5,
+      "plantSpacingMeters": 8.5,
+      "rotationCompatibility": [
+        "olive",
+        "permanent-crop",
+        "terrace-compatible"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "terracing",
+        "pruning",
+        "harvesting",
+        "pressing"
+      ]
     },
     {
       "id": "apple",
@@ -15066,7 +15402,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "flowering",
+        "fruit set",
+        "fruit swelling",
+        "ripening",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "150-300 trees/ha; 4-6 m spacing grafted orchards",
+      "rowSpacingMeters": 5.0,
+      "plantSpacingMeters": 5.0,
+      "rotationCompatibility": [
+        "orchard",
+        "permanent-crop"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "pruning",
+        "grafting",
+        "harvesting"
+      ]
     },
     {
       "id": "pear",
@@ -15112,7 +15471,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "flowering",
+        "fruit set",
+        "fruit swelling",
+        "ripening",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "150-300 trees/ha; 4-6 m spacing",
+      "rowSpacingMeters": 5.0,
+      "plantSpacingMeters": 5.0,
+      "rotationCompatibility": [
+        "orchard",
+        "permanent-crop"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "pruning",
+        "grafting",
+        "harvesting"
+      ]
     },
     {
       "id": "fig",
@@ -15156,6 +15538,39 @@
             "level": "documented",
             "confidence": 0.78
           }
+        },
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "greece",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
         }
       ],
       "climateSuitability": "regional",
@@ -15181,7 +15596,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "flowering",
+        "fruit set",
+        "fruit swelling",
+        "ripening",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "100-200 trees/ha; 5-7 m spacing, irregular boundaries",
+      "rowSpacingMeters": 6.0,
+      "plantSpacingMeters": 6.0,
+      "rotationCompatibility": [
+        "orchard",
+        "permanent-crop"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "pruning",
+        "grafting",
+        "harvesting"
+      ]
     },
     {
       "id": "almond",
@@ -15214,6 +15652,39 @@
             "level": "documented",
             "confidence": 0.76
           }
+        },
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -300,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "greece",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
         }
       ],
       "climateSuitability": "regional",
@@ -15237,7 +15708,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "flowering",
+        "fruit set",
+        "fruit swelling",
+        "ripening",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "80-150 trees/ha; 7-9 m spacing on dry terraces",
+      "rowSpacingMeters": 8.0,
+      "plantSpacingMeters": 8.0,
+      "rotationCompatibility": [
+        "orchard",
+        "permanent-crop"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "pruning",
+        "grafting",
+        "harvesting"
+      ]
     },
     {
       "id": "carob",
@@ -15270,6 +15764,39 @@
             "level": "documented",
             "confidence": 0.74
           }
+        },
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -300,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "greece",
+          "dateRange": {
+            "fromYear": -300,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
         }
       ],
       "climateSuitability": "regional",
@@ -15293,7 +15820,30 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "flowering",
+        "fruit set",
+        "fruit swelling",
+        "ripening",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "40-80 trees/ha; 10-14 m spacing",
+      "rowSpacingMeters": 12.0,
+      "plantSpacingMeters": 12.0,
+      "rotationCompatibility": [
+        "orchard",
+        "permanent-crop"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "pruning",
+        "grafting",
+        "harvesting"
+      ]
     },
     {
       "id": "rice",
@@ -15349,7 +15899,31 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "120-160 kg seed/ha; flooded paddies 20-25 cm rows",
+      "rowSpacingMeters": 0.22,
+      "plantSpacingMeters": 0.12,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "maize",
@@ -15432,7 +16006,31 @@
         "confidence": 0.82
       },
       "notBeforeYear": 1492,
-      "notBeforeNote": "Introduction/pre-Columbian boundary"
+      "notBeforeNote": "Introduction/pre-Columbian boundary",
+      "growthStages": [
+        "sowing",
+        "germination",
+        "tillering",
+        "stem elongation",
+        "flowering",
+        "grain filling",
+        "ripening",
+        "harvest"
+      ],
+      "plantingDensity": "18-25 kg seed/ha; 70-80 cm rows, 20-30 cm plants",
+      "rowSpacingMeters": 0.75,
+      "plantSpacingMeters": 0.25,
+      "rotationCompatibility": [
+        "cereal",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage"
+      ]
     },
     {
       "id": "potato",
@@ -15491,7 +16089,26 @@
         "confidence": 0.84
       },
       "notBeforeYear": 1492,
-      "notBeforeNote": "Introduction/pre-Columbian boundary"
+      "notBeforeNote": "Introduction/pre-Columbian boundary",
+      "growthStages": [
+        "sowing/nursery",
+        "transplanting",
+        "leaf/root growth",
+        "harvest"
+      ],
+      "plantingDensity": "1,800-2,500 kg seed tubers/ha; ridges 60-70 cm",
+      "rowSpacingMeters": 0.65,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "vegetable",
+        "garden-rotation"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "transplanting",
+        "irrigation",
+        "harvesting-sickle"
+      ]
     },
     {
       "id": "tomato",
@@ -15550,7 +16167,26 @@
         "confidence": 0.82
       },
       "notBeforeYear": 1492,
-      "notBeforeNote": "Introduction/pre-Columbian boundary"
+      "notBeforeNote": "Introduction/pre-Columbian boundary",
+      "growthStages": [
+        "sowing/nursery",
+        "transplanting",
+        "leaf/root growth",
+        "harvest"
+      ],
+      "plantingDensity": "spaced plants 25-60 cm; intensive beds",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "vegetable",
+        "garden-rotation"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "transplanting",
+        "irrigation",
+        "harvesting-sickle"
+      ]
     },
     {
       "id": "tobacco",
@@ -15608,7 +16244,27 @@
         "confidence": 0.82
       },
       "notBeforeYear": 1492,
-      "notBeforeNote": "Introduction/pre-Columbian boundary"
+      "notBeforeNote": "Introduction/pre-Columbian boundary",
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative growth",
+        "flowering",
+        "maturation",
+        "harvest"
+      ],
+      "plantingDensity": "variable field spacing",
+      "rowSpacingMeters": 0.7,
+      "plantSpacingMeters": 0.35,
+      "rotationCompatibility": [
+        "industrial",
+        "specialist"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "irrigation",
+        "harvesting"
+      ]
     },
     {
       "id": "cork-oak",
@@ -15665,7 +16321,29 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "spring flush",
+        "flowering",
+        "acorn/mast development",
+        "mast fall",
+        "harvest/cork stripping"
+      ],
+      "plantingDensity": "20-50 trees/ha; open montado 12-20 m spacing",
+      "rowSpacingMeters": 15.0,
+      "plantSpacingMeters": 15.0,
+      "rotationCompatibility": [
+        "montado",
+        "permanent-crop",
+        "grazing-compatible"
+      ],
+      "cultivationTechniques": [
+        "montado-management",
+        "pruning",
+        "cork-stripping",
+        "grazing"
+      ]
     },
     {
       "id": "holm-oak",
@@ -15722,7 +16400,29 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "spring flush",
+        "flowering",
+        "acorn/mast development",
+        "mast fall",
+        "harvest/cork stripping"
+      ],
+      "plantingDensity": "25-60 trees/ha; open woodland 10-16 m spacing",
+      "rowSpacingMeters": 13.0,
+      "plantSpacingMeters": 13.0,
+      "rotationCompatibility": [
+        "montado",
+        "permanent-crop",
+        "grazing-compatible"
+      ],
+      "cultivationTechniques": [
+        "montado-management",
+        "pruning",
+        "cork-stripping",
+        "grazing"
+      ]
     },
     {
       "id": "sugar-cane",
@@ -15782,7 +16482,27 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative growth",
+        "flowering",
+        "maturation",
+        "harvest"
+      ],
+      "plantingDensity": "30,000-40,000 setts/ha; 1.2-1.5 m rows",
+      "rowSpacingMeters": 1.3,
+      "plantSpacingMeters": 0.4,
+      "rotationCompatibility": [
+        "industrial",
+        "specialist"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "irrigation",
+        "harvesting"
+      ]
     },
     {
       "id": "tea",
@@ -15833,7 +16553,27 @@
         "confidence": 0.82
       },
       "notBeforeYear": 1750,
-      "notBeforeNote": "Introduction/pre-Columbian boundary"
+      "notBeforeNote": "Introduction/pre-Columbian boundary",
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative growth",
+        "flowering",
+        "maturation",
+        "harvest"
+      ],
+      "plantingDensity": "10,000-15,000 bushes/ha; terraced hedges 1.2-1.5 m",
+      "rowSpacingMeters": 1.4,
+      "plantSpacingMeters": 0.6,
+      "rotationCompatibility": [
+        "industrial",
+        "specialist"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "irrigation",
+        "harvesting"
+      ]
     },
     {
       "id": "citrus-crop",
@@ -15904,7 +16644,1177 @@
       "evidence": {
         "level": "archaeological",
         "confidence": 0.82
-      }
+      },
+      "growthStages": [
+        "winter dormancy",
+        "budburst",
+        "flowering",
+        "fruit set",
+        "fruit swelling",
+        "ripening",
+        "harvest",
+        "leaf fall"
+      ],
+      "plantingDensity": "150-300 trees/ha; 4-6 m spacing, irrigated orchards",
+      "rowSpacingMeters": 5.0,
+      "plantSpacingMeters": 4.0,
+      "rotationCompatibility": [
+        "orchard",
+        "permanent-crop"
+      ],
+      "cultivationTechniques": [
+        "orchard-management",
+        "pruning",
+        "grafting",
+        "harvesting"
+      ]
+    },
+    {
+      "id": "cabbage",
+      "name": "Cabbage",
+      "scientificName": "Brassica oleracea",
+      "category": "vegetable",
+      "description": "Hardy leafy brassica of Old World origin; common in medieval kitchen gardens and field plots.",
+      "originRegionIds": [
+        "europe",
+        "mediterranean"
+      ],
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "portugal-minho",
+          "dateRange": {
+            "fromYear": 1500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "england",
+          "dateRange": {
+            "fromYear": 900,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "france",
+          "dateRange": {
+            "fromYear": 900,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.74
+          }
+        }
+      ],
+      "climateSuitability": "cool-temperate",
+      "soilNotes": "fertile moist loams",
+      "waterNeeds": "moderate",
+      "sowMonths": [
+        3,
+        4,
+        5,
+        8,
+        9
+      ],
+      "harvestMonths": [
+        6,
+        7,
+        10,
+        11,
+        12
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.75
+      },
+      "growthStages": [
+        "sowing/nursery",
+        "transplanting",
+        "leaf/root growth",
+        "harvest"
+      ],
+      "plantingDensity": "spaced plants 25-60 cm; intensive beds",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "vegetable",
+        "garden-rotation"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "transplanting",
+        "irrigation",
+        "harvesting-sickle"
+      ],
+      "rotationRole": [
+        "vegetable"
+      ]
+    },
+    {
+      "id": "turnip",
+      "name": "Turnip",
+      "scientificName": "Brassica rapa",
+      "category": "vegetable",
+      "description": "Root/leaf brassica used for pottage and fodder; widespread in medieval and early modern Europe.",
+      "originRegionIds": [
+        "europe"
+      ],
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.74
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.68
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "england",
+          "dateRange": {
+            "fromYear": 900,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "france",
+          "dateRange": {
+            "fromYear": 900,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        }
+      ],
+      "climateSuitability": "cool-temperate",
+      "soilNotes": "sandy loams",
+      "waterNeeds": "moderate",
+      "sowMonths": [
+        3,
+        4,
+        7,
+        8
+      ],
+      "harvestMonths": [
+        5,
+        6,
+        10,
+        11
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.74
+      },
+      "growthStages": [
+        "sowing/nursery",
+        "transplanting",
+        "leaf/root growth",
+        "harvest"
+      ],
+      "plantingDensity": "spaced plants 25-60 cm; intensive beds",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "vegetable",
+        "garden-rotation"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "transplanting",
+        "irrigation",
+        "harvesting-sickle"
+      ],
+      "rotationRole": [
+        "vegetable"
+      ]
+    },
+    {
+      "id": "onion",
+      "name": "Onion",
+      "scientificName": "Allium cepa",
+      "category": "vegetable",
+      "description": "Ancient Mediterranean bulb crop; storage vegetable in monastic and rural gardens.",
+      "originRegionIds": [
+        "mediterranean",
+        "iberia"
+      ],
+      "availability": [
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.74
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.78
+          }
+        }
+      ],
+      "climateSuitability": "mediterranean",
+      "soilNotes": "well-drained sandy loam",
+      "waterNeeds": "moderate",
+      "sowMonths": [
+        2,
+        3,
+        10,
+        11
+      ],
+      "harvestMonths": [
+        6,
+        7,
+        8
+      ],
+      "evidence": {
+        "level": "archaeological",
+        "confidence": 0.76
+      },
+      "growthStages": [
+        "sowing/nursery",
+        "transplanting",
+        "leaf/root growth",
+        "harvest"
+      ],
+      "plantingDensity": "spaced plants 25-60 cm; intensive beds",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "vegetable",
+        "garden-rotation"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "transplanting",
+        "irrigation",
+        "harvesting-sickle"
+      ],
+      "rotationRole": [
+        "vegetable"
+      ]
+    },
+    {
+      "id": "garlic",
+      "name": "Garlic",
+      "scientificName": "Allium sativum",
+      "category": "vegetable",
+      "description": "Ancient Mediterranean aromatic/medicinal bulb, widely grown in gardens and small plots.",
+      "originRegionIds": [
+        "mediterranean",
+        "iberia"
+      ],
+      "availability": [
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        }
+      ],
+      "climateSuitability": "mediterranean",
+      "soilNotes": "well-drained loam",
+      "waterNeeds": "low-moderate",
+      "sowMonths": [
+        10,
+        11,
+        12
+      ],
+      "harvestMonths": [
+        6,
+        7
+      ],
+      "evidence": {
+        "level": "archaeological",
+        "confidence": 0.75
+      },
+      "growthStages": [
+        "sowing/nursery",
+        "transplanting",
+        "leaf/root growth",
+        "harvest"
+      ],
+      "plantingDensity": "spaced plants 25-60 cm; intensive beds",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "vegetable",
+        "garden-rotation"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "transplanting",
+        "irrigation",
+        "harvesting-sickle"
+      ],
+      "rotationRole": [
+        "vegetable"
+      ]
+    },
+    {
+      "id": "chickpea",
+      "name": "Chickpea",
+      "scientificName": "Cicer arietinum",
+      "category": "legume",
+      "description": "Ancient Mediterranean legume; rotation break and dryland protein crop in Iberia.",
+      "originRegionIds": [
+        "mediterranean",
+        "iberia"
+      ],
+      "availability": [
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -2000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.75
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        }
+      ],
+      "climateSuitability": "mediterranean",
+      "soilNotes": "dry calcareous soils",
+      "waterNeeds": "low",
+      "sowMonths": [
+        11,
+        12,
+        1,
+        2
+      ],
+      "harvestMonths": [
+        6,
+        7
+      ],
+      "evidence": {
+        "level": "archaeological",
+        "confidence": 0.78
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative",
+        "flowering",
+        "pod set",
+        "pod filling",
+        "harvest"
+      ],
+      "plantingDensity": "80-140 kg seed/ha; 30-45 cm rows",
+      "rowSpacingMeters": 0.4,
+      "plantSpacingMeters": 0.12,
+      "rotationCompatibility": [
+        "legume",
+        "nitrogen-fixing",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "sowing",
+        "harvesting-sickle",
+        "grain-storage"
+      ],
+      "rotationRole": [
+        "legume"
+      ]
+    },
+    {
+      "id": "vetch",
+      "name": "Vetch",
+      "scientificName": "Vicia sativa",
+      "category": "legume",
+      "description": "Ancient fodder/green-manure legume; fixes nitrogen and feeds livestock.",
+      "originRegionIds": [
+        "europe",
+        "mediterranean"
+      ],
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -2000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.68
+          }
+        },
+        {
+          "regionId": "england",
+          "dateRange": {
+            "fromYear": 900,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.7
+          }
+        }
+      ],
+      "climateSuitability": "temperate",
+      "soilNotes": "poor to fertile loams",
+      "waterNeeds": "low-moderate",
+      "sowMonths": [
+        2,
+        3,
+        9,
+        10
+      ],
+      "harvestMonths": [
+        5,
+        6,
+        7
+      ],
+      "evidence": {
+        "level": "archaeological",
+        "confidence": 0.72
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "vegetative",
+        "flowering",
+        "pod set",
+        "pod filling",
+        "harvest"
+      ],
+      "plantingDensity": "80-140 kg seed/ha; 30-45 cm rows",
+      "rowSpacingMeters": 0.4,
+      "plantSpacingMeters": 0.12,
+      "rotationCompatibility": [
+        "legume",
+        "nitrogen-fixing",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "sowing",
+        "harvesting-sickle",
+        "grain-storage"
+      ],
+      "rotationRole": [
+        "legume"
+      ]
+    },
+    {
+      "id": "alfalfa",
+      "name": "Alfalfa (lucerne)",
+      "scientificName": "Medicago sativa",
+      "category": "pasture",
+      "description": "Perennial fodder legume introduced in the Mediterranean and Iberia; supports hay and grazing.",
+      "originRegionIds": [
+        "mediterranean",
+        "iberia"
+      ],
+      "availability": [
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "al-andalus",
+          "dateRange": {
+            "fromYear": 800,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        }
+      ],
+      "climateSuitability": "mediterranean",
+      "soilNotes": "deep well-drained soils",
+      "waterNeeds": "moderate",
+      "sowMonths": [
+        2,
+        3,
+        9,
+        10
+      ],
+      "harvestMonths": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.72
+      },
+      "growthStages": [
+        "germination",
+        "vegetative growth",
+        "flowering",
+        "seed set",
+        "grazing/hay cut"
+      ],
+      "plantingDensity": "10-25 kg seed/ha; mixed meadow sward",
+      "rowSpacingMeters": 0.15,
+      "plantSpacingMeters": 0.03,
+      "rotationCompatibility": [
+        "pasture",
+        "hay",
+        "ley"
+      ],
+      "cultivationTechniques": [
+        "grazing",
+        "haymaking",
+        "manuring"
+      ],
+      "rotationRole": [
+        "pasture"
+      ]
+    },
+    {
+      "id": "meadow-hay",
+      "name": "Meadow hay grasses",
+      "scientificName": "Poaceae spp.",
+      "category": "pasture",
+      "description": "Mixed perennial meadow grasses cut for hay and grazed in common pastures.",
+      "originRegionIds": [
+        "europe"
+      ],
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": 500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "england",
+          "dateRange": {
+            "fromYear": 700,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "france",
+          "dateRange": {
+            "fromYear": 700,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.74
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "portugal-azores",
+          "dateRange": {
+            "fromYear": 1500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "portugal-minho",
+          "dateRange": {
+            "fromYear": 1500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        }
+      ],
+      "climateSuitability": "temperate",
+      "soilNotes": "moist alluvial/meadow soils",
+      "waterNeeds": "moderate-high",
+      "sowMonths": [
+        2,
+        3,
+        8,
+        9
+      ],
+      "harvestMonths": [
+        5,
+        6,
+        7
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.72
+      },
+      "growthStages": [
+        "germination",
+        "vegetative growth",
+        "flowering",
+        "seed set",
+        "grazing/hay cut"
+      ],
+      "plantingDensity": "10-25 kg seed/ha; mixed meadow sward",
+      "rowSpacingMeters": 0.15,
+      "plantSpacingMeters": 0.03,
+      "rotationCompatibility": [
+        "pasture",
+        "hay",
+        "ley"
+      ],
+      "cultivationTechniques": [
+        "grazing",
+        "haymaking",
+        "manuring"
+      ],
+      "rotationRole": [
+        "pasture"
+      ]
+    },
+    {
+      "id": "lavender",
+      "name": "Lavender",
+      "scientificName": "Lavandula spp.",
+      "category": "medicinal/aromatic",
+      "description": "Mediterranean aromatic subshrub used for medicine, fragrance, bees and garden borders.",
+      "originRegionIds": [
+        "mediterranean",
+        "iberia"
+      ],
+      "availability": [
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": 1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": 1000,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "portugal-algarve",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "portugal-tras-os-montes",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.66
+          }
+        }
+      ],
+      "climateSuitability": "mediterranean",
+      "soilNotes": "dry stony calcareous soils",
+      "waterNeeds": "low",
+      "sowMonths": [
+        2,
+        3,
+        10,
+        11
+      ],
+      "harvestMonths": [
+        6,
+        7
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.72
+      },
+      "growthStages": [
+        "dormancy",
+        "spring growth",
+        "flowering",
+        "harvest"
+      ],
+      "plantingDensity": "dense border/bed 25-50 cm spacing",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "border",
+        "aromatic",
+        "bee-forage"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "pruning",
+        "harvesting",
+        "drying"
+      ],
+      "rotationRole": [
+        "medicinal/aromatic"
+      ]
+    },
+    {
+      "id": "rosemary",
+      "name": "Rosemary",
+      "scientificName": "Salvia rosmarinus",
+      "category": "medicinal/aromatic",
+      "description": "Mediterranean aromatic shrub used in cooking, medicine and boundary/dry-garden planting.",
+      "originRegionIds": [
+        "mediterranean",
+        "iberia"
+      ],
+      "availability": [
+        {
+          "regionId": "mediterranean",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.7
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.68
+          }
+        },
+        {
+          "regionId": "portugal-algarve",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.74
+          }
+        },
+        {
+          "regionId": "portugal-tras-os-montes",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.68
+          }
+        }
+      ],
+      "climateSuitability": "mediterranean",
+      "soilNotes": "dry rocky soils",
+      "waterNeeds": "low",
+      "sowMonths": [
+        3,
+        4,
+        9,
+        10
+      ],
+      "harvestMonths": [
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "evidence": {
+        "level": "archaeological",
+        "confidence": 0.72
+      },
+      "growthStages": [
+        "dormancy",
+        "spring growth",
+        "flowering",
+        "harvest"
+      ],
+      "plantingDensity": "dense border/bed 25-50 cm spacing",
+      "rowSpacingMeters": 0.45,
+      "plantSpacingMeters": 0.3,
+      "rotationCompatibility": [
+        "border",
+        "aromatic",
+        "bee-forage"
+      ],
+      "cultivationTechniques": [
+        "manual-cultivation",
+        "pruning",
+        "harvesting",
+        "drying"
+      ],
+      "rotationRole": [
+        "medicinal/aromatic"
+      ]
+    },
+    {
+      "id": "hemp",
+      "name": "Hemp",
+      "scientificName": "Cannabis sativa",
+      "category": "fibre",
+      "description": "Old World fibre and oil crop grown in damp plots for cordage, cloth and seed.",
+      "originRegionIds": [
+        "europe",
+        "mediterranean"
+      ],
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.68
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1200,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.68
+          }
+        },
+        {
+          "regionId": "italy",
+          "dateRange": {
+            "fromYear": -500,
+            "openEnded": true
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.72
+          }
+        }
+      ],
+      "climateSuitability": "temperate",
+      "soilNotes": "moist fertile loams",
+      "waterNeeds": "moderate-high",
+      "sowMonths": [
+        4,
+        5
+      ],
+      "harvestMonths": [
+        8,
+        9
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.7
+      },
+      "growthStages": [
+        "sowing",
+        "germination",
+        "stem growth",
+        "flowering",
+        "retting",
+        "fibre harvest"
+      ],
+      "plantingDensity": "80-120 kg seed/ha; 15-25 cm rows",
+      "rowSpacingMeters": 0.2,
+      "plantSpacingMeters": 0.05,
+      "rotationCompatibility": [
+        "fibre",
+        "rotation-break"
+      ],
+      "cultivationTechniques": [
+        "ard ploughing",
+        "sowing",
+        "harvesting-sickle",
+        "retting"
+      ],
+      "rotationRole": [
+        "fibre"
+      ]
     }
   ],
   "agriculturalPractices": [
@@ -16440,6 +18350,343 @@
         "level": "documented",
         "confidence": 0.8
       }
+    },
+    {
+      "id": "ard-ploughing",
+      "name": "Ard and traditional mouldboard ploughing",
+      "category": "tillage",
+      "description": "Animal-drawn ard or heavy plough turning or opening the soil before sowing.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -500,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.8
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -300,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "england",
+          "dateRange": {
+            "fromYear": 900,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.8
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
+    },
+    {
+      "id": "manual-cultivation",
+      "name": "Manual cultivation",
+      "category": "tillage",
+      "description": "Hoe, spade and hand cultivation for small plots, gardens and weeding.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -1000,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.8
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -1000,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.8
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
+    },
+    {
+      "id": "harvesting-sickle",
+      "name": "Sickle harvesting",
+      "category": "harvest",
+      "description": "Hand harvesting with sickle or scythe, sheaves and manual carrying.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -2000,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.82
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -1500,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.8
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -500,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.78
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
+    },
+    {
+      "id": "threshing-winnowing",
+      "name": "Threshing and winnowing",
+      "category": "harvest",
+      "description": "Threshing on the eira/threshing floor and winnowing grain by wind.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -1500,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -1000,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "toYear": 1950
+          },
+          "evidence": {
+            "level": "archaeological",
+            "confidence": 0.76
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
+    },
+    {
+      "id": "haymaking",
+      "name": "Haymaking",
+      "category": "fodder",
+      "description": "Meadow mowing, drying and stacking hay for winter livestock feed.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": 500,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.76
+          }
+        },
+        {
+          "regionId": "england",
+          "dateRange": {
+            "fromYear": 700,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.8
+          }
+        },
+        {
+          "regionId": "france",
+          "dateRange": {
+            "fromYear": 700,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1400,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.74
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
+    },
+    {
+      "id": "grain-storage",
+      "name": "Traditional grain storage",
+      "category": "storage",
+      "description": "Granaries, espigueiros, pits and raised dry stores for seed and household grain.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -500,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -200,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": 1200,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.82
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
+    },
+    {
+      "id": "grazing-pasture",
+      "name": "Managed grazing and pasture",
+      "category": "pastoral",
+      "description": "Rotational or common grazing, enclosures, shepherds and water troughs.",
+      "availability": [
+        {
+          "regionId": "europe",
+          "dateRange": {
+            "fromYear": -1000,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.8
+          }
+        },
+        {
+          "regionId": "iberia",
+          "dateRange": {
+            "fromYear": -500,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        },
+        {
+          "regionId": "portugal",
+          "dateRange": {
+            "fromYear": -200,
+            "toYear": 2026
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.78
+          }
+        }
+      ],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.78
+      }
     }
   ],
   "agriculturalSystems": [
@@ -16472,13 +18719,23 @@
         "olive",
         "fig",
         "broad-bean",
-        "peas"
+        "peas",
+        "chickpea",
+        "garlic",
+        "onion",
+        "rosemary"
       ],
       "practiceIds": [
         "biennial-fallow",
         "mixed-polyculture",
         "manuring",
-        "orchard-management"
+        "orchard-management",
+        "ard-ploughing",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "crop/fallow",
@@ -16591,14 +18848,25 @@
         "barley",
         "rye",
         "oats",
-        "peas"
+        "peas",
+        "cabbage",
+        "turnip",
+        "vetch",
+        "meadow-hay"
       ],
       "practiceIds": [
         "two-field-rotation",
         "three-field-rotation",
         "manuring",
         "watermill-milling",
-        "windmill-milling"
+        "windmill-milling",
+        "ard-ploughing",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "haymaking",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "two-field",
@@ -16707,13 +18975,24 @@
         "wheat",
         "grapevine",
         "potato",
-        "peas"
+        "peas",
+        "cabbage",
+        "turnip",
+        "meadow-hay",
+        "apple",
+        "pear",
+        "fig"
       ],
       "practiceIds": [
         "mixed-polyculture",
         "manuring",
         "orchard-management",
-        "watermill-milling"
+        "watermill-milling",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "grain-storage",
+        "grazing-pasture",
+        "haymaking"
       ],
       "rotationPatterns": [
         "mixed maize/rye/vegetables",
@@ -16789,14 +19068,21 @@
         "olive",
         "apple",
         "pear",
-        "grapevine"
+        "grapevine",
+        "rosemary",
+        "lavender",
+        "chickpea"
       ],
       "practiceIds": [
         "terracing",
         "dry-farming",
         "orchard-management",
         "manuring",
-        "transhumance"
+        "transhumance",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "cereal/fallow",
@@ -16875,7 +19161,10 @@
         "terracing",
         "orchard-management",
         "manuring",
-        "dry-farming"
+        "dry-farming",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "grain-storage"
       ],
       "rotationPatterns": [
         "permanent vineyard",
@@ -16950,14 +19239,23 @@
         "olive",
         "cork-oak",
         "holm-oak",
-        "fig"
+        "fig",
+        "alfalfa",
+        "chickpea",
+        "meadow-hay"
       ],
       "practiceIds": [
         "biennial-fallow",
         "dry-farming",
         "montado-management",
         "transhumance",
-        "manuring"
+        "manuring",
+        "ard-ploughing",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage",
+        "haymaking",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "cereal/fallow",
@@ -17033,13 +19331,20 @@
         "olive",
         "citrus-crop",
         "wheat",
-        "barley"
+        "barley",
+        "lavender",
+        "rosemary",
+        "garlic"
       ],
       "practiceIds": [
         "terracing",
         "orchard-management",
         "dry-farming",
-        "irrigation-acequia"
+        "irrigation-acequia",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "permanent orchard",
@@ -17112,13 +19417,25 @@
         "grapevine",
         "fig",
         "olive",
-        "citrus-crop"
+        "citrus-crop",
+        "onion",
+        "garlic",
+        "cabbage",
+        "alfalfa",
+        "meadow-hay"
       ],
       "practiceIds": [
         "mixed-polyculture",
         "manuring",
         "orchard-management",
-        "irrigation-acequia"
+        "irrigation-acequia",
+        "ard-ploughing",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage",
+        "haymaking",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "cereal/fallow",
@@ -17198,7 +19515,11 @@
         "terracing",
         "levadas-irrigation",
         "orchard-management",
-        "manuring"
+        "manuring",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "terrace crops",
@@ -17267,12 +19588,18 @@
         "potato",
         "tea",
         "grapevine",
-        "citrus-crop"
+        "citrus-crop",
+        "meadow-hay",
+        "alfalfa"
       ],
       "practiceIds": [
         "manuring",
         "orchard-management",
-        "mixed-polyculture"
+        "mixed-polyculture",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "haymaking",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "pasture/maize rotation"
@@ -17344,14 +19671,24 @@
         "olive",
         "grapevine",
         "citrus-crop",
-        "almond"
+        "almond",
+        "chickpea",
+        "garlic",
+        "onion",
+        "rosemary",
+        "alfalfa"
       ],
       "practiceIds": [
         "irrigation-acequia",
         "terracing",
         "orchard-management",
         "manuring",
-        "mixed-polyculture"
+        "mixed-polyculture",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "irrigated multi-cropping",
@@ -17445,13 +19782,25 @@
         "fig",
         "broad-bean",
         "peas",
-        "flax"
+        "flax",
+        "chickpea",
+        "garlic",
+        "onion",
+        "vetch",
+        "alfalfa",
+        "rosemary"
       ],
       "practiceIds": [
         "mixed-polyculture",
         "manuring",
         "orchard-management",
-        "biennial-fallow"
+        "biennial-fallow",
+        "ard-ploughing",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "threshing-winnowing",
+        "grain-storage",
+        "grazing-pasture"
       ],
       "rotationPatterns": [
         "cereal/legume/fallow",
@@ -17525,6 +19874,98 @@
       "evidence": {
         "level": "documented",
         "confidence": 0.86
+      }
+    },
+    {
+      "id": "portuguese-beira-mixed",
+      "name": "Beira mixed farming, orchards and upland pasture",
+      "description": "Mixed small-to-medium parcels with cereals, orchards, vineyards, pasture and stone rural infrastructure.",
+      "regionIds": [
+        "portugal-beira"
+      ],
+      "periodIds": [
+        "late-middle-ages",
+        "portuguese-renaissance",
+        "portuguese-baroque",
+        "portuguese-19c",
+        "portuguese-modern"
+      ],
+      "cultureIds": [
+        "portuguese-kingdom"
+      ],
+      "cropIds": [
+        "wheat",
+        "rye",
+        "barley",
+        "olive",
+        "grapevine",
+        "apple",
+        "pear",
+        "fig",
+        "cabbage",
+        "turnip",
+        "potato",
+        "meadow-hay"
+      ],
+      "practiceIds": [
+        "mixed-polyculture",
+        "terracing",
+        "dry-farming",
+        "manuring",
+        "manual-cultivation",
+        "harvesting-sickle",
+        "grain-storage",
+        "grazing-pasture"
+      ],
+      "rotationPatterns": [
+        "cereal/fallow/legume",
+        "mixed orchard and vines"
+      ],
+      "fieldLayouts": [
+        "irregular enclosed parcels",
+        "terrace fields",
+        "orchard plots",
+        "pasture enclosures"
+      ],
+      "irrigationMethods": [
+        "rainfed",
+        "spring channels",
+        "wells/cisterns"
+      ],
+      "livestock": [
+        "sheep",
+        "goats",
+        "cattle",
+        "pigs",
+        "poultry"
+      ],
+      "ruralTypologyIds": [
+        "casa-de-sobrado",
+        "farmhouse",
+        "espigueiro",
+        "eira",
+        "granary",
+        "lagar",
+        "mill",
+        "barn"
+      ],
+      "applicability": [
+        {
+          "regionId": "portugal-beira",
+          "dateRange": {
+            "fromYear": 1200,
+            "toYear": 1970
+          },
+          "evidence": {
+            "level": "documented",
+            "confidence": 0.72
+          }
+        }
+      ],
+      "exampleIds": [],
+      "evidence": {
+        "level": "documented",
+        "confidence": 0.72
       }
     }
   ],

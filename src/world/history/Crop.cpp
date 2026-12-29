@@ -9,6 +9,7 @@ bool Crop::valid() const {
     }
     for (int m : sowMonths) if (m < 1 || m > 12) return false;
     for (int m : harvestMonths) if (m < 1 || m > 12) return false;
+    if (rowSpacingMeters < 0.0f || plantSpacingMeters < 0.0f) return false;
     return true;
 }
 
@@ -42,7 +43,15 @@ geojson::Value Crop::toJson() const {
         for (int m : harvestMonths) { geojson::Value v; v.type = geojson::Value::Type::Number; v.number = m; arr.array.push_back(v); }
         historyjson::setMember(obj, "harvestMonths", std::move(arr));
     }
+    if (!growthStages.empty()) historyjson::setStringArray(obj, "growthStages", growthStages);
+    if (!plantingDensity.empty()) historyjson::setString(obj, "plantingDensity", plantingDensity);
+    if (rowSpacingMeters > 0.0f) historyjson::setNumber(obj, "rowSpacingMeters", rowSpacingMeters);
+    if (plantSpacingMeters > 0.0f) historyjson::setNumber(obj, "plantSpacingMeters", plantSpacingMeters);
     if (!rotationRole.empty()) historyjson::setStringArray(obj, "rotationRole", rotationRole);
+    if (!rotationCompatibility.empty())
+        historyjson::setStringArray(obj, "rotationCompatibility", rotationCompatibility);
+    if (!cultivationTechniques.empty())
+        historyjson::setStringArray(obj, "cultivationTechniques", cultivationTechniques);
     if (!landscapeForms.empty()) historyjson::setStringArray(obj, "landscapeForms", landscapeForms);
     historyjson::setMember(obj, "evidence", evidence.toJson());
     return obj;
@@ -77,7 +86,13 @@ bool Crop::fromJson(const geojson::Value& value) {
         if (arr->isArray()) for (const auto& item : arr->array)
             if (item.type == geojson::Value::Type::Number) harvestMonths.push_back(static_cast<int>(item.number));
     }
+    historyjson::readStringArray(value, "growthStages", growthStages);
+    historyjson::readString(value, "plantingDensity", plantingDensity);
+    historyjson::readFloat(value, "rowSpacingMeters", rowSpacingMeters);
+    historyjson::readFloat(value, "plantSpacingMeters", plantSpacingMeters);
     historyjson::readStringArray(value, "rotationRole", rotationRole);
+    historyjson::readStringArray(value, "rotationCompatibility", rotationCompatibility);
+    historyjson::readStringArray(value, "cultivationTechniques", cultivationTechniques);
     historyjson::readStringArray(value, "landscapeForms", landscapeForms);
     if (const geojson::Value* ev = value.find("evidence")) evidence.fromJson(*ev);
     return valid();

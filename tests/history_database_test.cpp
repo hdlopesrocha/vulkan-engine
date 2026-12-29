@@ -31,8 +31,35 @@ int main() {
     CHECK(db.databaseId == "europe-core-v1");
     CHECK(db.regions.size() >= 30);
     CHECK(db.styles.size() >= 30);
-    CHECK(db.crops.size() >= 20);
+    CHECK(db.crops.size() >= 35);
+    CHECK(db.agriculturalPractices.size() >= 22);
+    CHECK(db.agriculturalSystems.size() >= 13);
     CHECK(db.examples.size() >= 80);
+    CHECK(db.findCrop("alfalfa") != nullptr);
+    CHECK(db.findCrop("meadow-hay") != nullptr);
+    CHECK(db.findCrop("lavender") != nullptr);
+    CHECK(db.findCrop("cabbage") != nullptr);
+    CHECK(db.findCrop("hemp") != nullptr);
+    CHECK(db.findPractice("ard-ploughing") != nullptr);
+    CHECK(db.findPractice("haymaking") != nullptr);
+    CHECK(db.findPractice("grain-storage") != nullptr);
+    CHECK(db.findPractice("grazing-pasture") != nullptr);
+    CHECK(db.findAgriculturalSystem("portuguese-beira-mixed") != nullptr);
+    if (const Crop* wheat = db.findCrop("wheat")) {
+        CHECK(!wheat->growthStages.empty());
+        CHECK(!wheat->plantingDensity.empty());
+        CHECK(wheat->rowSpacingMeters > 0.0f && wheat->plantSpacingMeters > 0.0f);
+        CHECK(!wheat->rotationCompatibility.empty());
+        CHECK(!wheat->cultivationTechniques.empty());
+    }
+    {
+        HistoricalQueryContext cab; cab.regionId="england"; cab.year=1300;
+        CHECK(accepted(db.cropsFor(cab), "cabbage"));
+        CHECK(accepted(db.cropsFor(cab), "meadow-hay"));
+        CHECK(!accepted(db.cropsFor(cab), "maize"));
+        HistoricalQueryContext afl; afl.regionId="portugal-alentejo"; afl.year=1700;
+        CHECK(accepted(db.cropsFor(afl), "alfalfa"));
+    }
     CHECK(db.validate(&error));
     CHECK(db.contentHash() != 0);
 
