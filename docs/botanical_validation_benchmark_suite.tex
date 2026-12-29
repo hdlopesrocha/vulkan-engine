@@ -1,0 +1,2650 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.35em,
+  xrightmargin=0.35em,
+  showstringspaces=false
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\verified}{\textcolor{green!42!black}{\textbf{[verified]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\newcommand{\toverify}{\textcolor{orange!70!black}{\textbf{[to verify]}}}
+\newcommand{\litref}{\textcolor{teal!70!black}{\textbf{[L]}}}
+\newcommand{\approxref}{\textcolor{orange!70!black}{\textbf{[A]}}}
+\newcommand{\engref}{\textcolor{violet!70!black}{\textbf{[E]}}}
+\newcommand{\hardgate}{\textcolor{red!65!black}{\textbf{HARD GATE}}}
+\newcommand{\reuse}{\textcolor{green!42!black}{\textbf{Reuse}}}
+\newcommand{\extend}{\textcolor{orange!70!black}{\textbf{Extend}}}
+\newcommand{\newtest}{\textcolor{blue!55!black}{\textbf{New test-only}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Botanical Validation and Reference Benchmark Suite\\[0.35em]
+\large Reference Dataset, Measurement Protocols, Automated Validation and Performance Methodology}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Botanical Validation and Reference Benchmark Suite},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Document type & Validation and benchmark specification (documentation only) \\
+Baseline commit & \code{8d2cf48246015280945b8b2f1312c36e7ffb2fe2} \\
+Deliverable & \fpath{docs/botanical_validation_benchmark_suite.tex} \\
+Task & Task 10 --- Botanical Validation and Reference Benchmark Suite \\
+Scope status & Specification only; no source, shader, asset, test or build change applied \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Purpose, scope and evidence method}
+\label{sec:scope}
+
+This document specifies the \textbf{Botanical Validation and Reference
+Benchmark Suite} for the planned procedural vegetation programme (Tasks 01--09).
+Source inspection began at baseline commit \code{8d2cf482}; concurrent
+botanical foundation commits (including \code{de2d1873}, \code{d0d3db70} and
+\code{4d68c58c}) landed in the shared worktree while this specification was
+written. The affected statements below were re-checked against the working
+source, and all nine companion reports were verified present and read before
+finalization; implementation must still re-verify exact symbols against source
+at coding time.
+It defines how generated plants, procedural botanical materials, growth stages,
+environmental responses, ecosystems, LOD transitions and rendering performance
+are measured against botanical reference data, and how the results are scored,
+reproduced and accepted. The deliverable is a specification: no test, source
+file, shader, asset, build script or runtime behaviour is changed here, and no
+new measurement is claimed.
+
+The suite exists to answer one objective question:
+\begin{quote}
+\emph{Does procedural vegetation become more botanically realistic without
+sacrificing engine performance?}
+\end{quote}
+It separates \textbf{biological accuracy} (a measurable comparison of generated
+plant structure, phenology, community composition and responses with documented
+reference data) from \textbf{visual preference} (whether an image looks more
+attractive) and from \textbf{engine cost} (memory, CPU and GPU time). A visual
+improvement that violates botanical envelopes is not a botanical pass; a
+botanical improvement that exceeds the performance regression budget is not an
+accepted change.
+
+\paragraph{Evidence tags used throughout.} Every numeric statement in this
+report is one of the following; none is a measured result produced by this
+task.
+\begin{itemize}[nosep]
+  \item \verified{} \textbf{Verified at baseline} --- observed in current
+  repository source, tests, scripts, scene documents or existing reports at
+  commit \code{8d2cf482}. It describes what exists, not whether the existing
+  content is botanically correct.
+  \item \litref{} \textbf{Literature-based provisional range} --- a broadly
+  documented botanical envelope assembled from the references in
+  \Cref{sec:references}. Values are rounded and intentionally broad; they must
+  be verified field-by-field against the cited works and regional floras
+  before promotion to a hard acceptance threshold. The tag does not claim an
+  independent measurement by this project.
+  \item \approxref{} \textbf{Authoring approximation} --- an engineering estimate
+  or plausible envelope used where quantitative botanical data is scarce
+  (notably root architecture, branching-angle distributions and some canopy
+  metrics). It must never be presented as a measured biological fact.
+  \item \engref{} \textbf{Existing engine-authored value} --- a value currently
+  hard-coded in the species registry or catalogues. It is source-verified but
+  is an authored game profile, not a scientific reference.
+  \item \toverify{} \textbf{Needs verification} --- the datum, threshold, source
+  transcription or measurement protocol remains to be checked before it can
+  become a hard gate.
+\end{itemize}
+Historical engine performance figures quoted from existing reports are
+labelled as historical reference points for a named host and build; they are
+not acceptance baselines for other machines and are never presented as fresh
+measurements of this task.
+
+\subsection{Hard constraints}
+\label{sec:constraints}
+
+\begin{enumerate}
+  \item \textbf{Strictly documentation and test architecture.} This task creates
+  only this specification under \fpath{docs/}; it does not implement tests,
+  edit companions' reports, or modify source, shaders, assets, scene documents,
+  tests, runtime behaviour or build scripts.
+  \item \textbf{No photographic textures in runtime materials.} The planned
+  botanical material path is procedural. Reference photographs or scans used
+  for validation live outside runtime asset directories, are never loaded by
+  the runtime material system and are never staged into \fpath{bin/assets/}.
+  Generated derived caches are allowed only when they are outputs of
+  procedural profiles. Validation reference imagery is analysis input only.
+  \item \textbf{Preserve deterministic generation.} Every species, material,
+  growth, weather and ecosystem test fixes explicit seeds and clock/weather
+  state. Deterministic CPU outputs must be bit-identical for identical inputs;
+  GPU captures must be reproducible within a measured noise floor.
+  \item \textbf{Reuse existing infrastructure before adding anything.} The
+  suite extends the existing CPU contract tests, headless capture scenes,
+  \fpath{VULKAN_BENCH_REPORT} telemetry, weather/scene environment overrides,
+  image-statistics scripts, ecosystem/world-generation benchmarks and
+  procedural-material tests described in \Cref{sec:existing}. New files are
+  test-only drivers, reference data records, schemas and comparison/reporting
+  helpers.
+  \item \textbf{Separate biological accuracy from visual preference.} A single
+  aesthetic score never replaces morphological, material, growth, response,
+  ecosystem and LOD metrics. Visual reference images may support a secondary
+  silhouette/descriptor comparison but never determine a biological pass alone.
+  \item \textbf{No scientific accuracy claim without reference data.} Every
+  acceptance threshold must trace to a verified reference datum, a published
+  measurement protocol, or an explicitly labelled engineering approximation
+  with a reviewable justification. Unverified envelopes are visible as
+  provisional in reports and cannot silently become hard thresholds.
+  \item \textbf{Every metric has a defined measurement method.} The method names
+  the input representation, formula/descriptor, sampling protocol, aggregation
+  and comparison rule. Metrics that require instrumentation not present at the
+  baseline are marked \proposed and are not treated as available until the
+  corresponding test-only harness exists.
+  \item \textbf{No invented measurements.} This specification reports no
+  performance, validation or botanical measurement performed by Task 10. All
+  result tables, tolerances and scores in reports produced later must come
+  from actual runs logged under \fpath{logs/botanical-validation/}.
+\end{enumerate}
+
+\subsection{What the suite must objectively determine}
+\label{sec:decision}
+
+Validation is structured as a decision pipeline rather than a pass/fail
+screenshot review:
+\begin{enumerate}
+  \item \textbf{Reference adequacy.} Do the reference envelopes exist, carry
+  provenance and fall inside their verification status? If required taxa lack
+  reference records, the affected gates report \emph{not evaluable}, not
+  \emph{pass}.
+  \item \textbf{Structural and biological validity.} Does the generated plant
+  satisfy species-specific morphological envelopes, growth-stage continuity and
+  individual identity; do materials expose the expected procedural surface
+  structure; do wind, rain, season and drought responses follow bounded,
+  species-differentiated dynamics; do ecosystem scenarios reproduce expected
+  composition/cover/spatial structure and habitat transitions?
+  \item \textbf{Rendering validity.} Do LOD transitions preserve silhouette and
+  foliage density without popping, shadow flicker or chunk seams?
+  \item \textbf{Performance cost.} On matched hardware, scene, build,
+  resolution, cache state and frame window, does the candidate stay within the
+  declared regression budget for GPU frame time, CPU work and memory across the
+  required workloads?
+  \item \textbf{Scorecard.} Report eight independent scores with per-metric
+  evidence, hard-gate status and confidence/coverage notes. A candidate is
+  accepted only when hard gates pass and each biological/rendering score meets
+  its threshold; there is no single hidden aggregate.
+\end{enumerate}
+
+\section{Verified existing validation, benchmark and diagnostic infrastructure}
+\label{sec:existing}
+
+The following baseline capabilities were inspected in the current repository.
+They define the reuse surface for the suite.
+
+\subsection{Standalone CPU contract tests and runners}
+
+\verified{} The repository uses standalone C++ tests in \fpath{tests/} compiled
+with plain \code{g++} (no Vulkan device or window) and paired shell runners in
+\fpath{scripts/test_*.sh}. Each test prints pass/fail and check counts, returns
+non-zero on failure and writes logs under \fpath{logs/<task>/}. The tree,
+vegetation and material tests directly reusable or extensible are:
+
+\begin{longtable}{L{4.4cm}L{7.2cm}L{4.8cm}}
+\toprule
+Test source / runner & Verified scope at baseline & Disposition for Task 10 \\
+\midrule
+\endhead
+\fpath{tests/procedural_tree_framework_test.cpp} / \fpath{scripts/test_procedural_tree_framework.sh} &
+Legacy presets, attractor distributions/noise/masks, growth strategies and environment, branching/LOD, foliage architectures/cards, whole-tree geometry packing and config hashes. &
+\extend{} Add reference-envelope and morphological metric assertions on generated snapshots. \\
+\fpath{tests/tree_botanical_library_test.cpp} / \fpath{scripts/test_tree_botanical_library.sh} &
+30-entry registry, species profiles, five non-scalar age stages, trunk/bark/damage, roots, seasonal foliage, flowers/fruits, deterministic specimens, validation catalogue, legacy compatibility. &
+\extend{} Add species-reference comparisons, growth-continuity series and identity metrics. \\
+\fpath{tests/tree_botanical_test.cpp} / \fpath{scripts/test_tree_botanical.sh} &
+Species/root/feature/season/variation coverage, \code{.vktree}/\code{.vkfoliage} v1$\to$v2 migration, \code{.vkmodel} export, LOD metadata, validation catalogue and deterministic hashes. &
+\extend{} Export canonical metric records per species/stage/seed and growth series. \\
+\fpath{tests/tree_document_test.cpp} / \fpath{scripts/test_tree_documents.sh} &
+Canonical nine assets, 150-entry validation library discovery/validation/round-trip and model library checks. &
+\reuse{} Keep asset/document gates; add Cistus/rosemary profile coverage checks when implemented. \\
+\fpath{tests/tree_union_test.cpp} / \fpath{scripts/test_tree_union.sh} &
+Multi-input SDF union equivalence, AABB containment, preset coverage, single-apply octree stamping and optional \code{TREE_UNION_BENCH} stamp timing. &
+\reuse{} Structural SDF invariants; add per-species capsule/primitive cost counters. \\
+\fpath{tests/plant_test.cpp} / \fpath{scripts/test_plants.sh} &
+Desert plant Fibonacci helpers, catalogue metadata, deterministic generation and whole-plant capsule packaging. &
+\reuse{} Pattern for ground-cover/plant drivers; not a Mediterranean reference. \\
+\fpath{tests/procedural_material_test.cpp}, \fpath{tests/procedural_displacement_test.cpp}, \fpath{tests/procedural_texture_lab_test.cpp} / \fpath{scripts/test_procedural_materials.sh}, \fpath{scripts/test_procedural_texture_lab.sh} &
+113 procedural bases, 13 families/161 subtypes, 112 recipes, packing/layout, SDF displacement Lipschitz bounds, graph compilation, 215{,}776-byte table layout, deterministic packing, preview modes. &
+\extend{} Add botanical material binding and reference-descriptor checks, plus procedural-only enforcement. \\
+\fpath{tests/surface_effect_test.cpp}, \fpath{tests/surface_runtime_test.cpp}, \fpath{tests/material_mix_test.cpp} &
+Surface-effect stack/layer contracts (Moss/Lichen types), graph compiler, material mixing and vegetation distribution. &
+\extend{} Validate moss/lichen coverage semantics and material-to-layer binding. \\
+\fpath{tests/visual_realism_test.cpp} / \fpath{scripts/test_visual_realism.sh} &
+Deterministic vegetation clump field, procedural bounds, debug IDs and realism scene id, with a headless Maximum-quality capture harness. &
+\reuse{} Pattern for deterministic scene captures and A/B image checks. \\
+\fpath{tests/ecosystem_field_test.cpp}, \fpath{tests/climate_field_test.cpp}, \fpath{tests/world_generation_test.cpp} &
+Deterministic ecosystem niches/biomes/succession/placement; climate/season/weather fields; integrated world-generation stages, chunk continuity and selective regeneration. &
+\reuse/extend{} Build the six ecosystem benchmark scenarios on these Vulkan-free fields and deterministic fixtures. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Validation scene, species catalogue and capture controls}
+
+\verified{} The built-in \code{tree-lab-validation} scene
+(\fpath{assets/scenes/tree-lab-validation.vkscene}) uses
+\code{TreeLabValidationScene} and \code{TreeValidationCatalog}. The current
+catalogue has 30 species entries (27 botanical species plus three generic
+archetypes) $\times$ five age stages = 150 deterministic entries and seven
+validation cameras: front, side, three-quarter, trunk close-up, foliage
+close-up, root close-up and crown silhouette
+(\fpath{src/world/trees/TreeValidationCatalog.cpp}). The scene loader binds the
+selected species' five precomputed stage assets on five layers, uses a ground
+slab hidden for root close-ups, and accepts environment selectors
+\code{VULKAN_TREE_VALIDATION_SPECIES}, \code{VULKAN_TREE_VALIDATION_STAGE},
+\code{VULKAN_TREE_VALIDATION_VIEW} and \code{VULKAN_TREE_VALIDATION_GROUND},
+plus \code{VULKAN_GENERATE_SCENE=tree-lab-validation} or a direct
+\code{VULKAN_SCENE} path. That is the natural capture surface for per-species,
+per-stage and per-view visual validation, but it is not yet a measurement
+suite: it logs screenshots, not quantitative structural metrics.
+
+\verified{} The validation catalogue currently covers Cork Oak, Holm Oak,
+English Oak, Maritime Pine, Stone Pine, Cypress, White Willow, Silver Birch,
+Black Poplar, Olive, Strawberry Tree, Portuguese Oak, Chestnut, Carob, Almond,
+Fig, Eucalyptus, Beech, Ash, Sycamore, Linden, Banana, Canary Laurel, Madeira
+Mahogany, Madeira Til, Madeira Heather (\emph{Erica arborea}) and Madeira
+Juniper plus three generic archetypes. \textbf{Cistus species and
+\emph{Rosmarinus officinalis}/\emph{Salvia rosmarinus} are absent}; the
+required Mediterranean coverage therefore has two explicit gaps that must be
+authored and catalogued before validation can pass for those taxa.
+
+\verified{} Headless capture uses \code{VULKAN_BENCH_EXIT_AFTER=N}, which
+waits for content, first raymarch table revision, surface-mapping readiness and
+pending procedural pipelines, counts ready frames and writes
+\fpath{bin/screenshot.png} relative to the working directory before a clean
+exit. Existing test scripts copy that file to task logs and scan each log for
+\code{Validation Error}, \code{VUID-} and device-loss markers. Window size is
+controlled by \fpath{VULKAN_WINDOW_WIDTH}, \fpath{VULKAN_WINDOW_HEIGHT}
+(64--8192; default 1280$\times$720), UI capture by \code{VULKAN_HIDE_UI},
+video by \code{VULKAN_NO_VIDEO}, graphics quality by
+\fpath{VULKAN_GRAPHICS_QUALITY=maximum} (agent verification requirement), and
+fixed camera framing by \code{VULKAN_CAMERA="x,y,z,yaw,pitch,roll"} and
+deterministic paths in \code{app::BenchCameraController} selected with
+\code{VULKAN_CAMERA_PATH} (\code{static}, \code{pan5}, \code{pan60},
+\code{dolly}, \code{strafe}). Existing tests such as
+\fpath{scripts/test_trees.sh}, \fpath{scripts/test_grass.sh} and
+\fpath{scripts/test_visual_realism.sh} demonstrate isolated working
+directories, symlinked runtime assets, deterministic captures and
+\fpath{scripts/png_diff.py} A/B checks.
+
+\verified{} Scene environment controls include \code{VULKAN_SEASON},
+\code{VULKAN_SEASON_SCROLL}, \code{VULKAN_WEATHER}, \code{VULKAN_TIME},
+\code{VULKAN_SNOW}, \code{VULKAN_SNOW_AMOUNT}, \code{VULKAN_SNOW_HEIGHT},
+\code{VULKAN_SNOW_TEMP}, \code{VULKAN_RAIN}, \code{VULKAN_RAIN_DENSITY},
+\code{VULKAN_CLOUD_TIME}, \code{VULKAN_WEATHER_PROFILE},
+\code{VULKAN_DAY_DURATION_MINUTES}, \code{VULKAN_SIM_SPEED},
+\code{VULKAN_SIM_DATE}, \code{VULKAN_SIM_TIME} and \code{VULKAN_SIM_PAUSED};
+weather is scene-local through \code{WeatherSystem}/\code{WeatherSimulation}
+and \code{.vkweather} profiles. Foliage toggle controls include
+\code{VULKAN_NO_FOLIAGE}, \code{VULKAN_FOLIAGE_CARD_LOD},
+\code{VULKAN_FOLIAGE_CARD_RANKS}, \code{VULKAN_NO_TREES},
+\code{VULKAN_NO_VEG}, \code{VULKAN_TREES_PER_FAMILY} and
+\code{VULKAN_TREE_SYNC_FOREST}. Existing tests do not yet provide a
+deterministic wind-speed/drought stimulus or a reference-descriptor harness;
+those are \proposed test-only extensions.
+
+\subsection{Wind, weather, material and ecosystem primitives}
+
+\verified{} \code{weather::WindSettings}
+(\fpath{src/world/weather/WindSettings.hpp}) stores a shared vector-fBm wind
+field (frequency, octaves, lacunarity, gain, peak speed amplitude, vertical
+authority, seed) and per-blade sway terms (strength, lean velocity, swirl
+threshold, gust frequency/strength, skew, trunk stiffness, vertical flutter,
+turbulence). Current card sway and impostor sway are local visual effects;
+SDF branches remain static and there is no shared structural wind pose at
+baseline. The planned Task 05 and Task 08 layers must expose deterministic
+deformation state for measurement; baseline tests can measure the existing
+shader/card/impostor response through controlled captures and the CPU-side
+parameters, and must label branch deformation \emph{not evaluable} until
+implemented.
+
+\verified{} Procedural materials are CPU-described by
+\code{ProceduralTextureSettings} (113 bases in 13 families with expanded
+subtypes), packed into a 288-byte GPU record and evaluated by 3D procedural
+functions; \code{ProceduralTextureFamily} includes Bark subtypes (Furrowed,
+Ridged, Smooth, Peeling, Pine Plate, Cork, Grey Weathered, Mossy, Lichen, Root
+Bark) and Wood subtypes; the \code{SurfaceEffectStack} includes Moss and
+Lichen types; \code{ProceduralSdfGraph} and the Material Mix library extend
+procedural authority. \code{ProceduralMaterialGenerator::notifyEdited} provides
+a geometry-neutral material update path. The leaf-card path currently samples
+a photographic six-cell atlas derived from AmbientCG Leaf001--003; the layered
+botanical architecture companion removes that dependency for the new botanical
+path. Task 10 validation therefore treats procedural-only as a hard gate for
+the new path and keeps legacy atlas comparisons clearly separated.
+
+\verified{} A Vulkan-free CPU botanical foundation now exists under
+\fpath{src/world/botanical/} (introduced by the concurrent foundation commit
+after the documentation baseline; verified in the worktree during this task).
+It provides stable layer identifiers and keys for Roots, StructuralSystem,
+BarkSurface, Foliage, Reproductive and SecondaryVegetation, explicit
+geometry/material invalidation masks, identity-derived per-layer seeds,
+versioned species/plant/layer JSON, a seven-species catalogue linked to the
+existing tree profiles (cork oak, holm oak, olive, maritime pine, stone pine,
+strawberry tree, tree heather), layer runtime/revision state and a
+\code{BotanicalPlantBridge} preserving default \code{TreeParameters} output.
+Its material/geometry fields are not yet the live renderer path and it does not
+yet include Cistus or rosemary. The validation suite must test this foundation
+directly (layer independence, invalidation, deterministic seeds, bridge parity)
+rather than duplicating it; exact APIs and later concurrent additions are
+re-checked before acceptance reporting.
+
+\verified{} Ecosystem, climate, hydrology, erosion, world-generation,
+vegetation-density and ecological-simulation infrastructure already has CPU
+acceptance suites and benchmark drivers (\fpath{tests/ecosystem_field_test.cpp},
+\fpath{tests/climate_field_test.cpp}, \fpath{tests/world_generation_test.cpp},
+\fpath{tests/persistent_living_worlds_test.cpp} and corresponding
+\fpath{scripts/bench_*.sh}). These provide deterministic fields, nine ecosystem
+presets, species niche profiles, chunk-region rebuild checks, diagnostic maps
+and JSON benchmark outputs. Task 10 reuses them for the six required ecosystem
+scenarios rather than introducing a parallel ecology implementation.
+
+\subsection{Performance and image-comparison tooling}
+
+\verified{} With \code{VULKAN_BENCH_REPORT=1}, the shutdown
+\code{[Bench]} line reports ready-frame \code{frames}, mean GPU total and pass
+attribution (\code{gpu}, \code{traversal}, \code{solid}, \code{shade_solid},
+\code{shade_water}, \code{veg}, \code{cards}, \code{impostors}, \code{post},
+\code{sky}, \code{sdf}, \code{cull}, \code{brush}, \code{video}, \code{imgui}),
+CPU \code{cpu_update} and \code{cpu_record} with sub-buckets
+(\code{cpu_record_cull}, \code{cpu_record_ubo}, \code{cpu_record_desc},
+\code{cpu_record_barrier}), and linear-interpolated medians/p95 values for
+GPU/CPU update/CPU record. The ready-frame counter excludes loading and gates
+on raymarch-table, surface-mapping and pending-procedural-pipeline readiness.
+\fpath{scripts/check_bench_log.py} parses this line and checks the requested
+frame count; \fpath{scripts/bench_forest_scaling.sh},
+\fpath{scripts/bench_visual_realism.sh}, \fpath{scripts/bench_ecosystem.sh},
+\fpath{scripts/bench_world_generation.sh}, \fpath{scripts/bench_vegetation_density_fields.sh}
+and \fpath{scripts/bench_procedural_texture_lab.sh} show the existing
+repetition/CSV/JSON conventions.
+
+\verified{} Image comparison helpers are \fpath{scripts/png_diff.py} (mean
+absolute channel difference, differing-pixel percentage, maximum channel
+difference), \fpath{scripts/png_region_stats.py} (region RGB/luminance mean and
+standard deviation with fractional coordinates) and
+\fpath{scripts/png_stars.py}/\fpath{scripts/png_celestial.py} for specific
+diagnostics. They are deterministic and dependency-free. They do not yet
+compute silhouette masks, edge/silhouette IoU, Lab colour descriptors or
+tolerance bands; those are \proposed test-only extensions.
+
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Reuse, extend and new test-only mapping for the validation suite.}
+\label{tab:reuse}
+\begin{tabularx}{\linewidth}{L{3.2cm}L{1.45cm}Y}
+\toprule
+Existing infrastructure & Disposition & Task 10 use \\
+\midrule
+\fpath{tests/tree_botanical_library_test.cpp}, \fpath{tests/tree_botanical_test.cpp}, \fpath{tests/procedural_tree_framework_test.cpp} &
+\extend{} &
+Add reference-envelope morphometrics, ensemble seed statistics, growth-series continuity/identity and deterministic record export. \\
+\code{TreeLabValidationScene}, \code{TreeValidationCatalog}, \code{tree-lab-validation.vkscene} &
+\reuse{}\newtest{} &
+Reuse seven cameras, stage layers, species/stage/view selectors and asset library; add test-only reference metrics/capture manifests and cameras/orientations required for orthographic silhouette and material sweeps; add missing Cistus/rosemary profiles separately when implemented. \\
+\code{TreeParameters}, \code{TreeGenerator} stats, \code{TreeHandler}, \code{TreeGeometry}, \code{RootNode}, \code{FoliageCluster}, \code{BotanicalFeature}, \code{TreeExportStats} &
+\extend{} &
+Primary source for structural metrics (height, crown envelope, branch/root topology, primitive counts, deterministic hashes, export timings). \\
+\code{VULKAN_BENCH_REPORT}, \code{[Bench]}, \code{GpuProfiler}, \code{VULKAN_BENCH_EXIT_AFTER}, \code{VULKAN_CAMERA_PATH}, \code{VULKAN_CAMERA} &
+\reuse{}\extend{} &
+Primary GPU/CPU frame timing and deterministic capture protocol; extend harness with per-case metadata, repetitions, peak-RSS/host capture and performance regression comparison. \\
+\code{WeatherSystem}, \code{WindSettings}, \code{PrecipitationSettings}, \code{ClimateField}, \code{EcosystemField}, \code{EcologicalWorld}, \code{WorldGenerationCoordinator} &
+\reuse{}\extend{} &
+Environmental response stimulus definitions and ecosystem scenario fields; add test-only fixed wind/drought/season schedule harness and response descriptors. \\
+\code{ProceduralTextureSettings}, \code{ProceduralSdfGraph}, \code{SurfaceEffectStack}, \code{ProceduralMaterialGenerator}, \fpath{src/geometry/procedural/ProceduralTextureCatalog.*} &
+\reuse{}\extend{} &
+Procedural-only enforcement, botanical material binding validation, descriptor extraction and multi-distance/lighting/orientation consistency sweeps. \\
+\fpath{scripts/png_diff.py}, \fpath{scripts/png_region_stats.py} &
+\extend{} &
+Keep dependency-free core; add test-only mask/silhouette/colour/SSIM-like descriptor helpers and a comparison script with calibrated tolerance bands. \\
+\fpath{tests/ecosystem_field_test.cpp}, \fpath{tests/climate_field_test.cpp}, \fpath{tests/world_generation_test.cpp}, \fpath{scripts/bench_ecosystem.sh}, \fpath{scripts/bench_world_generation.sh}, \fpath{scripts/bench_forest_scaling.sh} &
+\reuse{}\extend{} &
+Six ecosystem scenarios, chunk-boundary/transition tests, large-world chunk generation and dense-forest performance workloads. \\
+New test-only artefacts (\proposed) &
+\newtest{} &
+Reference JSON schema and records under a test-only directory; CPU metric drivers; capture/regression harness; LOD sweep driver; performance runner; scorecard/report generator; validation-only image descriptor input. No runtime dependencies. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Reference dataset architecture}
+\label{sec:reference-dataset}
+
+\subsection{Design principles}
+
+The reference dataset is the ground truth boundary of the suite. It is
+strictly separated from authored engine profiles, from validation scenes and
+from runtime assets:
+\begin{enumerate}[nosep]
+  \item \textbf{Reference data is test-owned.} Proposed location:
+  \fpath{tests/reference/botany/}. It is never copied to \fpath{bin/assets/},
+  never referenced by \code{.vkscene}, \code{.vktree}, \code{.vkprocedural}
+  or material documents, and never loaded by the Vulkan runtime. A future
+  test-only asset-audit check enforces that no runtime source, shader, scene or
+  material path references the reference directory.
+  \item \textbf{Ranges, not one specimen.} Every quantitative trait stores a
+  natural-variation envelope with typical range, extremes and optional
+  stratification (region, management, age, microhabitat). No single cultivated
+  or herbarium specimen may become a universal reference.
+  \item \textbf{Provenance per datum.} A numeric envelope is unusable until it
+  names its source record(s), evidence class, verification state and
+  measurement definition. Missing provenance is a schema validation error.
+  \item \textbf{Taxonomic identity is explicit.} Accepted names, synonyms and
+  regional subspecies are stored once in \fpath{taxonomy.json}; species records
+  reference the accepted taxon ID. Required synonyms
+  (\emph{Rosmarinus officinalis} L. $\to$ \emph{Salvia rosmarinus} Spenn.)
+  remain discoverable for search and scene/profile mapping.
+  \item \textbf{Images are validation-only.} Reference photographs, herbarium
+  scans and traced silhouettes may be stored under
+  \fpath{tests/reference/botany/imagery/} with licence and provenance metadata,
+  or referenced externally with a checksum. They are analysis inputs for
+  silhouette/descriptor validation only; they are never runtime textures and
+  never a source of procedural material pixels. The suite must remain usable
+  when no imagery is available: structural and literature-envelope metrics do
+  not depend on photographs.
+  \item \textbf{Deterministic, reviewable records.} JSON records use sorted
+  keys where canonical hashing is needed, SI units, explicit schema version
+  and a content hash recorded in the dataset manifest. Changes are reviewed
+  like test fixtures, with a changelog entry naming the source or measurement
+  that changed the envelope.
+  \item \textbf{Confidence is part of the value.} Provisional literature values
+  and engineering approximations remain visibly tagged in generated reports.
+  A threshold derived from an unverified value is marked \emph{provisional
+  gate}; it cannot be cited as a scientific accuracy result.
+\end{enumerate}
+
+\subsection{Reference dataset directory and record types}
+
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Proposed test-only reference dataset layout and record roles.}
+\label{tab:reference-layout}
+\begin{tabularx}{\linewidth}{L{4.6cm}L{1.7cm}Y}
+\toprule
+Path (test-only, \proposed) & Versioned & Purpose and lifecycle \\
+\midrule
+\fpath{tests/reference/botany/README.md} & n/a & Scope, licence policy, source verification workflow, how to add a taxon or promote a range. \\
+\fpath{tests/reference/botany/schema/} & v1 & JSON Schema documents for species envelopes, source records, material descriptor targets, ecosystem scenarios and capture/regression baselines. Schema version changes require migration notes. \\
+\fpath{tests/reference/botany/sources.json} & v1 & Bibliographic/measurement source register: source id, short citation, type (flora, forest inventory, monograph, field dataset, derived trace), scope, verification notes, checksum/URL where applicable. \\
+\fpath{tests/reference/botany/taxonomy.json} & v1 & Accepted taxon ids, Latin binomial/authorship, family, synonyms, regional subspecies/varieties, common names (English, Portuguese where relevant), habit/evergreen. \\
+\fpath{tests/reference/botany/species/<slug>.json} & v1 & One reference envelope record per required taxon: all characteristics in \Cref{sec:species-schema}. \\
+\fpath{tests/reference/botany/materials/} & v1 & Per-organ \emph{descriptor targets} (not textures): colour statistics, pattern scale/contrast ranges, roughness/gloss response, coverage ranges, validated against procedural outputs by tests. \\
+\fpath{tests/reference/botany/ecosystems/} & v1 & Six scenario definitions: environmental site recipe, species pool, expected structural/cover/composition envelopes and transition expectations with provenance. \\
+\fpath{tests/reference/botany/imagery/} & v1 & Optional validation-only reference images, traced silhouettes and calibrated masks with licence/source/scale metadata; excluded from runtime staging. \\
+\fpath{tests/reference/botany/baselines/} & v1 & Compact JSON metric baselines, tolerance parameters and noise-floor calibration records (no huge raw image goldens); passed tests update only after review. \\
+\fpath{tests/reference/botany/manifest.json} & v1 & Dataset version, record list, SHA-256 checksums, frozen/provisional status and owner review date. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Each later generated result record in \fpath{logs/botanical-validation/}
+references the dataset manifest hash, so a score can be audited against the
+exact reference version that produced it.
+
+\subsection{Species measurement schema}
+\label{sec:species-schema}
+
+The canonical species record is \code{botanical-reference-v1}. Required root
+fields:
+\begin{lstlisting}
+{
+  "schema": "botanical-reference-v1",
+  "taxon": {
+    "id": "quercus-suber",
+    "acceptedName": "Quercus suber L.",
+    "family": "Fagaceae",
+    "synonyms": [],
+    "regionalTaxa": [],
+    "commonNames": {"en": "Cork oak", "pt": "Sobreiro"},
+    "habit": "evergreen tree",
+    "lifeForm": "tree",
+    "natalRange": "Mediterranean Basin"
+  },
+  "provenance": {
+    "curator": "task-10-reference",
+    "lastReviewed": "YYYY-MM-DD",
+    "overallVerification": "provisional",
+    "sourceIds": ["FI", "EUFORGEN"]
+  },
+  "characteristics": {
+    "<trait>": {
+      "unit": "m",
+      "stageBasis": "mature",
+      "population": "wild_and_cultivated",
+      "range": {"min": 0, "typicalMin": 0,
+                "typicalMax": 0, "max": 0},
+      "evidence": "literature_range",
+      "verification": "needs_verification",
+      "sourceIds": ["FI"],
+      "method": "Standard dendrometric height ...",
+      "notes": "Regional/management variation ..."
+    }
+  }
+}
+\end{lstlisting}
+Every characteristic entry must satisfy: valid unit for its trait;
+\code{min <= typicalMin <= typicalMax <= max}; at least one source id;
+explicit \code{evidence} in \{\code{field_measurement},
+\code{herbarium_or_collection}, \code{literature_range},
+\code{derived_trace}, \code{authoring_approximation},
+\code{engine_authored}\}; explicit \code{verification} in
+\{\code{verified}, \code{provisional}, \code{needs_verification}\}; and a
+measurement-method string. A value with evidence
+\code{authoring_approximation} cannot be marked \code{verified} without a
+linked validation record. When a range is stratified, additional entries go
+under \code{strata[]} each carrying its own sub-range and source; the top-level
+range remains the union envelope.
+
+\subsection{Validation-only imagery and silhouette references}
+
+Reference images are useful for calibrating silhouette descriptors and material
+appearance descriptors, but they are optional and secondary:
+\begin{itemize}[nosep]
+  \item Each image record in \fpath{imagery/manifest.json} stores licence,
+  attribution, original source, checksum, capture/view geometry if known,
+  scale calibration (known height or ruler), species/taxon id, age/season,
+  background/segmentation notes and intended metric use.
+  \item Derived silhouette masks are stored as compact PNG/bitmap masks or
+  vector outlines with a reproducible extraction script, not as runtime
+  textures. They are compared only after normalising generated and reference
+  silhouettes to height and principal axis.
+  \item Image descriptors used for material validation are statistical
+  descriptors (Lab colour moments, spatial-frequency/autocorrelation bands,
+  plate/fissure scale histograms, gloss/roughness response under controlled
+  lighting), never pixel transfers into procedural shaders or textures. A
+  test-only licence check is required before any image enters the repository.
+  \item A missing or unlicensed image set lowers \emph{coverage confidence} of
+  the related visual descriptor sub-score; it never blocks structural
+  metrics and never converts visual preference into a botanical pass.
+\end{itemize}
+
+\subsection{Dataset lifecycle, verification and anti-fabrication rules}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Seed phase.} Each required taxon receives a record populated
+  from the provisional envelopes in \Cref{sec:species-envelopes}, with every
+  value marked \litref or \approxref and \code{verification=needs_verification} until
+  checked.
+  \item \textbf{Verification phase.} A curator checks each numeric field
+  against the cited flora/inventory/monograph, records the exact edition and
+  relevant taxon entry, and promotes the field to \code{verified}. Where two
+  credible sources disagree, the range widens and both sources are recorded;
+  disagreement is not averaged into a false point value.
+  \item \textbf{Field-measurement phase (optional, future).} Direct
+  measurements use the same trait definitions and units, record sample size,
+  site, age class and method in \code{strata[]}, and carry
+  \code{evidence=field_measurement}. No field data exists at baseline and none
+  is claimed here.
+  \item \textbf{Calibration phase.} Acceptance tolerance bands are derived from
+  reference spread plus measured engine repeat/seed noise; the band and its
+  rationale are stored in \code{baselines/tolerances.json}, not hidden in test
+  code.
+  \item \textbf{Change control.} Changing a verified envelope, baseline or
+  tolerance requires updating the manifest hash, recording the reason and
+  re-running affected scorecards. A candidate change may not silently widen a
+  reference range to pass.
+  \item \textbf{No runtime fallback.} If the reference directory is absent or
+  malformed, validation fails loudly with a dataset error. The engine runtime
+  must not depend on these files and must still build/run without them.
+\end{enumerate}
+
+\section{Species measurement schema and reference envelopes}
+\label{sec:species}
+
+\subsection{Required measurement traits and protocols}
+
+The schema standardises the following traits. The measurement method column
+defines what a later CPU driver records for a generated plant or what a
+reference datum must describe. Root, branch-angle and foliage-density
+quantitative data are often sparse in the literature; those fields therefore
+carry provisional or approximation evidence until verified.
+
+\begin{longtable}{L{2.65cm}L{2.05cm}L{6.9cm}L{2.6cm}}
+\toprule
+Trait & Unit / form & Definition and measurement method (generated plant) & Reference basis \\
+\midrule
+\endhead
+Overall dimensions & m & Height $H$: vertical extent from ground collar $y=0$ to highest live branch/foliage point (root excluded); maximum crown width $W_{\max}$ and mean horizontal width $W_{\rm mean}$ from convex-hull projections in two orthogonal axes. Stature class recorded (shrub/small tree/tree). & Literature height/crown ranges; field dendrometry definition. \\
+Trunk proportions & m, ratio & Basal diameter $D_{0.05}$ at $5\%$ of $H$ (or 0.1\,m if smaller), diameter at breast height $D_{1.3}$ at 1.3\,m for stems taller than 2.5\,m, diameter at $30\%$ and $50\%$ of $H$; ratio $D_{1.3}/D_{0.05}$; clear bole length $L_{\rm bole}/H$ (lowest living primary branch); taper exponent from log-diameter fit; flare/buttress ratio; multi-stem count. Measure from structural skeleton/SDF trunk segments, not screen pixels. & Literature DBH/height/bole ranges; engineering approximations for taper. \\
+Crown architecture & m, ratio, index & Crown base height $H_{\rm crown,base}/H$; crown height $H_{\rm crown}$; width-to-height ratio $W_{\rm mean}/H_{\rm crown}$; crown volume (voxel occupancy at $H/64$ resolution, plus convex-hull fill ratio); asymmetry $A=\|\bar{x}_{xz}-x_{\rm trunk}\|/(W_{\rm mean}/2)$ from crown-point centroid; quadrant occupancy imbalance. Measured from foliage cluster/leaf-proxy/structural point set; reference layer included in silhouettes. & Literature crown-shape descriptions; volume/asymmetry are derived metrics, so absolute thresholds require calibration. \\
+Branching patterns & counts, m, ratios & From parent-indexed skeleton: branch order counts, cumulative length per order, scaffold (order-1) branch count, branching ratio per order, longest path, branch-length distribution, dead/broken fractions, distribution of branch length across crown height deciles. Measured directly from node/segment graph. & Architecture descriptions (monopodial/sympodial, self-pruning); quantitative ranges mostly \approxref/todo unless verified from architectural studies. \\
+Branch angles & degrees & For every branch segment: inclination from +Y (up) and insertion angle between child and parent direction vectors; report median, interquartile range and histogram by branch order. Measured from node positions and parent links. & Species architecture qualitative descriptions; quantitative tables require verification. \\
+Foliage density & fraction, ratio & Projected foliage cover $C_{\rm proj}$ = foliage-covered fraction of crown-hull projection in canonical views; gap fraction; leaf-area proxy $LAI_{\rm proxy}$ = total one-sided leaf-proxy area / crown projection ground area; cluster volume fraction; depth-wise density. Measured from leaf proxy records/voxel sampling and, secondarily, rendered masks. & Canopy cover is literature-supported for communities; individual $LAI_{\rm proxy}$ is approximation, not true LAI. \\
+Leaf/needle morphology & cm, mm, form & Architecture (broadleaf/needle/scale/narrow/compound); shape; lamina length and width (or needle length/thickness), length:width ratio, margin/serration, curvature, midrib/vein count, arrangement (alternate/opposite/whorl/fascicle), season retention, colour range. Measure generated leaf proxies/card cell calibration where available; record whether measured from procedural leaf geometry or atlas cell and never treat an atlas as species truth. & Literature leaf dimensions and descriptions. \\
+Root architecture & m, counts, ratios & Root system type (taproot/heart/lateral/surface/buttress/fibrous); root spread radius $R_{\rm root}/W_{\rm crown}$; max depth $D_{\rm root}/H$; primary root count; root node/segment counts; root volume (capsule sum); exposed root fraction; root:shoot volume ratio; root branching angles. Measured from \code{RootNode}/\code{RootSegment} graph. & Literature root-system type is qualitative; horizontal/vertical extent and distribution are mostly \approxref/todo. \\
+Bark morphology & categorical + norm. & Bark type (smooth/fissured/cork/peeling/scaly plates/fibrous/twisted); fissure depth/frequency, plate scale, cork thickness, peeling fraction at trunk and branches; colour range; lenticel/knot propensity; epiphyte (moss/lichen) coverage fraction by height/face; material binding profile id. Measure from profile/material output plus rendered macro descriptors. & Flora descriptions and bark-type classification; numeric thresholds require calibration. \\
+Flowers and fruits & categorical, cm, months & Organs present (flower/inflorescence type; fruit/cone/seed type), size range, colour range, seasonal presence window, age of first reproductive maturity, persistence, sex system/dioecy, flowering/fruiting overlap. Measured from reproductive proxy records, season/age state and procedural material/feature descriptors. & Flora phenology and fruit descriptions; local timing varies by climate, so windows are broad and provisional. \\
+Seasonal behaviour & categorical, calendar & Evergreen/deciduous/marcescent; leaf flush/drop window; flowering/fruiting months; autumn colour; drought semi-deciduous response; leaf retention overwinter; snow tolerance; community phenology. Measured from seasonal simulation/state and rendered descriptor series; compared with reference month windows only as broad envelopes. & Flora phenology; regional variability noted. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Required taxa, current taxonomy and engine coverage}
+
+\begin{longtable}{L{3.25cm}L{3.0cm}L{1.0cm}L{6.45cm}}
+\toprule
+Required common name & Accepted name / key synonym & Engine & Coverage status at baseline \\
+\midrule
+\endhead
+Cork oak & \emph{Quercus suber} L. (Fagaceae) & \engref & \code{TreeSpeciesId::CorkOak}; profile exists, heights and architecture are authored approximations to calibrate. \\
+Holm oak & \emph{Quercus ilex} L. (Fagaceae); Portuguese populations often treated as subsp.\ \emph{rotundifolia} or \emph{Q. rotundifolia} Lam. & \engref & \code{TreeSpeciesId::HolmOak}; profile exists; subspecies/ecotype variation not separately represented. \\
+Olive & \emph{Olea europaea} L. (Oleaceae); wild oleaster = subsp.\ \emph{europaea} var.\ \emph{sylvestris} & \engref & \code{TreeSpeciesId::Olive}; profile exists (gnarled cultivated form); wild form not distinct. \\
+Maritime pine & \emph{Pinus pinaster} Aiton (Pinaceae) & \engref & \code{TreeSpeciesId::MaritimePine}; profile exists. \\
+Stone pine & \emph{Pinus pinea} L. (Pinaceae) & \engref & \code{TreeSpeciesId::StonePine}; profile exists (umbrella crown). \\
+Strawberry tree & \emph{Arbutus unedo} L. (Ericaceae) & \engref & \code{TreeSpeciesId::StrawberryTree}; profile exists. \\
+Tree heath & \emph{Erica arborea} L. (Ericaceae); briar/heath & \engref & Only \code{TreeSpeciesId::MadeiraHeather} and \code{BotanicalSpeciesCatalog} \emph{Erica arborea} entry exist (Madeira/tree form; 4--10\,m authored height). Task 07 distinguishes mature structural plants from juvenile/dwarf ground forms; mainland low-tree/shrub ecotype needs regional calibration. \\
+Cistus species & \emph{Cistus ladanifer} L., \emph{C.\ salviifolius} L., \emph{C.\ monspeliensis} L., \emph{C.\ albidus} L., \emph{C.\ crispus} L. (Cistaceae) & missing & No dedicated \code{TreeSpeciesId} profile at baseline. Task 07 specifies a layered ground-cover \fpath{GroundSpeciesProfile} starter catalogue including all five Cistus species (provisional provenance); these profiles must exist and validate individually before Task 10 Cistus gates can pass. \\
+Rosemary & \emph{Salvia rosmarinus} Spenn. (Lamiaceae); synonym \emph{Rosmarinus officinalis} L. & missing & No dedicated species profile at baseline. Task 07 includes \emph{Salvia rosmarinus} with the \emph{Rosmarinus officinalis} search alias; use the accepted name plus synonym before validation. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Provisional reference characteristic envelopes}
+\label{sec:species-envelopes}
+
+The values below are broad \emph{provisional} literature-derived envelopes
+(\litref) and explicit authoring approximations (\approxref) prepared for the nine
+required taxa/groups (with Cistus stratified across representative species). \textbf{No value in this section was independently measured or
+verified by Task 10.} Every field remains \toverify{} until a curator verifies it
+against the sources in \Cref{sec:references}; exact numbers in a species JSON
+must cite the verified source entry. Ranges deliberately overlap regional and
+age variation; they are starting envelopes, not a single-specimen target.
+
+\paragraph{Quercus suber L. --- Cork oak (Fagaceae; evergreen tree).}
+\textbf{Height/dimensions:} typically 8--20\,m tall, occasionally to
+$\sim$25\,m on deep favourable soils; mature crown broadly rounded/irregular,
+roughly 6--15\,m across (wider in open montado); old open-grown trees can be
+short-trunked and wide. \litref\toverify.
+\textbf{Trunk proportions:} mature trunk often short and thick, commonly
+0.5--1.5\,m DBH (larger in ancient specimens); clear bole variable, frequently
+less than half the height in open stands; heavy spreading limbs; can be
+multi-stemmed after coppice/fire. \litref/approx.
+\textbf{Crown architecture:} broad rounded to slightly flattened/irregular
+crown, moderate density, lower crown deep and spreading, asymmetric in open
+stands. \litref.
+\textbf{Branching patterns:} massive crooked primary limbs, repeated
+subdivision, relatively open interior; epicormic sprouts possible after
+damage; dead limbs in old trees. \approxref.
+\textbf{Root architecture:} deep and extensive root system with strong lateral
+spread and often buttressed/anchored roots in shallow or rocky soils; root
+depth and spread vary strongly with substrate. \litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} alternate, leathery elliptic to ovate leaves
+about 2.5--8\,cm long and 1--3.5\,cm wide, dark green above greyish-tomentose
+beneath, entire to sparsely dentate margins, short petiole. \litref.
+\textbf{Foliage density:} evergreen, moderately dense canopy; crown cover
+increases with age and site quality but remains open compared with closed
+forest oaks. \litref/approx.
+\textbf{Bark morphology:} very thick, spongy, deeply fissured cork layer
+(grey-brown, harvested periodically); cork thickness commonly several
+centimetres and can exceed 10\,cm on old unharvested trunks; trunk and major
+limbs corky. \litref.
+\textbf{Flowers/fruits:} wind-pollinated catkins in spring; acorns 2--4\,cm
+long, maturing in autumn (roughly October--January), variable masting;
+reproductive maturity in cultivated/field trees often from $\sim$15--25 years,
+earlier in favourable conditions. \litref/approx.
+\textbf{Seasonal behaviour:} evergreen, with leaf turnover and some old-leaf
+shed in summer/dry periods; acorn maturation autumn--winter; thermophilous and
+drought-tolerant, frost-sensitive when young. \litref.
+\textbf{Existing engine profile:} \code{CorkOak}: authored mature height
+10--20\,m, buttress roots, cork/fissured bark controls, elliptic broadleaf
+foliage, autumn acorns, lifespan 250 (source-verified metadata; not reference
+validation). \engref.
+
+\paragraph{Quercus ilex L. --- Holm oak (Fagaceae; evergreen tree/shrub).}
+\textbf{Height/dimensions:} typically 6--15\,m, occasionally to $\sim$20\,m;
+in poor, coastal or high-stress sites often a dense shrub of 2--5\,m; crown
+4--10\,m wide, dense and rounded. \litref\toverify.
+\textbf{Trunk proportions:} short, often crooked or multi-stemmed, DBH commonly
+0.3--0.8\,m (smaller in shrub form); bark persists to ground or low branches;
+clear bole short in open-grown trees. \litref/approx.
+\textbf{Crown architecture:} dense, rounded, compact evergreen crown, low
+branching, high foliage cover; old trees can be broad and irregular. \litref.
+\textbf{Branching patterns:} dense branching with persistent lower limbs,
+secondary branches fine and numerous; responds to coppicing/resprouting.
+\approxref.
+\textbf{Root architecture:} taproot in juvenile/deep soils plus extensive
+lateral roots; drought-tolerant, deep-rooted in favourable soils, shallower
+and spreading on rocky sites. \litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} alternate, leathery, highly variable: adult
+leaves elliptic to lanceolate, 3--8\,cm long, 1.5--3.5\,cm wide, entire or
+sparsely toothed, dark glossy green above and pale/grey-tomentose beneath;
+juvenile/coppice leaves often smaller, spinier/more dentate. \litref.
+\textbf{Foliage density:} very dense evergreen crown; individual leaves
+sclerophyllous and long-lived; drought can trigger old-leaf drop. \litref.
+\textbf{Bark morphology:} dark grey to brown, finely to moderately fissured,
+not thick cork; fairly smooth on young stems, fissured/blocky with age.
+\litref.
+\textbf{Flowers/fruits:} catkins in spring; acorns 1.5--3\,cm, maturing first
+autumn after pollination (roughly September--December); mature seed production
+variable and often from $\sim$10--20 years. \litref/approx.
+\textbf{Seasonal behaviour:} evergreen sclerophyll; spring flush, summer dry
+period leaf turnover; acorns autumn; very drought-tolerant; frost tolerant
+compared with cork oak but young shoots sensitive. \litref.
+\textbf{Existing engine profile:} \code{HolmOak}: authored mature height
+8--16\,m, heart roots, fissured bark, dense clustered elliptic foliage,
+autumn acorns, lifespan 300. \engref.
+
+\paragraph{Olea europaea L. --- Olive (Oleaceae; evergreen tree/shrub).}
+\textbf{Height/dimensions:} typically 3--10\,m, old cultivated trees sometimes
+to $\sim$15\,m; open-grown crown commonly 3--8\,m across and often irregular
+or gnarled; wild oleasters may be smaller/spinier. \litref\toverify.
+\textbf{Trunk proportions:} often short, crooked, twisted and fluted, commonly
+multi-stemmed from a swollen base; DBH variable, roughly 0.3--1.2\,m (can be
+larger in ancient trees), old trunks frequently hollow; wild forms slimmer.
+\litref/approx.
+\textbf{Crown architecture:} broad irregular rounded crown, open to moderate
+density, silvery-grey cast, often leaning; old trees have contorted scaffold
+limbs and dead wood. \litref.
+\textbf{Branching patterns:} sympodial, crooked; strong resprouting after
+cutting/fire/drought; fine twigs carry opposite narrow leaves; epicormic
+shoots common. \approxref.
+\textbf{Root architecture:} extensive lateral roots and often a deep taproot
+on seedlings/deep soils; cultivated trees frequently shallow, wide and
+adventitious from cuttings; old trees show surface roots. \litref (type) /
+\approxref (metrics).
+\textbf{Leaf/needle morphology:} opposite, evergreen, narrow elliptic to
+lanceolate, 2--8\,cm long and 0.4--1.5\,cm wide, entire margin often revolute,
+dark grey-green above and silvery-scaly beneath; coriaceous. \litref.
+\textbf{Foliage density:} moderate canopy cover with high light penetration;
+leaf turnover in dry summer; older trees may show sparse crown after severe
+drought. \litref/approx.
+\textbf{Bark morphology:} grey to brown, relatively smooth on young stems,
+becoming finely fissured, rugose/knobbly and gnarled with age; not corky.
+\litref.
+\textbf{Flowers/fruits:} small cream-white wind/insect-pollinated flowers in
+spring (roughly April--June); drupe 1--3\,cm, green ripening purple/black in
+autumn--winter; cultivated trees mature from a few years after planting, old
+trees crop irregularly. \litref/approx.
+\textbf{Seasonal behaviour:} evergreen; spring flowering, autumn/winter fruit
+ripening; drought-tolerant; some summer leaf shedding; frost-sensitive young
+growth. \litref.
+\textbf{Existing engine profile:} \code{Olive}: authored mature height
+5--12\,m, surface roots, twisted bark, narrow lanceolate leaves, spring
+blossom/autumn olive fruit, lifespan 1{,}000. \engref.
+
+\paragraph{Pinus pinaster Aiton --- Maritime pine (Pinaceae; evergreen conifer).}
+\textbf{Height/dimensions:} typically 10--30\,m (sometimes to $\sim$35\,m);
+crown 3--7\,m across; young trees conical, mature trees open, irregular,
+flat-topped or layered; crown base often high in closed stands. \litref\toverify.
+\textbf{Trunk proportions:} monopodial, often straight to sinuous/leaning;
+DBH commonly 0.3--0.8\,m, occasionally to $\sim$1\,m; bark thick on lower
+trunk; clear bole 30--60\% of height depending on density and provenance.
+\litref/approx.
+\textbf{Crown architecture:} irregular conical/oval when young, becoming open
+and flat-topped/rounded with age; branches whorled, lower branches self-pruned
+in closed stands; strong apical leader. \litref.
+\textbf{Branching patterns:} monopodial with whorled lateral branches, long
+primary branches, sparse compared with broadleaves; dead lower branches
+persist for years. \approxref.
+\textbf{Root architecture:} deep taproot in youth/deep soils plus strong
+lateral roots; generally deep-rooted and wind-firm, with plastic response to
+shallow/rocky soils and water table. \litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} evergreen needles in pairs (fascicles of 2),
+12--25\,cm long and about 1.5--2.5\,mm thick, stiff, bright to dark green,
+sheath persistent at base. \litref.
+\textbf{Foliage density:} moderate and open compared with broadleaf forest,
+concentrated in upper crown; needle longevity several years; crown cover
+commonly 50--80\% in closed stands (site/age dependent). \litref/approx.
+\textbf{Bark morphology:} reddish-brown to grey-brown, thick, deeply fissured
+into large irregular scaly plates on lower trunk, thinner/smoother platy
+higher up and on young branches. \litref.
+\textbf{Flowers/fruits:} wind-pollinated; male cones clustered at branch bases,
+female cones 8--20\,cm long, hard woody, maturing over about two years and
+often persistent/serotinous in fire-adapted populations; winged seeds.
+\litref (cone size) / \approxref (serotiny varies by provenance).
+\textbf{Seasonal behaviour:} evergreen conifer; spring pollen release, cone
+maturation autumn/winter depending on provenance; drought-tolerant, frost
+tolerance variable; resinous/fire-adapted. \litref.
+\textbf{Existing engine profile:} \code{MaritimePine}: authored mature height
+15--35\,m, taproot, scaly plate bark, needle foliage in whorls, persistent
+cones, lifespan 200. \engref.
+
+\paragraph{Pinus pinea L. --- Stone pine / umbrella pine (Pinaceae; evergreen conifer).}
+\textbf{Height/dimensions:} typically 12--25\,m, occasionally to $\sim$30\,m;
+mature crown broadly umbrella-shaped/hemispherical, 4--8\,m (up to $\sim$10\,m)
+across; crown base high with long bare trunk; often leaning or forked.
+\litref\toverify.
+\textbf{Trunk proportions:} long, often curved/leaning, DBH commonly
+0.4--1.0\,m (larger in old specimens); clear bole often more than half the
+height; thick bark on lower trunk; strong branch-free period before umbrella
+crown develops. \litref/approx.
+\textbf{Crown architecture:} distinctive umbrella/parasol crown at maturity,
+dense rounded top with horizontal spreading main limbs; juvenile crown more
+conical/oval; open-grown trees develop broad flat-topped crowns. \litref.
+\textbf{Branching patterns:} monopodial with whorled branches; mature scaffolds
+ascend then spread horizontally; lower branches shed; main limbs thick and
+persistent. \approxref.
+\textbf{Root architecture:} deep taproot in youth and strong lateral root
+system, especially on sandy soils; wind-firm but shallow on compacted/rocky
+sites. \litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} evergreen needles in pairs, 10--20\,cm (up to
+$\sim$25\,cm) long, slender, slightly twisted, dark green; fascicle sheath
+persistent. \litref.
+\textbf{Foliage density:} crown denser near the umbrella surface, open
+underneath; needle retention several years; canopy cover moderate. \litref/approx.
+\textbf{Bark morphology:} thick reddish-brown to grey-brown bark, deeply
+fissured into broad longitudinal plates on lower trunk; upper trunk/branches
+smoother, orange-grey, platy/peeling. \litref.
+\textbf{Flowers/fruits:} wind-pollinated; cones 8--15\,cm long, broad ovoid,
+pale brown, mature over about three years; large wingless edible seeds (pine
+nuts); cones persistent and often retained. \litref.
+\textbf{Seasonal behaviour:} evergreen conifer; spring pollen, long cone
+maturation (roughly 2--3 years), seed dispersal variable; drought-tolerant
+Mediterranean species, sensitive to prolonged frost when young. \litref.
+\textbf{Existing engine profile:} \code{StonePine}: authored mature height
+12--25\,m, umbrella crown, taproot, needle foliage, persistent cones, lifespan
+250. \engref.
+
+\paragraph{Arbutus unedo L. --- Strawberry tree (Ericaceae; evergreen small tree/shrub).}
+\textbf{Height/dimensions:} typically 2--8\,m, occasionally to $\sim$12\,m;
+crown dense rounded/irregular, 2--6\,m across; often multi-stemmed after
+disturbance. \litref\toverify.
+\textbf{Trunk proportions:} short, crooked/gnarled, often multi-stemmed; DBH
+commonly 0.1--0.4\,m (larger old trunks possible); bark rough and peeling
+even on small stems; clear bole short. \litref/approx.
+\textbf{Crown architecture:} rounded dense evergreen crown, moderate to high
+foliage density, twisting branches; open in poor rocky sites. \litref.
+\textbf{Branching patterns:} irregular, tortuous branching, resprouts strongly
+from rootstock/lignotuber after fire/cutting; fine terminal twigs bear leaves
+and flower clusters. \approxref.
+\textbf{Root architecture:} shallow fibrous/lateral root system with
+lignotuber/resprouting capacity; not deep taprooted; spread related to
+crown/rootstock. \litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} alternate, obovate to elliptic, 4--10\,cm
+long and 1.5--4\,cm wide, leathery, glossy dark green above paler beneath,
+finely serrate margin, short petiole. \litref.
+\textbf{Foliage density:} dense evergreen crown, high projected cover in
+closed stands; leaf longevity several years. \litref/approx.
+\textbf{Bark morphology:} reddish-brown to grey-brown, rough and peeling in
+flakes/irregular strips exposing reddish-orange younger bark; more smooth on
+young shoots. \litref.
+\textbf{Flowers/fruits:} white/cream urn-shaped flowers in autumn (roughly
+October--January); spherical warty berries 1.5--3\,cm turning yellow to red,
+maturing over about a year so flowers and previous-year fruit often co-occur;
+mature from several years. \litref.
+\textbf{Seasonal behaviour:} evergreen; autumn/winter flowering and fruit
+ripening, summer drought evergreen; fire-resprouting; frost-sensitive in
+colder interiors. \litref.
+\textbf{Existing engine profile:} \code{StrawberryTree}: authored mature height
+4--10\,m, lateral roots, peeling bark, serrated foliage, autumn blossoms and
+persistent winter fruit, lifespan 150. \engref.
+
+\paragraph{Erica arborea L. --- Tree heath (Ericaceae; evergreen shrub/small tree).}
+\textbf{Height/dimensions:} typically 1--5\,m in Mediterranean maquis, with
+larger specimens to $\sim$7--10\,m in Macaronesian/ Madeira moist uplands
+(regional variation must be stratified); crown narrow/upright to rounded,
+roughly 0.5--4\,m across depending on form. \litref\toverify.
+\textbf{Trunk proportions:} often multi-stemmed and gnarled with a swollen
+lignotuber/burl at base; DBH commonly 0.05--0.2\,m (rarely to $\sim$0.3\,m);
+slender twisted stems; clear bole short; bark fibrous/stringy. \litref/approx.
+\textbf{Crown architecture:} erect, dense, broom-like to rounded evergreen
+shrub/small tree; foliage concentrated on fine erect shoots; open when old.
+\litref.
+\textbf{Branching patterns:} many fine, ascending branches from a woody base;
+resprouts vigorously after fire from lignotuber; short-lived shoots with dense
+ericoid leaves. \approxref.
+\textbf{Root architecture:} shallow, dense fibrous roots + lignotuber, adapted
+to acidic/leached soils and fire; not deep taprooted; root spread approx.
+crown scale. \litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} evergreen, small linear/needle-like ericoid
+leaves 3--8\,mm long, in whorls along shoots, dark green, revolute/rolled
+margins. \litref.
+\textbf{Foliage density:} dense fine-textured canopy on living shoots;
+canopy can be sparse after drought/fire until resprouting. \litref/approx.
+\textbf{Bark morphology:} grey-brown to reddish-brown, fibrous/stringy and
+peeling in long strips on older stems; young shoots greenish/reddish and
+smooth. \litref.
+\textbf{Flowers/fruits:} profuse small white/cream urn-shaped flowers in
+late winter--spring (roughly February--May, earlier at low altitude); small
+capsule fruits; mature from a few years; flowering can be heavy after fire.
+\litref/approx.
+\textbf{Seasonal behaviour:} evergreen; late winter/spring flowering; summer
+drought evergreen sclerophyll; strong fire-resprouting; upland/Madeira forms
+larger than dry Mediterranean maquis forms. \litref.
+\textbf{Existing engine profile:} only \code{MadeiraHeather}: authored mature
+height 4--10\,m, fibrous bark, fibrous roots, needle-like foliage, white-pink
+blossoms in spring, lifespan 120. \engref{}; mainland low shrub form is not
+represented.
+
+\paragraph{Cistus species --- Rockroses (Cistaceae; evergreen small shrubs).}
+\textbf{Height/dimensions:} aggregate 0.3--2.5\,m depending on species;
+representative envelopes: \emph{C.\ ladanifer} 0.8--2.5\,m upright;
+\emph{C.\ salviifolius} 0.3--0.8\,m (to $\sim$1\,m), low spreading;
+\emph{C.\ monspeliensis} 0.4--1.2\,m; \emph{C.\ albidus} 0.5--1.2\,m;
+\emph{C.\ crispus} 0.3--0.8\,m. Crown width roughly 0.5--1.5$\times$ height.
+\litref\toverify.
+\textbf{Trunk proportions:} multi-stemmed from a woody base, stems slender
+0.5--3\,cm basal diameter, bark thin and not prominent; short-lived (often
+about 8--15 years; obligate seeder or facultative resprouter depending on
+species). \approxref\toverify.
+\textbf{Crown architecture:} low rounded/open to upright shrub, branches
+ascending; dense to open canopy; gaps common in dry sites. \litref.
+\textbf{Branching patterns:} basal resprouting/multiple stems, repeated
+sympodial branching with terminal flowers; fast early growth; senesces after
+a decade or after fire. \approxref.
+\textbf{Root architecture:} shallow lateral/fibrous root system concentrated
+in upper soil, rapid establishment after fire/disturbance; not deep taprooted.
+\litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} opposite, simple, entire, evergreen; strongly
+species-specific: \emph{C.\ ladanifer} lanceolate 5--10\,cm $\times$ 1--2\,cm
+glutinous/resinous (labdanum) dark green; \emph{C.\ salviifolius} elliptic to
+ovate 1--4\,cm, rugose grey-green; \emph{C.\ monspeliensis} narrow
+oblong-lanceolate 1--4\,cm; \emph{C.\ albidus} oblong/elliptic grey-tomentose
+2--6\,cm; \emph{C.\ crispus} wavy-margined obovate/elliptic 1--3\,cm. \litref.
+\textbf{Foliage density:} moderate canopy cover in early succession; leaves
+sclerophyllous, aromatic/resinous; some summer leaf reduction/dormancy under
+extreme drought in dry sites. \litref/approx.
+\textbf{Bark morphology:} thin, brown-grey, slightly peeling/fibrous on older
+stems; young stems reddish/greenish and often glandular/resinous (species
+dependent); no thick cork. \litref/approx.
+\textbf{Flowers/fruits:} showy spring flowers (roughly March--June depending
+on species/site): \emph{C.\ ladanifer} large white petals 5--10\,cm with
+crimson basal blotch; \emph{C.\ salviifolius} white 2--4\,cm;
+\emph{C.\ monspeliensis} white 2--3\,cm; \emph{C.\ albidus} pink-purple
+4--6\,cm; \emph{C.\ crispus} pink-purple 3--5\,cm. Capsules 5--10\,mm with
+numerous hard seeds; fire-stimulated germination common in the genus. \litref/approx.
+\textbf{Seasonal behaviour:} evergreen, spring flowering; summer drought
+semi-dormant/partial leaf loss in harsh sites; short-lived pioneer after fire
+or soil disturbance; seed bank persistence. \litref.
+\textbf{Engine coverage:} no species profile exists at baseline; must be
+authored as independent shrub/ground-cover species for the Cistus group and
+individually validated per species. \engref.
+
+\paragraph{Salvia rosmarinus Spenn. (syn.\ Rosmarinus officinalis L.) --- Rosemary (Lamiaceae; evergreen shrub).}
+\textbf{Height/dimensions:} typically 0.5--2\,m, occasionally to $\sim$3\,m;
+crown spreading/rounded, 0.5--2\,m across; erect to sprawling depending on
+site and grazing. \litref\toverify.
+\textbf{Trunk proportions:} multi-stemmed woody base, slender stems with
+grey-brown peeling bark; basal stem diameter a few centimetres, not a
+self-supporting large trunk; often procumbent/leaning on rocks. \approxref.
+\textbf{Crown architecture:} dense evergreen aromatic shrub with ascending
+young shoots; open/sparse in arid sites, compact in favourable coastal sites.
+\litref.
+\textbf{Branching patterns:} many opposite leafy branches from woody stems;
+quadrangular young shoots; resprouts after cutting/fire at variable rates;
+short-lived to moderately long-lived ($\sim$10--30 years). \approxref\toverify.
+\textbf{Root architecture:} shallow to moderately deep fibrous/lateral roots;
+drought-tolerant, adapted to rocky/calcareous soils; not a deep taproot tree.
+\litref (type) / \approxref (metrics).
+\textbf{Leaf/needle morphology:} opposite, sessile, linear 1.5--4\,cm (to
+$\sim$5\,cm) long and 1.5--3\,mm wide, margins revolute, dark green above and
+white-tomentose beneath, aromatic. \litref.
+\textbf{Foliage density:} dense fine-textured canopy in healthy plants; leaf
+turnover and reduced canopy under severe drought; winter/spring growth. \litref/approx.
+\textbf{Bark morphology:} grey-brown, thin, longitudinally fissured/peeling on
+older woody stems; younger stems pale green/whitish-hairy and quadrangular.
+\litref.
+\textbf{Flowers/fruits:} blue-violet to pale blue/white two-lipped flowers
+10--15\,mm in winter--spring (roughly November--May, variable); four small
+brown nutlets; flowers insect-pollinated; mature flowering from young age.
+\litref/approx.
+\textbf{Seasonal behaviour:} evergreen; winter/spring flowering, summer
+drought-tolerant; frost-hardy in mild Mediterranean climates; fire response
+varies (seeder/resprouter). \litref.
+\textbf{Taxonomy:} accepted name \emph{Salvia rosmarinus} Spenn. (Lamiaceae);
+\emph{Rosmarinus officinalis} L. is a widely used synonym and must remain a
+supported search/alias string. \litref{} (verify against POWO/WCVP).
+\textbf{Engine coverage:} absent at baseline; author an independent shrub /
+ground-cover profile and validate it against this envelope. \engref.
+
+\subsection{Reference sources, accuracy and verification obligations}
+\label{sec:references}
+
+The following source register is the mandatory starting list for verification
+of the envelopes above. Bibliographic details are intentionally limited to
+what can be stated accurately; a curator must confirm edition, volume/taxon
+entry and the exact range when promoting a datum to \code{verified}. No page
+numbers or numeric tables are cited here that were not independently checked.
+\begin{itemize}[nosep]
+  \item \textbf{[FI]} Castroviejo, S.\ (ed.) et al., \emph{Flora Iberica:
+  plantas vasculares de la Pen\'insula Ib\'erica e Islas Baleares}. Real
+  Jard\'in Bot\'anico, CSIC, Madrid (1986--present). Primary taxonomic and
+  descriptive flora for the Iberian taxa (Quercus, Pinus, Cistus, Arbutus,
+  Erica, Olea, Salvia/Rosmarinus).
+  \item \textbf{[POWO]} \emph{Plants of the World Online}, Royal Botanic
+  Gardens, Kew (online database). Nomenclatural/accepted-name reference for
+  current taxonomy and synonyms, including \emph{Salvia rosmarinus} and
+  \emph{Rosmarinus officinalis}.
+  \item \textbf{[EUFORGEN]} European Forest Genetic Resources Programme,
+  \emph{Technical Guidelines for Genetic Conservation and Use} (species
+  series, including Mediterranean forest trees). Regional forest-genetic and
+  management context for cork oak, holm oak, maritime pine and stone pine.
+  \item \textbf{[IFN6]} Instituto da Conserva\c{c}\~ao da Natureza e das
+  Florestas (ICNF), \emph{6.\textsuperscript{o} Invent\'ario Florestal
+  Nacional (IFN6)}, Lisboa (2019). Portuguese forest composition, cover and
+  stand-structure context for ecosystem scenario envelopes; exact values must
+  be extracted and cited from the report before use.
+  \item \textbf{[FloraEuropaea]} Tutin, T.G.\ et al.\ (eds.),
+  \emph{Flora Europaea}, Cambridge University Press, 5 vols.\
+  (1964--1980). Cross-check for European taxonomy and morphological
+  descriptions.
+  \item \textbf{[Ecology]} Peer-reviewed Mediterranean vegetation/forest
+  ecology literature for canopy cover, succession, fire response and
+  community structure (to be selected and cited individually during
+  verification; not enumerated as verified data here).
+\end{itemize}
+\textbf{Verification rule:} no gate may claim ``botanically accurate'' from
+these provisional ranges alone. The reference JSON records must carry a
+verified source field mapping before the final acceptance run; until then the
+score report must print \emph{provisional reference} and the maximum
+attainable morphology confidence is capped at ``provisional''.
+
+\paragraph{Methodological references for metric definitions.} The formulas
+used in this specification are standard; these citations cover the metric
+definitions only, not the species envelopes above: Clark and Evans
+\cite{clark1954} for the nearest-neighbour spatial index; Ripley
+\cite{ripley1977} for $K$/$L$ spatial point-pattern analysis; Shannon
+\cite{shannon1948} for diversity $H'$; Simpson \cite{simpson1949} and Pielou
+\cite{pielou1966} for dominance/evenness context. All species-specific numeric
+envelopes still require the flora/inventory verification described above.
+
+\begin{thebibliography}{5}
+\bibitem[Clark1954]{clark1954} Clark, P.J. and Evans, F.C., Distance to
+  nearest neighbor as a measure of spatial relationships in populations,
+  \emph{Ecology} 35(4), 445--453 (1954).
+\bibitem[Ripley1977]{ripley1977} Ripley, B.D., Modelling spatial patterns,
+  \emph{Journal of the Royal Statistical Society, Series B} 39(2), 172--212
+  (1977).
+\bibitem[Shannon1948]{shannon1948} Shannon, C.E., A mathematical theory of
+  communication, \emph{Bell System Technical Journal} 27, 379--423 and
+  623--656 (1948).
+\bibitem[Simpson1949]{simpson1949} Simpson, E.H., Measurement of diversity,
+  \emph{Nature} 163, 688 (1949).
+\bibitem[Pielou1966]{pielou1966} Pielou, E.C., The measurement of diversity
+  in different types of biological collections, \emph{Journal of Theoretical
+  Biology} 13, 131--144 (1966).
+\end{thebibliography}
+
+\section{Morphological validation}
+\label{sec:morphology}
+
+\subsection{Measurement inputs and canonical ensemble}
+
+Morphological validation runs first on deterministic CPU outputs (compact,
+fast, exact) and uses rendered images only as a secondary check. The primary
+inputs are the layered assembly output planned by Task 02/03/04 together with
+the existing baseline records: species profile and age stage, structural
+\code{TreeNode}/\code{TreeSegment} graph, \code{RootNode} graph,
+\code{FoliageCluster} and leaf-proxy/anchor records, \code{BotanicalFeature}
+records, SDF segment/capsule counts and conservative bounds, parameter hash and
+generation-configuration hash. The test driver writes one
+\code{BotanicalMetricRecord} (test-only JSON/CSV) per specimen containing the
+species, stage, seed, dataset manifest hash, engine commit, input hashes,
+measured traits and validity flags.
+
+\paragraph{Sampling protocol.} Unless a metric names a different population:
+\begin{itemize}[nosep]
+  \item evaluate all required taxa at all five age stages (Sapling, Young,
+  Mature, Old, Ancient), with primary biological comparison focused on
+  Mature and stage-progression checks in \Cref{sec:growth};
+  \item use a deterministic seed ensemble of at least 24 specimens per
+  species/stage (for example seeds derived from the baseline catalogue seed
+  pattern plus fixed offsets), with a fixed seed subset (at least four) used
+  for repeatability and visual regression;
+  \item run with explicit generation settings (seed, season, variation
+  intensity) and record any test-budget caps (node/attractor/cluster limits)
+  so a reduced-budget test is never compared against full-resolution
+  reference envelopes without noting the cap;
+  \item normalise scale only where the trait definition says so; never scale
+  a specimen to fit a reference height before evaluating height, crown or
+  taper metrics.
+\end{itemize}
+
+\subsection{Quantitative metrics and measurement methods}
+
+\begin{longtable}{L{2.0cm}L{4.15cm}L{5.1cm}L{3.5cm}}
+\toprule
+ID / metric & Definition and formula & Measurement method and protocol & Reference comparison and gate use \\
+\midrule
+\endhead
+M1 Overall silhouette &
+Canonical silhouette mask from four azimuths at fixed elevation, scaled by
+$H$; report silhouette IoU, mean boundary distance, solidity/convex-hull ratio
+and vertical width profile $w(y/H)$. Avoid a single pixel score. &
+CPU projection of wood + foliage point/voxel envelopes and/or headless
+rendered alpha masks with background/ground segmentation; fixed camera
+calibration using existing validation cameras plus proposed orthographic
+canonical views. Reference masks (if licensed) are height- and
+centroid-normalised before comparison. &
+Secondary comparison against reference silhouette distribution; M1 alone can
+never pass a taxon. Weight capped in morphology score; missing masks lower
+coverage confidence. \\
+M2 Height-to-width ratio &
+$H/W_{\rm mean}$ and $H/W_{\max}$; report height $H$, mean width from two
+orthogonal projections, crown width. &
+Direct measurement from generated structural + foliage extents (bounds in
+world units, root below ground excluded). For reference comparison, use
+stature and crown width ranges; compute ratio envelope from reference
+width/height ranges where available, otherwise mark approximation. &
+Within species/stage reference envelope (or tolerance band). Ensemble median
+and interquartile range reported; proportion of seeds in envelope recorded. \\
+M3 Crown volume and asymmetry &
+Voxelised crown occupancy volume $V_{\rm occ}$, convex-hull volume $V_{\rm hull}$,
+fill ratio $V_{\rm occ}/V_{\rm hull}$; asymmetry
+$A=\|\bar{x}_{xz}-x_{\rm trunk}\|/(W_{\rm mean}/2)$; quadrant occupancy
+imbalance $Q=(\max q-\min q)/\sum q$. &
+Voxelise generated crown point set (branch + foliage anchors) at
+$\Delta=H/64$; compute centroid and quadrant occupancy from same set; hull
+from 3D convex hull. Also report crown base height and crown depth. &
+Reference crown shape descriptions compared qualitatively; numeric volume and
+asymmetry envelopes are provisional until species data is verified. Score
+reports raw values so calibration can tighten later. \\
+M4 Trunk taper &
+Diameters $D_{0.05}, D_{0.30}, D_{0.50}$, DBH $D_{1.3}$; ratios
+$D_{1.3}/D_{0.05}$, $D_{0.50}/D_{0.05}$; base-flare index; taper exponent
+$b$ from $\log D(y)=a+b\log y$ over the bole; clear bole fraction. &
+Read directly from structural trunk nodes/segments and radii; sample along
+primary stem axis at fixed height fractions; for multi-stem plants report each
+main stem and dominant stem; never infer from pixels. &
+Compare DBH, height and bole proportion ranges; taper ratios and exponent are
+approx targets calibrated across species. Flag any non-monotone or negative
+radius. \\
+M5 Branch distribution &
+Counts and total length by branch order; scaffold count; branching ratio;
+dead/broken fraction; fraction of branch length by crown-height decile;
+branch density per crown volume. &
+Traverse parent-indexed skeleton and layer segment records; define trunk
+order 0 and increment by topology as implemented; aggregate per specimen and
+ensemble. &
+Reference architecture type (monopodial/sympodial, self-pruning, multi-stem)
+is categorical; quantitative order/count envelopes require verification.
+Score maps qualitative presence plus relative species ordering. \\
+M6 Branch angle distributions &
+Inclination $\alpha=\arccos(\hat{d}\cdot\hat{y})$ and insertion angle
+$\beta=\arccos(\hat{d}_{\rm child}\cdot\hat{d}_{\rm parent})$ in degrees; per
+order median, IQR, 10th/90th percentiles and histogram. &
+Compute from node positions and parent direction vectors over the first
+segment of each branch; exclude zero-length segments; report sample counts. &
+Compare median/IQR with provisional species envelopes if available; otherwise
+report as distribution descriptor and use only cross-stage consistency and
+species-ordering checks (clearly labelled non-reference). \\
+M7 Foliage density &
+Projected foliage cover $C_{\rm proj}$ in canonical views; gap fraction;
+$LAI_{\rm proxy}=A_{\rm leaves}/A_{\rm crown\,projection}$; leaf-cluster volume
+fraction; depth distribution. &
+Use leaf proxy/anchor dimensions (or documented leaf-card geometry if that
+representation is active) to rasterise/project cover; compare with rendered
+mask cover under fixed lighting; record representation type so SDF leaves,
+procedural cards and atlas cards are not mixed. &
+Community canopy cover references apply to ecosystems; individual $LAI_{\rm
+proxy}$ targets are provisional. Detect implausible zero/closed canopy and
+stage trends. \\
+M8 Leaf dimensions &
+Length $L_\ell$, width $W_\ell$, aspect ratio $L_\ell/W_\ell$, area proxy;
+margin/shape class; needle length/thickness; range and coefficient of
+variation across seeds. &
+Measure generated leaf-proxy geometry or procedural leaf cell calibration
+from Task 02/04; if only an atlas card exists, measure the calibrated card
+projection and label it \emph{legacy-card proxy}, never as leaf morphology
+truth. Use millimetres/centimetres in output records. &
+Species reference length/width ranges from flora; score only if the active
+representation provides a species-specific leaf proxy. Otherwise \emph{not
+evaluable}. \\
+M9 Root architecture &
+Root type class; spread ratio $R_{\rm root}/W_{\rm crown}$; depth ratio
+$D_{\rm root}/H$; primary root count; node/segment counts; volume proxy;
+exposed fraction; root:shoot ratio; root branching angles. &
+Read from \code{RootNode}/root-segment graph and root layers; expose
+underground nodes in the CPU record even when hidden in renders; root close-up
+rendering is secondary only. &
+Root-system type from flora is a categorical check; extent ratios are
+approximate/provisional. Check structural invariants (connected parent chain,
+non-negative radii, supported exposure) as hard gates. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Reference comparison, natural variation and non-pixel rule}
+
+For each metric the test compares the generated ensemble distribution with the
+reference envelope using a transparent membership rule (defined in
+\Cref{sec:scoring}): a metric is \emph{inside} when its ensemble median lies
+inside the typical range and the central $80\%$ interval overlaps the reference
+envelope; seeds are not penalised merely for being at the edge of a natural
+range. If the reference record contains only a typical range without hard
+min/max, the extended tolerance is an explicit provisional value in
+\code{baselines/tolerances.json}, never an implicit code constant.
+
+\begin{itemize}[nosep]
+  \item \textbf{Not pixels alone.} Structural metrics M2--M9 and the
+  categorical architecture checks are the primary evidence. M1 silhouette and
+  reference images contribute at most a minority share of the morphology score
+  and never override a structural failure.
+  \item \textbf{Images are not required for validity.} If no licensed
+  validation-only imagery exists, M1 runs against CPU-projected reference
+  descriptors or is marked \emph{coverage-limited}; M2--M9 still run.
+  \item \textbf{Scale and camera calibration.} Every rendered silhouette/
+  material measurement records resolution, field of view, camera distance,
+  orthographic equivalent or perspective calibration and projection factor;
+  comparisons normalise by plant height only as stated in the metric
+  definition.
+  \item \textbf{Legacy comparison.} Baseline (pre-botanical) tree output may
+  be recorded as a reference point in the report, but it is not botanical
+  ground truth. A change may improve realism relative to baseline only when
+  it also moves towards verified reference envelopes.
+\end{itemize}
+
+\section{Procedural material validation}
+\label{sec:materials}
+
+\subsection{Procedural-only hard gate}
+
+Before any appearance metric is computed, an automated audit must establish
+that the new botanical material path is procedural and independent of
+photographic sources:
+\begin{enumerate}[nosep]
+  \item enumerate material/profile ids and shader/material entries referenced
+  by the botanical layers; assert every surface resolves to a procedural
+  profile/graph/surface-effect definition, not an image texture or atlas;
+  \item assert no file under \fpath{tests/reference/botany/} (or any declared
+  validation-only image directory) appears in runtime asset manifests, scene
+  documents, material documents, shader includes, build staging or
+  \fpath{bin/assets/};
+  \item assert the legacy six-cell photographic leaf-atlas path is not used by
+  the new botanical foliage/reproductive layers (legacy scenes may retain it
+  during migration and are reported separately);
+  \item assert procedural material edits update material state without
+  regenerating skeletons/geometry (reuse the existing geometry-neutral
+  \code{notifyEdited} contract) and record cache/version behaviour;
+  \item record procedural seeds, graph ids, subtype ids and parameter hashes so
+  the same material can be reproduced.
+\end{enumerate}
+Failure of any item is a \hardgate{} independent of how good the images look.
+The current baseline fails the new-path items because the foliage card path
+uses the photographic leaf atlas and the cork bark subtype lacks a dedicated
+dispatch; those are companion-task implementation gaps, not silent baseline
+passes.
+
+\subsection{Organ coverage and descriptor targets}
+
+Task 03's \code{BotanicalMaterialProfile} domain/recipe names (Bark,
+RootBark, ExposedWood, Leaf, FlowerPetal, Fruit, SeedCone, Moss, Lichen;
+channels albedo/alpha/normal/roughness/AO/height/wetness/transmission/
+subsurface/thickness/anisotropy/wax/epiphyte coverage/phenology) are the
+accepted vocabulary for descriptor records. The suite validates the channel
+response (for example fissure depth changing height/normal/AO and not only
+colour, wax changing roughness/specular, translucency changing back-light) and
+the no-photographic invariant; it does not reimplement the evaluator.
+
+Reference descriptor targets are estimated from validation-only imagery,
+literature descriptions or authored approximations and stored in
+\fpath{tests/reference/botany/materials/}. Each target carries the same
+provenance/verification structure as species data. The following surface
+families are required. ``Available at baseline'' marks whether a current
+procedural family exists; absent systems must return \emph{not evaluable}, not
+a default pass.
+
+\begin{longtable}{L{2.35cm}L{4.5cm}L{4.6cm}L{3.2cm}}
+\toprule
+Surface family & Expected botanical structure (provisional) & Descriptor measurement method & Baseline availability / note \\
+\midrule
+\endhead
+Bark patterns & Cork (thick spongy fissured plates), fissured grey-brown, scaly pine plates, peeling red-brown strips, fibrous strips, twisted olive ridges; lenticels/knots; trunk vs branch differences. &
+Close-up calibrated captures on trunk cylinder/tree; compute Lab colour moments, RMS contrast, autocorrelation/FFT dominant wavelengths and anisotropy, fissure/plate scale distribution, coverage classes, normals/roughness proxy under directional light. &
+Bark family with many subtypes exists; Cork subtype has no dedicated shader dispatch at baseline; validated on both calibrated swatch and actual trunk. \\
+Wood grain & Exposed wood/scar/cut surfaces with grain direction, ring/fibre scale, knots, weathering; root wood. &
+Same calibrated capture; grain orientation coherence (gradient structure tensor), ring/fibre wavelength, contrast, colour, roughness; check grain follows branch axis under transformed orientations. &
+Wood family exists; organ binding for exposed wood/scars must be validated after layered material integration. \\
+Leaf veins & Midrib, secondary veins, reticulation/parallel venation appropriate to broadleaf, narrow, needle or scale foliage. &
+Macro leaf-face capture (procedural swatch/leaf proxy) with segmentation; vein density (skeleton length per area), branching order/angle histogram, vein-to-lamina contrast; compare within species envelope if reference data verified, otherwise structure/consistency only. &
+No botanical organ channel/vein model at baseline (SDF leaves are ellipsoids; cards are photographic); Task 02/04 required before evaluable. \\
+Leaf surface structure & Waxy/glossy vs glaucous/tomentose/hairy surfaces, cuticle/roughness, margin, curvature, translucency/backlight. &
+Directional-lighting sweep: specular lobe width / roughness proxy, diffuse colour saturation, backlight transmission proxy (if Task 02 supplies thickness/translucency), micro-contrast/roughness; check front/back and orientation consistency. &
+Generic PBR channels exist; \code{Proc3Sample} lacks transmission/translucency/wax channels at baseline. \\
+Petal appearance & Colour gradients/blotches, venation, thin translucent tissue, surface micro-texture, floral symmetry. &
+Calibrated petal surface capture: colour distribution, venation contrast/scale, roughness/translucency, edge/curvature; species-specific colour windows (provisional) and architecture check. &
+Flower proxies exist as ellipsoid records; no petal structure/material organ channel at baseline. \\
+Fruit surfaces & Acorn shell/cupule, pine cone woody scales, strawberry-tree warty berry, olive drupe wax/colour transition; maturation colour and gloss. &
+Macro capture of fruit/cone proxies or organ geometry: colour distribution, pattern/scale spacing, roughness/gloss, warty/scale contrast, seasonal colour trajectory; compare size/colour envelope. &
+Fruit feature records exist; no dedicated cone/berry/acorn material organ model at baseline. \\
+Moss + lichen coverage & Epiphytic moss/lichen patches on trunk/branches/roots; crustose/foliose/fruticose forms; substrate selectivity, coverage by height/face, moisture response. &
+Coverage fraction by segmented material/descriptor maps; patch-size distribution, colour/contrast, height/relief proxy, vertical/face selectivity; wet/dry change ratio. Uses SurfaceEffectStack Moss/Lichen types where active. &
+Moss/Lichen surface-effect types exist; botanical anchor/substrate semantics must be verified with layered architecture. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Consistency across viewing conditions and variants}
+
+Material validation is not a single still image. Each required material class
+is captured in a controlled matrix; for every sweep the descriptor set above
+is recomputed and compared with its own reference capture (the material under
+the neutral condition) and with the reference descriptor envelope.
+
+\begin{longtable}{L{2.6cm}L{5.2cm}L{6.5cm}}
+\toprule
+Sweep & Controlled protocol & Measured consistency rule \\
+\midrule
+\endhead
+Viewing distance / footprint scale & Same material patch and camera direction at calibrated distances (e.g.\ 0.5, 1, 2, 5, 10\,m or fixed projected pixels per cm), fixed lighting, resolution and exposure; record footprint mm/pixel. &
+Feature scale (dominant wavelength/plate size/vein density) remains constant in world units within tolerance; contrast and Lab moments stay within tolerance; no aliasing/moire jump beyond noise floor. At far distances, LOD/impostor hand-off is checked separately (\Cref{sec:lod}). \\
+Lighting & Fixed material/orientation; sweep sun azimuth/elevation or \code{VULKAN_TIME}/\code{VULKAN_WEATHER} with fixed tone mapping/exposure and \code{VULKAN_CLOUD_TIME=0}; at least low side, high front, overhead and shadowed conditions. &
+Albedo-invariant descriptors (Lab colour of diffuse regions, pattern scale/orientation) stay stable; roughness/gloss response changes monotonically and plausibly with light direction; no pattern crawling/swimming. Compare descriptor change to material class target. \\
+Surface orientation & Same material applied to calibrated orthogonal planes/cylinder and on trunk/branch/root regions at several yaw/roll orientations; include steep and grazing views. &
+Pattern scale in tangent/world space and anisotropy remain within tolerance; triplanar/branch-aligned coordinate continuity has no seam/UV stretch beyond threshold; colour/normal response does not flip incorrectly. \\
+Species variants & Every required species' bark/leaf/wood/feature material plus several seeds per species; compare same-organ cross-species pairs. &
+Within-species seed variation stays inside that species' descriptor range; between-species separation (pairwise descriptor distance) exceeds within-species spread for diagnostic traits; no two species collapse to identical material. Report confusion/overlap; qualitative where references are weak. \\
+Seasonal changes & Fixed views of leaf, flower/fruit and epiphyte surfaces across the seasonal timeline (spring flush, summer, autumn, winter; snow/wetness overlays separately). &
+Phenology descriptors follow expected windows (leaf presence, autumn colour/drop, flower/fruit visibility); transitions are bounded and deterministic; material identity persists across seasons (same base pattern statistics when organ persists). \\
+Wetness / weather overlay & Dry baseline, rain/wet state and snow/dust overlay where defined by companion specs; fixed time/sim state. &
+Wetness/darkening/saturation/roughness change stays within bounded physically plausible ranges, returns on drying and does not replace the underlying pattern with a flat tint; snow/ice coverage selectivity matches substrate/exposure. \\
+\bottomrule
+\end{longtable}
+
+All capture conditions use \fpath{VULKAN_GRAPHICS_QUALITY=maximum} as the
+primary verification path (with any isolated Minimal-preset run explicitly
+paired), fixed resolution and calibrated test-only cameras/swatches, and
+deterministic environment overrides. Material validation never uses a
+photographic texture as a runtime source; reference descriptors are test-only
+comparison targets.
+
+\section{Growth validation}
+\label{sec:growth}
+
+\subsection{Protocol}
+
+Growth validation evaluates the five stages Sapling, Young, Mature, Old and
+Ancient plus the continuous age representation ($age\in[0,4]$, mapped to the
+stage range) planned by Task 03. For each required species:
+\begin{enumerate}[nosep]
+  \item generate the same seed at all five stages and at a continuous age
+  sweep (e.g.\ 81 samples at $\Delta age=0.05$); record full
+  \code{BotanicalMetricRecord} fields, parameter hashes, reproductive flags and
+  layer hashes;
+  \item repeat over the deterministic seed ensemble to separate individual
+  variation from developmental trends;
+  \item verify deterministic reproduction (identical inputs produce
+  bit-identical CPU snapshots/graphs; layer keys change only for expected
+  dependencies);
+  \item render a secondary fixed-camera stage timeline and continuous-age
+  turntable for visual confirmation only; structural metrics are primary.
+\end{enumerate}
+
+\subsection{Growth metrics}
+
+\begin{longtable}{L{2.2cm}L{4.65cm}L{4.9cm}L{2.95cm}}
+\toprule
+ID / metric & Definition and formula & Measurement method and protocol & Acceptance intent \\
+\midrule
+\endhead
+G1 Stage continuity &
+Maximum normalised jump across adjacent sampled ages for height, trunk
+diameter, crown width/depth, branch counts and foliage density:
+$J_k=\max_t |m_k(t+\Delta)-m_k(t)| / \mathrm{range}(m_k)$; plus
+topology/parent-chain validity and finite geometry at every sample. &
+Evaluate at $\Delta age=0.05$ using CPU generator; detect parameter
+clamping/discontinuities and mesh/SDF topology jumps; check monotone
+interpolation consistency where a transition should be continuous. &
+No hard discontinuity above calibrated threshold; all stage snapshots valid.
+Stage changes must not act as unrelated model swaps. \\
+G2 Trunk growth &
+Height $H(t)$ and diameter $D_{1.3}(t)$ trajectories; height growth
+increments; diameter-height allometry; base flare and taper ratios over age;
+deadwood/cavity fraction. &
+Read from structural skeleton per age; check trunk diameter non-decreasing
+except documented damage/hollow semantics; height non-decreasing to plateau;
+report growth-curve summary and median over seeds. &
+Plausible monotone growth, height plateau/slowdown old--ancient, flare/taper
+progression, absolute height/DBH within species/stage envelope. \\
+G3 Crown development &
+Crown width $W(t)$, height $H_{\rm crown}(t)$, base height, volume $V(t)$,
+asymmetry $A(t)$, density. &
+Same structural/crown metrics as M2/M3 sampled across ages; compare relative
+trajectory shape and stage values. &
+Crown expands from sapling to mature, broadens/flattens or opens with old age
+according to species habit; no uniform scaling-only growth; asymmetry
+increases/varies plausibly. \\
+G4 Branch hierarchy &
+Branch order counts/lengths, scaffold branch count and persistence, maximum
+order, dead/broken fraction, branch-angle medians by stage. &
+Compare parent-indexed topology between adjacent ages; match major scaffold
+branches by direction/height signature where available; report retention and
+order expansion. &
+Hierarchy increases in early stages, persists structural scaffold across
+maturity, accumulates deadwood/lower-branch loss in old/ancient; invariants
+hold. \\
+G5 Root development &
+Root spread $R_{\rm root}(t)$, depth $D_{\rm root}(t)$, primary count, root
+volume, exposed fraction, buttress development and root:shoot ratio. &
+Read from root layer output at each age; evaluate same metrics M9 plus growth
+increments; validate connectivity and substrate anchoring. &
+Root system expands with age; exposed/buttress roots increase in old/ancient
+where species-appropriate; no root clipping or disconnected nodes. \\
+G6 Foliage evolution &
+Foliage density/cover, leaf size/morphology proxies by age, age/sun tints,
+seasonal palette and leaf retention, crown fill. &
+Evaluate M7/M8 across ages and seasons using the procedural leaf
+representation; record representation type and asset provenance. &
+Sapling foliage sparse/smaller, mature full canopy, old/ancient irregular or
+reduced crown where appropriate; no age-only colour scaling; season semantics
+consistent with reference phenology. \\
+G7 Reproductive maturity &
+Flower/fruit/cone presence, type, size, density and seasonality versus age;
+maturity gate and sex/dioecy/persistence flags; flower-to-fruit structure
+linkage. &
+Inspect feature records and material/organ structures per age/season; assert
+organs absent before defined maturity threshold and present in correct season;
+check fruit derives from flower structures where applicable. &
+Correct stage gating and phenology windows; mature individuals produce
+species-correct organs; ancient persistence/sparsity follows profile; no
+reproductive structures on saplings. \\
+G8 Individual identity &
+Scale-invariant identity vector $I$: trunk lean/curvature sign, root azimuth
+profile, dominant scaffold branch azimuth/elevation fingerprint, crown
+asymmetry direction, phyllotaxis/seed phase where available; similarity
+$S(I_t,I_{t'})$ across ages versus between-seed distribution. &
+Compute feature vector per specimen from CPU geometry after removing height/
+radius scale; compare same-seed across ages against different-seed pairs
+(permutation baseline). Report rank correlation/effect size and branch
+correspondence rate. &
+Same seed retains a recognisably consistent individual across development:
+cross-age similarity above between-seed baseline (proposed threshold in
+\Cref{sec:scoring}); no re-randomisation of lean, root pattern and asymmetry
+axis at stage boundaries. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Task 04 persistent-ontogeny contract.} Task 04 specifies a
+single append-only \code{GrowthState} per individual with stable monotonic node
+and root IDs, immutable birth positions, persistent damage/wound/cavity
+records, coarse deterministic growth steps, stage checkpoints and replay, and
+species-selectable branching/crown/root programs. Growth validation maps
+directly to those invariants: Sapling node IDs/positions must be a strict
+ancestor subset of every later stage; living ancestor radii are non-decreasing
+(except explicitly damaged/broken geometry); dead/broken/cavity history
+persists; Old/Ancient retrenchment may reduce live crown/foliage while trunk
+diameter, root exposure and deadwood increase; checkpoint restore equals
+continuous replay; and material/display-foliage edits never restart growth or
+regenerate roots. These are stronger, inspectable definitions of G1, G4--G6
+and G8 than pixel comparison and are the required primary evidence.
+
+\paragraph{Non-uniform progression check.} A dedicated test compares
+normalised shape descriptors after scaling every age to the same height. If
+all descriptor differences collapse while only height/radius scale changes,
+the system fails the non-scalar age requirement (companion specs and existing
+\code{TreeAgeStage} contract require morphology progression, not a uniform
+post-generation mesh scale). Conversely, stage changes must not introduce
+disconnected geometry or abrupt jumps.
+
+\section{Environmental response validation}
+\label{sec:environmental}
+
+Environmental validation is split into response dynamics, species specificity
+and temporal stability. It requires deterministic simulation time: weather,
+wind and seasonal states are advanced by fixed simulation steps or captured at
+fixed simulation dates/durations, not wall-clock time. Baseline foliage cards
+and impostors already expose wind sway and flutter parameters and weather/
+season systems expose deterministic controls; full structural wind pose,
+botanical drought physiology and layer-coupled response are companion-task
+extensions. A test that cannot observe a required quantity at baseline reports
+\emph{not evaluable} with the missing hook named.
+
+Task 05's contract supplies the measurement vocabulary used below: the
+extended \code{WindField} (prevailing mean, gust/turbulence response tail,
+environment channels), shared \code{VegetationEnvironmentState}, normalized
+\code{seasonPhase01}/wetness projected into \code{botanicalEnv} and
+\code{BotanicalInstanceGpu}, hierarchical sensor/rig IDs, and a test-only
+readout of resolved \code{BotanicalWindPose}, effective wind sample, species
+profile values and wet/snow factors. Its CPU test criteria (legacy parity at
+zero mean, root displacement zero, parent--child joint continuity,
+frame-rate-independent deterministic poses, species-order invariants such as
+Eucalyptus leaf twist/flutter above stone-pine needles, heather natural
+frequency above cork oak, cork-oak trunk compliance below peripheral tips) are
+the first implementations of the invariants in this section; absolute
+stiffness/frequency values remain authored targets until measured/verified.
+
+\begin{longtable}{L{2.25cm}L{4.55cm}L{4.95cm}L{2.95cm}}
+\toprule
+ID / response & Definition and metric & Stimulus / measurement protocol & Acceptance / score intent \\
+\midrule
+\endhead
+E1 Wind deformation &
+Deflection response curve $\delta(U)$ = tip/segment displacement normalised by
+length at steady wind speed $U$; gain/gradient, saturation, maximum strain;
+branch/trunk vs leaf separation. &
+Fixed seed and scene; sweep controlled wind amplitude through a test-only
+stimulus override (e.g.\ values spanning 0--30\,m/s, exact list in harness),
+advance to steady state at fixed timestep, read exposed wind pose/vertex
+displacement or render calibrated markers. Never measure from wall-clock
+frames. &
+Monotone bounded deflection, zero wind rest pose, no NaN/explosion; species-
+appropriate compliance ordering. Existing card/impostor sway can be measured
+now; SDF branch deformation only when Task 05/08 pose exists. \\
+E2 Gust propagation &
+Lag $\tau(d)$ and coherence $\rho(d,\Delta t)$ between wind/deformation
+signals at separated plants/sensors (e.g.\ 5/10/20\,m); gust peak speed and
+arrival delay; spatial correlation length. &
+Drive shared wind field with frozen/stepped deterministic simulation seed;
+sample trajectories at fixed positions and times; compute cross-correlation,
+lag at peak and coherence decay. &
+Disturbance propagates coherently (non-zero structured delay/coherence;
+no instantaneous global lockstep if field defines spatial propagation; no
+spatial seam or teleport); deterministic repeated runs identical. \\
+E3 Branch stiffness &
+Species/stem stiffness parameters and measured response: effective compliance
+$C=\delta/F$, natural/step-release settling time, damping ratio from log
+decrement; scaling with branch radius/order. &
+Step-release or step-wind test at fixed simulation steps; measure oscillation
+trace from exposed pose; compare per species and branch order/radius. &
+Species ordering and within-species consistency follow profile (e.g.\
+stiff pine vs flexible fine shrub/branch ordering as defined by companion
+traits); bounded damping; no unstable oscillation or permanent drift. \\
+E4 Leaf flutter &
+Leaf/card angular and linear flutter amplitude, dominant frequency (FFT peak),
+phase decorrelation between leaves/cards, attachment integrity. &
+Sample vertex/leaf pose over a fixed wind trace at fixed timestep; compute
+amplitude/frequency/phase metrics; verify cards/leaves stay attached to
+anchors and no geometry tearing. &
+Non-zero bounded flutter in wind; near-zero at rest; frequency/amplitude
+within configured/plausible range; coherent with branch motion; species
+differences present where specified. \\
+E5 Rain and moisture response &
+Wetness state response: onset time constant, drying time constant, saturation
+range, coverage fraction, albedo/roughness change, runoff/leaf droop if
+defined. &
+Deterministic rain on/off or intensity steps with fixed sim time and frozen
+cloud clock; sample wetness channel/material descriptor and rendering at
+fixed intervals after onset and during dry-off. &
+Smooth bounded asymptotic response, no overshoot; returns to baseline on
+drying within tolerance; spatial patchiness and exposure dependence
+plausible; deterministic. \\
+E6 Seasonal transitions &
+Phenology state (leaf cover/density, colour Lab, flower/fruit presence, snow
+cover) sampled over a complete annual cycle at fixed calendar steps;
+transition duration and abrupt-jump metric; window match to reference. &
+Use a fixed \code{.vkweather} profile and simulation start/date or
+\code{VULKAN_SEASON}/\code{VULKAN_TIME} series with fixed seed and paused/
+stepped sim; sample descriptors at fixed dates; compare event months with
+provisional reference windows. &
+Smooth plausible transitions, correct ordering (e.g.\ spring flush before
+summer canopy before autumn colour/drop before winter for deciduous), correct
+evergreen retention; flowers/fruits in windows; no season flicker/pop. \\
+E7 Drought effects and recovery &
+Response during controlled drought (e.g.\ precipitation/soil moisture
+reduction) and after restoration: canopy/leaf density change, colour/
+senescence, growth-rate/water-use response; recovery ratio
+$R=(x_{\rm recovered}-x_{\rm stress})/(x_{\rm base}-x_{\rm stress})$, lag,
+hysteresis and residual. Species-specific ordering. &
+Deterministic multi-day/season simulation with baseline and drought profiles
+followed by restoration; sample fields and botany metrics at fixed
+checkpoints; run two cycles to detect drift; record trait ordering against
+species drought tolerance. &
+Observable reversible or documented response; recovery bounded and
+deterministic; drought-tolerant species (e.g.\ holm oak/olive/rosemary)
+respond less than mesic/riparian species in relative terms; no permanent
+unexplained degradation. \\
+E8 Temporal stability & Long-horizon drift/energy test under constant stimulus
+(mean metric drift per simulated year above noise floor); periodic/random
+repeat runs; determinism hash. &
+Run idle/wind/season loop over a fixed long simulated horizon (e.g.\ multiple
+cycles) with fixed seeds; compare early/late window statistics and hashes;
+repeat identical run. &
+No drift, creep, non-determinism or runaway amplitude; systems settle or
+remain periodic; repeat runs match within tolerance. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Species-specific response matrix.} The nine required taxa/groups
+must each have an observable response signature rather than a shared generic
+oscillation: woody trees use the hierarchical rig/species profile; \emph{Erica
+arborea}, Cistus species and \emph{Salvia rosmarinus} use the shrub/fine-stem
+and ground-cover response metadata (Task 05/07). For the tree exemplars, the
+suite records the documented ordering constraints (for example cork oak heavy
+damped trunk above peripheral compliance; olive asymmetric/twisted motion with
+narrow silvery leaf twist; maritime pine flexible trunk/whorled branching with
+small fast needle flutter and wet droop; stone pine slow umbrella-crown mass
+with low needle flutter; eucalyptus pendulous leaf twist above branch motion;
+tree heather high-frequency decorrelated stems and fast post-snow recovery).
+These ordering constraints are engineering invariants unless a verified
+reference supports absolute values; rank/ordering checks are reported
+separately from absolute physical claims.
+
+\paragraph{Task 05/07 measurement hooks and acceptance criteria.} Task 05
+requires a test-only readout of resolved \code{BotanicalWindPose} (per-level
+rotations/attachment transforms), effective wind sample, species profile
+values, phenology state and wet/snow factors, plus CPU/GPU criteria that this
+suite adopts as concrete checks: root displacement exactly zero; parent--child
+joint gap within $10^{-5}$\,m; zero-mean/no-wind legacy parity; six species
+response signatures (cork oak, olive, maritime/stone pine, eucalyptus, tree
+heather) verified by measured displacement spectra/orders; frame-rate
+independence at 30/60/120\,Hz; a long storm run with no instability; no
+synchronised motion (neighbour correlation target below 0.9 at dominant
+frequency); seasonal wrap continuity tolerance $10^{-3}$; and consistent
+motion/material/season state across SDF, card, grass and impostor hand-offs.
+Task 07 adds the fine-ground-cover ordering: moss/lichen/litter are pinned
+(no translational sway), succulents/rosettes move little, grasses/wildflowers/
+ferns are most compliant and higher-frequency, and larger woody shrubs
+(\emph{Erica arborea}, mature Cistus/Lavandula) use the Task 05 assembly rig
+with lower amplitude. Tree rotation amplitude bounds (for example extreme
+storm crown displacement target $\le 12\%$ of height) are \toverify{}
+targets to calibrate, not measured constants.
+
+Environmental reference values (absolute deflection in metres, species
+stiffness constants, drought duration thresholds) are mostly \approxref or
+\toverify; the suite therefore separates \emph{invariant/dynamic checks} (rest
+pose, boundedness, determinism, recovery, ordering) from
+\emph{reference-calibrated checks} (where a verified species trait range
+exists). Reports must state which class each metric belongs to.
+
+\section{Ecosystem benchmarks}
+\label{sec:ecosystem}
+
+\subsection{Scenario definitions}
+
+Each scenario is a deterministic, bounded landscape plot generated with the
+existing ecosystem, climate, hydrology, terrain and vegetation layers (and the
+Task 06/07 extensions where required). The scenario record in
+\fpath{tests/reference/botany/ecosystems/} defines plot size/resolution, seed,
+terrain/substrate gradient, climate/weather profile, initial succession state,
+species pool, management/disturbance regime and reference envelopes. Plot
+extent is fixed per scenario (proposed: 256\,m $\times$ 256\,m for local
+community benchmarks, with larger 8{,}192\,m world tiles reused for chunk/
+performance checks) and must be identical across compared candidate versions.
+
+\begin{longtable}{L{2.6cm}L{4.0cm}L{4.4cm}L{3.7cm}}
+\toprule
+Scenario & Environmental setting (proposed) & Expected community structure (provisional) & Required species / transitions \\
+\midrule
+\endhead
+S1 Mediterranean cork oak woodland &
+Rolling lowland topography, acid to neutral soils, dry summer Mediterranean
+climate, moderate grazing/montado-like open stand; fixed plot and seed. &
+Open to moderately closed evergreen oak canopy (provisional canopy cover
+$\sim$30--60\%, to verify against local inventory); cork oak dominant
+overstorey; scattered shrubs (Cistus, Erica, rosemary, strawberry tree) and
+herb/litter ground cover; gaps and open pasture patches. &
+\emph{Quercus suber} dominant; \emph{Arbutus unedo}, \emph{Erica arborea},
+\emph{Cistus} spp., \emph{Salvia rosmarinus} understorey; transitions to
+scrub/grassland. \\
+S2 Holm oak woodland &
+Better-water-holding slopes/substrates, Mediterranean climate; denser
+woodland with closed canopy and shaded understorey. &
+Dense rounded evergreen canopy (provisional cover $\sim$60--90\%); holm oak
+dominant with mixed cork oak/strawberry tree; sparse shade-tolerant
+understory; thicker litter/forest floor; gaps smaller than open woodland. &
+\emph{Quercus ilex} dominant; \emph{Arbutus unedo}, \emph{Erica arborea};
+transition to maquis at dry/rocky margins. \\
+S3 Maritime pine forest &
+Sandy/acid substrates, Atlantic-Mediterranean rainfall gradient, even-aged
+pine stand with successional understorey; wind/fire disturbance option. &
+Closed to moderately open pine canopy (provisional cover $\sim$60--90\%);
+maritime pine dominant, tall clear boles in dense stands, sparse shrub
+understorey; gaps/regeneration patches; serotinous/persistent cones where
+modelled. &
+\emph{Pinus pinaster} dominant; \emph{Cistus} spp., \emph{Erica arborea},
+\emph{Arbutus unedo} in gaps/understorey; post-disturbance regeneration
+transition. \\
+S4 Mixed Mediterranean woodland &
+Mosaic topography/soils with cork oak, holm oak, pine and small trees
+co-occurring; medium disturbance; fixed 256\,m plot with a moisture/substrate
+gradient. &
+Stratified mixed canopy with higher species richness/evenness than single-
+dominant stands; variable crown heights (olive/strawberry tree/ stone pine/
+cork/holm) and mosaic gaps; species composition shifts along substrate/
+moisture gradient. &
+All S1--S2 taxa plus \emph{Pinus pinea}, \emph{Olea europaea}; transitions
+between oak-dominated, pine-dominated and shrub patches. \\
+S5 Riparian vegetation &
+River corridor/valley bottom with high water proximity, periodic flooding/
+high moisture, alluvial soils; transect from channel edge to dry terrace. &
+Linear/banded riparian canopy and dense multi-layer understory following
+water availability; high leaf area near channel, flood-tolerant species;
+gradient to drier Mediterranean woodland at terrace edge; high ecotone
+contrast and continuity along channel. &
+Riparian trees from existing/proposed pool (e.g.\ \emph{Salix alba},
+\emph{Populus nigra}, \emph{Fraxinus excelsior}) plus moisture-tolerant
+shrubs/ground cover; transition riparian $\to$ Mediterranean woodland. \\
+S6 Abandoned agricultural land regeneration &
+Former field with simplified herb/grass cover, moderate soil legacy, dry
+Mediterranean climate; chronosequence/time simulation from year 0 through
+early shrub and pioneer tree stages. &
+Early years: grass/forb cover with emerging \emph{Cistus}/\emph{Rosmarinus}/
+\emph{Erica}; mid: shrub patches + pioneer trees (\emph{Pinus pinaster},
+\emph{Arbutus unedo}); later: oak recruitment/mixed woodland; increasing
+structural height, cover and species turnover; spatial patchiness. &
+Pioneer shrubs (\emph{Cistus} spp., \emph{Salvia rosmarinus}, \emph{Erica
+arborea}), \emph{Pinus pinaster}, \emph{Arbutus unedo}, \emph{Quercus} spp.;
+ordered temporal transitions and patch coalescence. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Ecosystem metrics}
+
+All metrics are computed from deterministic CPU fields/instance snapshots
+(primary) plus calibrated rendered canopy/gap segmentation (secondary check)
+over fixed plots and the seed ensemble. Vegetation classes not implemented at
+the baseline (e.g.\ independent Cistus/rosemary/ground-cover species) are
+reported as missing coverage rather than zero and never silently waived.
+
+\begin{longtable}{L{2.35cm}L{5.0cm}L{4.4cm}L{2.95cm}}
+\toprule
+Metric & Definition and measurement method & Reference comparison & Acceptance intent \\
+\midrule
+\endhead
+EC1 Species composition &
+Per-species relative density, cover and frequency; importance value
+$IV=(R_{\rm den}+R_{\rm cov}+R_{\rm freq})/3$; Shannon $H'$, evenness
+$J=H'/\ln S$, richness; target-dominant presence, missing/extra species and
+non-target fraction. Measure from placed instances/cover fields at fixed
+plot; verify with rendered classified canopy where possible. &
+Directional/species-pool envelopes from proxy references (IFN6, flora,
+ecology literature pending verification); dominant species and structural
+guild must match scenario definition; exact IV thresholds provisional. &
+Correct dominant/guild composition, plausible diversity and absence of
+out-of-scenario species; no monoculture regression where mixed expected. \\
+EC2 Spatial distribution &
+Stem/plant coordinates: nearest-neighbour distance and Clark--Evans index
+$R$, Ripley $K(t)$/$L(t)$ with Monte-Carlo CSR envelope, pair-correlation/
+clustering index, patch-size and inter-patch distance; by species and
+aggregate. &
+Reference spatial pattern descriptions (regular planted/random natural/
+clustered pioneer) are qualitative/provisional; use ordering and structural
+invariants rather than false precision. &
+Plausible aggregation/regularity (e.g.\ clumped shrubs/regrowth vs
+overdispersed mature stands), no uniformity artefacts/grid bias, chunk-seam
+invariance. \\
+EC3 Canopy coverage &
+Fraction of plot under projected crowns (cover), vertical leaf-area proxy
+profile by height class, gap fraction from top-down CPU canopy raster and
+render check. &
+Provisional scenario canopy-cover envelopes \litref\toverify; report both plot
+mean, spatial variability and species contributions. &
+Canopy cover inside calibrated envelope or documented scenario target;
+stratification increases from grassland/early succession to woodland. \\
+EC4 Understory density &
+Stems/ramets per hectare and cover fraction by height class (0.2--0.5,
+0.5--2, 2--5\,m), species and guild; density weighted by volume/cover. &
+Provisional cover/density ranges from Mediterranean woodland/maquis
+literature; verify before hard gate. &
+Non-zero species-appropriate understory; not uniform carpet across closed
+forest; shrub patches in gaps/edges; ground-cover integration present. \\
+EC5 Ground cover &
+Fractional cover classes: herb/grass, forb/flower, moss, litter, bare soil,
+rock, water; spatial coverage and strip continuity. Measure from ground-cover
+density fields/instance masks and rendered top-down views. &
+Reference classes qualitative/provisional; litter/forest floor expected under
+closed canopy; bare/rock patches increase in dry/rocky sites. &
+Plausible class fractions and substrate correlations; no photographic
+texture or spurious class; correct seasonal variation. \\
+EC6 Forest gaps &
+Gap fraction, gap count per hectare, gap-size distribution (e.g.\ 4\,m²--1\,ha),
+largest gap, gap shape; canopy height/openness. &
+Provisional woodland gap distributions; montado/open woodland has larger gap
+fraction than closed holm oak/pine stands. &
+Scenario-appropriate openness and gap distribution; no isolated holes from
+chunk seams or LOD bugs; gap metric stable across seeds. \\
+EC7 Ecological suitability &
+Compare predicted niche suitability from \code{EcosystemField}/species
+profiles with realized occurrence/abundance: mean suitability of occupied
+vs unoccupied cells, calibration (Brier/rank correlation), residual map and
+species--environment matching. &
+No verified absolute suitability threshold at baseline; use scenario
+suitability expectations and internal consistency (occupied cells higher
+suitability than random). Match soil/moisture/slope preferences from
+provisional profiles. &
+Realized distribution responds correctly to gradients; species occur in
+suitable niches and are scarce in unsuitable ones; no contradiction with
+hydrology/terrain constraints. \\
+EC8 Habitat transitions &
+Along fixed transects (riparian-to-upland; rock-to-deep-soil; chronosequence
+time): ecotone width/edge contrast, species turnover, gradient continuity,
+transition-order monotonicity (succession metric vs year), spatial seam
+continuity across chunks; change-point detection. &
+Reference transition order/direction from ecology literature; widths
+provisional. Succession age order must be monotonic for indicator metrics
+(ground cover $\to$ shrub $\to$ pioneer tree $\to$ oak recruitment). &
+Smooth or realistically patchy transitions, ordered succession, no abrupt
+grid-cell boundary or unmotivated monoculture switch; chunk-boundary
+continuity within noise. \\
+\bottomrule
+\end{longtable}
+
+Reports include per-scenario metric tables and diagnostic maps (reuse the
+existing CPU diagnostic-map/JSON benchmark conventions), never a single
+landscape screenshot as proof. Ecosystem scoring is separate from individual
+tree morphology but shares the same species-reference records and provenance
+rules.
+
+\paragraph{Task 06/Task 07 scenario integration.} Task 06 specifies the
+six-level Biome--Habitat--Community--Stand--Individual--Forest-stratum
+hierarchy, a default-off \fpath{terrainConfig.forestEcosystem} block,
+deterministic variable-radius blue-noise plus cluster placement, bounded
+stand/cohort disturbances (drought, fire proxy, storm/windthrow, flood,
+grazing, human, abandonment), chunk determinism and five worked communities
+explicitly mapped to Task 10 S1--S5 with S6 as the temporal abandoned-field
+fixture. Validation therefore reuses Task 06's deterministic chunk snapshots
+and diagnostics rather than building a second forest simulator. Known
+baseline/data defects recorded by Task 06 must be fixed before scoring and
+verified by regression tests: the \code{mediterranean_holm_oak} versus
+\code{holm_oak_scrub} life-history id mismatch, and the fact that the
+\code{montane_conifer} profile (preferred elevation 150--1050\,m) is a montane
+maritime-pine envelope and must not be misused as the coastal/lowland S1--S3
+pine community. Task 07 supplies the detailed ground-cover/litter species and
+five-band representation; Task 06 supplies canopy/light/litter/soil context and
+coarse stratum targets, with a single-authority rule against double placement
+or overlapping \code{EcologicalWorld} ownership.
+
+\section{LOD and rendering validation}
+\label{sec:lod}
+
+\subsection{Scope and existing hooks}
+
+The baseline has separate generation LOD, foliage-card rank LOD, SDF leaf
+envelope fade, octree LOD, and far impostor hand-off
+(\code{Settings::impostorDistance}, 12-yaw $\times$ 4-pitch impostor atlases;
+documented 48-view atlas path). Task 08 defines the unified multiscale
+representation and LOD policy; this section specifies the measurements that
+any such policy must satisfy regardless of its internal representation.
+
+Task 08 defines the unified R0--R7 representation ladder (organ detail,
+simplified branch/leaf group, detailed plant, simplified SDF proxy template,
+crown envelope/impostor, patch/cluster, stand aggregate, biome canopy
+coverage), a projected screen-space error selector
+$e_{px}=\hat{E}_{world}(t)s f_y/d$ reusing \code{SdfLodSelector}, identity
+signatures (\code{BotanicalIdentitySignature}) and coverage statistics
+(\code{BotanicalCoverageStats}), ID-stable thinning with area/coverage
+compensation, bounded complementary-dither overlap across representations,
+per-view-role root masks/shadow proxies, and chunk-halo boundary consistency.
+This suite's L1--L9 metrics are the measurement layer for that contract: L1
+covers silhouette/boundary and identity ratios, L2 covers the coverage ratio
+$R_C=C_{\rm tier}/C_{\rm canon}$ (proposed target 0.90--1.10 at matched
+projected size), L3 covers popping/transition bands (hysteresis proposed
+0.10--0.20, bounded overlap), L4 covers shadow mask/flicker with shadow
+proxies, L5 temporal stability, L6 chunk seams using finer-of-neighbour
+boundary rules, and L7--L9 cost/memory.
+
+All LOD validation uses fixed scene/species/seed, fixed sun/time/weather/cloud
+clock (\code{VULKAN_CLOUD_TIME=0}, paused simulation), fixed resolution
+(1280$\times$720 unless a resolution sweep is the subject), Maximum graphics
+quality as the primary verification path, and projected-size-normalised
+comparisons. Distance is expressed as a multiple of plant height $H$ where
+single-tree sweeps are used; forest/camera tests state absolute distance and
+camera FOV. Thresholds in Task 08 (and the proposed targets here) are design
+targets until calibrated from repeat sweeps; no threshold is a measured
+constant.
+
+\subsection{Metrics and measurement methods}
+
+\begin{longtable}{L{2.15cm}L{4.55cm}L{5.0cm}L{2.95cm}}
+\toprule
+ID / metric & Definition and formula & Measurement protocol & Acceptance / use \\
+\midrule
+\endhead
+L1 Silhouette preservation &
+Normalised silhouette IoU between consecutive LOD levels at the same
+camera/projected size: $\mathrm{IoU}=|A\cap B|/|A\cup B|$, plus mean boundary
+distance normalised by projected height; visible area ratio. &
+Render foliage+wood masks with fixed background/ground/no sky clutter; compare
+LOD0 (or highest-fidelity captured level) and each coarser level at matched
+screen size; also compare at the actual transition distance. &
+High silhouette overlap at each transition and across sweep (proposed target
+in \Cref{sec:scoring}); drops in crown/trunk silhouette beyond tolerance fail
+LOD stability. \\
+L2 Foliage density conservation &
+Effective projected foliage coverage $C(d)$ relative to LOD0 at same projected
+crown area; foliage instance/card/cluster counts per LOD; interior gap
+fraction; ratio $C(d)/C_{\rm LOD0}$; expected thinning curve. &
+Measure rendered foliage masks and CPU representation counts across distance
+sweep; separate SDF leaves, procedural cards and impostors so count changes
+are interpreted by representation; report both count and visible coverage. &
+Coverage remains within tolerance of LOD0 at hand-off distances; no sudden
+canopy thinning or halo; density conservation is separate from raw card
+count (representation may reduce count while preserving coverage). \\
+L3 LOD popping &
+Temporal discontinuity at threshold crossing: difference in silhouette/
+coverage/mean-colour descriptors between frames immediately before and after a
+LOD change, normalised by same-camera frame-to-frame baseline under motion;
+step energy and duration of transient. &
+Slow deterministic dolly/linear camera sweep at fixed timestep crossing every
+LOD threshold with high capture cadence; also static camera placed at each
+threshold with small oscillation to force switching if hysteresis is
+configurable; compute metric. &
+No visible/quantified pop above calibrated tolerance; transitions may use
+hysteresis/dither/cross-fade as defined by Task 08; transient bounded. \\
+L4 Shadow stability &
+Shadow-map/frame shadow mask IoU stability, temporal shadow flicker energy
+under fixed sun/cloud clock, shadow-edge jitter, coverage error vs LOD0;
+separate cascade/layer hand-off if present. &
+Slow camera/LOD sweep and static-camera stress with fixed sun azimuth/
+elevation and \code{VULKAN_CLOUD_TIME=0}; capture shadow masks via fixed
+diagnostic view or classified shadow regions; compare consecutive frames and
+LODs. &
+No new shadow popping/flicker at LOD transitions; shadow coverage changes
+consistent with silhouette changes; static scene has no shadow crawl. \\
+L5 Temporal coherence &
+Static-camera frame-to-frame difference on wind-off/frozen-time scene
+(should be minimal); moving-camera shimmering metric (high-frequency temporal
+variance in low-frequency regions); occlusion/overlap consistency for
+near-camera pan. &
+Fixed-timestep captures at 60\,Hz nominal path; use \code{VULKAN_CAMERA_PATH}
+(\code{pan5}, \code{pan60}, \code{dolly}, \code{strafe}) plus test-only linear
+crossing path; compare shimmer energy to background/reference region and
+repeat-run noise floor; wind-on test checks coherent motion vs noise. &
+Static scene stable within noise floor; moving camera no excessive shimmering/
+temporal aliasing; coherent wind motion without detachment/jitter. \\
+L6 Chunk-boundary continuity &
+Cross-boundary strip versus interior agreement: SDF sign/Lipschitz/continuity
+samples across boundary, rendered geometry/occlusion discontinuity,
+duplicate/missing instance count at shared edges, chunk transition frame
+differences; seam metric normalised by interior variation. &
+Use the \code{world_generation_test} and \code{OpenWorldSurface} CPU chunk probes and
+headless moving-camera crossings at fixed chunk coordinates/seeds; sample
+boundary strips and interior control strips; compare LOD/placement across
+chunks. &
+No gaps, overlaps, duplicated foliage, visible seam or raymarch discontinuity;
+SDF boundary conservative and continuous within tolerance. \\
+L7 SDF evaluation cost &
+CPU cost per SDF distance sample; SDF primitive/segment counts and bounds;
+GPU traversal/solid/SDF pass timing from \code{[Bench]}; raymarch step/sample
+counters when available; memory footprint of tree/octree tables and
+impostor/atlas assets. &
+CPU: fixed deterministic sampler grid and repeated timing of the tree/
+assembly SDF with warm process; GPU: \code{VULKAN_BENCH_REPORT=1} ready-frame
+window on fixed camera/scene; record primitives, nodes, cards, tables, buffer
+sizes. Comparisons use matched scenes and hardware; no invented numbers. &
+No unbudgeted cost growth; LOD must reduce or bound cost with distance;
+cost regressions feed performance score and hard budget in \Cref{sec:performance}. \\
+L8 GPU frame time & \code{[Bench]} \code{gpu}, \code{gpu_median},
+\code{gpu_p95} and pass attributions (\code{traversal}, \code{solid},
+\code{shade_solid}, \code{veg}, \code{cards}, \code{impostors}, \code{post}). &
+Exactly the performance protocol in \Cref{sec:performance}; fixed workload,
+resolution, quality, cache state, ready frames and repetitions. &
+Same-hardware regression budget vs baseline (not an absolute universal GPU
+target). \\
+L9 Memory & Peak process RSS, reported atlas/card/table/SDF buffer sizes and
+estimated GPU bytes (existing \code{TreeExportStats} estimates clearly
+labelled estimates), resident tree/octree/instance counts; avoid double
+counting shared assets. &
+Measure via process peak-RSS tooling and existing engine stats/log lines;
+record per-workload composition; estimate labels kept separate from measured
+values. &
+No unexplained memory regression beyond budget; streaming/chunk unloading
+reclaims memory; shared caches reused rather than duplicated. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Camera-distance and moving-camera test protocols}
+
+\begin{itemize}[nosep]
+  \item \textbf{Distance sweep (single plant).} Fix species/stage/seed, FOV,
+  resolution, light and weather. Move camera along the plant's forward axis
+  through at least $\{0.5H, 1H, 1.5H, 2H, 3H, 4H, 6H, 8H, 12H\}$ plus explicit
+  threshold distances defined by Task 08; capture static frames and short
+  dwell at each point. Record distance, projected height in pixels, active
+  LOD/representation ids and metric values.
+  \item \textbf{Continuous dolly sweep.} Use a deterministic linear camera path
+  with fixed per-frame step (existing \code{dolly} path or a test-only
+  threshold-crossing path), 60\,Hz nominal update cadence, at least 120 ready
+  frames covering near-to-far and far-to-near passes. Compute L3 popping and L5
+  temporal metrics per frame; repeat once in reverse direction to expose
+  hysteresis asymmetries.
+  \item \textbf{Moving-camera forest test.} Use existing \code{pan5},
+  \code{pan60}, \code{dolly} and \code{strafe} paths over a fixed forest plot
+  and camera start; test foliage/impostor hand-off, shadows and chunk/forest
+  boundaries; no user input or wall-clock dependence.
+  \item \textbf{Chunk crossing.} Translate/strafe across at least one chunk
+  boundary along X and Z with deterministic camera start; record seam probes
+  and frame captures before/during/after crossing; verify instance counts and
+  SDF continuity.
+  \item \textbf{Static stability.} Fixed camera, wind off, frozen weather/time
+  and cloud clock: repeated frames measure pure temporal noise floor; wind-on
+  uses identical camera for coherent-motion checks.
+\end{itemize}
+
+\section{Automated visual regression}
+\label{sec:visual-regression}
+
+\subsection{Deterministic test scenes and capture configurations}
+
+Visual regression reuses existing scenes and introduces new validation
+scenes only when a controlled camera/light/material rig is required. Every
+capture records a manifest; no capture is compared without one. The base
+matrix (all at Maximum quality unless explicitly an isolation pair, UI hidden,
+video off, fixed 1280$\times$720 unless stated) contains:
+
+\begin{longtable}{L{1.1cm}L{3.2cm}L{2.1cm}L{4.1cm}L{4.4cm}}
+\toprule
+ID & Scene / fixture & Camera & Fixed state & Purpose \\
+\midrule
+\endhead
+V1 & \code{tree-lab-validation} (species selector) & 7 catalogue views + proposed canonical 4-azimuth silhouette views & species $\times$ stage, fixed seed, sun/lights and ground as authored; frozen cloud time & Species silhouette, stage progression, bark/foliage close-ups; per-species identity. \\
+V2 & \code{tree-lab-validation} or test-only \code{botanical-validation} rig & Fixed calibrated macro camera/per-organ swatch rig & fixed exposure/lights; material profile/seed fixed; neutral background & Material descriptors across distance, lighting, orientation and species; procedural-only evidence. \\
+V3 & Same fixed tree/camera (or lab scene) & Static + slow dolly/pan paths & fixed wind/drought/season timeline with explicit simulation steps; no wall-clock; \code{VULKAN_CLOUD_TIME=0} & Environmental response (wind/gust/flutter/rain/season/drought) captures and masks. \\
+V4 & Six ecosystem scenario fixtures & Fixed top-down + ground-level transect views & fixed plot, seed, climate/weather, season, resolution; frozen cloud/time & Ecosystem composition/cover/gap captures; chunk seams; district transitions. \\
+V5 & Forest/vegetation scene (Main/Madeira or synthetic plot) & Existing static/pan/dolly/strafe paths + distance sweep & fixed tree count/seed/quality; frozen time for LOD tests, wind-on variant & LOD popping, shadow stability, temporal coherence, chunk crossings and dense workload. \\
+V6 & Ground-cover/grass/ecosystem fixture & Fixed ground-level and top-down views & fixed seed/density/weather/season & Ground-cover coverage, density and species-layering checks (Task 07 integration). \\
+\bottomrule
+\end{longtable}
+
+Where available, capture conditions reuse Task 09's deterministic playback
+state and \code{.vkbotcond}-style saved environment condition (fixed step,
+seed, time origin, wind/gust/rain/moisture/temperature/season/sun), its
+comparison-set slots (species, stage, season, material, environment, LOD) and
+LOD freeze control, rather than defining a parallel condition model.
+
+Each capture configuration fixes and records: build commit and dirty state;
+scene document path/hash; species/accepted taxon, stage/age, seed(s); camera
+pose/FOV or path; resolution and FOV; graphics quality and relevant
+procedural/GPU flags; weather profile, season, time, snow/rain, simulation
+date/time/speed/pause state and cloud clock; exposure/lighting overrides;
+wind/deformation/drought test-state values (\proposed test-only hook where no
+existing env var exists); UI/video/debug flags; pipeline-cache state
+(cold/warm/pinned fingerprint) and device/driver. If any input cannot be
+pinned, the scene is explicitly non-deterministic and excluded from tight
+comparisons.
+
+\subsection{Comparison methods tolerant to natural procedural variation}
+
+Natural variation is expected between seeds, configurations or candidate
+revisions; regressions are not. Comparisons therefore operate on two
+populations:
+\begin{enumerate}[nosep]
+  \item \textbf{Deterministic replay (same seed/config/commit):} CPU records
+  and hashes must match exactly; GPU captures may vary only by the measured
+  hardware/driver repeat noise floor (from repeated identical runs). Any
+  difference beyond baseline noise in a hard-gated log or deterministic
+  structure is a failure.
+  \item \textbf{Reference/ensemble evaluation (across seeds or against
+  reference):} compare distribution metrics (median, IQR, membership,
+  descriptors) over the seed ensemble and reference envelopes; individual
+  seeds are never required to match a reference image pixel-for-pixel.
+\end{enumerate}
+
+\begin{longtable}{L{2.35cm}L{5.0cm}L{4.2cm}L{3.1cm}}
+\toprule
+Comparison class & Method & Tolerance definition & Action on failure \\
+\midrule
+\endhead
+V-C1 Logs and validity & Scan every app log for \code{Validation Error},
+\code{VUID-}, device loss, missing/capture errors, scene-load failures and
+expected ready-frame count. & Zero tolerance; exact expected assertions. & Hard
+failure (no score override). \\
+V-C2 CPU structural determinism & Re-run same seed/config; compare serialized
+\code{BotanicalMetricRecord}, parameter/config hashes, layer keys, counts and
+bounds. & Bit/exact equality (or documented float tolerance for measured
+timing fields excluded from hash). & Hard failure. \\
+V-C3 GPU repeatability & Repeat identical capture $\ge 3$ times on the same
+host/driver; compute pixel/descriptor differences (\code{png_diff.py},
+region stats, masks). & Noise floor $\sigma_{\rm rep}$ and max repeat/mean
+difference measured; tolerance band $=\max(\text{abs floor}, k\sigma_{\rm
+rep})$ stored in baseline manifest. & If candidate exceeds calibrated repeat
+band in gated regions, flag regression. \\
+V-C4 Reference-mask/silhouette & Normalise generated mask/reference mask to
+height/principal axis; compute silhouette IoU, boundary distance, hull
+descriptor and region profiles. & Compare against calibrated reference/
+baseline distribution; no exact pixel golden; requires licensed mask
+provenance. & Soft/domain score reduction; hard only for gross outline/
+coverage defect defined per scene. \\
+V-C5 Material/perceptual descriptor & Lab colour moments, spatial-frequency/
+pattern descriptors, gloss response, region luminance/contrast and SSIM-like
+structural similarity on calibrated patches; compare to baseline/reference
+descriptors. & Tolerance band from repeat noise + documented material-class
+range; candidate must not exceed band while improving or preserving
+biological metrics. & Material realism score reduction; regression if
+descriptor departs beyond tolerance. \\
+V-C6 A/B semantic checks & Toggle expected feature (trees on/off, grass on/off,
+cork toggle, material/layer on/off) and require meaningful difference where
+expected and no difference where no-op. & Thresholds calibrated per scene and
+stored; reused pattern from \fpath{scripts/test_trees.sh} and
+\fpath{scripts/test_grass.sh} but with recorded tolerances. & Functional
+failure if feature is invisible or no-op does change. \\
+V-C7 Baseline comparison & Compare current metric JSON to accepted baseline
+JSON (per-scene/scenario); update only after review with new manifest/hash and
+reason. & Regression thresholds defined per score component; any widened
+tolerance requires approval and provenance. & Block merge until accepted or
+baseline explicitly re-approved. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Procedural variation handling.} Cloud/water stochasticity must not
+leak into botanical comparisons: freeze \code{VULKAN_CLOUD_TIME=0} and pause
+weather where the scene allows; otherwise mask those regions and record the
+mask. Use fixed seeds for deterministic checks and at least 12--24 seeds for
+distribution checks. Low-level GPU determinism differences are absorbed by the
+measured repeat noise floor, never by relaxing biological thresholds.
+
+\paragraph{Artifacts and reporting.} Each run writes a single-level case set
+under \fpath{logs/botanical-validation/} (for example
+\code{<case>.log}, \code{<case>.png}, \code{<case>.json},
+\code{metrics.json}, \code{manifest.json}, \code{scorecard.json},
+\code{scorecard.md}) plus a compact human-readable table. No raw captures are
+committed; only compact baselines/descriptors and manifests under the
+test-only reference baseline directory after review. Comparison scripts extend
+the existing dependency-free Python helpers; if a new descriptor routine is
+needed it lives under test-only tooling and is versioned with its formula.
+
+\section{Performance measurement methodology}
+\label{sec:performance}
+
+\subsection{Reference hardware and non-invention rule}
+
+Performance is always reported with hardware, driver, build and run context.
+It is never assumed portable across GPUs. Historical reports in this
+repository document reference points such as an AMD Radeon 680M
+(RADV/REMBRANDT) host with debug/validation builds and named resolutions; those
+figures are historical snapshots only and are not re-used as fresh
+measurements or as universal targets. A candidate change is evaluated against
+a same-host, same-build, same-scene, same-settings baseline measured in the
+same test session. If no matching baseline exists for a new workload, the run
+establishes a new baseline and labels it as such; it does not compare against
+an invented number. No performance number is stated in this specification as a
+result.
+
+\subsection{Workloads}
+
+\begin{longtable}{L{1.2cm}L{3.5cm}L{4.3cm}L{5.65cm}}
+\toprule
+ID & Workload & Fixed setup & Primary measurements (record all) \\
+\midrule
+\endhead
+W1 & Individual detailed plants & Single selected species $\times$ five stages $\times$ fixed seed(s); fixed close/mid camera; Maximum quality; surface/LOD/geometry layers enabled; steps/counts recorded. & Generation/export CPU wall time and phase breakdown (\code{TreeExportStats}/driver timers), SDF sample cost, primitives/segments/clusters, GPU frame time and pass buckets, peak RSS/estimated bytes. \\
+W2 & Mixed vegetation & Fixed plot/assemblage combining required species at defined age mix and ground cover; fixed cameras (overview + ground-level) and seed. & GPU frame time and vegetation/cards/impostors/solid attribution, CPU update/record, instance/card/leaf counts, memory. \\
+W3 & Dense forest & Existing forest-scaling harness or fixed synthetic plot at defined densities (e.g.\ replicate existing \fpath{scripts/bench_forest_scaling.sh} levels as separate named workloads); fixed camera path and seed; synchronous forest option for controlled timing. & Load/generation/stamp time, table build/upload, steady GPU frame time/p95 and pass buckets, card/impostor counts, peak RSS, device memory/table sizes. \\
+W4 & Ground cover & Fixed area of SDF grass/flower/small-plant and/or bladed vegetation at defined density profiles; ground-level camera; fixed season. & Placement/CPU build time, vegetation GPU pass, instance/blade/patch counts, samples, memory, frame time with ground cover on/off. \\
+W5 & Animated vegetation & Same scene as W2/W3 under wind/weather on versus frozen baseline; fixed simulation stepping, fixed camera path; leaf flutter/branch pose active. & GPU frame delta, CPU update delta, vertex/instance counts, wind/deformation cost, temporal stability, memory. \\
+W6 & Multiple LOD levels & Single plant and forest distance sweep; force/evaluate each LOD tier/representation (SDF, procedural cards, impostor) at defined distances; same scene/seed. & Per-LOD GPU frame time/pass attribution, SDF sample cost, primitive/card counts, atlas/table bytes, silhouette/density metrics (\Cref{sec:lod}), hand-off transition costs. \\
+W7 & Large-world chunk generation & Existing world-generation/chunk benchmark (Open World 8{,}192\,m tile and chunk grid) with fixed quality/seed/region; generation and regeneration/streaming cases. & Per-stage CPU generation/rebuild times, chunk load/stream time, memory peak/size, deterministic hash, chunk-boundary correctness and spatial metrics; GPU frame time for fixed camera/simulation load. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Measurement definitions and acquisition}
+
+\begin{longtable}{L{2.8cm}L{4.4cm}L{7.4cm}}
+\toprule
+Quantity & Definition / formula & Acquisition protocol \\
+\midrule
+\endhead
+GPU frame time & Ready-frame GPU total and per-pass timings reported by \code{VULKAN_BENCH_REPORT=1} (\code{gpu}, \code{gpu_median}, \code{gpu_p95}, pass means). & Run headless with fixed resolution/quality/settings and \code{VULKAN_BENCH_EXIT_AFTER=N}; rely on existing readiness gating; wait for warm-up/pipeline cache as specified; copy and parse \code{[Bench]} line; never mix validation-instrumented or GPU-assisted runs into timings. Record raw log. \\
+CPU frame work & \code{cpu_update}, \code{cpu_record} and sub-buckets (mean/median/p95) from \code{[Bench]}. & Same run/protocol as GPU; report update and record together; note host load/background state. \\
+Generation / load / build CPU time & Wall time for named phase (tree/assembly generation, SDF stamping, impostor bake, card build, material update, chunk stage) with phase boundary logged by test driver; \code{TreeExportStats} measured durations labelled as supplied wall times. & Use standalone CPU benchmark driver for generation/model phases (warm process, fixed repetitions, deterministic inputs) and scene-load logs for integration phases; report median/IQR across repeats; record caps/quality settings. \\
+Memory & Peak RSS of the process (\code{/usr/bin/time -v} or \code{getrusage} in CPU driver); GPU/estimated memory from reported atlas/buffer/table bytes and existing stats; counts of unique assets/instances; estimates marked as estimates. & Measure on identical scene/instances/seeds; record process command; avoid counting shared caches twice; compare candidate and baseline under same allocator/build. \\
+Rendering workload counters & Instances, per-LOD counts, foliage cards/clusters/leaf proxies, SDF primitives/segments, octree/raymarch table nodes/bytes, impostor atlases/views/bytes, ground-cover patches/blades, texture/material tables, resolution, samples/quality settings. & Log from existing loaders/stats/harness or test-only driver; freeze in manifest so timings are interpretable; report workload alongside time (a faster run with fewer instances is not a win). \\
+Determinism / correctness guard & Validation-log scan, image/A-B checks, CPU hash and count checks tied to each timed run. & Every benchmark run passes the same log validation and asset/procedural gates; a timing from a failing or fallback-pipeline run is discarded and reported as invalid. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Repeatability protocol}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Metadata first.} Before timing, record CPU model/thread count,
+  RAM, GPU name, Vulkan driver/version, OS/kernel, build type/flags, commit and
+  dirty state, shader/pipeline-cache fingerprint, resolution, graphics quality,
+  scene/hash, seed, env overrides and background/contention notes.
+  \item \textbf{Same conditions.} Candidate and baseline run on the same host
+  in the same session, with identical binary build type, working directory
+  layout (isolated CWD as in existing tests), pipeline-cache state (warm or
+  cold explicitly), resolution, scene, seed and frame window. Agent verification
+  follows the repository rule of Maximum graphics mode for functional/capture
+  passes; performance comparisons state build type and never mix debug and
+  release numbers.
+  \item \textbf{Ready-frame window.} Use \code{VULKAN_BENCH_EXIT_AFTER} with a
+  stated window (proposed minimum 60 ready frames for steady-state workloads,
+  or the full deterministic path for time-varying cases); record actual
+  \code{frames} and reject a run whose count does not match the requested
+  window via \fpath{scripts/check_bench_log.py}. Warm-up/load frames are excluded by
+  the engine's ready-frame gating.
+  \item \textbf{Repetitions and statistics.} Run at least 5 independent
+  process repetitions per case (more for high variance); report every run's
+  mean/median/p95, the median of run medians, IQR and p95; retain raw logs.
+  Exclude an outlier only under a pre-declared rule (e.g.\ process error,
+  validation failure, host contention) and report exclusions. Do not report
+  only the best run.
+  \item \textbf{Regression budget.} Compare candidate to matched baseline for
+  frame time, CPU time and memory (see \Cref{sec:scoring}); no universal
+  millisecond threshold. Any failing validation, missing capture or workload
+  count change invalidates the comparison.
+  \item \textbf{No fabricated numbers.} Until the suite runs, reports show
+  only protocol fields and \emph{not measured}; historical figures from
+  existing reports remain labelled historical.
+\end{enumerate}
+
+\section{Quality scoring, hard gates and acceptance framework}
+\label{sec:scoring}
+
+\subsection{Transparent separate scores}
+
+The suite reports eight independent 0--100 scores and never hides a poor
+component inside one aggregate. An optional dashboard may display them as
+separate columns/bars plus a hard-gate status; no single number may replace
+them. Each score is accompanied by per-metric sub-scores, per-species or
+per-scenario breakdowns, coverage/confidence status and the reference version.
+
+\paragraph{Metric normalisation.} For a metric with reference interval
+$[L,U]$ and extended tolerance $[L-\Delta_L,U+\Delta_U]$ (stored in
+\code{baselines/tolerances.json}):
+\[
+s(m)=
+\begin{cases}
+1, & L \le m \le U,\\
+\max\!\left(0,1-\dfrac{L-m}{\Delta_L}\right), & m<L,\\
+\max\!\left(0,1-\dfrac{m-U}{\Delta_U}\right), & m>U.
+\end{cases}
+\]
+Outside the extended tolerance, $s=0$. For a one-sided performance metric
+with allowed regression budget $B$ (a fraction, e.g.\ $0.05$), define
+$r=(m_{\rm candidate}-m_{\rm baseline})/m_{\rm baseline}$ and
+$s=1$ for $r\le0$, declining linearly to $0$ at $r=B$ (and negative/zero
+beyond). For ordering/distinctness metrics, $s$ is the fraction of pairwise
+or species-ordering constraints satisfied, with the required constraints
+listed in each score's definition. Every threshold, tolerance and weight in
+the tables below is \proposed and \toverify{} until calibrated against verified
+references and measured repeat/seed noise; changing one requires a reviewable
+baseline/tolerance update.
+
+\paragraph{Coverage and evaluability.} Each required metric is marked
+\emph{evaluable} (E) or \emph{not evaluable} (NE) with a reason (missing
+reference verification, missing hook/species/material). Score = weighted mean
+over evaluable metrics, but coverage is reported next to every score and a
+required taxon/scenario/organ marked NE fails the relevant hard gate. A high
+score on a subset can never conceal missing required coverage.
+
+\begin{longtable}{L{2.5cm}L{5.1cm}L{3.5cm}L{3.6cm}}
+\toprule
+Score & Inputs, aggregation and formula & Proposed acceptance target & What it measures (and does not) \\
+\midrule
+\endhead
+Q1 Botanical morphology &
+Metrics M2--M9 (M1 silhouette capped at 15\% weight) averaged per species and
+stage after metric normalisation; species weighted equally; report per-species
+minimum and IQR across seeds. &
+$\ge 70/100$; no required species below $50$; coverage 100\% of required
+taxa. (Provisional.) &
+Whether mature/adult morphology and organ structure match reference
+envelopes. Does not measure aesthetics or renderer beauty. \\
+Q2 Species identity &
+Held-out seed classification on standardised mature-stage morphometric vector
+(nearest-centroid or linear discriminant; balanced accuracy) plus pairwise
+separation between required species and species-profile consistency; optional
+silhouette descriptor confirmation. &
+Balanced accuracy $\ge 85\%$; all required species recall $\ge 70\%$;
+pairwise centroid separation above within-species spread; coverage 100\%.
+(Provisional.) &
+Whether species are structurally distinguishable and not recoloured/shape-
+swapped archetypes. Not a substitute for absolute reference accuracy. \\
+Q3 Material realism &
+Organ descriptor matches (bark, wood, leaf veins/surface, petal, fruit,
+moss/lichen) averaged over the required organ set; consistency sweep score
+across distance/lighting/orientation; species-variant separation; seasonal/
+wetness consistency; procedural-only hard gate is a precondition. &
+$\ge 70/100$; procedural-only gate pass; all required organ families
+evaluable and each $\ge 50$; consistency sweeps within tolerance.
+(Provisional.) &
+Whether procedural surfaces reproduce measurable materials structure and stay
+consistent. Does not use visual preference or photographic runtime textures. \\
+Q4 Growth consistency &
+Metrics G1--G8 averaged with per-metric weights; stage continuity, allometry,
+hierarchy, roots, foliage, reproductive gating and identity retention;
+report per-species/minima. &
+$\ge 70/100$; G1 continuity, G7 maturity gating and G8 identity retention
+must pass hard sub-gates; coverage all species/stages. (Provisional.) &
+Whether development is biologically coherent and retains individual identity.
+Not absolute age timing accuracy unless reference ages verified. \\
+Q5 Environmental response &
+Metrics E1--E8 averaged; separate invariant/dynamic pass fraction and
+reference-calibrated fraction; species-ordering constraints checked. &
+$\ge 70/100$; invariant checks 100\%; all required responses evaluable;
+species-order constraints pass; coverage complete. (Provisional.) &
+Whether wind, gusts, stiffness, flutter, rain/moisture, season and drought
+behave bounded, species-specifically and recover. Not a fluid/structural
+physics validation beyond stated definitions. \\
+Q6 Ecosystem realism &
+Six scenarios weighted equally; each scenario score averages EC1--EC8 after
+normalisation against verified/provisional envelopes; report per-scenario
+and per-metric minima. &
+Overall $\ge 65/100$; no scenario below $50$; all scenario required taxa/
+guilds evaluable and present as required; coverage 100\%. (Provisional.) &
+Whether communities match expected composition, spatial pattern, cover,
+gaps, suitability and transitions. Reference envelopes provisional until
+verified. \\
+Q7 LOD stability &
+L1--L6 normalised scores (silhouette, foliage conservation, popping, shadow
+stability, temporal coherence, chunk continuity), worst-transition reported;
+performance cost handled separately in Q8. &
+$\ge 75/100$; no hard transition below threshold (e.g.\ silhouette IoU and
+coverage ratio targets in \Cref{sec:acceptance}); chunk/seam invariant pass;
+coverage all scenarios. (Provisional.) &
+Whether multiscale representations preserve appearance and temporal stability.
+Does not reward reducing visual quality. \\
+Q8 Rendering performance &
+Relative to matched same-hardware baseline on workloads W1--W7: weighted
+regression score across GPU frame time (40\%), CPU frame work (20\%),
+generation/load/chunk CPU time (10\%), SDF evaluation cost (10\%) and memory
+(20\%); report every workload separately and hard budget checks. &
+No workload exceeds individual regression budget (proposed: GPU median
+$\le +5\%$ for W1--W6, chunk/load $\le +10\%$, memory $\le +5\%$, no
+individual workload $> +10\%$); aggregate score $\ge 80/100$. (Provisional;
+calibrated to same-host repeat variance.) &
+Whether the candidate preserves engine performance. Never an absolute
+cross-GPU target; debug/release contexts are recorded separately. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Hard gates}
+
+The following are non-compensable: a failed hard gate rejects the candidate
+regardless of scores.
+\begin{enumerate}[nosep]
+  \item zero Vulkan validation errors, synchronization errors, device losses,
+  missing captures and failed ready-frame assertions in every validation run;
+  \item deterministic CPU reproduction (identical inputs produce identical
+  structural records/hashes; layer cache invalidation is correct) and
+  repeatable GPU captures within measured noise floor;
+  \item procedural-only botanical material audit passes; no reference imagery
+  or photographic texture enters runtime botanical materials/staging; no
+  runtime dependency on the test reference directory;
+  \item reference dataset integrity: schema-valid, source-provenanced records
+  for all required taxa; no hard threshold is derived from a silently
+  unverified/approximate value; report distinguishes provisional from
+  verified;
+  \item complete required coverage: all nine required taxa/groups (Cistus species
+  individually stratified), six ecosystem
+  scenarios, required organ families, five age stages, required LOD/camera
+  sweeps and all seven performance workloads are either evaluated or the
+  candidate is explicitly reported \emph{incomplete/not accepted};
+  \item deterministic generation flags preserved; no uncontrolled random
+  seed/runtime clock in evaluated inputs;
+  \item performance hard budgets pass on matched hardware (same host/build/
+  settings) and no workload count/workload definition was reduced to obtain a
+  speed-up;
+  \item repository rules: build warning-free, documentation updated with the
+  change (for implementation phases), and no existing regression suite broken.
+\end{enumerate}
+
+\subsection{Proposed acceptance thresholds by metric}
+
+The table below consolidates provisional per-metric gates referenced above.
+Thresholds in parentheses are calibration targets until verified reference
+data and repeat-noise measurements exist; they are not claims of achieved
+results.
+
+\begin{longtable}{L{3.0cm}L{5.2cm}L{3.2cm}L{3.3cm}}
+\toprule
+Domain & Sub-metric and proposed threshold & Evidence status & Failure consequence \\
+\midrule
+\endhead
+Morphology & M2--M9 ensemble median inside verified/provisional envelope; central 80\% seeds overlap envelope; at least 80\% of seed median metrics pass; M1 silhouette secondary. & Provisional \litref/\approxref; verify first. & Q1 reduction; required species below floor fails coverage gate. \\
+Identity & Balanced accuracy $\ge 85\%$ held-out seeds; per-species recall $\ge 70\%$; distinctness above within-species spread. & Derived metric; calibrate on baseline seeds. & Q2 fail and species-identity gate. \\
+Materials & Organ descriptor inside tolerance; cross-condition consistency within repeat-calibrated band; procedural-only hard gate. & Descriptor targets provisional; verify references. & Hard gate for procedural-only; organ missing $\Rightarrow$ not accepted. \\
+Growth & No discontinuity above calibrated threshold; height/DBH monotone; stage reproduction gate; identity similarity above between-seed baseline; no uniform-scaling-only pass. & Definitions fixed here; thresholds provisional. & Q4 / G1,G7,G8 hard sub-gates. \\
+Environment & Rest pose/boundedness/determinism pass; recovery residual within tolerance; species order constraints pass. & Invariants fixed; absolute ranges mostly \approxref. & Q5; invariant failure is hard for that response. \\
+Ecosystem & Scenario dominant guild/species present; canopy/understory/ground cover/gap/suitability/transition metrics in calibrated envelopes; chunk seams pass. & Composition/cover provisional; IFN6 check required. & Q6; missing scenario/taxon fails coverage gate. \\
+LOD/rendering & Silhouette IoU and foliage coverage at transitions inside calibrated band; no pop/shadow/seam failure above noise floor; full distance/moving sweeps run. & Calibrate on reference scenes. & Q7 / hard functional failure for seams, popping, shadow flicker. \\
+Performance & Matched-host regression budgets in Q8; zero invalid runs; workload counters unchanged unless declared. & Calibrate per host/session. & Hard budget failure rejects candidate. \\
+\bottomrule
+\end{longtable}
+
+\section{Implementation phases}
+\label{sec:phases}
+
+This section defines the future implementation sequence only. Each phase
+produces tests/data/tooling under the test-only directories, updates
+documentation as required by repository rules when implemented, and leaves the
+runtime free of reference dependencies. The phases are ordered so that later
+scores never rely on unbuilt measurement hooks.
+
+\begin{longtable}{L{0.8cm}L{3.5cm}L{5.0cm}L{4.4cm}}
+\toprule
+Phase & Deliverable & Work content (future, not this task) & Exit criteria / dependency \\
+\midrule
+\endhead
+0 & Reference dataset and schemas & Create \fpath{tests/reference/botany/} schema v1, source register, taxonomy map, nine taxon/group records (Cistus stratified by species) seeded with provisional envelopes/provenance, material descriptor/ecosystem placeholders, imagery manifest policy and dataset manifest hashing; add provenance/documentation checks. & Schema validates all records; every datum carries evidence/verification/source; no runtime path references dataset; verification queue documented. \\
+1 & CPU morphometric and growth driver & Implement test-only \code{BotanicalMetricRecord} export and M1--M9/G1--G8 evaluators over existing/new layered CPU outputs; integrate into standalone test driver/runner; deterministic seed ensemble and continuous-age sweep; add missing Cistus/rosemary profiles in companion implementation as needed. & Driver runs all required taxa/stages/seeds; records reproduce bit-identically; baseline (pre-botanical) metrics captured for comparison; missing hooks reported NE. \\
+2 & Material validation harness & Procedural-only audit; calibrated material swatch/organ capture rig; descriptor extraction helpers (colours, autocorrelation/scale, anisotropy, gloss/backlight, coverage); organ binding tests; distance/lighting/orientation/species/season sweeps. & All required organs either measured with provenance or NE; procedural-only scan test passes; geometry-neutral material update verified. \\
+3 & Growth and environmental response driver & Extend phase 1/2 with wind/gust/stiffness/flutter/rain/season/drought stimuli, fixed-step simulation readouts, recovery and drift tests; integrate Task 05/08 pose hooks; species-order checks. & All E1--E8 invariants and available reference checks run deterministically; missing pose/physiology hooks reported NE until implemented. \\
+4 & Deterministic visual regression & Extend validation/test scenes with fixed capture configurations and manifests; implement test-only tolerance calibration, mask/descriptor comparison helpers, A/B and scene captures, repeat-noise estimation and baseline JSON/update workflow. & Capture suite reproducible on named hardware; manifests complete; hard log checks pass; tolerances derived from repeats stored and reviewed. \\
+5 & Ecosystem scenario suite & Instantiate S1--S6 fixtures on existing ecosystem/climate/hydrology/world-generation fields; compute EC1--EC8 from CPU + calibrated renders; add diagnostic maps/JSON and scenario seed ensembles; add transition/chunk tests. & Six scenarios run deterministically at fixed plots/seeds; per-scenario reports with coverage/missing taxa; no seams/grid artefacts. \\
+6 & LOD and performance harness & Build distance and moving-camera sweep driver, L1--L9 metrics, benchmark workloads W1--W7, host/build/cache metadata collection, repetition statistics, peak-RSS/phase timers, JSON/scorecard writer; reuse \code{[Bench]} and \code{check_bench_log.py}. & All workloads and sweeps run with ready-frame/log guards; matched baseline comparison reproducible; no fabricated numbers; memory/timing sources documented. \\
+7 & Scoring, verification sign-off and gates & Implement score normalisation/report generator with eight separate scores, coverage/confidence badges, hard-gate checks, provisional/verified reference promotion workflow and baseline freeze; document results in reports and repository docs as required. & Full acceptance run produces auditable JSON/Markdown/LaTeX scorecard; verified source fields complete before declaring \emph{scientific} acceptance; provisional reports clearly labelled. \\
+\bottomrule
+\end{longtable}
+
+\section{Acceptance criteria}
+\label{sec:acceptance}
+
+A botanical implementation candidate is accepted for the requested
+``more realistic without sacrificing performance'' objective only when all of
+the following objective conditions hold in a documented run:
+\begin{enumerate}
+  \item \textbf{Reproducible evidence.} A run manifest records commit/build,
+  hardware/driver, scene/config/seed, reference dataset manifest hash,
+  environment controls, capture conditions, baseline/tolerance version and
+  raw log paths under \fpath{logs/botanical-validation/}; every figure in the
+  report is traceable to those files. Runs with missing logs/captures or
+  validation errors are invalid.
+  \item \textbf{Reference integrity.} All nine required taxa/groups (including Cistus
+  species and \emph{Salvia rosmarinus}/\emph{Rosmarinus officinalis}), all six
+  scenarios and all required organ families have schema-valid, source-tagged
+  records. The report explicitly states which values are verified versus
+  provisional/approximate; an unverified reference caps the claim to
+  \emph{provisional} and must not be described as scientifically accurate.
+  \item \textbf{Morphology.} Q1 meets its threshold with no required species
+  below floor and full coverage; every metric M2--M9 has raw values,
+  measurement method and comparison in the report; silhouette/images are
+  secondary, not the sole evidence.
+  \item \textbf{Species identity.} Q2 thresholds pass: required species are
+  distinguishable from held-out seeds and consistent with their own
+  references; profiles are not recoloured copies.
+  \item \textbf{Materials.} Procedural-only hard gate passes; all required
+  material families (bark, wood grain, leaf veins/surface, petal, fruit,
+  moss/lichen) are evaluable and meet Q3; consistency across distances,
+  lighting, orientations, species variants and seasons is demonstrated;
+  reference images never enter runtime assets/materials.
+  \item \textbf{Growth.} Q4 passes all stages; continuous-age continuity,
+  non-uniform progression, reproductive maturity gating and identity
+  retention are satisfied; no stage is a disconnected model swap or uniform
+  scale-only change.
+  \item \textbf{Environmental response.} Q5 passes with deterministic
+  fixed-step stimuli; wind, gust propagation, stiffness, flutter,
+  rain/moisture, seasonal transitions, drought and recovery are bounded,
+  species-differentiated and temporally stable; missing hooks are not
+  waived.
+  \item \textbf{Ecosystems.} Q6 passes all six scenarios with composition,
+  spatial distribution, canopy/understory/ground cover, gaps, ecological
+  suitability and habitat-transition metrics reported; chunk seams and
+  succession ordering pass.
+  \item \textbf{LOD and rendering.} Q7 passes distance/moving-camera sweeps:
+  silhouette/foliage conservation, no popping/shadow flicker/temporal
+  instability/chunk seams beyond calibrated tolerance, SDF evaluation cost and
+  memory reported.
+  \item \textbf{Performance.} Q8 passes matched-host regression budgets for
+  W1--W7 (individual plants, mixed vegetation, dense forest, ground cover,
+  animated vegetation, multiple LODs, large-world chunks), with repeatable
+  statistics (ready-frame window, repetitions, median/IQR/p95), unchanged
+  workload definitions/counters and no validation-instrumented run mixed into
+  timings.
+  \item \textbf{No hidden aggregate.} The final report presents all eight
+  scores separately with per-metric/sub-population breakdowns, coverage,
+  confidence/provisional labels and hard-gate status. Any failure or NE item
+  is visible; incomplete coverage means rejection, not partial pass.
+  \item \textbf{Regression discipline.} Existing tests and benchmarks still
+  pass (including tree/ecosystem/procedural-material suites), deterministic
+  hashes are preserved or intentionally versioned, and documentation/report
+  evidence follows repository rules.
+\end{enumerate}
+
+\subsection{Risks, assumptions and open verification items}
+
+\begin{itemize}
+  \item \textbf{Provisional botanical data.} Envelopes in
+  \Cref{sec:species-envelopes} are broad provisional literature/engineering
+  ranges; no independent measurement or page-level verification was performed
+  for this specification. Acceptance thresholds tied to them remain
+  provisional until flora/inventory verification. Missing quantitative data
+  for roots, branch-angle distributions and individual LAI proxy is an
+  explicit limitation.
+  \item \textbf{Engine coverage gaps.} Cistus species and rosemary are absent
+  from the baseline registries; \emph{Erica arborea} exists only as a Madeira
+  profile; the baseline leaf-card path depends on a photographic atlas;
+  organ-specific materials (veins, petals, fruit surfaces), branch structural
+  wind pose and drought physiology are companion-task features. Until those
+  exist, affected metrics are \emph{not evaluable}, not passes.
+  \item \textbf{Representation limits.} Baseline SDF foliage uses generic
+  ellipsoid leaf cells; leaf-level measurements must not treat card/atlas
+  pixels as species morphology. Metrics are specified so representation type
+  is recorded and non-comparable sources are excluded.
+  \item \textbf{Reference-image licensing and availability.} Licensed,
+  calibrated validation imagery may be unavailable for some taxa; the suite
+  remains structural/literature-driven and reports reduced coverage
+  confidence instead of substituting an image source.
+  \item \textbf{GPU non-determinism and host specificity.} GPU outputs and
+  timings vary by driver/host; tolerances are calibrated from repeat runs on
+  named hardware and performance is compared only on matched hosts/sessions.
+  No universal GPU target or fresh measurement is claimed here.
+  \item \textbf{Metric gaming and drift.} Scale-normalising too early,
+  dropping seeds/scenarios, widening tolerances or reporting a subset can
+  manufacture a false pass. The hard coverage/coverage-report rules,
+  baseline-change review, fixed count/workload guards, and per-species/
+  per-scenario minima mitigate this; future tests must keep raw values.
+  \item \textbf{Companion integration assumptions.} This specification assumes
+  Tasks 01--09 define layer/material/species/wind/ecosystem/ground-cover/LOD/
+  lab interfaces that expose deterministic CPU geometry/state and test-only
+  debug hooks; where a companion differs, its named contract is normative for
+  its subsystem and this suite adapts measurement drivers accordingly without
+  duplicating implementation.
+  \item \textbf{Resource cost.} Full seed ensembles $\times$ species $\times$
+  stages $\times$ camera sweeps $\times$ workloads are expensive. Phases
+  separate fast CPU contract runs, a compact mandatory visual regression
+  matrix and full precision/large-world benchmarks; reduced-budget runs must
+  be labelled and cannot be used for final reference acceptance.
+\end{itemize}
+
+\appendix
+
+\section{Existing controls and scripts reference for implementers}
+\label{app:controls}
+
+\begin{longtable}{L{5.2cm}L{9.9cm}}
+\toprule
+Control / tool (verified) & Use in the future suite \\
+\midrule
+\endhead
+\fpath{VULKAN_GRAPHICS_QUALITY=maximum} & Primary verification quality for every agent/headless capture and validation run; Minimal only as an explicitly paired isolation. \\
+\fpath{VULKAN_BENCH_EXIT_AFTER=N}, \fpath{VULKAN_HIDE_UI=1}, \fpath{VULKAN_NO_VIDEO=1} & Clean ready-frame exit and deterministic screenshot capture under isolated working directory. \\
+\fpath{VULKAN_WINDOW_WIDTH}, \fpath{VULKAN_WINDOW_HEIGHT} & Fixed capture resolution (64--8192; default 1280$\times$720). \\
+\fpath{VULKAN_CAMERA}, \fpath{VULKAN_CAMERA_PATH} & Fixed pose and deterministic static/pan/dolly/strafe camera paths. \\
+\fpath{VULKAN_TREE_VALIDATION_SPECIES}, \fpath{..._STAGE}, \fpath{..._VIEW}, \fpath{..._GROUND}, \fpath{VULKAN_GENERATE_SCENE=tree-lab-validation} & Existing species/stage/view validation scene selection and root-view ground control. \\
+\code{VULKAN_SEASON}, \code{VULKAN_WEATHER}, \code{VULKAN_TIME}, \code{VULKAN_SNOW*}, \code{VULKAN_RAIN*} & Seasonal/weather/lighting capture states. \\
+\fpath{VULKAN_WEATHER_PROFILE}, \fpath{VULKAN_SIM_DATE}, \fpath{VULKAN_SIM_TIME}, \fpath{VULKAN_SIM_SPEED}, \fpath{VULKAN_SIM_PAUSED}, \fpath{VULKAN_CLOUD_TIME} & Deterministic climate/phenology/cloud clock and simulation stepping. \\
+\fpath{VULKAN_NO_TREES}, \fpath{VULKAN_NO_VEG}, \fpath{VULKAN_NO_FOLIAGE}, \fpath{VULKAN_GRASS}, \fpath{VULKAN_GRASS_MODE}, \fpath{VULKAN_TREES_PER_FAMILY}, \fpath{VULKAN_TREE_SYNC_FOREST}, foliage card LOD/ranks & Workload/feature A/B controls and existing forest scaling; new test-only hooks are required for controlled wind/drought stimuli and exact LOD forcing if not exposed by Task 08. \\
+\code{VULKAN_BENCH_REPORT=1} + \code{[Bench]} + \fpath{scripts/check_bench_log.py} & Ready-frame GPU/CPU means, medians, p95 and pass attribution; frame-count gate. \\
+\fpath{scripts/test_*.sh}, \fpath{scripts/bench_*.sh}, \fpath{scripts/png_diff.py}, \fpath{scripts/png_region_stats.py} & Reusable test runner, benchmark, image-diff and region-statistics patterns/helpers; new comparison/mask/descriptor helpers stay test-only. \\
+\fpath{tests/tree_botanical_library_test.cpp}, \fpath{tests/tree_botanical_test.cpp}, \fpath{tests/tree_document_test.cpp}, \fpath{tests/procedural_tree_framework_test.cpp}, \fpath{tests/ecosystem_field_test.cpp}, \fpath{tests/procedural_material_test.cpp} & CPU contract bases to extend with reference-envelope, growth, material and ecosystem metric drivers. \\
+\bottomrule
+\end{longtable}
+
+\section{Requirement traceability}
+\label{app:traceability}
+
+\begin{longtable}{L{6.2cm}L{8.9cm}}
+\toprule
+Required deliverable / specific & Where specified \\
+\midrule
+\endhead
+1 Reference dataset architecture & \Cref{sec:reference-dataset} \\
+2 Species measurement schema + nine required taxa/groups characteristics & \Cref{sec:species,sec:species-schema,sec:species-envelopes} \\
+3 Morphological validation metrics (silhouette, H:W, crown volume/asymmetry, taper, branch distribution/angles, foliage density, leaf dimensions, roots) & \Cref{sec:morphology} (M1--M9) \\
+4 Procedural material validation (bark, wood, leaf veins/surface, petal, fruit, moss/lichen; distance/light/ orientation/species/season consistency; procedural-only) & \Cref{sec:materials} \\
+5 Growth validation (five stages, continuity, trunk/crown/branch/root/foliage/reproduction/identity) & \Cref{sec:growth} (G1--G8) \\
+6 Environmental response validation (wind, gusts, stiffness, flutter, rain/moisture, seasons, drought, recovery, temporal stability) & \Cref{sec:environmental} (E1--E8) \\
+7 Ecosystem benchmarks (six required scenarios; composition, distribution, canopy, understory, ground cover, gaps, suitability, transitions) & \Cref{sec:ecosystem} (S1--S6, EC1--EC8) \\
+8 LOD/rendering validation (silhouette/density conservation, popping, shadow, temporal coherence, chunk seams, SDF cost, GPU time, memory; distance/moving camera) & \Cref{sec:lod} (L1--L9) \\
+9 Automated visual regression (deterministic scenes/configs, manifest, tolerance methods) & \Cref{sec:visual-regression} \\
+10 Performance benchmarks (seven workloads; GPU/CPU/memory/workload; repeatability; no invented measurements) & \Cref{sec:performance} (W1--W7) \\
+11 Quality scoring (eight separate scores, transparent formulas, thresholds) + acceptance criteria & \Cref{sec:scoring,sec:acceptance} \\
+12 Implementation phases & \Cref{sec:phases} \\
+13 Hard constraints (docs/test architecture only, procedural-only, deterministic, no scientific claims without data, every metric defined) & \Cref{sec:scope,sec:constraints} and all sections \\
+\bottomrule
+\end{longtable}
+
+\section{Companion specification alignment}
+\label{app:companions}
+
+The following companion reports were located and read in the shared repository
+during Task 10 preparation. Implementation must treat each companion as
+normative for its own subsystem and reconcile names against source when they
+differ; Task 10 supplies the reference/measurement/regression layer over those
+contracts.
+
+\begin{longtable}{L{4.2cm}L{4.8cm}L{6.0cm}}
+\toprule
+Companion report (verified filename) & Owned contract relevant to Task 10 & Validation integration point \\
+\midrule
+\endhead
+\fpath{docs/botanical_vegetation_architecture_audit.tex} (Task 01) &
+Baseline audit and gap register M1--M17; no-photo/no-reconstruction constraints; proposed layered system, acceptance AC-01--AC-11. &
+Source facts for reused infrastructure; hard gates for procedural-only materials, no mesh reconstruction, SDF preservation and measured budgets feed \Cref{sec:materials,sec:scoring}. \\
+\fpath{docs/layered_botanical_architecture.tex} (Task 02) &
+Six layers A--F; layer profiles, `BotanicalAssembly`, deterministic layer seeds and cache keys; invalidation matrix; `BotanicalSurfaceFrame`; material domains/channels; per-layer LOD/wind; v3 documents; eight example species (cork oak, holm oak, olive, maritime pine, stone pine, strawberry tree, eucalyptus, tree heather). &
+Structural/growth metrics read layer results and hashes; material validation uses the frame/channel contract; LOD metrics test per-layer hand-offs; validation must also cover the Task 10 required Cistus and rosemary species via Layer F/ground-cover profiles. \\
+\fpath{docs/procedural_botanical_material_system.tex} (Task 03) &
+Procedural botanical material profiles, 256-byte sidecar + unchanged 288-byte base, instance/environment records, bark/wood/leaf/flower/fruit/cone/colony recipes, surface binding table/grid, proposed set-0 bindings 51--54 and appended `botanicalEnv` UBO; procedural-only invariant. &
+Organ descriptor targets, channel-response tests, distance/lighting/orientation sweeps and procedural-only audit map directly to these approved recipe/channel names; descriptor comparisons never import images into profiles. \\
+\fpath{docs/species_morphology_growth_engine.tex} (Task 04) &
+Persistent \code{GrowthState}/stable node and root IDs/checkpoints, species morphology programs (trunk/crown/branching/root), stage schedules, pipe thickening, persistent damage/cavities, deterministic coarse growth steps and identity preservation. &
+Growth continuity/identity metrics read stable IDs/checkpoints and progressive state; non-scalar stage and allometric checks map to its program/schedule contracts. \\
+\fpath{docs/vegetation_wind_weather_response.tex} (Task 05) &
+Four-scale wind hierarchy, \code{WindSpeciesProfile}, hierarchical wind rig/\code{BotanicalWindPose}, closed-form modal response, wet/snow/phenology coupling, deterministic element IDs/leaf drop, test-only deformation readout and CPU/GPU validation criteria. &
+E1--E4 and E6 measures consume its readout/fields; its deterministic clock, phase/pose continuity and zero-wind/species-order invariants are direct reference checks. \\
+\fpath{docs/forest_ecosystem_biome_generator.tex} (Task 06) &
+Six-level biome--habitat--community--stand--plant--stratum hierarchy; default-off \fpath{terrainConfig.forestEcosystem}; deterministic variable-radius blue-noise/cluster placement; bounded light/water/nutrient/competition, dispersal/regeneration, gap/disturbance (drought, fire proxy, storm, flood, grazing, human, abandonment); terrain gates/SDF contact; chunk cache/LRU/background synthesis; five worked communities mapped to Task 10 S1--S6. &
+Ecosystem scenarios S1--S6 and EC1--EC8 reuse its deterministic fixtures, chunk snapshots and fuzz gates; its recorded holm-oak id mismatch and montane-pine profile caveat are mandatory regressions before scoring. \\
+\fpath{docs/ground_cover_microvegetation_system.tex} (Task 07) &
+Layer F \code{GroundCoverSystem}: source-annotated \fpath{GroundSpeciesProfile} catalogue (grasses, wildflowers, ferns, moss/lichen colonies, low plants, forest-floor debris; Cistus species, Lavandula, Salvia rosmarinus/Rosmarinus officinalis, Thymus, Asphodelus, Pteridium, Erica arborea included), community, competition and carrying-cover solver, world-cell blue-noise/cluster placement, SDF GroundCover (15) and GroundDebris (16) primitives, procedural ground materials, fine-vs-shrub environmental response, forest-floor single-authority coupling, five-band LOD and Ground Cover editor. &
+Ground-cover ecosystem metrics (EC4/EC5), Cistus/rosemary validation, ground-cover distance/moving-camera, dense and chunk tests consume this Layer F contract; GC1--GC12 define direct test hooks. \\
+\fpath{docs/botanical_lod_multiscale_representation.tex} (Task 08) &
+R0--R7 multi-scale ladder; species/habit \fpath{BotanicalSpeciesLodPolicy}; projected-error selector reusing \code{SdfLodSelector} with hysteresis/boundary consistency; \fpath{BotanicalIdentitySignature} and \fpath{BotanicalCoverageStats}; ID-stable thinning and clamped coverage compensation; SDF proxy templates via SDF compression template/LOD path; bounded complementary-dither overlap; per-view-role masks and shadow proxies; L0--L7 phases. &
+L1--L9 definitions and W1--W7 workloads are the measurement layer for its contracts; its hard gates (identity, no density collapse, no canonical rebuilds on LOD, SDF/bounds correctness), proposed coverage band 0.90--1.10 and hysteresis 0.10--0.20 align with the thresholds here. \\
+\fpath{docs/unified_botanical_lab_editor.tex} (Task 09) &
+\code{botanical-lab} scene/workspace, shared model, \fpath{.vkbotany}, \fpath{.vkbotmat}, \fpath{.vkbotcond} and \fpath{.vkbotlab} documents, deterministic playback/capture conditions, comparison sets, LOD freeze/diagnostics, command/effect test registry and Maximum-mode headless test matrix. &
+Visual regression should reuse lab conditions/playback/camera bookmarks and LOD freeze rather than a parallel capture framework; `.vkbotcond`-style fixed conditions can feed the environmental-response and LOD sweeps. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Companion verification status.} All nine prerequisite reports were
+located under \fpath{docs/}, read in full, and integrated against source during
+Task 10 preparation. The Task 04/05/06/07/08 contracts map directly to
+\Cref{sec:growth,sec:environmental,sec:ecosystem,sec:lod} as described above.
+Because companion agents and concurrent implementation commits advanced the
+shared worktree while reports were being finalized, implementation must
+re-check final file contents/commits and source symbols before coding; this
+specification contains no fabricated companion content and no unmeasured
+engine result.
+
+\end{document}
+
