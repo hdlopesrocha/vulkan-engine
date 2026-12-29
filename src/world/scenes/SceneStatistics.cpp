@@ -10,6 +10,7 @@
 #include "src/geometry/octree/ChildBlock.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/OctreeNodePayload.hpp"
+#include "src/core/memory/MemoryDiagnostics.hpp"
 #include "src/world/scenes/Scene.hpp"
 #include "src/world/layers/Layer.hpp"
 #include "src/world/layers/LayerImpostor.hpp"
@@ -79,6 +80,7 @@ SceneStatistics SceneStatistics::collect(const Scene& scene) {
                     countNodesLocked(octree->root, *octree->allocator);
                 const OctreeNodePayloadPoolStats pool =
                     octree->allocator->payloadPoolStats();
+                const OctreeMemoryStats memory = octree->memoryStats();
                 entry.octreeNodes = nodes;
                 // Node headers + interned per-corner payloads + child blocks
                 // (one block per internal node).
@@ -87,6 +89,11 @@ SceneStatistics SceneStatistics::collect(const Scene& scene) {
                     nodes * static_cast<uint64_t>(sizeof(OctreeNode)) +
                     pool.uniquePayloads * static_cast<uint64_t>(sizeof(OctreeNodePayload)) +
                     internal * static_cast<uint64_t>(sizeof(ChildBlock));
+                entry.octreeReservedBytes = memory.reservedBytes;
+                entry.octreeUsedBytes = memory.usedBytes;
+                entry.octreePayloadUnique = memory.payloadUnique;
+                entry.octreeSharedBytesSaved = memory.payloadSharedBytesSaved;
+                entry.octreeBudgetDeniedCount = memory.budgetDeniedCount;
             }
         }
 
@@ -114,6 +121,10 @@ SceneStatistics SceneStatistics::collect(const Scene& scene) {
 
         stats.octreeNodes += entry.octreeNodes;
         stats.octreeMemoryBytes += entry.octreeMemoryBytes;
+        stats.octreeReservedBytes += entry.octreeReservedBytes;
+        stats.octreeUsedBytes += entry.octreeUsedBytes;
+        stats.octreeSharedBytesSaved += entry.octreeSharedBytesSaved;
+        stats.octreeBudgetDeniedCount += entry.octreeBudgetDeniedCount;
         stats.impostorMemoryBytes += entry.impostorMemoryBytes;
         stats.foliageMemoryBytes += entry.foliageMemoryBytes;
         stats.layers.push_back(std::move(entry));

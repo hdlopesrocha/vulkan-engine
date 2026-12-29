@@ -11,6 +11,8 @@
 #include "src/geometry/sdf/primitives/HeightMapDistanceFunction.hpp"
 #include "src/geometry/octree/Octree.hpp"
 
+class MemoryBudgetController;
+
 class Settings;
 
 // Camera-following terrain for the procedural Main scene.
@@ -58,6 +60,12 @@ public:
     bool hasPending() const { return pending_; }
     Octree& opaqueLayer() const { return opaqueLayer_; }
 
+    // Optional external budget controller; when null the opaque layer's
+    // controller is used, so admission still follows the octree budget.
+    void setMemoryBudgetController(MemoryBudgetController* controller) {
+        memoryBudgetController_ = controller;
+    }
+
     // Generates one heightmap volume around the pending camera position when
     // the octree frontier there is still empty. Returns true when octree
     // content was applied (the host must then dispatch that layer's change
@@ -99,4 +107,6 @@ private:
 
     bool pending_ = false;
     glm::vec3 pendingCenter_{0.0f};
+    MemoryBudgetController* memoryBudgetController_ = nullptr;
+    std::uint64_t generatedRegionCount_ = 0;
 };

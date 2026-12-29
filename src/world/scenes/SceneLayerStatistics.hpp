@@ -14,6 +14,13 @@ struct SceneLayerStatistics {
     bool hasOctree = false;
     uint64_t octreeNodes = 0;
     uint64_t octreeMemoryBytes = 0;
+    // Actual slab-allocator capacity/used bytes and budget diagnostics
+    // reported by Octree::memoryStats() (Task 27).
+    uint64_t octreeReservedBytes = 0;
+    uint64_t octreeUsedBytes = 0;
+    uint64_t octreePayloadUnique = 0;
+    uint64_t octreeSharedBytesSaved = 0;
+    uint64_t octreeBudgetDeniedCount = 0;
     uint64_t impostorInstances = 0;
     uint64_t impostorMemoryBytes = 0;
     uint64_t foliageTransforms = 0;

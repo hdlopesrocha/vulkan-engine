@@ -18,6 +18,11 @@ public:
     std::string sceneType;
     uint64_t octreeNodes = 0;
     uint64_t octreeMemoryBytes = 0;
+    uint64_t octreeReservedBytes = 0;
+    uint64_t octreeUsedBytes = 0;
+    uint64_t octreeSharedBytesSaved = 0;
+    uint64_t octreeBudgetDeniedCount = 0;
+    std::string memoryDiagnosticsJson;
     uint64_t impostorMemoryBytes = 0;
     uint64_t foliageMemoryBytes = 0;
     uint64_t processMemoryBytes = 0;

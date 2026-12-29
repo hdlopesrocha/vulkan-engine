@@ -13,6 +13,9 @@
 #include "src/world/scenes/BiomeForestBuildSettings.hpp"
 #include "src/world/scenes/BiomeTreeModel.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
+#include "src/core/memory/MemoryReclaimProvider.hpp"
+
+class MemoryBudgetController;
 
 namespace tree {
 struct TreeParameters;
@@ -34,15 +37,30 @@ namespace sceneforest {
 // Thread-safe: GlobalTrees builds on its background thread while a content
 // loader may request the same cache on the build thread. Per-key builds are
 // synchronized; cancellation removes any in-flight key and returns null.
-class BiomeTreeCache {
+class BiomeTreeCache : public MemoryReclaimProvider {
 public:
     static constexpr size_t kLayerCount =
         treebiome::kFamilyCount * treebiome::kGenerations;
     using ModelSet = std::array<BiomeTreeModel, kLayerCount>;
 
     BiomeTreeCache() = default;
+    ~BiomeTreeCache() override;
     BiomeTreeCache(const BiomeTreeCache&) = delete;
     BiomeTreeCache& operator=(const BiomeTreeCache&) = delete;
+
+    // Register this cache as a reconstructible reclaim provider. Non-owning.
+    void setMemoryBudgetController(MemoryBudgetController* controller);
+
+    const char* memoryReclaimName() const override;
+    MemorySubsystem memoryReclaimSubsystem() const override;
+    MemoryCategory memoryReclaimCategory() const override {
+        return MemoryCategory::ReconstructibleDerived;
+    }
+    std::uint64_t memoryReclaimableBytes() const override;
+    std::uint64_t memoryCacheBytes() const override;
+    std::uint64_t memoryCacheEntries() const override;
+    MemoryReclaimProvider::Result memoryReclaim(
+        std::uint64_t targetBytes, bool urgent) override;
 
     // Returns the shared model set, building it on first use. `cancel` may be
     // null. Returns null if the build was cancelled/failed; a later call may
@@ -85,6 +103,13 @@ private:
     std::unordered_map<std::uint64_t, std::shared_ptr<const BiomeTreeModel>>
         modelCache_;
     std::unordered_set<std::uint64_t> buildingModels_;
+    std::unordered_map<std::uint64_t, std::uint64_t> modelLastUse_;
+    MemoryBudgetController* memoryBudgetController_ = nullptr;
+    std::uint64_t useTick_ = 0;
+
+    std::shared_ptr<const BiomeTreeModel> trackModel(
+        std::shared_ptr<BiomeTreeModel> model);
+    static std::uint64_t estimateModelBytes(const BiomeTreeModel& model);
 };
 
 } // namespace sceneforest

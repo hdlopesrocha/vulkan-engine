@@ -19,6 +19,7 @@
 #include "src/world/trees/TreeImpostor.hpp"
 #include "src/world/trees/document/TreeDocument.hpp"
 #include "src/world/trees/document/TreeDocumentLibrary.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 
 namespace sceneforest {
 namespace {
@@ -144,6 +145,125 @@ std::uint64_t BiomeTreeCache::modelSetKey(const BuildSettings& settings) const {
     return key;
 }
 
+BiomeTreeCache::~BiomeTreeCache() {
+    if (memoryBudgetController_)
+        memoryBudgetController_->unregisterReclaimProvider(this);
+}
+
+void BiomeTreeCache::setMemoryBudgetController(MemoryBudgetController* controller) {
+    if (memoryBudgetController_ == controller) return;
+    if (memoryBudgetController_)
+        memoryBudgetController_->unregisterReclaimProvider(this);
+    memoryBudgetController_ = controller;
+    if (memoryBudgetController_)
+        memoryBudgetController_->registerReclaimProvider(this);
+}
+
+const char* BiomeTreeCache::memoryReclaimName() const {
+    return "BiomeTreeCache models";
+}
+
+MemorySubsystem BiomeTreeCache::memoryReclaimSubsystem() const {
+    return MemorySubsystem::Vegetation;
+}
+
+std::uint64_t BiomeTreeCache::estimateModelBytes(const BiomeTreeModel& model) {
+    std::uint64_t bytes = sizeof(BiomeTreeModel);
+    if (model.tree) {
+        bytes += model.tree->stats.nodes * 96ull +
+                 model.tree->stats.segments * 96ull +
+                 model.tree->stats.foliageClusters * 128ull;
+    }
+    if (model.atlas) {
+        bytes += model.atlas->atlas.capacity() +
+                 model.atlas->normalAtlas.capacity();
+        for (const auto& mip : model.atlas->mips) bytes += mip.capacity();
+        bytes += sizeof(LayerImpostorAtlas);
+    }
+    return bytes;
+}
+
+std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::trackModel(
+    std::shared_ptr<BiomeTreeModel> model) {
+    if (!model) return {};
+    if (!memoryBudgetController_) {
+        return model;
+    }
+    const std::uint64_t bytes = estimateModelBytes(*model);
+    MemoryBudgetController* controller = memoryBudgetController_;
+    controller->accounting().recordAllocation(
+        bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+        MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+    std::shared_ptr<BiomeTreeModel> owner = std::move(model);
+    return std::shared_ptr<const BiomeTreeModel>(
+        owner.get(), [controller, bytes, owner](const BiomeTreeModel*) mutable {
+            controller->accounting().recordDeallocation(
+                bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+                MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+            owner.reset();
+        });
+}
+
+std::uint64_t BiomeTreeCache::memoryCacheBytes() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::uint64_t total = 0;
+    for (const auto& [key, model] : modelCache_) {
+        (void)key;
+        if (model) total += estimateModelBytes(*model);
+    }
+    return total;
+}
+
+std::uint64_t BiomeTreeCache::memoryCacheEntries() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return modelCache_.size();
+}
+
+std::uint64_t BiomeTreeCache::memoryReclaimableBytes() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::uint64_t total = 0;
+    for (const auto& [key, model] : modelCache_) {
+        if (!model || buildingModels_.count(key) != 0u) continue;
+        if (model.use_count() == 1) total += estimateModelBytes(*model);
+    }
+    return total;
+}
+
+MemoryReclaimProvider::Result BiomeTreeCache::memoryReclaim(
+    std::uint64_t targetBytes, bool urgent) {
+    (void)urgent;
+    MemoryReclaimProvider::Result result;
+    std::lock_guard<std::mutex> lock(mutex_);
+    struct Candidate {
+        std::uint64_t key;
+        std::uint64_t lastUse;
+        std::uint64_t bytes;
+    };
+    std::vector<Candidate> candidates;
+    for (const auto& [key, model] : modelCache_) {
+        if (!model || buildingModels_.count(key) != 0u) continue;
+        if (model.use_count() != 1) continue; // external/pinned reference
+        const auto it = modelLastUse_.find(key);
+        candidates.push_back({key, it == modelLastUse_.end() ? 0u : it->second,
+                              estimateModelBytes(*model)});
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) {
+                  return a.lastUse < b.lastUse;
+              });
+    for (const Candidate& candidate : candidates) {
+        if (targetBytes != 0 && result.bytesFreed >= targetBytes) break;
+        const auto it = modelCache_.find(candidate.key);
+        if (it == modelCache_.end()) continue;
+        const std::uint64_t bytes = candidate.bytes;
+        modelCache_.erase(it);
+        modelLastUse_.erase(candidate.key);
+        result.bytesFreed += bytes;
+        ++result.entriesEvicted;
+    }
+    return result;
+}
+
 std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildModel(
     const tree::TreeParameters& params, float worldHeight,
     treebiome::Family family, const BuildSettings& settings,
@@ -153,6 +273,7 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildModel(
     for (;;) {
         std::unique_lock<std::mutex> lock(mutex_);
         if (const auto it = modelCache_.find(key); it != modelCache_.end()) {
+            modelLastUse_[key] = ++useTick_;
             return it->second;
         }
         if (buildingModels_.count(key) != 0u) {
@@ -196,11 +317,15 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildModel(
                       << std::endl;
         }
 
+        std::shared_ptr<const BiomeTreeModel> tracked = trackModel(std::move(built));
         lock.lock();
-        if (built) modelCache_[key] = built;
+        if (tracked) {
+            modelCache_[key] = tracked;
+            modelLastUse_[key] = ++useTick_;
+        }
         buildingModels_.erase(key);
         cv_.notify_all();
-        return built;
+        return tracked;
     }
 }
 
@@ -213,6 +338,7 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildAuthoredModel(
     for (;;) {
         std::unique_lock<std::mutex> lock(mutex_);
         if (const auto it = modelCache_.find(key); it != modelCache_.end()) {
+            modelLastUse_[key] = ++useTick_;
             return it->second;
         }
         if (buildingModels_.count(key) != 0u) {
@@ -257,11 +383,15 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildAuthoredModel(
                       << std::endl;
         }
 
+        std::shared_ptr<const BiomeTreeModel> tracked = trackModel(std::move(built));
         lock.lock();
-        if (built) modelCache_[key] = built;
+        if (tracked) {
+            modelCache_[key] = tracked;
+            modelLastUse_[key] = ++useTick_;
+        }
         buildingModels_.erase(key);
         cv_.notify_all();
-        return built;
+        return tracked;
     }
 }
 

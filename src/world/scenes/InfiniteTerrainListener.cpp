@@ -14,6 +14,7 @@
 #include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
 #include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "src/core/settings/Settings.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 
 namespace {
 
@@ -82,8 +83,27 @@ bool InfiniteTerrainListener::isTerrainLoadedAt(float x, float z) const {
 
 bool InfiniteTerrainListener::applyPending() {
     if (!pending_) return false;
+    if (!settings_.infiniteTerrainEnabled) {
+        pending_ = false;
+        return false;
+    }
+
+    MemoryBudgetController* controller =
+        memoryBudgetController_ != nullptr
+            ? memoryBudgetController_
+            : opaqueLayer_.memoryBudgetController();
+    if (controller != nullptr) {
+        const MemoryWorkloadPolicy policy = controller->workloadPolicy();
+        if (!policy.allowNonEssentialStreaming ||
+            policy.level == MemoryPressureLevel::High ||
+            policy.level == MemoryPressureLevel::Critical) {
+            // Defer non-essential terrain streaming while preserving the
+            // pending camera request for a later frame; nothing is dropped or
+            // corrupted and the existing world stays responsive.
+            return false;
+        }
+    }
     pending_ = false;
-    if (!settings_.infiniteTerrainEnabled) return false;
 
     const float radius = clampedRadius(settings_);
 
@@ -134,9 +154,35 @@ bool InfiniteTerrainListener::applyPending() {
 
     // Add only: a union with the existing tree. This is what guarantees that
     // previously stamped terrain, props, islands and brush edits are kept.
+    const OctreeMemoryStats beforeStats = opaqueLayer_.memoryStats();
     opaqueLayer_.apply(
         AddSignedDistanceOperation(), terrain, landBrush, painter,
         tileSize_, Simplifier(0.05f), updateHandler_, deleteHandler_);
+    const OctreeMemoryStats afterStats = opaqueLayer_.memoryStats();
+    if (controller != nullptr) {
+        char regionKey[96];
+        const float cell = radius > 1.0f ? radius : 1.0f;
+        const int rx = static_cast<int>(std::floor(pendingCenter_.x / cell));
+        const int rz = static_cast<int>(std::floor(pendingCenter_.z / cell));
+        std::snprintf(regionKey, sizeof(regionKey), "infinite-terrain:%d:%d",
+                      rx, rz);
+        const MemoryRegionId regionId = memoryRegionIdFromKey(regionKey);
+        MemoryRegionResidency::RegionRecord record;
+        record.id = regionId;
+        record.subsystem = MemorySubsystem::Octree;
+        record.category = MemoryCategory::AuthoritativeWorld;
+        record.authoritative = true;
+        record.bytes = afterStats.reservedBytes > beforeStats.reservedBytes
+                           ? afterStats.reservedBytes - beforeStats.reservedBytes
+                           : 0;
+        record.minX = pendingCenter_.x - radius;
+        record.maxX = pendingCenter_.x + radius;
+        record.minZ = pendingCenter_.z - radius;
+        record.maxZ = pendingCenter_.z + radius;
+        controller->regionResidency().registerRegion(record, false);
+        controller->regionResidency().recordLoaded(regionId, record.bytes);
+        ++generatedRegionCount_;
+    }
 
     std::cout << "\tinfinite terrain: stamped volume r=" << radius
               << " around (" << pendingCenter_.x << ", "

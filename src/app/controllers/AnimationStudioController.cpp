@@ -4229,6 +4229,10 @@ void AnimationStudioController::writeMp4ExportStats(const std::string& videoPath
     w.key("gpuMemoryUsageBytes"); w.integer(static_cast<long long>(sceneStats.gpuMemoryUsageBytes));
     w.key("gpuMemoryBudgetBytes"); w.integer(static_cast<long long>(sceneStats.gpuMemoryBudgetBytes));
     w.key("octreeMemoryBytes"); w.integer(static_cast<long long>(sceneStats.octreeMemoryBytes));
+    w.key("octreeReservedBytes"); w.integer(static_cast<long long>(sceneStats.octreeReservedBytes));
+    w.key("octreeUsedBytes"); w.integer(static_cast<long long>(sceneStats.octreeUsedBytes));
+    w.key("octreeSharedBytesSaved"); w.integer(static_cast<long long>(sceneStats.octreeSharedBytesSaved));
+    w.key("octreeBudgetDeniedCount"); w.integer(static_cast<long long>(sceneStats.octreeBudgetDeniedCount));
     w.key("impostorMemoryBytes"); w.integer(static_cast<long long>(sceneStats.impostorMemoryBytes));
     w.key("foliageMemoryBytes"); w.integer(static_cast<long long>(sceneStats.foliageMemoryBytes));
     w.endObject();
