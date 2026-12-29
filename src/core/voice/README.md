@@ -50,3 +50,5 @@ Voice identity engine: [identity/README.md](identity/README.md) (report: [docs/r
 Real-time streaming speech engine: [streaming/README.md](streaming/README.md) (report: [docs/real_time_speech_streaming_audio_engine.tex](../../../docs/real_time_speech_streaming_audio_engine.tex)).
 
 Coarticulation and phonetic transitions: [coarticulation/README.md](coarticulation/README.md) (report: [docs/real_time_speech_coarticulation.tex](../../../docs/real_time_speech_coarticulation.tex)).
+
+Glottal source and excitation model: [glottal/README.md](glottal/README.md) (report: [docs/real_time_speech_glottal_source.tex](../../../docs/real_time_speech_glottal_source.tex)).

@@ -1,0 +1,168 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage{booktabs}\usepackage{array}\usepackage{xcolor}\usepackage{listings}\usepackage{amsmath}\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Glottal Source and Vocal-Fold-Inspired Excitation Model},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.35em}
+\title{\textbf{Vulkan Engine --- Glottal Source and Vocal-Fold-Inspired Excitation Model}\\[3pt]
+\large Compact LF-Inspired Flow Derivative, Tilt, Breathiness and Cycle Variation}
+\author{Henrique Lopes Rocha\\[2pt]\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Audit of the pre-existing excitation path}
+Before this phase \code{FormantSynthesizer} embedded an inline excitation:
+phase advanced at the planned F0, a single raised-sine flow pulse
+\code{sin(pi*u)^p} over an open phase, a one-sample difference for the
+derivative, deterministic 37/71\,Hz-style cycle variation from a xorshift PRNG,
+and a direct white-noise breath term added into the cascade. That source was
+simple and already stateful across blocks, but had no separate open/closing
+phase asymmetry, no controllable spectral-tilt filter, no explicit voicing/
+jitter parameter set, and breathiness was unrestricted white noise rather than
+a shaped aspiration component. Formant filters, prosody F0 contours, voice
+identity controls (brightness/breathiness/roughness/voicingStrength),
+coarticulation and the streaming worker/ring/callback pipeline were already in
+place and are reused unchanged.
+
+\section{Selected model and formulation}
+The new \fpath{src/core/voice/glottal/} module implements a compact
+LF-inspired glottal flow/derivative model, not a physiological simulation.
+For phase $\phi\in[0,1)$, open quotient $O\in[0.35,0.85]$, closing share
+$C\in[0.20,0.75]$ of the open phase, opening duration $T_o=O(1-C)$ and
+closing duration $T_c=OC$:
+\begin{equation}
+g(\phi)=\begin{cases}
+\sin^2\!\left(\dfrac{\pi\phi}{2T_o}\right), & 0\le\phi<T_o,\\[4pt]
+\cos\!\left(\dfrac{\pi(\phi-T_o)}{2T_c}\right), & T_o\le\phi<O,\\[4pt]
+0, & O\le\phi<1.
+\end{cases}
+\end{equation}
+The excitation is the discrete derivative $d[n]=g(\phi_n)-g(\phi_{n-1})$,
+which is zero in the closed phase and has a sharper negative closing pulse
+when $C$ is smaller. Because closing uses a cosine (not squared) it reaches
+zero with nonzero slope at closure, producing realistic broadband closure
+excitation; the derivative discontinuity at closure is the intended glottal
+excitation rather than an output click (formant filtering and the 1-pole
+amplitude smoother shape it, and output remains finite/bounded).
+A first-order low-pass state $l[n]=l[n-1]+c_t(d[n]-l[n-1])$ with cutoff
+$\approx1$\,kHz at 48\,kHz forms a bounded tilt blend:
+\begin{equation}
+d_{\text{tilt}}[n]=(1-0.85\,T)\,d[n]+0.85\,T\,l[n],
+\end{equation}
+where $T\in[0,1]$ is \code{spectralTilt} (0 bright/least rolloff, 1 dark).
+The voiced return is $d_{\text{tilt}}\cdot\text{cycleAmp}\cdot
+\text{voicingStrength}$. Cycle-to-cycle variation updates deterministic
+xorshift samples only on phase wrap:
+$F_0^{\text{scale}}=1+0.008\,J\,r_1$ (jitter $J\in[0,1]$) and
+$A^{\text{scale}}=1+0.18\,R\,r_2$ (roughness $R\in[0,1]$), bounded and
+seed-reproducible. Pitch comes only from the existing prosody/F0 path.
+
+\paragraph{Aspiration noise separation.}
+A second deterministic xorshift stream generates white noise, band-shaped by
+a 300\,Hz one-pole high-pass and 4.5\,kHz one-pole low-pass, then scaled by
+breathiness, voicing strength and a conservative factor; it is returned via a
+separate output parameter and summed into the vocal-tract cascade input next
+to the periodic derivative. Periodic voicing and aspiration are therefore
+conceptually separate, deterministic and independently testable; breathiness
+does not alter the periodic derivative samples.
+
+\section{Bounded source parameters}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.22\linewidth}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}}
+\toprule
+\textbf{Parameter} & \textbf{Default} & \textbf{Range} & \textbf{Effect / mapping} \\
+\midrule
+\endhead
+\code{openQuotient} & 0.62 & 0.35--0.85 & Open-phase fraction of cycle; wider = longer active pulse. From voice brightness $0.70-0.16b$. \\
+\code{closingPhaseRatio} & 0.45 & 0.20--0.75 & Closing share of open phase; smaller = sharper negative derivative. From brightness $0.52-0.14b$. \\
+\code{spectralTilt} & 0.50 & 0--1 & 0 bright, 1 dark; first-order low-pass blend of derivative. From $1-b$. \\
+\code{voicingStrength} & 1.0 & 0--1 & Scales voiced derivative; 0 yields zero voiced output. Passed through. \\
+\code{breathiness} & 0.10 & 0--1 & Scales shaped aspiration noise only. Passed through. \\
+\code{jitter} & 0.05 & 0--1 & Bounded per-cycle F0 perturbation ($\pm0.8\%$ at 1). From voice roughness. \\
+\code{roughness} & 0.05 & 0--1 & Bounded per-cycle amplitude perturbation ($\pm18\%$ at 1). From voice roughness. \\
+\bottomrule
+\end{longtable}
+\code{sanitize()} clamps non-finite/out-of-range values; \code{valid()} rejects
+invalid ranges. Grouping keeps source controls compact and non-redundant:
+\code{fromVoice()} derives tilt/open/closing from the existing
+\code{FormantVoice.spectralBrightness} and jitter/roughness from
+\code{roughness}, passing breathiness/voicingStrength through; no duplicate
+identity fields or gender assumptions are added.
+
+\section{Integration with synthesis, prosody, coarticulation and streaming}
+\code{FormantSynthesizer} now contains a persistent \code{GlottalSourceModel}
+in its per-instance state; \code{prepare()} resets it with a deterministic seed
+derived from the plan, and every render sample obtains the current smoothed
+voice-derived \code{GlottalSourceParams}, advances the source with the planned
+F0, receives shaped aspiration, gates both by the smoothed phoneme voicing
+level and feeds the existing four-resonator cascade/noise branch. F0 continues
+to come exclusively from prosody pitch contours/voice base pitch; phase is
+never reset at block or phoneme boundaries, only on prepare/reset. Mid-utterance
+voice profile changes (Prompt 05) smoothly change source parameters through the
+already smoothed \code{voice_} fields. Coarticulation transition scales still
+control voicing/noise smoothing; silence/stop closures gate voicing to near
+zero while phase keeps advancing deterministically so voiced onsets start
+without allocation or state reset. Streaming workers own independent
+\code{FormantSynthesizer}/\code{GlottalSourceModel} instances per character;
+the audio callback still only mixes precomputed blocks and never touches the
+source model. No allocation, locks, logging or I/O occur in the glottal/synth
+render path.
+
+\section{Tests and actual results}
+Runner: \code{scripts/test_glottal_source.sh} compiles frontend, prosody,
+coarticulation, formant, glottal, identity, streaming and WAV modules with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread} and runs
+\fpath{tests/glottal_source_test.cpp}. Actual result:
+\begin{lstlisting}
+PASS checks=60 failures=0
+\end{lstlisting}
+Coverage: parameter validation/clamping and voice mapping; pulse period/F0
+accuracy at 90/120/180/240\,Hz (peak-period and autocorrelation); boundary F0
+40/700\,Hz finite; determinism same seed and seed-sensitivity with variation;
+smooth 100$\rightarrow$200\,Hz glide period/cycle count and arbitrary chunk
+equality/phase continuity; open-quotient active-pulse width; closing-phase
+sharpness (smaller ratio gives larger negative peak); monotonic spectral tilt
+(measured first-difference/RMS ratio 0.0869 $\rightarrow$ 0.0593
+$\rightarrow$ 0.0369 for tilt 0/0.5/1); breathiness adds shaped aspiration
+without changing voiced samples; zero voicing yields silence; synthesized
+vowel F0 tracks 110/190\,Hz voices; synthesized +12-semitone glide raises
+F0; block-size invariance (64/480/one-shot); finite bounded voiced/unvoiced
+and pause synthesis with no abnormal step; deterministic repeat; independent
+concurrent speaker states; cancellation silence and clean restart matching
+fresh render; 20-second varied-F0 generation finite/bounded; streaming engine
+integration; and a 5-run time-to-first-block measurement.
+
+\paragraph{Listening material and limitations.}
+Diagnostic WAVs generated under
+\fpath{logs/real-time-speech-glottal-source/diagnostic/}:
+\code{vowel\_90.wav}, \code{vowel\_140.wav}, \code{vowel\_240.wav},
+\code{pitch\_glide.wav}, \code{raw\_glottal\_tilt0/1/2.wav},
+\code{breath\_0/1/2.wav}, \code{voiced\_unvoiced\_sequence.wav}. No subjective
+listening evaluation was performed in the automated run; signal tests do not
+prove naturalness or humanness. The smooth flow model still lacks true LF
+return-phase control, vocal-fold collision noise and a physical aspiration
+turbulence model; pulses are not band-limited via oversampling, so very high
+F0 may produce some aliasing; the source remains behind the existing reduced
+vocal-tract filter.
+
+\paragraph{Measured performance (host-specific).}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2},
+single-threaded, 48\,kHz, 9 iterations. Direct glottal source: 1.565\,ms per
+second of audio, 32.6\,ns/sample. Full sentence synthesis
+(``Hello, world! The quick brown fox jumps over the lazy dog.'', planned
+4680.29\,ms) median 26.97\,ms, real-time factor 0.00576 (~174$\times$ real
+time on this host). Streaming engine time-to-first-produced-block (5-run
+minimum) 0.316\,ms after submit in the same environment. These are host/build
+specific measurements, not real-time guarantees.
+
+\section{Recommended next step}
+Implement the vocal-tract/articulatory model (constriction/lip shaping, nasal
+pole/zero approximation) so the cleaner glottal source drives a more accurate
+acoustic tract, then run perceptual listening evaluation and tune source/tilt/
+breathiness presets alongside that model. Also consider oversampled/band-limited
+pulse rendering if high-F0 aliasing becomes measurable.
+\end{document}

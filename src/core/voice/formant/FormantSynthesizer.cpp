@@ -1,5 +1,8 @@
 #include "src/core/voice/formant/FormantSynthesizer.hpp"
 
+#include "src/core/voice/glottal/GlottalSourceModel.hpp"
+#include "src/core/voice/glottal/GlottalSourceParams.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -85,9 +88,7 @@ struct FormantSynthesizer::State {
     double nasal = 0.0;
 
     // Persistent DSP state.
-    double phase = 0.0;
-    double previousFlow = 0.0;
-    double cycleGain = 1.0;
+    GlottalSourceModel glottal;
     double previousCascade = 0.0;
     double dcX1 = 0.0;
     double dcY1 = 0.0;
@@ -95,8 +96,6 @@ struct FormantSynthesizer::State {
     Resonator r1, r2, r3, r4;
     Resonator noiseRes;
     uint32_t noiseRng = 0x1234567u;
-    uint32_t breathRng = 0x2345678u;
-    uint32_t roughRng = 0x3456789u;
 
     double alphaFormant = 0.0;
     double alphaAmplitude = 0.0;
@@ -164,7 +163,6 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     plan_ = plan;  // allocation outside render path
     State& s = *state_;
     s.voiced = 0.0; s.noise = 0.0; s.amplitude = 0.0; s.nasal = 0.0;
-    s.phase = 0.0; s.previousFlow = 0.0; s.cycleGain = 1.0;
     s.previousCascade = 0.0; s.dcX1 = 0.0; s.dcY1 = 0.0;
     s.r1.reset(); s.r2.reset(); s.r3.reset(); s.r4.reset();
     s.noiseRes.reset(); s.lastCoefficientUpdate = 0xFFFFFFFFFFFFFFFFull;
@@ -179,11 +177,8 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     state_->alphaAmplitude =
         1.0 - std::exp(-1.0 / (ampTau * config_.sampleRate));
     state_->noiseRng = plan_.seed ^ 0xA511E9B3u;
-    state_->breathRng = plan_.seed ^ 0x63D83595u;
-    state_->roughRng = plan_.seed ^ 0x9E3779B9u;
     if (state_->noiseRng == 0u) state_->noiseRng = 1u;
-    if (state_->breathRng == 0u) state_->breathRng = 1u;
-    if (state_->roughRng == 0u) state_->roughRng = 1u;
+    state_->glottal.reset(plan_.seed ^ 0x63D83595u);
     // Seed smoothed targets from the first non-silence segment so the very
     // first voiced sample is already near its formant region.
     for (const FormantSegment& seg : plan_.segments) {
@@ -258,7 +253,6 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
         return 0u;
     }
     const double sampleRate = static_cast<double>(config_.sampleRate);
-    const double invSampleRate = 1.0 / sampleRate;
     const double burstDecay =
         std::max(0.001, static_cast<double>(config_.burstDecaySeconds));
     const double outputLimit =
@@ -322,14 +316,6 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             s.alphaAmplitude = 1.0 - std::exp(-1.0 / (aTau * sampleRate));
             s.alphaSegmentIndex = segmentIndex_;
         }
-        const double brightness = clampDouble(
-            static_cast<double>(voice_.spectralBrightness), 0.0, 1.0);
-        const double openQuotient = 0.72 - 0.18 * brightness;
-        const double pulseExponent = 2.1 - 1.3 * brightness;
-        const double breathLevel = clampDouble(
-            static_cast<double>(voice_.breathiness), 0.0, 1.0);
-        const double roughness = clampDouble(
-            static_cast<double>(voice_.roughness), 0.0, 1.0);
         const double basePitch = clampDouble(
             static_cast<double>(voice_.baseF0Hz), 70.0, 320.0);
         const double masterGain = clampDouble(
@@ -417,32 +403,16 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
         double f0 = basePitch * std::pow(2.0, pitchSemis / 12.0);
         f0 = clampDouble(f0, 55.0, 500.0);
 
-        // Deterministic per-cycle roughness/jitter; updated on phase wrap.
-        double nextPhase = s.phase + f0 * invSampleRate;
-        if (nextPhase >= 1.0) {
-            nextPhase -= std::floor(nextPhase);
-            const double r1 = static_cast<double>(unitNoise(s.roughRng));
-            const double r2 = static_cast<double>(unitNoise(s.roughRng));
-            s.cycleGain = 1.0 + roughness * 0.14 * r1;
-            f0 *= 1.0 + roughness * 0.012 * r2;
-        }
-        s.phase = nextPhase;
-        double flow = 0.0;
-        if (s.phase < openQuotient) {
-            const double x = s.phase / openQuotient;
-            const double sine = std::sin(kPi * x);
-            flow = std::pow(std::max(0.0, sine), pulseExponent);
-        }
-        double derivative = flow - s.previousFlow;
-        s.previousFlow = flow;
-
-        // Voiced excitation (band-limited-ish smooth flow derivative plus
-        // breath noise into the cascade).
-        double cascadeIn = derivative * s.cycleGain * s.voiced * 14.0;
-        const double breathNoise =
-            static_cast<double>(unitNoise(s.breathRng)) *
-            breathLevel * 0.18 * s.voiced;
-        cascadeIn += breathNoise;
+        // Glottal source: asymmetric smooth flow derivative + separate shaped
+        // aspiration; source params derive smoothly from smoothed voice_.
+        const GlottalSourceParams glottalParams =
+            GlottalSourceParams::fromVoice(voice_);
+        float aspiration = 0.0f;
+        const float glottalSample =
+            s.glottal.next(f0, sampleRate, glottalParams, &aspiration);
+        const double cascadeIn =
+            (static_cast<double>(glottalSample) * 20.0 +
+             static_cast<double>(aspiration)) * s.voiced;
         double cascade = s.r1.process(cascadeIn);
         cascade = s.r2.process(cascade);
         cascade = s.r3.process(cascade);
