@@ -120,6 +120,14 @@ geojson::Value OutfitDefinition::toJson() const {
             documentJsonSetMember(fitOverrides, key, jNum(value));
         documentJsonSetMember(node, "fitOverrides",
                               std::move(fitOverrides));
+        if (!config.geometryOverrides.empty()) {
+            geojson::Value geometry;
+            geometry.type = geojson::Value::Type::Object;
+            for (const auto& [key, value] : config.geometryOverrides)
+                documentJsonSetMember(geometry, key, jNum(value));
+            documentJsonSetMember(node, "geometryOverrides",
+                                  std::move(geometry));
+        }
         geojson::Value materials;
         materials.type = geojson::Value::Type::Array;
         for (const GarmentMaterialOverride& override : config.materialOverrides) {
@@ -140,6 +148,12 @@ geojson::Value OutfitDefinition::toJson() const {
             if (override.textileScale >= 0.0f)
                 documentJsonSetMember(entry, "textileScale",
                                       jNum(override.textileScale));
+            if (override.bumpStrength >= 0.0f)
+                documentJsonSetMember(entry, "bumpStrength",
+                                      jNum(override.bumpStrength));
+            if (override.normalStrength >= 0.0f)
+                documentJsonSetMember(entry, "normalStrength",
+                                      jNum(override.normalStrength));
             if (!override.pattern.empty())
                 documentJsonSetMember(entry, "pattern", jStr(override.pattern));
             if (override.wearEnabled >= 0)
@@ -235,6 +249,17 @@ bool OutfitDefinition::fromJson(const geojson::Value& root,
                     config.fitOverrides[key] = static_cast<float>(value.number);
                 }
             }
+            if (const geojson::Value* geometry = documentJsonMember(
+                    node, "geometryOverrides")) {
+                if (!geometry->isObject())
+                    return fail("geometryOverrides must be an object");
+                for (const auto& [key, value] : geometry->object) {
+                    if (!documentJsonIsFiniteNumber(value))
+                        return fail("geometry override is not finite: " + key);
+                    config.geometryOverrides[key] =
+                        static_cast<float>(value.number);
+                }
+            }
             double number = 0.0;
             if (documentJsonReadNumber(node, "layerPriorityOffset", number))
                 config.layerPriorityOffset = static_cast<int>(std::llround(number));
@@ -262,6 +287,10 @@ bool OutfitDefinition::fromJson(const geojson::Value& root,
                         override.surfaceDetail = static_cast<float>(number);
                     if (documentJsonReadNumber(m, "textileScale", number))
                         override.textileScale = static_cast<float>(number);
+                    if (documentJsonReadNumber(m, "bumpStrength", number))
+                        override.bumpStrength = static_cast<float>(number);
+                    if (documentJsonReadNumber(m, "normalStrength", number))
+                        override.normalStrength = static_cast<float>(number);
                     documentJsonReadString(m, "pattern", override.pattern);
                     bool wear = false;
                     if (documentJsonReadBool(m, "wearEnabled", wear))

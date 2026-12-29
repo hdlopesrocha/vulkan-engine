@@ -97,6 +97,22 @@ bool GarmentMaterialSet::setSlotPattern(const std::string& slot,
     return true;
 }
 
+bool GarmentMaterialSet::setSlotBumpStrength(const std::string& slot,
+                                             float strength) {
+    GarmentFabricMaterial* material = find(slot);
+    if (!material) return false;
+    material->setBumpStrength(strength);
+    return true;
+}
+
+bool GarmentMaterialSet::setSlotNormalStrength(const std::string& slot,
+                                               float strength) {
+    GarmentFabricMaterial* material = find(slot);
+    if (!material) return false;
+    material->setNormalStrength(strength);
+    return true;
+}
+
 bool GarmentMaterialSet::setSlotWearEnabled(const std::string& slot,
                                             bool enabled) {
     GarmentFabricMaterial* material = find(slot);

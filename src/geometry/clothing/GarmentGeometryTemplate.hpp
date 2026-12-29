@@ -27,6 +27,9 @@ public:
     // Metadata indexed by (surfaceGroup - 1).
     std::vector<std::string> componentIds;
     std::vector<std::string> componentMaterialSlots;
+    // Stable material slot order used for per-instance material tables and
+    // the low-5-bit material slot id packed into each primitive.
+    std::vector<std::string> materialSlotNames;
     std::vector<std::vector<GarmentBoneBinding>> componentBindings;
     CharacterSdfModel model;
     glm::vec3 boundsMin{0.0f};
@@ -54,6 +57,8 @@ public:
     uint32_t groupForComponent(const std::string& componentId) const;
     const std::string& componentIdForGroup(uint32_t group) const;
     const std::string& materialSlotForGroup(uint32_t group) const;
+    uint32_t materialSlotIndexForSlot(const std::string& slot) const;
+    uint32_t materialSlotIndexForGroup(uint32_t group) const;
     const std::vector<GarmentBoneBinding>* bindingsForGroup(
         uint32_t group) const;
     uint64_t computeContentHash() const;

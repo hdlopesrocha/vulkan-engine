@@ -19,6 +19,10 @@ struct GarmentInstanceConfig {
     GarmentFitProfile fitProfile = GarmentFitProfile::Regular;
     bool fitProfileExplicit = false;
     std::map<std::string, float> fitOverrides;
+    // Geometry/detail component parameter overrides keyed by
+    // "<componentId>/<parameter>" (component ids may contain dots). Values
+    // are validated against the garment's component types at runtime.
+    std::map<std::string, float> geometryOverrides;
     std::vector<GarmentMaterialOverride> materialOverrides;
     int layerPriorityOffset = 0;
     float interGarmentClearance = 0.0025f;

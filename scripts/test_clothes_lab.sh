@@ -27,6 +27,18 @@ GEOMETRY_CHARACTER_SRCS=(
     src/geometry/character/CharacterMaterialStyle.cpp
 )
 CLOTHING_SRCS=( $(find src/core/clothing src/geometry/clothing src/world/clothing -name '*.cpp' 2>/dev/null | sort) )
+CLOTHING_APP_SRCS=(
+    src/app/controllers/ClothesLabController.cpp
+    src/app/controllers/ClothesLabRenderPacker.cpp
+    src/core/character/PosePresetCatalogue.cpp
+    src/core/character/CharacterGaitParameters.cpp
+    src/core/character/HandParameters.cpp
+    src/core/character/FingerParameters.cpp
+    src/core/character/FacialParameters.cpp
+    src/core/character/FacialExpression.cpp
+    src/core/character/FacialAction.cpp
+    src/world/characters/CharacterGait.cpp
+)
 
 build_and_run() {
     local test_file="$1"
@@ -38,6 +50,22 @@ build_and_run() {
         "${CORE_CHARACTER_SRCS[@]}" \
         "${GEOMETRY_CHARACTER_SRCS[@]}" \
         "${CLOTHING_SRCS[@]}" \
+        "$@" \
+        -o "$OUT"
+    "$OUT" | tee "logs/clothes-lab/${log_name}.log"
+}
+
+build_and_run_app() {
+    local test_file="$1"
+    local log_name="$2"
+    shift 2
+    g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+        "$test_file" \
+        "${CORE_IO_SRCS[@]}" \
+        "${CORE_CHARACTER_SRCS[@]}" \
+        "${GEOMETRY_CHARACTER_SRCS[@]}" \
+        "${CLOTHING_SRCS[@]}" \
+        "${CLOTHING_APP_SRCS[@]}" \
         "$@" \
         -o "$OUT"
     "$OUT" | tee "logs/clothes-lab/${log_name}.log"
@@ -75,6 +103,10 @@ case "$phase" in
         build_and_run tests/clothes_lab_outfit_test.cpp \
             clothes_lab_outfit_test
         ;;
+    phase7)
+        build_and_run_app tests/clothes_lab_interface_test.cpp \
+            clothes_lab_interface_test
+        ;;
     all)
         build_and_run tests/clothes_lab_geometry_test.cpp \
             clothes_lab_geometry_test
@@ -88,6 +120,8 @@ case "$phase" in
             clothes_lab_fabric_test
         build_and_run tests/clothes_lab_outfit_test.cpp \
             clothes_lab_outfit_test
+        build_and_run_app tests/clothes_lab_interface_test.cpp \
+            clothes_lab_interface_test
         ;;
     *)
         echo "Unknown Clothes Lab test phase: $phase" >&2

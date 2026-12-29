@@ -29,6 +29,8 @@ public:
     bool setSlotSurfaceDetail(const std::string& slot, float intensity);
     bool setSlotTextileScale(const std::string& slot, float scale);
     bool setSlotPattern(const std::string& slot, GarmentFabricPattern pattern);
+    bool setSlotBumpStrength(const std::string& slot, float strength);
+    bool setSlotNormalStrength(const std::string& slot, float strength);
     bool setSlotWearEnabled(const std::string& slot, bool enabled);
 
     const GarmentFabricMaterial* find(const std::string& slot) const;

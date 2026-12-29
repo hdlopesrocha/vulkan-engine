@@ -4060,6 +4060,12 @@ bool MyApp::activeSceneIsHumanCharacter() const {
             type->id == HumanVoiceSpeechValidationProject::kSceneTypeId);
 }
 
+bool MyApp::activeSceneIsClothesLab() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == "clothes-lab";
+}
+
 bool MyApp::activeSceneHasHumanCharacter() const {
     if (activeSceneIsHumanCharacter()) return true;
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
@@ -5219,6 +5225,150 @@ void MyApp::applyHumanCharacterValidationCamera() {
               << view->fovDeg << std::endl;
 }
 
+void MyApp::syncClothesLabRuntime(const SceneDocument* document,
+                                   float sceneTimeSeconds,
+                                   bool beforeCharacterUpdate) {
+    if (!document) return;
+    if (!beforeCharacterUpdate) {
+        if (!clothesLabController_.configured()) return;
+        const CharacterSkeleton& skeleton =
+            humanCharacterController_.character().skeleton();
+        const BodyProportions& proportions =
+            humanCharacterController_.anatomyProfile().proportions;
+        GarmentBodyMeasurements measurements =
+            GarmentBodyMeasurements::fromRestPose(skeleton, proportions);
+        std::string error;
+        if (!clothesLabController_.updateBody(measurements, &error)) {
+            std::cerr << "[ClothesLab] body sync failed: " << error << "\n";
+            return;
+        }
+        if (!clothesLabController_.updatePose(
+                skeleton, humanCharacterController_.character().pose(),
+                &error)) {
+            std::cerr << "[ClothesLab] pose sync failed: " << error << "\n";
+            return;
+        }
+        if (!clothesLabController_.composeRender(
+                humanCharacterController_.bodies(),
+                humanCharacterController_.characterSdfWords(), &error)) {
+            std::cerr << "[ClothesLab] render pack failed: " << error << "\n";
+        }
+        return;
+    }
+    if (!clothesLabController_.configured() ||
+        clothesLabConfiguredDocument_ != document) {
+        std::string error;
+        if (!clothesLabController_.configure(
+                "outfit.casual", "assets/outfits", &error)) {
+            std::cerr << "[ClothesLab] configuration failed: " << error
+                      << "\n";
+            return;
+        }
+        clothesLabConfiguredDocument_ = document;
+        clothesLabCameraInitialized_ = false;
+        clothesLabAppliedCameraSerial_ = 0u;
+        clothesLabHasSceneTime_ = false;
+        std::cout << "[ClothesLab] configured catalogue="
+                  << clothesLabController_.catalogue().size()
+                  << " outfits=" << clothesLabController_.outfitLibrary().size()
+                  << " equipped="
+                  << clothesLabController_.runtime().instances().size()
+                  << std::endl;
+    }
+    float deltaSeconds = 0.0f;
+    if (clothesLabHasSceneTime_) {
+        deltaSeconds = sceneTimeSeconds - clothesLabLastSceneTime_;
+        if (!(deltaSeconds > 0.0f) || deltaSeconds > 0.25f) deltaSeconds = 0.0f;
+    }
+    clothesLabLastSceneTime_ = sceneTimeSeconds;
+    clothesLabHasSceneTime_ = true;
+    clothesLabController_.advanceAnimation(deltaSeconds);
+
+    if (!humanCharacterController_.configured()) return;
+    SkeletonPose previewPose;
+    clothesLabController_.computePreviewPose(
+        humanCharacterController_.character().skeleton(),
+        humanCharacterController_.character().pose(),
+        clothesLabController_.animationTime(), previewPose);
+    SkeletonPose& livePose = humanCharacterController_.character().pose();
+    bool differs = glm::distance(livePose.rootPosition,
+                                 previewPose.rootPosition) > 1.0e-5f ||
+                   std::abs(glm::dot(livePose.rootRotation,
+                                     previewPose.rootRotation)) < 0.999999f;
+    for (size_t i = 0; i < kCharacterBoneCount && !differs; ++i) {
+        const float parallelism = std::abs(glm::dot(
+            livePose.localRotations[i], previewPose.localRotations[i]));
+        if (parallelism < 0.999999f ||
+            glm::distance(livePose.localOffsets[i],
+                          previewPose.localOffsets[i]) > 1.0e-5f)
+            differs = true;
+    }
+    if (differs) {
+        livePose = previewPose;
+        humanCharacterController_.commitPoseEdit();
+    }
+}
+
+void MyApp::applyClothesLabCamera() {
+    if (!activeSceneIsClothesLab() || !clothesLabController_.configured())
+        return;
+    const uint32_t serial = clothesLabController_.cameraRequestSerial();
+    if (clothesLabCameraInitialized_ &&
+        clothesLabAppliedCameraSerial_ == serial)
+        return;
+    glm::vec3 position(2.3f, 1.38f, 2.55f);
+    glm::vec3 target(0.0f, 0.98f, 0.0f);
+    float fov = 42.0f;
+    switch (clothesLabController_.cameraView()) {
+        case ClothesLabCameraView::ThreeQuarter:
+            position = glm::vec3(2.25f, 1.36f, 2.55f);
+            target = glm::vec3(0.0f, 0.96f, 0.0f);
+            fov = 42.0f;
+            break;
+        case ClothesLabCameraView::Front:
+            position = glm::vec3(0.0f, 1.10f, 3.35f);
+            target = glm::vec3(0.0f, 0.95f, 0.0f);
+            fov = 42.0f;
+            break;
+        case ClothesLabCameraView::Side:
+            position = glm::vec3(3.35f, 1.10f, 0.0f);
+            target = glm::vec3(0.0f, 0.95f, 0.0f);
+            fov = 42.0f;
+            break;
+        case ClothesLabCameraView::Rear:
+            position = glm::vec3(0.0f, 1.10f, -3.35f);
+            target = glm::vec3(0.0f, 0.95f, 0.0f);
+            fov = 42.0f;
+            break;
+        case ClothesLabCameraView::CloseUpTorso:
+            position = glm::vec3(0.78f, 1.33f, 1.28f);
+            target = glm::vec3(0.0f, 1.24f, 0.0f);
+            fov = 36.0f;
+            break;
+        case ClothesLabCameraView::CloseUpWaist:
+            position = glm::vec3(0.86f, 1.05f, 1.02f);
+            target = glm::vec3(0.0f, 0.98f, 0.0f);
+            fov = 36.0f;
+            break;
+        case ClothesLabCameraView::CloseUpFeet:
+            position = glm::vec3(0.72f, 0.36f, 0.95f);
+            target = glm::vec3(0.0f, 0.12f, 0.0f);
+            fov = 36.0f;
+            break;
+        case ClothesLabCameraView::Count:
+            break;
+    }
+    camera.setPose(position,
+                   HumanAnatomyValidationProject::lookAtOrientation(position,
+                                                                   target));
+    animationFovOverride_ = fov;
+    clothesLabAppliedCameraSerial_ = serial;
+    clothesLabCameraInitialized_ = true;
+    std::cout << "[ClothesLab] camera view="
+              << clothesLabCameraViewKey(clothesLabController_.cameraView())
+              << std::endl;
+}
+
 bool MyApp::activeSceneIsVehicleLab() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();
@@ -5528,8 +5678,20 @@ void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
                     humanCharacterController_.setLocomotionEnabled(true);
             }
         }
+        const bool clothesLabActive = activeSceneIsClothesLab();
+        if (clothesLabWidget) {
+            clothesLabWidget->setAvailable(clothesLabActive);
+            if (clothesLabActive && !clothesLabWidget->isVisible())
+                clothesLabWidget->show();
+            if (!clothesLabActive && clothesLabWidget->isVisible())
+                clothesLabWidget->hide();
+        }
+        if (clothesLabActive)
+            syncClothesLabRuntime(document, sceneTimeSeconds, true);
         syncHumanCharacterValidationState(document);
         humanCharacterController_.update(sceneTimeSeconds);
+        if (clothesLabActive)
+            syncClothesLabRuntime(document, sceneTimeSeconds, false);
         if (!humanCharacterStudioAutoShown_ && humanCharacterStudioWidget &&
             activeSceneIsHumanCharacter()) {
             humanCharacterStudioAutoShown_ = true;

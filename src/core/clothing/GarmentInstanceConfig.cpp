@@ -32,6 +32,10 @@ void GarmentInstanceConfig::sanitize() {
         (void)key;
         if (!std::isfinite(value)) value = 0.0f;
     }
+    for (auto& [key, value] : geometryOverrides) {
+        (void)key;
+        if (!std::isfinite(value)) value = 0.0f;
+    }
     layerPriorityOffset = std::clamp(layerPriorityOffset, -100, 100);
     if (!std::isfinite(interGarmentClearance) || interGarmentClearance < 0.0f)
         interGarmentClearance = 0.0025f;
@@ -60,6 +64,13 @@ bool GarmentInstanceConfig::validate(std::string* error) const {
         (void)key;
         if (!std::isfinite(value))
             return fail("non-finite fit override value");
+    }
+    for (const auto& [key, value] : geometryOverrides) {
+        if (key.find('/') == std::string::npos ||
+            key.find('/') == 0 || key.find('/') + 1 >= key.size())
+            return fail("invalid geometry override key: " + key);
+        if (!std::isfinite(value))
+            return fail("non-finite geometry override: " + key);
     }
     if (layerPriorityOffset < -100 || layerPriorityOffset > 100)
         return fail("layerPriorityOffset out of range");
@@ -107,6 +118,10 @@ uint64_t GarmentInstanceConfig::contentHash() const {
         hash = fnvString(hash, key);
         hash = fnvMix(hash, &value, sizeof(value));
     }
+    for (const auto& [key, value] : geometryOverrides) {
+        hash = fnvString(hash, key);
+        hash = fnvMix(hash, &value, sizeof(value));
+    }
     for (const GarmentMaterialOverride& override : materialOverrides) {
         hash = fnvString(hash, override.slot);
         hash = fnvString(hash, override.profile);
@@ -115,6 +130,8 @@ uint64_t GarmentInstanceConfig::contentHash() const {
         hash = fnvMix(hash, &override.roughness, sizeof(override.roughness));
         hash = fnvMix(hash, &override.surfaceDetail, sizeof(override.surfaceDetail));
         hash = fnvMix(hash, &override.textileScale, sizeof(override.textileScale));
+        hash = fnvMix(hash, &override.bumpStrength, sizeof(override.bumpStrength));
+        hash = fnvMix(hash, &override.normalStrength, sizeof(override.normalStrength));
         hash = fnvString(hash, override.pattern);
         hash = fnvMix(hash, &override.wearEnabled, sizeof(override.wearEnabled));
     }

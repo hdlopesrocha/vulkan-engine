@@ -12,6 +12,24 @@
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/clothing/GarmentBodyMeasurements.hpp"
 #include "src/core/clothing/GarmentBoneBinding.hpp"
+#include <set>
+#include <string>
+
+// Known component parameters consumed by GarmentGeometryBuilder. Kept in one
+// place so outfit/UI validation and the builder never drift apart.
+bool GarmentGeometryBuilder::supportsParameter(const std::string& key) {
+    static const std::set<std::string> kKeys = {
+        "backDrop", "calfScale", "columnSpacing", "count", "depth",
+        "depthScale", "drop", "face", "frontDrop", "heelHeight",
+        "heelWidthScale", "height", "heightScale", "hemFlare", "hemScale",
+        "kneeScale", "length", "loopWidth", "lowerBody", "offsetX", "offsetY",
+        "profilePower", "radialThickness", "radius", "rows",
+        "shoulderCapScale", "soleHeight", "spacing", "startOffset", "style",
+        "tailLength", "tailWidth", "thickness", "thighScale", "toeScale",
+        "toeSpring", "volumeScale", "width", "widthScale"};
+    return kKeys.find(key) != kKeys.end();
+}
+
 
 namespace {
 

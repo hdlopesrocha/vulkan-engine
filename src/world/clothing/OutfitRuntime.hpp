@@ -52,6 +52,18 @@ public:
                        std::string* error = nullptr);
     bool setFitOverride(const std::string& instanceId, const std::string& key,
                         float value, std::string* error = nullptr);
+    bool setGeometryOverride(const std::string& instanceId,
+                             const std::string& componentId,
+                             const std::string& parameter, float value,
+                             std::string* error = nullptr);
+    bool clearGeometryOverride(const std::string& instanceId,
+                               const std::string& componentId,
+                               const std::string& parameter,
+                               std::string* error = nullptr);
+    bool clearGeometryOverrides(const std::string& instanceId,
+                                std::string* error = nullptr);
+    GarmentDefinition effectiveDefinition(const std::string& instanceId,
+                                          std::string* error = nullptr) const;
     bool setLayerPriorityOffset(const std::string& instanceId, int offset,
                                 std::string* error = nullptr);
     bool setInterGarmentClearance(const std::string& instanceId, float value,
@@ -60,6 +72,10 @@ public:
     bool setInstanceVisible(const std::string& instanceId, bool visible);
     bool resetGarmentDefaults(const std::string& instanceId,
                               std::string* error = nullptr);
+    bool resetFit(const std::string& instanceId,
+                  std::string* error = nullptr);
+    bool resetAppearance(const std::string& instanceId,
+                         std::string* error = nullptr);
 
     bool setMaterialProfile(const std::string& instanceId,
                             const std::string& slot,
@@ -81,6 +97,12 @@ public:
                             const std::string& slot,
                             GarmentFabricPattern pattern,
                             std::string* error = nullptr);
+    bool setMaterialBumpStrength(const std::string& instanceId,
+                                 const std::string& slot, float strength,
+                                 std::string* error = nullptr);
+    bool setMaterialNormalStrength(const std::string& instanceId,
+                                   const std::string& slot, float strength,
+                                   std::string* error = nullptr);
     bool setMaterialWearEnabled(const std::string& instanceId,
                                 const std::string& slot, bool enabled,
                                 std::string* error = nullptr);

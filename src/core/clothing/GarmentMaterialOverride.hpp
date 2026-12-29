@@ -14,6 +14,8 @@ struct GarmentMaterialOverride {
     float roughness = -1.0f;    // <0 = keep profile default
     float surfaceDetail = -1.0f;
     float textileScale = -1.0f;
+    float bumpStrength = -1.0f;
+    float normalStrength = -1.0f;
     std::string pattern;        // empty = keep profile default
     int wearEnabled = -1;       // -1 keep, 0 disabled, 1 enabled
 

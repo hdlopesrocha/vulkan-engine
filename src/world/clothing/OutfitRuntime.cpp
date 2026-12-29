@@ -6,6 +6,7 @@
 #include <set>
 
 #include "src/geometry/clothing/GarmentBodyFitter.hpp"
+#include "src/geometry/clothing/GarmentGeometryBuilder.hpp"
 
 namespace {
 
@@ -35,6 +36,8 @@ uint64_t materialOverrideHash(const std::vector<GarmentMaterialOverride>& list) 
         hash = fnvMix(hash, &o.surfaceDetail, sizeof(o.surfaceDetail));
         hash = fnvMix(hash, &o.textileScale, sizeof(o.textileScale));
         hash = fnvString(hash, o.pattern);
+        hash = fnvMix(hash, &o.bumpStrength, sizeof(o.bumpStrength));
+        hash = fnvMix(hash, &o.normalStrength, sizeof(o.normalStrength));
         hash = fnvMix(hash, &o.wearEnabled, sizeof(o.wearEnabled));
     }
     return hash;
@@ -245,6 +248,51 @@ bool findClothEntryExit(const GarmentGeometryTemplate& garment,
 }
 
 
+
+bool splitGeometryOverrideKey(const std::string& key, std::string& componentId,
+                              std::string& parameter) {
+    const size_t slash = key.rfind('/');
+    if (slash == std::string::npos || slash == 0 ||
+        slash + 1 >= key.size())
+        return false;
+    componentId = key.substr(0, slash);
+    parameter = key.substr(slash + 1);
+    return true;
+}
+
+bool applyGeometryOverrides(const GarmentDefinition& base,
+                            const GarmentInstanceConfig& config,
+                            GarmentDefinition& out, std::string* error) {
+    out = base;
+    for (const auto& [key, value] : config.geometryOverrides) {
+        std::string componentId, parameter;
+        if (!splitGeometryOverrideKey(key, componentId, parameter)) {
+            if (error) *error = "invalid geometry override key: " + key;
+            return false;
+        }
+        if (!GarmentGeometryBuilder::supportsParameter(parameter)) {
+            if (error)
+                *error = "unknown garment geometry parameter: " + parameter;
+            return false;
+        }
+        GarmentComponent* component = out.findComponent(componentId);
+        if (!component) {
+            if (error)
+                *error = "unknown garment component '" + componentId +
+                         "' for geometry override";
+            return false;
+        }
+        if (!std::isfinite(value)) {
+            if (error) *error = "non-finite geometry override value";
+            return false;
+        }
+        component->setParameter(parameter, value);
+        component->sanitize();
+    }
+    out.sanitize();
+    return true;
+}
+
 }  // namespace
 
 OutfitRuntime::OutfitRuntime(const GarmentCatalogue& catalogue,
@@ -445,6 +493,11 @@ bool OutfitRuntime::validateInstanceConfig(const GarmentInstanceConfig& config,
             return false;
         }
     }
+    if (!config.geometryOverrides.empty()) {
+        GarmentDefinition resolved;
+        if (!applyGeometryOverrides(*definition, config, resolved, error))
+            return false;
+    }
     for (const GarmentMaterialOverride& override : config.materialOverrides) {
         if (!validateMaterialOverride(*definition, override, error))
             return false;
@@ -497,6 +550,18 @@ bool OutfitRuntime::ensureMaterials(Entry& entry,
                 if (error) *error = "failed setting fabric pattern";
                 return false;
             }
+        }
+        if (override.bumpStrength >= 0.0f &&
+            !materials.setSlotBumpStrength(override.slot,
+                                           override.bumpStrength)) {
+            if (error) *error = "failed setting bump strength";
+            return false;
+        }
+        if (override.normalStrength >= 0.0f &&
+            !materials.setSlotNormalStrength(override.slot,
+                                             override.normalStrength)) {
+            if (error) *error = "failed setting normal strength";
+            return false;
         }
         if (override.wearEnabled >= 0 &&
             !materials.setSlotWearEnabled(override.slot,
@@ -897,6 +962,85 @@ bool OutfitRuntime::setFitOverride(const std::string& instanceId,
     return true;
 }
 
+bool OutfitRuntime::setGeometryOverride(const std::string& instanceId,
+                                        const std::string& componentId,
+                                        const std::string& parameter,
+                                        float value, std::string* error) {
+    GarmentInstanceConfig* config = mutableConfig(instanceId);
+    if (!config) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    if (!std::isfinite(value)) {
+        if (error) *error = "geometry override value is not finite";
+        return false;
+    }
+    if (!GarmentGeometryBuilder::supportsParameter(parameter)) {
+        if (error) *error = "unknown garment geometry parameter: " + parameter;
+        return false;
+    }
+    const GarmentDefinition* def = definitionFor(config->garmentId);
+    if (!def) {
+        if (error) *error = "missing garment definition";
+        return false;
+    }
+    if (!def->findComponent(componentId)) {
+        if (error)
+            *error = "unknown garment component '" + componentId + "'";
+        return false;
+    }
+    GarmentInstanceConfig candidate = *config;
+    candidate.geometryOverrides[componentId + "/" + parameter] = value;
+    if (!validateInstanceConfig(candidate, error)) return false;
+    *config = std::move(candidate);
+    layerAdjustments_.erase(instanceId);
+    return true;
+}
+
+bool OutfitRuntime::clearGeometryOverride(const std::string& instanceId,
+                                          const std::string& componentId,
+                                          const std::string& parameter,
+                                          std::string* error) {
+    GarmentInstanceConfig* config = mutableConfig(instanceId);
+    if (!config) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    const std::string key = componentId + "/" + parameter;
+    if (config->geometryOverrides.erase(key) == 0u) return false;
+    layerAdjustments_.erase(instanceId);
+    return true;
+}
+
+bool OutfitRuntime::clearGeometryOverrides(const std::string& instanceId,
+                                           std::string* error) {
+    GarmentInstanceConfig* config = mutableConfig(instanceId);
+    if (!config) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    config->geometryOverrides.clear();
+    layerAdjustments_.erase(instanceId);
+    return true;
+}
+
+GarmentDefinition OutfitRuntime::effectiveDefinition(
+    const std::string& instanceId, std::string* error) const {
+    const GarmentInstanceConfig* config = configFor(instanceId);
+    if (!config) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return {};
+    }
+    const GarmentDefinition* base = definitionFor(config->garmentId);
+    if (!base) {
+        if (error) *error = "missing garment definition";
+        return {};
+    }
+    GarmentDefinition resolved;
+    if (!applyGeometryOverrides(*base, *config, resolved, error)) return {};
+    return resolved;
+}
+
 bool OutfitRuntime::setLayerPriorityOffset(const std::string& instanceId,
                                            int offset, std::string* error) {
     GarmentInstanceConfig* config = mutableConfig(instanceId);
@@ -985,6 +1129,41 @@ bool OutfitRuntime::resetGarmentDefaults(const std::string& instanceId,
     it->second.materialsValid = false;
     layerAdjustments_.erase(instanceId);
     invalidatePoseCaches();
+    return true;
+}
+
+bool OutfitRuntime::resetFit(const std::string& instanceId,
+                             std::string* error) {
+    const auto it = entries_.find(instanceId);
+    if (it == entries_.end()) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    const GarmentDefinition* def = definitionFor(it->second.config.garmentId);
+    if (!def) {
+        if (error) *error = "missing garment definition";
+        return false;
+    }
+    GarmentInstanceConfig candidate = it->second.config;
+    candidate.fitProfile = def->defaultFitProfile;
+    candidate.fitProfileExplicit = false;
+    candidate.fitOverrides.clear();
+    if (!validateInstanceConfig(candidate, error)) return false;
+    it->second.config = std::move(candidate);
+    layerAdjustments_.erase(instanceId);
+    return true;
+}
+
+bool OutfitRuntime::resetAppearance(const std::string& instanceId,
+                                    std::string* error) {
+    const auto it = entries_.find(instanceId);
+    if (it == entries_.end()) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    it->second.config.materialOverrides.clear();
+    it->second.materialsValid = false;
+    ++materialUpdateCount_;
     return true;
 }
 
@@ -1157,6 +1336,60 @@ bool OutfitRuntime::setMaterialPattern(const std::string& instanceId,
     return true;
 }
 
+bool OutfitRuntime::setMaterialBumpStrength(const std::string& instanceId,
+                                            const std::string& slot,
+                                            float strength,
+                                            std::string* error) {
+    if (!std::isfinite(strength) || strength < 0.0f || strength > 2.0f) {
+        if (error) *error = "bump strength out of range";
+        return false;
+    }
+    const auto it = entries_.find(instanceId);
+    if (it == entries_.end()) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    const GarmentDefinition* def = definitionFor(it->second.config.garmentId);
+    if (!def || !def->findMaterialSlot(slot)) {
+        if (error) *error = "unknown material slot: " + slot;
+        return false;
+    }
+    GarmentInstanceConfig candidate = it->second.config;
+    candidate.ensureMaterialOverride(slot).bumpStrength = strength;
+    if (!validateInstanceConfig(candidate, error)) return false;
+    it->second.config = std::move(candidate);
+    it->second.materialsValid = false;
+    ++materialUpdateCount_;
+    return true;
+}
+
+bool OutfitRuntime::setMaterialNormalStrength(const std::string& instanceId,
+                                              const std::string& slot,
+                                              float strength,
+                                              std::string* error) {
+    if (!std::isfinite(strength) || strength < 0.0f || strength > 2.0f) {
+        if (error) *error = "normal strength out of range";
+        return false;
+    }
+    const auto it = entries_.find(instanceId);
+    if (it == entries_.end()) {
+        if (error) *error = "garment instance not found: " + instanceId;
+        return false;
+    }
+    const GarmentDefinition* def = definitionFor(it->second.config.garmentId);
+    if (!def || !def->findMaterialSlot(slot)) {
+        if (error) *error = "unknown material slot: " + slot;
+        return false;
+    }
+    GarmentInstanceConfig candidate = it->second.config;
+    candidate.ensureMaterialOverride(slot).normalStrength = strength;
+    if (!validateInstanceConfig(candidate, error)) return false;
+    it->second.config = std::move(candidate);
+    it->second.materialsValid = false;
+    ++materialUpdateCount_;
+    return true;
+}
+
 bool OutfitRuntime::setMaterialWearEnabled(const std::string& instanceId,
                                            const std::string& slot,
                                            bool enabled,
@@ -1217,11 +1450,19 @@ bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
             if (error) *error = id + ": " + localError;
             return false;
         }
-        const GarmentDefinition* def = definitionFor(entry.config.garmentId);
-        if (!def) {
+        const GarmentDefinition* baseDef =
+            definitionFor(entry.config.garmentId);
+        if (!baseDef) {
             if (error) *error = "missing garment definition for " + id;
             return false;
         }
+        GarmentDefinition resolvedDef;
+        if (!applyGeometryOverrides(*baseDef, entry.config, resolvedDef,
+                                    &localError)) {
+            if (error) *error = id + ": " + localError;
+            return false;
+        }
+        const GarmentDefinition* def = &resolvedDef;
         const GarmentFitProfile profile = entry.config.fitProfileExplicit
                                               ? entry.config.fitProfile
                                               : def->defaultFitProfile;
@@ -1285,7 +1526,7 @@ bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
             entry.deformerReady = false;
             ++fitBuildCount_;
         }
-        if (!ensureMaterials(entry, *def, &localError)) {
+        if (!ensureMaterials(entry, *baseDef, &localError)) {
             if (error) *error = id + ": " + localError;
             return false;
         }

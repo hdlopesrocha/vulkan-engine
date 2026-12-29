@@ -15,6 +15,9 @@
 // and fit parameters; it never owns a skeleton or character instance.
 class GarmentGeometryBuilder {
 public:
+    // Known component parameter names accepted by the builder and by
+    // per-instance geometry/detail overrides.
+    static bool supportsParameter(const std::string& key);
     static GarmentGeometryTemplate build(
         const GarmentDefinition& definition, const CharacterSkeleton& skeleton,
         const BodyProportions& proportions, const GarmentFitParameters& fit,

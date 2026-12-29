@@ -1,5 +1,6 @@
 #include "src/geometry/clothing/GarmentGeometryTemplate.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -22,6 +23,32 @@ uint64_t fnvString(uint64_t hash, const std::string& value) {
 }  // namespace
 
 void GarmentGeometryTemplate::buildModel() {
+    // Assign a compact per-template material slot index (0..31) into each
+    // primitive's surfaceSubId. The dynamic SDF shader uses the low 5 bits of
+    // the winning primitive's sub-id to select the garment fabric record.
+    materialSlotNames.clear();
+    for (const std::string& slot : componentMaterialSlots) {
+        if (slot.empty()) continue;
+        if (std::find(materialSlotNames.begin(), materialSlotNames.end(),
+                      slot) == materialSlotNames.end())
+            materialSlotNames.push_back(slot);
+    }
+    if (materialSlotNames.empty() && !componentMaterialSlots.empty() &&
+        !componentMaterialSlots[0].empty())
+        materialSlotNames.push_back(componentMaterialSlots[0]);
+    for (CharacterPrimitive& p : primitives) {
+        const uint32_t group = p.surfaceGroup;
+        uint32_t slotIndex = 0u;
+        if (group > 0u && group <= componentMaterialSlots.size()) {
+            const std::string& slot = componentMaterialSlots[group - 1u];
+            for (size_t i = 0; i < materialSlotNames.size(); ++i)
+                if (materialSlotNames[i] == slot) {
+                    slotIndex = static_cast<uint32_t>(i);
+                    break;
+                }
+        }
+        p.surfaceSubId = slotIndex & 31u;
+    }
     model.build(primitives, 1.0f);
     if (model.valid()) {
         valid_ = true;
@@ -101,6 +128,19 @@ const std::vector<GarmentBoneBinding>*
 GarmentGeometryTemplate::bindingsForGroup(uint32_t group) const {
     if (group == 0u || group > componentBindings.size()) return nullptr;
     return &componentBindings[group - 1u];
+}
+
+uint32_t GarmentGeometryTemplate::materialSlotIndexForSlot(
+    const std::string& slot) const {
+    for (size_t i = 0; i < materialSlotNames.size(); ++i)
+        if (materialSlotNames[i] == slot) return static_cast<uint32_t>(i);
+    return 0u;
+}
+
+uint32_t GarmentGeometryTemplate::materialSlotIndexForGroup(
+    uint32_t group) const {
+    if (group == 0u || group > componentMaterialSlots.size()) return 0u;
+    return materialSlotIndexForSlot(componentMaterialSlots[group - 1u]);
 }
 
 uint64_t GarmentGeometryTemplate::computeContentHash() const {

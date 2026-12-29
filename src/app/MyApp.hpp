@@ -101,6 +101,7 @@
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/ui/widgets/HumanCharacterStudioWidget.hpp"
+#include "src/ui/widgets/ClothesLabWidget.hpp"
 #include "src/ui/widgets/VehicleLabWidget.hpp"
 #include "src/app/controllers/VehicleLabController.hpp"
 #include "src/app/controllers/MiniaudioSpeechAudioBackend.hpp"
@@ -175,6 +176,7 @@
 #include "src/app/controllers/MatrixSphereRuntime.hpp"
 #include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
+#include "src/app/controllers/ClothesLabController.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/world/characters/HumanAnatomyValidationProject.hpp"
 #include "src/world/characters/HumanEnvironmentInteractionValidationProject.hpp"
@@ -624,6 +626,7 @@ public:
     std::shared_ptr<SettingsWidget> settingsWidget;
     std::shared_ptr<SdfCompressionWidget> sdfCompressionWidget;
     std::shared_ptr<HumanCharacterStudioWidget> humanCharacterStudioWidget;
+    std::shared_ptr<ClothesLabWidget> clothesLabWidget;
     std::shared_ptr<VehicleLabWidget> vehicleLabWidget;
     std::unique_ptr<MiniaudioSpeechAudioBackend> speechAudioBackend_;
     std::unique_ptr<MiniaudioMicrophoneCapture> speechMicrophoneCapture_;
@@ -735,6 +738,12 @@ public:
     BrickTextRuntime brickTextRuntime_;
     MatrixSphereRuntime matrixSphereRuntime_;
     HumanCharacterStudioController humanCharacterController_;
+    ClothesLabController clothesLabController_;
+    const SceneDocument* clothesLabConfiguredDocument_ = nullptr;
+    bool clothesLabCameraInitialized_ = false;
+    uint32_t clothesLabAppliedCameraSerial_ = 0u;
+    float clothesLabLastSceneTime_ = 0.0f;
+    bool clothesLabHasSceneTime_ = false;
     VehicleLabController vehicleLabController_;
     bool vehicleLabAutoShown_ = false;
     const SceneDocument* vehicleLabStampedDocument_ = nullptr;
@@ -3769,6 +3778,9 @@ public:
         humanCharacterStudioWidget =
             std::make_shared<HumanCharacterStudioWidget>(&humanCharacterController_);
         humanCharacterStudioWidget->hide();
+        clothesLabWidget = std::make_shared<ClothesLabWidget>(&clothesLabController_);
+        clothesLabWidget->hide();
+        clothesLabWidget->setAvailable(false);
         vehicleLabWidget = std::make_shared<VehicleLabWidget>(
             &vehicleLabController_,
             [this](const glm::vec3& target, float radius) {
@@ -3821,6 +3833,7 @@ public:
         widgetManager.addWidget(foliageWidget);
         widgetManager.addWidget(animationStudioWidget_);
         widgetManager.addWidget(humanCharacterStudioWidget);
+        widgetManager.addWidget(clothesLabWidget);
         widgetManager.addWidget(vehicleLabWidget);
     }
 
@@ -4325,6 +4338,7 @@ public:
     bool activeSceneIsBrickText() const;
     bool activeSceneIsMatrixSphere() const;
     bool activeSceneIsHumanCharacter() const;
+    bool activeSceneIsClothesLab() const;
     bool activeSceneIsVehicleLab() const;
     bool activeSceneHasHumanCharacter() const;
     bool activeSceneIsBiomeText() const;
@@ -4335,6 +4349,10 @@ public:
     bool stampVehicleLabLayer();
     void syncHumanCharacterValidationState(const SceneDocument* document);
     void applyHumanCharacterValidationCamera();
+    void syncClothesLabRuntime(const SceneDocument* document,
+                               float sceneTimeSeconds,
+                               bool beforeCharacterUpdate);
+    void applyClothesLabCamera();
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
     void updateWildlifeRuntime(float deltaTime);
@@ -4720,6 +4738,8 @@ public:
         if (animationStudio_) animationStudio_->applyInteractiveState();
         if (!animationOfflineRenderActive_ && activeSceneIsHumanCharacter())
             applyHumanCharacterValidationCamera();
+        if (!animationOfflineRenderActive_ && activeSceneIsClothesLab())
+            applyClothesLabCamera();
         if (!animationOfflineRenderActive_) checkAnimationAutoTest();
         publishAnimationEditorRenderStatus();
 
@@ -4861,16 +4881,22 @@ public:
                 nullptr;
             if (activeSceneIsBrickText()) {
                 dynamicBodiesOverride = &brickTextRuntime_.bodies();
+            } else if (activeSceneIsClothesLab() &&
+                       clothesLabController_.renderReady()) {
+                dynamicBodiesOverride = &clothesLabController_.renderBodies();
             } else if (activeSceneHasHumanCharacter()) {
                 dynamicBodiesOverride = &humanCharacterController_.bodies();
             } else if (!combinedAnimalRenderBodies_.empty()) {
                 dynamicBodiesOverride = &combinedAnimalRenderBodies_;
             }
             r->setDynamicSdfBodiesOverride(dynamicBodiesOverride);
-            r->setDynamicSdfCharacterWordsOverride(
-                activeSceneHasHumanCharacter() && !activeSceneIsBrickText()
-                    ? &humanCharacterController_.characterSdfWords()
-                    : nullptr);
+            const std::vector<glm::vec4>* characterWordsOverride = nullptr;
+            if (activeSceneIsClothesLab() && clothesLabController_.renderReady())
+                characterWordsOverride = &clothesLabController_.renderWords();
+            else if (activeSceneHasHumanCharacter() && !activeSceneIsBrickText())
+                characterWordsOverride =
+                    &humanCharacterController_.characterSdfWords();
+            r->setDynamicSdfCharacterWordsOverride(characterWordsOverride);
             r->uploadDynamicSdf(static_cast<uint32_t>(getCurrentFrame()));
         }
 
