@@ -62,6 +62,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/geotime/GeologicalTime.cpp \
+    src/world/geotime/GeologicalEventType.cpp \
+    src/world/geotime/GeologicalSpatialInfluence.cpp \
+    src/world/geotime/GeologicalEvent.cpp \
+    src/world/geotime/GeologicalTimelineConfig.cpp \
+    src/world/geotime/GeologicalPreset.cpp \
     src/world/environment/SurfaceFormationField.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \

@@ -62,6 +62,21 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/geotime/GeologicalCrossSection.cpp \
+    src/world/geotime/GeologicalDebugMap.cpp \
+    src/world/geotime/GeologicalEvent.cpp \
+    src/world/geotime/GeologicalEventRecord.cpp \
+    src/world/geotime/GeologicalEventType.cpp \
+    src/world/geotime/GeologicalEvolvedTerrainSurface.cpp \
+    src/world/geotime/GeologicalFault.cpp \
+    src/world/geotime/GeologicalFold.cpp \
+    src/world/geotime/GeologicalPreset.cpp \
+    src/world/geotime/GeologicalSpatialInfluence.cpp \
+    src/world/geotime/GeologicalState.cpp \
+    src/world/geotime/GeologicalStateComparison.cpp \
+    src/world/geotime/GeologicalTime.cpp \
+    src/world/geotime/GeologicalTimeMachine.cpp \
+    src/world/geotime/GeologicalTimelineConfig.cpp \
     src/world/environment/SurfaceFormationField.cpp \
     src/world/erosion/ErosionConfig.cpp \
     src/world/erosion/ErosionField.cpp \
