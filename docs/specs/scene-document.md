@@ -701,14 +701,16 @@ validation pipeline are specified in [`brush-showcase.md`](brush-showcase.md).
   categorized stadium `.vkmodel` programs via `BrushEntryJson`, and the generic
   SDF-impostor baker.
 - `tests/football_stadium_scene_test.cpp` /
-  `scripts/test_football_stadium_scene.sh` (90 checks, 0 failures): nine
+  `scripts/test_football_stadium_scene.sh` (98 checks, 0 failures): nine
   categorized `stadium/*.vkmodel` references with no inline scene program,
   required model comments/procedural materials, acrylic roof material,
   secondary tunnels/stairs, toned lights, `pitchGrass` enablement,
   `SceneProgramScene` octree population and 7,340,032-node budget,
-  unused-layer clearing, 6,000 real/impostor seats with one shared
-  19,922,944-byte atlas at 15 m hand-off, far-distance stadium impostor bound
-  to the Opaque layer, and deterministic regeneration.
+  unused-layer clearing, 6,000 real/impostor seats sharing one
+  19,922,944-byte atlas at 15 m hand-off, unchanged placement hash
+  `a4ea70222ff621a9`, continuous contour-rainbow HSV/RGB sectors on SDF and
+  impostor paths, far-distance stadium impostor bound to the Opaque layer,
+  and deterministic regeneration.
 - `tests/football_stadium_pitch_test.cpp` /
   `scripts/test_football_stadium_pitch.sh` (126 checks, 0 failures):
   `sceneConfiguration.pitchGrass` parsing, 105 × 68 m pitch, 48 blades per

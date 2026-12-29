@@ -45,7 +45,7 @@ Every model contains:
 | `landmarks/castelo-sao-jorge.vkmodel` | Castelo de São Jorge: mapped 80.5 × 78.7 m plan, 10 wall turrets + gatehouse + central tower, crenellated walls, barbican/moat, interior ranges. |
 | `landmarks/aqueduto-aguas-livres.vkmodel` | Aqueduto das Águas Livres: 13-arch representative slice, piers, cornice/gallery, channel, ventilation lanterns. |
 | `landmarks/padrao-descobrimentos.vkmodel` | Padrão dos Descobrimentos: caravel hull/sails, 33 figures, Henry the Navigator, facade and 50 m compass rose. |
-| `stadium/*.vkmodel` | Nine-part Football Stadium: main stadium, entrances/tunnels/stairs, seats + impostor, goals, advertising, scoreboards, facilities, floodlights/gantry and landscaping. |
+| `stadium/*.vkmodel` | Nine-part Football Stadium complex: main stadium, entrances/tunnels/stairs, seats + shared impostor (6,000 seats, continuous contour-rainbow shading, unchanged placement), goals, advertising, scoreboards, complete interior/VIP/BOH/ticket/cafeteria/facility programmes, floodlights/gantry and 640 m forest/roads/empty parking/lighting site plan. |
 | `trees/*.vkmodel` | Nine authored biome tree models (cork oak, eucalyptus, pine × young/mature-old) generated from their `.vktree` assets. |
 
 The active `.vksettings` `directories.models` points at this folder
