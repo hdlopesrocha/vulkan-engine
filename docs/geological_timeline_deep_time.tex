@@ -1,0 +1,270 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.3em,xrightmargin=0.3em,showstringspaces=false}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Deterministic Geological Timeline and Deep-Time World History\\[0.35em]
+\large Task 29 --- Integer Time, Checkpoint-Assisted Random Access, Regions and Timeline Branching}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Deterministic Geological Timeline and Deep-Time World History},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Document type & Implementation report \\
+Scope & Temporal architecture / deterministic reconstruction / history management \\
+Module & \fpath{src/world/geotime/} (extends Task 28 / Phase 12 time machine) \\
+Acceptance suite & \fpath{tests/geological_history_timeline_test.cpp} \\
+CPU test status & \textbf{Passed}: 50 checks, 0 failures (standalone CPU suite) \\
+Build/GPU status & Debug build passed (unrelated warning only); Maximum GPU smoke blocked by shared pipeline segfault \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Audit and dependency decisions}
+
+Task 11 roadmap and Task 12--26 status were inspected; the repository's
+existing Phase 12 \code{GeologicalTimeMachine} already provides deterministic
+event scheduling, stratified/state evolution, bounded checkpoints, selected
+age evaluation, pause/resume, replay and cancellation between events. Task 28
+(implemented in this change) extends its geological data model, rock
+properties, sediment budget, regional profiles and Task 27 budget integration.
+Task 27 memory management was verified as present with \code{MemoryBudgetController},
+bounded accounting, admission outcomes and safe eviction hooks.
+
+Rather than inventing a second geology simulator or duplicating whole world
+states, Task 29 adds a temporal architecture layer on top of those existing
+types: integer geological time points, epoch markers, shared immutable
+checkpoint states, branch descriptors with shared historical prefixes,
+transactional checkpoint-assisted evaluation, region history profiles and
+history serialization. Existing geological simulation algorithms remain the
+single implementation.
+
+\section{Geological time model}
+
+\code{GeologicalTimePoint} stores signed 64-bit ticks with 1 tick =
+$1/1000$~year (milli-year resolution); origin is timeline start with elapsed
+time increasing forward. Conversion helpers use \code{std::llround} with
+saturation on overflow; 4000~Ma is represented exactly in ticks
+($4\times10^{12}$ ticks) without low-precision absolute float timestamps.
+Comparisons, arithmetic and deterministic interpolation round to nearest tick.
+Display formatting reports years or Ma. The model is explicitly separate from
+rendering/animation/weather seconds; timeline APIs map geological age labels
+(Ma, start older $\to$ end younger) to/from elapsed ticks via
+\code{GeologicalTimelineConfig}.
+
+\code{GeologicalEpochMarker} stores stable id, name, time point and
+description; the timeline injects origin and present markers by default and
+supports custom named epochs, lookup and \code{epochNameAt()}.
+
+\section{Historical event model and deterministic reconstruction}
+
+\code{GeologicalEvent} is reused as the historical event contract: stable
+identifier, type (regional uplift, subsidence, mountain building, folding,
+faulting, sedimentation, compaction, hydraulic/thermal erosion, weathering,
+river incision, glacial, sea-level, volcanic), start/end times, spatial
+extent/falloff, typed input parameters, deterministic seed and dependency
+list. Timeline documents are versioned (\code{formatVersion = 1}) and
+serialize config/events/epochs/branches. Event history is branch-local;
+deterministic ordering uses the existing topological/start-time scheduler.
+Random runtime state, chunk load order and thread scheduling are not inputs.
+
+\code{GeologicalHistoryDelta} stores compact per-event historical delta
+metadata (region bounds, impacted cells, height delta bounds, uplift/
+subsidence/eroded/deposited volumes, created layer/structure) instead of
+duplicating grids. Deterministic reconstruction combines initial terrain
+definitions, event history and shared checkpoints; floating reproducibility
+matches the existing Phase 12 single-host/build consistency level, with
+cross-hardware bit-exactness not claimed (documented limitation).
+
+\section{Compact checkpoints, deltas and checkpoint-assisted random access}
+
+\code{GeologicalHistoryCheckpoint} holds an immutable
+\code{shared_ptr<const GeologicalState>}, stable generation, age/time,
+next-event index, automatic/initial flags and a \code{resumable} flag.
+Checkpoints share state storage by reference count; branches share prefix
+checkpoints by pointer (no state copies on branch creation), and state bytes
+are charged once to Task 27 accounting through tracked shared ownership.
+Automatic checkpoints are stored only at event boundaries (resumable) and
+bounded; mid-event manual checkpoints are retained for inspection but marked
+non-resumable. Initial checkpoint is pinned at time zero.
+
+\code{GeologicalHistoryTimeline::evaluateAt()} selects the closest resumable
+checkpoint with time $\le$ target, initializes a staging
+\code{GeologicalTimeMachine} (checkpoint-assisted replay via new
+\code{simulateFromStateToElapsedYears()}), applies only events after
+\code{nextEventIndex}, and returns an \code{EvaluationResult} with
+\code{fromCheckpoint}, checkpoint name, replayed/total events and elapsed
+milliseconds. Random access supports forward and backward navigation;
+evaluating an earlier time does not corrupt committed/current state. Editing
+an earlier event invalidates later checkpoints/deltas and stale committed
+state; re-evaluation from origin/remaining valid prefix is deterministic.
+
+Cancellation is transactional: the staging machine may stop between events,
+but the timeline discards it on cancel/failure, leaving the branch's
+committed state, current time, checkpoints and deltas intact. Progress
+reporting reuses \code{GeologicalSimulationProgress}. Expensive evaluation
+runs outside the timeline mutex.
+
+\section{Regional and chunk-scale history}
+
+\code{GeologicalHistoryRegion} stores compact region profile cache entries
+(region bounds, branch, time, generation, shared profile). Region queries use
+\code{GeologicalRegionProfile} from Task 28 (no full per-chunk volume).
+\code{eventsAffectingRegion()} filters events by spatial influence bounds
+(spatial extent/falloff; conservative whole-map fallback for degenerate
+extents). \code{regionProfileAt()} evaluates to the requested time (using
+checkpoints) and caches the compact profile; repeated queries reuse it.
+Editing an event invalidates only cached region entries whose bounds overlap
+the event influence, preserving unrelated region profiles. Neighbouring chunk
+boundaries use the same underlying continuous state/terrain sampling, tested
+for continuity. Changing one region does not require reconstructing unrelated
+cached region profiles; the underlying Phase 12 state remains a shared global
+coarse grid rather than a tiled per-chunk simulator (documented limitation).
+
+\section{Timeline branching and experimentation}
+
+\code{createBranch(id, parentId, forkTime)} creates a stable branch id with
+explicit parent/fork metadata, copies compact config/event metadata and
+\emph{shares} immutable checkpoints/deltas up to the fork time (verified
+accounting unchanged on branch creation). Branch event changes are allowed
+only for events starting at/after the fork point; modifying pre-fork events
+is rejected, ensuring shared prefix validity. Branch evaluation is
+independent and reproducible; parent evaluation remains unchanged.
+\code{deleteBranch()} erases branch-local caches/events and releases shared
+references safely; root branch cannot be deleted. Branches are serialized in
+the versioned history document and restored deterministically.
+
+\section{Environmental/ecological history integration and memory}
+
+Where implemented, historical states expose \code{GeologicalSample},
+\code{GeologicalExposureSample}, rock/soil properties, terrain heights,
+river incision/soil/resistance fields and \code{GeologicalStateComparison}
+extended with river-incision, soil-depth and resistance differences;
+\code{GeologicalState} remains the single geological data source for
+environment/ecology/vegetation consumers. No duplicate climate, hydrology,
+biome or vegetation simulation is introduced; historical geological state is
+kept separate from current weather/rendering animation state. Task 26
+environmental-field status is documented in the Task 28 report; existing
+provider interfaces are reused.
+
+Memory/storage: event history, deltas, branch descriptors, epoch markers and
+checkpoint metadata are tracked by \code{historyStorageBytes()} plus
+\code{memoryUsageBytes()}; shared state/profile bytes are deduplicated by
+pointer so shared checkpoints are not double-counted. \code{checkpointMemoryBytes()},
+\code{regionCacheMemoryBytes()} and evaluation/replay/checkpoint-use counters
+provide diagnostics. Task 27 admission/accounting charges reconstructible
+geology states/profiles; tight budget rejects initialization or evaluation
+cleanly with explicit diagnostics; no history is silently discarded to free
+memory (automatic checkpoint eviction is bounded and explicit; shared parent
+checkpoints remain referenced by branches). Reconstruction scratch/result
+state is bounded through staging admission and released on destruction.
+
+\section{Timeline interface and serialization}
+
+The developer/geology interface exposes time conversion/current evaluated
+timestamp, epoch markers, event list and parameter editing, checkpoint list
+and diagnostics, branch selection/creation/deletion, spatial event filtering,
+region profiles, historical evaluation progress/cancellation, deltas,
+comparison against states (existing cross-section/debug map/comparison tools)
+and memory usage. The existing Open World terrain widget already surfaces
+geological timeline/age/cross-section/debug-map controls; Task 29 adds the
+underlying timeline API and serialization rather than a separate editor.
+\code{serializeHistory()} emits format version, root config, epoch markers and
+branch documents; \code{restoreHistory()} initializes from initial terrain
+and deterministically rebuilds history from the document.
+
+\section{Tests, benchmarks and precision limits}
+
+The CPU suite covers integer time precision/time comparison/interpolation,
+epochs, determinism repeated evaluations, forward/backward random access vs
+from-scratch replay, checkpoint-assisted replay ($replayedEvents < totalEvents$),
+checkpoint resumability/bounds/removal, branch sharing/isolation/deletion,
+pre-fork event protection, event invalidation, cancellation safety, region
+spatial filtering/cache selective invalidation, chunk-boundary continuity,
+historical environmental/rock sampling, history serialization/restoration,
+Task 27 budget denial/accounting and comparison fields. Benchmark-style
+comparisons between from-scratch and checkpoint-assisted replay are measured
+inside the test and logged; no invented performance improvement is claimed.
+
+\textbf{Executed CPU validation (actual).} The standalone Task 29 suite
+(\fpath{scripts/test_geological_history_timeline.sh}, compiled directly with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter}) completed with
+\textbf{50 checks, 0 failures}: integer tick time precision (including
+4000~Ma exact ticks), interpolation/comparison/format, epoch markers, history
+configuration/rock substrate, deterministic repeated evaluation, forward and
+backward random access matching from-scratch replay at eight timestamps,
+checkpoint-assisted replay with fewer replayed events, resumable vs mid-event
+non-resumable checkpoints, shared prefix checkpoint identity and unchanged
+memory accounting on branch creation, branch isolation/pre-fork modification
+rejection/deletion, event-edit checkpoint invalidation and deterministic
+re-evaluation, cancellation not committing partial state and recovery,
+spatial region event filtering/compact profile caching/selective invalidation,
+chunk-boundary height continuity, historical rock/soil/environment sampling,
+versioned history serialization/restoration matching the original state, and
+clean memory-budget denial for initialization/evaluation. Replay comparison
+inside the suite records \code{fromCheckpoint}, checkpoint name and
+\code{replayedEvents < totalEvents} (exact events from scratch = 4, from the
+2~Ma checkpoint to 5~Ma = 2 events). \textbf{Measured replay comparison (actual).} Evaluating to 5~Ma in the
+acceptance test took 0.197~ms from scratch via the staging time machine
+(4 events considered) vs 0.370~ms through the checkpoint-assisted path from
+the 2~Ma checkpoint (2 replayed events, \code{fromCheckpoint=1}). The
+checkpoint path does reduce event replay work (4$\to$2), but at this tiny test
+scale staging/initialization overhead makes it slower; no speedup is claimed
+for small reconstructions and larger-event timelines are where the event-count
+reduction matters. Full-scale benchmarks remain pending the shared GPU/build
+blocker and are not invented.
+
+\textbf{Build/GPU status.} The locked batch's \code{make -j8 debug} completed
+with exit 0 (no warnings from Task 29 files; one unrelated ArchitectureValidator
+shadow warning). A headless Maximum smoke run was blocked by the shared
+\code{OctreeRaymarchRenderer} split-shading-pipeline SIGSEGV under
+investigation for uncommitted Garment Fabric shader edits; no Task 29 GPU pass
+is claimed and full 32~GB stress remains pending that shared blocker.
+
+Precision guarantees: integer tick sampling avoids float drift for absolute
+timestamps across geological timescales; event times/config still convert
+through double years at the existing Phase 12 boundary, so exact bitwise
+cross-hardware reproducibility is not guaranteed. Known limitations: global
+coarse state grid shared by regions, simplified geological processes from
+Phase 12/Task 28, no full per-chunk geological volume, checkpoint states are
+reconstructible derived copies (authoritative user terrain/octree edits
+remain untouched and are never discarded by history features), and GPU/visual
+captures/full stress benchmarks remain pending the shared Maximum pipeline
+blocker (not claimed).
+
+\end{document}

@@ -341,22 +341,72 @@ the existing octree paint-refinement regression test passes (18 checks,
 0 failures). The 18-check paint refinement test and \code{memory_budget_test} were
 compiled standalone into \fpath{/tmp}.
 
-\subsection{Deferred until the parent releases the build/render lock}
+\subsection{Executed bounded CPU stress and measurements (actual)}
+
+\fpath{tests/memory_budget_stress.cpp} was compiled and run directly
+(CPU-only; reproducible with \fpath{scripts/test_memory_budget_stress.sh}).
+With the default bounded configuration (8~MiB CPU budget, 4~MiB GPU budget,
+safety margin 6\%, emergency headroom 4\%, 16~MiB region limit):
+phase 1 progressively stamped 40 box edits into one octree (2\,937 live nodes,
+3\,072 slot capacity, 147\,456 reserved bytes, 187 unique deduplicated
+payloads, 163\,ms total, first/last stamp 6.4/3.6~ms) with zero budget
+violations;
+phase 2 ran four concurrent shared-controller octrees (0 bytes left after
+destruction, peak 458\,752 bytes);
+phase 3 populated two synthetic reconstructible caches to 6\,492\,782 bytes,
+then a 25\% usable-budget request at pressure forced safe eviction
+(830\,471 bytes evicted, outcome \code{evicted}, 0.001~ms eviction,
+0.008~ms deterministic re-population measurement, pressure Critical);
+phase 4 registered 64 streaming regions and evicted 8 reconstructible regions
+(2\,097\,152 bytes freed) while preserving the pinned authoritative region;
+phase 5 accounted 2\,048 GPU buffer/image resources and 26\,869\,760 bytes of
+pending deferred destruction until completion, then released to zero.
+Summary: total 168.63~ms, start/end/peak process RSS 3.60/8.56/8.65~MiB
+(well below the host's RAM), peak accounted allocated 7\,549\,748 bytes,
+eviction count 22, evicted bytes 1\,396\,703, zero deferred/failed admissions
+in that run. A second run with \code{VULKAN_STRESS_CPU_MB=1} (1~MiB CPU
+budget) completed 184.32~ms with peak RSS 8.67~MiB and eviction 103\,808
+bytes in phase 3, still bounded. Constrained octree budget denial/detail
+reduction itself is asserted in the 85-check acceptance suite (its constrained
+apply test); the stress harness's octree phase used only 147~KB of its budget,
+so the stress harness did not reach the octree pressure threshold, while the
+cache/eviction/region phases did exercise pressure.
+
+\subsection{Build and validation status (actual and blocked)}
+
+\textbf{Build.} The locked debug batch ran \code{make -j8 debug} under the
+shared build/GPU flock; build exit was 0 and \code{bin/app} linked. The build
+log contained no errors and no warnings from the Task 27 changed files; the
+only warning in the batch was an unrelated
+\code{src/world/architecture/ArchitectureValidator.cpp} shadow warning from
+another concurrent task. All four Task 27--29 CPU acceptance/stress suites
+passed in the same batch (85/0 memory budget, stress harness ok, 112/0
+geological structure/evolution, 50/0 geological history/timeline).
+
+\textbf{Headless Maximum GPU smoke run (blocked).} A headless Maximum run
+(\code{VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 VULKAN_GRAPHICS_QUALITY=maximum
+VULKAN_GENERATE_SCENE=main VULKAN_BENCH_EXIT_AFTER=3}) was attempted under the
+lock and exited with SIGSEGV (139) at the shared
+\code{[OctreeRaymarchRenderer] compiling split shading pipeline (flat)...}
+stage, before any scene content was rendered and with no validation errors
+logged. The same failure was concurrently reported on main/garden-lab/weather
+scenes as a shared blocker tied to uncommitted Garment Fabric shader edits
+(Clothes subagent investigating under the build lock). It is not counted as a
+Task 27 validation pass; Maximum GPU validation/captures remain pending parent
+confirmation and a clean smoke run.
+
+\subsection{Deferred measurements}
 
 \begin{itemize}
-\item \code{make -j8 debug} full build with zero warnings and Vulkan
-  validation/GPU-assisted validation in Maximum graphics quality.
-\item Real constrained-memory stress on the 32~GB host (progressive octree
-  size, generated regions, vegetation density, cache population, concurrent
-  generation requests, GPU resource pressure) with configured OS/application
-  headroom, measuring RSS, allocated/reserved, fragmentation, allocation
-  latency, eviction time and regeneration cost.
+\item Real 32~GB engine stress with full scenes/vegetation/GPU resources once
+  the shared GPU smoke run is available; the bounded CPU stress measurements
+  above are actual but use synthetic caches/regions and bounded octree jobs.
 \item Before/after performance benchmarks for accounting/admission overhead
-  and SDF dedup lookup.
-\item Any GPU/visual captures or app-level diagnostics screenshot.
+  and SDF dedup lookup overhead.
+\item GPU-assisted validation / captures under Maximum graphics quality (see
+  shared blocker above).
 \end{itemize}
-No real memory benchmark numbers are invented; only the CPU test counts and
-existing recorded payload-pool measurements above are actual.
+No invented performance or memory numbers are included.
 
 \section{Known limitations and future work}
 

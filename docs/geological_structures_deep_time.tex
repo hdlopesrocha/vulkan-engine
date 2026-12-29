@@ -48,7 +48,7 @@ Scope & Geological data model / bounded deep-time evolution (no plate-tectonics 
 Module & \fpath{src/world/geotime/} (existing Phase 12 engine extended, not duplicated) \\
 Acceptance suite & \fpath{tests/geological_structure_evolution_test.cpp} \\
 CPU test status & \textbf{Passed}: 112 checks, 0 failures (standalone CPU suite) \\
-Build/GPU status & Deferred to the locked validation batch; see final notes \\
+Build/GPU status & Debug build passed (unrelated warning only); Maximum GPU smoke blocked by shared pipeline segfault \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -198,16 +198,25 @@ sediment budgets, determinism/checkpoint restore, clean memory-budget denial,
 budgeted machine/checkpoint lifecycle and zeroed accounting on destruction,
 evolved conservative SDF contract, stamped-octree budget/cancellation
 preservation, compact regional profiles, environmental/rock/soil sampling and
-all eight validation scenes. Real GPU/visual captures and full 32~GB stress
-measurements are in the locked validation batch and final report (deferred if
-not run; never claimed unexecuted).
+all eight validation scenes. \textbf{Measured CPU test timings (actual).} The eight validation scenes at
+128~m grid resolution completed in 1.27~ms total (0.16~ms per scene) with a
+maximum state footprint of 6\,345 bytes in this acceptance configuration
+(coarse small test scenes; not a full-world performance claim).
+
+\textbf{Build/GPU status.} The locked batch's \code{make -j8 debug} completed
+with exit 0 (no warnings from Task 28 files; one unrelated ArchitectureValidator
+shadow warning). A headless Maximum smoke run was blocked by the shared
+\code{OctreeRaymarchRenderer} split-shading-pipeline SIGSEGV reported across
+scenes and being investigated with uncommitted Garment Fabric shader edits by
+the Clothes subagent; no Task 28 GPU/visual pass is claimed. Full 32~GB stress
+remains pending that shared blocker.
 
 \section{Benchmarks, measurements and limitations}
 
 Actual CPU suite counts and timings are reported above from the executed
-standalone CPU suite; real GPU/before-after benchmarks and full project build
-results are reported in the locked validation batch and final completion
-report. Geological memory usage is exposed by \code{memoryUsageBytes()},
+standalone CPU suite; the real debug build succeeded as noted above, while
+GPU/visual benchmarks and full 32~GB stress remain pending the shared Maximum
+pipeline blocker. Geological memory usage is exposed by \code{memoryUsageBytes()},
 \code{GeologicalState::memoryBytes} and the memory controller snapshot;
 geological state is a coarse grid (resolution-clamped, cell-count capped at
 2M) and is not a full-resolution geological volume in every octree node.

@@ -6,7 +6,9 @@
 // Pure CPU; no Vulkan, app, window or GPU dependency.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -510,12 +512,16 @@ void testDeterminismCheckpointsBudgetAndOctree() {
         {"geological transition soil/vegetation",
          GeologicalPreset::CoastalLandscape, 3.0e6},
     };
+    const auto benchStart = std::chrono::steady_clock::now();
+    std::uint64_t maxSceneBytes = 0;
     for (const Scene& scene : scenes) {
         GeologicalTimelineConfig presetConfig = baseConfig();
         applyGeologicalPreset(presetConfig, scene.preset);
         presetConfig.resolutionMeters = 128.0f;
         presetConfig.maxCheckpoints = 2;
         auto state = runTo(presetConfig, scene.elapsedYears);
+        if (state) maxSceneBytes = std::max<std::uint64_t>(
+            maxSceneBytes, static_cast<std::uint64_t>(state->memoryBytes()));
         check(state && state->valid() &&
                   state->layers().size() >= 1u &&
                   state->memoryBytes() > 0,
@@ -554,6 +560,12 @@ void testDeterminismCheckpointsBudgetAndOctree() {
               std::string("validation scene regional profile: ") +
                   scene.name);
     }
+    const double sceneTotalMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - benchStart).count();
+    std::printf("[bench] geological_structure_scenes=8 totalMs=%.2f "
+                "perSceneMs=%.2f maxStateBytes=%llu\n",
+                sceneTotalMs, sceneTotalMs / 8.0,
+                static_cast<unsigned long long>(maxSceneBytes));
 }
 
 } // namespace

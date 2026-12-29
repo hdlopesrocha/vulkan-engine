@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -34,6 +35,10 @@
 #include "src/world/geotime/GeologicalTimelineConfig.hpp"
 
 namespace {
+using Clock = std::chrono::steady_clock;
+double msSince(Clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
 int checks = 0;
 int failures = 0;
 
@@ -249,7 +254,16 @@ void testRandomAccessCheckpointsAndBranching() {
               timeline.replayEventsTotal() >= replayBefore &&
               timeline.checkpointsUsedTotal() == hitsBefore + 1,
           "evaluation/replay/checkpoint diagnostics update");
+    const auto scratchStart = Clock::now();
     const auto scratch5 = evaluateScratch(config, terrain, 5.0e6);
+    const double scratchMs = msSince(scratchStart);
+    std::printf("[bench] history_eval_to_5Ma scratchMs=%.3f "
+                "checkpointMs=%.3f scratchEvents=%zu checkpointReplayed=%zu "
+                "fromCheckpoint=%d\n",
+                scratchMs, checkpointEval.elapsedMs,
+                static_cast<size_t>(config.events.size()),
+                checkpointEval.replayedEvents,
+                checkpointEval.fromCheckpoint ? 1 : 0);
     check(scratch5 &&
               checkpointEval.state->maxHeightDifference(*scratch5) < 1.0e-5 &&
               checkpointEval.state->sameLayers(*scratch5),
