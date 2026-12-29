@@ -1,0 +1,226 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.3em,xrightmargin=0.3em,showstringspaces=false}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Procedural Geological Structure, Tectonic Uplift and Deep-Time Terrain Evolution\\[0.35em]
+\large Task 28 --- Geological Properties, Weathering, Sediment Budget and Bounded Evolution}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Procedural Geological Structure, Tectonic Uplift and Deep-Time Terrain Evolution},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Document type & Implementation report \\
+Scope & Geological data model / bounded deep-time evolution (no plate-tectonics CFD simulator) \\
+Module & \fpath{src/world/geotime/} (existing Phase 12 engine extended, not duplicated) \\
+Acceptance suite & \fpath{tests/geological_structure_evolution_test.cpp} \\
+CPU test status & \textbf{Passed}: 112 checks, 0 failures (standalone CPU suite) \\
+Build/GPU status & Deferred to the locked validation batch; see final notes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Mandatory audit and dependency status}
+
+The Task 11 roadmap is now present at
+\fpath{docs/botanical_engine_master_architecture_roadmap.tex}. The repository
+already contained a complete Phase 12 geological time machine under
+\fpath{src/world/geotime/} with deterministic elapsed-year events, strata,
+folds, faults, glacial/coastal/volcanic approximations, delegation to the
+existing \fpath{ErosionField} hydraulic/thermal/weathering solver, bounded
+checkpoints, age evaluation, cross-section/debug maps and World Genesis
+integration. This task therefore \emph{extends and integrates} that system
+rather than creating a second geology simulator.
+
+Actual prerequisite status:
+\begin{itemize}
+\item \textbf{Task 26 environmental fields}: the existing
+  \fpath{EnvironmentalField} consumes the \code{GeologicalExposureProvider}
+  and \code{GeologicalFormation}; no separate Task-26-only interface was
+  assumed. Task 28 adds the additive \code{GeologicalRockPropertiesProvider}
+  for lithology/rock properties and uses the existing exposure/soil hooks.
+\item \textbf{Task 27 memory management}: implemented and CPU-tested in this
+  branch (`src/core/memory/`). The geological time machine now accepts a
+  \code{MemoryBudgetController}, exposes \code{memoryUsageBytes()} and charges
+  initial/current state and checkpoints to ReconstructibleDerived/Geology
+  with clean admission failure diagnostics.
+\item \textbf{Existing erosion/hydrology/environment/material systems} are
+  reused unchanged: erosion events still call \code{ErosionField}; terrain
+  SDF integration still uses \code{GeologicalEvolvedTerrainSurface}
+  (\code{TerrainColumnGrid}); material mapping uses the existing
+  \code{GeologicalClass}/\code{geologicalMaterialKey} interface rather than a
+  duplicate material library.
+\end{itemize}
+
+\section{Geological data model and rock presets}
+
+New types in \fpath{src/world/geotime/}:
+\begin{itemize}
+\item \code{GeologicalRockType}: Granite, Limestone, Sandstone, Shale,
+  Basalt, Metamorphic Rock, Unconsolidated Sediment (names/keys/parser).
+\item \code{GeologicalRockProperties}: rock type, relative age rank, rock
+  strength, porosity, permeability, weathering susceptibility, fracture
+  density, sediment character, erosion resistance, water retention, drainage
+  and an existing \code{GeologicalClass} material mapping. Values are
+  normalized deterministic proxies documented as approximations, not
+  calibrated measured rock data.
+\item \code{GeologicalRockCatalog}: static configurable presets (all seven
+  categories), deposit-to-rock mapping, existing material-key mapping.
+\item \code{GeologicalRockSample} and \code{GeologicalRockPropertiesProvider}:
+  read-only query interface exposing properties, soil depth, drainage, water
+  retention and weathering potential for environment/ecology/vegetation
+  consumers. \code{GeologicalState} implements it via
+  \code{sampleRockProperties(x,z,elevation,out)}.
+\end{itemize}
+\code{GeologicalLayer}, \code{GeologicalLayerSample}, \code{GeologicalSample}
+and \code{GeologicalColumnSample} carry rock type/properties. Substrate rock
+selection is data-driven via \code{GeologicalTimelineConfig::substrateRockType}
+(JSON \code{substrateRockType}); existing deposit mappings default to sensible
+rock presets. Geological properties remain separate from visual appearance;
+material keys map into the existing procedural material path.
+
+\section{Stratification and tectonic structure}
+
+Existing strata produce chronological layers with thickness, initial
+thickness, dip/strike, compaction, resistance and unconformity metadata;
+folding and faulting are continuous spatial fields with finite fault ramp
+widths and deterministic schedules. Task 28 adds:
+\begin{itemize}
+\item \code{GeologicalRegionProfile} and \code{GeologicalState::regionProfile}:
+  compact regional descriptor (dominant rock, layer summaries/ages/thickness,
+  mean elevation/uplift/subsidence/folding/fault/resistance/porosity/
+  permeability/weathering, fold/fault/event counts, bounds) without duplicating
+  a full geological grid per chunk.
+\item Rock properties in layer/exposure sampling, soil/rock hardness and
+  environment provider output; existing deformation field continuity unchanged
+  and validated across samples and scene boundaries.
+\end{itemize}
+Configuration remains event-driven via \code{GeologicalEvent} and the eight
+existing presets; no plate-dynamics simulation was added. Tectonic inputs are
+prescribed spatial fields/velocities as required.
+
+\section{Weathering, erosion, sediment budget and deep-time evolution}
+
+\code{GeologicalWeatheringModel} evaluates a practical deterministic
+weathering potential from rock susceptibility/strength, fracture density,
+precipitation, temperature variation, wet/dry cycling, slope and exposure,
+plus sediment release and soil formation fractions. It is a slow-geological
+proxy kept distinct from real-time weather/render updates. Existing
+\code{Weathering}/erosion events still delegate to \code{ErosionField} with
+\code{GeologicalState} as resistance/sample provider; no fluid solver or
+mineral-grain simulation is duplicated.
+
+\code{GeologicalState::sedimentBudget()} returns an approximate budget with
+eroded, weathered, transported, deposited, retained temporary storage,
+exported and explicit approximate mass-balance residual, combining current
+fields and event-record volumes. Grid quantization and simplified processes
+mean the balance is approximate and reported honestly rather than claimed as
+conserved mass.
+
+\section{Task 27 memory-budget integration}
+
+\code{GeologicalTimeMachine} gained:
+\code{setMemoryBudgetController()}, \code{memoryBudgetController()},
+\code{memoryUsageBytes()}, \code{lastBudgetDiagnostic()}, accounting of
+initial/current states and checkpoints as ReconstructibleDerived/Geology
+(charged once, released on removal/replacement/destruction), admission before
+state initialization and manual/automatic checkpoints, and clean denial
+diagnostics. Automatic checkpoints are skipped under denial while simulation
+continues; manual checkpoint failure returns false without modifying state.
+The test suite verifies tight-budget initialization denial with zero accounted
+bytes, budgeted initialization/simulation/checkpoint/restore/remove and
+checkpoint denial under a geology subsystem limit.
+
+SDF/octree integration was validated through existing
+\code{GeologicalEvolvedTerrainSurface}: conservative sign/distance contract,
+incremental \code{rebuildRegion}, stamping with \code{Octree::apply} under
+\code{MemoryBudgetController} admission and cancellation preserving existing
+octree state with zero accounting after destruction. No QEF/Marching
+Cubes/polygonisation or octree model changes were introduced.
+
+\section{Validation scenes, tests and results}
+
+The acceptance suite covers: rock preset properties/material mapping;
+stratigraphic ordering and layer-boundary continuity; folding/faulting and
+localized uplift fields; weathering potential and rock-strength contrast;
+existing erosion solver integration; river incision/deposition and sediment
+budget; determinism and initial/evolved comparison; checkpoint/budget
+behavior; evolved SDF/octree budget + cancellation; compact regional profiles;
+and eight reproducible validation scenes (uplifted mountain range,
+folded/faulted sedimentary region, river valley incision, alluvial plain
+deposition, weathered rocky landscape, sedimentary basin, rock-strength
+contrast, geological transition soil/vegetation) checking determinism,
+boundary continuity and rock/soil/environment metadata.
+
+\textbf{Executed CPU validation (actual).} The standalone Task 28 suite
+(\fpath{scripts/test_geological_structure_evolution.sh}, compiled directly with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter}) completed with
+\textbf{112 checks, 0 failures}. It exercised all seven rock presets and
+material-key mapping, deposit/strata ordering and continuity, localized
+tectonic uplift/folding/faulting fields, weathering potential and sediment
+release contrast, existing \code{ErosionField} weathering/river-incision runs,
+sediment budgets, determinism/checkpoint restore, clean memory-budget denial,
+budgeted machine/checkpoint lifecycle and zeroed accounting on destruction,
+evolved conservative SDF contract, stamped-octree budget/cancellation
+preservation, compact regional profiles, environmental/rock/soil sampling and
+all eight validation scenes. Real GPU/visual captures and full 32~GB stress
+measurements are in the locked validation batch and final report (deferred if
+not run; never claimed unexecuted).
+
+\section{Benchmarks, measurements and limitations}
+
+Actual CPU suite counts and timings are reported above from the executed
+standalone CPU suite; real GPU/before-after benchmarks and full project build
+results are reported in the locked validation batch and final completion
+report. Geological memory usage is exposed by \code{memoryUsageBytes()},
+\code{GeologicalState::memoryBytes} and the memory controller snapshot;
+geological state is a coarse grid (resolution-clamped, cell-count capped at
+2M) and is not a full-resolution geological volume in every octree node.
+
+Known approximations/limitations: normalized rock properties are proxies, not
+measured petrophysics; erosion/weathering delegations retain
+\code{ErosionField}'s approximations; folding/faulting are simplified
+continuous fields; sediment accounting is approximate with explicit residual;
+no Task-26-only environmental field API beyond the implemented
+\code{EnvironmentalField} provider was assumed; GPU/visual captures and full
+32~GB stress measurements are part of the locked batch (actual or clearly
+deferred there). \code{GeologicalState} remains reconstructible derived data
+deterministic from config/seed/initial terrain; no authoritative user terrain
+edits are discarded.
+
+\end{document}

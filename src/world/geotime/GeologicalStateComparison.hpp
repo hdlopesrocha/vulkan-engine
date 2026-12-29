@@ -13,6 +13,9 @@ struct GeologicalStateComparison {
     double signedMeanHeightDifferenceMeters = 0.0;
     double maxErosionDifferenceMeters = 0.0;
     double maxGlacierDifferenceMeters = 0.0;
+    double maxRiverIncisionDifferenceMeters = 0.0;
+    double maxSoilDepthDifferenceMeters = 0.0;
+    double meanResistanceDifference = 0.0;
     double seaLevelDifferenceMeters = 0.0;
     bool identicalStratigraphy = false;
     std::size_t layerCountA = 0;

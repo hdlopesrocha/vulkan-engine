@@ -7,6 +7,7 @@
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/world/geotime/GeologicalEvent.hpp"
 #include "src/world/geotime/GeologicalPreset.hpp"
+#include "src/world/geotime/GeologicalRockType.hpp"
 
 // Geological timeline configuration serialized as
 // terrainConfiguration.geologicalTime. Canonical event times are elapsed years
@@ -22,6 +23,7 @@ struct GeologicalTimelineConfig {
     float waterLevelMeters = 0.0f;
     float initialSubstrateThicknessMeters = 2048.0f;
     float substrateResistance = 0.65f;
+    GeologicalRockType substrateRockType = GeologicalRockType::Metamorphic;
     double checkpointIntervalYears = 2.0e6;
     int maxCheckpoints = 8;
     float simulationSpeed = 1.0f;

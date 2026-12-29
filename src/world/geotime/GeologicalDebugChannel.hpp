@@ -23,6 +23,10 @@ enum class GeologicalDebugChannel : std::uint8_t {
     VolcanicDeposit,
     SeaLevelShoreline,
     Resistance,
+    BedrockRockType,
+    Porosity,
+    Permeability,
+    WeatheringSusceptibility,
     Count
 };
 
@@ -59,6 +63,11 @@ inline const char* geologicalDebugChannelName(
         case GeologicalDebugChannel::SeaLevelShoreline:
             return "Sea-Level / Shoreline";
         case GeologicalDebugChannel::Resistance: return "Rock Resistance";
+        case GeologicalDebugChannel::BedrockRockType: return "Bedrock Rock Type";
+        case GeologicalDebugChannel::Porosity: return "Rock Porosity";
+        case GeologicalDebugChannel::Permeability: return "Rock Permeability";
+        case GeologicalDebugChannel::WeatheringSusceptibility:
+            return "Weathering Susceptibility";
         default: return "?";
     }
 }

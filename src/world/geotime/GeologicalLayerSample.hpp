@@ -5,6 +5,7 @@
 
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/geotime/GeologicalDepositType.hpp"
+#include "src/world/geotime/GeologicalRockProperties.hpp"
 
 // One layer intersected by a vertical geological column at (x,z).
 struct GeologicalLayerSample {
@@ -14,6 +15,7 @@ struct GeologicalLayerSample {
     std::string sourceEventId;
     GeologicalDepositType depositType = GeologicalDepositType::InitialSubstrate;
     GeologicalClass material = GeologicalClass::Sedimentary;
+    GeologicalRockProperties rockProperties;
     double depositionAgeMa = 0.0;
     float topElevationMeters = 0.0f;
     float bottomElevationMeters = 0.0f;

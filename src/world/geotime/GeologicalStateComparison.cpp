@@ -21,6 +21,7 @@ GeologicalStateComparison compareGeologicalStates(
         b.seaLevelMeters() - a.seaLevelMeters());
     double sumAbs = 0.0;
     double sumSigned = 0.0;
+    double sumResistanceDiff = 0.0;
     const std::size_t n = a.cellCount();
     for (std::size_t i = 0; i < n; ++i) {
         const double dh = static_cast<double>(b.heights()[i] -
@@ -37,11 +38,23 @@ GeologicalStateComparison compareGeologicalStates(
             out.maxGlacierDifferenceMeters,
             static_cast<double>(std::abs(b.glacierThicknessField()[i] -
                                          a.glacierThicknessField()[i])));
+        out.maxRiverIncisionDifferenceMeters = std::max(
+            out.maxRiverIncisionDifferenceMeters,
+            static_cast<double>(std::abs(b.riverIncisionField()[i] -
+                                         a.riverIncisionField()[i])));
+        out.maxSoilDepthDifferenceMeters = std::max(
+            out.maxSoilDepthDifferenceMeters,
+            static_cast<double>(std::abs(b.soilDepthField()[i] -
+                                         a.soilDepthField()[i])));
+        sumResistanceDiff += static_cast<double>(
+            b.resistanceField()[i] - a.resistanceField()[i]);
     }
     if (n > 0) {
         out.meanHeightDifferenceMeters = sumAbs / static_cast<double>(n);
         out.signedMeanHeightDifferenceMeters =
             sumSigned / static_cast<double>(n);
+        out.meanResistanceDifference =
+            sumResistanceDiff / static_cast<double>(n);
     }
     out.identicalStratigraphy = a.sameLayers(b);
     return out;

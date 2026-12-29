@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "src/core/math/HeightFunction.hpp"
@@ -14,6 +15,8 @@
 #include "src/world/geotime/GeologicalSimulationInputs.hpp"
 #include "src/world/geotime/GeologicalSimulationProgress.hpp"
 #include "src/world/geotime/GeologicalTimelineConfig.hpp"
+
+class MemoryBudgetController;
 
 // Stateful deterministic geological time machine. It samples the selected
 // initial terrain into a coarse/fine simulation grid, applies the configured
@@ -26,6 +29,21 @@
 class GeologicalTimeMachine {
 public:
     GeologicalTimeMachine();
+    ~GeologicalTimeMachine();
+    GeologicalTimeMachine(const GeologicalTimeMachine&) = delete;
+    GeologicalTimeMachine& operator=(const GeologicalTimeMachine&) = delete;
+
+    // Optional Task 27 memory-budget controller (non-owning). Geological
+    // state/checkpoints are reconstructible derived data charged to
+    // Geology; admission denial fails cleanly without partial state.
+    void setMemoryBudgetController(MemoryBudgetController* controller);
+    MemoryBudgetController* memoryBudgetController() const {
+        return memoryBudgetController_;
+    }
+    std::size_t memoryUsageBytes() const;
+    const std::string& lastBudgetDiagnostic() const {
+        return lastBudgetDiagnostic_;
+    }
 
     bool initialize(const GeologicalTimelineConfig& config,
                     std::shared_ptr<const HeightFunction> initialTerrain,
@@ -65,6 +83,15 @@ public:
         double elapsedYears, const std::atomic<bool>* cancel = nullptr,
         const std::function<void(const GeologicalSimulationProgress&)>&
             progress = {});
+    // Checkpoint-assisted deterministic evaluation: starts from `baseState`
+    // with events before `startEventIndex` already applied and evaluates to
+    // `elapsedYears` (applying only subsequent events; cancellation leaves the
+    // caller's baseState untouched). Used by GeologicalHistoryTimeline.
+    bool simulateFromStateToElapsedYears(
+        const GeologicalState& baseState, std::size_t startEventIndex,
+        double elapsedYears, const std::atomic<bool>* cancel = nullptr,
+        const std::function<void(const GeologicalSimulationProgress&)>&
+            progress = {});
 
     bool reset();
     bool replay(
@@ -99,6 +126,13 @@ private:
         bool cancelled, bool failed, float progress,
         const std::string& message);
     void updateStateTime(GeologicalState& state, double elapsedYears) const;
+    void releaseAccounting();
+    void updateCurrentAccounting();
+    bool admitStateBytes(std::uint64_t bytes, bool deferrable,
+                         std::string* diagnostic = nullptr);
+    bool trackCheckpointBytes(const std::string& name, std::uint64_t bytes,
+                              bool deferrable, std::string* diagnostic = nullptr);
+    void releaseCheckpointBytes(const std::string& name);
 
     bool initialized_ = false;
     bool paused_ = false;
@@ -115,4 +149,9 @@ private:
     std::vector<GeologicalCheckpoint> checkpoints_;
     std::string lastError_;
     double lastSimulationMs_ = 0.0;
+    MemoryBudgetController* memoryBudgetController_ = nullptr;
+    std::uint64_t accountedInitialBytes_ = 0;
+    std::uint64_t accountedCurrentBytes_ = 0;
+    std::unordered_map<std::string, std::uint64_t> accountedCheckpointBytes_;
+    std::string lastBudgetDiagnostic_;
 };

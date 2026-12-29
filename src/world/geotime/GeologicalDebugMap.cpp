@@ -33,6 +33,19 @@ std::uint32_t materialColor(GeologicalDepositType type) {
         default: return pack(0.5f, 0.5f, 0.5f);
     }
 }
+std::uint32_t rockColor(GeologicalRockType type) {
+    switch (type) {
+        case GeologicalRockType::Granite: return pack(0.72f, 0.48f, 0.42f);
+        case GeologicalRockType::Limestone: return pack(0.80f, 0.78f, 0.68f);
+        case GeologicalRockType::Sandstone: return pack(0.78f, 0.62f, 0.36f);
+        case GeologicalRockType::Shale: return pack(0.34f, 0.38f, 0.36f);
+        case GeologicalRockType::Basalt: return pack(0.22f, 0.22f, 0.26f);
+        case GeologicalRockType::Metamorphic: return pack(0.48f, 0.46f, 0.58f);
+        case GeologicalRockType::UnconsolidatedSediment:
+            return pack(0.84f, 0.74f, 0.50f);
+        default: return pack(0.5f, 0.5f, 0.5f);
+    }
+}
 } // namespace
 
 bool GeologicalDebugMap::render(const GeologicalState& state,
@@ -160,6 +173,19 @@ bool GeologicalDebugMap::render(const GeologicalState& state,
                         break;
                     case GeologicalDebugChannel::Resistance:
                         color = heat(sample.geologicalResistance);
+                        break;
+                    case GeologicalDebugChannel::BedrockRockType:
+                        color = rockColor(sample.surfaceRockProperties.rockType);
+                        break;
+                    case GeologicalDebugChannel::Porosity:
+                        color = heat(sample.surfaceRockProperties.porosity);
+                        break;
+                    case GeologicalDebugChannel::Permeability:
+                        color = heat(sample.surfaceRockProperties.permeability);
+                        break;
+                    case GeologicalDebugChannel::WeatheringSusceptibility:
+                        color = heat(sample.surfaceRockProperties
+                                         .weatheringSusceptibility);
                         break;
                     default:
                         break;

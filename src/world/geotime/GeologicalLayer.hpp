@@ -6,6 +6,7 @@
 
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/geotime/GeologicalDepositType.hpp"
+#include "src/world/geotime/GeologicalRockType.hpp"
 
 // One chronological geological layer. Layer 0 is the original substrate
 // (infinite/initial geological foundation) and later layers are deposits from
@@ -19,6 +20,7 @@ struct GeologicalLayer {
     std::string name;
     std::string sourceEventId;
     GeologicalDepositType depositType = GeologicalDepositType::InitialSubstrate;
+    GeologicalRockType rockType = GeologicalRockType::Metamorphic;
     GeologicalClass material = GeologicalClass::Sedimentary;
     double depositionTimeYears = 0.0;
     double depositionAgeMa = 0.0;

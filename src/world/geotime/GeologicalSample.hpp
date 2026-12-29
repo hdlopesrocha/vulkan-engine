@@ -4,6 +4,7 @@
 
 #include "src/world/environment/GeologicalClass.hpp"
 #include "src/world/geotime/GeologicalDepositType.hpp"
+#include "src/world/geotime/GeologicalRockProperties.hpp"
 
 // Surface/point sample of the simulated geological state. Elevations and
 // thicknesses are metres; sea level is tracked separately from terrain height.
@@ -46,5 +47,6 @@ struct GeologicalSample {
     std::uint8_t surfaceLayerId = 0u;
     GeologicalDepositType surfaceDeposit = GeologicalDepositType::InitialSubstrate;
     GeologicalClass surfaceMaterial = GeologicalClass::Sedimentary;
+    GeologicalRockProperties surfaceRockProperties;
     std::uint32_t layerCount = 0u;
 };

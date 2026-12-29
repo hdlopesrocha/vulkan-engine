@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "src/world/geotime/GeologicalLayerSample.hpp"
+#include "src/world/geotime/GeologicalRockProperties.hpp"
 
 // Vertical geological column sampled at world (x,z). Layers are ordered from
 // the current surface downward (youngest/uppermost first). `bottomElevation`
@@ -26,6 +27,7 @@ struct GeologicalColumnSample {
     GeologicalDepositType currentSurfaceDeposit =
         GeologicalDepositType::InitialSubstrate;
     GeologicalClass currentSurfaceMaterial = GeologicalClass::Sedimentary;
+    GeologicalRockProperties currentSurfaceRockProperties;
     std::uint8_t currentLayerId = 0u;
     std::vector<GeologicalLayerSample> layers;
 };

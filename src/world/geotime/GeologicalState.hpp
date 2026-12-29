@@ -17,6 +17,9 @@
 #include "src/world/geotime/GeologicalLayer.hpp"
 #include "src/world/geotime/GeologicalSample.hpp"
 #include "src/world/geotime/GeologicalSeaLevelRecord.hpp"
+#include "src/world/geotime/GeologicalRockPropertiesProvider.hpp"
+#include "src/world/geotime/GeologicalRegionProfile.hpp"
+#include "src/world/geotime/GeologicalSedimentBudget.hpp"
 
 class GeologicalTimeMachine;
 
@@ -28,7 +31,8 @@ class GeologicalTimeMachine;
 // consume actual simulated geology without a parallel dependency cycle.
 class GeologicalState : public ErosionResistanceProvider,
                          public ErosionSampleProvider,
-                         public GeologicalExposureProvider {
+                         public GeologicalExposureProvider,
+                         public GeologicalRockPropertiesProvider {
 public:
     GeologicalState();
 
@@ -134,6 +138,14 @@ public:
     bool sampleGeologicalExposure(
         float x, float z, float elevationMeters,
         GeologicalExposureSample& out) const override;
+
+    // Geological rock/lithology properties at a world point/elevation.
+    bool sampleRockProperties(float x, float z, float elevationMeters,
+                              GeologicalRockSample& out) const override;
+    // Approximate sediment removed/transported/deposited/retained/exported.
+    GeologicalSedimentBudget sedimentBudget() const;
+    // Compact regional geological descriptor (no grid copy).
+    GeologicalRegionProfile regionProfile(const BoundingBox& region) const;
 
     // Returns max |height difference| (metres) and identicalStratigraphy flag
     // between two states with compatible grids (useful for age comparison).

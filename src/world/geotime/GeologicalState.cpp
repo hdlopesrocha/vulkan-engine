@@ -1,5 +1,8 @@
 #include "src/world/geotime/GeologicalState.hpp"
 
+#include "src/world/geotime/GeologicalRockCatalog.hpp"
+#include "src/world/geotime/GeologicalWeatheringModel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -319,6 +322,8 @@ bool GeologicalState::sampleColumn(float x, float z, GeologicalColumnSample& out
         sample.sourceEventId = layer.sourceEventId;
         sample.depositType = layer.depositType;
         sample.material = layer.material;
+        sample.rockProperties = GeologicalRockCatalog::propertiesForDeposit(
+            layer.depositType, layer.rockType, true);
         sample.depositionAgeMa = layer.depositionAgeMa;
         sample.topElevationMeters = top;
         sample.bottomElevationMeters = top - thickness;
@@ -340,6 +345,7 @@ bool GeologicalState::sampleColumn(float x, float z, GeologicalColumnSample& out
                 std::min<std::uint32_t>(layer.id, 255u));
             out.currentSurfaceDeposit = layer.depositType;
             out.currentSurfaceMaterial = layer.material;
+            out.currentSurfaceRockProperties = sample.rockProperties;
             first = false;
         }
         if (li > 0) {
@@ -361,6 +367,9 @@ bool GeologicalState::sampleColumn(float x, float z, GeologicalColumnSample& out
         substrate.name = "Initial Substrate";
         substrate.depositType = GeologicalDepositType::InitialSubstrate;
         substrate.material = GeologicalClass::Sedimentary;
+        substrate.rockProperties = GeologicalRockCatalog::propertiesForDeposit(
+            GeologicalDepositType::InitialSubstrate,
+            GeologicalRockType::Metamorphic, true);
         substrate.topElevationMeters = surface;
         substrate.bottomElevationMeters = bottomLimit;
         substrate.thicknessMeters = surface - bottomLimit;
@@ -474,6 +483,8 @@ bool GeologicalState::sample(float x, float z, GeologicalSample& out) const {
             std::min<std::uint32_t>(layer.id, 255u));
         out.surfaceDeposit = layer.depositType;
         out.surfaceMaterial = layer.material;
+        out.surfaceRockProperties = GeologicalRockCatalog::propertiesForDeposit(
+            layer.depositType, layer.rockType, true);
     }
     float totalDeposit = 0.0f;
     for (std::size_t li = layers_.size(); li-- > 0;) {
@@ -624,6 +635,248 @@ bool GeologicalState::sampleGeologicalExposure(
     return true;
 }
 
+bool GeologicalState::sampleRockProperties(
+    float x, float z, float elevationMeters, GeologicalRockSample& out) const {
+    out = GeologicalRockSample{};
+    GeologicalColumnSample column;
+    if (!sampleColumn(x, z, column, 512.0f)) return false;
+    const GeologicalLayerSample* chosen = nullptr;
+    for (const GeologicalLayerSample& layer : column.layers) {
+        if (elevationMeters <= layer.topElevationMeters + 1.0f &&
+            elevationMeters >= layer.bottomElevationMeters - 1.0f) {
+            chosen = &layer;
+            break;
+        }
+    }
+    if (!chosen && !column.layers.empty()) chosen = &column.layers.back();
+    if (!chosen) return false;
+    int col = 0, row = 0;
+    float tx = 0.0f, tz = 0.0f;
+    float fracture = 0.0f;
+    float precip = 0.55f;
+    float temp = 0.65f;
+    float exposed = 0.0f;
+    float soil = 0.0f;
+    if (cellCoords(x, z, col, row, tx, tz)) {
+        fracture = bilinear(fracture_, col, row, tx, tz);
+        precip = bilinear(precipitationFactor_, col, row, tx, tz);
+        temp = bilinear(temperatureFactor_, col, row, tx, tz);
+        exposed = bilinear(exposedRock_, col, row, tx, tz);
+        soil = bilinear(soilDepth_, col, row, tx, tz);
+    }
+    out.valid = true;
+    out.properties = chosen->rockProperties;
+    out.properties.rockType = chosen->rockProperties.rockType;
+    out.geologicalLayerId = static_cast<std::uint8_t>(
+        std::min<std::uint32_t>(chosen->layerId, 255u));
+    out.elevationMeters = elevationMeters;
+    out.thicknessMeters = chosen->thicknessMeters;
+    out.soilDepthMeters = soil;
+    out.waterRetention = clamp01(out.properties.waterRetention);
+    out.drainage = clamp01(out.properties.drainage);
+    const float temperatureVariation = clamp01(1.0f - temp);
+    const float wetDry = clamp01(0.55f * precip + 0.45f * temperatureVariation);
+    const float slopeProxy = clamp01(1.0f - soil * 0.25f);
+    out.weatheringPotential = GeologicalWeatheringModel::weatheringPotential(
+        out.properties, fracture, precip, temperatureVariation, wetDry,
+        slopeProxy, exposed);
+    return true;
+}
+
+GeologicalSedimentBudget GeologicalState::sedimentBudget() const {
+    GeologicalSedimentBudget budget;
+    if (!valid_ || cols_ < 2 || rows_ < 2) return budget;
+    const std::size_t n = cellCount();
+    const double area = static_cast<double>(cellStepMeters_) * cellStepMeters_;
+    budget.valid = true;
+    budget.cellAreaMeters2 = area;
+    double eroded = 0.0;
+    double weathered = 0.0;
+    double deposited = 0.0;
+    double retained = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const float remove =
+            std::max(0.0f, erosionDepth_[i]) +
+            std::max(0.0f, hydraulicErosion_[i]) +
+            std::max(0.0f, thermalErosion_[i]) +
+            std::max(0.0f, riverIncision_[i]) +
+            std::max(0.0f, glacialErosion_[i]) +
+            std::max(0.0f, coastalErosion_[i]);
+        eroded += static_cast<double>(remove) * area;
+        weathered += static_cast<double>(std::max(0.0f, weathering_[i])) * area;
+        deposited += static_cast<double>(
+                         std::max(0.0f, depositionHeight_[i]) +
+                         std::max(0.0f, glacialDeposition_[i]) +
+                         std::max(0.0f, moraine_[i]) +
+                         std::max(0.0f, coastalDeposition_[i]) +
+                         std::max(0.0f, volcanicDeposit_[i])) *
+                     area;
+        retained += static_cast<double>(std::max(0.0f, sedimentThickness_[i])) *
+                    area;
+    }
+    // Event records include the ErosionField solver's own volumes; use them
+    // when available for a consistent removed/deposited history total.
+    double eventEroded = 0.0;
+    double eventDeposited = 0.0;
+    for (const GeologicalEventRecord& record : eventRecords_) {
+        eventEroded += std::max(0.0, record.erodedVolumeMeters3);
+        eventDeposited += std::max(0.0, record.depositedVolumeMeters3);
+    }
+    budget.erodedVolumeMeters3 = std::max(eroded, eventEroded);
+    budget.weatheredVolumeMeters3 = weathered;
+    budget.eventErodedVolumeMeters3 = eventEroded;
+    budget.eventDepositedVolumeMeters3 = eventDeposited;
+    budget.depositedVolumeMeters3 = std::max(deposited, eventDeposited);
+    budget.retainedTemporaryStorageMeters3 = retained;
+    budget.transportedVolumeMeters3 = budget.erodedVolumeMeters3;
+    budget.exportedVolumeMeters3 =
+        std::max(0.0, budget.transportedVolumeMeters3 -
+                          budget.depositedVolumeMeters3 -
+                          budget.retainedTemporaryStorageMeters3);
+    budget.approxMassBalanceErrorMeters3 =
+        budget.transportedVolumeMeters3 -
+        (budget.depositedVolumeMeters3 + budget.retainedTemporaryStorageMeters3 +
+         budget.exportedVolumeMeters3);
+    budget.eventCount = eventRecords_.size();
+    return budget;
+}
+
+GeologicalRegionProfile GeologicalState::regionProfile(
+    const BoundingBox& region) const {
+    GeologicalRegionProfile profile;
+    if (!valid_ || cols_ < 2 || rows_ < 2) return profile;
+    const glm::vec3 gmin = region.getMin();
+    const glm::vec3 gmax = region.getMax();
+    if (!std::isfinite(gmin.x) || !std::isfinite(gmin.z) ||
+        !std::isfinite(gmax.x) || !std::isfinite(gmax.z) ||
+        !(gmax.x > gmin.x) || !(gmax.z > gmin.z)) return profile;
+    const glm::vec3 bmin = bounds_.getMin();
+    const glm::vec3 bmax = bounds_.getMax();
+    const float minX = std::max(gmin.x, bmin.x);
+    const float maxX = std::min(gmax.x, bmax.x);
+    const float minZ = std::max(gmin.z, bmin.z);
+    const float maxZ = std::min(gmax.z, bmax.z);
+    if (!(maxX > minX) || !(maxZ > minZ)) return profile;
+    profile.valid = true;
+    profile.bounds = BoundingBox(glm::vec3(minX, gmin.y, minZ),
+                                 glm::vec3(maxX, gmax.y, maxZ));
+    const int c0 = std::clamp(
+        static_cast<int>(std::floor((minX - bmin.x) / cellStepMeters_)), 0,
+        cols_ - 1);
+    const int c1 = std::clamp(
+        static_cast<int>(std::ceil((maxX - bmin.x) / cellStepMeters_)), 0,
+        cols_ - 1);
+    const int r0 = std::clamp(
+        static_cast<int>(std::floor((minZ - bmin.z) / cellStepMeters_)), 0,
+        rows_ - 1);
+    const int r1 = std::clamp(
+        static_cast<int>(std::ceil((maxZ - bmin.z) / cellStepMeters_)), 0,
+        rows_ - 1);
+    const std::size_t layerCount = layers_.size();
+    std::vector<double> thicknessSum(layerCount, 0.0);
+    std::vector<float> thicknessMax(layerCount, 0.0f);
+    std::vector<double> resistanceSum(layerCount, 0.0);
+    double elevationSum = 0.0, upliftSum = 0.0, subsidenceSum = 0.0;
+    double foldingSum = 0.0, faultSum = 0.0, resistanceSumAll = 0.0;
+    double porositySum = 0.0, permeabilitySum = 0.0, weatheringSum = 0.0;
+    float minHeight = std::numeric_limits<float>::max();
+    float maxHeight = -std::numeric_limits<float>::max();
+    std::vector<std::uint64_t> rockCounts(kGeologicalRockTypeCount, 0u);
+    std::uint64_t count = 0;
+    for (int row = r0; row <= r1; ++row) {
+        for (int col = c0; col <= c1; ++col) {
+            const std::size_t i = indexOf(col, row);
+            const float h = heights_[i];
+            minHeight = std::min(minHeight, h);
+            maxHeight = std::max(maxHeight, h);
+            elevationSum += h;
+            upliftSum += uplift_[i];
+            subsidenceSum += subsidence_[i];
+            foldingSum += folding_[i];
+            faultSum += faultDisplacement_[i];
+            resistanceSumAll += resistance_[i];
+            for (std::size_t li = 0; li < layerCount; ++li) {
+                const float thickness =
+                    li < layers_[li].thickness.size()
+                        ? std::max(0.0f, layers_[li].thickness[i])
+                        : 0.0f;
+                thicknessSum[li] += thickness;
+                thicknessMax[li] = std::max(thicknessMax[li], thickness);
+                resistanceSum[li] += layers_[li].resistance;
+            }
+            const std::size_t surfaceIndex =
+                (!surfaceLayerIndex_.empty() && i < surfaceLayerIndex_.size() &&
+                 surfaceLayerIndex_[i] < layers_.size())
+                    ? surfaceLayerIndex_[i]
+                    : 0u;
+            const GeologicalRockType rock = layerCount > 0
+                ? layers_[surfaceIndex].rockType
+                : GeologicalRockType::Metamorphic;
+            const auto rockIndex = static_cast<std::size_t>(rock);
+            if (rockIndex < rockCounts.size()) ++rockCounts[rockIndex];
+            const GeologicalRockProperties props =
+                GeologicalRockCatalog::properties(rock);
+            porositySum += props.porosity;
+            permeabilitySum += props.permeability;
+            weatheringSum += props.weatheringSusceptibility;
+            ++count;
+        }
+    }
+    if (count == 0) {
+        profile.valid = false;
+        return profile;
+    }
+    profile.cells = count;
+    profile.meanElevationMeters = static_cast<float>(elevationSum / count);
+    profile.minElevationMeters = minHeight;
+    profile.maxElevationMeters = maxHeight;
+    profile.meanUpliftMeters = static_cast<float>(upliftSum / count);
+    profile.meanSubsidenceMeters = static_cast<float>(subsidenceSum / count);
+    profile.meanFoldingMeters = static_cast<float>(foldingSum / count);
+    profile.meanFaultDisplacementMeters =
+        static_cast<float>(faultSum / count);
+    profile.meanResistance = static_cast<float>(resistanceSumAll / count);
+    profile.meanPorosity = static_cast<float>(porositySum / count);
+    profile.meanPermeability = static_cast<float>(permeabilitySum / count);
+    profile.meanWeatheringSusceptibility =
+        static_cast<float>(weatheringSum / count);
+    std::uint64_t bestCount = 0;
+    for (std::size_t i = 0; i < rockCounts.size(); ++i) {
+        if (rockCounts[i] > bestCount) {
+            bestCount = rockCounts[i];
+            profile.dominantRockType = static_cast<GeologicalRockType>(i);
+        }
+    }
+    profile.foldCount = static_cast<std::uint32_t>(folds_.size());
+    profile.faultCount = static_cast<std::uint32_t>(faults_.size());
+    profile.eventCount = eventRecords_.size();
+    profile.layers.reserve(layerCount);
+    for (std::size_t li = 0; li < layerCount; ++li) {
+        GeologicalRegionProfile::LayerSummary summary;
+        const GeologicalLayer& layer = layers_[li];
+        summary.id = layer.id;
+        summary.name = layer.name;
+        summary.rockType = layer.rockType;
+        summary.materialClass = layer.material;
+        summary.depositionAgeMa = layer.depositionAgeMa;
+        summary.meanThicknessMeters =
+            static_cast<float>(thicknessSum[li] / count);
+        summary.maxThicknessMeters = thicknessMax[li];
+        summary.meanResistance = static_cast<float>(resistanceSum[li] /
+                                                     static_cast<double>(count));
+        summary.unconformityBelow = layer.unconformityBelow;
+        profile.layers.push_back(std::move(summary));
+    }
+    return profile;
+}
+
+std::size_t GeologicalRegionProfile::memoryBytes() const {
+    std::size_t bytes = sizeof(*this);
+    for (const LayerSummary& layer : layers)
+        bytes += sizeof(layer) + layer.name.capacity();
+    return bytes;
+}
+
 double GeologicalState::maxHeightDifference(
     const GeologicalState& other) const {
     if (cols_ != other.cols_ || rows_ != other.rows_ ||
@@ -644,7 +897,7 @@ bool GeologicalState::sameLayers(const GeologicalState& other) const {
         const GeologicalLayer& a = layers_[i];
         const GeologicalLayer& b = other.layers_[i];
         if (a.id != b.id || a.depositType != b.depositType ||
-            a.material != b.material ||
+            a.rockType != b.rockType || a.material != b.material ||
             a.thickness.size() != b.thickness.size()) {
             return false;
         }

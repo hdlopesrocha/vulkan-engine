@@ -55,6 +55,10 @@ void GeologicalTimelineConfig::sanitize() {
     simulationSpeed = clampF(simulationSpeed, 1.0f, 0.1f, 100.0f);
     fallbackTemperatureC =
         clampF(fallbackTemperatureC, 8.0f, -50.0f, 50.0f);
+    if (static_cast<int>(substrateRockType) >=
+        static_cast<int>(GeologicalRockType::Count)) {
+        substrateRockType = GeologicalRockType::Metamorphic;
+    }
     if (static_cast<int>(preset) >=
         static_cast<int>(GeologicalPreset::Count)) {
         preset = GeologicalPreset::AncientMountainRange;
@@ -183,6 +187,7 @@ geojson::Value GeologicalTimelineConfig::toJson() const {
     setNumber(root, "initialSubstrateThicknessMeters",
               initialSubstrateThicknessMeters);
     setNumber(root, "substrateResistance", substrateResistance);
+    setString(root, "substrateRockType", geologicalRockTypeKey(substrateRockType));
     setNumber(root, "checkpointIntervalYears", checkpointIntervalYears);
     setNumber(root, "maxCheckpoints", maxCheckpoints);
     setNumber(root, "simulationSpeed", simulationSpeed);
@@ -215,6 +220,9 @@ void GeologicalTimelineConfig::fromJson(const geojson::Value& node) {
         initialSubstrateThicknessMeters = static_cast<float>(number);
     if (documentJsonReadNumber(node, "substrateResistance", number))
         substrateResistance = static_cast<float>(number);
+    std::string rockKey;
+    if (documentJsonReadString(node, "substrateRockType", rockKey))
+        substrateRockType = geologicalRockTypeFromKey(rockKey.c_str());
     if (documentJsonReadNumber(node, "checkpointIntervalYears", number))
         checkpointIntervalYears = number;
     if (documentJsonReadNumber(node, "maxCheckpoints", number))

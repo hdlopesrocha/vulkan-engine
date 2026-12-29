@@ -18,6 +18,8 @@
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/hydrology/HydrologyRunoffInput.hpp"
 #include "src/world/geotime/GeologicalEventType.hpp"
+#include "src/world/geotime/GeologicalRockCatalog.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 
 namespace {
 
@@ -94,11 +96,117 @@ float sampleHeightBilinear(const GeologicalState& state,
 
 GeologicalTimeMachine::GeologicalTimeMachine() = default;
 
+GeologicalTimeMachine::~GeologicalTimeMachine() {
+    releaseAccounting();
+}
+
+void GeologicalTimeMachine::setMemoryBudgetController(
+    MemoryBudgetController* controller) {
+    if (memoryBudgetController_ == controller) return;
+    releaseAccounting();
+    memoryBudgetController_ = controller;
+}
+
+std::size_t GeologicalTimeMachine::memoryUsageBytes() const {
+    return sizeof(*this) + initialState_.memoryBytes() +
+           currentState_.memoryBytes() +
+           [&]() {
+               std::size_t bytes = 0;
+               for (const GeologicalCheckpoint& checkpoint : checkpoints_)
+                   bytes += checkpoint.state.memoryBytes();
+               return bytes;
+           }();
+}
+
+void GeologicalTimeMachine::releaseAccounting() {
+    if (memoryBudgetController_ != nullptr) {
+        auto release = [&](std::uint64_t bytes) {
+            if (bytes == 0) return;
+            memoryBudgetController_->accounting().recordDeallocation(
+                bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+                MemorySubsystem::Geology, kMemoryRegionGlobal);
+        };
+        release(accountedInitialBytes_);
+        release(accountedCurrentBytes_);
+        for (const auto& [name, bytes] : accountedCheckpointBytes_) {
+            (void)name;
+            release(bytes);
+        }
+    }
+    accountedInitialBytes_ = 0;
+    accountedCurrentBytes_ = 0;
+    accountedCheckpointBytes_.clear();
+}
+
+void GeologicalTimeMachine::updateCurrentAccounting() {
+    if (memoryBudgetController_ == nullptr) return;
+    const std::uint64_t bytes =
+        static_cast<std::uint64_t>(currentState_.memoryBytes());
+    if (bytes > accountedCurrentBytes_) {
+        const std::uint64_t delta = bytes - accountedCurrentBytes_;
+        memoryBudgetController_->accounting().recordAllocation(
+            delta, delta, delta, MemoryCategory::ReconstructibleDerived,
+            MemorySubsystem::Geology, kMemoryRegionGlobal);
+    } else if (accountedCurrentBytes_ > bytes) {
+        const std::uint64_t delta = accountedCurrentBytes_ - bytes;
+        memoryBudgetController_->accounting().recordDeallocation(
+            delta, delta, delta, MemoryCategory::ReconstructibleDerived,
+            MemorySubsystem::Geology, kMemoryRegionGlobal);
+    }
+    accountedCurrentBytes_ = bytes;
+}
+
+bool GeologicalTimeMachine::admitStateBytes(std::uint64_t bytes,
+                                            bool deferrable,
+                                            std::string* diagnostic) {
+    if (memoryBudgetController_ == nullptr) return true;
+    MemoryAllocationRequest request;
+    request.bytes = bytes;
+    request.category = MemoryCategory::ReconstructibleDerived;
+    request.subsystem = MemorySubsystem::Geology;
+    request.priority = MemoryRequestPriority::Normal;
+    request.reconstructible = true;
+    request.allowEvictReconstructible = false;
+    request.deferrable = deferrable;
+    request.description = "geological state/checkpoint";
+    MemoryAdmissionResult result = memoryBudgetController_->admit(request);
+    if (!result.admitted()) {
+        lastBudgetDiagnostic_ = result.diagnostic;
+        if (diagnostic) *diagnostic = result.diagnostic;
+        return false;
+    }
+    result.reservation.commit(result.grantedBytes, result.grantedBytes);
+    return true;
+}
+
+bool GeologicalTimeMachine::trackCheckpointBytes(const std::string& name,
+                                                 std::uint64_t bytes,
+                                                 bool deferrable,
+                                                 std::string* diagnostic) {
+    releaseCheckpointBytes(name);
+    if (!admitStateBytes(bytes, deferrable, diagnostic)) return false;
+    accountedCheckpointBytes_[name] = bytes;
+    return true;
+}
+
+void GeologicalTimeMachine::releaseCheckpointBytes(const std::string& name) {
+    auto it = accountedCheckpointBytes_.find(name);
+    if (it == accountedCheckpointBytes_.end()) return;
+    if (memoryBudgetController_ != nullptr && it->second > 0) {
+        memoryBudgetController_->accounting().recordDeallocation(
+            it->second, it->second, it->second,
+            MemoryCategory::ReconstructibleDerived, MemorySubsystem::Geology,
+            kMemoryRegionGlobal);
+    }
+    accountedCheckpointBytes_.erase(it);
+}
+
 bool GeologicalTimeMachine::initialize(
     const GeologicalTimelineConfig& config,
     std::shared_ptr<const HeightFunction> initialTerrain,
     const BoundingBox& bounds,
     const GeologicalSimulationInputs& inputs) {
+    releaseAccounting();
     initialized_ = false;
     paused_ = false;
     cancelled_ = false;
@@ -142,6 +250,19 @@ bool GeologicalTimeMachine::initialize(
         lastError_ = "geological simulation resolution exceeds memory budget";
         return false;
     }
+    const std::uint64_t estimatedBytes =
+        static_cast<std::uint64_t>(cellCount) *
+            (sizeof(float) * 33u + sizeof(std::uint32_t)) +
+        sizeof(GeologicalState) * 4u + 4096u;
+    if (memoryBudgetController_ != nullptr) {
+        std::string budgetError;
+        if (!admitStateBytes(estimatedBytes, false, &budgetError)) {
+            lastError_ = "geological state memory budget denied: " + budgetError;
+            return false;
+        }
+        accountedInitialBytes_ = estimatedBytes;
+        accountedCurrentBytes_ = 0;
+    }
     initialState_.allocate(bounds_, step, cols, rows);
     const float margin =
         std::min(1.0f, 0.25f * std::max(0.0f, mx.y - mn.y));
@@ -171,6 +292,7 @@ bool GeologicalTimeMachine::initialize(
     substrate.name = "Initial Substrate";
     substrate.sourceEventId = "";
     substrate.depositType = GeologicalDepositType::InitialSubstrate;
+    substrate.rockType = config_.substrateRockType;
     substrate.material = geologicalClassForDeposit(
         GeologicalDepositType::InitialSubstrate);
     substrate.depositionTimeYears = 0.0;
@@ -194,6 +316,24 @@ bool GeologicalTimeMachine::initialize(
     lastError_.clear();
     lastSimulationMs_ = 0.0;
     initialized_ = true;
+    if (memoryBudgetController_ != nullptr) {
+        // Convert the estimated reservation into exact state accounting.
+        if (accountedInitialBytes_ > 0) {
+            memoryBudgetController_->accounting().recordDeallocation(
+                accountedInitialBytes_, accountedInitialBytes_,
+                accountedInitialBytes_, MemoryCategory::ReconstructibleDerived,
+                MemorySubsystem::Geology, kMemoryRegionGlobal);
+            accountedInitialBytes_ = 0;
+        }
+        accountedInitialBytes_ =
+            static_cast<std::uint64_t>(initialState_.memoryBytes());
+        accountedCurrentBytes_ = 0;
+        memoryBudgetController_->accounting().recordAllocation(
+            accountedInitialBytes_, accountedInitialBytes_,
+            accountedInitialBytes_, MemoryCategory::ReconstructibleDerived,
+            MemorySubsystem::Geology, kMemoryRegionGlobal);
+        updateCurrentAccounting();
+    }
     return true;
 }
 
@@ -284,6 +424,15 @@ void GeologicalTimeMachine::publishProgress(
 
 bool GeologicalTimeMachine::reset() {
     if (!initialized_) return false;
+    for (const auto& [name, bytes] : accountedCheckpointBytes_) {
+        (void)name; (void)bytes;
+    }
+    for (auto it = accountedCheckpointBytes_.begin();
+         it != accountedCheckpointBytes_.end();) {
+        auto next = std::next(it);
+        releaseCheckpointBytes(it->first);
+        it = next;
+    }
     currentState_ = initialState_;
     nextEventIndex_ = 0u;
     paused_ = false;
@@ -291,6 +440,7 @@ bool GeologicalTimeMachine::reset() {
     partial_ = false;
     lastError_.clear();
     checkpoints_.clear();
+    updateCurrentAccounting();
     return true;
 }
 
@@ -317,12 +467,22 @@ void GeologicalTimeMachine::addAutomaticCheckpoint() {
     checkpoint.nextEventIndex = nextEventIndex_;
     checkpoint.automatic = true;
     checkpoint.state = currentState_;
+    std::string budgetError;
+    if (!trackCheckpointBytes(checkpoint.name,
+                              static_cast<std::uint64_t>(
+                                  checkpoint.state.memoryBytes()),
+                              true, &budgetError)) {
+        if (lastBudgetDiagnostic_.empty()) lastBudgetDiagnostic_ = budgetError;
+        return;
+    }
     checkpoints_.push_back(std::move(checkpoint));
     // Keep bounded automatic checkpoints while retaining manual ones.
     while (autoCount + 1 > config_.maxCheckpoints) {
         bool removed = false;
         for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
             if (checkpoints_[i].automatic) {
+                releaseCheckpointBytes(checkpoints_[i].name);
+                releaseCheckpointBytes(checkpoints_[i].name);
                 checkpoints_.erase(checkpoints_.begin() +
                                    static_cast<std::ptrdiff_t>(i));
                 removed = true;
@@ -393,6 +553,7 @@ bool GeologicalTimeMachine::simulate(
                         std::max(currentState_.elapsedTimeYears_,
                                  event.endTimeYears()));
         ++nextEventIndex_;
+        updateCurrentAccounting();
         addAutomaticCheckpoint();
         publishProgress(
             progress, &event, nextEventIndex_,
@@ -419,7 +580,15 @@ bool GeologicalTimeMachine::simulate(
             finalCheckpoint.nextEventIndex = nextEventIndex_;
             finalCheckpoint.automatic = true;
             finalCheckpoint.state = currentState_;
-            checkpoints_.push_back(std::move(finalCheckpoint));
+            std::string budgetError;
+            if (trackCheckpointBytes(finalCheckpoint.name,
+                                     static_cast<std::uint64_t>(
+                                         finalCheckpoint.state.memoryBytes()),
+                                     false, &budgetError)) {
+                checkpoints_.push_back(std::move(finalCheckpoint));
+            } else if (lastBudgetDiagnostic_.empty()) {
+                lastBudgetDiagnostic_ = budgetError;
+            }
             int autoCount = 0;
             for (const GeologicalCheckpoint& checkpoint : checkpoints_)
                 if (checkpoint.automatic) ++autoCount;
@@ -428,6 +597,7 @@ bool GeologicalTimeMachine::simulate(
                 for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
                     if (checkpoints_[i].automatic &&
                         checkpoints_[i].name != "final") {
+                        releaseCheckpointBytes(checkpoints_[i].name);
                         checkpoints_.erase(
                             checkpoints_.begin() +
                             static_cast<std::ptrdiff_t>(i));
@@ -471,6 +641,7 @@ bool GeologicalTimeMachine::stepEvent() {
                     std::max(currentState_.elapsedTimeYears_,
                              event.endTimeYears()));
     ++nextEventIndex_;
+    updateCurrentAccounting();
     addAutomaticCheckpoint();
     lastSimulationMs_ = msSince(startClock);
     return true;
@@ -545,6 +716,7 @@ bool GeologicalTimeMachine::simulateToElapsedYears(
             std::string("Applied ") + event.id);
     }
     updateStateTime(currentState_, target);
+    updateCurrentAccounting();
     nextEventIndex_ = order_.size();
     if (partial_) nextEventIndex_ = 0u;
     lastSimulationMs_ = msSince(startClock);
@@ -556,11 +728,111 @@ bool GeologicalTimeMachine::simulateToElapsedYears(
         finalCheckpoint.nextEventIndex = order_.size();
         finalCheckpoint.automatic = true;
         finalCheckpoint.state = currentState_;
-        checkpoints_.push_back(std::move(finalCheckpoint));
+        std::string budgetError;
+        if (trackCheckpointBytes(finalCheckpoint.name,
+                                 static_cast<std::uint64_t>(
+                                     finalCheckpoint.state.memoryBytes()),
+                                 false, &budgetError)) {
+            checkpoints_.push_back(std::move(finalCheckpoint));
+        } else if (lastBudgetDiagnostic_.empty()) {
+            lastBudgetDiagnostic_ = budgetError;
+        }
     }
     publishProgress(progress, nullptr, processed, target,
                     config_.ageMaAtElapsed(target), false, false, cancelled_,
                     false, 1.0f,
+                    cancelled_ ? "Cancelled"
+                               : "Selected geological age evaluated");
+    return !cancelled_;
+}
+
+bool GeologicalTimeMachine::simulateFromStateToElapsedYears(
+    const GeologicalState& baseState, std::size_t startEventIndex,
+    double elapsedYears, const std::atomic<bool>* cancel,
+    const std::function<void(const GeologicalSimulationProgress&)>& progress) {
+    if (!initialized_) {
+        lastError_ = "geological time machine is not initialized";
+        return false;
+    }
+    if (!baseState.valid() || startEventIndex > order_.size()) {
+        lastError_ = "invalid checkpoint state for geological evaluation";
+        return false;
+    }
+    const double duration = config_.durationYears();
+    const double target =
+        std::clamp(finiteOr(elapsedYears, 0.0), 0.0, duration);
+    currentState_ = baseState;
+    nextEventIndex_ = startEventIndex;
+    paused_ = false;
+    cancelled_ = false;
+    partial_ = target < duration - 1.0;
+    lastError_.clear();
+    const auto startClock = Clock::now();
+    publishProgress(progress, nullptr, startEventIndex,
+                    currentState_.elapsedTimeYears_,
+                    currentState_.currentAgeMa_, true, false, false, false,
+                    static_cast<float>(startEventIndex) /
+                        static_cast<float>(std::max<std::size_t>(
+                            order_.size(), 1u)),
+                    "Resuming geological evaluation from checkpoint");
+    std::size_t processed = startEventIndex;
+    for (std::size_t k = startEventIndex; k < order_.size(); ++k) {
+        if (cancel != nullptr && cancel->load(std::memory_order_acquire)) {
+            cancelled_ = true;
+            lastError_ = "geological simulation cancelled";
+            break;
+        }
+        const GeologicalEvent& event = config_.events[order_[k]];
+        if (event.startTimeYears >= target) break;
+        if (!event.enabled) {
+            GeologicalEventRecord record;
+            record.id = event.id;
+            record.label = event.label;
+            record.type = event.type;
+            record.startTimeYears = event.startTimeYears;
+            record.durationYears = event.durationYears;
+            record.enabled = false;
+            record.appliedFraction = 0.0;
+            record.seed = event.seed;
+            record.message = "Disabled";
+            currentState_.eventRecords_.push_back(std::move(record));
+            ++processed;
+            ++nextEventIndex_;
+            continue;
+        }
+        const double p =
+            std::clamp((target - event.startTimeYears) / event.durationYears,
+                       0.0, 1.0);
+        if (p <= 0.0) continue;
+        if (!applyEvent(currentState_, event, p, config_)) {
+            lastError_ = "event '" + event.id + "' failed";
+            return false;
+        }
+        updateStateTime(currentState_,
+                        std::min(target, event.startTimeYears +
+                                             event.durationYears * p));
+        ++processed;
+        ++nextEventIndex_;
+        updateCurrentAccounting();
+        publishProgress(
+            progress, &event, processed,
+            currentState_.elapsedTimeYears_,
+            config_.ageMaAtElapsed(currentState_.elapsedTimeYears_), true,
+            false, false, false,
+            static_cast<float>(processed) /
+                static_cast<float>(std::max<std::size_t>(order_.size(), 1u)),
+            std::string("Applied ") + event.id);
+    }
+    if (!cancelled_) {
+        updateStateTime(currentState_, target);
+        updateCurrentAccounting();
+    }
+    nextEventIndex_ = std::min(order_.size(), nextEventIndex_);
+    lastSimulationMs_ = msSince(startClock);
+    publishProgress(progress, nullptr, processed,
+                    currentState_.elapsedTimeYears_,
+                    config_.ageMaAtElapsed(currentState_.elapsedTimeYears_),
+                    false, false, cancelled_, false, 1.0f,
                     cancelled_ ? "Cancelled"
                                : "Selected geological age evaluated");
     return !cancelled_;
@@ -583,8 +855,18 @@ bool GeologicalTimeMachine::replay(
 bool GeologicalTimeMachine::createCheckpoint(const std::string& name) {
     if (!initialized_) return false;
     std::string checkpointName = name.empty() ? "manual" : name;
+    std::string budgetError;
+    const std::uint64_t checkpointBytes =
+        static_cast<std::uint64_t>(currentState_.memoryBytes());
+    const std::string requestedName = checkpointName;
     for (GeologicalCheckpoint& checkpoint : checkpoints_) {
         if (checkpoint.name == checkpointName) {
+            if (!trackCheckpointBytes(checkpointName, checkpointBytes, false,
+                                      &budgetError)) {
+                lastError_ = "geological checkpoint memory budget denied: " +
+                             budgetError;
+                return false;
+            }
             checkpoint.elapsedTimeYears =
                 currentState_.elapsedTimeYears_;
             checkpoint.ageMa = currentState_.currentAgeMa_;
@@ -594,8 +876,14 @@ bool GeologicalTimeMachine::createCheckpoint(const std::string& name) {
             return true;
         }
     }
+    if (!trackCheckpointBytes(checkpointName, checkpointBytes, false,
+                              &budgetError)) {
+        lastError_ = "geological checkpoint memory budget denied: " +
+                     budgetError;
+        return false;
+    }
     GeologicalCheckpoint checkpoint;
-    checkpoint.name = std::move(checkpointName);
+    checkpoint.name = requestedName;
     checkpoint.elapsedTimeYears = currentState_.elapsedTimeYears_;
     checkpoint.ageMa = currentState_.currentAgeMa_;
     checkpoint.nextEventIndex = nextEventIndex_;
@@ -615,6 +903,7 @@ bool GeologicalTimeMachine::restoreCheckpoint(const std::string& name) {
         paused_ = true;
         cancelled_ = false;
         lastError_.clear();
+        updateCurrentAccounting();
         return true;
     }
     return false;
@@ -623,6 +912,7 @@ bool GeologicalTimeMachine::restoreCheckpoint(const std::string& name) {
 bool GeologicalTimeMachine::removeCheckpoint(const std::string& name) {
     for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
         if (checkpoints_[i].name == name) {
+            releaseCheckpointBytes(name);
             checkpoints_.erase(checkpoints_.begin() +
                                static_cast<std::ptrdiff_t>(i));
             return true;
@@ -748,6 +1038,7 @@ bool GeologicalTimeMachine::applyEvent(GeologicalState& state,
         layer.name = name;
         layer.sourceEventId = event.id;
         layer.depositType = depositType;
+        layer.rockType = GeologicalRockCatalog::rockTypeForDeposit(depositType);
         layer.material = geologicalClassForDeposit(depositType);
         layer.depositionTimeYears =
             event.startTimeYears + event.durationYears * progress;
