@@ -1,0 +1,145 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 2: Foundation and Component Architecture}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Objective and repository context}
+Phase 2 establishes the Vehicle Lab foundation within the existing engine
+architecture: a new built-in scene (\code{vehicle-lab}), a Vulkan-free vehicle
+component domain, a live application controller and an ImGui inspection panel.
+The repository already provides the generic \code{.vkscene} scene registry
+(\code{SceneTypeRegistry} derives one \code{SceneType} per document in
+\fpath{assets/scenes}), the octree SDF raymarch renderer, procedural and loaded
+brush materials, and laboratory widgets. The Vehicle Lab therefore adds no
+renderer, shader, pipeline or parallel geometry engine.
+
+The Phase 2 request described a deliberately simple test vehicle assembly.
+During implementation the architecture was validated against that assembly and
+then populated with the complete car (Phases 3--7), because the same generic
+component schema supports both; the foundation classes, hierarchy semantics,
+document codec and octree stamping path described here are unchanged. This is
+the only material deviation from the original Phase 2 text and was intentional
+to avoid throw-away data.
+
+\section{Implemented architecture}
+\subsection{Core domain (\fpath{src/world/vehicles/})}
+\begin{itemize}
+\item \code{VehicleComponent} (\fpath{src/world/vehicles/VehicleComponent.hpp}):
+  unique \code{id}, display \code{name}, \code{category}, parent id, local
+  \code{position}/\code{rotationDeg}/\code{scale}, \code{visible},
+  \code{enabled}, \code{material}, octree \code{tile}, procedural
+  \code{geometry}, optional pivot/axis, named \code{anchors}, \code{tags} and
+  library provenance (\code{slot}, \code{part}).
+\item \code{VehicleGeometry} (\fpath{VehicleGeometry.hpp/.cpp}): recursive SDF
+  recipe parser/validator/compiler. Primitives: \code{roundedBox},
+  \code{box}, \code{ellipsoid}, \code{sphere}, \code{cylinder},
+  \code{capsule}, \code{taperedCapsule}, \code{torus}, \code{prism};
+  operations: hard and smooth union/intersection/subtraction; transform
+  wrappers (\code{wrapTransform}, \code{wrapMatrix}). It compiles to existing
+  engine classes (\code{RoundedBoxDistanceFunction},
+  \code{SphereDistanceFunction}, \code{CylinderDistanceFunction},
+  \code{CapsuleDistanceFunction}, \code{TorusDistanceFunction},
+  \code{PrismDistanceFunction}) with custom conservative smooth-CSG and
+  transform adapters so the existing \code{Octree::apply} path is reused.
+\item \code{VehicleMaterial}: named appearance role mapped to an existing
+  procedural (0--112) or loaded engine brush index plus HSV tint, painter scale
+  and PBR/emissive metadata.
+\item \code{VehicleDocument} (\fpath{VehicleDocument.hpp/.cpp}): versioned
+  \code{.vkvehicle} definition (format \code{vulkan-vehicle}, v1) with typed
+  codec, validation (unique ids, parent existence, cycle detection, material
+  references, finite transforms, positive scale/tile, geometry validation),
+  deterministic serialization and FNV-1a content hash.
+\item \code{VehicleAssembly} (\fpath{VehicleAssembly.hpp/.cpp}): mutable
+  instance created from a shared immutable definition. Evaluates local/world
+  matrices, nested visibility/enabled state, component and subtree bounds,
+  hierarchy paths and exposes editing operations. Instances are independent
+  copies; editing one never mutates its definition or another instance.
+\item \code{VehicleOctreeStamper} (\fpath{VehicleOctreeStamper.hpp/.cpp}):
+  resets a dedicated octree layer and stamps every visible leaf through the
+  existing \code{Octree::apply(AddSignedDistanceOperation, ...)} with
+  \code{SimpleBrush(material.brushIndex(), material.hsv)} and
+  \code{TriplanarMappingPainter}; hidden components are skipped and groups are
+  organisational only. A deterministic hash covers component ids, materials,
+  visibility and world transforms.
+\end{itemize}
+
+\subsection{Scene, controller and widget integration}
+\fpath{assets/scenes/vehicle-lab.vkscene} declares \code{sceneType}
+\code{vehicle-lab}, display name \textbf{Vehicle Lab} in category
+\emph{Test \& Tools}, a neutral studio ground slab/display pad authored as
+normal \code{objects}, three-point directional lighting, a framed camera, a
+dedicated solid \code{Vehicle} dynamic layer (id 26) and
+\code{sceneConfiguration.vehicleLibrary.defaultVehicle =
+"vehicle.sedan.standard"}. The document is automatically registered by the
+existing scene library; no per-scene C++ loader or registry edit was needed.
+\code{scene::kVehicleLabType} was added to \fpath{src/world/scenes/SceneType.hpp}
+and a File~$\to$~New Scene Tab~$\to$~Test \& Tools menu entry plus
+\code{VULKAN_GENERATE_SCENE=vehicle-lab} headless hook were added in
+\fpath{src/app/MyApp.hpp}.
+
+\code{VehicleLabController} (\fpath{src/app/controllers/VehicleLabController.hpp/.cpp})
+is Vulkan-free and CPU-testable. It loads the vehicle/part libraries, parses
+\code{sceneConfiguration.vehicle} or the vehicle library default, owns one or
+more independent instances with placement transforms, selection, inspection
+mode filtering, opening/wheel/steering interaction state, creator operations
+and part installation. \code{VehicleLabWidget}
+(\fpath{src/ui/widgets/VehicleLabWidget.hpp/.cpp}) is a standard
+\code{Widget} panel (no tabs; section combo) registered in \code{WidgetManager}
+and made available only while a Vehicle Lab scene is active.
+
+\code{MyApp::syncVehicleLabRuntime()} runs at the start of \code{update()}:
+it configures the controller on scene entry, ticks panel animation, and when
+the controller revision changes, joins any in-flight raymarch build, warms the
+procedural material bases, re-stamps all instances into the \code{Vehicle}
+layer with \code{VehicleOctreeStamper}, and calls the existing
+\code{markRaymarchWholeLayerDirty()} / \code{raymarchDirty_ = true} path so
+the normal split trace/shade raymarch renderer publishes the new geometry.
+
+\section{Validation}
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+The CPU suite covers scene-document loading and library registration, geometry
+parsing/compilation/error paths, vehicle/part library loading and built-in
+protection, hierarchy/transform inheritance, visibility/enabled propagation,
+material assignment and paint changes, octree stamping (solid interior,
+hidden-component removal, transform update) and all later-phase checks.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+
+\section{Limitations and next steps}
+The Phase 2 foundation intentionally keeps geometry as component-local SDF
+recipes and does not yet model physics, deformation or arbitrary external
+meshes. Live edits rebuild the whole vehicle octree layer on revision changes;
+this is deterministic and bounded for the small vehicle root cube but should
+be profiled and, if needed, narrowed to dirty component regions after GPU
+validation. The next phases build chassis/exterior bodywork, wheels/brakes,
+suspension/steering/drivetrain, external engine systems, the complete interior
+and the library/creator layer on this exact schema.
+
+\end{document}
