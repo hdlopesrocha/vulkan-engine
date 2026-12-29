@@ -100,6 +100,7 @@ void OpenWorldTerrainSettings::sanitize() {
     ecosystem.sanitize();
     worldGenesis.sanitize();
     surfaceFormation.sanitize();
+    geologicalTime.sanitize();
 }
 
 // ── `.vkscene` terrainConfiguration codec ────────────────────────────────
@@ -422,6 +423,10 @@ void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
         surfaceNode && surfaceNode->isObject()) {
         surfaceFormation.fromJson(*surfaceNode);
     }
+    if (const geojson::Value* timeNode = node.find("geologicalTime");
+        timeNode && timeNode->isObject()) {
+        geologicalTime.fromJson(*timeNode);
+    }
     sanitize();
 }
 
@@ -448,6 +453,7 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     documentJsonSetMember(root, "ecosystem", ecosystem.toJson());
     documentJsonSetMember(root, "worldGenesis", worldGenesis.toJson());
     documentJsonSetMember(root, "surfaceFormation", surfaceFormation.toJson());
+    documentJsonSetMember(root, "geologicalTime", geologicalTime.toJson());
     return root;
 }
 
@@ -465,6 +471,7 @@ WorldGenerationConfig OpenWorldTerrainSettings::toWorldGenerationConfig() const 
     config.climate = climate;
     config.erosion = erosion;
     config.surfaceFormation = surfaceFormation;
+    config.geologicalTime = geologicalTime;
     config.ecosystem = ecosystem;
     config.bounds = BoundingBox(
         glm::vec3(-OpenWorldTerrainConfig::kHalfExtent,
@@ -478,6 +485,7 @@ WorldGenerationConfig OpenWorldTerrainSettings::toWorldGenerationConfig() const 
     else
         config.waterLevelMeters = classicFbm.waterLevel;
     config.terrainTileSize = OpenWorldTerrainConfig::kTileSize;
+    config.geologicalTime.waterLevelMeters = config.waterLevelMeters;
     config.sanitize();
     return config;
 }

@@ -210,3 +210,18 @@ Definitions live under `src/world/environment/`:
 - `OpenWorldTerrainWidget`: `setSurfaceFormationField()`, `setWorldGenerationState(manifest, progress)`, `setWorldGenerationCancelCallback(callback)`, private `drawWorldGenesisControls()` / `refreshWorldGenesisDebugMap()`; 13-channel CPU preview, progress/manifest display, stage selection/regeneration/invalidated/original/saved/cancel actions.
 - `MyApp`: owns `std::shared_ptr<WorldGenerationCache>`, passes it in `applyOpenWorldTerrain()`, syncs widget state/field, writes applied Open World `terrainConfiguration` back in `saveActiveSceneDocument()`.
 - `EcosystemField`: optional fourth constructor argument `const SurfaceFormationField* surfaceFormation = nullptr`; when valid, Stage F surface fertility/forest-soil/organic/moisture modestly adjust cell fertility/moisture inputs (bounded, read-only).
+
+## Phase 12 additions
+
+- `WorldGenerationConfig` adds `GeologicalTimelineConfig geologicalTime;`
+  (`geologicalTime.toJson()` included in Stage E config hash; derived seed in
+  `effectiveConfig()`, quality-scaled `resolutionMeters`, enabled only with
+  Stage E).
+- `WorldGenerationData` adds `std::shared_ptr<const GeologicalEvolutionResult>
+  geologicalEvolution;`, `std::shared_ptr<const GeologicalEvolvedTerrainSurface>
+  geologicalEvolvedSurface;`, `float effectiveWaterLevelMeters = 0.0f;` and
+  memory accounting for both initial/final states and checkpoints.
+- Stage E when `geologicalTime.enabled` owns erosion via timeline events:
+  `erodedSurface`/`erosionField` remain null; final surfaces are the evolved
+  wrapper; `environmentField()` carries the final `GeologicalState`
+  exposure provider; `surfaceFormationField` receives it as erosion provider.

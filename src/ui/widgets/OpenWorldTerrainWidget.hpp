@@ -20,6 +20,9 @@
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/world/worldgen/WorldGenerationStage.hpp"
+#include "src/world/geotime/GeologicalEvolutionResult.hpp"
+#include "src/world/geotime/GeologicalCrossSectionSettings.hpp"
+#include "src/world/geotime/GeologicalDebugMap.hpp"
 #include "src/world/worldgen/WorldGenerationManifest.hpp"
 #include "src/world/worldgen/WorldGenerationProgress.hpp"
 
@@ -168,6 +171,23 @@ public:
         onCancelGeneration_ = std::move(callback);
     }
 
+    // Read-only Phase 12 geological time machine result for timeline/history
+    // inspection, cross-sections and debug previews.
+    void setGeologicalEvolution(
+        std::shared_ptr<const GeologicalEvolutionResult> evolution) {
+        if (geologicalEvolution_.get() != evolution.get()) {
+            geologicalEvolution_ = std::move(evolution);
+            geologicalPreviewIndex_ = 0;
+            geologicalTimelinePlaying_ = false;
+            geotimeDebugMapDirty_ = true;
+            geologicalCrossSectionDirty_ = true;
+        }
+    }
+    const std::shared_ptr<const GeologicalEvolutionResult>&
+    geologicalEvolution() const {
+        return geologicalEvolution_;
+    }
+
     // Phase 9 live Open World atmosphere/sky/weather controls. These pointers
     // borrow the active scene's live renderer/weather blocks; null disables
     // the corresponding section gracefully.
@@ -198,6 +218,7 @@ private:
     void drawHydrologyControls(bool& changed);
     void drawClimateControls(bool& changed);
     void drawErosionControls(bool& changed);
+    void drawGeologicalTimeControls(bool& changed);
     void drawEcosystemControls(bool& changed);
     void drawWorldGenesisControls(bool& changed);
     void drawPhase9AtmosphereControls();
@@ -209,6 +230,10 @@ private:
     void refreshErosionDebugMap();
     void refreshEcosystemDebugMap();
     void refreshWorldGenesisDebugMap();
+    void refreshGeotimeDebugMap();
+    void refreshGeologicalCrossSection();
+    const GeologicalState* geologicalInspectionState() const;
+    int geologicalSnapshotIndexForAge(double ageMa) const;
 
     ApplyCallback onApply_;
     OpenWorldTerrainSettings draft_;
@@ -278,6 +303,27 @@ private:
     const EnvironmentalField* worldGenesisDebugField_ = nullptr;
     int worldGenesisDebugChannelLast_ = -1;
     bool worldGenesisDebugMapDirty_ = true;
+
+    std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution_;
+    int geologicalSelectedEvent_ = 0;
+    int geologicalPreviewIndex_ = 0;
+    bool geologicalTimelinePlaying_ = false;
+    double geologicalPreviewAgeMa_ = 0.0;
+    std::vector<std::string> geologicalManualCheckpointNames_;
+    std::vector<double> geologicalManualCheckpointAges_;
+    int geologicalManualCheckpointSelection_ = 0;
+    int geotimeDebugChannel_ = 0;
+    int geotimeDebugResolution_ = 48;
+    std::vector<std::uint32_t> geotimeDebugMap_;
+    const GeologicalState* geotimeDebugState_ = nullptr;
+    int geotimeDebugChannelLast_ = -1;
+    int geotimeDebugResolutionLast_ = -1;
+    bool geotimeDebugMapDirty_ = true;
+    GeologicalCrossSectionSettings geologicalCrossSectionSettings_;
+    std::vector<std::uint32_t> geologicalCrossSectionPixels_;
+    const GeologicalState* geologicalCrossSectionState_ = nullptr;
+    bool geologicalCrossSectionDirty_ = true;
+    float geologicalSampleXZ_[2] = {0.0f, 0.0f};
 
     int ecosystemDebugChannel_ = 0;
     int ecosystemDebugResolution_ = 48;

@@ -73,3 +73,13 @@ Every built-in scene is a `.vkscene` file:
 
 See [docs/specs/scene-document.md](../../docs/specs/scene-document.md) and
 [docs/specs/model-document.md](../../docs/specs/model-document.md).
+
+## Phase 12 geological time
+
+`OpenWorldTerrainSettings` adds default-disabled
+`GeologicalTimelineConfig geologicalTime` (`terrainConfiguration.geologicalTime`,
+sanitize/JSON/`toWorldGenerationConfig()`); `OpenWorldTerrain` exposes
+`geologicalEvolution()`/`geologicalState()`/`geologicalEvolvedSurface()` and
+consumes the timeline result through World Genesis Stage E or the legacy
+loader. `SceneDocumentScene`/`SceneContentBuilder` forward the result; see
+`docs/specs/geological-time-machine.md`.

@@ -88,3 +88,9 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 ### Procedural Materials panel (`ProceduralMaterialsWidget.hpp/.cpp`, `ProceduralSettingsEditor.hpp/.cpp`)
 - `ProceduralMaterialsWidget(ProceduralMaterialGenerator*, TextureArrayManager*, Settings*, BrushManager*, const MaterialMixLibrary*)` — Materials-category panel; private section renderers `drawRecipes`, `drawCoordinates`, `drawDisplacement`, `drawDiagnostics` alongside the existing selector/preview/colour/component/structure/imperfection/surface/resolution sections. `selectedRecipeIndex`/`recipeAppliesNewSubtype` select an entry from `proceduralMaterialRecipes()` and apply it with `applyProceduralMaterialRecipe()`; coordinate/displacement edits write `generator->settings(selectedBase)` and call `generator->notifyEdited(selectedBase)`.
 - `bool drawProceduralSettingsEditor(ProceduralTextureSettings&, bool& changed, float width = ...)` (signature in `ProceduralSettingsEditor.hpp`) — shared collapsible settings editor; adds **Continuous 3D Coordinates** (space, frequency, local origin, yaw) and **True SDF Displacement** (enable, gains, strength, amplitude, detail scale, noise intensity, detail scales 1..4, blend influence) groups and reports edits through `changed`.
+
+- `void setGeologicalEvolution(std::shared_ptr<const GeologicalEvolutionResult>)` /
+  `geologicalEvolution()` — active Phase 12 timeline result for inspection.
+- Phase 12 controls are drawn by `drawGeologicalTimeControls(bool&)`; cached
+  previews use `refreshGeologicalCrossSection()` and
+  `refreshGeotimeDebugMap()` (18 `GeologicalDebugChannel` values).

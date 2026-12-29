@@ -49,6 +49,9 @@ public:
     worldGenerationManifest() const override;
     std::shared_ptr<const WorldGenerationProgress>
     worldGenerationProgress() const override;
+    std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution()
+        const override;
+    std::shared_ptr<const GeologicalState> geologicalState() const override;
 
     IEventHandler* eventHandler() override;
     void rebindEventHandlers(

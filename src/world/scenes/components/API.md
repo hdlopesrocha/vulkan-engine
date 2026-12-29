@@ -23,3 +23,12 @@ Open World, Lisbon and Madeira pass/use `1.0`.
 
 - `WaterEnvironmentsScene` (`WaterEnvironmentsScene.hpp`): constants `kSceneKind = "water-environments"`, `kViewCount = 9`; `static SceneCameraPose cameraPose(const SceneDocument& document)` returns the authored `views[VULKAN_WATER_ENV_VIEW]` pose (numeric index or view name; default index 0) for the water overhaul validation scene. No custom geometry loader: the scene uses generic document objects and one water layer.
 - `TreeLabValidationScene` (`TreeLabValidationScene.hpp`): `SceneContentBuilder` for `sceneKind = "tree-lab-validation"`; constants `kSceneKind`, `kStageCount = 5`, `kStageSpacing = 18`, `kStageLayerNames` (`Tree Lab - Sapling`/`Young`/`Mature`/`Old`/`Ancient`); constructor `(const foliage::FoliageSettings& = {}, std::shared_ptr<sceneforest::BiomeTreeCache> = {})`; overrides `setSceneLayers()`, `loadScene()`, `layerImpostors()`, `layerFoliage()`, `cameraPose()`; static helpers `cameraPose(const SceneDocument&)`, `selectedSpeciesIndex()`, `selectedStageIndex()`, `selectedCameraIndex()`, `stagePosition(int)`. Reads the authored catalogue and `.vktree`/`.vkfoliage` library assets, stamps the five age stages from the canonical-unit skeletons scaled by the same `makeInstances()` height factor as the impostor billboards (using a world-space validation resolution `clamp(worldHeight*0.04, 0.25, 0.65)` m rather than the library's coarse default `meshMinSize`), attaches cooked impostor atlases and leaf-card templates, adds a thick ground slab in the default `Opaque` layer at y=0 (hidden for `closeup-root`), and honours `VULKAN_TREE_VALIDATION_SPECIES/_STAGE/_VIEW/_GROUND`.
+
+Phase 12: `OpenWorldTerrain` forwards `geologicalEvolution()` (shared
+`GeologicalEvolutionResult`), `geologicalState()` (final shared
+`GeologicalState`), `geologicalEvolvedSurface()`; the constructor keeps the
+optional `shared_ptr<WorldGenerationCache>` argument; `createMutableEnvironmentField`/
+`createEnvironmentField` add an optional final `const GeologicalExposureProvider*`
+argument. In legacy mode with World Genesis disabled but `geologicalTime.enabled`,
+the timeline runs before final environment/hydrology and direct Phase 6
+erosion is skipped (timeline owns erosion events).

@@ -137,3 +137,9 @@ keeps its historical `0.01` (100 m cycle) in `HeightmapIslandTerrain`,
 ## `BiomeTreeCache` authored assets
 
 `BiomeTreeCache::getOrBuildAuthoredModel(const TreeDocument&, Family, const BuildSettings&, std::atomic<bool>*, const char* logName)` restores the authored skeleton/clusters without running the generator and bakes the impostor atlas; `BiomeTreeModel::trunkMaterial` carries the authored trunk base. `BiomeForestCache::build()` loads `TreeDocumentLibrary` for canonical units.
+
+Phase 12: `OpenWorldTerrainSettings::geologicalTime`
+(`GeologicalTimelineConfig`, default disabled, `terrainConfiguration.geologicalTime`
+codec, included in `toWorldGenerationConfig()`); `OpenWorldTerrain::geologicalEvolution()`,
+`geologicalState()`, `geologicalEvolvedSurface()`; `SceneContentBuilder`/
+`SceneDocumentScene` forward `geologicalEvolution()`/`geologicalState()`; `LoadOptions::worldGenerationCache` unchanged.

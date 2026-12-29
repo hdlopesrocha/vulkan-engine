@@ -10,6 +10,7 @@
 #include "src/world/ecosystem/EcosystemConfig.hpp"
 #include "src/world/environment/SurfaceFormationConfig.hpp"
 #include "src/world/worldgen/WorldGenesisConfig.hpp"
+#include "src/world/geotime/GeologicalTimelineConfig.hpp"
 #include "src/world/erosion/ErosionConfig.hpp"
 #include "src/world/linear/LinearFeatureConfig.hpp"
 #include "src/world/vegetation/VegetationDensityConfig.hpp"
@@ -50,6 +51,9 @@ struct OpenWorldTerrainSettings {
     // Both default disabled so existing scenes keep exact legacy behavior.
     WorldGenesisConfig worldGenesis;
     SurfaceFormationConfig surfaceFormation;
+    // Optional Phase 12 geological time machine timeline/history. Disabled by
+    // default for exact legacy terrain parity.
+    GeologicalTimelineConfig geologicalTime;
 
     OpenWorldTerrainSettings();
 

@@ -1346,6 +1346,18 @@ SceneDocumentScene::worldGenerationProgress() const {
         ? impl_->activeComponent->worldGenerationProgress() : nullptr;
 }
 
+std::shared_ptr<const GeologicalEvolutionResult>
+SceneDocumentScene::geologicalEvolution() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->geologicalEvolution() : nullptr;
+}
+
+std::shared_ptr<const GeologicalState> SceneDocumentScene::geologicalState()
+    const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->geologicalState() : nullptr;
+}
+
 IEventHandler* SceneDocumentScene::eventHandler() {
     return impl_->activeComponent
         ? impl_->activeComponent->eventHandler() : nullptr;

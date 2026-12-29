@@ -31,3 +31,15 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 live in `src/app/scenes/`; `SceneMaterialTable` lives in
 `src/geometry/materials/`; `World` and `SceneDebugOverlayController` live in
 `src/render/scene/`; remote chunk wire records live in `scenes/remote/protocol/`.
+
+## Phase 12 geological time module
+
+[`geotime/`](geotime/README.md) is the Vulkan-free deep-time geological time
+machine (`GeologicalTimeMachine`, `GeologicalState`, timeline/events/presets,
+strata/folds/faults, glacial/coastal/volcanic approximations, conservative
+`GeologicalEvolvedTerrainSurface`, cross-section/debug maps). `environment/`
+adds `GeologicalExposureProvider`; `erosion/` adds
+`ErosionResistanceProvider`/`ErosionSampleProvider`; `worldgen/` runs the
+timeline in Stage E when `terrainConfiguration.geologicalTime` is enabled and
+interoperates with legacy Open World/widget/runtime evidence. See
+[`docs/specs/geological-time-machine.md`](../../docs/specs/geological-time-machine.md).

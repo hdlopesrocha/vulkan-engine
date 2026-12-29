@@ -19,3 +19,11 @@ exist.
 | `WaterEnvironmentsScene.hpp/.cpp` | Camera-view helper for the built-in `water-environments` validation scene: reads authored `sceneConfiguration.views` presets (nine environments, suggested profiles) and selects one via `VULKAN_WATER_ENV_VIEW` (index or name). Geometry is authored as generic document objects. |
 | `TreeLabValidationScene.hpp/.cpp` | Loader for the built-in `tree-lab-validation` scene: reads the 30-species × five-stage validation catalogue, loads the selected species' precomputed `.vktree`/`.vkfoliage` library assets through `BiomeTreeCache`, stamps all five stage SDF skeletons on five dedicated layers with foliage-card/impostor bindings, adds a ground slab (hidden for root close-ups) and resolves the seven validation cameras. Select species/stage/view via `VULKAN_TREE_VALIDATION_SPECIES`, `VULKAN_TREE_VALIDATION_STAGE`, `VULKAN_TREE_VALIDATION_VIEW` (and `VULKAN_TREE_VALIDATION_GROUND=0`). |
 | `DesertBiome.hpp/.cpp` | Dune/rock/plant biome component: all dune, rock and plant parameters come from `desert.vkscene`; eight plant layers with shared atlas/card bindings; terrain, rocks and plant stamps use the real-world `1.0` uvScale (1 m cycle). |
+
+Phase 12 `OpenWorldTerrain` runs `GeologicalTimeMachine` when
+`geologicalTime.enabled` through World Genesis Stage E or before the legacy
+final environment/hydrology/water/forest build, exposes
+`geologicalEvolution()`/`geologicalState()`/`geologicalEvolvedSurface()`,
+tracks final simulated sea level as selected water level, attaches the
+geological exposure provider to the legacy/final environment field and logs
+timeline events/age/layers/sea level/memory/simulation time.

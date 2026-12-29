@@ -24,6 +24,10 @@
 #include "src/world/worldgen/WorldGenerationChunkGrid.hpp"
 #include "src/world/worldgen/WorldGenerationCoordinator.hpp"
 #include "src/world/worldgen/WorldGenerationDebugChannel.hpp"
+#include "src/world/geotime/GeologicalPreset.hpp"
+#include "src/world/geotime/GeologicalDebugChannel.hpp"
+#include "src/world/geotime/GeologicalCrossSection.hpp"
+#include "src/world/geotime/GeologicalStateComparison.hpp"
 #include "src/render/gpu/includes/debug/DebugMode.hpp"
 #include "src/world/lighting/DirectionalLight.hpp"
 #include "src/world/lighting/LightCollection.hpp"
@@ -149,6 +153,11 @@ void OpenWorldTerrainWidget::loadApplied(
     dirty_ = false;
     worldGenesisRegenSelection_ = applied_.worldGenesis.enabledStages;
     worldGenesisDebugMapDirty_ = true;
+    geologicalPreviewIndex_ = 0;
+    geologicalTimelinePlaying_ = false;
+    geologicalPreviewAgeMa_ = draft_.geologicalTime.startAgeMa;
+    geotimeDebugMapDirty_ = true;
+    geologicalCrossSectionDirty_ = true;
 }
 
 void OpenWorldTerrainWidget::drawClassicFbmControls(bool& changed) {
@@ -4265,6 +4274,815 @@ void OpenWorldTerrainWidget::drawWorldGenesisControls(bool& changed) {
     if (changed) worldGenesisDebugMapDirty_ = true;
 }
 
+
+namespace {
+const GeologicalState* geologicalStateFromSnapshot(
+    const GeologicalEvolutionResult& evolution, int index, int& outIndex) {
+    std::vector<const GeologicalState*> states;
+    if (evolution.initialState) states.push_back(evolution.initialState.get());
+    for (const GeologicalCheckpoint& checkpoint : evolution.checkpoints)
+        states.push_back(&checkpoint.state);
+    if (evolution.finalState) states.push_back(evolution.finalState.get());
+    if (states.empty()) return nullptr;
+    outIndex = std::clamp(index, 0, static_cast<int>(states.size()) - 1);
+    return states[static_cast<std::size_t>(outIndex)];
+}
+} // namespace
+
+const GeologicalState* OpenWorldTerrainWidget::geologicalInspectionState()
+    const {
+    if (!geologicalEvolution_ || !geologicalEvolution_->valid) return nullptr;
+    int index = geologicalPreviewIndex_;
+    return geologicalStateFromSnapshot(*geologicalEvolution_, index, index);
+}
+
+int OpenWorldTerrainWidget::geologicalSnapshotIndexForAge(double ageMa) const {
+    if (!geologicalEvolution_ || !geologicalEvolution_->valid) return 0;
+    struct AgeEntry {
+        double age = 0.0;
+        int index = 0;
+    };
+    int index = 0;
+    double bestAge = 0.0;
+    double bestDistance = 1.0e30;
+    int bestIndex = 0;
+    auto consider = [&](const GeologicalState* state) {
+        if (!state || !state->valid()) return;
+        const double age = state->currentAgeMa();
+        const double distance = std::abs(age - ageMa);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            bestAge = age;
+            bestIndex = index;
+        }
+        (void)age;
+        ++index;
+    };
+    consider(geologicalEvolution_->initialState.get());
+    for (const GeologicalCheckpoint& checkpoint :
+         geologicalEvolution_->checkpoints) {
+        consider(&checkpoint.state);
+    }
+    consider(geologicalEvolution_->finalState.get());
+    (void)bestAge;
+    return bestIndex;
+}
+
+void OpenWorldTerrainWidget::refreshGeotimeDebugMap() {
+    geotimeDebugMap_.clear();
+    geotimeDebugState_ = nullptr;
+    geotimeDebugChannelLast_ = geotimeDebugChannel_;
+    geotimeDebugResolutionLast_ = geotimeDebugResolution_;
+    geotimeDebugMapDirty_ = false;
+    const GeologicalState* state = geologicalInspectionState();
+    if (!state) return;
+    const auto channel =
+        static_cast<GeologicalDebugChannel>(
+            std::clamp(geotimeDebugChannel_, 0,
+                       static_cast<int>(GeologicalDebugChannel::Count) - 1));
+    if (GeologicalDebugMap::render(*state, channel,
+                                   geotimeDebugResolution_,
+                                   geotimeDebugMap_)) {
+        geotimeDebugState_ = state;
+    }
+}
+
+void OpenWorldTerrainWidget::refreshGeologicalCrossSection() {
+    geologicalCrossSectionPixels_.clear();
+    geologicalCrossSectionState_ = nullptr;
+    geologicalCrossSectionDirty_ = false;
+    const GeologicalState* state = geologicalInspectionState();
+    if (!state) return;
+    GeologicalCrossSectionSettings settings = geologicalCrossSectionSettings_;
+    settings.widthPixels = 64;
+    settings.heightPixels = 28;
+    if (GeologicalCrossSection::render(*state, settings,
+                                       geologicalCrossSectionPixels_)) {
+        geologicalCrossSectionState_ = state;
+    }
+}
+
+void OpenWorldTerrainWidget::drawGeologicalTimeControls(bool& changed) {
+    if (!ImGui::CollapsingHeader(
+            "Geological Time Machine - Deep-Time Evolution (Phase 12)"))
+        return;
+    GeologicalTimelineConfig& time = draft_.geologicalTime;
+    ImGui::TextWrapped(
+        "Deterministic geological timeline: tectonic uplift/subsidence/"
+        "mountain building, folding, faulting, sedimentation, compaction, "
+        "glacial erosion/deposition, sea-level/coastal evolution, volcanic "
+        "landforms and existing ErosionField hydraulic/thermal/weathering/"
+        "river-incision events. Approximate CPU models, not full physical "
+        "plate/mantle/ice/lava/ocean simulations; no per-frame evolution.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Enable Geological Time", &time.enabled,
+        "Run the geological time machine in World Genesis Stage E (or the "
+        "legacy loader when World Genesis is disabled). Default off preserves "
+        "exact legacy terrain.");
+    if (!time.enabled) {
+        if (changed) {
+            geotimeDebugMapDirty_ = true;
+            geologicalCrossSectionDirty_ = true;
+        }
+        return;
+    }
+
+    static const char* kPresetNames[] = {
+        "Ancient Mountain Range", "Young Uplifted Mountains",
+        "Eroded Plateau", "Glacial Alpine Landscape", "Volcanic Region",
+        "Sedimentary Basin", "River-Carved Canyon", "Coastal Landscape"};
+    int presetIndex = std::clamp(static_cast<int>(time.preset), 0,
+                                 static_cast<int>(kGeologicalPresetCount) - 1);
+    if (ImGuiComponents::ComboField(
+            "Geological Preset", &presetIndex, kPresetNames,
+            static_cast<int>(kGeologicalPresetCount),
+            "Preset populates real event sequences and parameters; edit "
+            "events below or regenerate to inspect the history.")) {
+        applyGeologicalPreset(
+            time, static_cast<GeologicalPreset>(presetIndex));
+        geologicalSelectedEvent_ = 0;
+        changed = true;
+    }
+    int seedValue = static_cast<int>(time.seed & 0x7fffffffu);
+    if (ImGui::InputInt("Geological Seed", &seedValue, 1, 64)) {
+        time.seed = static_cast<std::uint32_t>(seedValue & 0x7fffffff);
+        changed = true;
+    }
+    float startAge = static_cast<float>(time.startAgeMa);
+    float endAge = static_cast<float>(time.endAgeMa);
+    if (ImGuiComponents::SliderFloatField(
+            "Start Age (Ma)", &startAge, 0.0f, 100.0f, "%.2f Ma",
+            "Older geological age label at simulation start.")) {
+        time.startAgeMa = startAge;
+        changed = true;
+    }
+    if (ImGuiComponents::SliderFloatField(
+            "End Age (Ma)", &endAge, 0.0f, 100.0f, "%.2f Ma",
+            "Younger geological age label at simulation end.")) {
+        time.endAgeMa = endAge;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderFloatField(
+        "Simulation Resolution (m)", &time.resolutionMeters, 32.0f, 512.0f,
+        "%.0f m", "World-space geological simulation grid step.");
+    float checkpointMyr = static_cast<float>(
+        time.checkpointIntervalYears / 1.0e6);
+    if (ImGuiComponents::SliderFloatField(
+            "Checkpoint Interval (Myr)", &checkpointMyr, 0.25f, 10.0f,
+            "%.2f Myr", "Automatic event-boundary checkpoint interval.")) {
+        time.checkpointIntervalYears = checkpointMyr * 1.0e6;
+        changed = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Max Automatic Checkpoints", &time.maxCheckpoints, 1, 16, "%d",
+        "Bounds retained automatic snapshots; intermediate steps are replayed "
+        "deterministically rather than all kept in memory.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Simulation Speed", &time.simulationSpeed, 0.1f, 20.0f, "%.2f",
+        "Timeline preview playback speed (geological simulation itself is "
+        "CPU preprocessing, never per-frame).");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Fallback Air Temperature (C)", &time.fallbackTemperatureC, -20.0f,
+        30.0f, "%.1f C",
+        "Sea-level temperature used for glacier eligibility when no existing "
+        "ClimateField is supplied; height lapse is applied per event.");
+
+    ImGui::Separator();
+    ImGui::TextWrapped("Events (%zu) - select to edit; dependencies execute "
+                       "in deterministic topological/start order.",
+                       time.events.size());
+    if (ImGui::Button("Add Event")) {
+        GeologicalEvent event;
+        int suffix = static_cast<int>(time.events.size()) + 1;
+        do {
+            event.id = "event-" + std::to_string(suffix++);
+        } while (std::any_of(time.events.begin(), time.events.end(),
+                             [&](const GeologicalEvent& e) {
+                                 return e.id == event.id;
+                             }));
+        event.label = geologicalEventTypeName(event.type);
+        event.startTimeYears = 0.0;
+        event.durationYears = 1.0e6;
+        event.influence.shape = GeologicalInfluenceShape::WholeMap;
+        time.events.push_back(std::move(event));
+        geologicalSelectedEvent_ =
+            static_cast<int>(time.events.size()) - 1;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Remove Event") && !time.events.empty()) {
+        geologicalSelectedEvent_ = std::clamp(
+            geologicalSelectedEvent_, 0,
+            static_cast<int>(time.events.size()) - 1);
+        time.events.erase(time.events.begin() + geologicalSelectedEvent_);
+        geologicalSelectedEvent_ = std::clamp(
+            geologicalSelectedEvent_, 0,
+            std::max(0, static_cast<int>(time.events.size()) - 1));
+        changed = true;
+    }
+    if (!time.events.empty()) {
+        geologicalSelectedEvent_ = std::clamp(
+            geologicalSelectedEvent_, 0,
+            static_cast<int>(time.events.size()) - 1);
+        std::vector<std::string> labels;
+        std::vector<const char*> labelPtrs;
+        for (const GeologicalEvent& event : time.events)
+            labels.push_back(event.id + " - " +
+                             geologicalEventTypeName(event.type));
+        for (const std::string& label : labels) labelPtrs.push_back(label.c_str());
+        if (ImGui::Combo("Edit Event", &geologicalSelectedEvent_,
+                         labelPtrs.data(),
+                         static_cast<int>(labelPtrs.size()))) {
+            changed = true;
+        }
+        GeologicalEvent& event = time.events[
+            static_cast<std::size_t>(geologicalSelectedEvent_)];
+        ImGui::PushID(geologicalSelectedEvent_);
+        changed |= ImGuiComponents::CheckboxField(
+            "Event Enabled", &event.enabled,
+            "Disabled events remain in the history/editor but are skipped.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Event Intensity", &event.intensity, 0.0f, 4.0f, "%.2f",
+            "Global event intensity/duration scaling.");
+        float eventStartAge = static_cast<float>(
+            time.ageMaAtElapsed(event.startTimeYears));
+        float eventDurationMa = static_cast<float>(
+            event.durationYears / 1.0e6);
+        if (ImGuiComponents::SliderFloatField(
+                "Event Start Age (Ma)", &eventStartAge, 0.0f,
+                static_cast<float>(time.startAgeMa), "%.2f Ma",
+                "Geological age label at which the event begins.")) {
+            event.startTimeYears = time.elapsedYearsAtAgeMa(eventStartAge);
+            changed = true;
+        }
+        if (ImGuiComponents::SliderFloatField(
+                "Event Duration (Myr)", &eventDurationMa, 0.05f, 40.0f,
+                "%.2f Myr", "Event duration; affects fraction at selected age.")) {
+            event.durationYears = eventDurationMa * 1.0e6;
+            changed = true;
+        }
+        static const char* kEventTypes[] = {
+            "Tectonic Uplift", "Tectonic Subsidence", "Mountain Building",
+            "Folding", "Faulting", "Sedimentation", "Compaction",
+            "Hydraulic Erosion", "Thermal Erosion", "Weathering",
+            "River Incision", "Glacial", "Sea-Level Change", "Volcanic"};
+        int typeIndex = std::clamp(static_cast<int>(event.type), 0,
+                                   static_cast<int>(kGeologicalEventTypeCount) - 1);
+        if (ImGui::Combo("Event Type", &typeIndex, kEventTypes,
+                         static_cast<int>(kGeologicalEventTypeCount))) {
+            event.type = static_cast<GeologicalEventType>(typeIndex);
+            changed = true;
+        }
+        static const char* kShapeNames[] = {"Whole Map", "Circle", "Ellipse",
+                                            "Band"};
+        int shapeIndex = std::clamp(static_cast<int>(event.influence.shape), 0,
+                                    static_cast<int>(GeologicalInfluenceShape::Count) - 1);
+        if (ImGui::Combo("Spatial Influence", &shapeIndex, kShapeNames, 4)) {
+            event.influence.shape =
+                static_cast<GeologicalInfluenceShape>(shapeIndex);
+            changed = true;
+        }
+        if (event.influence.shape != GeologicalInfluenceShape::WholeMap) {
+            changed |= ImGuiComponents::SliderFloatField(
+                "Influence Center X", &event.influence.centerX, -4096.0f,
+                4096.0f, "%.0f m", "World X centre.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Influence Center Z", &event.influence.centerZ, -4096.0f,
+                4096.0f, "%.0f m", "World Z centre.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Influence Radius X / Half-Width", &event.influence.radiusX,
+                64.0f, 8192.0f, "%.0f m", "Circle radius / ellipse X / band width.");
+            if (event.influence.shape == GeologicalInfluenceShape::Ellipse ||
+                event.influence.shape == GeologicalInfluenceShape::Band) {
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Influence Radius Z / Half-Length",
+                    &event.influence.radiusZ, 64.0f, 8192.0f, "%.0f m",
+                    "Ellipse Z radius / band half-length.");
+            }
+            changed |= ImGuiComponents::SliderFloatField(
+                "Influence Orientation", &event.influence.orientationDegrees,
+                -180.0f, 180.0f, "%.1f deg", "Band orientation.");
+        }
+        ImGui::Separator();
+        switch (event.type) {
+            case GeologicalEventType::TectonicUplift:
+            case GeologicalEventType::TectonicSubsidence:
+            case GeologicalEventType::MountainBuilding:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Vertical Displacement (m)", &event.verticalDisplacementMeters,
+                    0.0f, 2500.0f, "%.0f m", "Broad regional deformation amplitude.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Deformation Wavelength (m)",
+                    &event.deformationWavelengthMeters, 128.0f, 8192.0f,
+                    "%.0f m", "Regional deformation wavelength.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Orientation (deg)", &event.orientationDegrees, -180.0f,
+                    180.0f, "%.1f deg", "Range/fold orientation.");
+                break;
+            case GeologicalEventType::Folding: {
+                static const char* kFoldStyles[] = {"Anticline", "Syncline"};
+                int styleIndex =
+                    event.foldStyle == GeologicalFoldStyle::Syncline ? 1 : 0;
+                if (ImGui::Combo("Fold Style", &styleIndex, kFoldStyles, 2)) {
+                    event.foldStyle = styleIndex == 1
+                                          ? GeologicalFoldStyle::Syncline
+                                          : GeologicalFoldStyle::Anticline;
+                    changed = true;
+                }
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fold Amplitude (m)", &event.foldAmplitudeMeters, 0.0f,
+                    500.0f, "%.0f m", "Fold crest/trough displacement.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fold Wavelength (m)", &event.foldWavelengthMeters, 128.0f,
+                    8192.0f, "%.0f m", "Onlap wavelength perpendicular to axis.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fold Orientation (deg)", &event.orientationDegrees,
+                    -180.0f, 180.0f, "%.1f deg", "Fold axis orientation.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fold Sharpness", &event.foldSharpness, 0.0f, 1.0f,
+                    "%.2f", "Hinge sharpening.");
+                break;
+            }
+            case GeologicalEventType::Faulting: {
+                static const char* kFaultTypes[] = {"Normal", "Reverse",
+                                                    "Strike-Slip"};
+                int faultIndex = std::clamp(
+                    static_cast<int>(event.faultType), 0, 2);
+                if (ImGui::Combo("Fault Type", &faultIndex, kFaultTypes, 3)) {
+                    event.faultType =
+                        static_cast<GeologicalFaultType>(faultIndex);
+                    changed = true;
+                }
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fault Throw (m)", &event.faultThrowMeters, 0.0f, 600.0f,
+                    "%.0f m", "Vertical offset across fault zone.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fault Zone Width (m)", &event.faultZoneWidthMeters, 8.0f,
+                    1024.0f, "%.0f m", "Smooth ramp width preserving SDF continuity.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fault Length (m)", &event.faultLengthMeters, 64.0f,
+                    8192.0f, "%.0f m", "Along-strike length.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Fault Strike (deg)", &event.faultStrikeDegrees, -180.0f,
+                    180.0f, "%.1f deg", "Strike direction.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Strike-Slip Offset (m)", &event.strikeSlipMeters, -300.0f,
+                    300.0f, "%.0f m", "Horizontal shear offset.");
+                break;
+            }
+            case GeologicalEventType::Sedimentation:
+            case GeologicalEventType::Compaction: {
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Deposit Thickness (m)", &event.depositThicknessMeters,
+                    0.0f, 400.0f, "%.0f m", "Layer thickness before compaction.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Compaction Fraction", &event.compactionFraction, 0.0f,
+                    0.85f, "%.2f", "Porosity/thickness compaction approximation.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Layer Dip (deg)", &event.layerDipDegrees, -60.0f, 60.0f,
+                    "%.1f deg", "Strata orientation metadata.");
+                changed |= ImGuiComponents::CheckboxField(
+                    "Unconformity Below", &event.unconformity,
+                    "Mark this layer boundary as an unconformity.");
+                break;
+            }
+            case GeologicalEventType::Volcanic:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Cone Height (m)", &event.volcanicConeHeightMeters, 0.0f,
+                    1500.0f, "%.0f m", "Central cone height.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Cone Radius (m)", &event.volcanicConeRadiusMeters, 64.0f,
+                    4096.0f, "%.0f m", "Central cone base radius.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Crater Radius (m)", &event.volcanicCraterRadiusMeters,
+                    0.0f, 1024.0f, "%.0f m", "Crater radius.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Crater Depth (m)", &event.volcanicCraterDepthMeters, 0.0f,
+                    300.0f, "%.0f m", "Crater depression depth.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Caldera Radius (m)", &event.volcanicCalderaRadiusMeters,
+                    0.0f, 2048.0f, "%.0f m", "Caldera collapse radius (0 off).");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Lava Flow Length (m)", &event.lavaFlowLengthMeters, 0.0f,
+                    4096.0f, "%.0f m", "Deterministic lava flow length.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Lava Flow Thickness (m)", &event.lavaFlowThicknessMeters,
+                    0.0f, 120.0f, "%.0f m", "Solidified lava layer thickness.");
+                break;
+            case GeologicalEventType::Glacial:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Glacier Temperature Threshold (C)",
+                    &event.glacierTemperatureThresholdC, -20.0f, 10.0f,
+                    "%.1f C", "Temperature below which snow/ice persists.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Snow Accumulation Scale", &event.snowAccumulationScale,
+                    0.0f, 4.0f, "%.2f", "Snow accumulation multiplier.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Glacier Flow Direction (deg)",
+                    &event.glacierFlowDirectionDegrees, -180.0f, 180.0f,
+                    "%.1f deg", "Directional bias added to downhill ice flow.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Glacier Erosion Intensity",
+                    &event.glacierErosionIntensity, 0.0f, 4.0f, "%.2f",
+                    "Valley/basin glacial erosion strength.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Moraine Fraction", &event.glacierMoraineFraction, 0.0f,
+                    1.0f, "%.2f", "Terminal moraine share of till.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Till Thickness (m)", &event.glacierTillThicknessMeters,
+                    0.0f, 80.0f, "%.0f m", "Glacial deposition thickness.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Lake Basin Depth (m)", &event.glacierLakeBasinDepthMeters,
+                    0.0f, 80.0f, "%.0f m", "Proglacial overdeepening.");
+                break;
+            case GeologicalEventType::SeaLevelChange:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Target Sea Level (m)", &event.targetSeaLevelMeters,
+                    -300.0f, 300.0f, "%.1f m", "Sea-level target at event end.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Coastal Erosion Strength",
+                    &event.coastalErosionStrength, 0.0f, 2.0f, "%.2f",
+                    "Wave/shoreline erosion approximation.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Coastal Deposition Strength",
+                    &event.coastalDepositionStrength, 0.0f, 2.0f, "%.2f",
+                    "Nearshore sediment accumulation strength.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Shoreline Band (m)", &event.shorelineBandMeters, 20.0f,
+                    1000.0f, "%.0f m", "Coastal response distance from sea level.");
+                break;
+            case GeologicalEventType::HydraulicErosion:
+            case GeologicalEventType::ThermalErosion:
+            case GeologicalEventType::Weathering:
+            case GeologicalEventType::RiverIncision:
+                changed |= ImGuiComponents::SliderIntField(
+                    "Erosion Iterations", &event.erosionIterations, 1, 16,
+                    "%d", "Iterations of the existing ErosionField solver.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Erosion Intensity", &event.erosionIntensity, 0.0f, 4.0f,
+                    "%.2f", "Overall erosion intensity.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Hydraulic Strength", &event.hydraulicStrength, 0.0f,
+                    4.0f, "%.2f", "Hydraulic/river incision strength.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Thermal Strength", &event.thermalStrength, 0.0f, 4.0f,
+                    "%.2f", "Thermal slope relaxation strength.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Weathering Strength", &event.weatheringStrength, 0.0f,
+                    4.0f, "%.2f", "Rock weathering strength.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Max Erosion Depth (m)", &event.maxErosionDepthMeters,
+                    0.0f, 80.0f, "%.0f m", "Per-event erosion cap.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Rock Resistance Scale", &event.rockResistanceScale,
+                    0.25f, 3.0f, "%.2f", "Multiplier on strata rock resistance.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Erosion Rate Scale", &event.erosionRateScale, 0.25f,
+                    3.0f, "%.2f", "Climate/vegetation/geology erosion-rate scale.");
+                break;
+            default:
+                break;
+        }
+        ImGui::PopID();
+    }
+
+    ImGui::Separator();
+    ImGui::TextWrapped("Timeline preview, checkpoint navigation and inspection "
+                       "(actual simulated snapshots only).");
+    if (geologicalEvolution_ && geologicalEvolution_->valid &&
+        geologicalEvolution_->initialState && geologicalEvolution_->finalState) {
+        std::vector<const GeologicalState*> states;
+        std::vector<std::string> labels;
+        std::vector<double> ages;
+        states.push_back(geologicalEvolution_->initialState.get());
+        labels.push_back("Initial");
+        ages.push_back(geologicalEvolution_->initialState->currentAgeMa());
+        for (const GeologicalCheckpoint& checkpoint :
+             geologicalEvolution_->checkpoints) {
+            states.push_back(&checkpoint.state);
+            labels.push_back(checkpoint.name);
+            ages.push_back(checkpoint.ageMa);
+        }
+        states.push_back(geologicalEvolution_->finalState.get());
+        labels.push_back("Final");
+        ages.push_back(geologicalEvolution_->finalState->currentAgeMa());
+        const int stateCount = static_cast<int>(states.size());
+        geologicalPreviewIndex_ =
+            std::clamp(geologicalPreviewIndex_, 0, stateCount - 1);
+        double minAge = ages.front();
+        double maxAge = ages.front();
+        for (double age : ages) {
+            minAge = std::min(minAge, age);
+            maxAge = std::max(maxAge, age);
+        }
+        if (geologicalPreviewAgeMa_ < minAge ||
+            geologicalPreviewAgeMa_ > maxAge) {
+            geologicalPreviewAgeMa_ = ages[static_cast<std::size_t>(
+                geologicalPreviewIndex_)];
+        }
+        if (geologicalTimelinePlaying_) {
+            const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
+            const double span = std::max(0.01, maxAge - minAge);
+            geologicalPreviewAgeMa_ -=
+                static_cast<double>(dt) * time.simulationSpeed *
+                std::max(0.05, span * 0.06);
+            if (geologicalPreviewAgeMa_ <= minAge) {
+                geologicalPreviewAgeMa_ = minAge;
+                geologicalTimelinePlaying_ = false;
+            }
+            geologicalPreviewIndex_ =
+                geologicalSnapshotIndexForAge(geologicalPreviewAgeMa_);
+            geologicalPreviewAgeMa_ =
+                ages[static_cast<std::size_t>(geologicalPreviewIndex_)];
+        }
+        if (ImGui::Button(geologicalTimelinePlaying_
+                              ? "Pause Simulation Preview"
+                              : "Resume / Play Simulation Preview")) {
+            geologicalTimelinePlaying_ = !geologicalTimelinePlaying_;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reset Simulation Preview")) {
+            geologicalTimelinePlaying_ = false;
+            geologicalPreviewIndex_ = 0;
+            geologicalPreviewAgeMa_ = ages.front();
+            geotimeDebugMapDirty_ = true;
+            geologicalCrossSectionDirty_ = true;
+        }
+        float ageSlider = static_cast<float>(geologicalPreviewAgeMa_);
+        if (ImGuiComponents::SliderFloatField(
+                "Timeline Age (Ma)", &ageSlider, static_cast<float>(minAge),
+                static_cast<float>(maxAge), "%.2f Ma",
+                "Scrub available deterministic snapshots (initial, automatic "
+                "checkpoints, final).")) {
+            geologicalTimelinePlaying_ = false;
+            geologicalPreviewAgeMa_ = ageSlider;
+            geologicalPreviewIndex_ =
+                geologicalSnapshotIndexForAge(geologicalPreviewAgeMa_);
+            geologicalPreviewAgeMa_ =
+                ages[static_cast<std::size_t>(geologicalPreviewIndex_)];
+            geotimeDebugMapDirty_ = true;
+            geologicalCrossSectionDirty_ = true;
+        }
+        std::vector<const char*> snapshotPtrs;
+        for (const std::string& label : labels)
+            snapshotPtrs.push_back(label.c_str());
+        int snapshotChoice = geologicalPreviewIndex_;
+        if (ImGui::Combo("Inspect Snapshot", &snapshotChoice,
+                         snapshotPtrs.data(), stateCount)) {
+            geologicalPreviewIndex_ = snapshotChoice;
+            geologicalPreviewAgeMa_ =
+                ages[static_cast<std::size_t>(snapshotChoice)];
+            geologicalTimelinePlaying_ = false;
+            geotimeDebugMapDirty_ = true;
+            geologicalCrossSectionDirty_ = true;
+        }
+        if (ImGui::Button("Create Checkpoint Marker")) {
+            const int suffix =
+                static_cast<int>(geologicalManualCheckpointNames_.size()) + 1;
+            geologicalManualCheckpointNames_.push_back(
+                "ui-checkpoint-" + std::to_string(suffix));
+            geologicalManualCheckpointAges_.push_back(
+                geologicalPreviewAgeMa_);
+            geologicalManualCheckpointSelection_ = static_cast<int>(
+                geologicalManualCheckpointNames_.size()) - 1;
+        }
+        ImGui::SameLine();
+        if (!geologicalManualCheckpointNames_.empty() &&
+            ImGui::Button("Restore Checkpoint Marker")) {
+            geologicalManualCheckpointSelection_ = std::clamp(
+                geologicalManualCheckpointSelection_, 0,
+                static_cast<int>(geologicalManualCheckpointNames_.size()) - 1);
+            geologicalPreviewAgeMa_ = geologicalManualCheckpointAges_[
+                static_cast<std::size_t>(
+                    geologicalManualCheckpointSelection_)];
+            geologicalPreviewIndex_ =
+                geologicalSnapshotIndexForAge(geologicalPreviewAgeMa_);
+            geologicalTimelinePlaying_ = false;
+            geotimeDebugMapDirty_ = true;
+            geologicalCrossSectionDirty_ = true;
+        }
+        if (!geologicalManualCheckpointNames_.empty()) {
+            std::vector<const char*> markerPtrs;
+            for (const std::string& marker : geologicalManualCheckpointNames_)
+                markerPtrs.push_back(marker.c_str());
+            ImGui::Combo("Checkpoint Marker",
+                         &geologicalManualCheckpointSelection_,
+                         markerPtrs.data(),
+                         static_cast<int>(markerPtrs.size()));
+        }
+        const GeologicalState* state = geologicalInspectionState();
+        if (state && state->valid()) {
+            ImGui::Text(
+                "Viewing: %s  |  age %.2f Ma  |  elapsed %.2f Myr  |  "
+                "events %zu  |  layers %zu  |  sea level %.1f m  |  "
+                "sim %.2f ms (CPU)",
+                labels[static_cast<std::size_t>(geologicalPreviewIndex_)].c_str(),
+                state->currentAgeMa(),
+                state->elapsedTimeYears() / 1.0e6,
+                state->eventRecords().size(), state->layers().size(),
+                state->seaLevelMeters(),
+                geologicalEvolution_->simulationMs);
+
+            ImGui::Separator();
+            changed |= ImGuiComponents::SliderFloatField(
+                "Sample X (m)", &geologicalSampleXZ_[0], -4096.0f, 4096.0f,
+                "%.0f m", "Location inspect X.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Sample Z (m)", &geologicalSampleXZ_[1], -4096.0f, 4096.0f,
+                "%.0f m", "Location inspect Z.");
+            GeologicalSample sample;
+            if (state->sample(geologicalSampleXZ_[0], geologicalSampleXZ_[1],
+                              sample) &&
+                sample.valid) {
+                ImGui::Text(
+                    "Surface %.1f m (initial %.1f m), uplift %.1f, "
+                    "subsidence %.1f, fold %.1f, fault %.1f, erosion %.1f, "
+                    "deposition %.1f, glacier %.1f m (extent %.2f), "
+                    "volcanic %.1f m, resistance %.2f",
+                    sample.elevationMeters, sample.initialElevationMeters,
+                    sample.tectonicUpliftMeters,
+                    sample.tectonicSubsidenceMeters, sample.foldingMeters,
+                    sample.faultDisplacementMeters, sample.erosionDepthMeters,
+                    sample.depositionHeightMeters,
+                    sample.glacierThicknessMeters, sample.glacierExtent,
+                    sample.volcanicThicknessMeters,
+                    sample.geologicalResistance);
+                if (sample.flooded)
+                    ImGui::TextDisabled("Flooded: water depth %.1f m",
+                                        sample.waterDepthMeters);
+            }
+            GeologicalColumnSample column;
+            if (state->sampleColumn(geologicalSampleXZ_[0],
+                                    geologicalSampleXZ_[1], column, 512.0f) &&
+                column.valid) {
+                ImGui::TextDisabled(
+                    "Column: substrate top %.1f m, deposits %.1f m, "
+                    "weathering %.1f m, surface %s",
+                    column.substrateTopElevationMeters,
+                    column.totalDepositThicknessMeters,
+                    column.weatheringDepthMeters,
+                    geologicalDepositTypeName(column.currentSurfaceDeposit));
+                const int maxLayers =
+                    std::min<int>(static_cast<int>(column.layers.size()), 8);
+                for (int i = 0; i < maxLayers; ++i) {
+                    const GeologicalLayerSample& layer =
+                        column.layers[static_cast<std::size_t>(i)];
+                    ImGui::BulletText(
+                        "%s (%s, %s) top %.1f m / %.1f m / age %.2f Ma / "
+                        "R %.2f%s",
+                        layer.name.c_str(),
+                        geologicalDepositTypeName(layer.depositType),
+                        geologicalClassName(layer.material), layer.topElevationMeters,
+                        layer.thicknessMeters, layer.depositionAgeMa,
+                        layer.resistance,
+                        layer.exposedAtSurface ? " [exposed]" : "");
+                }
+            }
+            if (ImGui::CollapsingHeader("Event History / Location Effects")) {
+                if (state->eventRecords().empty()) {
+                    ImGui::TextDisabled("No events applied yet.");
+                } else {
+                    for (const GeologicalEventRecord& record :
+                         state->eventRecords()) {
+                        float weight = 1.0f;
+                        for (const GeologicalEvent& event : time.events) {
+                            if (event.id == record.id) {
+                                weight = event.influence.weightAt(
+                                    geologicalSampleXZ_[0],
+                                    geologicalSampleXZ_[1], state->bounds());
+                                break;
+                            }
+                        }
+                        ImGui::BulletText(
+                            "%s: %s, applied %.0f%%, local weight %.2f, "
+                            "delta %.1f..%.1f m, cells %zu",
+                            record.id.c_str(),
+                            geologicalEventTypeName(record.type),
+                            record.appliedFraction * 100.0, weight,
+                            record.minHeightDeltaMeters,
+                            record.maxHeightDeltaMeters,
+                            record.impactedCells);
+                    }
+                }
+            }
+        }
+    } else {
+        ImGui::TextDisabled(
+            "No applied geological evolution yet. Enable World Genesis (or "
+            "legacy Apply) and press Generate World / Apply / Regenerate "
+            "Terrain to build the timeline.");
+    }
+
+    ImGui::Separator();
+    ImGui::TextWrapped("Geological visualization (CPU diagnostics, actual "
+                       "simulated state; no new GPU passes/textures).");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Cross-Section Start X", &geologicalCrossSectionSettings_.startX,
+        -4096.0f, 4096.0f, "%.0f m", "Cross-section line start X.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Cross-Section Start Z", &geologicalCrossSectionSettings_.startZ,
+        -4096.0f, 4096.0f, "%.0f m", "Cross-section line start Z.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Cross-Section End X", &geologicalCrossSectionSettings_.endX,
+        -4096.0f, 4096.0f, "%.0f m", "Cross-section line end X.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Cross-Section End Z", &geologicalCrossSectionSettings_.endZ,
+        -4096.0f, 4096.0f, "%.0f m", "Cross-section line end Z.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Cross-Section Water Fill", &geologicalCrossSectionSettings_.showWater,
+        "Color water between terrain surface and simulated sea level.");
+    if (geologicalCrossSectionDirty_ ||
+        geologicalCrossSectionState_ != geologicalInspectionState()) {
+        refreshGeologicalCrossSection();
+    }
+    if (!geologicalCrossSectionPixels_.empty()) {
+        const int w = 64;
+        const int h = 28;
+        if (static_cast<int>(geologicalCrossSectionPixels_.size()) == w * h) {
+            const float cell = 3.0f;
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            for (int row = 0; row < h; ++row) {
+                for (int col = 0; col < w; ++col) {
+                    const std::uint32_t rgba =
+                        geologicalCrossSectionPixels_[
+                            static_cast<std::size_t>(row) *
+                                static_cast<std::size_t>(w) +
+                            static_cast<std::size_t>(col)];
+                    const ImU32 color = IM_COL32(
+                        static_cast<int>(rgba & 0xffu),
+                        static_cast<int>((rgba >> 8u) & 0xffu),
+                        static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                    const ImVec2 a(origin.x + col * cell,
+                                   origin.y + row * cell);
+                    draw->AddRectFilled(a, ImVec2(a.x + cell + 0.5f,
+                                                 a.y + cell + 0.5f), color);
+                }
+            }
+            draw->AddRect(origin,
+                          ImVec2(origin.x + w * cell, origin.y + h * cell),
+                          IM_COL32(170, 180, 194, 255));
+            ImGui::Dummy(ImVec2(w * cell, h * cell));
+            ImGui::SameLine();
+            ImGui::TextDisabled("Vertical cross-section (actual strata, "
+                                "surface, sea level, structures)");
+        }
+    }
+
+    const int channelCount =
+        static_cast<int>(GeologicalDebugChannel::Count);
+    std::vector<const char*> channelPtrs;
+    for (int i = 0; i < channelCount; ++i) {
+        channelPtrs.push_back(geologicalDebugChannelName(
+            static_cast<GeologicalDebugChannel>(i)));
+    }
+    int debugChannel = std::clamp(geotimeDebugChannel_, 0,
+                                  channelCount - 1);
+    if (ImGui::Combo("Geological Debug Channel", &debugChannel,
+                     channelPtrs.data(), channelCount)) {
+        geotimeDebugChannel_ = debugChannel;
+        geotimeDebugMapDirty_ = true;
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Geological Debug Resolution", &geotimeDebugResolution_, 16, 96,
+        "%d", "CPU diagnostic map resolution.");
+    if (geotimeDebugMapDirty_ ||
+        geotimeDebugState_ != geologicalInspectionState() ||
+        geotimeDebugChannelLast_ != geotimeDebugChannel_ ||
+        geotimeDebugResolutionLast_ != geotimeDebugResolution_) {
+        refreshGeotimeDebugMap();
+    }
+    if (!geotimeDebugMap_.empty()) {
+        const int resolution = std::clamp(geotimeDebugResolution_, 8, 96);
+        const float cell = 120.0f / static_cast<float>(resolution);
+        const float mapSize = cell * resolution;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        for (int row = 0; row < resolution; ++row) {
+            for (int col = 0; col < resolution; ++col) {
+                const std::uint32_t rgba = geotimeDebugMap_[
+                    static_cast<std::size_t>(row) *
+                        static_cast<std::size_t>(resolution) +
+                    static_cast<std::size_t>(col)];
+                const ImU32 color = IM_COL32(
+                    static_cast<int>(rgba & 0xffu),
+                    static_cast<int>((rgba >> 8u) & 0xffu),
+                    static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                const ImVec2 a(origin.x + col * cell, origin.y + row * cell);
+                draw->AddRectFilled(
+                    a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f), color);
+            }
+        }
+        draw->AddRect(origin, ImVec2(origin.x + mapSize, origin.y + mapSize),
+                      IM_COL32(160, 170, 184, 255));
+        ImGui::Dummy(ImVec2(mapSize, mapSize));
+    }
+    if (changed) {
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+}
+
 void OpenWorldTerrainWidget::drawPhase9AtmosphereControls() {
     if (!ImGui::CollapsingHeader("Atmosphere, Sky & Volumetric Weather (Phase 9)"))
         return;
@@ -4482,6 +5300,8 @@ void OpenWorldTerrainWidget::render() {
     drawClimateControls(changed);
     ImGui::Separator();
     drawErosionControls(changed);
+    ImGui::Separator();
+    drawGeologicalTimeControls(changed);
     ImGui::Separator();
     drawEcosystemControls(changed);
     ImGui::Separator();

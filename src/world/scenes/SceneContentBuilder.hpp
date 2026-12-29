@@ -21,6 +21,8 @@ class EcosystemField;
 class SurfaceFormationField;
 class WorldGenerationManifest;
 class WorldGenerationProgress;
+class GeologicalEvolutionResult;
+class GeologicalState;
 class IEventHandler;
 class SceneDocument;
 
@@ -155,6 +157,14 @@ public:
     }
     virtual std::shared_ptr<const WorldGenerationProgress>
     worldGenerationProgress() const {
+        return {};
+    }
+    // Optional Phase 12 geological time machine result/state.
+    virtual std::shared_ptr<const GeologicalEvolutionResult>
+    geologicalEvolution() const {
+        return {};
+    }
+    virtual std::shared_ptr<const GeologicalState> geologicalState() const {
         return {};
     }
 

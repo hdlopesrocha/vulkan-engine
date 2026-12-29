@@ -46,6 +46,10 @@
 #include "src/world/ecosystem/EcosystemPreset.hpp"
 #include "src/world/erosion/ErodedTerrainSurface.hpp"
 #include "src/world/erosion/ErosionField.hpp"
+#include "src/world/geotime/GeologicalEvolutionResult.hpp"
+#include "src/world/geotime/GeologicalEvolvedTerrainSurface.hpp"
+#include "src/world/geotime/GeologicalTimeMachine.hpp"
+#include "src/world/geotime/GeologicalState.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/hydrology/HydrologyRunoffInput.hpp"
 #include "src/world/hydrology/HydrologyWaterStamp.hpp"
@@ -171,6 +175,18 @@ public:
     std::shared_ptr<const ErosionField> erosionField() const override {
         return erosionField_;
     }
+    std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution()
+        const {
+        return geologicalEvolution_;
+    }
+    std::shared_ptr<const GeologicalState> geologicalState() const {
+        return geologicalEvolution_ ? geologicalEvolution_->finalState
+                                    : std::shared_ptr<const GeologicalState>{};
+    }
+    std::shared_ptr<const GeologicalEvolvedTerrainSurface>
+    geologicalEvolvedSurface() const {
+        return geologicalEvolvedSurface_;
+    }
     // Optional Phase 10 deterministic ecosystem field. Null when disabled or
     // inputs are invalid.
     std::shared_ptr<const EcosystemField> ecosystemField() const override {
@@ -258,14 +274,16 @@ public:
         float waterLevelMeters,
         const std::shared_ptr<const GeologicalFormation>& geologicalFormation
             = {},
-        bool forceBuild = false) {
+        bool forceBuild = false,
+        const GeologicalExposureProvider* exposureProvider = nullptr) {
         if ((!config.enabled && !config.formation.enabled && !forceBuild) ||
             !surface)
             return {};
         EnvironmentFieldConfig sanitized = config;
         sanitized.sanitize();
         return std::make_shared<EnvironmentalField>(
-            surface, mapBox, sanitized, waterLevelMeters, geologicalFormation);
+            surface, mapBox, sanitized, waterLevelMeters, geologicalFormation,
+            exposureProvider);
     }
 
     static std::shared_ptr<const EnvironmentalField> createEnvironmentField(
@@ -275,10 +293,11 @@ public:
         float waterLevelMeters,
         const std::shared_ptr<const GeologicalFormation>& geologicalFormation
             = {},
-        bool forceBuild = false) {
+        bool forceBuild = false,
+        const GeologicalExposureProvider* exposureProvider = nullptr) {
         return createMutableEnvironmentField(
             config, surface, mapBox, waterLevelMeters, geologicalFormation,
-            forceBuild);
+            forceBuild, exposureProvider);
     }
 
     static std::shared_ptr<const HydrologyField> createHydrologyField(
@@ -455,6 +474,8 @@ public:
         vegetationDensityField_.reset();
         ecosystemField_.reset();
         surfaceFormationField_.reset();
+        geologicalEvolution_.reset();
+        geologicalEvolvedSurface_.reset();
         worldGenerationData_.reset();
         worldGenerationManifest_.reset();
         worldGenerationProgress_.reset();
@@ -504,7 +525,11 @@ public:
             roadSurface_ = result.data->roadSurface;
             heightSurface = result.data->finalHeightSurface;
             distanceSurface = result.data->finalDistanceSurface;
-            selectedWaterLevel = result.data->config.waterLevelMeters;
+            selectedWaterLevel = result.data->effectiveWaterLevelMeters;
+            if (!(selectedWaterLevel == selectedWaterLevel))
+                selectedWaterLevel = result.data->config.waterLevelMeters;
+            geologicalEvolution_ = result.data->geologicalEvolution;
+            geologicalEvolvedSurface_ = result.data->geologicalEvolvedSurface;
             environmentField_ = result.data->environmentField;
             climateField_ = result.data->climateField;
             hydrologyField_ = result.data->hydrologyField;
@@ -547,6 +572,18 @@ public:
                     std::cout << " - " << stageResult.message;
                 std::cout << std::endl;
             }
+        }
+        if (geologicalEvolution_ && geologicalEvolution_->finalState) {
+            const GeologicalState& gs = *geologicalEvolution_->finalState;
+            std::cout << "\tOpenWorld.loadScene: geologicalTime ("
+                      << "events=" << geologicalEvolution_->completedEvents
+                      << "/" << geologicalEvolution_->totalEvents
+                      << ", age=" << gs.currentAgeMa() << " Ma, layers="
+                      << gs.layers().size() << ", seaLevel="
+                      << gs.seaLevelMeters() << " m, state="
+                      << gs.memoryBytes() << " B, simulation="
+                      << geologicalEvolution_->simulationMs << " ms)"
+                      << std::endl;
         }
         if (!generatedByWorldGenesis) {
         if (fibonacci) {
@@ -593,6 +630,120 @@ public:
             }
         }
 
+        // Optional Phase 12 geological time machine in legacy (World Genesis
+        // disabled) Open World mode. It delegates erosion/weathering/river
+        // incision to the existing ErosionField via the simulated geological
+        // state, then wraps the evolved heights with the conservative
+        // GeologicalEvolvedTerrainSurface. Direct Phase 6 erosion is skipped
+        // when geological time is enabled because erosion is part of the
+        // configured timeline.
+        if (settings.geologicalTime.enabled && !generatedByWorldGenesis) {
+            const auto timeStart = std::chrono::steady_clock::now();
+            GeologicalTimelineConfig timeline = settings.geologicalTime;
+            timeline.waterLevelMeters = selectedWaterLevel;
+            timeline.sanitize();
+            EnvironmentFieldConfig timeEnvConfig = settings.environment;
+            timeEnvConfig.sanitize();
+            if (timeEnvConfig.cacheCapacity == 0u)
+                timeEnvConfig.cacheCapacity = 2048u;
+            auto timeEnv = createMutableEnvironmentField(
+                timeEnvConfig, heightSurface, mapBox, selectedWaterLevel,
+                geologicalSurface_ ? geologicalSurface_->formation() : nullptr,
+                true);
+            ClimateConfig timeClimateConfig = settings.climate;
+            timeClimateConfig.sanitize();
+            std::shared_ptr<const ClimateField> timeClimate;
+            if (timeClimateConfig.enabled) {
+                auto climate = std::make_shared<ClimateField>(
+                    heightSurface, mapBox, selectedWaterLevel,
+                    timeClimateConfig, nullptr);
+                if (climate && climate->valid()) timeClimate = climate;
+            }
+            HydrologyConfig timeHydroConfig = settings.hydrology;
+            timeHydroConfig.enabled = true;
+            timeHydroConfig.resolutionMeters = timeline.resolutionMeters;
+            timeHydroConfig.sanitize();
+            std::shared_ptr<const HydrologyField> timeHydrology;
+            if (timeEnv && timeEnv->valid()) {
+                HydrologyRunoffInput timeRunoff;
+                const HydrologyRunoffInput* runoffPtr = nullptr;
+                if (timeClimate && timeClimate->valid()) {
+                    const glm::vec3 hmin = mapBox.getMin();
+                    const glm::vec3 hmax = mapBox.getMax();
+                    const float hstep = timeHydroConfig.resolutionMeters;
+                    const int hcols = std::max(
+                        2, static_cast<int>(std::ceil((hmax.x - hmin.x) / hstep)) + 1);
+                    const int hrows = std::max(
+                        2, static_cast<int>(std::ceil((hmax.z - hmin.z) / hstep)) + 1);
+                    if (timeClimate->buildHydrologyRunoffInput(
+                            hcols, hrows, hstep, glm::vec2(hmin.x, hmin.z),
+                            timeClimate->queryFromConfig(), timeRunoff)) {
+                        runoffPtr = &timeRunoff;
+                    }
+                }
+                auto hydro = std::make_shared<HydrologyField>(
+                    heightSurface, timeEnv.get(), mapBox, selectedWaterLevel,
+                    timeHydroConfig, runoffPtr);
+                if (hydro && hydro->valid()) {
+                    timeHydrology = hydro;
+                    timeEnv->attachHydrologyField(hydro);
+                }
+            }
+            GeologicalSimulationInputs timeInputs;
+            timeInputs.environment = timeEnv.get();
+            timeInputs.climate = timeClimate.get();
+            timeInputs.hydrology = timeHydrology.get();
+            timeInputs.hydrologyConfig = timeHydroConfig;
+            timeInputs.environmentConfig = timeEnvConfig;
+            timeInputs.erosionConfig = settings.erosion;
+            GeologicalTimeMachine machine;
+            if (!machine.initialize(timeline, heightSurface, mapBox,
+                                    timeInputs) ||
+                !machine.simulate()) {
+                const std::string message =
+                    "geological time simulation failed: " +
+                    machine.lastError();
+                std::cerr << "\tOpenWorld.loadScene: " << message
+                          << std::endl;
+                throw std::runtime_error(message);
+            }
+            GeologicalEvolutionResult evolution = machine.result();
+            if (!evolution.valid || !evolution.finalState) {
+                throw std::runtime_error(
+                    "geological time simulation produced no state");
+            }
+            auto evolved = std::make_shared<GeologicalEvolvedTerrainSurface>(
+                heightSurface, distanceSurface, evolution.finalState, mapBox,
+                kTileSize);
+            if (!evolved || !evolved->valid()) {
+                throw std::runtime_error(
+                    "geological evolved terrain surface unavailable");
+            }
+            geologicalEvolution_ =
+                std::make_shared<const GeologicalEvolutionResult>(
+                    std::move(evolution));
+            geologicalEvolvedSurface_ = evolved;
+            heightSurface = evolved;
+            distanceSurface = evolved;
+            selectedWaterLevel =
+                geologicalEvolution_->finalState->seaLevelMeters();
+            const double timeMs =
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - timeStart)
+                    .count();
+            std::cout << "\tOpenWorld.loadScene: geologicalTime ("
+                      << "events=" << geologicalEvolution_->completedEvents
+                      << "/" << geologicalEvolution_->totalEvents
+                      << ", age="
+                      << geologicalEvolution_->finalState->currentAgeMa()
+                      << " Ma, layers="
+                      << geologicalEvolution_->finalState->layers().size()
+                      << ", seaLevel=" << selectedWaterLevel << " m, state="
+                      << geologicalEvolution_->finalState->memoryBytes()
+                      << " B, simulation=" << timeMs << " ms)"
+                      << std::endl;
+        }
+
         // Optional Phase 6 landscape evolution / erosion. It builds an
         // internal initial hydrology over the selected/geological terrain,
         // runs deterministic hydraulic/thermal/weathering/sediment iterations
@@ -605,7 +756,7 @@ public:
         preErosionHydrology_.reset();
         ErosionConfig erosionConfig = settings.erosion;
         erosionConfig.sanitize();
-        if (erosionConfig.enabled) {
+        if (erosionConfig.enabled && !settings.geologicalTime.enabled) {
             EnvironmentFieldConfig erosionEnvConfig = settings.environment;
             erosionEnvConfig.sanitize();
             if (erosionEnvConfig.cacheCapacity == 0u)
@@ -862,10 +1013,14 @@ public:
         // standalone field/formation blocks are off, so force-build it and
         // give it a small exact-point cache for repeated spatial queries.
         EnvironmentFieldConfig fieldConfig = settings.environment;
+        const GeologicalState* legacyGeoState =
+            geologicalEvolution_ ? geologicalEvolution_->finalState.get()
+                                 : nullptr;
         if ((settings.vegetationDensity.enabled ||
              settings.linearFeatures.enabled || settings.hydrology.enabled ||
              settings.climate.enabled || settings.erosion.enabled ||
-             settings.ecosystem.enabled) &&
+             settings.ecosystem.enabled ||
+             settings.geologicalTime.enabled) &&
             fieldConfig.cacheCapacity == 0u) {
             fieldConfig.cacheCapacity = 8192u;
         }
@@ -881,7 +1036,9 @@ public:
                 settings.hydrology.enabled ||
                 settings.climate.enabled ||
                 settings.erosion.enabled ||
-                settings.ecosystem.enabled);
+                settings.ecosystem.enabled ||
+                settings.geologicalTime.enabled,
+            legacyGeoState);
         ClimateConfig climateConfig = settings.climate;
         climateConfig.sanitize();
         double climateMs = 0.0;
@@ -1025,7 +1182,8 @@ public:
             settings.hydrology.enabled ||
             settings.climate.enabled ||
             settings.erosion.enabled ||
-            settings.ecosystem.enabled) {
+            settings.ecosystem.enabled ||
+            settings.geologicalTime.enabled) {
             std::cout << "\tOpenWorld.loadScene: environmental field ("
                       << (environmentField_ && environmentField_->valid()
                               ? "CPU-side, deterministic, read-only"
@@ -1444,6 +1602,9 @@ private:
     std::shared_ptr<const ErosionField> erosionField_;
     std::shared_ptr<const EcosystemField> ecosystemField_;
     std::shared_ptr<const SurfaceFormationField> surfaceFormationField_;
+    std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution_;
+    std::shared_ptr<const GeologicalEvolvedTerrainSurface>
+        geologicalEvolvedSurface_;
     std::shared_ptr<const WorldGenerationData> worldGenerationData_;
     std::shared_ptr<const WorldGenerationManifest> worldGenerationManifest_;
     std::shared_ptr<const WorldGenerationProgress> worldGenerationProgress_;

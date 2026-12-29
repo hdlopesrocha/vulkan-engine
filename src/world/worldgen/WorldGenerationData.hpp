@@ -11,6 +11,8 @@
 #include "src/world/environment/SurfaceFormationField.hpp"
 #include "src/world/erosion/ErodedTerrainSurface.hpp"
 #include "src/world/erosion/ErosionField.hpp"
+#include "src/world/geotime/GeologicalEvolutionResult.hpp"
+#include "src/world/geotime/GeologicalEvolvedTerrainSurface.hpp"
 #include "src/world/hydrology/HydrologyField.hpp"
 #include "src/world/linear/LinearFeatureNetwork.hpp"
 #include "src/world/linear/RoadModifiedTerrainSurface.hpp"
@@ -50,6 +52,10 @@ struct WorldGenerationData {
     std::shared_ptr<const EcosystemField> ecosystemField;
     std::shared_ptr<const VegetationDensityField> vegetationDensityField;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatures;
+    std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution;
+    std::shared_ptr<const GeologicalEvolvedTerrainSurface>
+        geologicalEvolvedSurface;
+    float effectiveWaterLevelMeters = 0.0f;
     WorldEnvironmentPreparation environmentPreparation;
 
     std::size_t memoryBytes() const;

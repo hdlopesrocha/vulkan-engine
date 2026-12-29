@@ -251,3 +251,7 @@ and `VULKAN_GENERATE_SCENE=human-voice-speech-validation`. `MyApp` owns
 `MiniaudioSpeechAudioBackend` and `MiniaudioMicrophoneCapture`, injects them
 into `HumanCharacterStudioController`, updates the audio listener from the
 camera each frame and ticks playback. See `docs/specs/human-voice-and-speech.md`.
+
+Phase 12: `MyApp::syncOpenWorldTerrainWidget()` calls
+`tab->builder()->geologicalEvolution()` and passes it to
+`OpenWorldTerrainWidget::setGeologicalEvolution()`; no new app API is added.

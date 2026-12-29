@@ -130,3 +130,16 @@ generation, multiplayer synchronization or automatic destruction of authored
 content is implemented. `regenerateRegion()` covers derived Stage F/G fields
 only; full terrain/hydrology/erosion changes require their dependency stages to
 rebuild.
+
+## Phase 12 geological time Stage E integration
+
+`WorldGenerationConfig`/`OpenWorldTerrainSettings` add default-disabled
+`geologicalTime` (`GeologicalTimelineConfig` serialized as
+`terrainConfiguration.geologicalTime`). When enabled in Stage E,
+`WorldGenerationCoordinator` runs `GeologicalTimeMachine`, stores
+`WorldGenerationData::geologicalEvolution` and `geologicalEvolvedSurface`,
+updates `effectiveWaterLevelMeters` to final sea level, and rebuilds final
+environment/hydrology/Stage F/G/H/I over the evolved surface with the
+`GeologicalState` exposure/erosion providers. Timeline configuration changes
+invalidate Stage E--I and unchanged runs reuse the cached timeline. See
+`docs/specs/geological-time-machine.md`.

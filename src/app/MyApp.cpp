@@ -5648,6 +5648,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setErosionField(nullptr);
         openWorldTerrainWidget->setEcosystemField(nullptr);
         openWorldTerrainWidget->setSurfaceFormationField(nullptr);
+        openWorldTerrainWidget->setGeologicalEvolution(nullptr);
         openWorldTerrainWidget->setWorldGenerationState(nullptr, nullptr);
         openWorldTerrainWidget->setAtmosphereWeatherLive(
             nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
@@ -5688,6 +5689,8 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->ecosystemField() : nullptr);
     openWorldTerrainWidget->setSurfaceFormationField(
         tab->builder() ? tab->builder()->surfaceFormationField() : nullptr);
+    openWorldTerrainWidget->setGeologicalEvolution(
+        tab->builder() ? tab->builder()->geologicalEvolution() : nullptr);
     std::shared_ptr<const WorldGenerationManifest> worldManifest;
     std::shared_ptr<const WorldGenerationProgress> worldProgress;
     if (tab->builder()) {

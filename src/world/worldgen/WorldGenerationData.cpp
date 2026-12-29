@@ -28,5 +28,17 @@ std::size_t WorldGenerationData::memoryBytes() const {
         bytes += vegetationDensityField->memoryBytes();
     if (linearFeatures)
         bytes += linearFeatures->memoryBytes();
+    if (geologicalEvolution) {
+        if (geologicalEvolution->initialState)
+            bytes += geologicalEvolution->initialState->memoryBytes();
+        if (geologicalEvolution->finalState)
+            bytes += geologicalEvolution->finalState->memoryBytes();
+        for (const GeologicalCheckpoint& checkpoint :
+             geologicalEvolution->checkpoints) {
+            bytes += checkpoint.state.memoryBytes();
+        }
+    }
+    if (geologicalEvolvedSurface)
+        bytes += geologicalEvolvedSurface->memoryBytes();
     return bytes;
 }

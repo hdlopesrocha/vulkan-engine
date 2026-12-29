@@ -205,3 +205,8 @@ Thunderstorm/surface-water integration: `MyApp` prepares the `app::SurfaceWaterC
   `VULKAN_GENERATE_SCENE=human-voice-speech-validation`. The Human Character
   Studio widget adds a 23rd Voice & Speech section; Animation Studio adds a
   Speech & Dialogue section.
+
+Phase 12: `MyApp::syncOpenWorldTerrainWidget()` also forwards the active
+builder's `geologicalEvolution()` to `OpenWorldTerrainWidget::setGeologicalEvolution()`
+(and clears it on non-Open World scenes); applied `.vkscene` saves include
+`terrainConfiguration.geologicalTime`.
