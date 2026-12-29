@@ -65,6 +65,8 @@ void WeatherEvolution::reset() {
     state_.precipitationPotential = 0.0f;
     state_.precipitationRate = 0.0f;
     state_.visibilityKm = 30.0f;
+    state_.surfaceWetness = 0.0f;
+    state_.evaporationPotential = 0.0f;
     state_.rngState = settings_.seed != 0ull ? settings_.seed
                                              : 0x9e3779b97f4a7c15ull;
     updateStage();
@@ -142,6 +144,7 @@ void WeatherEvolution::step(float h, float ambientTempC,
         + 0.15f * (ambientHumidity - 0.5f));
     const float targetHumidity = clamp01(baseHumidity
         + 0.28f * frontInfluence + 0.15f * stormInfluence
+        + 0.010f * state_.surfaceWetness
         - 0.15f * (state_.precipitationRate / 4.0f) + rHum * 0.02f);
     relax(state_.humidity, targetHumidity,
           0.04f + 0.02f * settings_.cloudFormationRate, h);
@@ -242,10 +245,29 @@ void WeatherEvolution::step(float h, float ambientTempC,
     relax(state_.stormRadiusKm,
           std::clamp(settings_.stormRadiusKm, 20.0f, 800.0f), 0.05f, h);
 
+    // ── Surface wetness / evaporation (Phase 6 feedback) ───────────────
+    // Simplified aggregated reservoir: precipitation wets, temperature,
+    // daylight, wind and dry air evaporate. Feeds humidity/mist/visibility.
+    const float wetGain = state_.precipitationRate * 0.012f *
+        (1.0f - state_.surfaceWetness);
+    const float tempFactor = std::clamp((state_.temperatureC + 10.0f) / 35.0f,
+                                        0.1f, 1.6f);
+    const float windFactor = 1.0f + 0.12f * std::clamp(
+        std::sqrt(state_.windX * state_.windX + state_.windZ * state_.windZ),
+        0.0f, 15.0f);
+    const float dryFactor = 0.35f + 0.65f * (1.0f - state_.humidity);
+    const float evapRate = 0.012f * tempFactor * windFactor * dryFactor *
+        (0.35f + 0.65f * dayFactor);
+    const float wetLoss = evapRate * state_.surfaceWetness;
+    state_.surfaceWetness =
+        clamp01(state_.surfaceWetness + (wetGain - wetLoss) * h);
+    state_.evaporationPotential = clamp01(evapRate * state_.surfaceWetness * 12.0f);
+
     // ── Visibility and diagnostics ─────────────────────────────────────
     const float visibilityTarget = 30.0f *
         (1.0f - 0.78f * clamp01(state_.precipitationRate / 4.0f)) *
         (1.0f - 0.35f * smoothstep(0.65f, 1.0f, state_.humidity)) *
+        (1.0f - 0.16f * state_.surfaceWetness) *
         (1.0f - 0.20f * stormInfluence);
     relax(state_.visibilityKm, std::clamp(visibilityTarget, 0.4f, 40.0f),
           0.15f, h);
@@ -318,5 +340,7 @@ void WeatherEvolution::writeCloudDynamics(CloudDynamicsSettings& out) const {
     out.stormRadiusKm = std::max(state_.stormRadiusKm, 20.0f);
     out.developmentStage = static_cast<float>(static_cast<int>(state_.stage));
     out.visibilityKm = state_.visibilityKm;
+    out.surfaceWetness = state_.surfaceWetness;
+    out.evaporationPotential = state_.evaporationPotential;
     out.sanitize();
 }

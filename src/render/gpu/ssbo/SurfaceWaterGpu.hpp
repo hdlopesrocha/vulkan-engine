@@ -11,7 +11,7 @@
 // uses the same word layout (1 word = 4 bytes).
 //
 // Main buffer word layout (single persistent SSBO):
-//   words   0..39   SurfaceWaterParams (10 x vec4 = 160 B)
+//   words   0..51   SurfaceWaterParams (13 x vec4 = 208 B)
 //   words  40..      SurfaceWaterTile[poolTilesX * poolTilesZ] (4 words each:
 //                     coordX bits, coordY bits, generation, flags)
 //   words  cellsWordOffset..  SurfaceWaterCell[cellCount] (12 words = 48 B)
@@ -33,8 +33,12 @@ struct SurfaceWaterParams {
     glm::vec4 offsets{0.0f};  // [raw uints:] cellsWordOffset, cellCount; regionMinY, regionMaxY
     glm::vec4 wind{0.0f};     // dirX, dirZ, windStrength, dropSize
     glm::vec4 rates{0.0f};    // accumulationRate, evaporationRate, windExposure, enabled
+    // Phase 6 spatial precipitation snapshot (from CloudDynamicsSettings).
+    glm::vec4 precipA{0.0f};  // time, humidity, cloudWater, weatherEvolutionEnabled
+    glm::vec4 precipB{0.0f};  // frontDirX, frontDirZ, frontPositionKm, frontStrength
+    glm::vec4 precipC{0.0f};  // stormIntensity, stormCenterXKm, stormCenterZKm, stormRadiusKm
 };
-static_assert(sizeof(SurfaceWaterParams) == 160, "SurfaceWaterParams must be 160 bytes");
+static_assert(sizeof(SurfaceWaterParams) == 208, "SurfaceWaterParams must be 208 bytes");
 
 struct SurfaceWaterTile {
     int32_t coordX = 0;
@@ -63,7 +67,7 @@ struct SurfaceWaterImpact {
 };
 static_assert(sizeof(SurfaceWaterImpact) == 8, "SurfaceWaterImpact must be 8 bytes");
 
-inline constexpr uint32_t kSurfaceWaterHeaderWords = 40u;
+inline constexpr uint32_t kSurfaceWaterHeaderWords = 52u;
 inline constexpr uint32_t kSurfaceWaterTileWords = 4u;
 inline constexpr uint32_t kSurfaceWaterCellWords = 12u;
 inline constexpr uint32_t kSurfaceWaterMaxRainParticles = 32768u;

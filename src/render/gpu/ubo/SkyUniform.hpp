@@ -6,7 +6,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
-// (std140, 1568 B), set=0 binding=6.
+// (std140, 1584 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -316,8 +316,13 @@ struct alignas(16) SkyUniform {
     // cloudLodB: x lodDistantQuality, y shadowDetail, zw reserved 0.
     alignas(16) glm::vec4 cloudLodA{0.0f};                         // offset 1536
     alignas(16) glm::vec4 cloudLodB{0.0f};                         // offset 1552
+
+    // ── Phase 6 cloud/shadow environmental interaction ──
+    // cloudShadowParams: x cloudShadowOpticalDepth (0..2),
+    // y cloudShadowOverlapFloor (0..0.5), zw reserved 0.
+    alignas(16) glm::vec4 cloudShadowParams{0.0f};                 // offset 1568
 };
-static_assert(sizeof(SkyUniform) == 1568, "SkyUniform must be 1568 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1584, "SkyUniform must be 1584 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -488,3 +493,4 @@ static_assert(offsetof(SkyUniform, atmospherePlanet) == 1504, "atmospherePlanet 
 static_assert(offsetof(SkyUniform, atmosphereOptics) == 1520, "atmosphereOptics offset");
 static_assert(offsetof(SkyUniform, cloudLodA) == 1536, "cloudLodA offset");
 static_assert(offsetof(SkyUniform, cloudLodB) == 1552, "cloudLodB offset");
+static_assert(offsetof(SkyUniform, cloudShadowParams) == 1568, "cloudShadowParams offset");

@@ -188,6 +188,10 @@ void applyCloudJson(CloudSettings& c, const geojson::Value& p) {
     c.lodMediumDetail = std::clamp(c.lodMediumDetail, 0.05f, 1.0f);
     c.lodDistantQuality = std::clamp(c.lodDistantQuality, 0.0f, 1.0f);
     c.shadowDetail = std::clamp(c.shadowDetail, 0.0f, 1.0f);
+    readFloat(p, "cloudShadowOpticalDepth", c.cloudShadowOpticalDepth);
+    readFloat(p, "cloudShadowOverlapFloor", c.cloudShadowOverlapFloor);
+    c.cloudShadowOpticalDepth = std::clamp(c.cloudShadowOpticalDepth, 0.0f, 2.0f);
+    c.cloudShadowOverlapFloor = std::clamp(c.cloudShadowOverlapFloor, 0.0f, 0.5f);
     applyMorphologyJson(p, "lowMorphology", c.lowMorphology);
     applyMorphologyJson(p, "midMorphology", c.midMorphology);
     applyMorphologyJson(p, "highMorphology", c.highMorphology);

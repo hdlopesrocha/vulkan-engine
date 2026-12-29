@@ -180,6 +180,13 @@ void main() {
                                        normalize(sunDir), lodMode), 1.0);
         return;
     }
+    if (dbgMode >= DEBUG_MODE_CLOUD_SHADOW_OPTICAL_DEPTH &&
+        dbgMode <= DEBUG_MODE_CLOUD_SPATIAL_PRECIPITATION) {
+        int envMode = 28 + (dbgMode - DEBUG_MODE_CLOUD_SHADOW_OPTICAL_DEPTH);
+        outColor = vec4(cloudDebugView(ubo.viewPosition, cloudViewDir,
+                                       normalize(sunDir), envMode), 1.0);
+        return;
+    }
     if (dbgMode == DEBUG_MODE_MOON_BOUNDARY) {
         outColor = vec4(celestialMoonBoundaryDebug(viewDir), 1.0);
         return;

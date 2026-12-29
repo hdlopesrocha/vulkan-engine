@@ -1609,7 +1609,7 @@ void WeatherSystem::save(std::ostream& out) const {
     // streams remain readable with Mediterranean/24-minute defaults; other
     // older documents are rejected instead of being misread with the wrong
     // block size.
-    constexpr uint32_t kSaveVersion = 8;
+    constexpr uint32_t kSaveVersion = 9;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -1661,6 +1661,8 @@ void WeatherSystem::save(std::ostream& out) const {
     writeValue(out, effectClock_);
     writeValue(out, lightningTimer_);
     // Version 8: Phase 3 dynamic weather/cloud evolution settings + state.
+    // Version 9 appends the Phase 6 surface wetness/evaporation fields to the
+    // evolution state (older v8 state blocks read with prefix compat).
     writeBlock(out, evolution_.settings());
     writeBlock(out, evolution_.state());
 }
@@ -1684,7 +1686,8 @@ bool WeatherSystem::load(std::istream& in) {
     float foliageTintStrength = 0.0f;
 
     if (!readValue(in, version) ||
-        (version != 5 && version != 6 && version != 7 && version != 8)) {
+        (version != 5 && version != 6 && version != 7 && version != 8 &&
+         version != 9)) {
         return false;
     }
     if (!readValue(in, enabled) || !readValue(in, season) ||
@@ -1836,9 +1839,22 @@ bool WeatherSystem::load(std::istream& in) {
     evolution_.configure(WeatherEvolutionSettings{});
     if (version >= 8) {
         WeatherEvolutionSettings evSettings;
+        if (!readBlock(in, evSettings)) return false;
         WeatherEvolutionState evState;
-        if (!readBlock(in, evSettings) || !readBlock(in, evState)) {
-            return false;
+        if (version >= 9) {
+            if (!readBlock(in, evState)) return false;
+        } else {
+            // v8 evolution state lacks the Phase 6 surface wetness fields:
+            // read the stored prefix onto the default-initialised state.
+            uint32_t size = 0;
+            if (!readValue(in, size) || size > 16u * 1024u * 1024u) return false;
+            const size_t copy = std::min<size_t>(size, sizeof(evState));
+            if (copy > 0) in.read(reinterpret_cast<char*>(&evState),
+                                  static_cast<std::streamsize>(copy));
+            if (!in) return false;
+            if (size > copy)
+                in.seekg(static_cast<std::streamoff>(size - copy), std::ios::cur);
+            if (!in) return false;
         }
         evSettings.sanitize();
         evolution_.configure(evSettings);

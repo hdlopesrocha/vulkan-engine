@@ -132,6 +132,36 @@ vec3 atmosphereViewOpticalDepth(vec3 origin, vec3 dir, float distance) {
                                          25000.0, 1.0 / 15000.0);
     vec3 ozoneCoeff = vec3(0.65, 1.0, 0.30) * (1.4e-6 * max(sky.atmosphereModel.y, 0.0));
     vec3 tau = vec3(tauFog + tauDist) + tauScatter + ozoneCoeff * hOzone;
+    // Phase 6 humidity / wet-surface mist: dynamic weather evolution feedback
+    // (surface wetness + humidity/storm/front fields) raises low-lying mist
+    // and reduces visibility after rain; disabled unless evolution is active.
+    if (sky.cloudDynamicsA.x > 0.5) {
+        float humidity = clamp(sky.cloudDynamicsA.z, 0.0, 1.0);
+        float wetness = clamp(sky.atmosphereOptics.z, 0.0, 1.0);
+        vec2 wkm = origin.xz * 0.001;
+        vec2 fdir = vec2(sky.cloudDynamicsD.x, sky.cloudDynamicsD.y);
+        float fl = max(length(fdir), 1.0e-4);
+        fdir /= fl;
+        float fDist = dot(wkm, fdir) - sky.cloudDynamicsD.z;
+        float fWidth = max(sky.cloudDynamicsD.w, 10.0);
+        float frontBand = clamp(sky.cloudDynamicsE.x, 0.0, 1.0) *
+                          exp(-(fDist / fWidth) * (fDist / fWidth));
+        vec2 sDelta = wkm - vec2(sky.cloudDynamicsE.y, sky.cloudDynamicsE.z);
+        float sRadius = max(sky.cloudDynamicsE.w, 20.0);
+        float storm = clamp(sky.cloudDynamicsC.z, 0.0, 1.0) *
+                      exp(-dot(sDelta, sDelta) / (sRadius * sRadius));
+        float humFactor = clamp(humidity + 0.20 * frontBand + 0.20 * storm,
+                                0.0, 1.3);
+        float mistBase = (0.000018 + 0.00015 * wetness * wetness) *
+                         (0.35 + 0.65 * humFactor) *
+                         (1.0 + 0.35 * frontBand + 0.45 * storm);
+        float cappedMist = min(L, max(sky.fogMaxDistance, 0.0));
+        float mistH = atmosphereRayIntegral(origin.y, dir.y, cappedMist, 0.0,
+                                            1.0 / 120.0);
+        float visKm = max(sky.cloudDynamicsF.w, 0.5);
+        float visScale = 1.0 + 1.5 * clamp(1.0 - visKm / 30.0, 0.0, 1.0);
+        tau += vec3(mistBase * mistH * visScale);
+    }
     // Planet-scale meteorological visibility haze (Phase 4): coherent with the
     // sky/horizon transmittance model while local-world mode stays untouched.
     if (sky.atmospherePlanet.x >= 0.5) {

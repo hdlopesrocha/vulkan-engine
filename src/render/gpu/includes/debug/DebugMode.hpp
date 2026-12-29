@@ -248,6 +248,9 @@ enum class DebugMode : int {
     CloudLodProjectedPixels,   // projected formation pixels heat
     CloudLodTransitions,       // white where a LOD factor is mid-transition
     CloudLodHierarchy,         // hierarchy component weights modulated by LOD
+    // Phase 6 environmental interaction diagnostics (sky pass).
+    CloudShadowOpticalDepth,   // projected cloud shadow optical depth heat
+    CloudSpatialPrecipitation, // local spatial precipitation distribution heat
     Count
 };
 
@@ -445,6 +448,8 @@ inline constexpr const char* kDebugModeNames[] = {
     "Cloud LOD Projected Feature Pixels",
     "Cloud LOD Transition Bands",
     "Cloud LOD Hierarchy Components",
+    "Cloud Shadow Optical Depth",
+    "Cloud Spatial Precipitation Field",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

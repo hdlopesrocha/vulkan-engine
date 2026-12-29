@@ -30,6 +30,8 @@ struct CloudDynamicsSettings {
     float stormRadiusKm = 140.0f;
     float developmentStage = 0.0f;
     float visibilityKm = 30.0f;
+    float surfaceWetness = 0.0f;       // aggregated armospheric/surface reservoir 0..1
+    float evaporationPotential = 0.0f; // local evaporation rate proxy 0..1
 
     // Clamp fields and normalise the front direction (unit or +X fallback).
     void sanitize();

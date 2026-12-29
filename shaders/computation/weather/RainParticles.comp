@@ -24,13 +24,25 @@ void swSpawnParticle(uint i, inout uint rng) {
     float cellSize = max(grid.z, 0.01f);
     float windowW = dims.x * dims.z * cellSize;
     float windowD = dims.y * dims.z * cellSize;
-    float rx = swRand(rng);
-    float rz = swRand(rng);
-    float ry = swRand(rng);
+    float rx = 0.5;
+    float rz = 0.5;
+    float ry = 0.5;
     float rv = swRand(rng);
     vec3 pos = vec3(grid.x + rx * windowW,
                     swRegionMaxY() + 6.0 + ry * 36.0,
                     grid.y + rz * windowD);
+    // Rejection-sample spawn positions by the spatial precipitation field so
+    // droplet impacts and cell wetness agree in world space.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        rx = swRand(rng);
+        rz = swRand(rng);
+        ry = swRand(rng);
+        pos = vec3(grid.x + rx * windowW,
+                   swRegionMaxY() + 6.0 + ry * 36.0,
+                   grid.y + rz * windowD);
+        float local = swSpatialPrecipAt(pos.xz);
+        if (swRand(rng) <= clamp(local / 1.4, 0.08, 1.0)) break;
+    }
     // Manual precipitation wind direction/strength + shared wind field.
     vec3 manualDir = vec3(wind.x, 0.0, wind.y) * max(wind.z, 0.0) * 2.2;
     float time = swParamSimTime().x;

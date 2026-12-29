@@ -35,4 +35,6 @@ void CloudDynamicsSettings::sanitize() {
                                   static_cast<float>(
                                       static_cast<int>(WeatherEvolutionStage::Count) - 1));
     visibilityKm = std::clamp(visibilityKm, 0.2f, 100.0f);
+    surfaceWetness = std::clamp(surfaceWetness, 0.0f, 1.0f);
+    evaporationPotential = std::clamp(evaporationPotential, 0.0f, 1.0f);
 }

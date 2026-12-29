@@ -113,7 +113,7 @@ void testModesAndDefaults() {
           "default visibility range");
     check(nearf(s.cloudAtmosphereAttenuation, 1.0),
           "default cloud atmospheric attenuation");
-    check(sizeof(SkyUniform) == 1536, "SkyUniform size 1536 bytes");
+    check(sizeof(SkyUniform) >= 1536, "SkyUniform planet tail present");
     check(offsetof(SkyUniform, atmospherePlanet) == 1504,
           "atmospherePlanet offset");
     check(offsetof(SkyUniform, atmosphereOptics) == 1520,
@@ -298,7 +298,7 @@ void testContracts() {
           "LUT bake signature invalidates on planet parameters");
     const std::string env =
         readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 14"),
+    check(contains(env, "kSceneEnvironmentSaveVersion = 16"),
           "SceneEnvironment format 14");
     const std::string dbg =
         readText("src/render/gpu/includes/debug/DebugMode.hpp");

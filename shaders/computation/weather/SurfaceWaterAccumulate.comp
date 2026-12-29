@@ -26,7 +26,13 @@ void main() {
     if (base + 11u >= uint(swWords.length())) return;
     if (swF(base + 11u) != float(generation)) return;
 
+    int tcX = swI(hb);
+    int tcY = swI(hb + 1u);
     vec4 grid = swParamGrid();
+    float worldCellSize = max(grid.z, 0.01);
+    vec2 worldXZ = vec2((float(tcX * tileCells + lc.x) + 0.5) * worldCellSize,
+                        (float(tcY * tileCells + lc.y) + 0.5) * worldCellSize);
+    float localRain = swSpatialPrecipAt(worldXZ);
     vec4 weather = swParamWeather();
     vec4 physics = swParamPhysics();
     vec4 wet = swParamWetness();
@@ -35,7 +41,7 @@ void main() {
     vec4 rates = swParamRates();
     float dt = clamp(sim.y, 0.0, 1.0 / 20.0);
 
-    float rain = clamp(weather.x, 0.0, 4.0);
+    float rain = clamp(weather.x, 0.0, 4.0) * localRain;
     float retention = clamp(physics.x, 0.02, 1.0);
     float drainage = clamp(physics.w, 0.0, 1.0);
     float wetnessResponse = max(wet.x, 0.0);

@@ -108,4 +108,8 @@ struct CloudSettings {
     float lodMediumDetail = 1.0f;       // 0.05..1 meso detail persistence
     float lodDistantQuality = 0.85f;    // 0..1 far simplification control
     float shadowDetail = 0.8f;          // 0..1 shadow meso silhouette detail
+
+    // --- Phase 6 environmental interaction ---
+    float cloudShadowOpticalDepth = 1.0f;  // 0..2 optical-depth shadow scale
+    float cloudShadowOverlapFloor = 0.10f; // 0..0.5 minimum cloud transmittance
 };

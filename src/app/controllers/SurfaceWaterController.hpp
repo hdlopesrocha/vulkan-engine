@@ -20,6 +20,7 @@ namespace weather {
 struct PrecipitationSettings;
 struct SurfaceWaterSettings;
 }
+struct CloudDynamicsSettings;
 
 namespace app {
 
@@ -46,7 +47,8 @@ public:
                  const weather::SurfaceWaterSettings& settings,
                  const weather::PrecipitationSettings& precip,
                  VkBuffer windBuffer, bool simulate,
-                 GpuProfiler* profiler = nullptr, uint32_t frameIndex = 0);
+                 GpuProfiler* profiler = nullptr, uint32_t frameIndex = 0,
+                 const CloudDynamicsSettings* dynamics = nullptr);
 
     // Records the prepared config into `cmd` (live solid command buffer or
     // offline single-time command buffer).

@@ -262,6 +262,17 @@ void CloudWidget::renderContent() {
         ImGuiComponents::SliderFloatField(
             "Lightning", &settings.lightningIllumination, 0.0f, 3.0f, "%.2f",
             "Localized storm-lightning illumination inside cloud volumes.");
+        ImGui::TextDisabled("Cloud Shadows");
+        ImGuiComponents::SliderFloatField(
+            "Shadow Depth", &settings.cloudShadowOpticalDepth, 0.0f, 2.0f,
+            "%.2f",
+            "Optical-depth multiplier for cloud shadows: thicker/denser\n"
+            "clouds and lower sun attenuate more; 0 = no shadow darkening.");
+        ImGuiComponents::SliderFloatField(
+            "Shadow Floor", &settings.cloudShadowOverlapFloor, 0.0f, 0.5f,
+            "%.2f",
+            "Minimum fair-weather transmittance under overlapping cloud\n"
+            "layers, preventing completely black terrain in storms.");
     });
 
     // 6: Dynamic weather / cloud evolution (Phase 3)

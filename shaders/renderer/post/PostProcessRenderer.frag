@@ -912,6 +912,26 @@ void main() {
     {
         float rainAmount = clamp(max(windPush.precipitation.x, sky.precipitationFx.x), 0.0, 4.0);
         float snowAmount = clamp(windPush.precipitation.y, 0.0, 2.5);
+        // Phase 6 spatial precipitation distribution: when dynamic weather is
+        // active, sample the shared cloud weather field at the low-cloud
+        // interaction point along the view ray. Legacy/disabled evolution
+        // keeps the factor exactly 1 (uniform overlay).
+        float localPrecipFactor = 1.0;
+        if (sky.cloudDynamicsA.x > 0.5) {
+            vec3 pdir = normalize(viewDir);
+            vec3 probePos = ubo.viewPosition + pdir * 1200.0;
+            float cloudY = sky.lowBaseHeight + sky.lowThickness * 0.35;
+            if (abs(pdir.y) > 0.015) {
+                float tCloud = (cloudY - ubo.viewPosition.y) / pdir.y;
+                if (tCloud > 0.0 && tCloud < 40000.0) {
+                    probePos = ubo.viewPosition + pdir * tCloud;
+                }
+            }
+            CloudWeatherMod wmPrecip = cloudWeatherMods(probePos.xz, 0);
+            localPrecipFactor = clamp(wmPrecip.precip, 0.0, 1.5);
+        }
+        rainAmount *= localPrecipFactor;
+        snowAmount *= localPrecipFactor;
         float flash = clamp(max(windPush.precipitation.z, sky.lightningColorFlash.w), 0.0, 4.0);
         float boltWidth = clamp(windPush.precipitation.w, 0.2, 4.0);
         float t = windPush.windTime;

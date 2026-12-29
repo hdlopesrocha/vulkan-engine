@@ -4,13 +4,13 @@
 // SURFACE_WATER_COMPUTE before including) and by the fragment-side
 // shaders/includes/weather/SurfaceWater.glsl. Word layout matches
 // src/render/gpu/ssbo/SurfaceWaterGpu.hpp exactly:
-//   words 0..39    params (10 x vec4)
+//   words 0..51    params (13 x vec4)
 //   words 40..     tile headers (4 words each)
 //   words offsets.x.. cells (12 words each)
 #ifndef SURFACE_WATER_COMMON_GLSL
 #define SURFACE_WATER_COMMON_GLSL
 
-const uint SW_HEADER_WORDS = 40u;
+const uint SW_HEADER_WORDS = 52u;
 const uint SW_TILE_WORDS = 4u;
 const uint SW_CELL_WORDS = 12u;
 const uint SW_MAX_RAIN_PARTICLES = 32768u;
@@ -46,6 +46,40 @@ vec4 swParamVisual()  { return swVec4(20u); }
 vec4 swParamSimTime() { return swVec4(24u); }
 vec4 swParamWind()    { return swVec4(32u); }
 vec4 swParamRates()   { return swVec4(36u); }
+vec4 swParamPrecipA() { return swVec4(40u); }
+vec4 swParamPrecipB() { return swVec4(44u); }
+vec4 swParamPrecipC() { return swVec4(48u); }
+
+// Phase 6 shared spatial precipitation distribution. Uses the same global
+// weather snapshot (humidity/cloud water/front/storm) as the cloud shader
+// field, evaluated analytically at the cell world position (no textures).
+// Returns 1.0 when weather evolution is disabled (legacy uniform rain).
+float swSpatialPrecipAt(vec2 xz) {
+    vec4 A = swParamPrecipA();
+    if (A.w < 0.5) return 1.0;
+    vec2 wkm = xz * 0.001;
+    vec4 B = swParamPrecipB();
+    vec2 fdir = vec2(B.x, B.y);
+    float fl = max(length(fdir), 1.0e-4);
+    fdir /= fl;
+    float fDist = dot(wkm, fdir) - B.z;
+    float frontBand = clamp(B.w, 0.0, 1.0) *
+                      exp(-(fDist / 90.0) * (fDist / 90.0));
+    vec4 C = swParamPrecipC();
+    vec2 sDelta = wkm - vec2(C.y, C.z);
+    float sRadius = max(C.w, 20.0);
+    float storm = clamp(C.x, 0.0, 1.0) *
+                  exp(-dot(sDelta, sDelta) / (sRadius * sRadius));
+    float humidity = clamp(A.y, 0.0, 1.0);
+    float water = clamp(A.z, 0.0, 1.0);
+    float time = A.x;
+    float wave = 0.5 + 0.5 * sin(wkm.x * 0.09 + time * 0.02 +
+                                 sin(wkm.y * 0.11)) *
+                             cos(wkm.y * 0.08 - time * 0.015);
+    float local = (0.30 + 0.70 * humidity) * (0.35 + 0.65 * water) +
+                  0.75 * frontBand + 0.95 * storm + (wave - 0.5) * 0.15;
+    return clamp(local, 0.15, 1.6);
+}
 
 uint swCellsWordOffset() { return swWords[28]; }
 uint swCellCount() { return swWords[29]; }

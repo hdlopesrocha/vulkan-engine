@@ -2499,6 +2499,8 @@ public:
         morphValue("VULKAN_CLOUD_LOD_MEDIUM", c.lodMediumDetail, 0.05f, 1.0f);
         morphValue("VULKAN_CLOUD_LOD_DISTANT", c.lodDistantQuality, 0.0f, 1.0f);
         morphValue("VULKAN_CLOUD_SHADOW_DETAIL", c.shadowDetail, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_SHADOW_DEPTH", c.cloudShadowOpticalDepth, 0.0f, 2.0f);
+        morphValue("VULKAN_CLOUD_SHADOW_FLOOR", c.cloudShadowOverlapFloor, 0.0f, 0.5f);
         std::cout << "[MyApp] clouds: coverage=" << c.lowCoverage << "/"
                   << c.midCoverage << "/" << c.highCoverage
                   << " shadow=" << c.shadowStrength
@@ -5878,7 +5880,8 @@ public:
                     static_cast<double>(mainTime),
                     activeWeather_->surfaceWaterSettings(),
                     activeWeather_->precipitationSettings(), windBuf,
-                    !animationOfflineRenderActive_, &profiler_, frameIdx);
+                    !animationOfflineRenderActive_, &profiler_, frameIdx,
+                    &sceneRenderer->getCloudSettings().dynamics);
             }
             sceneRenderer->skyRenderer->setSurfaceWaterParams(
                 surfaceWater_.gridUniform(), surfaceWater_.layoutUniform(),
@@ -8023,7 +8026,8 @@ public:
                 camPos, static_cast<float>(frameDelta),
                 static_cast<double>(sceneTime),
                 activeWeather_->surfaceWaterSettings(),
-                activeWeather_->precipitationSettings(), windFieldBuffer, true);
+                activeWeather_->precipitationSettings(), windFieldBuffer, true,
+                nullptr, 0, &sceneRenderer->getCloudSettings().dynamics);
             if (sceneRenderer->skyRenderer) {
                 sceneRenderer->skyRenderer->setSurfaceWaterParams(
                     surfaceWater_.gridUniform(), surfaceWater_.layoutUniform(),

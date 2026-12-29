@@ -225,3 +225,7 @@ const int DEBUG_MODE_CLOUD_LOD_FACTORS = 189;
 const int DEBUG_MODE_CLOUD_LOD_PROJECTED_PIXELS = 190;
 const int DEBUG_MODE_CLOUD_LOD_TRANSITIONS = 191;
 const int DEBUG_MODE_CLOUD_LOD_HIERARCHY = 192;
+// Phase 6 environmental interaction diagnostics (sky pass; keep in sync with
+// DebugMode.hpp).
+const int DEBUG_MODE_CLOUD_SHADOW_OPTICAL_DEPTH = 193;
+const int DEBUG_MODE_CLOUD_SPATIAL_PRECIPITATION = 194;

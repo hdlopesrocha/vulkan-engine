@@ -305,18 +305,20 @@ void testWeatherSystemSerializationRoundTrip() {
 }
 
 void testGpuRecordContract() {
-    check(sizeof(SurfaceWaterParams) == 160, "SurfaceWaterParams 160 B");
+    check(sizeof(SurfaceWaterParams) == 208, "SurfaceWaterParams 208 B");
     check(sizeof(SurfaceWaterTile) == 16, "SurfaceWaterTile 16 B");
     check(sizeof(SurfaceWaterCell) == 48, "SurfaceWaterCell 48 B");
     check(sizeof(RainParticle) == 32, "RainParticle 32 B");
     check(sizeof(SurfaceWaterImpact) == 8, "SurfaceWaterImpact 8 B");
-    check(kSurfaceWaterHeaderWords == 40, "header words 40");
+    check(kSurfaceWaterHeaderWords == 52, "header words 52");
     check(kSurfaceWaterCellWords == 12, "cell words 12");
     check(kSurfaceWaterTileWords == 4, "tile words 4");
     check(offsetof(SurfaceWaterParams, grid) == 0, "params grid @0");
     check(offsetof(SurfaceWaterParams, dims) == 16, "params dims @16");
     check(offsetof(SurfaceWaterParams, weather) == 32, "params weather @32");
     check(offsetof(SurfaceWaterParams, rates) == 144, "params rates @144");
+    check(offsetof(SurfaceWaterParams, precipA) == 160, "params precipA @160");
+    check(offsetof(SurfaceWaterParams, precipC) == 192, "params precipC @192");
     check(offsetof(RainParticle, velSeed) == 16, "rain velSeed @16");
 }
 

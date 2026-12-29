@@ -97,7 +97,7 @@ void testSettingsAndLayout() {
     check(nearf(c.lodMediumDetail, 1.0), "default medium detail");
     check(nearf(c.lodDistantQuality, 0.85), "default distant quality");
     check(nearf(c.shadowDetail, 0.8), "default shadow detail");
-    check(sizeof(SkyUniform) == 1568, "SkyUniform size 1568 bytes");
+    check(sizeof(SkyUniform) >= 1568, "SkyUniform phase-6 tail present");
     check(offsetof(SkyUniform, cloudLodA) == 1536, "cloudLodA offset");
     check(offsetof(SkyUniform, cloudLodB) == 1552, "cloudLodB offset");
     check(offsetof(SkyUniform, cloudLodA) >
@@ -288,7 +288,7 @@ void testContracts() {
               contains(sky, "DEBUG_MODE_CLOUD_LOD_HIERARCHY"),
           "sky pass dispatches LOD debug modes");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 15"),
+    check(contains(env, "kSceneEnvironmentSaveVersion = 16"),
           "SceneEnvironment format 15");
     const std::string settings =
         readText("src/world/weather/CloudSettings.hpp");

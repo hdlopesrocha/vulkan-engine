@@ -30,6 +30,8 @@ struct WeatherEvolutionState {
     float stormCenterZKm = 0.0f;
     float stormRadiusKm = 140.0f;
     float visibilityKm = 30.0f;
+    float surfaceWetness = 0.0f;
+    float evaporationPotential = 0.0f;
     uint64_t rngState = 0x9e3779b97f4a7c15ull;
     WeatherEvolutionStage stage = WeatherEvolutionStage::Clear;
 };

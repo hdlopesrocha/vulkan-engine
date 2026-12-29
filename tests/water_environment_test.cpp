@@ -454,7 +454,7 @@ void testSerializationMigration() {
           "full WaterSettings raw round-trip");
     const std::string envSource = readText("src/world/scenes/SceneEnvironment.cpp");
     check(envSource.find("version 10") != std::string::npos &&
-              envSource.find("kSceneEnvironmentSaveVersion = 10") != std::string::npos &&
+              envSource.find("kSceneEnvironmentSaveVersion = 16") != std::string::npos &&
               envSource.find("readCompatBlock") != std::string::npos,
           "SceneEnvironment explicit v10 migration");
 }

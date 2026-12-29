@@ -354,12 +354,19 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             sw.rippleXZ = vec2(0.0);
         }
         if (surfaceWaterWetness > 0.001 || sw.puddle > 0.001) {
-            float darken = mix(1.0, 0.58, surfaceWaterWetness * 0.8);
+            // Material-specific wet response: porous/rough surfaces (soil,
+            // grass, organic ground) darken more and keep a higher wet
+            // roughness; dense stone/rock/sand take a glossier film.
+            float dryRough = clamp(roughnessValue, 0.0, 1.0);
+            float porous = clamp(dryRough * 0.85 + 0.10, 0.0, 1.0);
+            float wetland = clamp(surfaceWaterWetness, 0.0, 1.0);
+            float darken = mix(1.0, mix(0.68, 0.46, porous), wetland * 0.85);
             vec3 wetTint = vec3(0.92, 0.95, 1.0);
             albedoColor = mix(albedoColor, albedoColor * darken * wetTint,
-                              clamp(surfaceWaterWetness * 0.85 + sw.puddle * 0.15, 0.0, 1.0));
-            roughnessValue = mix(roughnessValue, 0.06,
-                                 clamp(surfaceWaterWetness * 0.8 + sw.puddle * 0.2, 0.0, 1.0));
+                              clamp(wetland * 0.85 + sw.puddle * 0.15, 0.0, 1.0));
+            float wetRoughness = mix(0.05, 0.24, porous);
+            roughnessValue = mix(roughnessValue, wetRoughness,
+                                 clamp(wetland * 0.85 + sw.puddle * 0.2, 0.0, 1.0));
             if (sw.puddle > 0.001) {
                 float deep = clamp(sw.depth / max(sw.depthScale * 4.0, 1e-4), 0.0, 1.0);
                 vec3 waterAbsorb = vec3(0.045, 0.075, 0.10);

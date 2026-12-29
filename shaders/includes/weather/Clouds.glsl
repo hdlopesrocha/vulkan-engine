@@ -162,6 +162,7 @@ struct CloudWeatherMod {
     float anvilAdd;
     float density;
     float erosion;
+    float precip;     // local precipitation distribution factor (1 = disabled)
 };
 
 CloudWeatherMod cloudWeatherMods(vec2 xz, int tier) {
@@ -171,6 +172,7 @@ CloudWeatherMod cloudWeatherMods(vec2 xz, int tier) {
     m.anvilAdd = 0.0;
     m.density = 1.0;
     m.erosion = 1.0;
+    m.precip = 1.0;
     if (sky.cloudDynamicsA.x < 0.5) return m;
 
     float time = max(sky.cloudDynamicsA.y, 0.0);
@@ -232,6 +234,15 @@ CloudWeatherMod cloudWeatherMods(vec2 xz, int tier) {
                       0.35 * stormGauss + 0.15 * frontBand, 0.45, 1.7);
     m.erosion = clamp(1.15 - 0.45 * (1.0 - localHum) + 0.25 * stormGauss,
                       0.5, 1.5);
+    // Local precipitation distribution: wetter/more convective regions, the
+    // frontal band and the storm cell produce localized rain; dry/clear gaps
+    // stay below the global rate. Shared by the cloud renderer, post overlay
+    // and (via packed params) the surface-water compute.
+    m.precip = clamp((0.30 + 0.70 * localWater) *
+                     (0.35 + 0.65 * localHum) *
+                     (0.55 + 0.45 * localConv) +
+                     0.75 * frontBand + 0.95 * stormGauss,
+                     0.15, 1.6);
     return m;
 }
 
@@ -1318,43 +1329,61 @@ float cloudShadowField(vec2 xz, int tier) {
     return cloudShadowFieldEx(xz, tier, 0.0, false);
 }
 
-// Cloud sun transmittance (single source of truth for shadows).
+// Cloud sun transmittance (single source of truth for shadows). Phase 6:
+// optical-depth accumulation from the SDF/coverage shadow field, density,
+// slab thickness (denser/deeper cloud columns shadow more), sun-slant path
+// factor, altitude/thickness-dependent penumbra and a minimum transmittance
+// floor preventing black terrain under overlapping storm layers.
+float cloudShadowTierContribution(vec3 worldPos, vec3 sunDirTo, float invY,
+                                  int tier, float baseHeight, float thickness,
+                                  float density, float weight, bool cheap) {
+    float h = baseHeight - worldPos.y;
+    if (h <= 0.0) return 0.0;
+    vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
+    // Geometric penumbra grows with cloud altitude above the receiver and
+    // with slab thickness; authored softness remains the base width.
+    float softMeters = max(sky.cloudShadowSoftness, 0.0) +
+                       h * 0.012 + max(thickness, 1.0) * 0.08;
+    float soft01 = clamp(softMeters / 500.0, 0.0, 1.0);
+    float field = cloudShadowFieldEx(hitXZ, tier, soft01, cheap);
+    float thickW = 0.7 + 0.3 * clamp(thickness / 600.0, 0.4, 2.0);
+    return field * max(density, 0.0) * weight * thickW;
+}
+
 float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap) {
     if (sky.cloudsEnabled == 0u) return 1.0;
     if (sky.shadowStrength <= 0.001) return 1.0;
     if (sunDirTo.y < 0.02) return 1.0;
-    float soft01 = clamp(sky.cloudShadowSoftness * (1.0 / 400.0), 0.0, 1.0);
+    const float invY = 1.0 / max(sunDirTo.y, 1e-4);
+    const float sunY = max(sunDirTo.y, 0.15);
+    const float slant = 1.0 + 0.35 * (clamp(1.0 / sunY, 1.0, 6.667) - 1.0);
+    const float tauScale = max(sky.cloudShadowParams.x, 0.0) * 1.6;
+    const float floorT = clamp(sky.cloudShadowParams.y, 0.0, 0.5);
     float shadow = 0.0;
-    float invY = 1.0 / max(sunDirTo.y, 1e-4);
+
     if (sky.lowEnabled != 0u) {
-        float h = sky.lowBaseHeight - worldPos.y;
-        if (h > 0.0) {
-            vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
-            shadow += cloudShadowFieldEx(hitXZ, 0, soft01, cheap)
-                    * max(sky.lowDensity, 0.0) * 0.55;
-        }
+        shadow += cloudShadowTierContribution(
+            worldPos, sunDirTo, invY, 0, sky.lowBaseHeight, sky.lowThickness,
+            sky.lowDensity, 0.55, cheap);
     }
     const bool includeMidHigh = (!cheap) || (sky.atmosphereQuality >= 1u);
     if (includeMidHigh) {
         if (sky.midEnabled != 0u) {
-            float h = sky.midBaseHeight - worldPos.y;
-            if (h > 0.0) {
-                vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
-                shadow += cloudShadowFieldEx(hitXZ, 1, soft01, cheap)
-                        * max(sky.midDensity, 0.0) * 0.40;
-            }
+            shadow += cloudShadowTierContribution(
+                worldPos, sunDirTo, invY, 1, sky.midBaseHeight, sky.midThickness,
+                sky.midDensity, 0.40, cheap);
         }
         if (sky.highEnabled != 0u) {
-            float h = sky.highBaseHeight - worldPos.y;
-            if (h > 0.0) {
-                vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
-                shadow += cloudShadowFieldEx(hitXZ, 2, soft01, cheap)
-                        * max(sky.highDensity, 0.0) * 0.18;
-            }
+            shadow += cloudShadowTierContribution(
+                worldPos, sunDirTo, invY, 2, sky.highBaseHeight, sky.highThickness,
+                sky.highDensity, 0.18, cheap);
         }
     }
-    shadow *= max(sky.densityScale, 0.0) * clamp(sky.shadowStrength, 0.0, 1.0);
-    return exp(-max(shadow, 0.0) * 1.6);
+    float tau = max(shadow, 0.0) * slant * tauScale *
+                max(sky.densityScale, 0.0) *
+                clamp(sky.shadowStrength, 0.0, 1.0);
+    float trans = exp(-clamp(tau, 0.0, 40.0));
+    return max(trans, floorT);
 }
 
 float cloudSunTransmittance(vec3 worldPos, vec3 sunDirTo) {
@@ -1425,7 +1454,9 @@ vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor) {
 //       24 = LOD factors (R meso, G micro, B fine),
 //       25 = projected formation pixels heat,
 //       26 = LOD transition bands (white = mid transition),
-//       27 = hierarchy components weighted by LOD.
+//       27 = hierarchy components weighted by LOD,
+//       28 = cloud shadow optical depth at probe ground projection,
+//       29 = local spatial precipitation factor heat.
 vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
     if (sky.cloudsEnabled == 0u) return vec3(0.0);
     int tier = -1;
@@ -1639,6 +1670,18 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         return 1.0 - exp(-max(ls.totalSource, vec3(0.0)));
     }
 
+    if (mode == 28) {
+        vec3 groundPos = vec3(mid.x - 0.0, 0.0, mid.z);
+        float tShadow = cloudSunTransmittanceEx(groundPos, normalize(sunDir), false);
+        float tau = -log(clamp(tShadow, 1.0e-4, 1.0));
+        return vec3(1.0 - exp(-tau * 0.5));
+    }
+    if (mode == 29) {
+        CloudWeatherMod wmP = cloudWeatherMods(mid.xz, 0);
+        float p = clamp(wmP.precip, 0.0, 1.6);
+        return mix(vec3(0.03, 0.08, 0.25), vec3(0.25, 0.85, 1.0), p / 1.6) +
+               vec3(0.0, 0.0, 1.0) * (p > 1.0 ? 0.2 : 0.0);
+    }
     // Modes 9/10: bounded mini-march over the first tier, counting density
     // evaluations (heat) vs distance advanced by conservative SDF skips.
     {

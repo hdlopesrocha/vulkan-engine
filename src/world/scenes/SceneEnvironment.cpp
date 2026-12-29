@@ -35,12 +35,14 @@ namespace {
 // visibilityKm, cloudAtmosphereAttenuation) to AtmosphereSettings; version 15
 // appends the Phase 5 multi-scale LOD controls (lodFeaturePixels,
 // lodTransitionWidth, lodCloseDetail, lodMediumDetail, lodDistantQuality,
-// shadowDetail) to CloudSettings. Pre-v15 documents use the prefix-compatible
-// block reader for every block; it overlays the stored prefix onto the
-// default-initialised value so newly appended fields keep their sensible
-// defaults instead of zeroing. Current bundles require an exact size match so
-// a mismatched build is rejected rather than misread.
-constexpr uint32_t kSceneEnvironmentSaveVersion = 15;
+// shadowDetail) to CloudSettings; version 16 appends the Phase 6 cloud shadow
+// controls (cloudShadowOpticalDepth, cloudShadowOverlapFloor) and the
+// CloudDynamicsSettings wetness/evaporation fields. Pre-v16 documents use the
+// prefix-compatible block reader for every block; it overlays the stored
+// prefix onto the default-initialised value so newly appended fields keep
+// their sensible defaults instead of zeroing. Current bundles require an exact
+// size match so a mismatched build is rejected rather than misread.
+constexpr uint32_t kSceneEnvironmentSaveVersion = 16;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 template <typename T>

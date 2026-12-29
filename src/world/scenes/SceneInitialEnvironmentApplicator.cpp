@@ -172,6 +172,10 @@ void applyClouds(CloudSettings& clouds, const geojson::Value& block) {
     clouds.lodMediumDetail = std::clamp(clouds.lodMediumDetail, 0.05f, 1.0f);
     clouds.lodDistantQuality = std::clamp(clouds.lodDistantQuality, 0.0f, 1.0f);
     clouds.shadowDetail = std::clamp(clouds.shadowDetail, 0.0f, 1.0f);
+    readNumber(block, "cloudShadowOpticalDepth", clouds.cloudShadowOpticalDepth);
+    readNumber(block, "cloudShadowOverlapFloor", clouds.cloudShadowOverlapFloor);
+    clouds.cloudShadowOpticalDepth = std::clamp(clouds.cloudShadowOpticalDepth, 0.0f, 2.0f);
+    clouds.cloudShadowOverlapFloor = std::clamp(clouds.cloudShadowOverlapFloor, 0.0f, 0.5f);
     applyMorphology(block, "lowMorphology", clouds.lowMorphology);
     applyMorphology(block, "midMorphology", clouds.midMorphology);
     applyMorphology(block, "highMorphology", clouds.highMorphology);

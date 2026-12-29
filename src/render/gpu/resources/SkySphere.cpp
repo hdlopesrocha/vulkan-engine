@@ -245,6 +245,11 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
                                        dyn.stormCenterZKm, dyn.stormRadiusKm);
         out.cloudDynamicsF = glm::vec4(dyn.windX, dyn.windZ, dyn.cloudWater,
                                        dyn.visibilityKm);
+        // Reserved atmosphereOptics.z/w carry the aggregated surface wetness
+        // and evaporation potential (Phase 6) without growing the predecessor
+        // tail; they are consumed by Atmosphere.glsl mist coupling.
+        out.atmosphereOptics.z = dyn.surfaceWetness;
+        out.atmosphereOptics.w = dyn.evaporationPotential;
         out.cloudLodA = glm::vec4(
             std::clamp(cloudSettings->lodFeaturePixels, 0.25f, 12.0f),
             std::clamp(cloudSettings->lodTransitionWidth, 0.1f, 1.8f),
@@ -253,6 +258,10 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.cloudLodB = glm::vec4(
             std::clamp(cloudSettings->lodDistantQuality, 0.0f, 1.0f),
             std::clamp(cloudSettings->shadowDetail, 0.0f, 1.0f),
+            0.0f, 0.0f);
+        out.cloudShadowParams = glm::vec4(
+            std::clamp(cloudSettings->cloudShadowOpticalDepth, 0.0f, 2.0f),
+            std::clamp(cloudSettings->cloudShadowOverlapFloor, 0.0f, 0.5f),
             0.0f, 0.0f);
     } else {
         out.cloudsEnabled = 0u;
@@ -297,6 +306,7 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     out.atmosphereOptics = glm::vec4(1.0f, 25.0f, 0.0f, 0.0f);
     out.cloudLodA = glm::vec4(2.0f, 0.6f, 1.0f, 1.0f);
     out.cloudLodB = glm::vec4(0.85f, 0.8f, 0.0f, 0.0f);
+    out.cloudShadowParams = glm::vec4(1.0f, 0.10f, 0.0f, 0.0f);
     // Atmospheric SDF block defaults to all-zero (disabled) when no
     // AtmosphereSettings are attached.
     out.atmSdfMode = glm::vec4(0.0f);

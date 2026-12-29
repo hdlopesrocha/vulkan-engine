@@ -13,6 +13,7 @@
 #include "src/world/scenes/Scene.hpp"
 #include "src/world/weather/PrecipitationSettings.hpp"
 #include "src/world/weather/SurfaceWaterSettings.hpp"
+#include "src/world/weather/CloudDynamicsSettings.hpp"
 
 namespace app {
 namespace {
@@ -141,7 +142,8 @@ void SurfaceWaterController::prepare(
     const glm::vec3& cameraPos, float dtSeconds, double sceneTime,
     const weather::SurfaceWaterSettings& settings,
     const weather::PrecipitationSettings& precip, VkBuffer windBuffer,
-    bool simulate, GpuProfiler* profiler, uint32_t frameIndex) {
+    bool simulate, GpuProfiler* profiler, uint32_t frameIndex,
+                 const CloudDynamicsSettings* dynamics) {
     hasPending_ = false;
     lastEnabled_ = false;
     if (app == nullptr) return;
@@ -348,6 +350,19 @@ void SurfaceWaterController::prepare(
                             std::clamp(precip.dropSize, 0.2f, 4.0f));
     params.rates = glm::vec4(settings.accumulationRate, settings.evaporationRate,
                              settings.windExposure, enabled ? 1.0f : 0.0f);
+    if (dynamics) {
+        const bool evolutionOn = dynamics->enabled;
+        params.precipA = glm::vec4(dynamics->time, dynamics->humidity,
+                                   dynamics->cloudWater,
+                                   evolutionOn ? 1.0f : 0.0f);
+        params.precipB = glm::vec4(dynamics->frontDirX, dynamics->frontDirZ,
+                                   dynamics->frontPositionKm,
+                                   evolutionOn ? dynamics->frontStrength : 0.0f);
+        params.precipC = glm::vec4(dynamics->stormIntensity,
+                                   dynamics->stormCenterXKm,
+                                   dynamics->stormCenterZKm,
+                                   dynamics->stormRadiusKm);
+    }
     // offsets.x/y are patched to raw uint words inside SurfaceWaterSim.
     params.offsets = glm::vec4(0.0f, 0.0f, regionMinY_, regionMaxY_);
 

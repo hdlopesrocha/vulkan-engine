@@ -319,10 +319,12 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
   — Phase 3 world-space weather field from `sky.cloudDynamicsA..F`: regional
   wind-advected noise, moving front band/behind-front clearing and storm cell
   produce `coverage`, `growth`, `anvilAdd`, `density`, `erosion` modulators
-  (neutral when `cloudDynamicsA.x < 0.5`). Consumed by `cloudPuffSDFCore`,
-  `cloudSlabDensityFromSdf`, `cloudShadowFieldEx` and new debug lighting/debug
-  probes; `cloudVerticalProfileForProfileG(h01, profile, growth)` opens the
-  upper density plateau smoothly with growth.
+  (neutral when `cloudDynamicsA.x < 0.5`); Phase 6 adds `precip` (local
+  precipitation distribution factor shared with the post rain overlay).
+  Consumed by `cloudPuffSDFCore`, `cloudSlabDensityFromSdf`,
+  `cloudShadowFieldEx` and debug probes;
+  `cloudVerticalProfileForProfileG(h01, profile, growth)` opens the upper
+  density plateau smoothly with growth.
 - `float cloudSmoothUnion(float a, float b, float k)` — cloud-local
   polynomial smooth union in world metres (k not clamped to 2), always
   `<= min(a,b)` and exact outside `|a-b| < k`.
@@ -383,21 +385,22 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
   — full volumetric march; conservative skip advances by
   `sdfW * 0.9 + 1e-3` (no forced `dtSmall` floor), adaptive steps inside,
   returns premultiplied colour/alpha scaled by `sky.exposure`/`sky.cloudTint`.
+- `float cloudShadowTierContribution(vec3 worldPos, vec3 sunDirTo, float invY, int tier, float baseHeight, float thickness, float density, float weight, bool cheap)` — Phase 6 per-tier projected shadow optical-depth contribution with altitude/thickness penumbra and slab thickness weighting.
 - `float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap)`
   — per-tier shadow field gated by SDF occupancy, profile probe height and
-  vertical profile; detail mix preserved.
+  vertical profile; detail mix preserved; Phase 5 shadow LOD used.
 - `float cloudShadowField(vec2 xz, int tier)` — default-softness wrapper.
 - `float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap)` /
   `cloudSunTransmittance()` / `cloudSunTransmittanceLite()` /
-  `cloudLightTransmittance()` — shared sun/lunar cloud-shadow transmittance.
+  `cloudLightTransmittance()` — shared sun/lunar cloud-shadow transmittance; Phase 6 accumulates optical depth across tiers with sun-slant factor and applies `cloudShadowParams.x/y` optical-depth scale/floor.
 - `float cloudShadowAt(vec3 worldPos)` — combined cloud shadow.
 - `vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor)`
   — single-sample cloud colour for reflections.
 - `vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode)` —
   modes 1–10 preserved; Phase 5 modes 24–27 add LOD factors (R meso, G micro,
   B fine), projected formation pixel heat, LOD transition bands and hierarchy
-  components weighted by LOD; existing mode list:
-  modes 1–10 preserved; 11 morphology components (R base, G lobes/protrusions,
+  components weighted by LOD; Phase 6 modes 28–29 add cloud shadow optical
+  depth and local spatial precipitation heat; existing modes 1–27 preserved; 11 morphology components (R base, G lobes/protrusions,
   B anvil), 12 profile identity, 13 continuous SDF distance/contours,
   14 core/shell density structure, 15 SDF/density consistency (red must stay
   absent; green full density, blue cheap density).
