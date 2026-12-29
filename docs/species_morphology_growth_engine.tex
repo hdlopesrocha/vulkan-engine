@@ -1,0 +1,2759 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,shapes.geometric}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.3em,
+  xrightmargin=0.3em,
+  showstringspaces=false
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\verified}{\textcolor{green!42!black}{\textbf{[verified]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\newcommand{\estnote}{\textcolor{orange!70!black}{\textbf{[estimate]}}}
+\newcommand{\doctarget}{\textcolor{violet!70!black}{\textbf{[target]}}}
+\setlist[itemize]{leftmargin=1.45em}
+\setlist[enumerate]{leftmargin=1.75em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Species Morphology and Biological Growth Engine\\[0.35em]
+\large Data-Driven Species Architecture, Ontogenetic Growth, Branching, Roots and SDF Integration}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{
+  pdftitle={Species Morphology and Biological Growth Engine},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Document type & Architecture and implementation specification (documentation only) \\
+Task & Task 04 --- Species Morphology and Biological Growth Engine \\
+Baseline audited & \code{8d2cf48246015280945b8b2f1312c36e7ffb2fe2} \\
+Concurrent source observations & \code{de2d1873}, \code{d0d3db70} (documented explicitly) \\
+Deliverable & \fpath{docs/species_morphology_growth_engine.tex} \\
+Scope status & No source, shader, asset, test, build or runtime change applied \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+%=============================================================================
+\section{Executive summary and scope}
+\label{sec:summary}
+%=============================================================================
+
+This document is the architecture specification for a \textbf{species
+morphology and biological growth engine} that replaces the current
+parameter-preset interpretation of species and age stages with a data-driven,
+species-specific, ontogenetic growth architecture. It is strictly a
+documentation deliverable: no C++ source, shader, asset, test, build script or
+runtime behaviour is changed by this task.
+
+\paragraph{What is wrong with the present model.} The repository already has a
+rich 30-entry species registry \verified, but all species and all five age
+stages currently run through the same space-colonization generator with
+different numeric presets (\code{TreeSpeciesProfile} blocks copied into
+\code{TreeParameters}). Age stages are separate scalar re-applications of
+\code{TreeAgeProfile}, not states of one growing individual. The four required
+species --- cork oak, holm oak, olive and maritime pine --- share the same
+growth loop, branch-order assignment, root-chain generator and post-hoc damage
+pass. Their differences are statistical parameter values, not distinct
+morphological development. This is explicitly not sufficient for the requested
+species morphology and growth engine.
+
+\paragraph{Recommended direction.} Add a Vulkan-free, CPU-only growth layer to
+the existing botanical stack rather than creating a parallel tree system:
+\begin{enumerate}[nosep]
+  \item \textbf{Species morphology = descriptors + executable programs.}
+  Each species owns a \code{SpeciesMorphologyProfile} containing biological
+  traits and a set of selected developmental programs (trunk, crown,
+  branching, root, foliage placement, damage/imperfection). Species such as
+  maritime pine, cork oak, holm oak and olive select genuinely different
+  branching and root programs, not merely different numbers for one generic
+  algorithm.
+  \item \textbf{Ontogeny = one persistent individual.} A \code{BotanicalPlant}
+  owns a canonical \code{GrowthState} with stable node/axis identities,
+  immutable birth positions, persistent wounds/damage, root axes and
+  checkpoint lineage. Sapling, Young, Mature, Old and Ancient are states of the
+  same individual grown through deterministic biological steps. A mature or
+  ancient tree extends and thickens the sapling's actual structure; it is never
+  reconstructed by scaling a different snapshot.
+  \item \textbf{Cheap, justified biology.} Growth uses coarse deterministic
+  biological steps, bounded resource allocation proxies, local light
+  competition, pipe-model thickening, bud release/mortality rules and coupled
+  root growth. It does not run photosynthesis, soil hydrology, water transport
+  PDEs, leaf-level biomechanics or an ecosystem simulation inside a tree.
+  Expensive mechanisms are deliberately rejected unless a concrete benefit is
+  demonstrated by validation.
+  \item \textbf{SDF-first geometry.} The growth engine produces the existing
+  \code{TreeNode}/\code{RootNode}/\code{TreeSegment}/\code{FoliageCluster}/
+  \code{BotanicalFeature}/\code{TreeCavity} data plus the layered botanical
+  profile outputs defined by the layered architecture. Trunk, branch, root and
+  trunk-detail bodies remain tapered capsules in one
+  \code{MultiUnionDistanceFunction} stamped through the existing octree
+  ray-marching path. No QEF, Marching Cubes, Surface Nets, Dual Contouring or
+  polygon reconstruction is introduced. Foliage remains the existing SDF leaf
+  cluster or procedural card representation; flowers/fruits reuse the
+  reproductive layer\'s SDF proxies/presentation.
+  \item \textbf{Reproducible editing and independent caches.} Stable
+  individual seeds, per-layer derived streams, explicit checkpoint/key
+  separation and a dependency-driven invalidation table guarantee
+  deterministic regeneration. Editing a material never restarts growth;
+  editing foliage display density never regenerates the root system; changing
+  a root layer never rebuilds structural geometry unless the shared basal
+  collar contract changes; save/restore preserves exact developmental state.
+  \item \textbf{Worked species proof.} Cork oak, holm oak, olive and maritime
+  pine are specified end-to-end with verified baseline profiles, proposed
+  morphology programs, five-stage ontogeny, root development, asymmetry,
+  imperfections and environmental responses.
+\end{enumerate}
+
+\paragraph{Relation to companion specifications.} This report adopts and
+references the three prerequisite reports read in full before writing:
+Task 01 \fpath{docs/botanical_vegetation_architecture_audit.tex}, Task 02
+\fpath{docs/layered_botanical_architecture.tex} and Task 03
+\fpath{docs/procedural_botanical_material_system.tex}. It also respects the
+botanical core that landed in the shared worktree while this task was active
+(\code{src/world/botanical/}: species definitions, layer configuration,
+hierarchical seeds, invalidation matrix, plant runtime and species bark/wood
+profiles). Where a companion report and current source differ, current source
+is authoritative; all such reconciliations are called out in
+\Cref{sec:audit}.
+
+%=============================================================================
+\section{Prerequisites and verified repository assessment}
+\label{sec:audit}
+%=============================================================================
+
+\subsection{Prerequisite reports read in full}
+\label{sec:prereqs}
+
+\begin{itemize}[nosep]
+  \item \textbf{Task 01 --- Botanical Vegetation Architecture Audit}
+  (\fpath{docs/botanical_vegetation_architecture_audit.tex}). It documents the
+  photographic leaf-atlas and source-image dependencies, the disconnect
+  between species data and live materials, the mostly inert leaf-morphology
+  fields, the absence of live flower/fruit/cavity rendering, the
+  parameter-preset nature of the species library, the 30 profiles, 150
+  library assets, SDF capsule union pipeline, and the layered/material proposal
+  with gap register M1--M17 and acceptance criteria. It also appends a note on
+  the newly landed \code{src/world/botanical/} core (\code{de2d1873}).
+  \item \textbf{Task 02 --- Layered Botanical Architecture Specification}
+  (\fpath{docs/layered_botanical_architecture.tex}). It defines six biological
+  layers A--F (root system, structural system, bark/surface, foliage,
+  reproduction E1/E2, secondary vegetation), the acyclic dependency graph, the
+  species/habit model, independent layer operations, material profile
+  contracts, separated geometry/material/representation cache keys, the
+  invalidation matrix, eight implementation phases and acceptance tests. This
+  report adopts its terminology (A--F, layer result keys, change
+  classification) and its no-reconstruction / no-photo invariants.
+  \item \textbf{Task 03 --- Procedural Botanical Material System}
+  (\fpath{docs/procedural_botanical_material_system.tex}). It defines
+  \code{BotanicalSurfaceFrame}, procedural recipe modules for bark, wood,
+  leaves, flowers, fruit, cones and moss/lichen, the fixed 288-byte
+  \code{ProceduralTextureParamsGpu} plus \code{BotanicalMaterialGpuRecord}
+  sidecar, 80-byte instance record, surface-binding table and 16-byte
+  \code{botanicalEnv} UBO tail, seven material phases M0--M6, and the rule
+  that material edits never rebuild geometry. This report consumes those
+  contracts: growth generates anatomical frames and organ anchors, while the
+  material system owns shading coefficients and material caches.
+\end{itemize}
+
+\paragraph{Source verification.} The shared worktree advanced during this
+task. The initial audited baseline was \code{8d2cf482} (matching Tasks 02 and
+03). Two relevant commits landed from concurrent botanical tasks while this
+report was being written: \code{de2d1873} (species identity, layer foundation
+and invalidation core in \fpath{src/world/botanical/} and more files than
+Task 01's addendum listed) and \code{d0d3db70} (species procedural bark/wood
+profiles and shader filters). This report treats those observed source files
+as existing implementation while clearly labelling the original baseline.
+Where Task 02 names the proposed domain folder \fpath{src/world/botany/}, the
+actual landed folder is \fpath{src/world/botanical/}; this specification
+extends the actual folder and records this reconciliation rather than
+inventing a second botanical module.
+
+\subsection{Verified current tree generation, species and age}
+
+\verified{} The current tree system in \fpath{src/world/trees/} works as
+follows:
+\begin{itemize}
+  \item \textbf{Species identity.} \code{TreeSpeciesId} has 30 stable entries
+  (historical 0--12 plus 11 European and 6 Madeira/tropical species), with
+  names, Latin binomials, slugs and aliases in
+  \fpath{species/TreeSpeciesId.hpp}. \code{TreeSpeciesRegistry} owns immutable
+  \code{TreeSpeciesProfile} records containing \code{BotanicalProfile},
+  \code{TrunkProfile}, \code{BarkProfile}, \code{CrownProfile},
+  \code{BranchingProfile}, \code{TreeGrowthParameters},
+  \code{ThicknessProfile}, \code{RootProfile}, \code{FoliageParameters},
+  \code{BotanicalFeatureProfile}, \code{VariationProfile} and five
+  \code{TreeAgeProfile} entries.
+  \item \textbf{Age stages.} \code{TreeAgeStage} contains Sapling, Young,
+  Mature, Old and Ancient. \code{TreeAgeProfile} holds scalar multipliers and
+  botanical progression fields (flare, bark rugosity, root exposure/spread/
+  depth, dead/broken branch scale, hollow/cavity scale, crown irregularity,
+  feature scale, twist, foliage age shift). \code{applyTreeSpeciesProfile} /
+  \code{applyTreeSpeciesAge} copy a profile into a \code{TreeParameters}
+  snapshot and multiply/interpolate those fields. There is no stored prior
+  state: every stage is generated independently from the same seed and
+  different scalars. Shared \code{AgeStyle} helpers (Broadleaf, Conifer,
+  Shrub, Gnarled, FastTall, Tropical) build the age tables for whole groups of
+  species.
+  \item \textbf{Generation orchestration.} \code{TreeGenerator::generate()} is a
+  monolithic CPU pass: LOD reduction, crown attractor field, pre-grown trunk
+  chain, space-colonization iterations (optionally directional, gravitropic,
+  phototropic, competition or hybrid), branch order recomputation,
+  \code{maxBranchOrder} pruning, radius assignment via seven
+  \code{TaperFunction} modes including bottom-up pipe model, trunk flare,
+  terminal dead/broken marking, buttress/knot detail capsules, root chain
+  generation, cavity records, foliage clusters and flower/fruit records.
+  \item \textbf{Branching limits.} \code{BranchingProfile} provides
+  \code{branchingFrequency}, \code{branchAngleDeg},
+  \code{branchAngleVariationDeg}, \code{branchCurvature},
+  \code{branchLengthScale/Variation}, \code{apicalDominance},
+  \code{lateralBranching}, \code{orderDistributionBias} and
+  \code{splitProbability}. In code, \code{apicalDominance} only shortens
+  lateral length; it does not suppress or release buds. Branch order is
+  recomputed afterwards from fork topology. Split buds are an optional random
+  branch operation, not a biological rule. \code{maxBranchOrder} removals
+  delete nodes rather than recording suppression/mortality.
+  \item \textbf{Environment.} \code{TreeGrowthEnvironment} is optional and
+  contains light direction/intensity/variation/seed, wind
+  direction/intensity/variation, moisture, soil quality, available space,
+  neighbour density and terrain normal. \code{TreeGrowthEnvironment::sampleLight/
+  sampleWind/sampleVigor} evaluate deterministic Perlin-modulated values.
+  Growth direction blends these terms depending on strategy weights; there is
+  no soil space, water table, root obstacle or time evolution. Some profile
+  fields are inert under the chosen strategy (for example gravity set to
+  \code{0.10} in the olive profile while its strategy is
+  \code{SpaceColonization}, which does not read gravity).
+  \item \textbf{Roots.} \code{generateRoots} builds one capped (512 nodes)
+  parent-indexed chain system from \code{RootProfile}: an optional taproot/heart
+  anchor, surface roots and underground roots, with architecture-specific count
+  multipliers and secondary/fine spring probes. All architectures execute the
+  same \code{addRootChain} geometry; species differ only by counts, lengths,
+  depth multipliers and flags. There is no root-shoot allocation, no soil
+  constraint, no root occupancy and no incremental root development.
+  \item \textbf{Foliage and features.} \code{placeFoliage} selects clusters
+  from eligible branch nodes with weights and spacing; distribution modes are
+  Terminal, BranchOrder, AlongBranch, Whorl, Cluster and CrownSurface.
+  \code{generateFeatures} emits \code{BotanicalFeature} records only for age
+  index $\ge$ \code{featureMatureStage}, in matching flower/fruit seasons,
+  selecting upper outer living branch nodes. \code{dioecious} and
+  \code{female} are stored but not consumed.
+  \item \textbf{Damage/cavities.} \code{applyAgeDamage} marks a deterministic
+  fraction of terminal leaf nodes dead or broken to a shortened stub;
+  \code{generateCavities} places 1--2 hollows and 1--4 cavity ellipsoid records
+  on trunk/branch nodes. These are newly randomized/placed per regeneration,
+  not persistent events of an individual history.
+  \item \textbf{Determinism.} SplitMix64 and \code{std::mt19937} streams derive
+  from \code{seed}; \code{treeGenerationConfig} is an explicit-field FNV-1a
+  hash over all geometry, bark, foliage and feature fields.
+\end{itemize}
+
+\subsection{Verified SDF, serialization, cache and validation state}
+
+\verified{} \begin{itemize}
+  \item \textbf{SDF.} \code{TreeHandler::segments()} and
+  \code{rootSegments()} turn nodes and roots into \code{TreeSegment} records;
+  \code{TreeHandler::buildGeometry} appends \code{detailSegments} and builds
+  one \code{TreeGeometry}: one \code{TaperedCapsuleDistanceFunction} per
+  non-degenerate segment (radius floored at half the octree leaf size), one
+  \code{MultiUnionDistanceFunction}, one AABB. \code{applyToOctree} stamps it
+  once with \code{SimpleBrush(materialIndex)} and
+  \code{TriplanarMappingPainter}. There is no per-segment material, cavities
+  are not subtracted in the live octree, and foliage clusters are not stamped
+  into the tree octree.
+  \item \textbf{Foliage.} With \code{sdfLeaves=true} (default),
+  \code{SdfVegetationSceneBuilder::buildLeafScene} creates one
+  \code{SDF_PRIM_LEAF_CLUSTER} instance per \code{FoliageCluster} per model
+  transform; the shader evaluates repeated ellipsoid leaves inside an envelope.
+  With \code{sdfLeaves=false}, \code{FoliageSystem} expands clusters into
+  80-byte \code{FoliageInstance} cards sampling the legacy photographic atlas.
+  Far trees use CPU-baked 12$\times$4 impostor atlases.
+  \item \textbf{Features/cavities.} \code{BotanicalFeature} and
+  \code{TreeCavity} records are serialized in \code{TreeDocument} v2 and
+  exported as ellipsoid proxy/cut operations in \code{ModelDocument} v1, but
+  have no live runtime renderer at the original baseline. Task 02 layer E and
+  Task 03 material system supply the proposed live representation.
+  \item \textbf{Documents.} \code{TreeDocument} v2 stores complete
+  \code{TreeParameters} plus authored \code{nodes}, \code{clusters},
+  \code{roots}, \code{features}, \code{cavities} and \code{detailSegments};
+  \code{buildHandler()} restores the arrays without running the generator.
+  \code{FoliageDocument} v2 stores \code{FoliageParameters}. Legacy v1
+  documents load with neutral defaults.
+  \item \textbf{Caching.} \code{BiomeTreeCache} shares immutable
+  \code{BiomeTreeModel} per \code{treeGenerationConfig} hash plus family/tint;
+  the hash currently includes geometry, bark, foliage palette/material and
+  feature fields together. \code{TreeParameters::sameGeometry} excludes only
+  light-emission fields; \code{TreeWidget::rebuildPreview} therefore
+  regenerates the skeleton when a material, foliage-density or bark field
+  changes.
+  \item \textbf{Validation.} \code{TreeParametersValidator} checks finite and
+  plausible numeric ranges and sanitizes values.
+  \code{TreeValidationCatalog} defines 30 species $\times$ 5 stages = 150
+  entries and seven cameras (front, side, three-quarter, trunk close-up,
+  foliage close-up, root close-up, crown silhouette), with height derived from
+  botanical mature height range times fixed stage factors (0.34, 0.58, 1.0,
+  1.08, 1.16). Tests under \fpath{tests/tree_botanical_test.cpp},
+  \fpath{tree_botanical_library_test.cpp},
+  \fpath{procedural_tree_framework_test.cpp},
+  \fpath{tree_document_test.cpp} and \fpath{tree_union_test.cpp} check
+  registries, determinism, geometry validity, roots, foliage/seasons,
+  features, variation, documents and validation catalogue invariants.
+\end{itemize}
+
+\verified{} \textbf{Newly landed botanical core.} Commit \code{de2d1873}
+adds \fpath{src/world/botanical/} with:
+\code{BotanicalLayerType} (Roots, StructuralSystem, BarkSurface, Foliage,
+Reproductive, SecondaryVegetation); \code{BotanicalLayerConfig} separating
+geometry \code{parameters} from material-only fields;
+\code{BotanicalChange} and \code{BotanicalInvalidation} with explicit
+dependency masks; hierarchical \code{BotanicalSeed};
+\code{BotanicalSpeciesDefinition} and a seven-species catalogue linked to
+existing \code{TreeSpeciesProfile}; \code{BotanicalPlant} (stable id, species
+id, 64-bit seed, growth stage, variation, independent layer configs);
+\code{BotanicalPlantRuntime} geometry/material dirty revisions; and
+\code{BotanicalPlantBridge::toTreeParameters} producing snapshots
+bit-identical to \code{treeSpecimenParameters} for default layers. Commit
+\code{d0d3db70} adds species procedural bark and wood profiles
+(\code{BotanicalBarkProfile}/\code{BotanicalBarkModel} for CorkOak, HolmOak,
+Olive, MaritimePine, StonePine, StrawberryTree and wood profiles) with query
+samples and material application. These pieces establish the layer identity,
+invalidation, seed and material hand-off points this specification builds on.
+They do \emph{not} yet define ontogenetic growth, species-specific branching
+programs, root development, environment coupling over time or stage lineage.
+
+\subsection{Verified gap analysis for this task}
+\label{sec:gaps}
+
+\begin{longtable}{L{3.0cm}L{5.1cm}L{6.7cm}}
+\caption{Gaps between the verified implementation and the requested species
+morphology and biological growth engine.}
+\label{tab:gaps}\\
+\toprule
+Area & Verified present & Missing / required by this specification \\
+\midrule
+\endfirsthead
+Species differentiation &
+30 immutable trait profiles with distinct scalar parameters, bark models,
+foliage architectures and feature types. &
+Executable species-specific morphological programs; no single shared growth
+loop with parameter-only species differences. \\
+Growth identity &
+\code{TreeAgeStage} enum, scale/progression multipliers and continuous scalar
+interpolation. &
+Persistent individual ontogeny; older trees evolve from earlier state with
+stable lineage; stages are checkpoints, not unrelated resets. \\
+Branching/crown &
+Space colonization, six strategies, numeric angle/order/frequency/length/
+curvature/apical dominance; branch order recomputed post hoc. &
+Apical dominance and bud release as causal rules; species-specific branch
+hierarchies, phyllotaxis, tiers, reiteration, light competition, self-shading,
+natural pruning, mortality and crown asymmetry. \\
+Roots &
+Parent-indexed root skeleton from a shared chain builder; six enum
+architectures, 512-node cap, exposed flags and root modes. &
+Species-specific root architecture programs; root:shoot allocation, soil depth/
+space constraints, obstacle deflection, secondary thickening/taper, exposed
+root and buttress development over age and slope/wind. \\
+Environment &
+Optional light/wind/moisture/soil/space/neighbour/terrain fields sampled by
+Perlin/vigor helpers; some fields inert under some strategies. &
+Controllable deterministic causal effects on growth, branch mortality,
+asymmetry, roots and reproduction; clear dependency and cost boundary; no
+expensive ecological simulation. \\
+Foliage/reproduction &
+Cluster placement modes, seasonal drop/tint, feature types/seasons/maturity
+gating. &
+Stage- and light-driven foliage density/distribution and organ anchors for
+Task 02/03; reproductive maturity from individual development; persistent
+flower/fruit relationships; no cosmetic density forced into root regeneration. \\
+SDF integration &
+One capsule union, single material stamp, foliage SDF leaf clusters/cards,
+features/cavities document/export only. &
+Growth outputs compatible with existing capsules and Task 02 layer SDF
+partitioning, Task 03 frames/materials, optional SDF cavity cuts via existing
+subtraction, and SDF foliage/feature representation; preserve ray marching and
+forbid mesh reconstruction. \\
+Caching/regeneration &
+Single generation hash; \code{BiomeTreeCache}; v2 snapshot documents;
+\code{BotanicalLayerConfig} geometry/material separation; v1 botanical core
+seeds/runtime. &
+Separated growth/presentation cache keys; checkpoint cache; stage snapshot
+save/restore; independent layer regeneration; material/palette edits never
+invalidate growth; foliage density edits never regenerate roots; deterministic
+replay from seed. \\
+Validation &
+Numeric validator, 150-entry catalogue, CPU contract tests. &
+Morphology program uniqueness/completeness validation; biological invariant
+tests; lineage tests; environmental response tests; cache invalidation matrix
+tests; SDF conservative bounds tests; performance benchmark plan. \\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Target architecture and ownership}
+\label{sec:architecture}
+%=============================================================================
+
+\subsection{Design principles}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Species morphology is behaviour plus traits.} Data supplies
+  anatomy, proportions, allometry and ranges; typed developmental programs
+  supply the rules that produce species-specific form. Two species may share
+  a helper only if the underlying mechanism is identical; otherwise they
+  select different programs.
+  \item \textbf{One individual, many representations.} A \code{BotanicalPlant}
+  owns one canonical \code{GrowthState}. Stages, SDF skeleton, layer payloads,
+  foliage clusters, features and material bindings are derived
+  representations of that state, not independent reconstructions.
+  \item \textbf{Monotonic structure, evolution not replacement.} Formed nodes
+  and root axes never move; growth appends nodes and thickens living wood.
+  Dead branches, wounds and cavities remain persistent records. Backward stage
+  selection replays from the nearest earlier checkpoint or from the seed, not
+  by inverse-transforming an old tree.
+  \item \textbf{Cheap causal biology.} Each simulation mechanism must have a
+  stated biological role and an affordable deterministic evaluation. Coarse
+  steps, bounded local sampling and analytical fields replace expensive
+  physiological or ecological simulations.
+  \item \textbf{Layer independence where biologically allowed.} Growth writes
+  canonical layer inputs; structural/root changes propagate through the
+  declared DAG; material, palette, season display, representation, LOD and
+  display foliage-density edits do not restart growth or unrelated layers.
+  \item \textbf{SDF-first, no reconstruction.} All solid plant form remains
+  conservative SDF capsules/ellipsoids or existing SDF vegetation primitives.
+  No triangle mesh, QEF, Marching Cubes, Surface Nets or Dual Contouring is
+  used.
+  \item \textbf{Deterministic and inspectable.} Every random decision uses
+  named seeds and stable organ/node identifiers; growth statistics, checkpoints
+  and lineage are inspectable in tools/tests.
+\end{enumerate}
+
+\subsection{Module ownership and integration with the botanical core}
+
+This specification extends the actual landed domain folder
+\fpath{src/world/botanical/} (reconciling Task 02's proposed
+\code{src/world/botany/}). Proposed new sub-owners, each one public type per
+header and a matching \code{.cpp} for non-trivial behaviour:
+
+\begin{longtable}{L{4.2cm}L{1.5cm}L{8.6cm}}
+\caption{Ownership map. All new types are proposed; existing files remain
+unchanged until their implementation phase.}
+\label{tab:ownership}\\
+\toprule
+Component / proposed files & Disposition & Responsibility \\
+\midrule
+\endfirsthead
+\fpath{src/world/trees/} species registry, presets, generator, geometry,
+handler, documents & Reuse + adapter &
+Keep all species IDs, legacy paper presets and v2 documents working. Use
+\code{BotanicalPlantBridge} for legacy snapshots; legacy generator remains
+the default until the new path passes its gates. \\
+\fpath{src/world/botanical/} existing layer, seed, invalidation, plant
+runtime, species catalog, bark/wood profiles & Extend &
+Use actual \code{BotanicalLayerType}, \code{BotanicalLayerConfig},
+\code{BotanicalInvalidation}, \code{BotanicalSeed}, \code{BotanicalPlant},
+\code{BotanicalPlantRuntime} and bark/wood profile hooks. Do not duplicate
+layer enums, seeds or invalidation matrices. \\
+\fpath{src/world/botanical/growth/} &
+New &
+\code{SpeciesMorphologyProfile}, \code{MorphologyProgramSet},
+\code{GrowthSchedule}, \code{GrowthState}, \code{GrowthNode},
+\code{GrowthRootAxis}, \code{GrowthDamageRecord}, \code{GrowthCheckpoint},
+\code{GrowthStep}, \code{GrowthEngine}, program implementations,
+\code{GrowthEnvironment}, \code{GrowthMaterializer}, \code{GrowthCache}. \\
+\fpath{src/world/botanical/growth/programs/} &
+New &
+Species/habit branching, crown, trunk, root and imperfection programs
+(monopodial/excurrent, decurrent, gnarled/reiterative, etc.). \\
+\fpath{src/geometry/procedural/botanical/} (Task 03) &
+Reuse contract &
+Consumes \code{BotanicalSurfaceFrame}, age/season/environment and material
+profile index; never owns growth logic. Growth exports stable segment/organ
+frames and age metadata only. \\
+\fpath{src/world/trees/TreeGeometry.*}, \code{TreeHandler.*},
+\code{Octree} & Reuse + extend &
+Keep capsule union and octree stamp. Extend handler with layer-region
+material partitions and optional cavity subtraction per Task 02/03 without
+changing the legacy overload. No new mesh path. \\
+\fpath{src/world/trees/TreeDocument.*} /
+\fpath{src/world/botanical/BotanicalPlant.cpp} & Extend v3 &
+Store growth configuration, checkpoints, lineage IDs and canonical layer
+outputs in a versioned extension (\code{.vktree} v3 / \code{.vkplant} or
+\code{vulkan-botanical-plant} v2); v2 loads unchanged. \\
+\fpath{src/world/trees/foliage/FoliageSystem.*},
+\code{SdfVegetationSceneBuilder.*} & Reuse + extend &
+Consume \code{FoliageCluster} and Task 02/03 leaf anchors; keep the 80-byte
+card ABI and \code{SDF_PRIM_LEAF_CLUSTER} contract; add botanical leaf/feature
+primitives only through Task 02/03 side tables. \\
+\fpath{src/world/ecology/}, \fpath{src/world/ecosystem/} &
+Read-only input seam &
+Optional coarse environment/crowding samples; do not embed ecological
+simulation in per-tree growth. \\
+\bottomrule
+\end{longtable}
+
+\subsection{End-to-end data flow}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.95cm,
+              text width=3.0cm, fill=blue!5, inner sep=3pt},
+  data/.style={box, fill=green!6},
+  proc/.style={box, fill=orange!8},
+  layer/.style={box, fill=violet!6},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  darr/.style={arr, dashed},
+  lbl/.style={font=\tiny, inner sep=1pt, fill=white}
+]
+\node[data] (species) at (0,5.4)
+  {\textbf{SpeciesMorphologyProfile}\\descriptors + program ids\\+ schedule + allometry};
+\node[data] (plant) at (3.5,5.4)
+  {\textbf{BotanicalPlant}\\id + seed + layer configs\\+ growth stage / age};
+\node[data] (env) at (7.0,5.4)
+  {\textbf{GrowthEnvironment}\\light, wind, water, soil,\\slope, neighbours, space};
+\node[proc] (engine) at (3.5,3.5)
+  {\textbf{GrowthEngine}\\coarse deterministic steps:\\buds, orientation, light, roots, mortality};
+\node[data] (state) at (3.5,1.7)
+  {\textbf{GrowthState + checkpoint}\\stable nodes/axes, damage, reserve,\\stage lineage, content hashes};
+\node[proc] (mat) at (7.8,1.7)
+  {\textbf{GrowthMaterializer}\\materialize layer payloads\\without rerunning growth};
+\node[layer] (layers) at (7.8,-0.1)
+  {\textbf{Botanical layer results}\\A Roots, B Structural, C Surface input,\\D Foliage, E Reproductive};
+\node[proc] (sdf) at (3.5,-0.1)
+  {\textbf{Geometric consumers}\\TreeGeometry union, Task 02 SDF compiler,\\foliage SDF clusters/cards, features};
+\node[proc] (present) at (0,1.7)
+  {\textbf{Presentation / material keys}\\Task 03 frames \& profiles,\\palette, season, LOD, wind};
+\node[data] (cache) at (0,3.5)
+  {\textbf{Cache / documents}\\growth checkpoint cache, layer keys,\\v3 growth block, stage snapshots};
+\draw[arr] (species) -- (engine);
+\draw[arr] (plant) -- (engine);
+\draw[arr] (env) -- (engine);
+\draw[arr] (engine) -- (state);
+\draw[arr] (state) -- (mat);
+\draw[arr] (mat) -- (layers);
+\draw[arr] (layers) -- (sdf);
+\draw[arr] (state) -- (sdf);
+\draw[arr] (state) -- (present);
+\draw[arr] (present) -- (cache);
+\draw[arr] (state) -- (cache);
+\draw[darr] (layers) -- node[lbl,right]{material keys only} (present);
+\draw[darr] (species) -- (present);
+\end{tikzpicture}}
+\caption{Proposed growth pipeline. The growth engine is authoritative for
+temporal morphology; Task 02/03 layers own presentation, material evaluation
+and rendering. Material/season/wind updates never re-enter the growth engine.}
+\label{fig:architecture}
+\end{figure}
+
+\paragraph{Key ownership boundary.} The growth engine's sole job is to advance
+and materialize canonical anatomy. It never touches GPU resources, shader
+uniforms, textures or runtime wind. Its outputs are Vulkan-free plain data
+with stable IDs and hashes, built on content/worker threads.
+
+%=============================================================================
+\section{Species morphology data model}
+\label{sec:morphology}
+%=============================================================================
+
+\subsection{Why not a generic tree generator with different presets}
+
+The current registry already contains per-species values and some distinct
+branches (\code{ClusteredStems} for banana, \code{barkType}, root and foliage
+enums, age style overrides). That is not sufficient: the execution path for
+branching, crown formation, thickening, mortality and roots is identical. To
+meet the requirement that maritime pine, olive and cork oak do \emph{not} share
+identical branching behaviour, this architecture separates two layers:
+
+\begin{enumerate}[nosep]
+  \item \textbf{Morphology descriptors (data):} measurable species traits,
+  proportions, allometry, stage schedules, organ morphology and tolerances.
+  These can be edited, serialized and validated without recompiling.
+  \item \textbf{Morphology programs (behaviour):} named, typed rule programs
+  selected per species that decide where and how new axes form, how buds
+  release, how axes orient, thicken, die or reiterate, and how roots explore
+  soil. These are not scalar weights; each program has its own decision
+  structure and may call shared lower-level geometry/allometry utilities.
+\end{enumerate}
+
+Validation enforces that two botanical species cannot map to the identical
+program set unless their morphological descriptors prove they are distinct
+species with the same architecture (e.g.\ two closely related oaks may share
+a family kernel only when species-specific rule parameters and program
+composition differ). The four required species are deliberately assigned
+different branching programs and different root programs.
+
+\subsection{Core data types (logical contract)}
+
+\begin{lstlisting}[language=C++]
+enum class TrunkProgramId : uint8_t {
+    SingleLeader, DecurrentScaffold, GnarledMultiStem, PseudostemCluster, Count
+};
+enum class CrownProgramId : uint8_t {
+    ConicalExcurrent, DecurrentDome, DenseRounded, UmbrellaFlatTop,
+    GnarledReiterative, WeepingPendulous, Columnar, Count
+};
+enum class BranchingProgramId : uint8_t {
+    PineTieredPolycyclic, CorkSpreadingScaffold, HolmDenseSubapical,
+    OliveGnarledReiterative, GenericDecurrent, LegumeCompound,
+    FastPioneer, Weeping, Columnar, Count
+};
+enum class RootProgramId : uint8_t {
+    DeepTaproot, HeartWithSinkers, ButtressPlate, SurfaceGnarled,
+    ShallowFibrous, LateralSpreading, Count
+};
+
+enum class GrowthAxisKind : uint8_t {
+    Trunk, Leader, Scaffold, Lateral, ShortShoot, Reiteration,
+    BrokenStub, DeadBranch, Count
+};
+enum class BudFate : uint8_t {
+    Dormant, Active, Suppressed, ReleasedEpicormic, Dead, Count
+};
+enum class DamageKind : uint8_t {
+    LeaderLoss, LimbBreak, StubDecay, FrostCrack, BarkWound,
+    CavityStart, Hollow, Count
+};
+
+struct TrunkMorphology {
+    float matureHeightMeters = 10.0f;
+    float trunkHeightFraction = 0.45f;
+    float baseDiameterMeters = 0.45f;
+    float taperExponent = 2.35f;       // pipe-model exponent (species tuned)
+    float curvatureMeters = 0.25f;     // total axis deviations at mature height
+    float twistRadiansPerMeter = 0.0f;
+    float flareRadiusScale = 0.25f;
+    float buttressCount = 0;
+    float forkProbability = 0.0f;      // leader loss / codominance tendency
+    float clusteredStems = 1.0f;
+    float barkRoughnessAgeRate = 0.4f;
+};
+
+struct CrownMorphology {
+    CrownProgramId program = CrownProgramId::DecurrentDome;
+    float crownBaseFraction = 0.35f;   // of mature height, at maturity
+    float maxRadiusMeters = 5.0f;
+    float maxHeightMeters = 6.0f;
+    float radialAsymmetry = 0.06f;
+    float envelopeIrregularity = 0.15f;
+    float shadeTolerance = 0.35f;      // 0 sun-demanding .. 1 tolerant
+    float selfPruningStrength = 0.5f;
+    float reiterationStrength = 0.1f;  // epicormic/sucker response
+};
+
+struct BranchingMorphology {
+    BranchingProgramId program = BranchingProgramId::GenericDecurrent;
+    float apicalDominance = 0.3f;      // bud inhibition strength at leader
+    float apicalInhibitionLength = 0.6f; // normalised distance falloff
+    float lateralReleaseBase = 0.4f;
+    float branchAngleDeg = 50.0f;
+    float branchAngleSpreadDeg = 12.0f;
+    float branchCurvature = 0.15f;
+    float gravitropism = 0.0f;         // + down, - up per species/order
+    float phototropism = 0.5f;
+    int maxOrder = 6;
+    float orderLengthRatio = 0.72f;
+    float orderAngleDeltaDeg = -4.0f;
+    float epicormicBudDensity = 0.05f;
+    float shortShootFraction = 0.0f;
+    float phyllotaxisDeg = 137.5f;     // or whorled rule in program
+    int branchesPerWhorl = 0;
+    float whorlSpacingMeters = 0.6f;
+    float tierHeightFraction = 0.0f;   // pines: pseudo-whorl tiering
+};
+
+struct GrowthStageRule {
+    tree::TreeAgeStage stage = tree::TreeAgeStage::Sapling;
+    float endAgeFraction = 0.04f;      // fraction of species lifespan
+    float heightFraction = 0.34f;      // of mature height at end of stage
+    float trunkDiameterFraction = 0.12f;
+    float crownWidthFraction = 0.25f;
+    float crownHeightFraction = 0.30f;
+    float rootSpreadFraction = 0.30f;
+    float rootDepthFraction = 0.35f;
+    float foliageDensityScale = 0.75f;
+    float deadwoodScale = 0.0f;
+    float cavityScale = 0.0f;
+    float reproductiveMaturity = 0.0f; // 0..1 maturity progress
+    float apicalDominanceScale = 1.0f;
+};
+
+struct GrowthSchedule {
+    float lifespanYears = 200.0f;
+    float matureHeightMeters = 12.0f;
+    float firstReproductionAgeFraction = 0.12f;
+    std::array<GrowthStageRule, tree::kTreeAgeStageCount> stages{};
+    int fixedStepsPerStage = 4;        // bounded coarse biological steps
+};
+
+struct SpeciesMorphologyProfile {
+    std::string speciesId;             // matches BotanicalSpeciesDefinition::id
+    tree::TreeSpeciesId legacyId = tree::TreeSpeciesId::GenericBroadleaf;
+    TrunkMorphology trunk;
+    CrownMorphology crown;
+    BranchingMorphology branching;
+    tree::RootProfile rootShape;       // reuse existing RootProfile fields
+    RootProgramId rootProgram = RootProgramId::LateralSpreading;
+    FoliageParameters legacyFoliage;   // baseline appearance followed by D layer
+    GrowthSchedule schedule;
+    // Natural imperfection tendencies (persistent, seeded events):
+    float leaderLossChance = 0.0f;
+    float limbBreakChancePerStage = 0.0f;
+    float barkWoundChancePerStage = 0.0f;
+    float cavityChancePerStage = 0.0f;
+    float asymWindBias = 0.0f;
+    float asymLightBias = 0.0f;
+    std::uint32_t schemaVersion = 1;
+};
+\end{lstlisting}
+
+\paragraph{Fitting existing code.} Existing \code{TreeSpeciesProfile} stays
+immutable and unchanged for legacy consumers. A built-in
+\code{SpeciesMorphologyProfile} is registered for each of the 30 existing
+species IDs; initially its numeric fields are seeded from the verified
+registry values. \code{BotanicalSpeciesDefinition} is extended with a stable
+morphology profile ID, a program-set signature and validation metadata;
+\code{BotanicalPlant} can carry an optional serialized morphology override
+block. Authored \code{.vktree} documents continue to load as legacy snapshots;
+a v3 growth block references the morphology profile plus per-plant overrides.
+No species ID, enum value or existing field is renamed.
+
+\paragraph{Validation rules.} \code{SpeciesMorphologyValidator} checks:
+finite/positive dimensions; stage fractions strictly increasing; stage
+durations partition the lifespan; height/diameter/crown/root fractions
+monotonic during growth except documented Old/Ancient retrenchment; branch
+order/pipe exponent/angles/root depth in plausible ranges; required programs
+present for tree habit; program IDs differ across distinct architectural
+species; allometry ratios within authored ranges; and no descriptor can ask
+for forbidden geometry (no mesh reconstruction, no negative radii, no NaN).
+Per-plant overrides are validated against the species envelope unless an
+explicit expert mode is chosen.
+
+\subsection{Species morphology dimensions and natural imperfections}
+
+The model represents all required species-specific morphology dimensions
+explicitly:
+\begin{itemize}[nosep]
+  \item \textbf{Overall height and trunk proportions:} mature height range,
+  trunk height fraction, base diameter, taper, crown base height and stage
+  fractions are declared and enforced by allometry.
+  \item \textbf{Crown architecture and silhouette:} the crown program selects
+  conical/excurrent, decurrent dome, dense rounded, umbrella flat-top, gnarled
+  reiterative, weeping or columnar development with a soft envelope and
+  silhouette nodes; asymmetry/irregularity are persistent state fields.
+  \item \textbf{Trunk curvature and taper:} persistent trunk path generated
+  incrementally; curve (sinusoidal/wobble or program-specific kink/helix),
+  lean/asymmetry, twist/fluting, basal flare, buttress ribs and bark transition
+  with age. Nodes never move after birth.
+  \item \textbf{Branch distribution:} phyllotaxis/whorl/tier rules and
+  stage/height distribution determine branch origin; branch order/length/angle
+  are program-driven, not a single attractor cloud.
+  \item \textbf{Branch angles and orientation:} each species program sets
+  angle distributions by order/stage, azimuth pattern, upward/downward
+  curvature, gravitropic sign and phototropic response; branch axes bend
+  gradually within a curvature limit.
+  \item \textbf{Branch thickness and taper:} reuse the existing pipe-model
+  family and \code{ThicknessProfile} parameters; living-parent radii are
+  recomputed bottom-up from descendant leaf area/living axes; dead branches
+  retain their last radius; per-order scales and minimum visible radius apply.
+  \item \textbf{Root architecture:} root program selects deep taproot, heart
+  with sinkers, buttress plate, surface gnarled or shallow fibrous growth with
+  species-specific depth:spread ratios, branching/taper, exposure and buttress
+  rules.
+  \item \textbf{Foliage density and distribution:} stage/light/age-driven
+  \code{FoliageParameters} and organ anchors; existing cluster/whorl/cluster/
+  terminal placement modes are reused but their drivers become biological
+  states (live axis age, light exposure, crown shell), not one global density
+  scalar.
+  \item \textbf{Species asymmetry:} persistent species bias plus wind/light/
+  slope/leader-loss asymmetry fields; asymmetry changes by adding growth on
+  favored sides and mortality on suppressed sides, not by shearing old nodes.
+  \item \textbf{Natural imperfections:} leader loss, forking, broken limbs,
+  torn bark/wounds, frost cracks, knots/burls, cavities/hollows, dead stubs,
+  lean and gnarl are seeded persistent events attached to stable node IDs;
+  their visual severity increases with age and is rendered by existing SDF
+  detail capsules/cavity cuts/material frames.
+\end{itemize}
+
+%=============================================================================
+\section{Biological growth engine and ontogeny}
+\label{sec:growth}
+%=============================================================================
+
+\subsection{Persistent individual state}
+
+The engine operates on one canonical state per individual. The state is
+Vulkan-free, serializable and deterministic.
+
+\begin{lstlisting}[language=C++]
+struct GrowthNode {
+    uint32_t id = 0;                   // stable, monotonic per individual
+    uint32_t parentId = UINT32_MAX;    // stable parent, not array index
+    GrowthAxisKind axisKind = GrowthAxisKind::Lateral;
+    uint16_t branchOrder = 0;
+    uint32_t birthStep = 0;
+    uint32_t birthStageIndex = 0;
+    glm::vec3 position{0.0f};          // normalized space, immutable after birth
+    float baseRadius = 0.01f;
+    float tipRadius = 0.005f;
+    float length = 0.1f;
+    glm::vec3 direction{0,1,0};        // growth direction at birth
+    float storedReserve = 0.0f;        // local shoot vigour/stress memory
+    float lightExposure = 0.5f;        // cached step value
+    bool alive = true;
+    bool dead = false;
+    bool broken = false;
+    bool pruned = false;
+    uint8_t budState = 0;              // BudFate of the terminal bud
+    uint32_t damageMask = 0;
+    uint32_t flags = 0;
+};
+
+struct GrowthRootAxis {
+    uint32_t id = 0;
+    uint32_t parentId = UINT32_MAX;
+    RootClass rootClass = RootClass::Primary;
+    uint16_t order = 0;
+    uint32_t birthStep = 0;
+    glm::vec3 position{0.0f};
+    glm::vec3 tipDirection{0,-1,0};
+    float radius = 0.01f;
+    float length = 0.0f;
+    bool exposed = false;
+    bool alive = true;
+    bool obstacleDeflected = false;
+};
+
+struct GrowthDamageRecord {
+    uint32_t id = 0;
+    DamageKind kind = DamageKind::BarkWound;
+    uint32_t nodeId = 0;
+    float tAlongSegment = 0.0f;
+    float severity = 0.0f;             // 0..1
+    uint32_t step = 0;
+    bool active = true;
+};
+
+struct GrowthState {
+    std::string plantId;
+    std::string speciesId;
+    uint64_t plantSeed = 0;
+    uint32_t engineVersion = 1;
+    uint32_t morphologyProfileHash = 0;
+    uint32_t environmentHash = 0;
+
+    uint32_t step = 0;
+    float ageYears = 0.0f;
+    tree::TreeAgeStage stage = tree::TreeAgeStage::Sapling;
+    float stageProgress = 0.0f;        // 0..1 within current stage
+    float reproductiveMaturity = 0.0f; // 0..1
+    float carbohydrateReserve = 0.5f;  // bounded 0..1, not a carbon model
+    glm::vec3 crownAsymmetry{0.0f};    // persistent XZ bias
+    float crownBaseHeight = 0.0f;
+    float crownRadius = 0.0f;
+
+    std::vector<GrowthNode> nodes;      // stable append-only order by id
+    std::vector<GrowthRootAxis> roots;  // stable append-only order by id
+    std::vector<GrowthDamageRecord> damage;
+    std::vector<uint32_t> stageCheckpoints; // indices into checkpoint store
+};
+\end{lstlisting}
+
+\paragraph{Identity invariants.} IDs are assigned monotonically and never
+reused. \code{parentId} refers to an earlier node ID. Positions and directions
+stay fixed after birth; only radii grow. Dead/broken/pruned nodes remain in the
+state (their SDF/material appearance may change) so lineage and history are
+preserved. Root axes obey the same append-only and stable-parent rules.
+
+\subsection{Deterministic time, steps and stage schedule}
+
+Real trees live for years/decades; simulating every season or year is
+unnecessary for the visual/architectural goals. The engine uses
+\textbf{coarse biological steps}: a fixed number of steps per stage
+(\code{fixedStepsPerStage}, proposed 3--6, LOD-reducible) representing
+ontogenetic intervals, not calendar frames. Age in years is derived from the
+species \code{GrowthSchedule} and stage progress; continuous age in
+\code{[0,4]} maps to stage + within-stage progress via lifespan fractions.
+Environment can change growth increments within a step, but does not make the
+simulation run per frame.
+
+{\small
+\begin{longtable}{L{1.55cm}L{3.2cm}L{10.8cm}}
+\caption{Growth stage semantics. Stage boundaries are species schedule
+targets, not a universal scalar; all later stages evolve from the same state.}
+\label{tab:stages}\\
+\toprule
+Stage & Principal biological events & Visible anatomy \\
+\midrule
+\endfirsthead
+Sapling & Germination/establishment; single leader or initial shoots; root
+initialization (taproot/laterals depending on species); thin juvenile bark;
+no reproduction; low branch orders; high shade/suppression sensitivity. & Short
+stem, low branch count, small crown, fine roots, no flowers/fruit, minimal
+deadwood/cavities, smooth bark. \\
+Young & Rapid height and root exploration; scaffold limb initiation; lateral
+bud release from light and apical dominance; crown framework establishment;
+bark begins fissuring/plate/cork development; first reproductive maturity at
+species threshold. & Taller slender trunk, increasing scaffold hierarchy,
+expanding root system, broader crown, first reproductive organs only when
+mature threshold reached; first suppressed twigs. \\
+Mature & Full structural frame; maximal crown spread/height; pipe-model
+secondary thickening; peak reproduction; strong branch competition and
+self-shading; lower limb self-pruning begins; root system at full extent with
+some buttress/exposure depending on species; bark mature phenotype. & Full
+species silhouette and branch hierarchy, thick trunk/limbs, mature bark/root
+bark, full foliage/clusters, flowers/fruits, sporadic deadwood; no scaling
+distortion. \\
+Old & Height growth slows; radial growth and crown retrenchment; progressive
+lower/inner branch mortality and natural pruning; deadwood collection; larger
+wounds/cavities/hollows; gnarl/twist/fluting; exposed roots and buttress
+development; reproduction remains but may fluctuate; bark roughness/plate
+scale increase. & Wider/heavier trunk, flatter or irregular crown, dead stubs,
+visible cavities/hollows, exposed surface roots, coarser bark, some broken
+limbs, re-sprouting epicormic shoots for capable species. \\
+Ancient & Very slow increments; crown retrenchment/reiteration; extensive
+hollows, scars and deadwood; structural simplification; old bark/cork
+thickness; root exposure/buttressing maximum; sparse patches and epicormic
+resprouting; reproduction reduced or episodic. & Monumental gnarled trunk,
+irregular broken crown with reiteration, many dead limbs/stubs, hollows and
+wounds, maximal root exposure; unmistakably the same individual's accumulated
+history. \\
+\bottomrule
+\end{longtable}
+}
+
+\paragraph{Stage boundaries.} A species \code{GrowthSchedule} stores stage
+end age fractions (of lifespan), height/diameter/crown/root target fractions
+and reproduction maturity at stage boundaries. Proposed default fractions (to
+be authored per species and verified by botanical review, not measured here)
+are roughly: Sapling 0--4\% lifespan, Young 4--14\%, Mature 14--45\%, Old
+45--75\%, Ancient 75--100\%; species values such as long-lived olive stretch
+Mature/Old, fast pioneer birch compresses them. Stage selection in the editor
+targets a stage checkpoint; continuous age interpolates or advances steps to
+the requested point. A request to step backwards does not shrink geometry; it
+loads the earlier checkpoint (or replays from seed) deterministically.
+
+\subsection{Growth step algorithm}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  stepbox/.style={draw, rounded corners=2pt, align=center, minimum height=0.72cm,
+               text width=3.15cm, fill=blue!5, inner sep=2.5pt},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  node distance=0.22cm
+]
+\node[stepbox] (a) {1. Growth inputs\\species morphology, seed, age, env};
+\node[stepbox, below=of a] (b) {2. Resource/vigor budget\\light, water, soil, space, reserve};
+\node[stepbox, below=of b] (c) {3. Primary extension\\leader/trunk program + buds};
+\node[stepbox, below=of c] (d) {4. Lateral branching\\species program, phyllotaxis, tiers};
+\node[stepbox, below=of d] (e) {5. Orientation + light\\gravitropism, phototropism, competition};
+\node[stepbox, below=of e] (f) {6. Thickening + damage\\pipe model, bark, wounds, mortality};
+\node[stepbox, below=of f] (g) {7. Root development\\root program, soil space, exposure, buttress};
+\node[stepbox, below=of g] (h) {8. Reproduction/foliage state\\maturity, clusters anchors, features};
+\node[stepbox, below=of h] (i) {9. Commit step/checkpoint\\state hash, stats, cache};
+\foreach \u/\v in {a/b,b/c,c/d,d/e,e/f,f/g,g/h,h/i}
+  \draw[arr] (\u) -- (\v);
+\end{tikzpicture}
+\caption{Growth step order. Order is fixed for determinism; each sub-step
+reads only declared state and environment samples.}
+\label{fig:step}
+\end{figure}
+
+\paragraph{Resource and vigor proxy.}
+No photosynthesis or hydraulic solver is run. A bounded deterministic
+\textbf{vigor} value drives elongation, bud release and reserve:
+\begin{align}
+  V &= V_{\text{stage}} \cdot
+       \bigl(0.35 + 0.65\,(0.4\,M + 0.3\,S + 0.2\,A + 0.1\,L_{\text{norm}})\bigr)
+       \cdot C \cdot H \\
+  B_{\text{step}} &= \min\!\left(B_{\max},\;
+       V \cdot \text{speciesGrowthRate} \cdot (1 - \text{ageSlowdown})\right)
+\end{align}
+where $M$ is moisture availability, $S$ soil quality, $A$ available space,
+$L_{\text{norm}}$ light, $C$ neighbour competition attenuation, $H$ health
+(from damage/stress), bounded in $[0,1]$; reused conceptually from
+\code{TreeGrowthEnvironment::sampleVigor}. Allocation fractions per species/
+stage split the budget among leaders, laterals, radial growth and roots. The
+reserve is a bounded scalar (0..1) that enables epicormic resprouting after
+damage and buffers one poor step; it is not a carbon accounting claim. This
+gives coherent biological responses at a tiny cost and is explicitly
+preferred to expensive physiology without demonstrated benefit.
+
+\paragraph{Step implementation pseudocode.}
+
+\begin{lstlisting}[language=C++]
+void GrowthEngine::step(GrowthState& s, const GrowthInputs& in) {
+    const SpeciesMorphologyProfile& m = in.morphology;
+    StepContext ctx = evaluateEnvironmentAndVigor(s, in); // cached fields
+    // 1. Primary axis / leader program (depends on m.trunk + crown program)
+    extendPrimaryAxis(s, m, ctx);
+    // 2. Species-specific lateral branching program
+    releaseBudsAndAddBranches(s, m, ctx);
+    // 3. Bend only newly active shoots; existing wood stays fixed
+    orientNewGrowth(s, m, ctx);
+    // 4. Seasonal/damage pruning after current shoot set is known
+    evaluateBranchMortality(s, m, ctx);
+    appendPersistentDamageEvents(s, m, ctx);
+    // 5. Pipe-model radii over living axes; dead branches frozen
+    updateRadii(s, m, ctx);
+    // 6. Coupled below-ground development
+    growRoots(s, m, ctx);
+    // 7. Reproductive maturity + feature/foliage state (not geometry here)
+    updatePhenologyAndCrownState(s, m, ctx);
+    advanceAgeAndStage(s, m, ctx);
+    s.step++;
+}
+\end{lstlisting}
+
+\paragraph{Natural imperfections and wounds.} During each step, deterministic
+hash events keyed by \code{(plantSeed, step, programId, nodeId)} may trigger
+leader loss, limb breakage at a weak axis, bark wound, frost crack or knot.
+The event creates/updates a \code{GrowthDamageRecord} attached to a stable
+node ID. Its consequences follow biology:
+\begin{itemize}[nosep]
+  \item leader loss releases nearby laterals or a codominant shoot according
+  to the branching program (pines develop a forked/irregular top; oaks spread;
+  olive reiterates strongly);
+  \item broken limbs become \code{BrokenStub} segments with exposed wood;
+  decay can enlarge a cavity only in Old/Ancient and only at wounded/dead
+  nodes;
+  \item bark wounds/stripping (including cork-oak cork harvest scars) alter
+  bark age/roughness and can become cavities in old age;
+  \item knots/burls correspond to historical branch suppression or wounds and
+  grow with trunk radius; they generate persistent trunk detail capsules in
+  the existing \code{TreeSegmentKind::Knot} path.
+\end{itemize}
+Imperfections are never re-rolled independently at a later stage; once an
+event occurred it remains part of the individual's state.
+
+\subsection{Thickening, taper and bark progression}
+
+Radii are computed from the \emph{existing} pipe-model logic
+(\code{TaperFunction::PipeModel}/\code{DaVinci}, \code{pipeExponent},
+\code{branchOrderRadiusScale}), applied to the living descendant leaf/axis
+structure of the persistent tree. This is biologically coherent (a parent
+supports the conductive area of its descendants) and reuses existing code.
+Additional rules:
+\begin{itemize}[nosep]
+  \item dead/broken branches stop contributing to pipe flow and freeze their
+  radius (optional slight decay/thinning for broken stubs);
+  \item baseline secondary-growth offset/sapwood fraction is represented in
+  the node radius trend, with species taper shapes; no annual ring geometry is
+  generated per year;
+  \item basal flare/buttress radius increases with trunk cross-section/stage
+  and species \code{TrunkMorphology}; buttress rib capsules grow in count/
+  radius/height with age and wind exposure;
+  \item bark state (roughness, fissure depth, cork thickness, plate scale,
+  peeling, twist) is derived from stage/age and damage metadata and consumed
+  by Task 02 C layer/Task 03 material profiles; live tree geometry never
+  rescales uniformly to fake age.
+\end{itemize}
+
+\subsection{Branch mortality, natural pruning and reproduction}
+
+\paragraph{Mortality.} A branch is more likely to die/suppress when its
+\code{lightExposure} is below species compensation threshold, it is an old
+lower-order limb in a species that self-prunes, its parent has lost dominance,
+or a damage event affects it. Mortality is evaluated per step with explicit
+species rules:
+\begin{itemize}[nosep]
+  \item Maritime pine: strong lower-whorl self-pruning and persistence of
+  short dead stubs; crown stays high and clean.
+  \item Holm oak: dense rounded lower crown persists; inner shaded twigs die
+  gradually; dead lower limbs uncommon until old age.
+  \item Cork oak: spreading scaffold limbs retained longer; old trees shed
+  some lower limbs and form deadwood/hollows; cork survives fire/resprout
+  tendencies represented through epicormic release.
+  \item Olive: low mortality of gnarled scaffold limbs, frequent short-shoot
+  turnover, strong epicormic/sucker reiteration after damage; sparse crown.
+\end{itemize}
+Dead branches remain as dead/broken segments for a species/stage retention
+period, then may become detached/broken stubs; never delete history silently.
+
+\paragraph{Natural pruning} is the biological outcome of low light plus
+branch-order/stage rules: foliage anchor placement excludes dead/broken axes,
+and crown base height rises as lower branches die. Separate from damage,
+natural pruning leaves a persistent dead stub/dead branch record so the
+morphology is coherent and inspectable.
+
+\paragraph{Reproductive maturity.} \code{reproductiveMaturity} starts at 0 and
+rises with developmental progress once age/height thresholds are met
+(species-specific, e.g.\ pines later than olives/oaks; age stage \code{Old}
+may reduce vigour). Feature generation only occurs when
+\code{reproductiveMaturity >= 1} and the layer is enabled, on living axes of
+appropriate order/light/position, using the existing
+\code{BotanicalFeatureProfile}, season windows, persistence and dioecy flags
+(now actually consumed). Flowers/Fruits use Task 02 E1/E2 records and existing
+\code{BotanicalFeature} proxies/SDF presentation; generation is deterministic
+from state and season.
+
+\subsection{Stage transition and identity preservation}
+
+\begin{enumerate}[nosep]
+  \item Start from seed: create root/leader nodes at normalized origin with
+  stage Sapling, age 0, birth positions fixed.
+  \item Run coarse steps until each stage's biological target (age fraction
+  plus structural thresholds) is reached; store a compact
+  \code{GrowthCheckpoint} at each stage boundary.
+  \item Further stages extend the same state: append nodes at active tips,
+  add roots, thicken living ancestors, mark mortality/damage and update
+  reproductive/foliage states. Existing node IDs/positions are preserved
+  exactly; radii of living nodes are non-decreasing unless the node is
+  explicitly damaged/broken; dead/broken nodes persist.
+  \item A requested stage/age is served by the latest checkpoint at or before
+  the target plus deterministic steps; if a checkpoint was not stored, replay
+  from seed is guaranteed deterministic. No stage is computed by mutating
+  scalar multipliers on an unrelated fresh tree.
+  \item Comparison of stages uses the same \code{plantSeed}, morphology
+  profile and environment; stages are ordered snapshots from one ontogeny.
+  Reversing to an earlier stage restores the earlier checkpoint; it never
+  edits later state in place.
+\end{enumerate}
+
+%=============================================================================
+\section{Branching and crown development}
+\label{sec:branching}
+%=============================================================================
+
+\subsection{Unified bud/orientation kernel, species-specific decision programs}
+
+The engine shares only low-level utilities (vector math, allometry, light
+sampling, node append, pipe radius assignment). The actual branching decisions
+are implemented by distinct \code{BranchingProgramId} programs. Each program
+implements:
+\begin{itemize}[nosep]
+  \item bud initiation and phyllotaxis (spiral/alternate/opposite/whorled),
+  \item apical dominance and lateral release rules,
+  \item branch angle, azimuth, orientation and curvature changes,
+  \item order/length/thickness allocation and max-order limits,
+  \item epicormic/short-shoot/reiteration behaviour,
+  \item mortality/self-pruning policy and crown envelope shaping.
+\end{itemize}
+
+\paragraph{Apical dominance as a real causal rule.} For each active leader/
+shoot, a bud's release probability is suppressed by the nearest active axis:
+\begin{equation}
+  P_{\text{release}}(b) =
+  \operatorname{clamp}\!\Big(
+    R_{\text{species}}(\text{order}, \text{age}, \text{stage}) \cdot
+    L_{\text{light}}(b) \cdot
+    \bigl(1 - D_{\text{species}} \cdot e^{-d(b,\text{apex})/\lambda}\bigr)
+    + \text{damage/release term},\; 0.05,\; 0.98
+  \Big)
+\end{equation}
+where $D_{\text{species}}$ is apical dominance strength, $\lambda$ its
+inhibition length, and $L_{\text{light}}$ a bounded local light exposure.
+This replaces the current length-only \code{apicalDominance} shortcut. Species
+differ in $D$, release schedule, phyllotaxis and bud types (e.g.\ pines have
+whorled lateral buds and strong leader; olive releases epicormic/short shoots
+widely; oak scaffold branching follows alternate/spiral buds and subapical
+release).
+
+\paragraph{Light competition and self-shading.} A coarse deterministic
+\code{CrownLightField} (bounded by the species crown bounding box, cell size
+proportional to crown radius; optional per-step rebuild) accumulates a leaf-
+area/occupancy proxy from active foliage clusters/shoots. Light exposure at a
+bud is evaluated from a small fixed set of sky/sun directions using bounded
+ray/occupancy accumulation or an analytic crown-surface/elevation proxy; the
+baseline uses the existing \code{TreeGrowthEnvironment::sampleLight} plus the
+existing \code{AttractorField::crownSurfaceMetric}-style envelope and local
+node density from \code{TreeSpatialGrid}. No radiative-transfer simulation is
+run. Light exposure drives:
+\begin{itemize}[nosep]
+  \item bud release and elongation (low light suppresses interior buds),
+  \item phototropic bias of new shoots (bounded turn toward light),
+  \item branch mortality/natural pruning (low light),
+  \item crown asymmetry tracking (gaps/shaded sectors),
+  \item foliage density distribution (sun/shade cluster weights in D).
+\end{itemize}
+
+\paragraph{Orientation.} For each new segment of axis $a$ with direction
+$\mathbf{d}$:
+\begin{equation}
+  \mathbf{d}' = \operatorname{normalize}\!\left(
+    \mathbf{d} + w_g \mathbf{g} + w_p \mathbf{L} +
+    w_c \mathbf{c} + \mathbf{n}_\text{rule}
+  \right)
+\end{equation}
+then clamped to a maximum angular change per segment/length
+(\code{branchCurvature}) so branch shape evolves smoothly without kinks.
+Gravitropism sign/strength is species and organ-specific (pine leaders
+negative/upward, laterals near horizontal/up-curving; oak limbs droop slightly
+then curve up; olive gnarled axes have mixed orientation and torsion; weeping
+species have positive gravity for peripherals). Species rules provide
+periodic/azimuthal orientation terms (e.g.\ pine whorl tiers; oak alternate
+spiral; olive irregular). Phototropism uses the light vector; competition uses
+local density/space repulsion; all are bounded.
+
+\paragraph{Branch hierarchy and thickness.} Order 0 is the trunk/leader
+program; scaffolds order 1; lateral orders increase at forks and are capped by
+species \code{maxOrder}. \code{orderLengthRatio}, \code{orderAngleDeltaDeg}
+and \code{ThicknessProfile::branchOrderRadiusScale} control allometry. Pipe
+model radii are applied bottom-up after each growth step to all living
+ancestors; dead branches freeze. This preserves the existing radius/taper
+mechanism while making branch hierarchy species-specific.
+
+\paragraph{Crown expansion and shape.} A species crown program defines a soft
+target envelope as a function of stage/age (height, radius, crown base,
+silhouette family, asymmetry/irregularity) and a fill rule:
+\begin{itemize}[nosep]
+  \item \textbf{Conical/excurrent:} leader dominates; lateral whorls shorten
+  upward; lower whorls die as crown lifts; old crown flattens with gaps.
+  \item \textbf{Decurrent spreading:} leader weakens/replaced by several
+  scaffolds; wide branch angles; dome/irregular outline; old crown flattens
+  and spreads or retrenches.
+  \item \textbf{Dense rounded:} short internodes, many subapical shoots,
+  compact dark crown; lower persistence; shade-tolerant interior.
+  \item \textbf{Gnarled reiterative:} irregular scaffold directions, short
+  spurs, twisting axes, epicormic reiteration from old limbs/trunk; gaps and
+  asymmetric silhouette are normal.
+  \item \textbf{Umbrella flat-top, weeping, columnar:} separate crown programs
+  for stone pine, willow, cypress etc., reusing same kernel with dedicated
+  rules.
+\end{itemize}
+Envelope is a soft constraint: branch length/angle choices sample inside it,
+but statements use actual light/competition/crown occupancy rather than
+scaling an ellipsoid; old/Ancient retrenchment reduces active crown shell and
+initiates reiteration where the species supports it.
+
+\subsection{Species-specific branching programs (required contrast)}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Proposed branching programs for the four worked species. Program IDs
+are algorithmic selections, not scalar presets; no two share identical
+branching behaviour.}
+\label{tab:branchprograms}
+\begin{tabularx}{\linewidth}{L{1.7cm}L{2.0cm}L{2.2cm}L{2.6cm}L{2.8cm}Y}
+\toprule
+Species & Program & Buds/phyllotaxis & Dominance/release & Orientation/curvature & Mortality/crown \\
+\midrule
+Maritime pine & \code{PineTieredPolycyclic} & Whorled lateral buds at shoot
+flushes; auxiliary buds along shoot; strong terminal bud. & Strong apical
+dominance on leader; laterals released in tiers near apex; leader loss
+releases 1--2 competing laterals; epicormic buds on trunk after wound/light. &
+Leader mostly vertical; laterals near horizontal then up-curving tips;
+phototropic; acute angle 40--55$^\circ$; moderate curvature. & Strong lower-
+whorl self-pruning leaving stubs; conical young/mature, flatter irregular old
+crown with deadwood. \\
+Cork oak & \code{CorkSpreadingScaffold} & Alternate/spiral axillary buds;
+subapical buds; robust epicormic buds on trunk/limbs. & Moderate apical
+dominance in sapling, weakening to decurrent multi-scaffold; wide angle
+50--70$^\circ$; epicormic release after damage/fire-like wound. & Upward
+curving spreading limbs; varied azimuth; moderate twist/curvature; cork
+weight/gnarl increases with age. & Retains large limbs; self-prunes shaded
+interior slowly; old dead limbs/hollows; broad dome/irregular umbrella. \\
+Holm oak & \code{HolmDenseSubapical} & Dense alternate buds + many short
+subapical shoots; high bud reserve; shade-tolerant. & Moderate dominance,
+early dense scaffold; high lateral release at moderate light; compact
+internodes. & Tight to moderate angle 45--60$^\circ$; strongly ramified
+rounded crown; upward phototropic outer shell. & Lower branches persist in
+dense crown; gradual interior twig mortality; old rounded crown with deadwood
+mostly hidden. \\
+Olive & \code{OliveGnarledReiterative} & Irregular/opposite-decussate buds +
+short spurs + abundant epicormic/sucker buds; weak apical dominance. & Low
+dominance; frequent release along old wood; frequent short shoots; strong
+reiteration from trunk/limbs after damage. & Wide/variable angles
+55--85$^\circ$ with high curvature/twist; gnarled multi-directional scaffold;
+some dropping limbs curving up. & Sparse irregular crown; short shoot turnover
+and limb survival; old hollows/gnarl and sprouts; persistent low crown. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Crown asymmetry.} Persistent state \code{crownAsymmetry} combines
+species baseline, environment biases (wind/light/slope) and leader-loss/
+pruning history. Growth on the favored side gets more active buds/longer
+shoots; shaded/damaged side suffers mortality; new nodes never move old wood.
+This yields a coherent asymmetric crown across stages instead of a new
+random asymmetry scalar each stage. Asymmetry is measurable as crown centroid
+displacement and silhouette imbalance.
+
+%=============================================================================
+\section{Root development}
+\label{sec:roots}
+
+\subsection{Root state and architectural programs}
+
+Root development is not a cosmetic tail generated after the shoot. It is a
+persistent, coupled subsystem of the same individual. It reuses the existing
+\code{RootArchitecture} enum values (Taproot, Heart, Lateral, Surface,
+Buttress, Fibrous), \code{RootMode} (UndergroundOnly, VisibleOnly, Both),
+\code{RootProfile} ranges and existing \code{RootNode}/\code{TreeSegment}
+output types, but replaces the shared chain loop with species-selectable root
+programs. Fine-root biomass is carried as a coarse occupancy/density scalar
+(and optional future hero-LOD cluster proxies), not as hundreds of geometric
+nodes; this keeps budgets bounded and matches the existing 512-node cap.
+
+\begin{lstlisting}[language=C++]
+enum class RootClass : uint8_t { Primary, Secondary, Taproot, Sinker,
+                                 Surface, Buttress, FineProxy, Count };
+
+struct RootGrowthState {
+    std::vector<GrowthRootAxis> axes;   // coarse skeleton axes, stable ids
+    std::vector<GrowthDamageRecord> rootDamage;
+    float fineRootDensity = 0.0f;       // scalar uptake/occupancy proxy 0..1
+    float rootToShootRatio = 0.25f;
+    float occupiedSoilVolume = 0.0f;    // normalized estimate for allocation
+    uint64_t rootSpaceKey = 0;          // soil/obstacle input hash
+};
+
+struct RootProgramInputs {
+    const SpeciesMorphologyProfile& morphology;
+    const GrowthState& shoot;           // live leaf/axis structure + reserve
+    const SoilSpaceSample& soil;        // depth, water table, compaction,
+                                        // rock fraction, slope, erosion
+    const GrowthEnvironmentSample& env;
+    const GrowthStepContext& step;
+};
+\end{lstlisting}
+
+\subsection{Root growth algorithm}
+
+Each growth step allocates a bounded fraction of the vigor/resource budget to
+roots based on species root-to-shoot target and stage. Root growth proceeds
+from active tips and dormant root primordia:
+\begin{enumerate}[nosep]
+  \item \textbf{Annual/step extension.} Active primary/taproot and lateral tips
+  extend by a profile-dependent length increment bounded by soil space and
+  step budget. New nodes are appended with immutable birth positions and stable
+  IDs.
+  \item \textbf{Branching.} A root program selects lateral/sinker initiation
+  from position along the parent, soil heterogeneity, moisture/space gradients
+  and order rules. Example: taproot program grows a dominant vertical axis
+  and sparse horizontal laterals; heart program grows strong laterals and
+  downward sinkers; buttress program adds thick surface/plate roots; surface
+  program emphasizes shallow radial spreading and twisting.
+  \item \textbf{Orientation fields.} Direction blends programmed
+  gravitropism (positive downward for taproots/sinkers, weaker for surface
+  roots), hydrotropism (moisture gradient, bounded), thigmotropic/obstacle
+  deflection (bedrock/compaction/neighbour-root exclusions) and species twist.
+  Changes are smooth per segment; roots never move after formation.
+  \item \textbf{Soil constraints.} An analytic \code{SoilSpaceSample} provides
+  depth to bedrock/water table, compaction, rock fraction, slope normal,
+  erosion rate, and available soil volume. A root crossing an impenetrable
+  boundary is clamped/deflected and diverted laterally; high compaction and
+  shallow soil reduce effective depth and increase lateral branching; very
+  wet/anoxic layers limit depth unless species tolerance allows. This is a
+  bounded deterministic geometry test, not a soil water PDE.
+  \item \textbf{Root branching/taper.} Root radii use the same pipe/allometric
+  family scaled for roots; parent root radius increases with descendant
+  root/leaf support; order radius scales and minimum SDF representable radius
+  apply. Fine-root density affects uptake vigor and is capped.
+  \item \textbf{Exposed roots, buttress and root collar.} Surface exposure is
+  driven by stage/age, species exposure tendency, soil erosion and slope:
+  programmed surface lateral roots begin above ground or emerge over time as
+  the root collar expands and erosion lowers the local soil surface. Cork oak
+  and olive increase exposed/buttressed root geometry strongly in Old/Ancient;
+  pine mostly keeps a deep taproot and occasional shallow laterals. Buttress
+  ribs reuse the existing \code{TreeSegmentKind::Buttress} detail capsules
+  generated by the root/trunk collar program, with counts/heights tied to
+  trunk radius, age, wind load and species.
+  \item \textbf{Detection in SDF and export.} Coarse root axes become
+  \code{RootNode} chains and \code{TreeSegment} records with \code{Root} or
+  \code{ExposedRoot} kinds; they join the tree capsule union, documents and
+  Task 02 layer A. Root modes select only which generated roots are
+  materialized/presented; switching mode is a layer-presentation change, not a
+  biological regrowth.
+\end{enumerate}
+
+\paragraph{Coupling and independence.} Root allocation reads the
+\emph{biological} leaf/axis capacity of \code{GrowthState} (which is computed
+from morphology, stage and growth environment), not cosmetic display fields
+such as \code{FoliageParameters.density}, palette, leaf material or
+\code{BotanicalLayerConfig} foliage placement overrides. Therefore:
+\begin{itemize}[nosep]
+  \item changing foliage display density/size/palette/material never
+  regenerates roots (explicit requirement);
+  \item changing root presentation mode, root material or root seed for
+  additional presentation scatter does not regenerate the shoot unless the
+  soil/collar contract changed;
+  \item changing soil inputs, morphological root program, individual seed,
+  growth stage/age or genuine growth vigor does regenerate/replay the coupled
+  root and shoot growth as declared.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Root programs for the worked species mapped to existing architecture
+enums and verified baseline root settings.}
+\label{tab:rootprograms}
+\begin{tabularx}{\linewidth}{L{1.6cm}L{1.8cm}L{2.2cm}L{2.6cm}L{4.1cm}}
+\toprule
+Species & Program & Existing enum & Verified baseline (source) & Development rules \\
+\midrule
+Maritime pine & \code{DeepTaproot} & Taproot, Both & depth .68, spread .58,
+density .52, primary 5, secondary .62, fine .40, exposure .10, downward .68 &
+Taproot elongates strongly in Sapling/Young unless blocked; lateral roots
+emerge in upper soil; shallow/compacted soil triggers lateral takeover;
+minimal surface exposure; deep drought access. \\
+Cork oak & \code{ButtressPlate} & Buttress, Both & depth .42, spread .98,
+density .65, primary 7, secondary .85, fine .55, exposure .45, buttress flare
+.55/height .30, twist .35, downward .45 &
+Early taproot/heart framework; wide lateral roots; strong basal buttress ribs
+from Young onward; exposed roots increase with Old/Ancient, slope erosion and
+wind load; broad drought-foraging spread. \\
+Holm oak & \code{HeartWithSinkers} & Heart, Both & depth .50, spread .78,
+density .55, primary 5, secondary .72, fine .50, exposure .22, buttress flare
+.25/height .18, downward .55 &
+Strong descending heart/sinker roots plus dense laterals and high fine-root
+proxy; moderate surface exposure; persists in rocky/shallow soils by
+branching around obstacles. \\
+Olive & \code{SurfaceGnarled} & Surface, Both & depth .25, spread 1.00,
+density .70, primary 8, secondary .80, fine .45, exposure .85, buttress flare
+.35/height .25, twist .65, downward .10 &
+Shallow widely spreading twisted surface roots; low downward bias; high
+exposure from Young/Old; gnarled forks and surface anchoring; responds to slope
+and rocky pockets; deep roots only if soil permits. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=============================================================================
+\section{Environmental influence model}
+\label{sec:environment}
+%=============================================================================
+
+\subsection{Optional, controllable and deterministic inputs}
+
+All environmental influences are optional. The legacy \code{TreeGenerator}
+remains unchanged and disabled-environment output stays bit-identical for
+existing presets. The growth engine's environment is a plain-value snapshot
+(\code{TreeGrowthEnvironment} reused and extended with default-neutral fields;
+new composite type \code{GrowthEnvironment}) sampled deterministically at
+growth steps. No live GPU/weather/scene mutable state is read inside a
+background generation call; scene-level inputs are copied into the snapshot at
+request time.
+
+\begin{lstlisting}[language=C++]
+struct SoilSpaceSample {
+    float depthMeters = 1.0f;           // available soil depth to bedrock
+    float waterTableDepthMeters = 3.0f;
+    float compaction = 0.0f;            // 0..1
+    float rockFraction = 0.0f;          // 0..1
+    float erosionRate = 0.0f;           // 0..1, exposes surface roots
+    glm::vec3 terrainNormal{0.0f, 1.0f, 0.0f};
+};
+struct NeighbourCompetitionSample {
+    glm::vec3 direction{0.0f};          // world direction toward competitor
+    float canopyCrowding = 0.0f;        // 0..1 at this plant location
+    float rootCrowding = 0.0f;          // 0..1
+    float distanceMeters = 0.0f;
+};
+struct GrowthEnvironment {
+    bool enabled = false;
+    tree::TreeGrowthEnvironment legacy; // existing light/wind/moisture/soil/
+                                        // space/neighbour/terrain fields
+    SoilSpaceSample soil;
+    std::array<NeighbourCompetitionSample, 8> neighbours{}; // bounded coarse
+    uint32_t neighbourCount = 0;
+    float sunAzimuthRadians = 0.0f;
+    float sunElevationRadians = 1.0f;
+    float slopeExposure = 0.0f;         // derived/authorable 0..1
+    float soilDepthScale = 1.0f;
+    float availableGrowingSpace = 1.0f; // 0 cramped .. 1 open
+    bool lightEnabled = true;
+    bool windEnabled = true;
+    bool waterEnabled = true;
+    bool soilEnabled = true;
+    bool neighboursEnabled = true;
+    bool spaceEnabled = true;
+};
+\end{lstlisting}
+
+\paragraph{Causal pathways and normalization.} Each input maps to named
+biological processes; no input silently alters unrelated morphology:
+
+\begin{longtable}{L{2.35cm}L{4.5cm}L{7.0cm}}
+\caption{Environmental inputs, causal effects and determinism. All fields are
+bounded and evaluated only at growth steps.}
+\label{tab:envpaths}\\
+\toprule
+Input & Primary biological effect & Species/limits and implementation \\
+\midrule
+\endfirsthead
+Sunlight direction/intensity & Phototropism of new shoots; crown asymmetry;
+light-dependent bud release; lower/inner branch mortality; foliage sun/shade
+distribution. & Sample fixed sun+sky directions against coarse crown occupancy;
+species phototropism/shade tolerance. Not a radiative-transfer simulation. \\
+Wind direction/intensity & Persistent lean/asymmetry of new growth; branch
+breakage probability; thicker/broader buttress and root reinforcement on
+exposed sides; crown flagging. & Bounded exposure scalar + direction; separate
+from GPU wind animation; no aerodynamic solver. \\
+Water availability / moisture & Vigor and elongation; drought reduces bud
+release/leaf area; root growth favors moisture (bounded hydrotropism); death
+of weak branches under prolonged stress; species drought tolerance. & Scalar
+moisture plus optional coarse gradient from environment samples; no water
+transport PDE. \\
+Soil quality/depth/compaction & Soil quality drives vigor; depth limits
+taproot/sinker extension; compaction/rock deflect roots and increase lateral
+branching; water table limits depth; erosion exposes roots. & Deterministic
+analytic envelope tests at root tips; no voxel soil simulation. \\
+Slope / terrain normal & Downhill bias of root exploration and erosion
+exposure; uphill/downhill asymmetry of buttress/anchorage; slight trunk lean
+and crown adaptation; slope water runoff proxy. & Terrain normal + slope
+scalar; species root program modulation; bounded values. \\
+Neighbouring vegetation competition & Shade from neighbours suppresses
+lower/side buds; root competition reduces effective water/soil/space;
+asymmetry away from crowding; available growing space limits crown/root
+spread. & At most 8 local competitor samples or read-only coarse fields from
+existing vegetation/ecosystem systems; never simulate neighbours inside tree
+growth. \\
+Available growing space & Soft boundary/repulsion for crown and roots;
+pruning/asymmetry when constrained; reduced vigor if severely restricted. &
+Normalized 0..1 (or bounded metres) per layer; affects new growth and soft
+target, never moves old nodes. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Deterministic sampling.} Environment sampling uses existing
+\code{TreeGrowthEnvironment::sampleLight/sampleWind/sampleVigor} helpers
+(bounded Perlin fields, no random state) plus analytic soil/space/neighbour
+queries. If scene systems such as \code{EcosystemField},
+\code{EcologicalRenderSnapshot}, terrain/soil/climate fields are available,
+they provide read-only samples copied into the snapshot; otherwise explicit
+authoring controls are used. Neutral defaults (enabled false, or explicit
+default values) preserve deterministic legacy-like behavior for equivalent
+morphology.
+
+\paragraph{Control and provenance.} Environment block is stored in the
+botanical plant/growth document and UI; toggling drivers or changing values
+updates the growth key only for driver fields that affect growth. Shading-only
+environment (moisture wetness, snow, seasonal tint) belongs to Task 03
+material/instance state and does not force growth replay. A coarse quantization
+bucket may key runtime material cache, but growth inputs use exact serialized
+values (with stable float hashing) because small differences can affect
+structure. The model avoids expensive simulations by construction: bounded
+samples per step, no per-year/time-step loop, no fluid/soil PDE, no per-frame
+growth.
+
+%=============================================================================
+\section{Growth-stage transitions and developmental comparison}
+\label{sec:stages}
+
+\subsection{Transition criteria}
+
+A stage transition occurs when the individual's biological development reaches
+the next \code{GrowthStageRule} target. To avoid brittle dependence on a
+single scalar, the schedule combines:
+\begin{equation}
+  \text{stage reached when}\quad
+  a \ge f_{\text{end}} \cdot \text{lifespan}
+  \;\land\;
+  h/h_{\text{mature}} \ge \phi_h
+  \;\land\;
+  d/d_{\text{mature}} \ge \phi_d
+\end{equation}
+with crown/root targets and reproductive maturity as secondary checks; if
+environmental stress prevents a target within a stage step cap, the engine
+still advances deterministically after the maximum step budget with a recorded
+stunted-growth warning/flag rather than looping unboundedly. Proposed stage
+target values are authored per species (default generic fractions in
+\Cref{tab:stages}); these are design targets to be calibrated against the
+validation suite and regional botanical references, not measurements.
+
+\paragraph{Ordering and retrenchment.} All stages are monotonic in the
+following senses:
+\begin{itemize}[nosep]
+  \item node/root IDs and birth positions are preserved; old nodes are never
+  moved, deleted or uniformly scaled;
+  \item living trunk/limb radii are non-decreasing (except explicit
+  damage/broken shortening); height normally increases, plateauing in
+  Old/Ancient;
+  \item crown radius/height increase through Mature; Old/Ancient may decrease
+  effective live crown (retrenchment) while total tree dimensions/trunk
+  diameter/root exposure/cavities/deadwood increase;
+  \item foliage density may decline in Ancient (reduced live crown) while
+  structural deadwood/cavities increase; reproductive maturity may plateau or
+  decline episodically;
+  \item stage selection is deterministic; backward navigation restores an
+  earlier checkpoint/replays from seed.
+\end{itemize}
+
+\subsection{Checkpoint format, serialization and comparison}
+
+\begin{lstlisting}[language=C++]
+struct GrowthCheckpoint {
+    uint32_t schemaVersion = 1;
+    uint64_t growthKey = 0;         // species+profile+seed+env+stage+age
+    uint32_t stageIndex = 0;
+    uint32_t step = 0;
+    float ageYears = 0.0f;
+    float stageProgress = 0.0f;
+    uint64_t stateHash = 0;         // explicit-field FNV-1a of GrowthState
+    GrowthState state;              // compact but complete canonical state
+    // Derived geometry is NOT stored here; materialize deterministically.
+};
+\end{lstlisting}
+
+\code{GrowthCheckpoint}s at stage boundaries (and optional age buckets) are
+held in an immutable checkpoint cache keyed by \code{GrowthConfigKey}
+(species id, morphology profile content hash, plant seed, environment hash,
+engine version, target stage/age, growth LOD if any). Serialization stores the
+authored species/profile reference, seed, environment config, growth stage
+and the latest/saved checkpoint(s); derived layer geometry/SDF/material caches
+are rebuilt on load and not treated as source data (Task 09 principle and
+Task 02 contract). Legacy \code{.vktree} v2 snapshots remain loadable as baked
+assets without resuming growth; if the user wants to continue growing an
+imported v2 tree, it is converted to a new individual seed/stage under an
+explicit action, never silently mutated.
+
+\paragraph{Comparison workflow.} Comparing developmental stages uses one
+\code{(species, morphologyProfile, plantSeed, environment)} and requests
+S\={a}pling/Young/Mature/Old/Ancient outputs. Because checkpoints come from one
+simulation, earlier structures are visibly embedded in later ones; the UI/tool
+can overlay IDs/lineage and metrics. Changing material, season display,
+foliage display density or LOD never changes the biological growth key, so
+side-by-side stage comparisons do not accidentally mix different growth
+configurations.
+
+\paragraph{Why stages are not post-generation scalars.} The verified
+\code{TreeAgeProfile} approach multiplies trunk/crown/branch/foliage values and
+re-generates from the seed; two stage renders can be as unrelated as two
+different seeds with similar settings. Our engine's stages are cumulative
+growth checkpoints of one individual:
+\begin{itemize}[nosep]
+  \item Sapling is a strict ancestor subgraph (by stable IDs) of Young,
+  Mature, Old and Ancient; its geometry positions appear identically in later
+  outputs;
+  \item Mature contains sapling + young branch/root architecture plus
+  thickening and reproductive structures;
+  \item Old/Ancient retain dead/broken/cavity history and add retrenchment/
+  reiteration rather than replacing the crown with a scaled ellipsoid;
+  \item changing species/morphology program or seed starts a new individual;
+  changing stage does not.
+\end{itemize}
+
+%=============================================================================
+\section{Worked species examples}
+\label{sec:examples}
+%=============================================================================
+
+The four required species are specified below. Values under \emph{verified
+baseline} are quoted from the current \code{TreeSpeciesRegistry.cpp} profile
+(source constants, not performance or field measurements). Values under
+\emph{proposed} are design targets for the morphology programs/schedules and
+must be calibrated and visually validated when implemented. Stage ages/sizes
+are blueprint guidance; exact thresholds live in each species
+\code{GrowthSchedule} and are tuned per regional/botanical reference source.
+
+\subsection{Cork oak (\emph{Quercus suber}, \code{CorkOak})}
+
+\textbf{Verified baseline:} Fagaceae; evergreen broadleaf oak; mature height
+10--20\,m, lifespan 250 years in profile metadata; Gnarled age style; trunk
+height .86, curvature .12, asymmetry .04, branching height .58, irregularity
+1.1, flare .45, flare height .22, twist .18, cross-section irregularity .35,
+buttress count 6, dead .05, broken .04, hollow .25, cavity .30, knot .35;
+\code{BarkType::Cork}, roughness .85, fissure depth .72, frequency 3.5, plate
+scale 1.4, cork thickness .85, peeling .15, twist .22, knot .35; roots
+Buttress/Both depth .42 spread .98 density .65 primary 7 secondary .85 fine
+.55 exposure .45 buttress .55/.30 radius .55 twist .35 downward .45; crown
+Ellipsoid centre 1.26 width .92 height .66 asymmetries $+0.06/-0.03$,
+envelope variation .14, attractors 1100; growth SpaceColonization influence
+.46 kill .16 segment .06 upward .03; branching max order 6,
+frequency .90, angle 52$\pm$16$^\circ$, curvature .22, length 1.05,
+apical dominance .10, lateral 1.15, split .10; thickness PipeModel
+rootRadius .105, min .011, exponent 2.40, taper .968; foliage Broadleaf
+Terminal Elliptic, density .86, size .048, max clusters 280, min depth .68,
+min order 2, green palette, autumn mix .22, evergreen; flowers catkin
+(spring), fruits acorn (autumn), size .55/.95, density .22/.38, mature stage
+2, non-persistent.
+
+\paragraph{Proposed morphology program.} Trunk: \code{DecurrentScaffold}/
+\code{GnarledMultiStem}-capable single stem with thick spongy cork, basal
+flare/buttress plates, mild-to-moderate twist increasing with age, hollow/
+wound predisposition in Old/Ancient. Crown: \code{DecurrentDome} with broad
+irregular umbrella silhouette; crown base rises modestly; mature crown
+width > height; old/ancient crown retrenched irregularly with epicormic
+reiteration. Branching: \code{CorkSpreadingScaffold}; alternate/spiral
+axillary buds; moderate sapling apical dominance decreasing to broad scaffold
+limbs at 50--70$^\circ$; adaptive angle/azimuth; long spreading limbs with
+up-curving tips; epicormic buds on trunk/limbs release after damage; lower
+limbs retained relatively long. Roots: \code{ButtressPlate}; early
+taproot/heart anchor + wide lateral roots; 6--8 buttress ribs/flare growing
+from Young into Old; exposed root plates in Old/Ancient and on slopes.
+Foliage/reproduction: evergreen thick elliptic sclerophyllous leaves;
+sun/shade leaf dimorphism (denser/waxier outer crown); catkins/acorns at
+reproductive maturity; cork harvest/scar history optional through damage
+events. Asymmetry/imperfections: low-moderate baseline asymmetry; wind/light
+lean; eventual hollow/limb loss/cork scars; gnarled twisted trunk; no generic
+noise re-roll.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Cork oak stage blueprint (design targets, not measured).}
+\label{tab:cork-stages}
+\begin{tabularx}{\linewidth}{L{1.25cm}L{2.25cm}L{2.7cm}L{2.9cm}Y}
+\toprule
+Stage & Age / size target & Trunk/form & Crown/branches & Roots/foliage/features \\
+\midrule
+Sapling & 0--10\,y; 1.5--3.5\,m & Thin single leader; slight wobble; smooth
+young bark. & Sparse first laterals; small vertical-oval crown; alternate
+buds. & Taproot + few laterals; no cork plates yet; sparse juvenile foliage;
+no acorns. \\
+Young & 10--35\,y; 4--9\,m & Thicker trunk; flare starting; 2--4 scaffold
+limbs; shallow cork/smooth bark. & Broadening irregular dome; wide angles;
+subapical shoots. & Lateral roots expand; buttress ribs begin; crown denser;
+cork fissures developing; first catkins/acorns when maturity threshold met. \\
+Mature & 35--112\,y; 10--16\,m & Thick corky trunk; buttressed base; moderate
+twist; mature cork plates. & Wide spreading irregular dome/umbrella; 6+
+scaffolds; fine outer branch hierarchy; some suppressed inner twigs. & Roots
+at full spread with exposed surface roots beginning; full evergreen crown and
+acorns; occasional small dead stub. \\
+Old & 112--187\,y; 15--18\,m & Heavy fluted/buttressed trunk; harvest bands;
+wounds; occasional hollow start. & Crown flatter/irregular with gaps; some
+large limbs lost; epicormic sprouts; lower deadwood. & Strong surface root
+plates; thicker twigs; sparse patches; acorns episodic; persistent deadwood/
+cavity records. \\
+Ancient & 187--250+\,y; 16--20\,m & Massive gnarled trunk; deep cork/plates;
+large hollows/scars; irregular buttress plates. & Retrenched broken/irregular
+crown with reiteration from old limbs; dead stubs. & Extensive exposed roots
+and buttresses; reduced live crown; sparse acorn output; cavity/hollow
+history fully visible. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Holm oak (\emph{Quercus ilex}, \code{HolmOak})}
+
+\textbf{Verified baseline:} Fagaceae; evergreen dense rounded oak; mature
+height 8--16\,m, lifespan 300 years; Broadleaf age style; trunk height .75,
+curvature .09, asymmetry .03, branching height .50, irregularity 1.0, flare
+.25, flare height .18, twist .12, cross irregularity .22, buttress count 4,
+dead .04, broken .03, hollow .18, cavity .25, knot .22; bark Fissured rough
+.78 depth .62 frequency 4.0 plate 1.0 cork .05 peel .10 twist .10 knot .22;
+roots Heart/Both depth .50 spread .78 density .55 primary 5 secondary .72
+fine .50 exposure .22 buttress .25/.18 radius .42 twist .25 downward .55;
+crown Ellipsoid centre 1.18 width .82 height .70 depth .96 asymmetry
+$-0.03/+0.02$, envelope .12, attractors 1300; growth SpaceColonization
+influence .44 kill .15 segment .058 upward .02; branching max order 6,
+frequency .88, angle 48$\pm$14$^\circ$, curvature .18, length .98,
+apical dominance .16, lateral 1.25, split .05; thickness PipeModel
+rootRadius .090 min .010 exponent 2.30 taper .968; foliage Broadleaf Cluster
+Elliptic density .94 size .042 max 260 min depth .58 min order 2 cluster
+group 3 radius .16, autumn mix .15, evergreen; flowers catkin spring, fruits
+acorn autumn, sizes .50/.85 densities .20/.35 mature stage 2.
+
+\paragraph{Proposed morphology program.} Trunk: \code{DecurrentScaffold}
+with moderate flare/low buttress, dark fissured bark; slower early height
+than cork but dense crown. Crown: \code{DenseRounded} / \code{DecurrentDome}
+spherical-dense silhouette, low crown base, high interior ramification and
+shade-tolerant self-shading response. Branching: \code{HolmDenseSubapical};
+many subapical short shoots, compact internodes, moderate apical dominance
+with dense lateral release, angles 45--60$^\circ$, persistent lower limbs;
+gradual inner twig mortality. Roots: \code{HeartWithSinkers}; strong laterals
+plus descending roots/sinkers, higher fine-root proxy, moderate exposure;
+obstacle-tolerant in rocky soils. Foliage/reproduction: small dark leathery
+elliptic leaves; sun leaves smaller/thicker, shade leaves thinner; catkins/
+acorns; slow reproductive onset; evergreen. Asymmetry/imperfections:
+low-moderate baseline asymmetry; dense rounded crown hides many dead twigs;
+occasional broken limb/knot; old hollows slower/less frequent than cork.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Holm oak stage blueprint (design targets).}
+\label{tab:holm-stages}
+\begin{tabularx}{\linewidth}{L{1.25cm}L{2.25cm}L{2.7cm}L{2.9cm}Y}
+\toprule
+Stage & Age / size target & Trunk/form & Crown/branches & Roots/foliage/features \\
+\midrule
+Sapling & 0--10\,y; 1--3\,m & Slender leader; dark smooth young bark; slight
+curvature. & Dense short laterals begin early; compact oval crown. & Taproot
+transitioning to heart; fine laterals; dense small leaves; no acorns. \\
+Young & 10--35\,y; 3--7\,m & Straight to slightly curved trunk; flare .25;
+fissures starting. & Rounded dense crown; many subapical shoots; lower limbs
+persist. & Heart/lateral root network expands; fine roots high; bark begins
+plating; catkins/acorns start at maturity. \\
+Mature & 35--135\,y; 8--14\,m & Stout trunk; low buttress; dark fissured bark;
+tight crown base. & Dense rounded/oval dome; high ramification; interior
+shaded twig turnover. & Full heart/sinker roots; evergreen dense crown;
+regular acorn crops; hidden dead twigs. \\
+Old & 135--225\,y; 10--16\,m & Thicker flared/fissured trunk; occasional
+cavity/knot; branches heavy. & Crown slightly irregular/retrenched; gaps from
+limb loss; lower crown persists dense. & Exposed root flare modest; root
+sinkers deep; dense but thinning inner crown; acorns plus occasional deadwood. \\
+Ancient & 225--300+\,y; 10--16\,m & Gnarled fissured trunk; hollows/cavities
+in wounds; buttress modest. & Rounded crown with holes/dead limbs/subapical
+reiteration; dense patches remain. & Extensive heart roots and sinkers; some
+surface roots; old deadwood/cavity records; episodic acorns. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Olive (\emph{Olea europaea}, \code{Olive})}
+
+\textbf{Verified baseline:} Oleaceae; evergreen gnarled Mediterranean tree;
+mature height 5--12\,m, lifespan 1000 years; Gnarled age style; trunk height
+.62, curvature .30, asymmetry .12, branching height .42, irregularity 1.4,
+flare .45, flare height .20, twist .50, cross irregularity .45, buttress
+count 5, dead .12, broken .10, hollow .35, cavity .40, knot .65; bark Twisted
+rough .80 depth .60 frequency 3.0 plate 1.0 twist .75 knot .65; roots
+Surface/Both depth .25 spread 1.00 density .70 primary 8 secondary .80 fine
+.45 exposure .85 buttress .35/.25 radius .50 twist .65 downward .10; crown
+Ellipsoid centre 1.08 width .90 height .48 depth .92 asymmetry $-0.10/+0.07$,
+envelope .22, attractors 1050; growth SpaceColonization influence .46 kill
+.16 segment .060 upward .03 (profile also carries gravity .10 but
+SpaceColonization does not consume it at baseline); branching max order 5,
+frequency .72, angle 58$\pm$22$^\circ$, curvature .34, length 1.0, variation
+.16, apical dominance .20, lateral 1.30, split .08; thickness PipeModel
+rootRadius .082 min .010 exponent 2.30 taper .968; foliage NarrowLeaves
+Cluster Lanceolate density .78 size .040 max 220 min depth .50 min order 2
+length 1.70 width .62, cluster group 3 radius .15, autumn mix .12, evergreen;
+flowers Blossom spring, fruit OliveFruit autumn, sizes .35/.65 densities
+.22/.45, mature stage 2.
+
+\paragraph{Proposed morphology program.} Trunk: \code{GnarledMultiStem}/
+single twisted fluted trunk; strong basal flare, twist/torsion, knots/burls,
+hollows and cavities accumulate with age; low height growth; multiple stems/
+suckers allowed. Crown: \code{GnarledReiterative} irregular sparse crown;
+surviving crown often wider than tall; gaps and short shoots are normal;
+crown retrenches in Old/Ancient while reiteration maintains local foliage.
+Branching: \code{OliveGnarledReiterative}; low apical dominance, irregular/
+opposite-decussate buds, abundant short spurs and epicormic/sucker buds;
+wide variable angles 55--85$^\circ$ with high curvature/twist; frequent
+reiteration after limb loss/damage; sparse shoots (shade-intolerant leaf
+display). Roots: \code{SurfaceGnarled}; shallow wide twisted radiating
+surface roots, minimal downward bias, high exposure and buttress from
+Young/Old; responds strongly to rocky/shallow soil; can produce sucker shoots
+near base (optional). Foliage/reproduction: narrow lanceolate silvery/waxy
+leaves, opposite arrangement, low leaf area, higher sun/shade contrast; spring
+blossoms, autumn olives; reproduction can occur from Young/Mature based on
+maturity threshold. Asymmetry/imperfections: high baseline asymmetry/gnarl;
+frequent twisted flutes, knots, hollows, broken limbs and resprouting;
+slowest growth and longest stage durations.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Olive stage blueprint (design targets).}
+\label{tab:olive-stages}
+\begin{tabularx}{\linewidth}{L{1.25cm}L{2.25cm}L{2.7cm}L{2.9cm}Y}
+\toprule
+Stage & Age / size target & Trunk/form & Crown/branches & Roots/foliage/features \\
+\midrule
+Sapling & 0--25\,y; 0.8--2\,m & Thin irregular stem; some multi-stem/sucker
+tendency; smooth-ish juvenile bark. & Sparse short shoots; irregular small
+crown; occasional fork. & Deep→shallow exploratory roots begin; small
+lanceolate leaves; no fruit. \\
+Young & 25--120\,y; 2--5\,m & Twisting/leaning stem; flare/knots; bark
+furrowing starts. & Wide irregular scaffold; frequent short spurs; low
+dominance; first blossoms/olives at maturity. & Radiating shallow roots +
+some deeper roots if soil; surface roots begin to show; sparse evergreen crown. \\
+Mature & 120--450\,y; 5--9\,m & Gnarled fluted trunk; twists/knots; hollows
+possible; multiple stems. & Irregular gnarled crown; reiterated epicormic
+branches; some dead twigs; low dense foliage. & Wide surface root plate high
+exposure; buttress thickening; full olives/blossoms; cavities/wounds begin. \\
+Old & 450--750\,y; 5--11\,m & Massive twisted trunk; deep flutes/hollows;
+bark rough/twisted; large burls. & Sparse irregular crown, retrenchment and
+reiteration; broken limbs/short shoots. & Gnarled exposed roots dominate;
+extensive surface anchor; reduced foliage; hollows and deadwood persistent. \\
+Ancient & 750--1000+\,y; 5--12\,m & Monumental hollow/gnarled trunk; multiple
+twisted stems; extreme knots/flutes. & Small retrenched crown with tufts of
+reiteration; many dead stubs; highly asymmetric. & Ancient exposed root plate;
+survival/stress sprouts; sparse fruit; long persistent damage/cavity history. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Maritime pine (\emph{Pinus pinaster}, \code{MaritimePine})}
+
+\textbf{Verified baseline:} Pinaceae; evergreen conifer; mature height
+15--35\,m, lifespan 200 years; Conifer age style; trunk height 1.25, curvature
+.05, asymmetry .02, branching height .88, irregularity .9, flare .18, flare
+height .16, twist .08, cross irregularity .18, buttress count 2, dead .04,
+broken .04, hollow .20, cavity .24, knot .20; bark ScalyPlates rough .80
+depth .70 frequency 2.5 plate 1.3 cork 0 peel .12 twist .10 knot .18; roots
+Taproot/Both depth .68 spread .58 density .52 primary 5 secondary .62 fine
+.40 exposure .10 buttress .20/.14 radius .46 twist .18 downward .68; crown
+Cone centre 1.62 width .54 height .82 depth 1.0 asymmetry $+0.02/-0.02$,
+envelope .10, attractors 900; growth Phototropic influence .38 kill .18
+segment .065 upward .20 gravity .05 phototropism .25 (Phototropic consumes
+attractor + phototropism; gravity field not consumed by that strategy at
+baseline); branching max order 5, frequency .78, angle 42$\pm$11$^\circ$,
+curvature .10, length .90, variation .07, apical dominance .55, lateral .95,
+split .04; thickness PipeModel rootRadius .070 min .010 exponent 2.40 taper
+.968; foliage Needles Whorl Needle density .88 size .058 max 220 min depth
+.34 min order 1 length 2.15 width 1.12 thickness .68, whorl count 6 spacing
+.075, evergreen; flowers catkin spring, fruit PineCone autumn, sizes .45/1.10
+densities .20/.42, mature stage 2, persists true.
+
+\paragraph{Proposed morphology program.} Trunk: \code{SingleLeader} strongly
+excurrent, straight/tall, slight curvature, wind-firm taper, scaly plates
+increasing thickness with age, thick corky base; dead stub whorls persist
+below live crown. Crown: \code{ConicalExcurrent} when young/mature (cone/
+pyramidal), transitioning to flatter irregular/table-topped old crown with
+gaps, broken top or flat umbrella-like top; self-pruned clear bole. Branching:
+\code{PineTieredPolycyclic}; strong apical dominance; whorled lateral buds at
+polycyclic shoot flushes creating distinct tiers in Sapling/Young/Mature;
+plagiotropic laterals with up-curving tips; angle 40--55$^\circ$; heavy lower
+whorl self-pruning leaving stubs; epicormic buds on trunk after wound/fire/
+leader loss; leader loss produces fork/irregular top; natural pruning strong.
+Roots: \code{DeepTaproot}; strong vertical taproot in early stages (deep
+drought access), lateral roots in upper soil; low exposure; on shallow/rocky
+soil taproot diverted into laterals; buttress modest; windthrow resistance
+from deep anchor. Foliage/reproduction: long paired needles in fascicles
+arranged in whorls on current shoots; foliage concentrated on outer live
+crown/upper stem; pollen cones spring, persistent woody seed cones autumn/
+winter (serotinous/dry opening behavior via Task 03 material/state), mature
+stage 2. Asymmetry/imperfections: low baseline asymmetry; wind exposure
+causes leaning/flagging and asymmetric gaps; broken top/limb and dead stubs
+common in Old/Ancient; fire/wind damage can release epicormic resprouts.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Maritime pine stage blueprint (design targets).}
+\label{tab:pine-stages}
+\begin{tabularx}{\linewidth}{L{1.25cm}L{2.25cm}L{2.7cm}L{2.9cm}Y}
+\toprule
+Stage & Age / size target & Trunk/form & Crown/branches & Roots/foliage/features \\
+\midrule
+Sapling & 0--4\,y; 0.8--2.5\,m & Slender upright leader; smooth young bark;
+minimal lateral growth. & First whorls/tiers of laterals; narrow conical
+crown. & Strong taproot begins; sparse needle whorls; no cones. \\
+Young & 4--15\,y; 3--10\,m & Excurrent stem; straight; bark beginning to
+plate; clear lower stem. & Distinct conical tiers from polycyclic flushes;
+strong apical dominance; lower whorls begin to self-prune. & Taproot + lateral
+roots; crown occupies upper half; pre-cone or first male/female strobili. \\
+Mature & 15--80\,y; 15--25\,m & Tall straight bole; thick scaly bark; distinct
+tiers, slight taper. & Conical/dense upper crown; lower bole clear with dead
+stubs; whorl branches horizontal to up-curved; full cones. & Deep taproot +
+lateral network; foliage held on outer crown; persistent cones; strong wind
+firmness. \\
+Old & 80--150\,y; 20--30\,m & Thick plate bark; heavier base; possible slight
+lean; buttress modest. & Crown begins flattening/opening; gaps, broken limbs,
+dead stubs, epicormic sprouts; conical shape loosens. & Deep roots plus lateral
+spread; needle crown concentrated at top; persistent old cones; occasional
+cavities/wounds. \\
+Ancient & 150--200+\,y; 18--28\,m & Massive plated trunk; possible broken top/
+fork; deadwood; cavities. & Flat-topped irregular/retrenched crown with gaps
+and reiteration; open silhouette; many dead stubs. & Deep/lateral anchoring
+roots; some exposed roots on erosion; sparse live crown; persistent cones/
+deadwood; same identity lineage throughout. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Cross-species contrast (required).} Maritime pine uses a tiered
+monopodial excurrent program with strong leader dominance and a deep taproot;
+cork oak uses a decurrent spreading scaffold with buttress plates; holm oak
+uses a dense rounded subapical crown with heart/sinker roots; olive uses a
+low-dominance gnarled reiterative program with surface roots. These are
+different branching and root behaviors executing different program logic and
+parameter tables, not the same generator with renamed presets. Crown
+silhouettes, branch distributions, branching angles, taper/root architecture,
+foliage distribution, asymmetry and imperfections all differ in the same
+controlled comparison (same seed/environment/stage target).
+
+%=============================================================================
+\section{SDF integration}
+\label{sec:sdf}
+
+\subsection{Preserve the SDF-first pipeline}
+
+The growth engine is a producer of anatomical data; it never replaces the
+SDF renderer. The verified rendering contract is preserved:
+\begin{enumerate}[nosep]
+  \item \code{GrowthNode} and \code{GrowthRootAxis} are materialized to
+  existing \code{TreeNode}, \code{RootNode}, \code{TreeSegment} and detail
+  segments. Living trunk/limbs/roots use tapered capsules in one
+  \code{TreeGeometry}/\code{MultiUnionDistanceFunction}; the existing
+  half-leaf radius floor keeps thin twigs representable; one
+  \code{Octree::apply} stamps the tree (or bounded Task 02 material-region
+  partitions).
+  \item Trunk buttress ribs/fluting/knots reuse the existing supplementary
+  capsule \code{TreeSegmentKind::Buttress}/\code{Knot} representation produced
+  by the growth/imperfection state. No continuous cross-section mesh or
+  surface extraction is introduced.
+  \item Roots (including exposed roots) remain tapered capsules in the same
+  union, with root/exposed-root kinds and optional Task 02 material regions.
+  \item Cavities/hollows remain \code{TreeCavity} records. At baseline they are
+  serialized/exported as \code{cut} operations only and are not subtracted by
+  the live tree octree. When runtime cavities are enabled in a later phase,
+  the existing \code{SubtractedDistanceFunction} and an ellipsoid/sphere SDF
+  primitive can wrap the region union with conservative bounds and the same
+  one-stamp octree path; this is an opt-in extension with validation and
+  performance measurement, not mesh work and not a baseline claim.
+  \item Foliage remains external to the tree octree: growth emits
+  \code{FoliageCluster} records (or Task 02 leaf anchors plus legacy
+  projection) consumed by \code{SdfVegetationSceneBuilder} as
+  \code{SDF_PRIM_LEAF_CLUSTER} instances or by the procedural leaf-card path;
+  the default Maximum path's SDF leaf clusters and the 80-byte card ABI are
+  preserved. Task 02/03 add new botanical leaf primitives/materials behind
+  side tables without invalidating existing primitive 13.
+  \item Flowers/fruits/seed cones are emitted as plant growth state ->
+  Task 02 E1/E2 records + legacy \code{BotanicalFeature} proxies. At baseline
+  \code{TreeDocument::toModel} exports ellipsoid proxies/cuts; the growth
+  engine keeps those records deterministic, bounded and stage/season gated.
+  Live runtime feature rendering is owned by Task 02 layer E and Task 03
+  material/renderer integration; this specification does not invent a second
+  feature renderer.
+\end{enumerate}
+
+\subsection{Incremental growth updates and SDF cache boundaries}
+
+\begin{itemize}
+  \item \textbf{Growth checkpoint} is independent of SDF build. Material,
+  palette, season display, foliage display density, LOD and wind changes reuse
+  the cached \code{GrowthState} and only rebuild the affected layer/SDF/GPU
+  data.
+  \item \textbf{Geometry update} from a new checkpoint re-materializes the
+  segment arrays and builds a new \code{TreeGeometry} union (whole tree or
+  Task 02 regions); existing \code{Octree::apply} remains the stamping API.
+  No undocumented incremental octree patch API is assumed. Because old nodes
+  retain IDs/positions, future octree region caching could reuse stable
+  capsules, but this is deferred until measured need.
+  \item \textbf{Bounds and conservative distance:} every added/swollen capsule
+  updates the multi-union AABB/BVH; no shape escapes the conservative bound;
+  radius floors and cavity cuts maintain conservative distance; SDF tests must
+  cover capsule zero sets and partition equivalence.
+  \item \textbf{Scale and LOD:} forest LOD materialization caps nodes/clusters
+  and drops fine roots/branches deterministically from the same state; full
+  state is still canonical for stage comparison and upgrades. Generation LOD
+  reduction in legacy path remains supported; growth LOD never mutates the
+  biological state.
+\end{itemize}
+
+\paragraph{Explicitly rejected.} QEF, Marching Cubes, Surface Nets, Dual
+Contouring, triangle-mesh extraction from SDF fields, skeleton-to-mesh
+skinning, per-frame CPU growth, replacing the octree/raymarcher, photographic
+leaf atlas as a new-path dependency, and any second geometry pipeline are
+out of scope and prohibited. The SDF rendering pipeline and ray-marching
+conservative stepping remain authoritative.
+
+%=============================================================================
+\section{Deterministic regeneration and caching}
+\label{sec:caching}
+
+\subsection{Seeds and deterministic streams}
+
+The engine reuses the landed \code{BotanicalSeed} hierarchy and extends it
+with growth-specific named streams. No mutable global RNG exists. Every
+stream is derived from stable identity and intent:
+\begin{lstlisting}[language=C++]
+enum class GrowthStream : uint32_t {
+    TrunkAxes = 0, LateralBuds, BranchAngles, LightSampling, DamageEvents,
+    RootAxes, RootBranching, FoliagePlacement, FeaturePlacement,
+    MaterialVariationSeed, Count
+};
+uint64_t growthStreamSeed(uint64_t plantSeed, const char* speciesId,
+                          uint32_t morphologyHash, GrowthStream stream,
+                          uint32_t step, uint32_t stableNodeId,
+                          uint32_t channelSalt);
+\end{lstlisting}
+The plant seed is \code{BotanicalPlant::seed} (nonzero deterministic 64-bit
+value; derived from species/instance identity when unset). Layer configs keep
+their own \code{BotanicalLayerConfig::seed}; display-layer variation seeds are
+independent from growth streams. Changing a material parameter, palette,
+presentation foliage density or LOD never changes growth stream outputs,
+because those fields are not inputs to this hash. Changing the plant seed,
+species/morphology profile, environment drivers, stage/age target or engine
+version does.
+
+\subsection{Cache keys and invalidation boundaries}
+
+\begin{lstlisting}[language=C++]
+struct GrowthConfigKey {
+    std::string speciesId;
+    uint32_t morphologyProfileHash = 0;
+    uint64_t plantSeed = 0;
+    uint32_t engineVersion = 0;
+    uint64_t environmentHash = 0;   // growth-relevant env only
+    tree::TreeAgeStage targetStage = tree::TreeAgeStage::Mature;
+    float targetAgeYears = 0.0f;    // or continuous age01
+};
+struct GrowthMaterializationKey {
+    uint64_t stateHash = 0;         // checkpoint/state content
+    tree::TreeGenerationLod lod = tree::TreeGenerationLod::Full;
+    uint64_t layerPresentationKey = 0; // season, display foliage, LOD policy
+};
+\end{lstlisting}
+
+\begin{longtable}{L{3.5cm}L{4.2cm}L{6.2cm}}
+\caption{Invalidation matrix for growth, layers and caches. ``No growth''
+means the canonical \code{GrowthState} and its hash are untouched.}
+\label{tab:invalidation}\\
+\toprule
+Edit & Growth / layer effect & Must not happen \\
+\midrule
+\endfirsthead
+Bark/leaf/flower/fruit material, palette, roughness, wax or texture-free
+material parameters & No growth. Update Task 03 material profiles/instance
+state; affected layer material cache only. & No root/structural/foliage-anchor
+regeneration; no growth state change. \\
+Foliage display density, size, colour, cluster distribution or card/branch
+display bias (presentation override) & Rebuild D geometry/presentation only
+from cached structural anchors; no growth. & No root regeneration, no
+structural/trunk regeneration, no growth state change. \\
+Foliage biological growth input (leaf-area capacity/allocation explicitly
+edited in morphology) & Genuine dependency: growth replay from seed/earlier
+checkpoint; A/B/D/E dependent layers rebuild. & Only if explicitly classified
+as growth parameter; it is not the display density field. \\
+Bark material colour or physical bark-style spec (C layer appearance) & No
+growth; C material/surface patch refresh as Task 02 specifies. & No D foliage,
+A roots or B structure regeneration. \\
+Root presentation mode (underground/exposed/both), root material or root
+display seeds & Materialize/present A differently from cached root state; C
+root-surface material may refresh. & No shoot/structural growth rerun. \\
+Root architecture or collar/buttress change & Genuine dependency: growth
+replay; A and B basal collar region update; C/D/E1/E2 only if dependency
+hashes change. & Unchanged D/E layers keep anchors if hash identical. \\
+Species morphology program, species id, plant seed, growth age/stage,
+environment growth drivers & New growth key; restore matching checkpoint or
+deterministic replay from seed; propagate through task 02 DAG. & Never use
+stale checkpoints under a different key. \\
+Season display / phenology state & No growth; D/E material masks, feature
+visibility and foliage seasonal drop update from cached state. & No root/
+structural geometry rebuild; no growth replay. \\
+Stage forward (e.g.\ Mature -> Old) & Load later checkpoint if cached, else
+continue stepping from latest checkpoint; later geometry extends earlier
+state without moving old IDs. & No reconstruction from a fresh seed/unrelated
+shape. \\
+Stage backward (Old -> Young) & Restore earlier checkpoint or replay from
+seed; deterministic. & No inverse scaling of old geometry. \\
+LOD policy or representation (SDF cluster vs card; full vs medium geometry) &
+No growth; materialize a derived representation from cached state; switch
+renderer cache. & No growth key change; no canonical state mutation. \\
+Wind/time/weather shading values (except growth-driver moisture/wind
+snapshots) & No growth; runtime wind/material instance/uniform update only. &
+No structural/SDF rebuild from animation or weather tint alone. \\
+Secondary vegetation occurrence edit (layer F) & Scene-level F rebuild only;
+trees untouched. & No A--E tree regeneration. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Cache hierarchy, incremental updates and save/restore}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Growth checkpoint cache.} Immutable \code{GrowthCheckpoint}
+  entries keyed by \code{GrowthConfigKey} + stage/age bucket; shared across
+  plants with identical inputs; thread-safe immutable reads; built on worker
+  threads; memory bounded by staged checkpoints and content hashes; LRU
+  eviction safe because checkpoints are derivable.
+  \item \textbf{Layer result cache.} Reuse Task 02 \code{BotanicalLayerCache}
+  and Task 03 material cache; layer geometry/material/representation keys
+  exclude palette-only fields and include declared dependencies.
+  \item \textbf{Model cache.} Existing \code{BiomeTreeCache} continues to
+  cache immutable \code{BiomeTreeModel}; integrate growth model key with
+  species/morphology/seed/environment/stage and LOD/presentation separately so
+  material changes do not invalidate geometry. Authored v3 documents load
+  canonical state/layer payloads without running growth.
+  \item \textbf{Incremental updates.} Editing a layer or material calls
+  \code{BotanicalPlantRuntime} / Task 02 invalidation with precise change
+  classes; only dirty layers/runtime caches rebuild. Stage advance extends
+  from the latest checkpoint; new nodes are appended, living parent radii
+  updated and derived geometry rebuilt for affected layers only.
+  \item \textbf{Save/restore.} Versioned growth block stores
+  \code{GrowthConfigKey}, environment config, canonical \code{GrowthState}
+  (or stage checkpoints) and optional stage snapshots/legacy projections;
+  validation checks schema, finite values, parent/order invariants,
+  species/profile hash and engine version compatibility. Load recomputes
+  hashes, validates, and restores exact visual/biological state; unknown
+  future fields are rejected or preserved per project document conventions,
+  never silently dropped. Legacy v2 snapshot documents load through the
+  existing \code{TreeDocument::buildHandler()} path.
+  \item \textbf{Stage comparison tooling.} A deterministic comparison API
+  returns stage snapshots from one growth identity; it can export legacy
+  \code{.vktree} v2 per stage for compatibility/validation catalogues while
+  retaining the v3 growth block in the new document path. No new runtime
+  behaviour is required for this docs task.
+\end{enumerate}
+
+%=============================================================================
+\section{Performance analysis (estimates and targets only)}
+\label{sec:performance}
+
+No runtime measurement is claimed in this documentation task; no application
+or build was executed. All figures below are explicitly estimates or design
+targets marked \estnote{} or \doctarget{} and must be replaced by measured
+values on fixed hardware/scenes during implementation.
+
+\subsection{Algorithmic cost model}
+
+Let $S$ be total growth steps (proposed \doctarget{} 3--5 per stage, roughly
+15--25 steps from Sapling through Ancient; not one step per year), $N$ structural
+nodes, $R$ coarse root axes, $B$ active buds, $K$ coarse light/occupancy
+samples per step, and $D$ stages (5). One step costs approximately:
+\begin{itemize}[nosep]
+  \item primary/lateral additions: $O(B)$ deterministic operations;
+  \item orientation/light queries: $O(B \cdot K)$ bounded (default analytic
+  light/competition uses existing envelope/grid and fixed directions; a
+  quality-tier crown occupancy grid adds bounded cell fills, not radiative
+  transfer);
+  \item mortality/imperfection events: $O(N + B)$;
+  \item pipe-model thickening: $O(N)$ bottom-up;
+  \item root growth: $O(R)$ local tip/branch tests against analytic soil
+  constraints;
+  \item state commit/hash: $O(N + R)$.
+\end{itemize}
+Total growth cost is $O(S(N+R+BK))$, linear in geometry size with small fixed
+constants; no step iterates over all pairs of attractors/nodes or over a soil
+grid volume. The legacy generator's current defaults caps (verified source
+constants: \code{maxNodes=1500}, root cap 512, 30 species/150 library entries)
+provide a natural upper bound for full detail; proposed stage caps are
+design targets to be tuned with measured budgets, not source facts.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Proposed growth budgets (\doctarget{} design caps, to be calibrated by
+benchmark; not measured results). Existing default generator cap 1500 nodes
+and root cap 512 are source-verified.}
+\label{tab:budgets}
+\begin{tabularx}{\linewidth}{L{1.5cm}L{1.7cm}L{1.7cm}L{1.7cm}L{1.7cm}L{2.2cm}Y}
+\toprule
+Stage & Structural nodes target & Coarse root nodes target & Expected growth
+steps & Foliage cluster cap / forest LOD & Checkpoint size estimate &
+Notes \\
+\midrule
+Sapling & $\le$120 & $\le$50 & 3 & $\le$60 & < 20\,KiB & Simple stem, roots,
+no features \\
+Young & $\le$450 & $\le$160 & 4 & $\le$120 & < 80\,KiB & Scaffolds + first
+reproduction \\
+Mature & $\le$1200 & $\le$320 & 4--5 & $\le$260 (full); forest cap ~180
+observed in \code{BiomeTreeCache} path & < 200\,KiB & Full crown/root \\
+Old & $\le$2200 & $\le$450 & 4--5 & $\le$260 & < 400\,KiB & Deadwood/cavities \\
+Ancient & $\le$3000 & $\le$512 & 4 & $\le$220 (retrenched) & < 600\,KiB &
+Persistent history, cached/compacted \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Memory and caching estimates.} A growth node/axis record is small
+(tens of bytes plus vectors); an estimated 3000-node canonical state is on the
+order of a few hundred KiB including vectors and roots \estnote{}, with five
+stage checkpoints potentially a few MiB per full individual if all stored;
+implementations should store the latest state plus compact stage checkpoints
+and recompute intermediate steps as needed \doctarget{}. Immutable layer
+results and SDF capsules follow existing \code{TreeGeometry} cost (one
+capsule/segment plus BVH). No new per-frame GPU work, textures, images or
+shader fields are introduced by growth; Task 03's estimated material buffers
+(136\,KiB material table, ~1--5\,MiB centered instance table, <15\,MiB typical
+added GPU buffers) are separate and not duplicated here. Existing impostor
+~19\,MiB per unique model (Task 01 source-constant estimate) remains a major
+cache budget that shared immutable growth/layer results help avoid
+duplicating across instances.
+
+\subsection{Why expensive simulations are avoided}
+
+The architecture rejects per-year/per-season all-tree simulation, leaf-level
+photosynthesis/carbon accounting, water transport PDEs, soil hydrology grids,
+radiative-transfer light simulation, aerodynamic/structural FEA wind solvers,
+and per-frame growth. Each is replaced by a bounded causal mechanism with
+clear benefit:
+\begin{itemize}[nosep]
+  \item \textbf{Coarse steps} preserve stage progression/identity at
+  negligible cost versus annual simulation.
+  \item \textbf{Vigor proxy + allocation} responds to environment and root/
+  shoot balance without pretending to be an ecophysiological model.
+  \item \textbf{Analytic light/competition} captures bud release, self-pruning
+  and asymmetry without a global radiative solver; an optional bounded crown
+  occupancy grid is a quality tier only, to be justified by visual tests.
+  \item \textbf{Pipe model} reuses existing thickening math for coherent
+  taper.
+  \item \textbf{Soil analytic constraints} capture depth/spread/diversion/
+  exposure for root architecture without voxel soil simulation.
+  \item \textbf{Caching/deterministic replay} makes growth incremental and
+  stage editing cheap in CPU time; material/foliage-display edits are
+  copy-on-write layer refreshes.
+\end{itemize}
+
+\paragraph{Benchmark and acceptance method (future).} After implementation,
+measure on the same hardware/scene and Maximum/forest LOD presets: cold and
+warm growth time from seed to each stage for the four worked species and all
+30 profiles; steps/active-axis counts; materialization time; SDF union build
+and stamp time; peak CPU memory; cache hit/miss ratios; and GPU frame cost of
+resulting meshes/foliage. Baselines are the current generator and authored
+assets on the same protocol. No threshold is hard-coded in this spec; budgets
+will be fixed from measured baseline in Phase 8, with regression tests guarding
+cache misses, node/root caps, absence of per-frame growth and no validation
+errors/warnings. Estimated target informed by scope: growth should be a
+content-build cost, small relative to existing SDF timetable/impostor bake
+budgets, but this claim must be verified by measurement, not assumed.
+
+%=============================================================================
+\section{Implementation phases}
+\label{sec:phases}
+
+Eight phases deliver the engine incrementally with legacy compatibility and no
+SDF reconstruction. Each phase requires tests, documentation and commits in
+its own change; no phase changes runtime behaviour without an explicit
+opt-in/gate.
+
+\begin{longtable}{L{0.45cm}L{2.25cm}L{5.2cm}L{3.9cm}L{2.6cm}}
+\caption{Eight implementation phases and exit gates.}
+\label{tab:phases}\\
+\toprule
+\# & Phase & Deliverables & Exit gate & Legacy protection \\
+\midrule
+\endfirsthead
+1 & Contracts, morphology schema and adapters &
+Add proposed headers/types in \fpath{src/world/botanical/growth/} (one public
+type per header), validators, JSON codec, immutable species morphology
+registry for 30 legacy IDs, species program IDs and \code{SpeciesMorphologyValidator};
+map existing \code{TreeSpeciesProfile}/\code{BotanicalPlantBridge} without
+changing legacy output. &
+Schema/round-trip/range tests pass; 30 species validate; four required species
+have distinct program sets; legacy snapshots bit-identical. &
+Legacy generator and \code{.vktree} v2 untouched; new path not default. \\
+2 & Persistent growth state, deterministic step kernel and stage checkpoints &
+Implement \code{GrowthState}, stable IDs, \code{GrowthEngine}, coarse step
+driver, \code{GrowthSchedule}/checkpoints, seed streams, trunk/leader basic
+extension, radii/pipe reuse, materialization to \code{TreeNode}/\code{TreeSegment}
+and in-memory cache. &
+Determinism/ID/ordering tests pass; all five stages generated for four
+species; stage lineage (sapling subgraph/positions) passes; legacy path
+unchanged. &
+Feature flag/opt-in; existing \code{TreeGenerator} remains default. \\
+3 & Branching and crown programs &
+Implement \code{PineTieredPolycyclic}, \code{CorkSpreadingScaffold},
+\code{HolmDenseSubapical}, \code{OliveGnarledReiterative} and generic
+families; bud release/apical dominance, phyllotaxis/whorl/tier, orientation
+fields, crown envelope, light competition/self-shading proxy, mortality/
+natural pruning, asymmetry, knots/damage events and persistent records. &
+Species-specific branching/angle/crown/mortality tests pass; deterministic
+repeat/seed tests pass; max-order/node caps and acyclic parent invariants
+pass; light/environment response monotonic tests pass. &
+Default profiles preserve legacy snapshot only until opt-in; no mesh change. \\
+4 & Root development and coupling &
+Implement root state/programs (\code{DeepTaproot}, \code{HeartWithSinkers},
+\code{ButtressPlate}, \code{SurfaceGnarled}, fibrous/lateral), root
+branching/taper, soil/obstacle/slope constraints, exposure/buttress growth,
+fine-root proxy, root-shoot allocation and materialization to
+\code{RootNode}/\code{TreeSegment}. &
+Root architecture/depth/spread/exposure tests pass; soil-depth/bedrock/slope
+responses pass; root connectivity/finite caps tests pass; display foliage
+density changes leave root state bit-identical. &
+Root presentation mode is layer-local; legacy root output unchanged behind
+legacy mode. \\
+5 & Environmental model, scheduling and species profiles &
+Extend/define deterministic \code{GrowthEnvironment}, soil/neighbour samples,
+driver toggles/authoring, environment hash, serialized UI-ready data; author
+per-species schedules/morphology profiles and worked four species calibration
+docs/data; add growth stats/diagnostics. &
+Driver-by-driver causal tests pass; disabled/default environment preserves
+neutral behavior; environment changes only declared layers; deterministic
+sampling across threads/orders passes; species schedule validation passes. &
+Environment optional; legacy \code{TreeGrowthEnvironment} behavior preserved. \\
+6 & Stage transitions, reproduction/imperfections and layer materialization &
+Implement continuous age/stage selection, checkpoints, forward/backward
+comparison, persistent damage/cavity/wound record evolution, reproductive
+maturity, foliage anchors/clusters and Task 02 A/B/D/E layer payload
+materialization; stage export/compare helper. &
+Lineage evolution tests (Old/Ancient derived from earlier state, no rescaling)
+pass; reproduction stage/season gating matches species; deadwood/cavity
+persistence passes; layer materialization invalidation matrix tests pass. &
+Legacy v2 stage snapshots still load; old generator path preserved. \\
+7 & SDF, documents, caching and editor integration &
+Integrate materialized output with existing \code{TreeGeometry}/\code{TreeHandler}
+and Task 02 material-region compiler/Task 03 frames; optional runtime cavity
+cuts behind validation/gate; v3 growth document block and restore; checkpoint
+cache, layer/cache keys, \code{BiomeTreeCache} integration and
+\code{BotanicalPlantRuntime} edit paths; Tree Lab/Botanical Lab growth/stage
+controls (species/program/stage/environment save/restore) per Task 09/UI
+contracts. &
+SDF capsule/union/bounds/partition equivalence tests pass; legacy v2 load and
+v3 round-trip pass; material/foliage-display edits never rerun growth; cache
+invalidation matrix passes; no QEF/MC/Surface Nets/Dual Contouring symbols or
+dependencies. &
+Existing SDF octree/raymarch path is the only solid renderer; legacy mode
+switchable; documents additive. \\
+8 & Validation, calibration, benchmark and rollout &
+Run expanded CPU/GPU validation and fixed-scene benchmarks; calibrate schedules/
+allometry/program parameters against botanical reference data (Task 10);
+Maximum-quality validation and visual stage comparison; update folder
+README/API, handbook chapters and acceptance evidence before default cutover. &
+All automated suites pass with zero new warnings/validation errors; measured
+budgets documented and met or explicitly renegotiated; legacy and new paths
+regression-clean; rollback flag verified. &
+Legacy mode remains selectable; no forced asset migration; no fabricated
+measurements. \\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Automated tests and acceptance criteria}
+\label{sec:tests}
+
+Test suites are planned (not implemented/executed by this documentation task).
+They follow the repository standalone CPU check pattern and future
+headless/Maximum-mode GPU validation. No pass is claimed here.
+
+\begin{longtable}{L{2.8cm}L{5.0cm}L{7.0cm}}
+\caption{Proposed automated test suites and required assertions.}
+\label{tab:tests}\\
+\toprule
+Suite (planned) & Scope & Key assertions \\
+\midrule
+\endfirsthead
+\fpath{tests/species_morphology_test.cpp} & Schema, registry, programs and
+descriptors. & 30 legacy IDs validate; required 4 species resolve distinct
+program IDs and descriptors; all stage fractions monotonic; invalid inputs
+(NaN, negative, missing program, out-of-range root/branch/profile hash, bad
+version) rejected; JSON round-trip deterministic; legacy snapshot adapter
+bit-identical. \\
+\fpath{tests/growth_determinism_test.cpp} & Seeds, steps, replay and
+threading. & Same species/seed/env/stage yields bit-identical state/geometry/
+stats every run and across worker threads/iteration orders; different seeds
+vary multiple natural axes; layer seeds independent; checkpoint restore equals
+continuous replay; engine version/profile hash changes key; no shared mutable
+state; finite values always. \\
+\fpath{tests/growth_ontogeny_test.cpp} & Stage lineage and biological
+invariants. & Sapling node IDs/positions subset of every later stage; living
+ancestor radii non-decreasing; dead/broken/cavity records persist; height/
+crown/root trends follow stage rules (with allowed Old/Ancient retrenchment);
+Ancient is not uniform scale of Sapling; old stage contains earlier branch
+and root architecture; diameter/pipe exponent relation plausible; parent
+indices acyclic/ordered; caps respected. \\
+\fpath{tests/growth_branching_test.cpp} & Crown/branching programs and
+contrast. & Pine program produces excurrent/conical tiers, strong leader and
+lower-whorl pruning; cork program produces spreading scaffold/wide angles;
+holm produces dense rounded subapical crown; olive produces low-dominance
+gnarled reiteration/multiple directions; branch angle distributions, crown
+base/aspect, branch mortality under shade and self-pruning all differ
+materially across required species at same seed/stage; light suppression
+increases release/mortality in expected directions; no orphan nodes. \\
+\fpath{tests/growth_roots_test.cpp} & Root programs, soil/space and
+exposure. & Deep taproot program yields greater depth:spread than olive
+surface program at same stage; heart program yields sinkers; buttress/exposed
+roots increase Old/Ancient for cork/olive; shallow bedrock reduces depth and
+increases laterals; slope/wind/erosion responses have expected signs; all
+roots connect to root[0]; node cap; changing foliage display density leaves
+root IDs/positions/radii bit-identical. \\
+\fpath{tests/growth_environment_test.cpp} & Environment drivers and
+serialization. & Disabled/default env matches neutral baseline; each enabled
+driver changes only expected processes (sun/wind/water/soil/slope/neighbours/
+space) and not material/presentation keys; deterministic repeated sampling;
+environment hash changes on growth-relevant fields only; environmental stress
+reduces vigor/height/reproduction in expected bounds; legacy \code{TreeGenerator}
+behavior unchanged when disabled. \\
+\fpath{tests/growth_cache_edit_test.cpp} & Caching, editing, documents and
+stage comparison. & Material/palette/wax/roughness edits never change growth
+state/hash or rebuild roots/structure; foliage display density edits rebuild D
+only; genuine biological foliage/growth parameter edits invalidate correctly;
+root architecture edits invalidate A + declared collar/B/C dependents; stage
+forward/backward uses cache/checkpoints and preserves lineage; v2 load
+works; v3 save/restore round-trip byte/content deterministic with validation;
+stage compare uses same seed/env; cache counters match invalidation matrix;
+parallel builds share immutable results. \\
+\fpath{tests/growth_sdf_test.cpp} & SDF packing, bounds and forbidden paths. &
+Every growth segment materializes to finite capsule; \code{TreeGeometry}
+bounds contain all capsules; radius floor applies; Task 02 region partition
+zero-set/equivalence on sample points matches unpartitioned union; optional
+cavity cut decreases field conservatively within bounds when enabled; foliage
+cluster counts and deterministic placement valid; legacy 80-byte
+\code{FoliageInstance} ABI untouched; source/type inventory contains no
+QEF/Marching Cubes/Surface Nets/Dual Contouring; legacy
+\code{TreeDocument::buildHandler()} and \code{applyToOctree} unchanged. \\
+\fpath{tests/growth_performance_test.cpp} + benchmark script (later) &
+Estimated budget verification. & Report counts/steps/nodes/roots, cold/warm
+growth and materialization timings, memory, cache hits; no per-frame growth
+calls; node/root/cluster caps enforced; fixed hardware/scene protocol and
+Maximum-quality validation run; measurements archived under
+\code{logs/<task>/} (no invented thresholds before baseline). \\
+\bottomrule
+\end{longtable}
+
+\subsection{Acceptance criteria}
+
+\begin{enumerate}[label=\textbf{AC-\arabic*},nosep]
+  \item \textbf{Species morphology is genuinely distinct.} Each of the four
+  required species implements different branching and root programs with
+  measurable morphological differences in crown silhouette, branch hierarchy/
+  angles/taper, root architecture, asymmetry and imperfections; no species is
+  produced solely by scalar preset changes to one generic tree generator.
+  \item \textbf{Five-stage ontogeny with identity.} Sapling, Young, Mature,
+  Old and Ancient are cumulative states of one individual; older stages
+  preserve earlier node/root IDs and positions, thicken living ancestors,
+  accumulate damage/cavities/deadwood and exhibit species-specific old/ancient
+  retrenchment/reiteration; no stage is an unrelated reconstruction or
+  uniform post-scale.
+  \item \textbf{Branching biology.} Apical dominance, lateral bud release,
+  branch hierarchy/order, gravitropic and phototropic orientation, light
+  competition/self-shading, natural pruning, branch mortality and persistent
+  crown asymmetry are causal and species-parameterized; pruning/mortality/
+  damage leave inspectable history.
+  \item \textbf{Root biology.} Taproot/heart/lateral/surface/buttress/fibrous
+  species behaviors, branching/taper, exposed roots/buttress, soil depth/
+  compaction/water/slope constraints and available space are implemented with
+  root-shoot coupling; fine roots are bounded proxies; root budgets connect
+  and stay conservative in SDF.
+  \item \textbf{Optional deterministic environment.} All listed drivers
+  (sunlight, wind, water, soil, slope, neighbours, space) are optional,
+  controllable, bounded and deterministic; each has tested causal effects; no
+  expensive ecological/hydrological simulation is introduced; disabled path
+  preserves legacy/neutral behavior.
+  \item \textbf{Independent regeneration and editing.} Material edits never
+  restart growth; foliage display density edits never regenerate roots;
+  layer/seed edits affect only declared dependents; stage forward/backward,
+  species/profile edits, environment edits, save/restore, checkpoint replay
+  and stage comparison are deterministic and covered by invalidation tests.
+  \item \textbf{SDF-first preserved.} Trunk/branch/root/trunk-detail geometry
+  remains conservative SDF capsules in the existing union/octree ray-marching
+  pipeline; foliage remains SDF leaf clusters or the existing card ABI;
+  features/cavities reuse existing record/proxy/cut paths; no QEF, Marching
+  Cubes, Surface Nets, Dual Contouring, mesh reconstruction or second renderer
+  is introduced; validation-clean execution remains a gate for later
+  implementation.
+  \item \textbf{Reproducibility and calibration.} All seeds are stable and
+  derivation documented; identical inputs reproduce bit-identical state and
+  geometry; performance/visual/biological claims are measured in Phase 8 with
+  evidence logs; no fabricated measurements or screenshots are accepted;
+  documentation and handbook update rules are followed at implementation.
+\end{enumerate}
+
+%=============================================================================
+\section{Risks, assumptions and open decisions}
+\label{sec:risks}
+
+\begin{longtable}{L{2.8cm}L{5.1cm}L{6.7cm}}
+\caption{Risks, assumptions and mitigations.}
+\label{tab:risks}\\
+\toprule
+Risk / assumption & Consequence if wrong & Mitigation / decision rule \\
+\midrule
+\endfirsthead
+Biological realism of rule programs & Growth may look plausible but not
+match regional species references; stage sizes/schedules are design values. &
+Treat profiles/schedules as authored hypotheses; calibrate against botanical
+sources/validation suite (Task 10); expose overrides; document uncertainty.
+Never claim scientific measurement from this spec. \\
+Program complexity and duplication & Species programs could become copy-paste
+or too many special cases. & Share only generic utilities/math; keep each
+program's decision structure distinct but small and table-driven where
+appropriate; register program IDs; validate distinctness; review species
+coverage phase by phase. \\
+Persistent state/checkpoint memory & Storing full state at many steps can grow
+memory; v3 documents could become large. & Fixed stage milestones, compact
+state, optional age buckets, latest state + replay, bounded arrays, shared
+immutable checkpoints/caches, measured budgets in Phase 8; never serialize
+derived GPU/SDF caches as source. \\
+Determinism across platforms/threads & Float rounding/failed order dependence
+could break bit-identical claims. & Fixed iteration order, explicit integer/
+float hashing, no unordered iteration, stable IDs/streams, same-platform
+deterministic tests; document cross-compiler/platform rounding caveat and
+test tolerance policy for cross-platform if needed. \\
+SDF cost with more detail/cavities & More segments/cavities or material
+partitions could increase build/runtime cost. & Reuse capsule union and
+existing radius floor; LOD materialization caps; optional integration/cavity
+cuts behind measured gate; no per-frame growth; maintain conservative bounds
+and benchmark; fallback static union if budgets fail. \\
+Material/foliage independence mistakes & If a material/palette or display
+foliage edit leaks into growth inputs, roots/skeleton would needlessly
+regenerate. & Explicit separation of growth config vs presentation/material
+keys; dependency-class matrix tests; growth reads only biological capacity
+fields, never display foliage palette/density/material parameters. \\
+Concurrent worktree / API drift & Shared worktree changes (e.g.\ landed
+botanical core, Task 02/03 edits) could change types while implementing. &
+Re-audit actual source at each implementation phase (current source is truth);
+use additive/extend adapters; keep baseline IDs/ABIs; avoid assuming proposed
+symbols are already present. \\
+Layer/model ownership overlap & Duplicating Task 02 layer engine or Task 03
+material profiles would conflict. & Growth owns temporal state and
+morphology programs; Task 02 owns layer assembly/cache/operations; Task 03
+owns surface/material evaluation; integration contracts only. \\
+Stale/legacy assets & Existing 30 species library snapshots and scenes must
+keep rendering. & Legacy path remains opt-in/default until gates; adapters for
+v2; new profiles validated; no silent mutation of authored assets. \\
+No runtime verification in this task & This is docs-only; compile of PDF and
+source reading are the only checks performed. & State clearly; implementation
+phases require actual CPU/GPU tests, Maximum-mode verification and logs under
+\code{logs/}; no false verification claims. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Assumptions and open decisions.} (1) The final morphology program
+set for all 30 species will be authored incrementally; this report details the
+four required species and common families. (2) Numeric schedule/allometry
+values are provisional design targets, calibrated in Phase 5/8. (3) The
+canonical on-disk extension for growth (`vktree` v3 vs `.vkplant` v2) will be
+chosen in Phase 1 to fit the existing document registry while keeping v2
+loading; this report recommends an additive growth block in the existing
+tree/plant document family. (4) Optional runtime cavity cuts and bounded
+crown-light occupancy tier remain open until measured benefit; baseline
+plan uses analytic/coarse fields and existing union path. (5) Task 02/03
+folder naming (`src/world/botany/` vs actual `src/world/botanical/`) resolved
+in favour of actual repository folder; no second module is created.
+
+%=============================================================================
+\section{Architecture decision records}
+\label{sec:adr}
+
+\paragraph{ADR-01 --- Persistent ontogeny over independent stage snapshots.}
+Status: recommended. Decision: one \code{GrowthState} grows through all five
+stages; checkpoints are stage selections; nodes are append-only and positions
+immutable. Rationale: satisfies individual identity and biological stage
+progression impossible with independent scalar stage presets.
+
+\paragraph{ADR-02 --- Morphology programs plus descriptors, not parameter-only
+species.} Status: recommended. Decision: species select executable branching/
+crown/root programs with species descriptors/traits; validation requires
+architectural distinctness. Rationale: maritime pine, cork oak, holm oak and
+olive need genuinely different growth behaviour, not renamed parameter
+presets.
+
+\paragraph{ADR-03 --- Coarse deterministic biological steps with bounded causal
+proxies.} Status: recommended. Decision: 3--5 steps per stage, vigor/reserve
+proxy, analytic light/competition, pipe-model radii, analytic soil constraints;
+no physiology/hydrology/radiation PDEs or per-year simulation. Rationale:
+credible growth and environmental response at content-build cost; avoids
+expensive simulation without demonstrated benefit.
+
+\paragraph{ADR-04 --- Couple roots biologically, decouple presentation edits.}
+Status: recommended. Decision: root growth uses biological shoot capacity and
+soil/space inputs, never cosmetic foliage density/material parameters; root
+mode/material/presentation changes do not regrow shoots. Rationale: matches
+biological dependence while guaranteeing the required editing independence.
+
+\paragraph{ADR-05 --- Keep SDF-first capsules and existing ray-marching.}
+Status: recommended. Decision: materialize growth to existing segment/root
+types and \code{TreeGeometry} union/octree; reuse Task 02 partitions and Task
+03 material frames; optional cavity cuts use existing subtraction; never mesh
+reconstruct. Rationale: preserves verified renderer, conservative distances,
+validation and no-QEF constraint while supporting richer growth.
+
+\paragraph{ADR-06 --- Extend actual botanical core and layer/material
+contracts.} Status: recommended. Decision: extend \fpath{src/world/botanical/}
+and Task 02/03 contracts rather than adding a parallel tree stack; keep
+\code{TreeSpeciesId}/\code{TreeSpeciesProfile} and v2 documents compatible via
+adapters. Rationale: reuse verified layer, seed, invalidation, bark/wood and
+material work; avoid duplicate systems.
+
+\paragraph{ADR-07 --- Determinism via stable identity streams and separated
+cache keys.} Status: recommended. Decision: stream seeds derived from species/
+plant seed/profile/step/stable node ID; growth key excludes material/
+presentation fields; checkpoint/layer/material caches separate and immutable.
+Rationale: reproducible regeneration, independent layer updates and no
+needless rebuilds.
+
+\paragraph{ADR-08 --- Authoring values are provisional targets; validation and
+measurement decide.} Status: recommended. Decision: schedules/allometry/
+program coefficients and performance budgets are labelled targets until
+calibrated/measured; Phase 8 records real evidence; no fabricated claims.
+Rationale: honest engineering process and compliance with repository
+report/evidence rules.
+
+%=============================================================================
+\section{Deliverable summary and source evidence}
+\label{sec:deliverable}
+
+This specification delivers a documentation-only architecture for Task 04. It
+defines:
+\begin{itemize}[nosep]
+  \item an assessment grounded in actual source (30 species registry, shared
+  space-colonization growth, scalar age stages, root/foliage/feature passes,
+  SDF capsule union/octree, v2 documents, cache hash, validation) and
+  integration with the landed \code{src/world/botanical/} core;
+  \item a species morphology data model combining biological descriptors with
+  distinct executable branching/crown/root programs, not a renamed generic
+  preset generator;
+  \item a persistent five-stage ontogenetic growth engine (Sapling, Young,
+  Mature, Old, Ancient) with stable IDs, coarse deterministic biological steps,
+  resource/vigor allocation, pipe thickening, persistent mortality/wounds/
+  cavities, reproductive maturity, natural imperfections and stage lineage;
+  \item species-specific branching/crown and root development algorithms with
+  distinct behaviour for cork oak, holm oak, olive and maritime pine;
+  \item an optional, controllable, deterministic environmental model covering
+  sunlight, wind, water, soil, slope, neighbours and growing space without
+  expensive ecological simulation;
+  \item explicit growth-stage transitions, checkpoint/save/restore, stage
+  comparison and editing independence (material edits never restart growth;
+  foliage display density never regenerates roots);
+  \item SDF integration preserving capsules, multi-union, octree ray-marching,
+  SDF leaf clusters/cards and existing feature/cavity record paths, with no
+  QEF/Marching Cubes/Surface Nets/Dual Contouring/mesh reconstruction;
+  \item deterministic caching/invalidation, estimated performance budgets
+  labelled as estimates/targets, eight implementation phases, automated test
+  plan, acceptance criteria, risks, ADRs and worked examples for the four
+  required species.
+\end{itemize}
+
+\paragraph{Primary source files inspected.}
+\fpath{src/world/trees/TreeGenerator.hpp/.cpp},
+\fpath{TreeParameters.hpp}, \fpath{TreeGeometry.hpp/.cpp},
+\fpath{TreeHandler.hpp/.cpp}, \fpath{TreeGenerationConfig.cpp},
+\fpath{TreeGrowthEnvironment.hpp/.cpp},
+\fpath{TreeGrowthParameters.hpp}, \fpath{TreeGrowthStrategy.hpp},
+\fpath{AttractorField.cpp}, \fpath{TreeSpatialGrid.hpp},
+\fpath{TaperFunction.hpp}, \fpath{TreeNode.hpp}, \fpath{RootNode.hpp},
+\fpath{TreeSegment.hpp}, \fpath{TreeCavity.hpp},
+\fpath{BotanicalFeature.hpp}, \fpath{FoliageCluster.hpp},
+\fpath{FoliageParameters.hpp}, \fpath{TreeDocument.hpp/.cpp},
+\fpath{FoliageDocument.hpp/.cpp},
+\fpath{src/world/trees/species/TreeSpeciesId.hpp},
+\fpath{TreeSpeciesProfile.hpp}, \fpath{TreeSpeciesRegistry.cpp},
+\fpath{TreeSpeciesPresets.hpp/.cpp}, \fpath{TreeAgeStage.hpp},
+\fpath{TreeAgeProfile.hpp}, \fpath{TrunkProfile.hpp},
+\fpath{CrownProfile.hpp}, \fpath{BranchingProfile.hpp},
+\fpath{ThicknessProfile.hpp}, \fpath{RootProfile.hpp},
+\fpath{RootArchitecture.hpp}, \fpath{RootMode.hpp},
+\fpath{BotanicalProfile.hpp}, \fpath{BarkProfile.hpp},
+\fpath{BotanicalFeatureProfile.hpp}, \fpath{VariationProfile.hpp},
+\fpath{TreeParametersValidator.cpp}, \fpath{TreeValidationCatalog.cpp},
+\fpath{src/world/trees/document/README.md},
+\fpath{src/world/scenes/BiomeTreeCache.hpp/.cpp},
+\fpath{src/app/controllers/SdfVegetationSceneBuilder.cpp},
+\fpath{shaders/includes/sdf/SdfVegetation.glsl},
+\fpath{src/world/trees/foliage/FoliageSystem.cpp},
+\fpath{src/geometry/sdf/operations/SubtractedDistanceFunction.hpp},
+\fpath{src/world/botanical/} (landed core types, catalog, runtime,
+invalidation, seeds and bark/wood profiles),
+\fpath{tests/tree_botanical_library_test.cpp},
+\fpath{tests/tree_botanical_test.cpp},
+\fpath{tests/tree_document_test.cpp},
+\fpath{tests/procedural_tree_framework_test.cpp};
+plus the three prerequisite reports named in \Cref{sec:prereqs}.
+
+\paragraph{Final constraint check for this deliverable.} Only this
+specification file under \fpath{docs/} is created/modified by Task 04; its PDF
+and \LaTeX{} intermediates are compiled under
+\fpath{logs/reports/species-growth-engine/}; no source, shader, asset, test,
+build script or runtime behaviour is touched. Compiled metadata credits
+\code{Henrique Lopes Rocha}. No timeline or external repository state is
+modified.
+
+\end{document}
+
