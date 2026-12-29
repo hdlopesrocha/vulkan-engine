@@ -41,6 +41,7 @@ private:
     void renderLibrarySection();
     void renderInspectionSection();
     void renderAnimationSection();
+    void renderShowcaseSection();
     void renderValidationSection();
     void renderConfirmModals();
     void rememberValidation();
@@ -65,4 +66,5 @@ private:
     std::string pendingOutfitId_;
     std::string pendingOutfitName_;
     std::string widgetMessage_;
+    char showcaseOutfitId_[96] = "outfit.casual";
 };

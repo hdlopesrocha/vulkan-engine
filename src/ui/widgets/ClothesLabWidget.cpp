@@ -270,7 +270,7 @@ void ClothesLabWidget::renderInspectorPanel() {
         ImGui::Separator();
         if (ImGui::CollapsingHeader("Fit & Proportions", ImGuiTreeNodeFlags_DefaultOpen))
             renderFitSection();
-        if (ImGui::CollapsingHeader("Garment Geometry & Construction", ImGuiTreeNodeFlags_DefaultOpen))
+        if (ImGui::CollapsingHeader("Garment Geometry & Construction Details", ImGuiTreeNodeFlags_DefaultOpen))
             renderGeometrySection();
         if (ImGui::CollapsingHeader("Fabric & Material", ImGuiTreeNodeFlags_DefaultOpen))
             renderMaterialSection();
@@ -282,6 +282,9 @@ void ClothesLabWidget::renderInspectorPanel() {
             renderInspectionSection();
         if (ImGui::CollapsingHeader("Animation Preview"))
             renderAnimationSection();
+        if (ImGui::CollapsingHeader("Showcase & Guided Walkthrough",
+                                    ImGuiTreeNodeFlags_DefaultOpen))
+            renderShowcaseSection();
         if (ImGui::CollapsingHeader("Validation"))
             renderValidationSection();
     }
@@ -781,6 +784,22 @@ void ClothesLabWidget::renderLibrarySection() {
 
 void ClothesLabWidget::renderInspectionSection() {
     if (ImGui::BeginCombo(
+            "Detail LOD",
+            garmentDetailLodDisplayName(controller_->detailLod()))) {
+        for (int i = 0; i < static_cast<int>(GarmentDetailLod::Count); ++i) {
+            const auto lod = static_cast<GarmentDetailLod>(i);
+            if (ImGui::Selectable(garmentDetailLodDisplayName(lod),
+                                  controller_->detailLod() == lod)) {
+                controller_->setDetailLod(lod);
+                invalidateValidation();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled("Detail LOD keeps collars/cuffs/pockets/panels/sole; "
+                        "Normal/Distant simplify micro stitches, teeth, holes "
+                        "and repeated laces/folds.");
+    if (ImGui::BeginCombo(
             "Layer Mode",
             clothesLabLayerModeDisplayName(controller_->layerMode()))) {
         for (int i = 0; i < static_cast<int>(ClothesLabLayerMode::Count); ++i) {
@@ -851,6 +870,122 @@ void ClothesLabWidget::renderAnimationSection() {
                         "skeleton attachment path.");
 }
 
+
+void ClothesLabWidget::renderShowcaseSection() {
+    ImGui::TextUnformatted("Interactive Showcase");
+    if (ImGui::Button("Start Demo"))
+        controller_->startShowcase();
+    ImGui::SameLine();
+    if (ImGui::Button("Pause"))
+        controller_->pauseShowcase();
+    ImGui::SameLine();
+    if (ImGui::Button("Restart"))
+        controller_->restartShowcase();
+    float showcaseTime = static_cast<float>(controller_->showcaseTime());
+    if (ImGui::SliderFloat("Showcase Time (s)", &showcaseTime, 0.0f,
+                           static_cast<float>(controller_->showcaseDuration()),
+                           "%.2f")) {
+        controller_->pauseShowcase();
+        controller_->applyShowcaseStateAtTime(showcaseTime);
+    }
+    ImGui::Text("State: %s | Outfit: %s | Duration: %.1f s",
+                controller_->showcasePlaying() ? "Playing" : "Paused",
+                controller_->showcaseCurrentOutfitId().empty()
+                    ? "(workspace)"
+                    : controller_->showcaseCurrentOutfitId().c_str(),
+                controller_->showcaseDuration());
+    if (ImGui::BeginCombo("Showcase Outfit", showcaseOutfitId_)) {
+        for (const std::string& id : controller_->showcaseOutfitIds()) {
+            const OutfitDefinition* outfit =
+                controller_->outfitLibrary().find(id);
+            const std::string label = outfit
+                ? outfit->name + " (" + std::to_string(outfit->instances.size()) +
+                      " garments)"
+                : id;
+            if (ImGui::Selectable(label.c_str(),
+                                  std::strcmp(showcaseOutfitId_, id.c_str()) == 0)) {
+                std::snprintf(showcaseOutfitId_, sizeof(showcaseOutfitId_), "%s",
+                              id.c_str());
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::Button("Select Showcase Outfit")) {
+        if (controller_->showcaseOutfit(showcaseOutfitId_))
+            invalidateValidation();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Pose")) {
+        controller_->setAnimationPreset(ClothesLabAnimationPreset::Idle);
+        controller_->setAnimationPlaying(false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Camera")) {
+        controller_->requestCameraView(ClothesLabCameraView::ThreeQuarter);
+    }
+    ImGui::TextDisabled("The 4 s showcase shows Casual -> Winter -> Urban -> "
+                        "material/detail close-up -> walking movement -> final "
+                        "layered Winter. All five outfits are selectable here.");
+    ImGui::Separator();
+    ImGui::TextUnformatted("Guided Interactive Walkthrough");
+    if (!controller_->walkthroughActive()) {
+        ImGui::TextDisabled("13 real workflow steps: browse, search, preview, "
+                            "equip, fit/clearance, fabric, layering, inspect, "
+                            "animation, save and reload.");
+        if (ImGui::Button("Start Guided Walkthrough"))
+            controller_->startWalkthrough();
+        return;
+    }
+    const int step = controller_->walkthroughStep();
+    ImGui::Text("Step %d / %d - %s", step + 1,
+                ClothesLabController::kWalkthroughStepCount,
+                ClothesLabController::walkthroughStepTitle(step));
+    ImGui::TextWrapped("%s",
+                       ClothesLabController::walkthroughStepDescription(step));
+    ImGui::ProgressBar(static_cast<float>(step + 1) /
+                           static_cast<float>(
+                               ClothesLabController::kWalkthroughStepCount),
+                       ImVec2(-1.0f, 0.0f));
+    if (controller_->walkthroughPaused())
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f),
+                           "Walkthrough paused");
+    ImGui::BeginDisabled(controller_->walkthroughPaused());
+    if (ImGui::Button("Run This Step")) {
+        if (controller_->runWalkthroughStep(step))
+            invalidateValidation();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Next")) {
+        if (controller_->walkthroughNext())
+            invalidateValidation();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Run & Next")) {
+        if (controller_->walkthroughNext())
+            invalidateValidation();
+    }
+    ImGui::EndDisabled();
+    if (ImGui::Button("Previous")) {
+        controller_->walkthroughPrevious();
+        invalidateValidation();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(controller_->walkthroughPaused() ? "Resume"
+                                                       : "Pause")) {
+        controller_->setWalkthroughPaused(!controller_->walkthroughPaused());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restart Walkthrough")) {
+        if (controller_->restartWalkthrough()) invalidateValidation();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Skip / Exit")) {
+        controller_->exitWalkthrough();
+    }
+    ImGui::TextDisabled("You can explore any control independently; the "
+                        "walkthrough only changes state when you run a step.");
+}
+
 void ClothesLabWidget::renderValidationSection() {
     if (ImGui::Button("Validate Current Outfit")) rememberValidation();
     if (hasValidationReport_) {
@@ -882,6 +1017,16 @@ void ClothesLabWidget::renderValidationSection() {
                 controller_->runtime().fitBuildCount(),
                 controller_->runtime().fitReuseCount(),
                 controller_->runtime().materialBuildCount());
+    ImGui::Text("CPU profile: %.2f ms over %llu timed calls",
+                controller_->runtime().profiler().totalMs() +
+                    controller_->profiler().totalMs(),
+                static_cast<unsigned long long>(
+                    controller_->runtime().profiler().totalCalls() +
+                    controller_->profiler().totalCalls()));
+    ImGui::TextDisabled("Render pack: %.3f ms (%u words, %u bytes)",
+                        controller_->renderStats().packMilliseconds,
+                        controller_->renderStats().wordCount,
+                        controller_->renderStats().wordBytes);
 }
 
 void ClothesLabWidget::renderViewportBars() {

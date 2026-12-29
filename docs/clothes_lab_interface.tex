@@ -1,0 +1,285 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 7: Interactive Clothes Lab Interface}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary and verified baseline}
+
+Phase 7 adds the interactive Clothes Lab workspace on top of the existing
+Phases 1--6 modules. Verified baseline before this work: Phase 6 commit
+\code{252daf93} (52-entry procedural catalogue, geometry builder/templates,
+fitting, deformation, fabric material records, outfit runtime/library and
+\code{.vkclothing}/\code{.vkoutfit} serialization). Baseline audit commit was
+\code{a94e4f8362540567c573c3704c6a8a527060d50c}. Implementation commit for
+the workspace and safe shader baseline is \code{af22c5d6}.
+
+The workspace does not implement a second catalogue, garment/material/outfit
+manager, skeleton or renderer. It owns UI state and delegates all actual
+garment operations to \code{GarmentCatalogue}, \code{GarmentFabricLibrary},
+\code{OutfitLibrary}, \code{OutfitRuntime}, \code{GarmentBodyFitter},
+\code{GarmentDeformer} and \code{CharacterSdfModel}-based packed garment
+fields rendered through the existing dynamic-SDF character path.
+
+\section{Workspace layout and application integration}
+
+\code{ClothesLabController} (\fpath{src/app/controllers/ClothesLabController.*})
+is the CPU-testable application controller: catalogue/filter state, selection
+and preview state, fit/geometry/material edits, outfit library operations,
+transient layer-inspection modes, camera requests, animation preview pose
+evaluation, body/pose synchronization and combined dynamic-SDF render
+packing. \code{ClothesLabWidget}
+(\fpath{src/ui/widgets/ClothesLabWidget.*}) renders the ImGui panels and
+contains no garment/material/outfit logic of its own. A CPU render-packer
+(\code{ClothesLabRenderPacker}) appends fitted/deformed garment
+\code{kCharacterField} records and their fabric-table words to the character
+body/word stream.
+
+The dedicated scene is \fpath{assets/scenes/clothes-lab.vkscene} (sceneType
+\code{clothes-lab}, built-in scene library). \code{MyApp} integrates the
+workspace additively:
+\begin{itemize}
+\item configures the controller from the active \code{clothes-lab} document
+  (default outfit \code{outfit.casual}, wardrobe directory
+  \code{assets/outfits});
+\item applies the animation preview pose to the shared
+  \code{HumanCharacterStudioController} character (only when the pose
+  changes), lets the character/anatomy update, then synchronizes body
+  measurements, fits/deforms the outfit and composes the packed render
+  stream;
+\item selects the combined character+garment body/word override for the
+  existing \code{OctreeRaymarchRenderer}; other scenes keep the unmodified
+  character path;
+\item handles standard inspection camera presets and switches the Clothes Lab
+  widget's menu availability with the active scene.
+\end{itemize}
+The workspace uses three visual areas while leaving the centre of the 3D
+viewport unobstructed for the live character and standard orbit/zoom/pan
+input: a resizable left Catalogue window (first-use position/size, no forced
+full-screen overlay), a resizable right Inspector window with scrolling
+collapsible sections, and compact centre top/bottom bars for camera,
+character rotation, status and animation indicators. Narrow windows adapt
+panel widths with clamps; the central 3D viewport receives the remaining
+space. Mouse input over the uncovered viewport continues to drive the
+existing camera controls.
+
+\section{Catalogue browsing and filtering}
+
+The left panel is populated exclusively from
+\code{ClothesLabController::catalogue()}/\code{visibleEntries()}, which are
+actual registered \code{GarmentCatalogueEntry} definitions. Each entry shows
+name, category/subcategory, default fit/material availability, description
+tooltip, preview/equipped tags and favourite/Preview/Equip controls. No UI
+hardcoded garment list or fabricated thumbnail exists; catalogue preview images
+were not present in the existing renderer/UI infrastructure, so the panel
+shows real metadata and material/default fit information instead of synthetic
+thumbnails.
+
+Filtering uses \code{GarmentCatalogueFilter} plus controller cached result
+lists (stable ID-sorted order, cache invalidated only when search/filter or
+favourites/recent state changes): free-text search, category, subcategory
+(contextually clipped to category), fit profile, material profile (options
+from the actual fabric library), favourites-only and recently-used-only
+(mutually exclusive toggle). Empty results show an explicit message;
+invalid selections report an error and clear the catalogue selection instead
+of crashing. Previews/equips record recent garment IDs (maximum 8). Filtering
+never rebuilds or re-registers the catalogue; CPU tests verify catalogue
+revision stability, unchanged-filter cache stability and stable results.
+
+\section{Character viewport and camera controls}
+
+The central viewport is the engine's existing 3D scene view, showing the real
+human character with the active outfit (and optional preview garment) through
+the shared dynamic-SDF character field path. Orbit/zoom/pan use the existing
+camera input handling. The top bar adds request buttons for Three-Quarter,
+Front, Side, Rear, Torso Close-Up, Waist Close-Up and Footwear Close-Up, plus
+$+15^\circ$/$-15^\circ$ character rotation (applied to the skeleton root
+orientation). \code{MyApp::applyClothesLabCamera()} maps requests to
+\code{Camera::setPose} with deterministic look-at orientations and FOVs; the
+inspector also exposes a character-rotation slider and reset/isolation
+controls. The viewport remains the only renderer; no Clothes-Lab-only
+renderer exists.
+
+\section{Selection, preview and equip workflow}
+
+Catalogue selection and equipped-instance selection are tracked separately:
+\code{selectCatalogueEntry} changes the inspected/previewed garment while
+retaining a previously selected equipped instance as the replacement target;
+\code{selectEquippedInstance} targets an active outfit instance. The inspector
+clearly distinguishes:
+\begin{itemize}
+\item \textbf{Preview}: fits the selected catalogue definition in a separate
+  \code{previewRuntime_} with a dedicated preview instance; it never mutates
+  the active runtime/outfit definition. Preview overlays are packed as a
+  separate dynamic-SDF body and shown with a visible PREVIEW badge.
+\item \textbf{Equip}: atomically adds an instance to the active runtime;
+  if a matching preview exists, its fit/geometry/material overrides are
+  transferred to the new equipped instance. Equip failures (incompatible
+  layering, missing definition, required confirmation) leave the active
+  outfit unchanged and surface the report/error.
+\item \textbf{Replace}: \code{replaceSelectedInstance} replaces only the
+  targeted equipped instance while preserving its instance ID/layer/clearance
+  and unrelated garments.
+\item \textbf{Remove/Clear}: removes the selected instance or clears all
+  garments (with modal confirmation).
+\end{itemize}
+Preview/equip replacement actions are available directly from the catalogue
+list and the inspector. Status/error feedback is non-blocking and visible in
+the inspector/status bar.
+
+\section{Garment inspector}
+
+The right panel is context-sensitive for the selected catalogue entry or
+equipped instance:
+\begin{description}[leftmargin=1.2em,style=nextline]
+\item[Information] name, category/subcategory, stable ID, description, layer
+  class/priority, default fabric, attachment regions, active fit profile,
+  preview/equipped state and compatibility status/report.
+\item[Fit \& Proportions] supported fit profiles (Fitted/Regular/Loose/
+  Oversized) and metric/regional fit controls (fabric thickness, clearances,
+  ease, volume, sleeve volume, waist/hip allowance, hem flare/drop, collar
+  height/openness) with physical units, plus inter-garment gap, Reset Fit and
+  Restore Garment Defaults. Edits call \code{OutfitRuntime} setters; fit
+  changes refit only the affected garment and dependent outer layers.
+\item[Geometry \& Construction] contextual controls derived from the selected
+  definition's actual components (lengths, widths, hem/opening scales,
+  neckline/collar dimensions, waistband/cuff/hem heights, pocket
+  dimensions/flaps, button spacing/size, zipper width, etc.). Only controls
+  for components present on that garment are generated (no sleeve controls
+  for a belt or shoe). Changes use validated per-instance
+  \code{geometryOverrides}, rebuild the actual fitted SDF template, and have
+  per-parameter default reset plus Reset Geometry.
+\item[Fabric \& Material] per-slot material editor backed by
+  \code{GarmentMaterialSet}/\code{GarmentFabricMaterial}: fabric profile,
+  base colour with swatches and precise ColourEdit3, roughness, surface-detail
+  intensity, textile scale, bump strength, normal strength, weave/knit/leather/
+  synthetic pattern and wear/fading toggle. Material-only edits update the
+  material set/fabric records without rebuilding geometry (verified by build
+  counters); Reset Appearance affects only material overrides.
+\item[Restore defaults] single-garment default restore clears only that
+  garment's fit/geometry/material overrides; tests verify unrelated outfit
+  garments remain untouched.
+\end{description}
+
+\section{Outfit management and saved outfits}
+
+The Outfit Layers section lists equipped garments in resolved layer order with
+layer class, selected state and per-instance visibility/remove controls. Layer
+inspection modes (Full Outfit, Only Selected Layer, Hide Inner Layers, Hide
+Outer Layers, Reveal Body) and display modes (Normal Material, Garment Only,
+Body Only) are transient controller filters applied during render packing;
+they never delete or rewrite saved outfits. Individual visibility toggles use
+\code{OutfitRuntime::setInstanceVisible}. Clear Outfit and destructive library
+operations use modal confirmation dialogs.
+
+Saved outfits use the existing \code{OutfitLibrary}/\code{OutfitDefinition}
+(\code{.vkoutfit} v1) serialization: list/select, load, save current (new or
+overwrite), save-as, duplicate, rename, delete, reset built-ins and
+directory save/load. Saved entries show name, description and garment count;
+dirties/reloads use the controller's configured wardrobe directory
+(\code{assets/outfits}) and merge persisted outfits on configuration. Tests
+verify save/load round-trip, overwrite rejection without mutation, duplicate
+independence, rename/delete/reset behavior, directory persistence, invalid
+outfit atomic load failure and transient-state rejection remain the Phase 6
+contracts. No GPU buffers or fitted geometry are serialized.
+
+\section{Animation and layer inspection}
+
+Animation preview supports Idle, Walking, Arms Raised, Arms Extended, Elbow
+Bend, Torso Rotation, Squatting and Knee Bend, with play/pause, reset, walk
+shortcut and time scrub. Static presets delegate to
+\code{PosePresetCatalogue}; Walking delegates to \code{CharacterGait}
+(in-place preview root), and Knee Bend uses the existing skeleton bone pose
+model. The controller computes a deterministic preview pose from the skeleton
+and applies it to the shared human character before body/anatomy update; the
+outfit runtime then deforms every equipped/preview garment with the final
+skeleton pose through Phase 3 \code{GarmentDeformer}. Tests cover every
+preset, deterministic poses, in-place walking, playback/seek/reset, root
+character rotation and layered deformation validity. Because pose changes only
+rebuild the character/animation/deformation path, unrelated catalogue and
+material definitions are not reconstructed.
+
+\section{State, performance and caching}
+
+The controller separates immutable definitions/fabrics/outfit library from
+mutable preview/active \code{OutfitRuntime} instances, selection/filter state,
+transient inspection modes, cached visible entry list and cached packed render
+stream. Filter text/category/fit/material/favourites/recent changes invalidate
+only the result list; preview uses its own runtime so cancelling preview cannot
+corrupt the active outfit; material-only edits stay in material resolution and
+do not rebuild geometry; fit/geometry edits reuse cached templates for
+unaffected garments and trigger only affected/dependent fits. The UI renders
+the live viewport through ImGui every frame without regenerating catalogue
+previews or serializing outfits synchronously on every interaction.
+
+\section{Validation, build and limitations}
+
+CPU test runner \fpath{scripts/test_clothes_lab.sh phase7} compiles
+\fpath{tests/clothes_lab_interface_test.cpp} with the real controller/render
+packer and clothing modules: \textbf{358 checks, 0 failures}. Coverage includes
+catalogue registration/filtering/cache stability, empty/invalid handling,
+favourites/recent, preview non-mutation and override transfer, equip/replace/
+remove/clear atomic behavior, fit/geometry/material context and reset
+isolation, build reuse counters, outfit library/save-load round-trips,
+layer/display isolate packing, packed garment field CPU/word-model parity,
+camera requests, character rotation, body proportion refits, animation
+presets/walking determinism and controller status/operation counters. A
+validation workflow scene was embedded in \fpath{assets/scenes/clothes-lab.vkscene}
+plus the Phase 7 workflow tests (open workspace through scene, browse/filter,
+search, preview, equip, fit/material edits, add outer layer, isolate layers,
+animation preview, save/reload, remove/replace) without bypassing the real
+backends.
+
+Build and smoke validation: \code{make -j8 debug} succeeded under the held
+build/GPU lock with zero warnings; locked Maximum-mode test-scene smoke run
+completed cleanly with split shading pipeline compilation and 2 ready frames;
+a Maximum main-scene smoke log confirmed split shading pipeline compilation
+and 142 rendered frames without validation errors/segfault (the run hit its
+180~s timeout while main scene content loading was still finishing, not from a
+crash).
+
+Limitations and deferred items (honest status): GPU visual screenshots/UI
+captures for the workspace are deferred/pending; this report does not claim
+visual appearance was manually inspected. The full
+\code{GarmentFabric.glsl} shader inclusion that caused RADV cold-compile
+failure was reverted; all subsequent shared-shader WIP was also reverted to
+the committed shader baseline after reproducing the same RADV failure. Fabric
+material data/record edits and packing are implemented and CPU-tested, but
+fabric-dependent shader appearance remains pending a separately validated
+compile-safe shader implementation. Thumbnail/preview image rendering was not supported
+by existing infrastructure and is not fabricated. The UI does not simulate
+cloth physics, modal image assets, or a second renderer.
+
+\end{document}

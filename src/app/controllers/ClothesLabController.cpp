@@ -1,6 +1,7 @@
 #include "src/app/controllers/ClothesLabController.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <filesystem>
@@ -12,6 +13,21 @@
 #include "src/core/character/PosePreset.hpp"
 #include "src/core/character/PosePresetCatalogue.hpp"
 #include "src/world/characters/CharacterGait.hpp"
+
+namespace {
+struct ControllerProfileScope {
+    ClothesLabProfiler* profiler = nullptr;
+    ClothesLabProfileStage stage = ClothesLabProfileStage::CatalogueFilter;
+    std::chrono::steady_clock::time_point start;
+    ControllerProfileScope(ClothesLabProfiler* p, ClothesLabProfileStage s)
+        : profiler(p), stage(s), start(std::chrono::steady_clock::now()) {}
+    ~ControllerProfileScope() {
+        if (!profiler || !profiler->enabled()) return;
+        profiler->record(stage, std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count());
+    }
+};
+}  // namespace
 
 
 
@@ -69,6 +85,7 @@ bool ClothesLabController::configure(const std::string& defaultOutfitId,
     cameraView_ = ClothesLabCameraView::ThreeQuarter;
     ++cameraRequestSerial_;
     characterRotationDeg_ = 0.0f;
+    detailLod_ = GarmentDetailLod::Close;
     animationPreset_ = ClothesLabAnimationPreset::Idle;
     animationPlaying_ = false;
     animationTime_ = 0.0;
@@ -83,6 +100,15 @@ bool ClothesLabController::configure(const std::string& defaultOutfitId,
     statusMessage_.clear();
     lastError_.clear();
     operationCount_ = 0u;
+    showcaseDuration_ = 4.0;
+    showcasePlaying_ = false;
+    showcaseTime_ = 0.0;
+    showcaseAppliedPhase_.clear();
+    showcaseCurrentOutfitId_.clear();
+    showcaseMaterialEditsApplied_ = false;
+    walkthroughActive_ = false;
+    walkthroughStep_ = 0;
+    walkthroughPaused_ = false;
     configured_ = true;
     OutfitValidationReport report;
     if (!loadSavedOutfit(defaultOutfitId, true, error, &report)) {
@@ -199,6 +225,9 @@ std::vector<std::string> ClothesLabController::materialFilterOptions() const {
 const std::vector<const GarmentCatalogueEntry*>&
 ClothesLabController::visibleEntries() const {
     if (!filterCacheDirty_) return visibleEntries_;
+    ControllerProfileScope profile(
+        const_cast<ClothesLabProfiler*>(&profiler_),
+        ClothesLabProfileStage::CatalogueFilter);
     GarmentCatalogueFilter filter;
     filter.searchText = searchText_;
     if (categoryFilter_ >= 0) {
@@ -336,6 +365,8 @@ GarmentDefinition ClothesLabController::selectedEffectiveDefinition() const {
 
 bool ClothesLabController::ensurePreview(const std::string& garmentId,
                                          std::string* error) {
+    ControllerProfileScope profile(&profiler_,
+                                   ClothesLabProfileStage::PreviewGeneration);
     if (!configured_) {
         if (error) *error = "Clothes Lab is not configured";
         return false;
@@ -791,11 +822,18 @@ void appendGeometrySpecs(const GarmentComponent& component,
             add("height", "Collar Height", "m", 0.04f, 0.01f, 0.12f);
             add("radialThickness", "Collar Thickness", "m", 0.009f, 0.003f,
                 0.03f);
+            add("style", "Collar Style", "n", 0.0f, 0.0f, 7.0f);
+            add("openingWidth", "Collar Opening", "m", 0.0f, 0.0f, 0.12f);
+            add("lapelWidth", "Lapel Width", "m", 0.05f, 0.03f, 0.12f);
+            add("lapelLength", "Lapel Length", "m", 0.14f, 0.05f, 0.26f);
             break;
         case GarmentComponentType::Cuff:
             add("height", "Cuff Height", "m", 0.03f, 0.01f, 0.10f);
             add("radialThickness", "Cuff Thickness", "m", 0.008f, 0.003f,
                 0.03f);
+            add("style", "Cuff Style", "n", 0.0f, 0.0f, 4.0f);
+            add("foldDepth", "Fold Depth", "m", 0.008f, 0.002f, 0.03f);
+            add("buttonCount", "Cuff Buttons", "n", 1.0f, 0.0f, 2.0f);
             break;
         case GarmentComponentType::Waistband:
         case GarmentComponentType::Hem:
@@ -803,6 +841,9 @@ void appendGeometrySpecs(const GarmentComponent& component,
             add("height", "Band Height", "m", 0.04f, 0.01f, 0.12f);
             add("radialThickness", "Band Thickness", "m", 0.007f, 0.003f,
                 0.03f);
+            add("style", "Band Style", "n", 0.0f, 0.0f, 4.0f);
+            add("foldDepth", "Fold Depth", "m", 0.008f, 0.002f, 0.03f);
+            add("ribbingScale", "Ribbing Scale", "x", 1.0f, 0.6f, 2.0f);
             break;
         case GarmentComponentType::Hood:
             add("volumeScale", "Hood Volume", "x", 1.0f, 0.6f, 1.6f);
@@ -838,21 +879,124 @@ void appendGeometrySpecs(const GarmentComponent& component,
             add("loopWidth", "Scarf Loop Width", "m", 0.07f, 0.04f, 0.14f);
             add("tailLength", "Scarf Tail Length", "m", 0.22f, 0.0f, 0.55f);
             add("thickness", "Scarf Thickness", "m", 0.014f, 0.006f, 0.04f);
+            add("fringe", "Fringe Hem", "n", 0.0f, 0.0f, 1.0f);
+            add("fringeCount", "Fringe Tassels", "n", 3.0f, 1.0f, 4.0f);
+            add("fringeLength", "Fringe Length", "m", 0.035f, 0.01f, 0.08f);
             break;
         case GarmentComponentType::ButtonRow:
             add("spacing", "Button Spacing", "m", 0.085f, 0.025f, 0.16f);
             add("radius", "Button Radius", "m", 0.0085f, 0.003f, 0.02f);
             add("rows", "Button Rows", "n", 1.0f, 1.0f, 2.0f);
+            add("style", "Button Style", "n", 0.0f, 0.0f, 2.0f);
+            add("buttonholes", "Buttonholes", "n", 0.0f, 0.0f, 1.0f);
+            add("count", "Button Count", "n", 0.0f, 0.0f, 10.0f);
             break;
         case GarmentComponentType::PocketPatch:
-            add("width", "Pocket Width", "m", 0.125f, 0.04f, 0.30f);
-            add("height", "Pocket Height", "m", 0.13f, 0.04f, 0.30f);
+            add("width", "Pocket Width", "m", 0.125f, 0.04f, 0.36f);
+            add("height", "Pocket Height", "m", 0.13f, 0.04f, 0.34f);
             add("depth", "Pocket Depth", "m", 0.016f, 0.006f, 0.06f);
             add("offsetX", "Pocket X Offset", "m", 0.0f, -0.16f, 0.16f);
             add("offsetY", "Pocket Y Offset", "m", 0.12f, 0.0f, 0.45f);
+            add("style", "Pocket Type", "n", 0.0f, 0.0f, 5.0f);
+            add("cornerRadius", "Corner Radius", "x", 0.12f, 0.02f, 0.4f);
+            add("flapHeight", "Flap Height", "m", 0.0f, 0.0f, 0.07f);
+            add("flapButton", "Flap Button", "n", 0.0f, 0.0f, 1.0f);
+            add("openingWidth", "Opening Width", "m", 0.10f, 0.04f, 0.26f);
+            add("angleDeg", "Welt Angle", "deg", 0.0f, -30.0f, 30.0f);
             break;
         case GarmentComponentType::Zipper:
             add("width", "Zipper Width", "m", 0.014f, 0.006f, 0.035f);
+            add("length", "Zipper Length", "m", 0.30f, 0.05f, 0.55f);
+            add("style", "Zipper Style", "n", 0.0f, 0.0f, 2.0f);
+            add("teeth", "Tooth Detail", "n", 0.0f, 0.0f, 1.0f);
+            add("openness", "Openness", "x", 0.0f, 0.0f, 1.0f);
+            add("offsetX", "Zipper X Offset", "m", 0.0f, -0.16f, 0.16f);
+            add("startOffset", "Top Offset", "m", 0.025f, 0.0f, 0.20f);
+            break;
+        case GarmentComponentType::Seam:
+            add("path", "Seam Path", "n", 0.0f, 0.0f, 8.0f);
+            add("style", "Seam / Stitch", "n", 0.0f, 0.0f, 1.0f);
+            add("width", "Seam Width", "m", 0.004f, 0.0015f, 0.02f);
+            add("depth", "Seam Depth", "m", 0.0025f, 0.001f, 0.012f);
+            add("stitchLength", "Stitch Length", "m", 0.008f, 0.002f, 0.035f);
+            add("dashes", "Stitch Count", "n", 6.0f, 2.0f, 12.0f);
+            add("startOffset", "Path Start Offset", "m", 0.0f, -0.12f, 0.12f);
+            add("endOffset", "Path End Offset", "m", 0.0f, -0.12f, 0.12f);
+            break;
+        case GarmentComponentType::Panel:
+            add("style", "Panel Type", "n", 0.0f, 0.0f, 8.0f);
+            add("width", "Panel Width", "m", 0.16f, 0.025f, 0.38f);
+            add("height", "Panel Height", "m", 0.14f, 0.025f, 0.42f);
+            add("thickness", "Panel Thickness", "m", 0.006f, 0.002f, 0.025f);
+            add("offsetX", "Panel X Offset", "m", 0.0f, -0.18f, 0.18f);
+            add("offsetY", "Panel Y Offset", "m", 0.06f, 0.0f, 0.42f);
+            add("cornerRadius", "Corner Radius", "x", 0.14f, 0.02f, 0.5f);
+            add("curve", "Curvature", "x", 0.08f, 0.0f, 0.25f);
+            break;
+        case GarmentComponentType::Fold:
+        case GarmentComponentType::Pleat: {
+            const bool pleat = component.type == GarmentComponentType::Pleat;
+            add("count", pleat ? "Pleat Count" : "Fold Count", "n", 2.0f,
+                1.0f, pleat ? 6.0f : 5.0f);
+            add("depth", "Fold Depth", "m", 0.010f, 0.002f, 0.030f);
+            add("width", "Fold Width", "m", 0.018f, 0.006f, 0.062f);
+            add("length", "Fold Length", "m", 0.24f, 0.04f, 0.55f);
+            add("spacing", "Fold Spacing", "m", 0.055f, 0.015f, 0.14f);
+            add("offsetY", "Fold Y Offset", "m", 0.0f, 0.0f, 0.40f);
+            add("orientationDeg", "Orientation", "deg", 0.0f, -90.0f, 90.0f);
+            break;
+        }
+        case GarmentComponentType::Drawstring:
+            add("length", "Drawstring Length", "m", 0.20f, 0.05f, 0.36f);
+            add("thickness", "Drawstring Thickness", "m", 0.004f, 0.0015f, 0.010f);
+            add("separation", "Cord Separation", "m", 0.070f, 0.02f, 0.14f);
+            add("agletLength", "Aglet Length", "m", 0.024f, 0.006f, 0.05f);
+            add("eyelets", "Eyelets", "n", 0.0f, 0.0f, 1.0f);
+            break;
+        case GarmentComponentType::BeltLoop:
+            add("count", "Belt Loop Count", "n", 5.0f, 3.0f, 7.0f);
+            add("width", "Belt Loop Width", "m", 0.013f, 0.006f, 0.026f);
+            add("height", "Belt Loop Height", "m", 0.046f, 0.025f, 0.080f);
+            add("thickness", "Belt Loop Thickness", "m", 0.004f, 0.0015f, 0.009f);
+            break;
+        case GarmentComponentType::Lapel:
+            add("style", "Lapel Style", "n", 0.0f, 0.0f, 2.0f);
+            add("height", "Lapel Height", "m", 0.16f, 0.06f, 0.30f);
+            add("width", "Lapel Width", "m", 0.060f, 0.03f, 0.14f);
+            add("spread", "Lapel Spread", "deg", 18.0f, 0.0f, 45.0f);
+            add("thickness", "Lapel Thickness", "m", 0.006f, 0.002f, 0.02f);
+            add("buttons", "Lapel Buttonhole", "n", 0.0f, 0.0f, 1.0f);
+            break;
+        case GarmentComponentType::ShoeTongue:
+            add("width", "Tongue Width", "m", 0.06f, 0.03f, 0.11f);
+            add("length", "Tongue Length", "m", 0.09f, 0.04f, 0.17f);
+            add("thickness", "Tongue Thickness", "m", 0.006f, 0.002f, 0.02f);
+            add("offsetY", "Tongue Offset", "m", 0.0f, -0.03f, 0.05f);
+            break;
+        case GarmentComponentType::ShoeLace:
+            add("laceCount", "Lace Rows", "n", 4.0f, 2.0f, 6.0f);
+            add("width", "Lace Span", "m", 0.06f, 0.03f, 0.11f);
+            add("thickness", "Lace Thickness", "m", 0.0026f, 0.0012f, 0.008f);
+            add("spacing", "Lace Spacing", "m", 0.014f, 0.006f, 0.03f);
+            add("offsetY", "Lace Offset", "m", 0.0f, -0.03f, 0.05f);
+            break;
+        case GarmentComponentType::ShoeToeCap:
+            add("widthScale", "Toe Cap Width", "x", 0.92f, 0.5f, 1.2f);
+            add("heightScale", "Toe Cap Height", "x", 0.62f, 0.25f, 1.2f);
+            add("lengthScale", "Toe Cap Length", "x", 0.27f, 0.10f, 0.5f);
+            break;
+        case GarmentComponentType::ShoeHeel:
+            add("height", "Heel Height", "m", 0.018f, 0.005f, 0.06f);
+            add("widthScale", "Heel Width", "x", 0.68f, 0.4f, 1.0f);
+            add("lengthScale", "Heel Length", "x", 0.24f, 0.12f, 0.45f);
+            break;
+        case GarmentComponentType::ShoePanel:
+            add("width", "Panel Width", "m", 0.032f, 0.02f, 0.065f);
+            add("height", "Panel Height", "m", 0.056f, 0.02f, 0.12f);
+            add("thickness", "Panel Thickness", "m", 0.004f, 0.0015f, 0.015f);
+            add("offsetY", "Panel Y Offset", "m", 0.0f, -0.05f, 0.08f);
+            add("offsetZ", "Panel Z Offset", "m", 0.02f, -0.08f, 0.10f);
+            add("face", "Panel Side", "n", 0.0f, 0.0f, 1.0f);
             break;
         case GarmentComponentType::FrontOpening:
         case GarmentComponentType::Count:
@@ -1188,6 +1332,8 @@ bool ClothesLabController::saveCurrentOutfit(const std::string& id,
                                              const std::string& description,
                                              bool overwrite,
                                              std::string* error) {
+    ControllerProfileScope profile(
+        &profiler_, ClothesLabProfileStage::OutfitSerialization);
     if (id.empty()) {
         if (error) *error = "outfit id must not be empty";
         return false;
@@ -1220,6 +1366,8 @@ bool ClothesLabController::loadSavedOutfit(const std::string& id,
                                            bool confirmRisk,
                                            std::string* error,
                                            OutfitValidationReport* report) {
+    ControllerProfileScope profile(
+        &profiler_, ClothesLabProfileStage::OutfitSerialization);
     const OutfitDefinition* outfit = outfitLibrary_.find(id);
     if (!outfit) {
         if (error) *error = "outfit not found: " + id;
@@ -1360,6 +1508,40 @@ void ClothesLabController::requestCameraView(ClothesLabCameraView view) {
               clothesLabCameraViewDisplayName(view));
 }
 
+bool ClothesLabController::setDetailLod(GarmentDetailLod lod,
+                                        std::string* error) {
+    std::string localError;
+    if (!runtime_.setDetailLod(lod, &localError) ||
+        !previewRuntime_.setDetailLod(lod, &localError)) {
+        if (error) *error = localError.empty()
+            ? "invalid garment detail LOD" : localError;
+        setError(error ? *error : "invalid garment detail LOD");
+        return false;
+    }
+    detailLod_ = lod;
+    if (!runtime_.fitAll(&localError)) {
+        if (error) *error = localError;
+        setError(localError);
+        return false;
+    }
+    if (previewActive_ && !previewRuntime_.fitAll(&localError)) {
+        if (error) *error = localError;
+        setError(localError);
+        return false;
+    }
+    renderReady_ = false;
+    ++operationCount_;
+    setStatus(std::string("Detail LOD: ") +
+              garmentDetailLodDisplayName(lod));
+    return true;
+}
+
+GarmentDetailLod ClothesLabController::suggestedDetailLodForCamera(
+    float distanceMeters, float viewportHeightPixels) {
+    return garmentDetailLodForDistance(distanceMeters, 1.75f,
+                                       viewportHeightPixels, 42.0f);
+}
+
 void ClothesLabController::setCharacterRotationDeg(float degrees) {
     if (!std::isfinite(degrees)) return;
     while (degrees <= -180.0f) degrees += 360.0f;
@@ -1475,6 +1657,16 @@ void ClothesLabController::computePreviewPose(const CharacterSkeleton& skeleton,
     outPose = pose;
 }
 
+bool ClothesLabController::updateBodyFromRestPose(
+    const CharacterSkeleton& skeleton, const BodyProportions& proportions,
+    std::string* error) {
+    ControllerProfileScope profile(
+        &profiler_, ClothesLabProfileStage::MeasurementExtraction);
+    GarmentBodyMeasurements measurements =
+        GarmentBodyMeasurements::fromRestPose(skeleton, proportions);
+    return updateBody(measurements, error);
+}
+
 bool ClothesLabController::updateBody(
     const GarmentBodyMeasurements& measurements, std::string* error) {
     GarmentBodyMeasurements sanitized = measurements;
@@ -1523,6 +1715,8 @@ bool ClothesLabController::updatePose(const CharacterSkeleton& skeleton,
 bool ClothesLabController::composeRender(
     const std::vector<DynamicSdfBodyGpu>& baseBodies,
     const std::vector<glm::vec4>& baseWords, std::string* error) {
+    ControllerProfileScope profile(&profiler_,
+                                   ClothesLabProfileStage::RenderPacking);
     std::vector<GarmentRenderLayer> layers;
     if (displayMode_ != ClothesLabDisplayMode::BodyOnly) {
         GarmentRenderLayer active;
@@ -1551,5 +1745,507 @@ bool ClothesLabController::composeRender(
         return false;
     }
     renderReady_ = true;
+    return true;
+}
+
+// ── Showcase cinematic timeline ─────────────────────────────────────────────
+
+namespace {
+
+struct ShowcaseBeat {
+    const char* phase;
+    const char* outfitId;
+    ClothesLabCameraView camera;
+    ClothesLabAnimationPreset animation;
+    bool applyUrbanMaterial;
+    bool applyWinterMaterial;
+    double start;
+    double end;
+};
+
+const ShowcaseBeat& showcaseBeatAt(double timeSeconds, double duration,
+                                   double& clampedTime) {
+    static const ShowcaseBeat kBleats4[] = {
+        {"s0_intro_casual", "outfit.casual", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 0.0, 0.5},
+        {"s1_winter_layers", "outfit.winter", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 0.5, 1.4},
+        {"s2_urban", "outfit.urban", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 1.4, 2.0},
+        {"s3_urban_material_a", "outfit.urban", ClothesLabCameraView::CloseUpTorso,
+         ClothesLabAnimationPreset::Idle, true, false, 2.0, 2.5},
+        {"s3_urban_material_b", "outfit.urban", ClothesLabCameraView::CloseUpWaist,
+         ClothesLabAnimationPreset::Idle, true, false, 2.5, 3.0},
+        {"s4_walking_winter", "outfit.winter", ClothesLabCameraView::Front,
+         ClothesLabAnimationPreset::Walking, false, false, 3.0, 3.5},
+        {"s5_final_winter", "outfit.winter", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 3.5, 4.0}};
+    static const ShowcaseBeat kBleats8[] = {
+        {"e0_intro_casual", "outfit.casual", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 0.0, 0.9},
+        {"e1_sport", "outfit.sport", ClothesLabCameraView::Front,
+         ClothesLabAnimationPreset::Idle, false, false, 0.9, 1.6},
+        {"e2_formal", "outfit.formal", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 1.6, 2.3},
+        {"e3_urban", "outfit.urban", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 2.3, 3.2},
+        {"e4_urban_material_a", "outfit.urban", ClothesLabCameraView::CloseUpTorso,
+         ClothesLabAnimationPreset::Idle, true, false, 3.2, 3.8},
+        {"e4_urban_material_b", "outfit.urban", ClothesLabCameraView::CloseUpWaist,
+         ClothesLabAnimationPreset::Idle, true, false, 3.8, 4.4},
+        {"e5_winter", "outfit.winter", ClothesLabCameraView::Side,
+         ClothesLabAnimationPreset::Idle, false, false, 4.4, 5.3},
+        {"e6_winter_detail", "outfit.winter", ClothesLabCameraView::CloseUpWaist,
+         ClothesLabAnimationPreset::Idle, false, true, 5.3, 6.4},
+        {"e7_winter_walk", "outfit.winter", ClothesLabCameraView::Front,
+         ClothesLabAnimationPreset::Walking, false, false, 6.4, 7.2},
+        {"e8_final_winter", "outfit.winter", ClothesLabCameraView::ThreeQuarter,
+         ClothesLabAnimationPreset::Idle, false, false, 7.2, 8.0}};
+    const bool extended = duration > 6.0;
+    const ShowcaseBeat* beats = extended ? kBleats8 : kBleats4;
+    const size_t count = extended
+        ? sizeof(kBleats8) / sizeof(kBleats8[0])
+        : sizeof(kBleats4) / sizeof(kBleats4[0]);
+    double t = std::isfinite(timeSeconds) ? timeSeconds : 0.0;
+    t = std::clamp(t, 0.0, duration);
+    clampedTime = t;
+    // If a custom duration is used, scale the beat boundaries proportionally.
+    const double nativeDuration = extended ? 8.0 : 4.0;
+    const double scale = duration / nativeDuration;
+    for (size_t i = 0; i < count; ++i) {
+        if (t < beats[i].end * scale - 1.0e-9 ||
+            i + 1u == count) return beats[i];
+    }
+    return beats[count - 1u];
+}
+
+}  // namespace
+
+void ClothesLabController::setShowcaseDuration(double seconds) {
+    if (!std::isfinite(seconds)) return;
+    showcaseDuration_ = std::clamp(seconds, 2.0, 12.0);
+    showcaseTime_ = std::min(showcaseTime_, showcaseDuration_);
+    showcaseAppliedPhase_.clear();
+    showcaseMaterialEditsApplied_ = false;
+}
+
+bool ClothesLabController::showcaseOutfit(const std::string& outfitId,
+                                          std::string* error) {
+    pauseShowcase();
+    if (!loadSavedOutfit(outfitId, true, error)) return false;
+    showcaseCurrentOutfitId_ = outfitId;
+    showcaseMaterialEditsApplied_ = false;
+    ++operationCount_;
+    return true;
+}
+
+std::vector<std::string> ClothesLabController::showcaseOutfitIds() const {
+    return {"outfit.casual", "outfit.winter", "outfit.sport", "outfit.urban",
+            "outfit.formal"};
+}
+
+void ClothesLabController::startShowcase() {
+    if (!configured_) return;
+    if (showcaseTime_ >= showcaseDuration_ - 1.0e-6) {
+        showcaseTime_ = 0.0;
+        showcaseAppliedPhase_.clear();
+        showcaseCurrentOutfitId_.clear();
+        showcaseMaterialEditsApplied_ = false;
+    }
+    showcasePlaying_ = true;
+    applyShowcaseStateAtTime(showcaseTime_);
+    ++operationCount_;
+}
+
+void ClothesLabController::pauseShowcase() {
+    if (showcasePlaying_) ++operationCount_;
+    showcasePlaying_ = false;
+}
+
+void ClothesLabController::restartShowcase() {
+    showcaseTime_ = 0.0;
+    showcaseAppliedPhase_.clear();
+    showcaseCurrentOutfitId_.clear();
+    showcaseMaterialEditsApplied_ = false;
+    showcasePlaying_ = true;
+    applyShowcaseStateAtTime(0.0);
+    ++operationCount_;
+}
+
+void ClothesLabController::advanceShowcase(float deltaSeconds) {
+    if (!showcasePlaying_ || !std::isfinite(deltaSeconds) ||
+        deltaSeconds <= 0.0f)
+        return;
+    showcaseTime_ += static_cast<double>(deltaSeconds);
+    if (showcaseTime_ >= showcaseDuration_) {
+        // Deterministic loop; clear applied state so the next playback starts
+        // from fresh outfit/material definitions with no accumulated edits.
+        showcaseTime_ = std::fmod(showcaseTime_, showcaseDuration_);
+        showcaseAppliedPhase_.clear();
+        showcaseCurrentOutfitId_.clear();
+        showcaseMaterialEditsApplied_ = false;
+    }
+    applyShowcaseStateAtTime(showcaseTime_);
+}
+
+bool ClothesLabController::applyShowcaseStateAtTime(double timeSeconds,
+                                                    std::string* error) {
+    if (!configured_) {
+        if (error) *error = "Clothes Lab is not configured";
+        return false;
+    }
+    double t = 0.0;
+    const ShowcaseBeat& beat = showcaseBeatAt(timeSeconds, showcaseDuration_, t);
+    showcaseTime_ = t;
+    const bool phaseChanged = showcaseAppliedPhase_ != beat.phase;
+    const bool outfitChanged = showcaseCurrentOutfitId_ != beat.outfitId;
+    std::string localError;
+    if (outfitChanged) {
+        if (!loadSavedOutfit(beat.outfitId, true, &localError)) {
+            if (error) *error = localError;
+            return false;
+        }
+        showcaseCurrentOutfitId_ = beat.outfitId;
+        showcaseMaterialEditsApplied_ = false;
+    }
+    if (phaseChanged) {
+        if (beat.applyUrbanMaterial && !showcaseMaterialEditsApplied_) {
+            auto findInstance = [&](const std::string& garmentId) {
+                for (const GarmentInstanceConfig& cfg : runtime_.instances())
+                    if (cfg.garmentId == garmentId) return cfg.instanceId;
+                return std::string();
+            };
+            const std::string hoodie =
+                findInstance("garment.top.hoodie.pullover");
+            const std::string cargo =
+                findInstance("garment.bottom.trousers.cargo");
+            if (!hoodie.empty()) {
+                (void)runtime_.setMaterialProfile(hoodie, "body", "knitted",
+                                                  &localError);
+                (void)runtime_.setMaterialColor(hoodie, "body",
+                    glm::vec3(0.10f, 0.34f, 0.42f), &localError);
+                (void)runtime_.setMaterialRoughness(hoodie, "body", 0.68f,
+                                                    &localError);
+                (void)runtime_.setMaterialTextileScale(hoodie, "body", 175.0f,
+                                                       &localError);
+                (void)runtime_.setMaterialPattern(
+                    hoodie, "body", GarmentFabricPattern::KnitStitch,
+                    &localError);
+                (void)runtime_.setMaterialWearEnabled(hoodie, "body", true,
+                                                      &localError);
+            }
+            if (!cargo.empty()) {
+                (void)runtime_.setMaterialColor(cargo, "body",
+                    glm::vec3(0.36f, 0.34f, 0.22f), &localError);
+                (void)runtime_.setMaterialRoughness(cargo, "body", 0.86f,
+                                                    &localError);
+                (void)runtime_.setMaterialSurfaceDetail(cargo, "body", 1.35f,
+                                                        &localError);
+                (void)runtime_.setGeometryOverride(
+                    cargo, "pocket.cargo", "flapHeight", 0.058f, &localError);
+            }
+            if (!runtime_.fitAll(&localError)) {
+                if (error) *error = localError;
+                return false;
+            }
+            showcaseMaterialEditsApplied_ = true;
+        }
+        if (beat.applyWinterMaterial && !showcaseMaterialEditsApplied_) {
+            auto findInstance = [&](const std::string& garmentId) {
+                for (const GarmentInstanceConfig& cfg : runtime_.instances())
+                    if (cfg.garmentId == garmentId) return cfg.instanceId;
+                return std::string();
+            };
+            const std::string coat =
+                findInstance("garment.top.coat.winter");
+            const std::string scarf = findInstance("garment.acc.scarf.wrap");
+            if (!coat.empty()) {
+                (void)runtime_.setMaterialColor(coat, "body",
+                    glm::vec3(0.14f, 0.17f, 0.14f), &localError);
+                (void)runtime_.setMaterialRoughness(coat, "body", 0.88f,
+                                                    &localError);
+                (void)runtime_.setMaterialPattern(
+                    coat, "body", GarmentFabricPattern::TwillWeave,
+                    &localError);
+                (void)runtime_.setGeometryOverride(
+                    coat, "collar", "lapelWidth", 0.084f, &localError);
+            }
+            if (!scarf.empty()) {
+                (void)runtime_.setMaterialColor(scarf, "body",
+                    glm::vec3(0.62f, 0.22f, 0.16f), &localError);
+                (void)runtime_.setMaterialSurfaceDetail(scarf, "body", 1.25f,
+                                                        &localError);
+            }
+            if (!runtime_.fitAll(&localError)) {
+                if (error) *error = localError;
+                return false;
+            }
+            showcaseMaterialEditsApplied_ = true;
+        }
+        if (cameraView_ != beat.camera)
+            requestCameraView(beat.camera);
+        if (animationPreset_ != beat.animation ||
+            animationPlaying_ !=
+                (beat.animation == ClothesLabAnimationPreset::Walking)) {
+            setAnimationPreset(beat.animation);
+            setAnimationPlaying(beat.animation ==
+                                ClothesLabAnimationPreset::Walking);
+        }
+        showcaseAppliedPhase_ = beat.phase;
+        setStatus(std::string("Showcase: ") + beat.phase);
+    }
+    return true;
+}
+
+// ── Guided walkthrough ──────────────────────────────────────────────────────
+
+namespace {
+const char* const kWalkthroughTitles[] = {
+    "Open Clothes Lab",
+    "Browse categories",
+    "Search a garment",
+    "Preview garment",
+    "Equip garment",
+    "Change fit profile",
+    "Adjust clearance",
+    "Change fabric and colour",
+    "Add another layer",
+    "Inspect layers",
+    "Preview animation",
+    "Save complete outfit",
+    "Reload saved outfit"};
+const char* const kWalkthroughDescriptions[] = {
+    "Reset the workspace filters and start from the Everyday Casual outfit.",
+    "Switch the catalogue to Upper Body to browse garment categories.",
+    "Search the catalogue for jacket garments.",
+    "Select and preview the Denim Jacket without modifying the active outfit.",
+    "Equip the previewed Denim Jacket into the active outfit.",
+    "Select the equipped Denim Jacket and change its fit to Loose.",
+    "Increase the jacket chest clearance using a physical fit override.",
+    "Switch the jacket to denim fabric and apply a blue colour and roughness.",
+    "Add the Crew-Neck Sweater as a mid layer under the jacket.",
+    "Isolate the jacket layer to inspect layering and clearance.",
+    "Restore the complete outfit and show the Torso Rotation pose preview.",
+    "Save the complete edited outfit into the saved outfit library.",
+    "Reload the saved outfit through the real .vkoutfit load path."};
+}
+
+const char* ClothesLabController::walkthroughStepTitle(int step) {
+    const int count = static_cast<int>(
+        sizeof(kWalkthroughTitles) / sizeof(kWalkthroughTitles[0]));
+    if (step < 0 || step >= count) return "Walkthrough";
+    return kWalkthroughTitles[step];
+}
+
+const char* ClothesLabController::walkthroughStepDescription(int step) {
+    const int count = static_cast<int>(
+        sizeof(kWalkthroughDescriptions) / sizeof(kWalkthroughDescriptions[0]));
+    if (step < 0 || step >= count) return "";
+    return kWalkthroughDescriptions[step];
+}
+
+bool ClothesLabController::startWalkthrough(std::string* error) {
+    clearFilters();
+    clearPreview();
+    std::string localError;
+    if (!loadSavedOutfit("outfit.casual", true, &localError)) {
+        if (error) *error = localError;
+        return false;
+    }
+    walkthroughActive_ = true;
+    walkthroughStep_ = 0;
+    walkthroughPaused_ = false;
+    ++operationCount_;
+    setStatus("Walkthrough: 1/13 - Open Clothes Lab");
+    return true;
+}
+
+void ClothesLabController::exitWalkthrough() {
+    walkthroughActive_ = false;
+    walkthroughPaused_ = false;
+    ++operationCount_;
+    setStatus("Walkthrough closed; workspace remains interactive");
+}
+
+bool ClothesLabController::restartWalkthrough(std::string* error) {
+    return startWalkthrough(error);
+}
+
+void ClothesLabController::setWalkthroughStep(int step) {
+    walkthroughStep_ = std::clamp(step, 0, kWalkthroughStepCount - 1);
+}
+
+bool ClothesLabController::runWalkthroughStep(int step, std::string* error) {
+    if (!configured_) {
+        if (error) *error = "Clothes Lab is not configured";
+        return false;
+    }
+    if (step < 0 || step >= kWalkthroughStepCount) {
+        if (error) *error = "invalid walkthrough step";
+        return false;
+    }
+    std::string localError;
+    bool ok = true;
+    switch (step) {
+        case 0:
+            clearFilters();
+            loadSavedOutfit("outfit.casual", true, &localError);
+            break;
+        case 1:
+            clearFilters();
+            setCategoryFilter(static_cast<int>(GarmentCategory::UpperBody));
+            break;
+        case 2:
+            clearFilters();
+            setSearchText("jacket");
+            (void)visibleEntries();
+            break;
+        case 3:
+            clearFilters();
+            selectCatalogueEntry("garment.top.jacket.denim");
+            ok = previewSelected(&localError);
+            break;
+        case 4:
+            if (runtime_.instanceConfig("garment.top.jacket.denim")) {
+                selectEquippedInstance("garment.top.jacket.denim");
+                ok = true;
+            } else {
+                if (selectedGarmentId_ != "garment.top.jacket.denim" ||
+                    inspectingEquipped_) {
+                    selectCatalogueEntry("garment.top.jacket.denim");
+                }
+                ok = equipSelected(true, &localError);
+            }
+            break;
+        case 5:
+            if (selectedInstanceConfig() == nullptr ||
+                selectedInstanceConfig()->garmentId !=
+                    "garment.top.jacket.denim") {
+                if (runtime_.instanceConfig("garment.top.jacket.denim"))
+                    selectEquippedInstance("garment.top.jacket.denim");
+                else ok = false;
+            }
+            if (ok)
+                ok = setSelectedFitProfile(GarmentFitProfile::Loose,
+                                           &localError);
+            break;
+        case 6:
+            if (selectedInstanceConfig() == nullptr ||
+                selectedInstanceConfig()->garmentId !=
+                    "garment.top.jacket.denim") {
+                if (runtime_.instanceConfig("garment.top.jacket.denim"))
+                    selectEquippedInstance("garment.top.jacket.denim");
+            }
+            if (ok)
+                ok = setSelectedFitOverride("chestClearance", 0.042f,
+                                            &localError);
+            break;
+        case 7: {
+            const bool preview0 = targetUsesPreview(&localError);
+            std::string slotInstance = preview0
+                ? std::string(kPreviewInstanceId) : selectedInstanceId_;
+            if (!preview0 && (slotInstance.empty() ||
+                              runtime_.instanceConfig(slotInstance) == nullptr ||
+                              runtime_.instanceConfig(slotInstance)->garmentId !=
+                                  "garment.top.jacket.denim")) {
+                if (runtime_.instanceConfig("garment.top.jacket.denim")) {
+                    selectEquippedInstance("garment.top.jacket.denim");
+                    slotInstance = "garment.top.jacket.denim";
+                }
+            }
+            if (!slotInstance.empty()) {
+                if (preview0) {
+                    ok = previewRuntime_.setMaterialProfile(
+                             kPreviewInstanceId, "body", "denim", &localError) &&
+                         previewRuntime_.setMaterialColor(
+                             kPreviewInstanceId, "body",
+                             glm::vec3(0.12f, 0.22f, 0.38f), &localError) &&
+                         previewRuntime_.setMaterialRoughness(
+                             kPreviewInstanceId, "body", 0.74f, &localError) &&
+                         previewRuntime_.fitAll(&localError);
+                } else {
+                    ok = setSelectedMaterialProfile("body", "denim",
+                                                    &localError);
+                    if (ok && selectedInstanceConfig() &&
+                        selectedInstanceConfig()->garmentId ==
+                            "garment.top.jacket.denim") {
+                        ok = setSelectedMaterialColor(
+                                 "body", glm::vec3(0.12f, 0.22f, 0.38f),
+                                 &localError) &&
+                             setSelectedMaterialRoughness("body", 0.74f,
+                                                          &localError);
+                    }
+                }
+            }
+            break;
+        }
+        case 8:
+            clearFilters();
+            if (runtime_.instanceConfig("garment.top.sweater.crew")) {
+                ok = true;
+            } else {
+                selectCatalogueEntry("garment.top.sweater.crew");
+                ok = equipSelected(true, &localError);
+            }
+            break;
+        case 9:
+            if (!runtime_.instanceConfig("garment.top.jacket.denim")) {
+                ok = false;
+            } else {
+                selectEquippedInstance("garment.top.jacket.denim");
+                setLayerMode(ClothesLabLayerMode::ShowOnlySelected);
+            }
+            break;
+        case 10:
+            setLayerMode(ClothesLabLayerMode::FullOutfit);
+            setDisplayMode(ClothesLabDisplayMode::Normal);
+            setAnimationPreset(ClothesLabAnimationPreset::TorsoRotation);
+            setAnimationPlaying(false);
+            break;
+        case 11:
+            setLayerMode(ClothesLabLayerMode::FullOutfit);
+            ok = saveCurrentOutfit("outfit.walkthrough.completed",
+                                   "Walkthrough Completed Outfit",
+                                   "Assembled by the Clothes Lab guided walkthrough.",
+                                   true, &localError);
+            break;
+        case 12:
+            ok = loadSavedOutfit("outfit.walkthrough.completed", true,
+                                 &localError);
+            break;
+        default:
+            ok = false;
+            break;
+    }
+    if (!ok) {
+        if (localError.empty()) localError = "walkthrough step failed";
+        if (error) *error = localError;
+        setError(localError);
+        return false;
+    }
+    walkthroughStep_ = step;
+    setStatus(std::string("Walkthrough step ") + std::to_string(step + 1) +
+              "/13: " + walkthroughStepTitle(step));
+    ++operationCount_;
+    return true;
+}
+
+bool ClothesLabController::walkthroughNext(std::string* error) {
+    if (!walkthroughActive_) {
+        if (error) *error = "walkthrough is not active";
+        return false;
+    }
+    const int step = walkthroughStep_;
+    if (!runWalkthroughStep(step, error)) return false;
+    if (step + 1 < kWalkthroughStepCount) ++walkthroughStep_;
+    return true;
+}
+
+bool ClothesLabController::walkthroughPrevious() {
+    if (!walkthroughActive_ || walkthroughStep_ <= 0) return false;
+    --walkthroughStep_;
+    setStatus(std::string("Walkthrough step ") +
+              std::to_string(walkthroughStep_ + 1) + "/13: " +
+              walkthroughStepTitle(walkthroughStep_));
     return true;
 }

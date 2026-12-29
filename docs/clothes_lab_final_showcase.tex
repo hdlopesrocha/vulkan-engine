@@ -1,0 +1,321 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 10: Final Demonstration, Interactive Showcase and Four-Second Cinematic}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary and verified baseline}
+
+Phase 10 delivers the final Clothes Lab integration and reproducible showcase:
+a dedicated showcase scene, five real catalogue outfits, a deterministic
+exactly-four-second cinematic timeline (with an optional secondary eight-second
+extended edit), interactive showcase controls, a 13-step guided walkthrough
+using the real workspace/backends, CPU contract tests and a reproducible
+render/capture script. The implementation builds on the Phase 0--9 work in
+this repository (baseline task branch at Phase 6 commit \code{252daf93};
+Phase 7 workspace and safe-shader baseline at \code{af22c5d6}; subsequent
+Phase 7--9 detail/performance work and this phase's code commits are recorded
+in the task completion report).
+
+All outfits are reconstructed through the real \code{GarmentCatalogue} and
+\code{OutfitRuntime}/\code{OutfitLibrary}; no hardcoded demo geometry or
+pre-recorded footage is used. The engine's existing human character,
+skeleton/animation, fitting/deformation, material records, dynamic-SDF
+character word path, scene manager and Animation Studio offline renderer are
+reused. The earlier shared-shader fabric work was \textbf{reverted to the
+committed safe shader baseline} after RADV split-shading cold-compile failures
+were reproduced; all uncommitted shared-shader WIP was removed immediately on
+each blocker report. Consequently fabric material edits are authored/validated
+in CPU data/packed records but their custom shader appearance is explicitly
+pending a separately proven compile-safe shader implementation.
+
+\section{Final architecture overview}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=2pt,align=center,font=\small,
+              minimum width=3.0cm,minimum height=0.95cm},
+  arr/.style={-{Latex[length=2.2mm]},thick},node distance=0.5cm and 0.55cm]
+  \node[box] (scene) {clothes-lab /\\clothes-lab-showcase\\.vkscene};
+  \node[box,right=of scene] (app) {MyApp sync\\character + scene clock};
+  \node[box,right=of app] (ctrl) {ClothesLabController\\outfits/fit/deform/pack};
+  \node[box,below=of ctrl] (render) {Existing dynamic-SDF\\body/word buffers};
+  \node[box,below=of app] (ui) {ClothesLabWidget\\3-panel workspace};
+  \node[box,below=of scene] (show) {Showcase timeline\\walkthrough controls};
+  \node[box,right=of render] (renderer) {Existing raymarch renderer\\+ Animation Studio};
+  \draw[arr] (scene) -- (app);
+  \draw[arr] (app) -- (ctrl);
+  \draw[arr] (ctrl) -- (render);
+  \draw[arr] (ui) -- (ctrl);
+  \draw[arr] (show) -- (app);
+  \draw[arr] (show) -- (ui);
+  \draw[arr] (render) -- (renderer);
+\end{tikzpicture}
+\caption{End-to-end showcase path. A scene's character definition configures
+the existing human character; the Clothes Lab controller owns outfit state and
+packs garment SDF records; the existing renderer draws them. The showcase
+timeline deterministically drives outfit/material/layer/animation state from
+scene time, both in offline Animation Studio rendering and interactive
+playback.}
+\label{fig:final-architecture}
+\end{figure}
+
+Sources added in Phases 7--10 (all additive):
+\fpath{src/app/controllers/ClothesLabController.*},
+\fpath{ClothesLabRenderPacker.*}, \fpath{ClothesLabShowcaseProject.*};
+\fpath{src/ui/widgets/ClothesLabWidget.*};
+\fpath{src/core/clothing/ClothesLabAnimationPreset.*}, \fpath{ClothesLabCameraView.*},
+\fpath{ClothesLabDisplayMode.*}, \fpath{ClothesLabLayerMode.*},
+\fpath{ClothesLabGeometryControl.hpp}, \fpath{ClothesLabProfile.*},
+\fpath{GarmentDetailLod.*}; extended clothing definition/serialization/domain
+files and \code{MyApp} scene/runtime hooks. Assets:
+\fpath{assets/scenes/clothes-lab.vkscene},
+\fpath{assets/scenes/clothes-lab-showcase.vkscene}, 52 re-exported
+\fpath{assets/clothing/*.vkclothing} with advanced details, and validation
+recipes under \fpath{assets/clothes/validation/} (outfit, details, performance,
+showcase checklist). No third-party or shared renderer redesign was added.
+
+\section{Final showcase scene and outfits}
+
+The dedicated \fpath{assets/scenes/clothes-lab-showcase.vkscene} uses
+\code{sceneType = clothes-lab-showcase}, embeds the real human character
+definition, a neutral studio-like sky/lighting setup (directional key plus
+cool rim and warm fill, ground slab, restrained environment) and
+\code{sceneConfiguration.clothesLab.showcase} metadata. The interactive
+\fpath{assets/scenes/clothes-lab.vkscene} remains the free-form workspace. Both
+scenes are recognized by \code{activeSceneIsClothesLab()}; the showcase scene
+also runs the deterministic timeline from scene time.
+
+All five requested outfits are real built-in \code{.vkoutfit}-compatible
+definitions in \code{OutfitLibrary::createBuiltin()}:\begin{itemize}
+\item \textbf{Everyday Casual} (\code{outfit.casual}): Classic Crew T-Shirt,
+  regular jeans, low-top sneakers, classic belt (4 garments).
+\item \textbf{Winter Layer} (\code{outfit.winter}): Classic Button-Up Shirt,
+  Crew-Neck Sweater, Long Winter Coat, Straight-Leg Trousers, Ankle Boots,
+  Wool Scarf (6).
+\item \textbf{Sportswear} (\code{outfit.sport}): short-sleeve shirt with
+  polyester material override, athletic shorts, running shoes (3).
+\item \textbf{Urban Streetwear} (\code{outfit.urban}): oversized T-shirt,
+  pullover hoodie, cargo trousers, high-top sneakers, baseball cap (5).
+\item \textbf{Formal Tailored} (\code{outfit.formal}): formal dress shirt,
+  formal trousers, formal Oxford shoes, classic belt (4).
+\end{itemize}
+All specified items exist in the 52-entry Phase 4/8 catalogue; no fallback
+alternative was required. The showcase outfit selector and walkthrough operate
+on these same definitions/serialization paths.
+
+\section{Four-second cinematic and optional extended edit}
+
+The prompt heading mentioned an ``8-second cinematic'' while the requirement
+text repeatedly required an exact four-second animation. This deliverable
+treats \textbf{4.0 s as the canonical primary duration} and provides the
+8.0 s version only as an optional clearly labelled secondary edit. Both are
+built by \code{ClothesLabShowcaseProject} (\fpath{src/app/controllers/ClothesLabShowcaseProject.*}).
+
+Timeline (canonical 4.0 s, 30 FPS, 120 frames):\begin{enumerate}
+\item 0.0--0.5 s: Everyday Casual intro, slightly elevated three-quarter
+  camera, idle pose.
+\item 0.5--1.4 s: real outfit replacement to Winter Layer (six-layer
+  silhouette, scarf/coat/pockets visible).
+\item 1.4--2.0 s: real outfit replacement to Urban Streetwear
+  (oversized T-shirt/hoodie/cargo/high-tops/cap layering).
+\item 2.0--3.0 s: material and construction close-ups on Urban Streetwear:
+  camera moves to torso then waist; the runtime applies live material edits
+  (hoodie switched to knitted profile, teal colour, roughness, textile scale,
+  knit pattern/wear; cargo trousers olive colour/roughness/surface detail and
+  cargo flap geometry override), exercising real material and geometry update
+  paths without reloading the outfit.
+\item 3.0--3.5 s: real replacement back to Winter Layer plus walking pose
+  preview and full layered deformation through the character skeleton.
+\item 3.5--4.0 s: final wide three-quarter composition of the layered winter
+  outfit, idle pose.
+\end{enumerate}
+Camera framing uses deterministic Catmull-Rom position keys, linear targets,
+FOV 42$^\circ$ and 36$^\circ$ close-up keys, and zero roll; projected timeline
+is emitted as a standard \code{AnimationProject} (camera tracks, scene recipe,
+video metadata, branding overlay) and rendered by the existing Animation
+Studio offline renderer. Outfit/material/layer/animation state is evaluated
+from deterministic scene time in \code{MyApp::syncClothesLabRuntime()} via
+\code{ClothesLabController::applyShowcaseStateAtTime()}, so frame stepping,
+seeking, restarting and looping do not depend on wall-clock recording and do
+not accumulate state. No new animation engine or rendering pipeline was
+introduced.
+
+Optional extended edit (8.0 s, 240 frames): shows all five outfits (Casual
+0--0.9 s, Sportswear 0.9--1.6 s, Formal 1.6--2.3 s, Urban 2.3--3.2 s, Urban
+material close-up 3.2--4.4 s, Winter 4.4--5.3 s, Winter material/lapel close-up
+5.3--6.4 s, walking Winter 6.4--7.2 s, final wide Winter 7.2--8.0 s). It is
+selectable with the \code{extended} argument to the capture script; the
+canonical 4 s file is the primary deliverable.
+
+Video/export status: the reproducible capture script
+\fpath{scripts/render_clothes_lab_showcase.sh} uses the real app autotest
+mode (\code{VULKAN_ANIMATION_AUTOTEST=clothes_lab_showcase} or
+\code{clothes_lab_showcase_extended}, \code{VULKAN_GRAPHICS_QUALITY=maximum},
+1280x720, H.264, 30 FPS), takes the shared build/GPU lock, checks
+validation/device errors, verifies stream properties and duration/stream
+frame count (120/4.0 s canonical; 240/8.0 s extended), extracts sample stills
+under \fpath{logs/clothes-lab/final-showcase/frames/}, and writes a capture
+manifest. \textbf{Actual video rendering and GPU screenshot capture were not
+executed in this pass} (shared GPU lock/validation dependency); no video,
+frames, manifest or performance numbers are fabricated. The script and CPU
+project tests are ready to run when the lock is available; the status is
+listed explicitly below.
+
+\section{Interactive showcase controls and guided walkthrough}
+
+The Clothes Lab inspector (workspace widget) includes a ``Showcase \& Guided
+Walkthrough'' section. Interactive showcase controls: Start Demo, Pause,
+Restart, time slider (pauses and seeks to deterministic state), current state
+and outfit readout, five-outfit selector (loads any real saved outfit through
+\code{showcaseOutfit()} and pauses cinematic), Reset Pose, Reset Camera. Layers,
+individual garment hide/show, layer isolation (only selected/hide inner/hide
+outer/reveal body), display modes (Normal/GarmentOnly/BodyOnly), detail LOD
+selection, animation preview controls, saved-outfit management, fit/geometry/
+material editors and validation remain available in the same workspace. The
+showcase does not modify persistent saved outfits unless the user explicitly
+edits/saves; restarting/looping reloads fresh outfit definitions and clears
+transient material edits.
+
+The guided walkthrough (\code{startWalkthrough()} / 13 steps) presents real
+controls and executes real backend actions on demand: (1) open workspace/start
+casual; (2) browse Upper Body category; (3) search ``jacket''; (4) preview
+Denim Jacket without altering active outfit; (5) equip the Denim Jacket;
+(6) select it and set fit Loose; (7) adjust physical chest clearance;
+(8) change fabric to denim + blue colour/roughness; (9) add the Crew-Neck
+Sweater mid layer; (10) isolate the selected jacket layer; (11) restore full
+outfit and show Torso Rotation preview; (12) save the complete outfit;
+(13) reload the saved outfit through the real \code{.vkoutfit} loader. Users
+can run one step, go back/next, pause/resume, restart or skip/exit at any point,
+and can ignore the walkthrough and explore controls independently; steps are
+safe/idempotent when revisited.
+
+\section{Feature verification status}
+
+\begin{longtable}{L{0.23\textwidth}L{0.25\textwidth}L{0.44\textwidth}}
+\toprule
+Group & Status & Evidence / notes \\
+\midrule
+0. Architecture/spec & Implemented and validated & Phase 0 architecture \code{.tex} and spec committed; baseline audit. \\
+1. Garment geometry & Implemented but not visually validated & Phase 1 SDF components/templates, CPU tests 105 checks; GPU visual capture pending. \\
+2. Body fitting & Implemented but not visually validated & Phase 2 measurements/clearance/correction, tests 102 checks; stress matrix in Phase 9. \\
+3. Animation integration & Implemented but not visually validated & Phase 3 skeleton deformation/volume/clearance tests 91 checks + Phase 9 stress 216 updates. \\
+4. Catalogue & Implemented and validated & 52 entries, metadata/export/load tests 1160 checks; assets re-exported; thumbnails not available. \\
+5. Fabric/material data & Implemented but not visually validated & 12 profiles, patterns, GPU records, outfit overrides tests 395 checks; shared shader fabric appearance reverted/pending (not visually validated). \\
+6. Outfit system & Implemented and validated & Layering/compatibility/clearance/serialization tests 238 checks; presets and stress validation. \\
+7. Interactive interface & Implemented but not visually validated & Workspace controller/widget/scene CPU tests 358 checks; manual UI/GPU screenshots pending; fabric appearance pending. \\
+8. Advanced details & Implemented but not visually validated & Reusable pockets/buttons/zippers/seams/collars/cuffs/lapels/folds/panels/footwear applied to catalogue; tests 322 checks; visual capture pending. \\
+9. Optimization/QA & Implemented but not visually validated & CPU profiler measured, fit-dependency optimization 2.74x CPU animation speedup, stress tests 2241 checks; GPU timing/memory/visual regression pending. \\
+10. Final showcase & Implemented but not visually validated & Scene, five outfits, 4s/8s deterministic timelines, interactive controls, 13-step walkthrough, project tests 88 checks + controller tests 124 checks; video/frames capture pending. \\
+\midrule
+Garment geometry details & Implemented but not visually validated & Distinct T-shirt/shirt/hoodie/jacket/coat/trouser/boot silhouettes and construction components verified by geometry tests; screenshots pending. \\
+Body proportions/fits & Implemented and validated (CPU) & 10 proportion classes $\times$ 4 fits $\times$ 2 families = 80 templates + 216 pose deformations; deterministic/probe checked. \\
+Outfit management & Implemented and validated (CPU) & Equip/remove/replace/preview/save/load/rename/delete/duplicate/cross-body fitting; compatibility warnings/confirmations tested. \\
+Advanced details coverage & Implemented but not visually validated & Pockets (6 styles), buttonholes, zippers, seams/stitches, 8 collar styles/lapels, cuffs/hems, drawstrings, folds/pleats, panels, footwear applied; GPU close-ups pending. \\
+Interface controls & Implemented but not visually validated & Catalogue/search/filter/favourites/recent, viewport camera/rotation, inspector fit/geometry/material, layers, animation, saved outfits, showcase/walkthrough implemented; manual visual QA pending. \\
+Performance & Partially implemented & CPU timing/instrumentation and optimizations measured; GPU rendering cost, ray-march iterations, shader fabric detail LOD and visual regression are unavailable/pending due shared lock and safe-shader blocker. \\
+\bottomrule
+\end{longtable}
+
+\section{Validation and tests}
+
+Executed CPU contracts: \fpath{scripts/test_clothes_lab.sh phase10} —
+\fpath{tests/clothes_lab_showcase_controller_test.cpp}: \textbf{124 checks, 0
+failures} (showcase scene/config, canonical 4 s timeline outfits/material
+edits/camera/pose transitions, idempotent phase reapplication, seek/backward
+reapply, play/pause/restart/loop without accumulation, extended 8 s all-five-
+outfits schedule, interactive outfit selection, complete 13-step walkthrough
+with real backend state assertions, pause/resume/back/navigation/exit,
+post-walkthrough workspace usability). \fpath{scripts/test_clothes_lab_showcase.sh}
+— \fpath{tests/clothes_lab_showcase_project_test.cpp}: \textbf{88 checks, 0
+failures} (RenderSettings 1280x720 H.264 silent MP4/Maximum-preserving -1
+overrides, exactly 120 frames/4.0 s canonical and 240 frames/8.0 s extended,
+camera tracks/key ordering/finite evaluation/FOV close-up, branding overlay,
+deterministic project build/content hash, serialization round-trip, resolution
+override preserving timing, scene reference/required features, autotest aliases).
+
+Phase 1--9 CPU contracts and Phase 9 stress/benchmark were also run in this
+task (105/102/91/1160/395/238/358/322/2241 checks respectively as recorded in
+their reports/logs). The Phase 9 CPU benchmark JSON
+\fpath{logs/clothes-lab/benchmarks/clothes_lab_cpu_benchmark.json} records
+measured CPU-only results (e.g. CPU fit 0.59--1.49 ms for basic/layered/
+detailed outfits; optimized walking deformation 0.472 ms/frame vs 1.291 ms
+forced-fit baseline, 2.74$\times$; validation 2.1--61 ms; ~2.5 $\mu$s/SDF
+sample; filter 5.2 $\mu$s/query). GPU FPS/ray-step/settings metrics are
+unavailable/pending and not claimed.
+
+Build/final GPU status: The debug build previously completed under the shared
+lock and a locked Maximum test-scene smoke confirmed split shading pipeline
+compilation and ready frames after the first shader revert. All shared shader
+WIP was subsequently reverted again to the committed safe baseline on the
+second RADV regression report; a final rebuild/smoke/capture after the latest
+non-shader Phase 10 changes is pending the shared lock and must be run using
+\fpath{scripts/render_clothes_lab_showcase.sh} (which refuses to claim
+success without actual output/validation). No GPU screenshots/video exist in
+this report; representative visual validation states are prepared in
+\fpath{assets/clothes/validation/showcase-validation.vkscene} (workspace,
+five outfits, fit profiles, fabric close-ups, advanced details, multiple
+layers, animated pose, material edit).
+
+\section{Limitations and remaining work}
+
+\begin{itemize}
+\item Video rendering and actual screenshots/frames are pending, not
+  fabricated; run \fpath{scripts/render_clothes_lab_showcase.sh canonical}
+  (and optionally \fpath{extended}) under the shared GPU lock, then inspect and
+  attach the captured frames/video. Manual UI interaction validation at
+  supported window sizes and visual regression comparisons also remain.
+\item Fabric-dependent shader appearance is not active in the shared renderer:
+  all shared shader changes were reverted to the committed safe baseline after
+  reproducible RADV debug cold-compile segfaults. Material profiles/records,
+  outfit overrides and packing remain implemented/CPU-tested; a future bounded
+  fabric shader must be developed/proven compile-safe in isolation (SPIR-V
+  size/RADV cold compile) and verified with locked Maximum smoke before
+  re-integration. Until then, viewport garments render through the baseline
+  dynamic-SDF character styles; material edits appear in data/records/UI and
+  are exported in packed fabric tables, not as custom shaded surfaces.
+\item GPU shader/detail LOD cost, GPU memory/FPS and ray-march iteration counts
+  are unmeasured on hardware in this pass; only CPU measurements/stress tests
+  are reported.
+\item No cloth simulation, functional fastening physics, per-fibre geometry or
+  rendered catalogue thumbnails are implemented (out of scope / existing
+  infrastructure absent).
+\item Shared scene census tests that hardcode a 38-scene library may need the
+  parent's shared-index/test update after the new Clothes Lab/showcase scenes;
+  this task did not modify shared handbook/index files per coordination.
+\end{itemize}
+
+\end{document}

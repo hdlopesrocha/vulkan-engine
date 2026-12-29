@@ -28,6 +28,7 @@ struct ClothesLabRenderStats {
     uint32_t baseBodyBytes = 0u;
     uint32_t garmentBodyBytes = 0u;
     uint32_t wordBytes = 0u;
+    double packMilliseconds = 0.0;
 };
 
 // Packs fitted/deformed garment templates into additional kCharacterField

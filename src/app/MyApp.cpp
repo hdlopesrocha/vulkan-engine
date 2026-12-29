@@ -48,6 +48,7 @@
 #include "src/app/controllers/MadeiraCinematicProject.hpp"
 #include "src/app/controllers/BrushShowcaseProject.hpp"
 #include "src/app/controllers/StadiumHumanWalkProject.hpp"
+#include "src/app/controllers/ClothesLabShowcaseProject.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/sdf/types/SdfPitchGrass.hpp"
@@ -4063,7 +4064,14 @@ bool MyApp::activeSceneIsHumanCharacter() const {
 bool MyApp::activeSceneIsClothesLab() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();
-    return type != nullptr && type->id == "clothes-lab";
+    return type != nullptr &&
+           (type->id == "clothes-lab" || type->id == "clothes-lab-showcase");
+}
+
+bool MyApp::activeSceneIsClothesLabShowcase() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == "clothes-lab-showcase";
 }
 
 bool MyApp::activeSceneHasHumanCharacter() const {
@@ -5235,10 +5243,10 @@ void MyApp::syncClothesLabRuntime(const SceneDocument* document,
             humanCharacterController_.character().skeleton();
         const BodyProportions& proportions =
             humanCharacterController_.anatomyProfile().proportions;
-        GarmentBodyMeasurements measurements =
-            GarmentBodyMeasurements::fromRestPose(skeleton, proportions);
         std::string error;
-        if (!clothesLabController_.updateBody(measurements, &error)) {
+        if (!clothesLabController_.updateBodyFromRestPose(skeleton,
+                                                          proportions,
+                                                          &error)) {
             std::cerr << "[ClothesLab] body sync failed: " << error << "\n";
             return;
         }
@@ -5282,6 +5290,23 @@ void MyApp::syncClothesLabRuntime(const SceneDocument* document,
     }
     clothesLabLastSceneTime_ = sceneTimeSeconds;
     clothesLabHasSceneTime_ = true;
+    if (activeSceneIsClothesLabShowcase()) {
+        double showcaseDuration = 4.0;
+        if (const char* autotest = std::getenv("VULKAN_ANIMATION_AUTOTEST");
+            autotest && ClothesLabShowcaseProject::isExtendedMode(autotest))
+            showcaseDuration = 8.0;
+        if (std::abs(clothesLabController_.showcaseDuration() -
+                     showcaseDuration) > 1.0e-4)
+            clothesLabController_.setShowcaseDuration(showcaseDuration);
+        std::string showcaseError;
+        if (!clothesLabController_.applyShowcaseStateAtTime(
+                static_cast<double>(sceneTimeSeconds), &showcaseError)) {
+            std::cerr << "[ClothesLab] showcase state failed: "
+                      << showcaseError << "\n";
+        }
+    } else if (clothesLabController_.showcasePlaying()) {
+        clothesLabController_.advanceShowcase(deltaSeconds);
+    }
     clothesLabController_.advanceAnimation(deltaSeconds);
 
     if (!humanCharacterController_.configured()) return;
@@ -7423,6 +7448,8 @@ void MyApp::checkAnimationAutoTest() {
             wantedType = scene::kMainType;
         else if (mode == "matrix_sphere" || mode == "matrix-sphere")
             wantedType = scene::kMatrixSphereType;
+        else if (ClothesLabShowcaseProject::isAutotestMode(mode))
+            wantedType = ClothesLabShowcaseProject::kSceneTypeId;
         else if (StadiumHumanWalkProject::isAutotestMode(mode))
             wantedType = scene::kFootballStadiumHumanWalkType;
         else if (mode == "football_stadium" || mode == "football-stadium" ||
@@ -7614,6 +7641,7 @@ void MyApp::startPendingAnimationAutoTest() {
          HumanVoiceSpeechValidationProject::isAutotestMode(mode) ||
          MadeiraCinematicProject::isAutotestMode(mode) ||
          BrushShowcaseProject::isAutotestMode(mode) ||
+         ClothesLabShowcaseProject::isAutotestMode(mode) ||
          StadiumHumanWalkProject::isAutotestMode(mode))
             ? SettingsDocument::loadActive().animationOutputDirectory()
             : "animation_autotest");
@@ -9593,6 +9621,83 @@ void MyApp::startPendingAnimationAutoTest() {
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] madeira_river startRender "
                          "failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (ClothesLabShowcaseProject::isAutotestMode(mode)) {
+        const scene::SceneType* type =
+            sceneTypes_.find(ClothesLabShowcaseProject::kSceneTypeId);
+        if (!type || !type->document) {
+            std::cout << "[AnimationStudioTest] Clothes Lab showcase scene "
+                         "document missing from registry (expected "
+                      << ClothesLabShowcaseProject::kSceneFileName << ")\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        const bool extended = ClothesLabShowcaseProject::isExtendedMode(mode);
+        const uint32_t showcaseW = static_cast<uint32_t>(std::max(
+            16, envInt("VULKAN_ANIMATION_WIDTH",
+                       ClothesLabShowcaseProject::kDefaultWidth)));
+        const uint32_t showcaseH = static_cast<uint32_t>(std::max(
+            16, envInt("VULKAN_ANIMATION_HEIGHT",
+                       ClothesLabShowcaseProject::kDefaultHeight)));
+        RenderSettings rs = ClothesLabShowcaseProject::defaultRenderSettings(
+            outDir, extended);
+        rs.width = showcaseW;
+        rs.height = showcaseH;
+        rs.videoPath = extended ? ClothesLabShowcaseProject::kExtendedVideoFileName
+                                : ClothesLabShowcaseProject::kVideoFileName;
+        applyPreviewOverride(rs);
+        const std::string scenePath = SettingsDocument::loadActive()
+            .documentPath(SettingsDocumentKind::Scene,
+                          ClothesLabShowcaseProject::kSceneFileName);
+        AnimationProject built = ClothesLabShowcaseProject::buildProject(
+            scenePath, type->document.get(), rs, extended);
+        if (built.sequences.empty()) {
+            std::cout << "[AnimationStudioTest] Clothes Lab showcase project "
+                         "build failed\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        animationStudio_->project() = std::move(built);
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string projectPath;
+        const char* projectName =
+            extended ? ClothesLabShowcaseProject::kExtendedProjectFileName
+                     : ClothesLabShowcaseProject::kProjectFileName;
+        if (!saveAnimationAutoTestProject(animationStudio_->project(), projectName,
+                                          &projectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] Clothes Lab showcase save "
+                         "failed: " << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        const int frameCount = extended
+            ? ClothesLabShowcaseProject::kExtendedFrameCount
+            : ClothesLabShowcaseProject::kFrameCount;
+        const double duration = extended
+            ? ClothesLabShowcaseProject::kExtendedDurationSeconds
+            : ClothesLabShowcaseProject::kDurationSeconds;
+        std::cout << "[AnimationStudioTest] saved recipe project: "
+                  << projectPath << " frames=" << frameCount
+                  << " fps=" << ClothesLabShowcaseProject::kFrameRate
+                  << " duration=" << duration
+                  << " scene=" << scenePath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] Clothes Lab showcase "
+                         "startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

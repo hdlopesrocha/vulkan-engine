@@ -1,0 +1,2569 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Clothes Lab Showcase",
+    "description": "Final Clothes Lab cinematic and interactive showcase scene. Uses the real multilayer human character, 52-entry procedural garment catalogue, fitting/deformation, fabric material runtime, advanced construction details and layered outfit system. Canonical four-second cinematic timeline and optional eight-second extended edit; interactive controls support all five built-in outfits, animation, layer inspection, material edits, saved outfits and the guided walkthrough.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "clothes-lab-showcase",
+  "sceneName": "Clothes Lab Showcase",
+  "worldSize": 16,
+  "chunkSize": 2,
+  "seed": "20261222",
+  "presentation": {
+    "displayName": "Clothes Lab Showcase",
+    "category": "Characters",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      2.15,
+      1.38,
+      2.68
+    ],
+    "yawDeg": 218.0,
+    "pitchDeg": -9.5,
+    "rollDeg": 0.0,
+    "farPlane": 200.0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Studio Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.97,
+        0.93
+      ],
+      "intensity": 1.15,
+      "direction": [
+        -0.45,
+        -0.74,
+        -0.5
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Studio Rim",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.72,
+        0.82,
+        1.0
+      ],
+      "intensity": 1.25,
+      "position": [
+        -1.6,
+        2.15,
+        -1.3
+      ],
+      "attenuation": [
+        1.0,
+        0.14,
+        0.07
+      ],
+      "range": 8.0
+    },
+    {
+      "type": "point",
+      "name": "Studio Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.88,
+        0.78
+      ],
+      "intensity": 0.75,
+      "position": [
+        1.8,
+        1.1,
+        2.2
+      ],
+      "attenuation": [
+        1.0,
+        0.2,
+        0.1
+      ],
+      "range": 8.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "clothes-lab-showcase",
+    "painterScale": 1.0,
+    "rootHalfExtent": 16,
+    "tileSize": 0.5,
+    "character": {
+      "id": "character.human.base",
+      "name": "Human Walker",
+      "ageProfile": "adult",
+      "heightScale": 1.0,
+      "anatomy": {
+        "schemaVersion": 1,
+        "bodyType": "average",
+        "proportions": {
+          "height": 1.75,
+          "shoulderWidth": 0.41,
+          "chestWidth": 0.3,
+          "waistWidth": 0.27,
+          "hipWidth": 0.32,
+          "muscleVolumeScale": 1.0
+        },
+        "fat": {
+          "overallBodyFat": 0.16,
+          "subcutaneous": 1.0,
+          "visceral": 0.25,
+          "facialBuccal": 0.3,
+          "facialMalar": 0.27
+        },
+        "skin": {
+          "epidermisThicknessMm": 0.08,
+          "dermisThicknessMm": 1.4,
+          "elasticity": 0.55,
+          "tension": 0.5,
+          "roughness": 0.45
+        },
+        "muscleTone": 0.5,
+        "restingMuscleActivation": 0.06,
+        "breathingRateHz": 0.25,
+        "breathingAmplitude": 0.6,
+        "heartbeatRateHz": 1.2,
+        "heartbeatAmplitude": 0.15,
+        "posturalSwayAmplitude": 0.25,
+        "microMotionEnabled": true,
+        "visualizationMode": "complete",
+        "visibleLayerMask": 2097151
+      },
+      "regions": {
+        "head": {
+          "nameSpace": "human.base",
+          "template": "head",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "neck": {
+          "nameSpace": "human.base",
+          "template": "neck",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "thorax": {
+          "nameSpace": "human.base",
+          "template": "thorax",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "abdomen": {
+          "nameSpace": "human.base",
+          "template": "abdomen",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "pelvis": {
+          "nameSpace": "human.base",
+          "template": "pelvis",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-upper-arm": {
+          "nameSpace": "human.base",
+          "template": "upper-arm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-forearm": {
+          "nameSpace": "human.base",
+          "template": "forearm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-hand": {
+          "nameSpace": "human.base",
+          "template": "hand",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-upper-arm": {
+          "nameSpace": "human.base",
+          "template": "upper-arm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-forearm": {
+          "nameSpace": "human.base",
+          "template": "forearm",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-hand": {
+          "nameSpace": "human.base",
+          "template": "hand",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-thigh": {
+          "nameSpace": "human.base",
+          "template": "thigh",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-lower-leg": {
+          "nameSpace": "human.base",
+          "template": "lower-leg",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "left-foot": {
+          "nameSpace": "human.base",
+          "template": "foot",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-thigh": {
+          "nameSpace": "human.base",
+          "template": "thigh",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-lower-leg": {
+          "nameSpace": "human.base",
+          "template": "lower-leg",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        },
+        "right-foot": {
+          "nameSpace": "human.base",
+          "template": "foot",
+          "schemaVersion": 1,
+          "contentHash": 0,
+          "visible": true
+        }
+      }
+    },
+    "anatomyValidation": {
+      "defaultView": "three-quarter",
+      "pose": "neutral",
+      "visualizationMode": "complete",
+      "availablePoses": [
+        "neutral",
+        "arms-raised",
+        "elbow-flexion",
+        "closed-fist",
+        "open-hand",
+        "squatting",
+        "sitting",
+        "forward-bending",
+        "head-rotation",
+        "smile",
+        "frown",
+        "surprise",
+        "angry",
+        "sadness",
+        "relaxed-standing",
+        "arms-extended",
+        "deep-squat",
+        "lunge",
+        "kneeling",
+        "one-leg-balance",
+        "backward-extension",
+        "lateral-bending",
+        "torso-rotation",
+        "combined-bend-rotation",
+        "shoulder-abduction",
+        "shoulder-rotation",
+        "forearm-pronation",
+        "forearm-supination",
+        "wrist-flexion",
+        "wrist-extension",
+        "pinch",
+        "hip-abduction",
+        "hip-extension",
+        "ankle-dorsiflexion",
+        "ankle-plantarflexion",
+        "head-combined"
+      ],
+      "views": [
+        {
+          "key": "front",
+          "displayName": "Front",
+          "position": [
+            0.0,
+            1.0,
+            3.2
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "back",
+          "displayName": "Back",
+          "position": [
+            0.0,
+            1.0,
+            -3.2
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "left",
+          "displayName": "Left Side",
+          "position": [
+            3.2,
+            1.0,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "right",
+          "displayName": "Right Side",
+          "position": [
+            -3.2,
+            1.0,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "three-quarter",
+          "displayName": "Three-Quarter",
+          "position": [
+            2.25,
+            1.35,
+            2.3
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 36.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "top",
+          "displayName": "Top",
+          "position": [
+            0.0,
+            3.6,
+            0.01
+          ],
+          "target": [
+            0.0,
+            0.95,
+            0.0
+          ],
+          "fovDeg": 35.0,
+          "focusRegion": "head",
+          "closeUp": false
+        },
+        {
+          "key": "closeup-face",
+          "displayName": "Face Close-Up",
+          "position": [
+            0.18,
+            1.66,
+            0.74
+          ],
+          "target": [
+            0.0,
+            1.625,
+            0.055
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-left",
+          "displayName": "Left Hand Close-Up",
+          "position": [
+            0.56,
+            0.88,
+            0.48
+          ],
+          "target": [
+            0.2,
+            0.755,
+            0.006
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-right",
+          "displayName": "Right Hand Close-Up",
+          "position": [
+            -0.56,
+            0.88,
+            0.48
+          ],
+          "target": [
+            -0.2,
+            0.755,
+            0.006
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "right-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-left",
+          "displayName": "Left Foot Close-Up",
+          "position": [
+            0.38,
+            0.2,
+            0.58
+          ],
+          "target": [
+            0.085,
+            0.045,
+            0.065
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-right",
+          "displayName": "Right Foot Close-Up",
+          "position": [
+            -0.38,
+            0.2,
+            0.58
+          ],
+          "target": [
+            -0.085,
+            0.045,
+            0.065
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "right-foot",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye",
+          "displayName": "Eye Close-Up",
+          "position": [
+            0.16,
+            1.65,
+            0.48
+          ],
+          "target": [
+            0.0315,
+            1.634,
+            0.078
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-mouth",
+          "displayName": "Mouth Close-Up",
+          "position": [
+            0.08,
+            1.575,
+            0.46
+          ],
+          "target": [
+            0.0,
+            1.568,
+            0.088
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-finger-left",
+          "displayName": "Left Index Finger Close-Up",
+          "position": [
+            0.43,
+            0.79,
+            0.34
+          ],
+          "target": [
+            0.222,
+            0.695,
+            0.01
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-index-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-shoulder-left",
+          "displayName": "Left Shoulder Close-Up",
+          "position": [
+            0.56,
+            1.48,
+            0.44
+          ],
+          "target": [
+            0.178,
+            1.385,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-torso",
+          "displayName": "Torso Close-Up",
+          "position": [
+            0.06,
+            1.2,
+            0.8
+          ],
+          "target": [
+            0.0,
+            1.12,
+            0.03
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-leg-left",
+          "displayName": "Left Leg Close-Up",
+          "position": [
+            0.44,
+            0.54,
+            0.6
+          ],
+          "target": [
+            0.085,
+            0.4,
+            0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-lower-leg",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-front",
+          "displayName": "Front Eye Close-Up",
+          "position": [
+            0.0316,
+            1.634,
+            0.262
+          ],
+          "target": [
+            0.0316,
+            1.634,
+            0.082
+          ],
+          "fovDeg": 11.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-three-quarter",
+          "displayName": "Three-Quarter Eye Close-Up",
+          "position": [
+            0.1391,
+            1.6614,
+            0.2237
+          ],
+          "target": [
+            0.0316,
+            1.6345,
+            0.082
+          ],
+          "fovDeg": 11.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eyelid-margin",
+          "displayName": "Eyelid Margin Close-Up",
+          "position": [
+            0.07,
+            1.658,
+            0.255
+          ],
+          "target": [
+            0.0316,
+            1.6365,
+            0.0835
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eyelash",
+          "displayName": "Eyelash Distribution Close-Up",
+          "position": [
+            0.078,
+            1.674,
+            0.238
+          ],
+          "target": [
+            0.0316,
+            1.639,
+            0.0845
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-blink",
+          "displayName": "Blink Sequence Close-Up",
+          "position": [
+            0.05,
+            1.638,
+            0.272
+          ],
+          "target": [
+            0.0316,
+            1.634,
+            0.083
+          ],
+          "fovDeg": 11.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nails-hand-left",
+          "displayName": "Left Hand Nails Close-Up",
+          "position": [
+            0.3138,
+            0.5545,
+            -0.0016
+          ],
+          "target": [
+            0.2435,
+            0.678,
+            0.1238
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-thumb-left",
+          "displayName": "Left Thumbnail Close-Up",
+          "position": [
+            0.3375,
+            0.6565,
+            0.0202
+          ],
+          "target": [
+            0.2913,
+            0.7377,
+            0.1252
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-thumb",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-finger-left",
+          "displayName": "Left Index Nail Close-Up",
+          "position": [
+            0.3193,
+            0.5964,
+            0.0341
+          ],
+          "target": [
+            0.2674,
+            0.6876,
+            0.1267
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-index-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-side-left",
+          "displayName": "Left Index Nail Side Profile",
+          "position": [
+            0.3954,
+            0.6035,
+            0.0529
+          ],
+          "target": [
+            0.2674,
+            0.6876,
+            0.1267
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-index-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-cuticle-left",
+          "displayName": "Left Index Cuticle Close-Up",
+          "position": [
+            0.3145,
+            0.5775,
+            0.0564
+          ],
+          "target": [
+            0.2679,
+            0.691,
+            0.1237
+          ],
+          "fovDeg": 9.0,
+          "focusRegion": "left-index-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nails-toes-left",
+          "displayName": "Left Toenails Close-Up",
+          "position": [
+            0.1235,
+            0.2169,
+            0.1848
+          ],
+          "target": [
+            0.1334,
+            0.022,
+            0.141
+          ],
+          "fovDeg": 16.0,
+          "focusRegion": "left-foot-toes",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-skin-forehead",
+          "displayName": "Forehead Skin Close-Up",
+          "position": [
+            0.055,
+            1.705,
+            0.245
+          ],
+          "target": [
+            0.025,
+            1.688,
+            0.076
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-skin-nose",
+          "displayName": "Nose Pores Close-Up",
+          "position": [
+            0.055,
+            1.625,
+            0.255
+          ],
+          "target": [
+            0.006,
+            1.604,
+            0.101
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "nose",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-skin-cheek",
+          "displayName": "Cheek Skin Close-Up",
+          "position": [
+            0.1,
+            1.635,
+            0.24
+          ],
+          "target": [
+            0.042,
+            1.61,
+            0.074
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-skin-eyelid",
+          "displayName": "Eyelid Skin Close-Up",
+          "position": [
+            0.09,
+            1.674,
+            0.25
+          ],
+          "target": [
+            0.033,
+            1.645,
+            0.084
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-skin-finger",
+          "displayName": "Finger Skin Close-Up",
+          "position": [
+            0.3272,
+            0.603,
+            0.0064
+          ],
+          "target": [
+            0.268,
+            0.707,
+            0.112
+          ],
+          "fovDeg": 9.0,
+          "focusRegion": "left-index-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-skin-hand-forearm",
+          "displayName": "Hand and Forearm Skin Close-Up",
+          "position": [
+            0.3164,
+            0.697,
+            -0.0802
+          ],
+          "target": [
+            0.235,
+            0.84,
+            0.065
+          ],
+          "fovDeg": 12.0,
+          "focusRegion": "left-forearm",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-shoulder",
+          "displayName": "Shoulder Muscles Close-Up",
+          "position": [
+            0.3475,
+            1.381,
+            0.197
+          ],
+          "target": [
+            0.2,
+            1.34,
+            0.02
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-thigh",
+          "displayName": "Thigh Muscles Close-Up",
+          "position": [
+            0.24,
+            0.777,
+            0.281
+          ],
+          "target": [
+            0.09,
+            0.72,
+            0.05
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-right",
+          "displayName": "Right Eye Close-Up",
+          "position": [
+            -0.0316,
+            1.634,
+            0.262
+          ],
+          "target": [
+            -0.0316,
+            1.634,
+            0.082
+          ],
+          "fovDeg": 11.0,
+          "focusRegion": "right-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-upper-lid",
+          "displayName": "Upper Eyelid Close-Up",
+          "position": [
+            0.055,
+            1.667,
+            0.232
+          ],
+          "target": [
+            0.0316,
+            1.642,
+            0.084
+          ],
+          "fovDeg": 9.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-lower-lid",
+          "displayName": "Lower Eyelid Close-Up",
+          "position": [
+            0.052,
+            1.611,
+            0.234
+          ],
+          "target": [
+            0.0316,
+            1.626,
+            0.084
+          ],
+          "fovDeg": 9.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-canthus-medial",
+          "displayName": "Medial Canthus Close-Up",
+          "position": [
+            0.02,
+            1.634,
+            0.226
+          ],
+          "target": [
+            0.02,
+            1.634,
+            0.078
+          ],
+          "fovDeg": 8.5,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-canthus-lateral",
+          "displayName": "Lateral Canthus Close-Up",
+          "position": [
+            0.044,
+            1.636,
+            0.226
+          ],
+          "target": [
+            0.043,
+            1.635,
+            0.078
+          ],
+          "fovDeg": 8.5,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-upper-lashes",
+          "displayName": "Upper Eyelashes Close-Up",
+          "position": [
+            0.052,
+            1.675,
+            0.232
+          ],
+          "target": [
+            0.0316,
+            1.646,
+            0.086
+          ],
+          "fovDeg": 8.5,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-lower-lashes",
+          "displayName": "Lower Eyelashes Close-Up",
+          "position": [
+            0.048,
+            1.606,
+            0.235
+          ],
+          "target": [
+            0.0316,
+            1.628,
+            0.086
+          ],
+          "fovDeg": 9.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-side-profile",
+          "displayName": "Eye Side Profile Close-Up",
+          "position": [
+            0.184,
+            1.641,
+            0.088
+          ],
+          "target": [
+            0.0316,
+            1.634,
+            0.08
+          ],
+          "fovDeg": 12.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-thumb-side-left",
+          "displayName": "Left Thumbnail Side Profile",
+          "position": [
+            0.408,
+            0.678,
+            0.073
+          ],
+          "target": [
+            0.2914,
+            0.7378,
+            0.1246
+          ],
+          "fovDeg": 12.0,
+          "focusRegion": "left-thumb",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-middle-left",
+          "displayName": "Left Middle Nail Close-Up",
+          "position": [
+            0.2939,
+            0.582,
+            0.0336
+          ],
+          "target": [
+            0.2439,
+            0.6775,
+            0.1229
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-middle-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-ring-left",
+          "displayName": "Left Ring Nail Close-Up",
+          "position": [
+            0.2658,
+            0.5867,
+            0.0243
+          ],
+          "target": [
+            0.2203,
+            0.6894,
+            0.1079
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-ring-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-little-left",
+          "displayName": "Left Little Nail Close-Up",
+          "position": [
+            0.2376,
+            0.5928,
+            0.0161
+          ],
+          "target": [
+            0.1977,
+            0.7029,
+            0.0929
+          ],
+          "fovDeg": 10.0,
+          "focusRegion": "left-little-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-lunula-left",
+          "displayName": "Left Index Lunula and Fold Close-Up",
+          "position": [
+            0.3164,
+            0.6063,
+            0.0382
+          ],
+          "target": [
+            0.2677,
+            0.6905,
+            0.1245
+          ],
+          "fovDeg": 8.5,
+          "focusRegion": "left-index-finger",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-hand-dorsal-left",
+          "displayName": "Left Hand Dorsal View",
+          "position": [
+            0.365,
+            0.47,
+            -0.14
+          ],
+          "target": [
+            0.225,
+            0.7,
+            0.085
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-bigtoe-front-left",
+          "displayName": "Left Big Toenail Close-Up",
+          "position": [
+            0.1024,
+            0.1612,
+            0.1738
+          ],
+          "target": [
+            0.1055,
+            0.0228,
+            0.1529
+          ],
+          "fovDeg": 12.0,
+          "focusRegion": "left-foot-toes",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nail-bigtoe-side-left",
+          "displayName": "Left Big Toenail Side View",
+          "position": [
+            0.2255,
+            0.0828,
+            0.1929
+          ],
+          "target": [
+            0.1055,
+            0.0228,
+            0.1529
+          ],
+          "fovDeg": 12.0,
+          "focusRegion": "left-foot-toes",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nails-toes-remaining-left",
+          "displayName": "Left Lesser Toenails Close-Up",
+          "position": [
+            0.15,
+            0.16,
+            0.19
+          ],
+          "target": [
+            0.138,
+            0.018,
+            0.14
+          ],
+          "fovDeg": 15.0,
+          "focusRegion": "left-foot-toes",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-foot-dorsal-left",
+          "displayName": "Left Foot Dorsal View",
+          "position": [
+            0.1,
+            0.33,
+            0.14
+          ],
+          "target": [
+            0.09,
+            0.035,
+            0.1
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "muscle-anterior-full",
+          "displayName": "Musculature Anterior Full Body",
+          "position": [
+            0.0,
+            1.02,
+            2.65
+          ],
+          "target": [
+            0.0,
+            0.96,
+            0.0
+          ],
+          "fovDeg": 31.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "muscle-posterior-full",
+          "displayName": "Musculature Posterior Full Body",
+          "position": [
+            0.0,
+            1.02,
+            -2.65
+          ],
+          "target": [
+            0.0,
+            0.96,
+            0.0
+          ],
+          "fovDeg": 31.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "muscle-side-full",
+          "displayName": "Musculature Left Side Full Body",
+          "position": [
+            2.65,
+            1.02,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.96,
+            0.0
+          ],
+          "fovDeg": 31.0,
+          "focusRegion": "thorax",
+          "closeUp": false
+        },
+        {
+          "key": "closeup-muscle-chest",
+          "displayName": "Chest Musculature Close-Up",
+          "position": [
+            0.22,
+            1.43,
+            0.62
+          ],
+          "target": [
+            0.075,
+            1.4,
+            0.07
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-abdomen",
+          "displayName": "Abdominal Wall Close-Up",
+          "position": [
+            0.28,
+            1.17,
+            0.62
+          ],
+          "target": [
+            0.055,
+            1.15,
+            0.075
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "abdomen",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-shoulder-girdle",
+          "displayName": "Shoulder Girdle and Rotator Cuff Close-Up",
+          "position": [
+            0.42,
+            1.5,
+            0.4
+          ],
+          "target": [
+            0.145,
+            1.455,
+            -0.005
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-upper-arm",
+          "displayName": "Biceps and Triceps Close-Up",
+          "position": [
+            0.52,
+            1.33,
+            0.24
+          ],
+          "target": [
+            0.205,
+            1.31,
+            -0.005
+          ],
+          "fovDeg": 23.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-forearm",
+          "displayName": "Forearm Compartments Close-Up",
+          "position": [
+            0.43,
+            1.09,
+            0.31
+          ],
+          "target": [
+            0.205,
+            1.08,
+            0.005
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-forearm",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-gluteal",
+          "displayName": "Gluteal Musculature Close-Up",
+          "position": [
+            0.4,
+            0.96,
+            -0.48
+          ],
+          "target": [
+            0.075,
+            0.925,
+            -0.045
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-thigh-anterior",
+          "displayName": "Quadriceps Close-Up",
+          "position": [
+            0.31,
+            0.75,
+            0.57
+          ],
+          "target": [
+            0.085,
+            0.73,
+            0.025
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-hamstrings",
+          "displayName": "Hamstrings Close-Up",
+          "position": [
+            0.34,
+            0.71,
+            -0.51
+          ],
+          "target": [
+            0.085,
+            0.72,
+            -0.03
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-calf",
+          "displayName": "Gastrocnemius and Soleus Close-Up",
+          "position": [
+            0.36,
+            0.36,
+            -0.44
+          ],
+          "target": [
+            0.085,
+            0.34,
+            -0.025
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-lower-leg",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-achilles",
+          "displayName": "Achilles Tendon Close-Up",
+          "position": [
+            0.42,
+            0.2,
+            -0.38
+          ],
+          "target": [
+            0.09,
+            0.17,
+            -0.045
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "left-lower-leg",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-muscle-back-superficial",
+          "displayName": "Back Musculature Close-Up",
+          "position": [
+            0.26,
+            1.35,
+            -0.63
+          ],
+          "target": [
+            0.045,
+            1.33,
+            -0.065
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "head-front",
+          "displayName": "Facial Front View",
+          "position": [
+            0.0,
+            1.62,
+            0.8
+          ],
+          "target": [
+            0.0,
+            1.618,
+            0.03
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "head-left-profile",
+          "displayName": "Facial Left Profile",
+          "position": [
+            0.78,
+            1.62,
+            0.02
+          ],
+          "target": [
+            0.0,
+            1.618,
+            0.012
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "head-right-profile",
+          "displayName": "Facial Right Profile",
+          "position": [
+            -0.78,
+            1.62,
+            0.02
+          ],
+          "target": [
+            0.0,
+            1.618,
+            0.012
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "head-three-quarter-left",
+          "displayName": "Facial Three-Quarter Left",
+          "position": [
+            0.48,
+            1.642,
+            0.64
+          ],
+          "target": [
+            0.0,
+            1.616,
+            0.024
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "head-three-quarter-right",
+          "displayName": "Facial Three-Quarter Right",
+          "position": [
+            -0.48,
+            1.642,
+            0.64
+          ],
+          "target": [
+            0.0,
+            1.616,
+            0.024
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "head-side",
+          "displayName": "Facial Side View",
+          "position": [
+            0.8,
+            1.62,
+            -0.06
+          ],
+          "target": [
+            0.0,
+            1.616,
+            0.01
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "head-top",
+          "displayName": "Facial Top View",
+          "position": [
+            0.0,
+            1.985,
+            0.045
+          ],
+          "target": [
+            0.0,
+            1.645,
+            0.03
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "head-bottom",
+          "displayName": "Facial Bottom View",
+          "position": [
+            0.0,
+            1.295,
+            0.085
+          ],
+          "target": [
+            0.0,
+            1.59,
+            0.04
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-forehead-brow",
+          "displayName": "Forehead and Brow Close-Up",
+          "position": [
+            0.01,
+            1.705,
+            0.42
+          ],
+          "target": [
+            0.0,
+            1.682,
+            0.062
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eye-socket-eyelids",
+          "displayName": "Eye Socket and Eyelids Close-Up",
+          "position": [
+            0.08,
+            1.646,
+            0.36
+          ],
+          "target": [
+            0.0315,
+            1.634,
+            0.074
+          ],
+          "fovDeg": 16.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-eyebrows-eyelashes",
+          "displayName": "Eyebrows and Eyelashes Close-Up",
+          "position": [
+            0.052,
+            1.662,
+            0.33
+          ],
+          "target": [
+            0.03,
+            1.641,
+            0.082
+          ],
+          "fovDeg": 14.0,
+          "focusRegion": "left-eye",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nose-bridge-tip",
+          "displayName": "Nasal Bridge and Tip Close-Up",
+          "position": [
+            0.16,
+            1.627,
+            0.4
+          ],
+          "target": [
+            0.0,
+            1.614,
+            0.078
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "nose",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-nostrils-nasal-base",
+          "displayName": "Nostrils and Nasal Base Close-Up",
+          "position": [
+            0.02,
+            1.482,
+            0.214
+          ],
+          "target": [
+            0.0,
+            1.586,
+            0.079
+          ],
+          "fovDeg": 16.0,
+          "focusRegion": "nose",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-lips-upper-lower",
+          "displayName": "Upper and Lower Lips Close-Up",
+          "position": [
+            0.075,
+            1.57,
+            0.38
+          ],
+          "target": [
+            0.0,
+            1.566,
+            0.078
+          ],
+          "fovDeg": 16.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-philtrum",
+          "displayName": "Philtrum Close-Up",
+          "position": [
+            0.018,
+            1.585,
+            0.255
+          ],
+          "target": [
+            0.0,
+            1.583,
+            0.084
+          ],
+          "fovDeg": 12.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-cheeks-nasolabial",
+          "displayName": "Cheeks and Nasolabial Region Close-Up",
+          "position": [
+            0.22,
+            1.61,
+            0.36
+          ],
+          "target": [
+            0.045,
+            1.604,
+            0.064
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-jaw-chin",
+          "displayName": "Jaw and Chin Close-Up",
+          "position": [
+            0.2,
+            1.55,
+            0.38
+          ],
+          "target": [
+            0.0,
+            1.544,
+            0.045
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-ear-left",
+          "displayName": "Left Ear Close-Up",
+          "position": [
+            0.32,
+            1.625,
+            0.115
+          ],
+          "target": [
+            0.072,
+            1.615,
+            -0.006
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "left-ear",
+          "closeUp": true
+        },
+        {
+          "key": "closeup-ear-right",
+          "displayName": "Right Ear Close-Up",
+          "position": [
+            -0.32,
+            1.625,
+            0.115
+          ],
+          "target": [
+            -0.072,
+            1.615,
+            -0.006
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "right-ear",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-head-front",
+          "displayName": "Skeleton Head Front",
+          "position": [
+            0.0,
+            1.65,
+            0.56
+          ],
+          "target": [
+            0.0,
+            1.64,
+            0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-head-side",
+          "displayName": "Skeleton Head Side",
+          "position": [
+            0.56,
+            1.64,
+            0.02
+          ],
+          "target": [
+            0.0,
+            1.625,
+            0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-head-three-quarter",
+          "displayName": "Skeleton Head Three-Quarter",
+          "position": [
+            0.42,
+            1.68,
+            0.45
+          ],
+          "target": [
+            0.0,
+            1.63,
+            0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-spine-front",
+          "displayName": "Skeleton Spine Front",
+          "position": [
+            0.52,
+            1.25,
+            0.44
+          ],
+          "target": [
+            0.0,
+            1.15,
+            -0.02
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-spine-side",
+          "displayName": "Skeleton Spine Side",
+          "position": [
+            0.84,
+            1.2,
+            -0.02
+          ],
+          "target": [
+            0.0,
+            1.15,
+            -0.02
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-ribs-front",
+          "displayName": "Skeleton Rib Cage Front",
+          "position": [
+            0.0,
+            1.28,
+            0.76
+          ],
+          "target": [
+            0.0,
+            1.25,
+            0.0
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-ribs-side",
+          "displayName": "Skeleton Rib Cage Side",
+          "position": [
+            0.8,
+            1.28,
+            0.05
+          ],
+          "target": [
+            0.0,
+            1.25,
+            0.0
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-shoulder-front",
+          "displayName": "Skeleton Shoulder Front",
+          "position": [
+            0.15,
+            1.47,
+            0.56
+          ],
+          "target": [
+            0.1,
+            1.39,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-shoulder-side",
+          "displayName": "Skeleton Shoulder Side",
+          "position": [
+            0.78,
+            1.42,
+            0.05
+          ],
+          "target": [
+            0.12,
+            1.39,
+            -0.03
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-pelvis-front",
+          "displayName": "Skeleton Pelvis Front",
+          "position": [
+            0.0,
+            1.02,
+            0.7
+          ],
+          "target": [
+            0.0,
+            0.91,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-pelvis-side",
+          "displayName": "Skeleton Pelvis Side",
+          "position": [
+            0.65,
+            0.98,
+            0.05
+          ],
+          "target": [
+            0.0,
+            0.91,
+            -0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-hand-left",
+          "displayName": "Skeleton Left Hand",
+          "position": [
+            0.4,
+            0.88,
+            0.3
+          ],
+          "target": [
+            0.205,
+            0.78,
+            0.01
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-hand-right",
+          "displayName": "Skeleton Right Hand",
+          "position": [
+            -0.4,
+            0.88,
+            0.3
+          ],
+          "target": [
+            -0.205,
+            0.78,
+            0.01
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "right-hand",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-foot-left",
+          "displayName": "Skeleton Left Foot",
+          "position": [
+            0.28,
+            0.18,
+            0.36
+          ],
+          "target": [
+            0.085,
+            0.05,
+            0.05
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-foot-right",
+          "displayName": "Skeleton Right Foot",
+          "position": [
+            -0.28,
+            0.18,
+            0.36
+          ],
+          "target": [
+            -0.085,
+            0.05,
+            0.05
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "right-foot",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-front",
+          "displayName": "Dentition Front",
+          "position": [
+            0.0,
+            1.565,
+            0.33
+          ],
+          "target": [
+            0.0,
+            1.57,
+            0.065
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-upper-arch",
+          "displayName": "Dentition Upper Arch",
+          "position": [
+            0.0,
+            1.48,
+            0.28
+          ],
+          "target": [
+            0.0,
+            1.585,
+            0.05
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-lower-arch",
+          "displayName": "Dentition Lower Arch",
+          "position": [
+            0.0,
+            1.68,
+            0.28
+          ],
+          "target": [
+            0.0,
+            1.55,
+            0.045
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-side-occlusion-left",
+          "displayName": "Dentition Left Side Occlusion",
+          "position": [
+            0.27,
+            1.565,
+            0.13
+          ],
+          "target": [
+            0.0,
+            1.57,
+            0.055
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-side-occlusion-right",
+          "displayName": "Dentition Right Side Occlusion",
+          "position": [
+            -0.27,
+            1.565,
+            0.13
+          ],
+          "target": [
+            0.0,
+            1.57,
+            0.055
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-tooth-incisor",
+          "displayName": "Incisor Close-Up",
+          "position": [
+            0.015,
+            1.565,
+            0.195
+          ],
+          "target": [
+            0.0,
+            1.57,
+            0.06
+          ],
+          "fovDeg": 14.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-tooth-molar",
+          "displayName": "Molar Close-Up",
+          "position": [
+            0.045,
+            1.56,
+            0.2
+          ],
+          "target": [
+            0.025,
+            1.565,
+            0.035
+          ],
+          "fovDeg": 14.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-internal-enamel",
+          "displayName": "Dental Enamel",
+          "position": [
+            0.1,
+            1.565,
+            0.26
+          ],
+          "target": [
+            0.0,
+            1.565,
+            0.055
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-internal-dentin",
+          "displayName": "Dental Dentin",
+          "position": [
+            0.1,
+            1.565,
+            0.26
+          ],
+          "target": [
+            0.0,
+            1.565,
+            0.055
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-internal-pulp",
+          "displayName": "Dental Pulp",
+          "position": [
+            0.1,
+            1.565,
+            0.26
+          ],
+          "target": [
+            0.0,
+            1.565,
+            0.055
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-internal-cementum",
+          "displayName": "Dental Cementum",
+          "position": [
+            0.1,
+            1.565,
+            0.26
+          ],
+          "target": [
+            0.0,
+            1.565,
+            0.055
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "dentition-internal-ligament",
+          "displayName": "Periodontal Ligament",
+          "position": [
+            0.1,
+            1.565,
+            0.26
+          ],
+          "target": [
+            0.0,
+            1.565,
+            0.055
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "mouth",
+          "closeUp": true
+        },
+        {
+          "key": "brain-superior",
+          "displayName": "Brain Superior View",
+          "position": [
+            0.0,
+            1.98,
+            0.12
+          ],
+          "target": [
+            0.0,
+            1.64,
+            -0.005
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "brain-anterior",
+          "displayName": "Brain Anterior View",
+          "position": [
+            0.0,
+            1.64,
+            0.42
+          ],
+          "target": [
+            0.0,
+            1.64,
+            -0.005
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "brain-lateral-left",
+          "displayName": "Brain Left Lateral View",
+          "position": [
+            0.42,
+            1.64,
+            -0.005
+          ],
+          "target": [
+            0.0,
+            1.64,
+            -0.005
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "brain-lateral-right",
+          "displayName": "Brain Right Lateral View",
+          "position": [
+            -0.42,
+            1.64,
+            -0.005
+          ],
+          "target": [
+            0.0,
+            1.64,
+            -0.005
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "brain-oblique",
+          "displayName": "Brain Oblique View",
+          "position": [
+            0.28,
+            1.78,
+            0.31
+          ],
+          "target": [
+            0.0,
+            1.63,
+            -0.01
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "brain-in-cranial",
+          "displayName": "Brain Inside Cranial Cavity",
+          "position": [
+            0.36,
+            1.68,
+            0.36
+          ],
+          "target": [
+            0.0,
+            1.62,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "brainstem-cerebellum",
+          "displayName": "Brainstem and Cerebellum",
+          "position": [
+            0.28,
+            1.58,
+            -0.24
+          ],
+          "target": [
+            0.0,
+            1.57,
+            -0.04
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "head",
+          "closeUp": true
+        }
+      ]
+    },
+    "clothesLab": {
+      "defaultOutfit": "outfit.casual",
+      "outfitDirectory": "assets/outfits",
+      "catalogueDirectory": "assets/clothing",
+      "defaultView": "three_quarter",
+      "showWorkspace": true,
+      "validationScene": "assets/clothes/validation/outfit-validation.vkscene",
+      "performanceValidation": {
+        "validationScene": "assets/clothes/validation/performance-validation.vkscene",
+        "benchmarkScript": "scripts/bench_clothes_lab.sh",
+        "scenarios": [
+          "A_basic",
+          "B_layered",
+          "C_detailed",
+          "D_animated",
+          "E_catalogue"
+        ],
+        "defaultDetailLod": "close",
+        "debugControls": [
+          "individualLayerVisibility",
+          "layerIsolation",
+          "bodyOnlyGarmentOnlyModes",
+          "detailLodSelector",
+          "cpuProfilerReadout"
+        ]
+      },
+      "showcase": {
+        "enabled": true,
+        "durationSeconds": 4.0,
+        "extendedDurationSeconds": 8.0,
+        "outfits": [
+          "outfit.casual",
+          "outfit.winter",
+          "outfit.sport",
+          "outfit.urban",
+          "outfit.formal"
+        ],
+        "beats": [
+          {
+            "start": 0.0,
+            "end": 0.5,
+            "outfit": "outfit.casual",
+            "camera": "three_quarter",
+            "animation": "idle"
+          },
+          {
+            "start": 0.5,
+            "end": 1.4,
+            "outfit": "outfit.winter",
+            "camera": "three_quarter",
+            "animation": "idle"
+          },
+          {
+            "start": 1.4,
+            "end": 2.0,
+            "outfit": "outfit.urban",
+            "camera": "three_quarter",
+            "animation": "idle"
+          },
+          {
+            "start": 2.0,
+            "end": 3.0,
+            "outfit": "outfit.urban",
+            "camera": "closeups",
+            "animation": "idle",
+            "materialEdit": "hoodie teal knit + cargo olive flap detail"
+          },
+          {
+            "start": 3.0,
+            "end": 3.5,
+            "outfit": "outfit.winter",
+            "camera": "front",
+            "animation": "walking"
+          },
+          {
+            "start": 3.5,
+            "end": 4.0,
+            "outfit": "outfit.winter",
+            "camera": "three_quarter",
+            "animation": "idle"
+          }
+        ],
+        "videoFiles": {
+          "canonical": "clothes_lab_showcase_4s.mp4",
+          "extended": "clothes_lab_showcase_8s.mp4"
+        },
+        "capturePending": true
+      }
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {
+    "weather": {
+      "preset": "PartlyCloudy",
+      "season": "Spring",
+      "timeOfDay": "Afternoon",
+      "enabled": true
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0
+    },
+    "sky": {
+      "horizonColor": [
+        0.43,
+        0.46,
+        0.49
+      ],
+      "zenithColor": [
+        0.15,
+        0.18,
+        0.22
+      ],
+      "warmth": 0.05,
+      "exponent": 1.0
+    },
+    "clouds": {
+      "enabled": false,
+      "lowCoverage": 0.08,
+      "midCoverage": 0.06,
+      "highCoverage": 0.04,
+      "densityScale": 1.0,
+      "timeScale": 0.4,
+      "windResponse": 1.0,
+      "exposure": 0.7,
+      "shadowStrength": 0.5,
+      "raymarchSteps": 20,
+      "lightSteps": 4
+    },
+    "atmosphere": {
+      "enabled": true,
+      "density": 0.00014,
+      "distanceDensity": 8e-06,
+      "scatteringScale": 1.0,
+      "sunScattering": 1.0,
+      "ambientTinting": 0.35,
+      "color": [
+        0.62,
+        0.73,
+        0.86
+      ]
+    },
+    "sun": {
+      "azimuth": 210.0,
+      "elevation": 38.0,
+      "intensity": 1.05,
+      "color": [
+        1.0,
+        0.96,
+        0.9
+      ]
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.35,
+      "fbmAmplitude": 2.0,
+      "strength": 1.0,
+      "fbmFrequency": 0.004,
+      "fbmSeed": 7.0
+    }
+  },
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "ground",
+      "label": "stone ground slab (top y=0)",
+      "shape": "box",
+      "center": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "halfExtents": [
+        10.0,
+        1.0,
+        10.0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 13
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.05
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "dynamic-sdf",
+    "character",
+    "human-character"
+  ],
+  "dependencyVersions": {
+    "character-schema": "1"
+  }
+}

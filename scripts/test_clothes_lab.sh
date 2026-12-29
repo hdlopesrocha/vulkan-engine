@@ -55,6 +55,21 @@ build_and_run() {
     "$OUT" | tee "logs/clothes-lab/${log_name}.log"
 }
 
+build_app_binary() {
+    local test_file="$1"
+    local output="$2"
+    shift 2
+    g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+        "$test_file" \
+        "${CORE_IO_SRCS[@]}" \
+        "${CORE_CHARACTER_SRCS[@]}" \
+        "${GEOMETRY_CHARACTER_SRCS[@]}" \
+        "${CLOTHING_SRCS[@]}" \
+        "${CLOTHING_APP_SRCS[@]}" \
+        "$@" \
+        -o "$output"
+}
+
 build_and_run_app() {
     local test_file="$1"
     local log_name="$2"
@@ -107,6 +122,29 @@ case "$phase" in
         build_and_run_app tests/clothes_lab_interface_test.cpp \
             clothes_lab_interface_test
         ;;
+    phase8)
+        build_and_run_app tests/clothes_lab_details_test.cpp \
+            clothes_lab_details_test
+        ;;
+    phase9)
+        build_and_run_app tests/clothes_lab_stress_test.cpp \
+            clothes_lab_stress_test
+        ;;
+    phase10)
+        build_and_run_app tests/clothes_lab_showcase_controller_test.cpp \
+            clothes_lab_showcase_controller_test
+        ;;
+    phase9-bench)
+        mkdir -p logs/clothes-lab/benchmarks
+        build_app_binary tests/clothes_lab_benchmark_test.cpp \
+            "${TMPDIR:-/tmp}/clothes_lab_benchmark_test"
+        "${TMPDIR:-/tmp}/clothes_lab_benchmark_test" \
+            > logs/clothes-lab/benchmarks/clothes_lab_cpu_benchmark.json
+        python3 -m json.tool \
+            logs/clothes-lab/benchmarks/clothes_lab_cpu_benchmark.json \
+            > /dev/null
+        echo "Clothes Lab CPU benchmark written to logs/clothes-lab/benchmarks/clothes_lab_cpu_benchmark.json"
+        ;;
     all)
         build_and_run tests/clothes_lab_geometry_test.cpp \
             clothes_lab_geometry_test
@@ -122,6 +160,13 @@ case "$phase" in
             clothes_lab_outfit_test
         build_and_run_app tests/clothes_lab_interface_test.cpp \
             clothes_lab_interface_test
+        build_and_run_app tests/clothes_lab_details_test.cpp \
+            clothes_lab_details_test
+        build_and_run_app tests/clothes_lab_stress_test.cpp \
+            clothes_lab_stress_test
+        build_and_run_app tests/clothes_lab_showcase_controller_test.cpp \
+            clothes_lab_showcase_controller_test
+        scripts/test_clothes_lab_showcase.sh
         ;;
     *)
         echo "Unknown Clothes Lab test phase: $phase" >&2

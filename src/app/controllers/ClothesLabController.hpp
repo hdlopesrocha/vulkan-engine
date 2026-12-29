@@ -10,6 +10,8 @@
 
 #include "src/app/controllers/ClothesLabRenderPacker.hpp"
 #include "src/core/clothing/ClothesLabAnimationPreset.hpp"
+#include "src/core/clothing/ClothesLabProfile.hpp"
+#include "src/core/clothing/GarmentDetailLod.hpp"
 #include "src/core/clothing/ClothesLabCameraView.hpp"
 #include "src/core/clothing/ClothesLabDisplayMode.hpp"
 #include "src/core/clothing/ClothesLabGeometryControl.hpp"
@@ -190,6 +192,10 @@ public:
     uint32_t cameraRequestSerial() const { return cameraRequestSerial_; }
     void setCharacterRotationDeg(float degrees);
     float characterRotationDeg() const { return characterRotationDeg_; }
+    bool setDetailLod(GarmentDetailLod lod, std::string* error = nullptr);
+    GarmentDetailLod detailLod() const { return detailLod_; }
+    static GarmentDetailLod suggestedDetailLodForCamera(
+        float distanceMeters, float viewportHeightPixels = 1080.0f);
 
     // ── Animation preview ───────────────────────────────────────────────
     void setAnimationPreset(ClothesLabAnimationPreset preset);
@@ -209,6 +215,9 @@ public:
     // ── Character/body sync and packed render state ─────────────────────
     bool updateBody(const GarmentBodyMeasurements& measurements,
                     std::string* error = nullptr);
+    bool updateBodyFromRestPose(const CharacterSkeleton& skeleton,
+                                const BodyProportions& proportions,
+                                std::string* error = nullptr);
     bool updatePose(const CharacterSkeleton& skeleton,
                     const SkeletonPose& pose,
                     std::string* error = nullptr);
@@ -226,11 +235,45 @@ public:
     }
     uint32_t bodyRevision() const { return bodyRevision_; }
 
+    // ── Showcase cinematic and guided walkthrough ───────────────────────
+    void setShowcaseDuration(double seconds);
+    double showcaseDuration() const { return showcaseDuration_; }
+    bool showcasePlaying() const { return showcasePlaying_; }
+    double showcaseTime() const { return showcaseTime_; }
+    void startShowcase();
+    void pauseShowcase();
+    void restartShowcase();
+    void advanceShowcase(float deltaSeconds);
+    bool applyShowcaseStateAtTime(double timeSeconds,
+                                  std::string* error = nullptr);
+    const std::string& showcaseCurrentOutfitId() const {
+        return showcaseCurrentOutfitId_;
+    }
+    std::vector<std::string> showcaseOutfitIds() const;
+    bool showcaseOutfit(const std::string& outfitId, std::string* error = nullptr);
+
+    static constexpr int kWalkthroughStepCount = 13;
+    bool walkthroughActive() const { return walkthroughActive_; }
+    int walkthroughStep() const { return walkthroughStep_; }
+    bool walkthroughPaused() const { return walkthroughPaused_; }
+    void setWalkthroughPaused(bool paused) { walkthroughPaused_ = paused; }
+    bool startWalkthrough(std::string* error = nullptr);
+    void exitWalkthrough();
+    bool restartWalkthrough(std::string* error = nullptr);
+    void setWalkthroughStep(int step);
+    bool runWalkthroughStep(int step, std::string* error = nullptr);
+    bool walkthroughNext(std::string* error = nullptr);
+    bool walkthroughPrevious();
+    static const char* walkthroughStepTitle(int step);
+    static const char* walkthroughStepDescription(int step);
+
     // ── Status and diagnostics ──────────────────────────────────────────
     const std::string& statusMessage() const { return statusMessage_; }
     const std::string& lastError() const { return lastError_; }
     void clearMessage();
     uint32_t operationCount() const { return operationCount_; }
+    const ClothesLabProfiler& profiler() const { return profiler_; }
+    void resetProfiler() { profiler_.reset(); }
 
 private:
     void invalidateFilterCache();
@@ -278,6 +321,7 @@ private:
     ClothesLabCameraView cameraView_ = ClothesLabCameraView::ThreeQuarter;
     uint32_t cameraRequestSerial_ = 0u;
     float characterRotationDeg_ = 0.0f;
+    GarmentDetailLod detailLod_ = GarmentDetailLod::Close;
 
     ClothesLabAnimationPreset animationPreset_ =
         ClothesLabAnimationPreset::Idle;
@@ -296,4 +340,16 @@ private:
     std::string statusMessage_;
     std::string lastError_;
     uint32_t operationCount_ = 0u;
+    ClothesLabProfiler profiler_;
+
+    double showcaseDuration_ = 4.0;
+    bool showcasePlaying_ = false;
+    double showcaseTime_ = 0.0;
+    std::string showcaseAppliedPhase_;
+    std::string showcaseCurrentOutfitId_;
+    bool showcaseMaterialEditsApplied_ = false;
+
+    bool walkthroughActive_ = false;
+    int walkthroughStep_ = 0;
+    bool walkthroughPaused_ = false;
 };

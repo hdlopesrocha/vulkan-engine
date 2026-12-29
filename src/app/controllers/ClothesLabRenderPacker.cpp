@@ -1,6 +1,7 @@
 #include "src/app/controllers/ClothesLabRenderPacker.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 #include "src/core/clothing/GarmentFabricMaterial.hpp"
@@ -29,6 +30,7 @@ bool ClothesLabRenderPacker::pack(
     std::vector<glm::vec4>& outWords,
     ClothesLabRenderStats* stats,
     std::string* error) {
+    const auto packStart = std::chrono::steady_clock::now();
     ClothesLabRenderStats local;
     if (baseWords.size() > kCharacterSdfMaxWords) {
         if (error) *error = "base dynamic SDF word stream exceeds capacity";
@@ -166,6 +168,8 @@ bool ClothesLabRenderPacker::pack(
         (local.garmentBodyCount + local.previewBodyCount) *
         sizeof(DynamicSdfBodyGpu));
     local.wordBytes = static_cast<uint32_t>(outWords.size() * sizeof(glm::vec4));
+    local.packMilliseconds = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - packStart).count();
     if (stats) *stats = local;
     return true;
 }

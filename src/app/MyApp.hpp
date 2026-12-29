@@ -3423,6 +3423,13 @@ public:
             } else if (kind == "vehicle-lab" || kind == "vehicle_lab" ||
                        kind == "vehicle" || kind == "vehicles") {
                 sceneManager_->requestGenerate(scene::kVehicleLabType, {});
+            } else if (kind == "clothes-lab" || kind == "clothes_lab" ||
+                       kind == "clothes") {
+                sceneManager_->requestGenerate("clothes-lab", {});
+            } else if (kind == "clothes-lab-showcase" ||
+                       kind == "clothes_lab_showcase" ||
+                       kind == "clothes-showcase") {
+                sceneManager_->requestGenerate("clothes-lab-showcase", {});
             } else if (kind == "matrix-sphere" || kind == "matrix_sphere" ||
                        kind == "matrix") {
                 sceneManager_->requestGenerate(scene::kMatrixSphereType, {});
@@ -4339,6 +4346,7 @@ public:
     bool activeSceneIsMatrixSphere() const;
     bool activeSceneIsHumanCharacter() const;
     bool activeSceneIsClothesLab() const;
+    bool activeSceneIsClothesLabShowcase() const;
     bool activeSceneIsVehicleLab() const;
     bool activeSceneHasHumanCharacter() const;
     bool activeSceneIsBiomeText() const;
