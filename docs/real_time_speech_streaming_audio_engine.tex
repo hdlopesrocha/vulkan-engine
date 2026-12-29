@@ -58,7 +58,7 @@ voices, models or unrelated systems were added.
 \draw[arr](mixer)--(backend);
 \draw[arr](mixer)-|(diag);
 \end{tikzpicture}
-\caption{Streaming pipeline (\statusimpl). Control/worker paths may allocate;
+\caption{Implemented streaming pipeline. Control/worker paths may allocate;
 the audio consumer path performs no allocation, file I/O, logging or locks.}
 \end{figure}
 
