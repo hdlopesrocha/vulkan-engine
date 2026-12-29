@@ -1,0 +1,2959 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\fpath}[1]{\nolinkurl{#1}}
+\newcommand{\srcnote}{\textsuperscript{[C]}}
+\newcommand{\estnote}{\textsuperscript{[E]}}
+\newcommand{\target}{\textsuperscript{[T]}}
+\newcommand{\requiresmeas}{\textsuperscript{[M]}}
+\newcommand{\verified}{\textsuperscript{[C]}$\checkmark$}
+\newcommand{\proposed}{\textsuperscript{[D]}}
+\newcommand{\reuse}{\textsc{reuse}}
+\newcommand{\extend}{\textsc{extend}}
+\newcommand{\replace}{\textsc{replace}}
+\newcommand{\retire}{\textsc{retire}}
+\newcommand{\stratum}{\textsc{stratum}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+\setlength{\emergencystretch}{3em}
+
+\title{Botanical LOD and Multi-Scale Representation:\\
+Species-Preserving Level of Detail, Density Conservation and Large-World Vegetation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Botanical LOD and Multi-Scale Representation}}
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+%=============================================================================
+\section{Scope, baseline, evidence and constraints}
+\label{sec:scope}
+%=============================================================================
+
+This document is the architecture specification for Task~08 of the botanical
+vegetation programme: a \emph{practical, measurable multi-scale representation
+and level-of-detail (LOD) system} for procedural vegetation in Vulkan Engine.
+It is strictly a documentation and architecture deliverable. No C++ source,
+shader, asset, test, build script, runtime behaviour or file outside this report
+was modified. No build, application launch, GPU run or benchmark was executed
+by this task; the only build performed is the \LaTeX{} compilation of this
+document under \fpath{logs/reports/botanical-lod-multiscale/}.
+
+\paragraph{Baseline and shared worktree.}
+The task began at repository baseline commit
+\code{8d2cf48246015280945b8b}\allowbreak\code{2f1312c36e7ffb2fe2}; concurrent
+agents advanced the shared worktree while this specification was written (one
+intermediate HEAD observed during writing was
+\code{0031593e9cd7b3125e}\allowbreak\code{b43497cec2d7815fc6fe14}). Those concurrent
+changes include reports, unrelated engine work and the first botanical core
+implementation under \fpath{src/world/botanical/} (layer definitions, seeds,
+invalidation, branch hierarchy, root model, leaf distribution and bark/wood
+models). Source code is always authoritative over a report, and every claim
+below about existing code was verified against the actual files named in the
+text. Where companion reports and source differ, the source wins; the
+concurrent botanical core is treated as an input contract whose semantics
+(\code{BotanicalBranchLod}, \code{BotanicalRootLod},
+\code{BotanicalLeafDistribution}) this specification consumes rather than
+duplicates.
+
+\paragraph{Prerequisite botanical specifications.}
+The following seven reports were checked for existence and read before
+finalization. They are the programme context for every decision here; this
+document adds the multi-scale representation layer that they deliberately left
+as policy placeholders or separate per-system LOD notes.
+\begin{itemize}
+  \item Task~01 --- \fpath{docs/botanical_vegetation_architecture_audit.tex}:
+    verified baseline audit, representation inventory, verified gaps and
+    reuse map (including M15 LOD serialization/selection parity and M12
+    lighting/shadow consistency).
+  \item Task~02 --- \fpath{docs/layered_botanical_architecture.tex}: six plant
+    layers A--F, layer-local cache keys, per-layer LOD policy table,
+    representation matrix, coherent wind coupling and the eight-phase
+    programme (Phase~8 owns wind/LOD/export/budgets).
+  \item Task~03 --- \fpath{docs/procedural_botanical_material_system.tex}:
+    procedural botanical material profiles, sidecar/instance/surface-binding
+    GPU contracts (proposed set-0 bindings 51--54), micro/meso/macro material
+    LOD, impostor average matching and no-photographic-source invariant.
+  \item Task~04 --- \fpath{docs/species_morphology_growth_engine.tex}:
+    species morphology programs, persistent one-individual ontogeny,
+    \code{GrowthState}/checkpoints, SDF materialization and explicit
+    generation-LOD boundaries.
+  \item Task~05 --- \fpath{docs/vegetation_wind_weather_response.tex}:
+    hierarchical wind/weather response, species response profiles, shared
+    wind pose, representation strategy matrix, LOD handoff motion/pose
+    continuity, benchmarks and Lab requirements.
+  \item Task~06 --- \fpath{docs/forest_ecosystem_biome_generator.tex}: six
+    ecosystem levels Biome~$\to$~Habitat~$\to$~Community~$\to$~Stand~$\to$~
+    Individual~$\to$~Forest~Stratum, deterministic chunk synthesis (512\,m
+    chunks), species/cluster/stand LOD tiers, caching and large-world
+    strategy.
+  \item Task~07 --- \fpath{docs/ground_cover_microvegetation_system.tex}:
+    GroundCover/GroundDebris SDF primitives (proposed ids 15/16), procedural
+    surface mats, five distance bands, canonical identity-before-LOD, density
+    conservation, anti-popping rules and chunk determinism.
+\end{itemize}
+The companion Task~09 unified Botanical Lab
+(\fpath{docs/unified_botanical_lab_editor.tex}) and Task~10 validation suite
+(\fpath{docs/botanical_validation_benchmark_suite.tex}) were also read where
+they define the shared Lab LOD diagnostics surface and L1--L9/W1--W7 metrics;
+this specification aligns with them instead of inventing competing UI or
+metric names.
+
+\paragraph{Evidence labels.}
+\begin{itemize}
+  \item \srcnote{} \textbf{Verified source fact}: read directly from the
+    committed (or explicitly noted concurrent worktree) source named.
+  \item \estnote{} \textbf{Arithmetic/engineering estimate}: derived from
+    source constants or data sizes; not a runtime measurement.
+  \item \target{} \textbf{Design target}: a proposed gate or default to be
+    calibrated by measurement; never a measured result.
+  \item \requiresmeas{} \textbf{Required measurement}: must be captured with
+    the Task~10 protocol before an implementation gate can be claimed.
+\end{itemize}
+
+\paragraph{Hard constraints.}
+\begin{enumerate}
+  \item \textbf{Documentation and architecture only.} This task creates only
+    \fpath{docs/botanical_lod_multiscale_representation.tex} and its compiled
+    PDF/log intermediates under \fpath{logs/reports/botanical-lod-multiscale/}.
+  \item \textbf{Reuse existing octree, SDF, chunking and rendering
+    infrastructure.} No parallel renderer, geometry engine, material library,
+    foliage system or scene format is introduced. Existing SDF, octree,
+    raymarch, SDF compression LOD, card, impostor, grass, chunk, culling,
+    material and profiler components are reused or extended at documented seams.
+  \item \textbf{SDF-first, no reconstruction.} Solid plant form remains
+    conservative SDF primitives (tapered-capsule unions, ellipsoids, compressed
+    SDF templates, analytic foliage envelopes) stamped into or evaluated by the
+    existing SDF/octree path. No QEF, Marching Cubes, Surface Nets, Dual
+    Contouring or triangle-mesh reconstruction of SDF fields is introduced.
+    Leaf cards and impostors remain raster \emph{foliage surrogates}; they are
+    never mesh reconstruction of the SDF field. The existing GPU chunk mesher
+    and offline exporter are outside this botanical LOD path.
+  \item \textbf{Deterministic generation.} Placement, species selection, LOD
+    policy inputs, reduction decisions, transition dithering, diagnostics and
+    captures are pure functions of world coordinates, stable seeds, authored
+    configuration, camera/quality state and the deterministic scene clock.
+    No wall-clock-dependent adaptive LOD, no process-global RNG and no
+    frame-order dependence are permitted.
+  \item \textbf{Species identity at every scale.} Every LOD tier preserves the
+    essential architectural and material identity of its species; reductions
+    are constrained deterministic coarsenings of the canonical data, never
+    substitutions with a generic template.
+  \item \textbf{Density conservation.} Moving the camera away must not make a
+    forest, canopy or grassland appear thinner. Expected foliage/ground
+    coverage, species mix and height structure are conserved across tiers
+    within calibrated tolerances.
+  \item \textbf{No unnecessary geometry and overdraw.} Use the cheapest
+    representation that satisfies the screen-space error budget; continuous
+    transition bands are bounded and non-overlapping in shaded output; do not
+    evaluate high-frequency detail whose projected footprint is sub-pixel.
+  \item \textbf{No invented measurements.} Every numeric acceptance gate,
+    threshold, byte size or timing derived from source constants is labelled
+    as a source fact, estimate or target; historical measurements are
+    explicitly labelled historical and are not presented as Task~08 results.
+\end{enumerate}
+
+%=============================================================================
+\section{Existing LOD infrastructure assessment}
+\label{sec:existing}
+%=============================================================================
+
+The engine already has several independent LOD mechanisms, each attached to a
+different representation. They are strong building blocks, but they do not form
+one species-aware, density-conserving cross-scale system. Table~\ref{tab:audit}
+summarises the verified state; the subsections give exact source evidence.
+
+{\scriptsize
+\begin{longtable}{L{2.5cm}L{5.2cm}L{4.4cm}L{3.5cm}}
+\caption{Verified existing LOD and representation infrastructure, with
+reuse/extend disposition for Task~08.}
+\label{tab:audit}\\
+\toprule
+\textbf{Area} & \textbf{Verified mechanism / key facts} & \textbf{Limits relevant to Task~08} & \textbf{Disposition}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Area} & \textbf{Verified mechanism} & \textbf{Limits} & \textbf{Disposition}\\
+\midrule
+\endhead
+Octree SDF raymarch LOD &
+Full-screen raymarch is the only terrain/water renderer. Per-layer octree
+roots; screen-space cell-size target \code{octreeRaymarchLodPixels} (8\,px
+default); primary step-budget ramp full at 300\,m to floor at 3000\,m
+(\code{RM_PRIMARY_LOD_*}); hit-LOD/primary-LOD/shadow-LOD debug views; octree
+leaf cell \code{meshMinSize} (forest tree leaf $\approx 5\%$ of height,
+clamped 0.35--1.70\,m). &
+Root cap 32 (\code{RM_MAX_ROOTS}); node cap 7,340,032 records $\times$ 96\,B;
+layer-level impostor toggle, not per-tree LOD; leaf-cell size fixed at
+stamping; no per-species thresholds. &
+\reuse{} raymarch/LOD gate; \extend{} per-view masks, proxy root/templates,
+species thresholds.\\
+SDF compression LOD &
+Optional per-scene \code{SdfCompressionConfig} (\code{enabled=false} default,
+\code{lodLevels=4}, \code{automaticLod=true}, \code{maxScreenSpaceError=2.0},
+hysteresis band 0.15); \code{SdfTemplateLod} error/cost descriptors;
+\code{SdfLodSelector} projected-pixel-error selection, hysteresis,
+\code{boundaryConsistent}, cost-aware selection and continuous N/N+1 blend
+(\code{selectBlend}, \code{SdfLodBlend}); GPU template LOD records
+(\code{SdfCompressedGpuLod}, 32\,B), scene-root instances and
+\code{scSelectInstanceLodBlend} with smoothstep coarse weight and
+$1.5\times$ Lipschitz margin while blended. &
+Disabled by default; per-template LODs with no species identity/coverage
+constraints; no shadow-only or reflection-specific selection; approximate
+finite-difference normals; scene-root path requires compression enabled. &
+\reuse{} \code{SdfLodSelector}/blend and GPU LOD records; \extend{} botanical
+proxy templates and per-view LOD selection.\\
+Tree generation / per-layer LOD &
+\code{TreeGenerationLod} Full/Medium/Coarse reduces attractors, iterations,
+segment length, foliage clusters and max branch order at generation time.
+Concurrent worktree adds \code{BotanicalBranchLod}
+(Close/Medium/Far) with deterministic \code{prunedForLod()},
+\code{BotanicalRootLod} with \code{segmentsForLod()}, and
+\code{BotanicalLeafDistribution::sampleClusters(..., maxLeaves, lod)} (lod
+divisor 1/2/4). \code{TreeDocument} export stores LOD summaries/metadata. &
+Generation LOD is not a runtime render LOD; serialized v2 LOD arrays are not
+consumed by the live renderer; pruned LODs are per-layer and not yet fed by
+one selection policy; no coverage/error metadata. &
+\reuse{} branch/root/leaf LOD primitives; \extend{} with identity/coverage
+metadata and a unified runtime selector.\\
+SDF leaf clusters &
+\code{SDF_PRIM_LEAF_CLUSTER} (id 13), \code{SdfVegetationSceneBuilder}: one
+instance per \code{FoliageCluster} per tree transform, shared definition per
+model; world leaf cell $\approx 0.62$\,m; shader repeats 3D cells with up to
+16 leaf ellipsoids per cell, hash occupancy by \code{density}; far LOD
+switches to a smooth crown envelope beyond 160 crown radii; two crown shape
+ids (ellipsoid, cone). &
+Only generic ellipsoid/cone envelopes; flat vegetation shading; no SDF
+shadows/GI; instance count scales with clusters $\times$ trees; envelope
+coverage not calibrated against canonical leaf area. &
+\reuse{} primitive and cell/envelope concept; \extend{} species envelopes,
+coverage calibration, shadow proxies.\\
+Leaf cards &
+Shared 80-byte \code{FoliageInstance} per tree model, 48-byte per-tree
+transform; \code{FoliageRenderer} instanced alpha-cutout; vertex rank LOD
+keeps 16/8/4 ranks at projected card-height thresholds 0.010/0.003 of
+viewport; \code{cullDistance} 2500\,m default with 8\% size fade; optional
+build-time \code{FoliageCardLod} rank cap (default off); legacy atlas plus
+procedural-card path proposed by Tasks~02/03. &
+Discrete rank drops (hard thresholds); shared card template cannot vary by
+instance distance except runtime rank; no canopy shadow; legacy atlas is
+photographic; no species leaf silhouette in legacy cards. &
+\reuse{} shared-card draw/rank LOD; \extend{} continuous coverage-preserving
+rank fading, procedural cards, transitions.\\
+Tree impostors &
+\code{treeimpostor::bakeAtlas}: 12 yaw $\times$ 4 pitch views, 256\,px cells
+$\Rightarrow$ 3072$\times$1024 colour with 12-level mip chain (16\,MiB) +
+1536$\times$512 shading atlas (3\,MiB, normal/foliage mask/AO);
+\code{TreeImpostorRenderer} instanced billboards with 2$\times$2 view blend,
+premultiplied coverage and screen-space dither; per-layer handoff
+(\code{impostorDistance}, default 512\,m) hides the real SDF root via
+\code{hiddenRootMask}; MyApp reveals near root at $1.10\times$ handoff and
+re-hides at $2.00\times$ (hysteresis); full-impostor mode when Render off. &
+Fixed 19\,MiB CPU + 19\,MiB GPU per unique model (9 forest models
+$\approx$171\,MiB per side \estnote{}); unshadowed; no per-species multi-tier
+atlas; hard SDF/impostor visual handoff; hidden root also disappears from
+shadows/reflections because the mask gates every root loop; no density/identity
+calibration. &
+\reuse{} atlas/renderer/view blend; \extend{} coverage calibration, shadow
+proxies, transition continuity, species identity stats.\\
+Grass / ground cover &
+Default Maximum grass is SDF repetition (\code{SDF_PRIM_GRASS}, id 11;
+\code{SdfVegetationSettings}, 4 density tiers for weighted patches, up to
+60,000 patches). \code{SDF_PRIM_PITCH_GRASS} (id 14) has unpacked
+\code{lodNear}/\code{lodFar}. Legacy bladed \code{VegetationRenderer}: SDF
+impostors at \code{impostorDistance} 512\,m, 20 Fibonacci views $\times$ 3
+types (60 layers, 256\,px, mips), direct swap with no dithered fade,
+distance-density thinning (full to 1200\,m, min factor 0.5 at 4096\,m),
+65,536-chunk $\times$ 128-instance fixed reservation. Task~07 proposes
+\code{GroundCover}/\code{GroundDebris} ids 15/16 and five bands. &
+Impostor distance thinning reduces far density; no cross-fade; SDF grass has
+no per-species LOD policy; no shadow cast from vegetation; pile of separate
+representations; fixed bladed reservation. &
+\reuse{} cell/repetition, impostor, patch budgets; \extend{} five bands into
+unified policy, coverage conservation, continuous transitions.\\
+Placement / density fields &
+\code{VegetationDensityConfig::lodDistanceMeters} (512\,m default) is
+explicitly renderer LOD hand-off only and never changes density/placement;
+\code{VegetationDensityField}, \code{VegetationSpatialSampler} deterministic
+world cells, \code{BiomeForestBuilder}, \code{BiomeTreeCache},
+\code{GlobalTrees}, \code{EcologicalRenderTree} and
+\code{EcologicalRepresentation}
+(Detailed/Cohort/Statistical), Task~06 forest hierarchy/snapshots. &
+LOD distance is one global scalar, not per-species/screen-space; no stand
+aggregate renderer; ecology representation is simulation-side, not render
+LOD; chunk synthesis for forest is proposed, not implemented. &
+\reuse{} deterministic cells/density/caches; \extend{} chunk-level selection,
+stand aggregates, per-species policy.\\
+Chunking / streaming &
+\code{WorldGenerationChunkGrid} (512\,m default), deterministic
+\code{WorldChunkSampler}; octree \code{chunkLod}/\code{LoDMesh} ladder and GPU
+topology chunk pools still exist for chunk builds/culling/export/server, while
+terrain rasterisation is retired (terrain is raymarched);
+\code{RemoteScene} streams chunk records; \code{IndirectRenderer.comp} fuses
+frustum/vegetation/debug culling. &
+No per-chunk botanical LOD stream/cache; tree layers are global octrees; GPU
+cull has no botanical proxy/tier stream; no hierarchical occlusion/Hi-Z. &
+\reuse{} chunk grid/caches/cull; \extend{} botanical chunk selection and
+instancing; measure any occlusion addition.\\
+Lighting / shadows &
+Octree SDF ray-marched shadows with receiver-inherited LOD
+(\code{rmShadowMarchRoot}, LOD-locked; shadow distance 2048\,m, 64 steps
+default); cloud shadows via \code{cloudShadowAt} for terrain, cards,
+impostors, SDF vegetation; atmosphere LUTs; water mirror lobe ray-marches
+solid roots with distance-ramped budget; no CSM/shadow maps (retired bindings)
+and no reflection probes (binding 11 retired; procedural-sky environment
+reflection). &
+Cards, impostors, SDF vegetation/grass are unshadowed and use separate
+analytic lighting formulas; hidden roots vanish from shadows/reflections;
+GI/reflection/volumetric rays only see octree roots; no canopy shadow proxy. &
+\reuse{} ray-marched shadow + cloud/atmosphere; \extend{} per-view masks,
+shadow proxies, shared lighting response.\\
+Quality/UI/tests/profiling &
+\code{GraphicsQuality} Maximum/Minimal; settings profiles; debug modes
+(\code{VegetationLod}, \code{HitLod}, \code{PrimaryLod}, \code{ShadowLod},
+\code{ForestCoverage}, vegetation density views); \code{GpuProfiler}
+(traversal/shade, cards, impostors, veg, SDF, solid, cull, CPU buckets);
+\code{VULKAN_BENCH_*} harness and \code{scripts/check_bench_log.py};
+Tree Lab validation scene/cameras; benchmark scripts. &
+No unified per-element LOD overlay/freeze/compare; no coverage-conservation
+metric in-app; profiling buckets do not isolate proxy shadow/culling; Task~09
+and Task~10 define the shared diagnostics/validation contracts. &
+\reuse{} profiler/debug/bench/Lab; \extend{} LOD diagnostics, metrics,
+benchmark workloads.\\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Octree, raymarch and SDF compression LOD}
+
+\paragraph{Octree and raymarch.}
+The terrain and water renderer is the full-screen octree SDF raymarch
+(\fpath{src/render/passes/octree/}). Surface nodes are flattened into a CPU
+built \code{OctreeRaymarchTable} by \code{LocalScene::buildRaymarchTable} in
+parallel per-layer slices; the production trace/shade pair traverses it with
+hardware depth and a hit-record buffer. The octree stores one signed distance
+per corner with explicit \code{lod}/\code{chunkLod} levels; the raymarcher
+stops descending once a cell covers the configured screen-space cell size
+(\code{octreeRaymarchLodPixels}, 8\,px default) and reduces only the primary
+iteration ceiling for roots entered beyond 300\,m (ramping to a 512-step floor
+at 3000\,m). \code{OctreeRaymarchRenderer} caps the table at 7,340,032 nodes
+(96\,B per record per frame slot) and allows at most 32 roots
+(\code{SHADER_MAX_ROOTS}); a table overflow degrades uniformly per layer by
+pruning the deepest surface children, which falls back to parent trilinear
+fields. The shadow march in \fpath{shaders/includes/octree/RaymarchShadow.glsl}
+inherits the accepted primary hit's cell size (\code{rmInheritedLodSize}) and
+never refines or coarsens below it; \code{PrimaryLod}/\code{ShadowLod} debug
+views verify the contract. \code{hiddenRootMask} hides a tree layer root from
+\emph{every} root loop (primary, shadow, water bed), while
+\code{primaryRootMask} only gates primary camera rays.
+
+\paragraph{SDF compression LOD.}
+\fpath{src/geometry/octree/compression/} implements an optional, per-scene
+adaptive multi-representation SDF compression with reusable templates,
+spatial instances and scene roots. \code{SdfTemplateLod} carries
+\code{level}, \code{kind}, \code{memoryBytes}, error metrics
+(\code{maxSdfError}, \code{rmsSdfError}, \code{surfaceErrorEstimate},
+\code{normalDeviationDegrees}), \code{gpuEvalCost} and residual layer count.
+\code{SdfLodSelector} computes projected pixel error
+$e_{\mathrm{px}} = \mathrm{maxSdfError}\cdot s \cdot f_y / d$ with
+$f_y = 0.5H/\tan(\mathrm{fov}_y/2)$, selecting the coarsest level within a
+pixel budget, with hysteresis, conservative \code{boundaryConsistent}
+(maximum of adjacent LODs) and cost-aware selection; \code{selectBlend}
+returns adjacent levels $N$/$N+1$ with a smoothstep \code{coarseWeight} across
+their error gap. The GPU shader \fpath{shaders/includes/octree/SdfCompression.glsl}
+mirrors this in \code{scSelectInstanceLodBlend}, evaluates both template
+levels weighted by \code{coarseWeight} while inflating the Lipschitz bound by
+1.5, and resolves compressed scene-root instances by world-space region
+bounds. This is the strongest existing foundation for Task~08: an
+error-driven, hysteresis-stable, continuously blended SDF LOD mechanism. It
+is currently optional (\code{SdfCompressionConfig::enabled=false}), per
+template rather than per species/identity, and not wired to shadow-only or
+reflection-only views.
+
+\subsection{Per-layer tree LOD primitives and growth}
+
+The legacy procedural tree renderer is active; a concurrent botanical core
+implementation has added per-layer LOD data types that Task~08 must integrate
+rather than replace:
+\begin{itemize}
+  \item \code{tree::TreeGenerationLod} (\fpath{src/world/trees/TreeGenerationLod.hpp})
+    is a \emph{generation} setting (Full/Medium/Coarse) affecting attractors,
+    iterations, segment length, foliage clusters and max branch order. It is
+    not a runtime render LOD and a cached model keyed by generation LOD cannot
+    change tier without regenerating or swapping models.
+  \item \code{BotanicalBranchLod::Close/Medium/Far}
+    (\fpath{src/world/botanical/BotanicalBranchLod.hpp}) and
+    \code{BotanicalBranchHierarchy::prunedForLod()} deterministically retain
+    trunk/primary/secondary subsets (Far keeps trunk, primary and every other
+    secondary node by ID parity; Medium keeps trunk, primary, secondary and
+    parity-sampled tertiary) while preserving parent-chain connectivity.
+  \item \code{BotanicalRootLod::Close/Medium/Far}
+    (\fpath{src/world/botanical/BotanicalRootLod.hpp}) and
+    \code{BotanicalRootSystem::segmentsForLod()} drop fine/tertiary roots at
+    Medium, keep only primary plus parity-sampled secondary at Far, and at Far
+    return only exposed surface roots; Close includes exposed roots.
+  \item \code{BotanicalLeafDistribution::sampleClusters(..., maxLeaves, lod)}
+    reduces per-cluster leaf counts by a deterministic divisor
+    ($1/2/4$ for lod 0/1/2) using stable per-cluster/per-leaf hashes and
+    stable leaf IDs, so surviving leaves are identical to the full set.
+  \item \code{BotanicalPlantBridge} keeps the legacy generator path bit-equal
+    for default layers, while Tasks~02/03/04 specify material regions
+    (\code{BotanicalSdfRegion}), procedural botanical materials and
+    persistent growth checkpoints.
+\end{itemize}
+What is missing is the \emph{runtime link}: a single species-aware policy that
+chooses which branch/root/leaf tier a plant, patch or stand uses for the
+current view, and representation transitions that preserve identity and
+coverage when the tier changes.
+
+\subsection{Foliage, cards and impostors}
+
+Three foliage representations coexist. (i) The default Maximum path uses
+\code{SDF_PRIM_LEAF_CLUSTER} instances in the generic SDF scene. The builder
+emits one instance per \code{FoliageCluster} per tree transform with a shared
+definition/material per model, cell targeting $\approx$0.62\,m, and a shader
+far-envelope fallback at 160 crown radii. (ii) When
+\code{sdfVegetation.sdfLeaves=false} (or legacy scenes), \code{FoliageRenderer}
+draws shared local-space procedural/atlas leaf cards with the rank LOD
+16/8/4 by projected card height and a 2500\,m cull fade; the optional
+build-time \code{FoliageCardLod} cap can emit fewer ranks. (iii) Beyond the
+layer hand-off, \code{TreeImpostorRenderer} draws baked 12$\times$4 billboards
+with view blending and coverage dithering.
+
+Verified limitations that Task~08 must solve: rank tiers are discrete
+thresholds; the impostor atlas is fixed-cost per unique model and has no
+coverage/identity calibration; the SDF leaf cluster far envelope is shape
+generic; the real SDF root is hidden from all views past the hand-off, so far
+trees cast no SDF shadow even though near trees do; and the SDF leaf node
+itself has no runtime control between its cell-scale detail and the 160-radii
+envelope.
+
+\subsection{Ground cover, grass and bladed impostors}
+
+\code{SDF_PRIM_GRASS} repeats a cell grid of up to 26 blades per occupied cell
+with an envelope early-out; patch density is a per-definition parameter and
+weighted patches choose one of four density tiers from mean environmental
+density. \code{SdfVegetationSceneBuilder::buildGrassScene} groups biome samples
+into spatial keys of \code{patchSize} and, if there are more than
+\code{maxPatches}, uniformly strides the sorted keys (a global cap, not a
+distance LOD). The legacy bladed \code{VegetationRenderer} has a per-chunk GPU
+frustum cull integrated into \code{IndirectRenderer}, impostor hand-off at
+\code{impostorDistance}, a 20-view Fibonacci capture, and distance-density
+thinning using a world-space Perlin hash: below 1200\,m every tuft stays,
+down to a $0.5$ keep factor at 4096\,m. That thinning is visually useful for
+overdraw but is a direct density reduction with no size/alpha compensation;
+Task~08 requires a coverage-conserving replacement or calibration.
+\code{SDF_PRIM_PITCH_GRASS} already demonstrates continuous near/far blade
+shrinking with packed \code{lodNear}/\code{lodFar}. Task~07 specifies the
+five-band \code{GroundCover}/\code{GroundDebris} primitive design; Task~08
+supplies the shared selection, transition and coverage-conservation rules
+that bind those bands to the rest of the vegetation system.
+
+\subsection{Placement, density fields, chunks and world partitions}
+
+\code{VegetationDensityConfig::lodDistanceMeters} is the only existing
+vegetation-specific LOD control; it is documented as a renderer LOD hand-off
+that never changes density or placement (Open World field enabled path). The
+same pattern must hold for every Task~08 policy: \emph{LOD and representation
+selection are view state and must never mutate placement seeds, density fields,
+canonical layer results or chunk ownership}. Deterministic world-cell
+samplers (\code{VegetationSpatialSampler}, \code{WorldChunkSampler},
+\code{WorldGenerationChunkGrid} at 512\,m default) and the asynchronous
+publication patterns (\code{SceneForestBuild}, \code{BiomeTreeCache},
+\code{WorldGenerationCache}) are the existing infrastructure for chunked
+forest synthesis. The octree \code{chunkLod} ladder and \code{LoDMesh} records
+remain for GPU topology chunk pools, culling streams, remote chunk streaming
+and offline export; terrain itself is raymarched and has no raster terrain
+LOD. The IndirectRenderer compute cull fuses solid/SDF/vegetation/debug
+streams but has no botanical per-instance proxy stream or occlusion test.
+
+\subsection{Lighting, shadows and secondary views}
+
+The engine has no cascaded shadow maps and no reflection-probe system: the
+schema explicitly retires CSM bindings and the 360$^\circ$ environment cubemap.
+Shadows are ray-marched SDF visibility in the octree shader, LOD-locked to the
+receiver hit cell, with a shadow distance (2048\,m default), step budget,
+softness and cloud-shadow transmittance from the sky. Octree branches receive
+these shadows; cards, impostors, SDF leaf clusters, SDF grass and bladed grass
+do not: they use direct sun/atmosphere/cloud-shadow plus analytic ambient and
+back-light terms, each with its own hard-coded formula. Water reflection rays
+march solid octree roots (distance-ramped budget from 512 steps at 400\,m to
+256 at 2000\,m); diffusion GI rays march solid roots when enabled; volumetric
+sunlight samples the octree shadow field. Because \code{hiddenRootMask} gates
+all of those loops, the current SDF-to-impostor hand-off removes a tree from
+shadow, reflection, GI and volumetric shadow visibility at the same moment.
+The Task~08 lighting/shadow policy must decouple these view roles while
+keeping one shared lighting/material response and deterministic pose.
+
+\subsection{Quality, UI, tests and profiling}
+
+\code{GraphicsQuality} switches between Minimal and Maximum profiles
+(\fpath{assets/settings/*.vksettings}), controlling shadows, reflections,
+refractions, GI, clouds, ray-march steps, raycast pixel size, tessellation,
+grass mode and SDF leaves. Maximum is the required verification mode for
+agents (per \fpath{AGENTS.md}). Existing debug views include
+\code{VegetationLod} (billboard vs impostor), \code{HitLod},
+\code{PrimaryLod}/\code{ShadowLod}, \code{ForestCoverage} and the vegetation
+density/canopy channels. \code{GpuProfiler} already separates traversal,
+solid shade, cards, impostors, vegetation, SDF, post and CPU update/record;
+telemetry-only shader modules expose traversal step/LOD counters under the
+\code{OCTREE_TRAVERSAL_STATS} compile switch. Benchmark harnesses
+(\code{VULKAN_BENCH_REPORT}, \code{VULKAN_BENCH_EXIT_AFTER},
+\code{scripts/check_bench_log.py}, \code{scripts/bench_forest_scaling.sh}) and
+the Tree Lab validation scene/cameras exist. What is missing is a single LOD
+diagnostics surface (Task~09 defines its workspace), frozen LOD/comparison,
+density-conservation readouts and proxy/shadow workload counters.
+
+\subsection{Historical evidence baseline (not Task~08 measurements)}
+
+The following are existing repository records or source-derived arithmetic,
+quoted only as context and explicitly \emph{not} new measurements:
+\begin{itemize}
+  \item \emph{Historical source-reported card LOD effect}: at one cork forest
+    benchmark camera, 34,835 of 161,664 cards kept all 16 ranks, 41,901 used
+    the 8-rank tier, 10,778 the 4-rank tier, dropping 74,150 cards (45.9\%)
+    before rasterisation (recorded in \fpath{docs/specs/foliage.md} and the
+    foliage README; not re-measured here).
+  \item \emph{Historical forest scaling (Madeira, 64\,m scatter, 1280$\times$720)}
+    from the performance chapter: 7,200 trees used 10.78M cards, 7.25\,GiB CPU
+    RSS, 7,086\,MB VRAM at 3.22 FPS; 15,000 trees used 22.45M cards,
+    12.10\,GiB RSS, 7,977\,MB VRAM at 3.00 FPS; shared cards reduced
+    15,000-tree VRAM to 6,264\,MB (3.06 FPS); the raymarch table cap
+    7,340,032 nodes left only $\approx$1.98M forest nodes after terrain used
+    5.36M, saturating at 7,200 trees and pruning additional trees.
+  \item \emph{Source-constant estimates}: one tree impostor atlas
+    $3072\times1024$ RGBA with mip chain is 16\,MiB and its $1536\times512$
+    shading atlas 3\,MiB $\Rightarrow$ $\approx$19\,MiB per unique model on
+    both CPU and GPU; nine canonical forest models $\approx$171\,MiB per side
+    \estnote{}. Card record 80\,B; tree transform 48\,B; SDF raymarch node
+    96\,B; SDF compressed node/template/LOD records 64/96/96/32\,B.
+\end{itemize}
+These numbers frame the problem (stamp/table and card/draw growth with tree
+count; fixed impostor cost per model) without being used as acceptance results.
+
+\subsection{Reuse, extend and no-replacement map}
+\label{sec:reuse}
+{\scriptsize
+\begin{longtable}{L{4.1cm}L{2.0cm}L{8.0cm}}
+\caption{Task~08 mapping onto existing infrastructure. No new renderer,
+terrain representation, material engine or document system is introduced.}
+\label{tab:reuse}\\
+\toprule
+\textbf{Existing component (source)} & \textbf{Disposition} & \textbf{Task~08 use / seam}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Existing component} & \textbf{Disposition} & \textbf{Task~08 use / seam}\\
+\midrule
+\endhead
+\code{Octree}, \code{LocalScene},
+\code{OctreeRaymarchTable}, \code{OctreeRaymarchRenderer}; raymarch shaders &
+\reuse/\extend &
+Near branch SDF, hit-LOD gate, root visibility; extend root visibility into
+per-view roles (primary/shadow/reflection/GI/volumetric) and accept botanical
+proxy roots/templates.\\
+\code{SdfLodSelector}, \code{SdfLodBlend}, \code{SdfTemplateLod},
+\code{SdfCompressionConfig}, \code{SdfCompression}; \code{SdfCompression.glsl} &
+\reuse/\extend &
+Projected-pixel-error selection, hysteresis, boundary consistency, cost-aware
+choice, adjacent N/N+1 blend for botanical SDF proxy templates; add species
+identity/coverage constraints and view-role policies.\\
+\code{BotanicalBranchLod}, \code{BotanicalRootLod},
+\code{BotanicalBranchHierarchy::prunedForLod},
+\code{BotanicalRootSystem::segmentsForLod}, \code{BotanicalLeafDistribution} &
+\reuse &
+Canonical deterministic per-layer reductions and stable leaf IDs; feed them
+from the unified runtime selector and add coverage metadata.\\
+\code{TreeGeometry}, \code{TreeHandler}, \code{BotanicalSdfRegion} (Task~02),
+\code{BotanicalSurfaceBinding} (Task~03) &
+\reuse/\extend &
+Near SDF stamping and material regions; emit proxy templates, coverage stats
+and view-role bounds at stamp time; never stamp per-frame.\\
+\code{SDF_PRIM_LEAF_CLUSTER}, \code{SDF_PRIM_GRASS}, \code{SdfScene},
+\code{SdfRenderer} &
+\reuse/\extend &
+Near/mid SDF foliage and grass cells, species crown envelopes, coverage
+matching, shadow proxies; extend definitions/sidecars without changing
+48/96/96\,B base layouts.\\
+New \code{GroundCover}/\code{GroundDebris} ids 15/16 (Task~07) &
+\reuse contract &
+Use Task~07 five-band categories under the Task~08 selector and coverage
+rules; no new ground renderer.\\
+\code{FoliageSystem}, \code{FoliageInstance}, \code{FoliageRenderer},
+\code{Foliage.vert/.frag}, \code{FoliageCardLod}, procedural cards (Tasks~02/03) &
+\reuse/\extend &
+Shared-card draw, 80/48\,B ABI; continuous coverage-preserving rank fading,
+procedural leaf identity, transition dithering, shadow proxying.\\
+\code{TreeImpostor}, \code{LayerImpostor}, \code{LayerImpostorAtlas},
+\code{TreeImpostorRenderer}, \code{TreeImpostor.vert/.frag} &
+\reuse/\extend &
+Far billboards and view-blend; bake from species identity/coverage stats;
+match lighting/material/shadow proxy; replace hard layer handoff with bounded
+cross-dither and per-element/chunk selection.\\
+\code{VegetationRenderer}, \code{ImpostorCapture}/\allowbreak\code{ImpostorService},
+\code{VegetationRendererImpostor.*}, grass density factor &
+\reuse/\extend &
+Five-band ground cover rendering; replace uncompensated far thinning with
+coverage-preserving density/scale/alpha and continuous swap; keep legacy mode.\\
+\code{VegetationDensityField}, \code{VegetationSpatialSampler},
+\code{VegetationDensityConfig}, \code{BiomeForestBuilder},
+\code{BiomeTreeCache}, \code{GlobalTrees}, \code{SceneForestBuild} &
+\reuse &
+Deterministic world cells, chunk ownership, cache publication; LOD selection
+stays view-only and never alters placement/config.\\
+\code{WorldGenerationChunkGrid}, \code{WorldChunkSampler},
+\code{WorldGenerationCache}, Task~06 forest hierarchy/snapshots &
+\reuse/\extend &
+512\,m world chunks, regional invalidation; add stand/cluster render summaries
+and chunk-level LOD selection/streaming hooks (Task~06 Phase~6).\\
+\code{GpuProfiler}, \code{DebugMode}, telemetry stats, options/debug views,
+\code{Scripts/bench_*} & \reuse/\extend &
+Existing pass buckets, debug modes, benchmark harness; add botanical LOD
+overlay, coverage/shadow/workload counters and diagnostic readouts (Task~09
+LOD diagnostics, Task~10 L1--L9/W1--W7).\\
+Task~02 layers A--F, Task~03 materials, Task~04 growth, Task~05 wind,
+Task~06 ecosystem, Task~07 ground cover, Task~09 Lab, Task~10 validation &
+\reuse contract &
+Species/layer identity, material profiles and LOD channels, growth
+checkpoints, wind pose/phases, chunk/stand summaries, ground bands, Lab
+workspace and measurement protocol; no duplicate ownership.\\
+\bottomrule
+\end{longtable}
+}
+
+%=============================================================================
+\section{Multi-scale representation hierarchy}
+\label{sec:hierarchy}
+%=============================================================================
+
+\subsection{Principles}
+
+One canonical botanical source produces every representation, and all
+representations share the same species/individual seed, age, season,
+phenology, material profile set and deterministic phase. LOD is a view of that
+canonical source, never a regeneration. The hierarchy spans eight scale tiers
+R0--R7, grouped into four families: organ/branch (R0--R1), plant/tree (R2--R3),
+cluster/patch/stand (R4--R6), and landscape canopy/biome (R7). Not every
+species uses every tier: ground cover starts at the SDF cell tier and never
+uses a tree impostor atlas; a large tree uses R0/R1 in the near crown, R2 for
+the full tree, R3 for its simplified SDF proxy, R4 for its crown envelope or
+impostor, R5/R6 for groves and stands, and R7 only as part of canopy coverage.
+
+The hierarchy is \emph{not} a claim that all species share one shape. Each
+species/habit owns a \code{BotanicalLodPolicy} (proposed) that declares which
+tiers exist, what each tier retains, its coverage/identity constraints, its
+error metric and thresholds, and its view-role budgets (primary, shadow,
+reflection, GI, volumetric). Species-specific programs and traits from
+Tasks~02/04/06/07 supply the policy inputs; generic archetypes receive an
+explicitly labelled fallback policy.
+
+\paragraph{Canonical identity invariant.}
+Every representation tier carries:
+\begin{lstlisting}[language=C++]
+struct BotanicalRepresentationIdentity {
+    std::uint32_t speciesId;        // landed botanical / tree species id
+    std::uint32_t ageStage;         // or continuous age bucket
+    std::uint64_t plantSeed;        // canonical plant/grove seed
+    std::uint64_t assemblyId;       // stable individual id (or chunk/cluster id)
+    std::uint32_t materialProfileSet; // Task 03 profile/override hash id
+    std::uint64_t identitySignature;  // species identity invariant hash
+    std::uint32_t lodTier;          // R0..R7 / per-layer Close/Medium/Far
+    std::uint32_t representation;   // SDF/card/cluster/impostor/aggregate/coverage
+    std::uint32_t phenologyPhase;   // quantized season/age display bucket
+};
+\end{lstlisting}
+The same \code{plantSeed} and \code{assemblyId} persist across all tiers;
+per-element jitter/phase is always a deterministic function of those seeds and
+stable element IDs (cluster/leaf/card/twig IDs), never a fresh LOD reroll.
+This mirrors the verified stable leaf IDs in
+\code{BotanicalLeafPlacement} and per-layer seed derivation of Task~02.
+
+\subsection{The eight representation tiers}
+\label{sec:tiers}
+
+{\scriptsize
+\begin{longtable}{L{0.55cm}L{2.3cm}L{4.4cm}L{3.7cm}L{3.4cm}}
+\caption{Botanical representation ladder. Screen thresholds are design
+targets to be calibrated by Task~10; no threshold is a measured constant.}
+\label{tab:tiers}\\
+\toprule
+\textbf{Tier} & \textbf{Representation} & \textbf{Content / source} &
+\textbf{Typical use and error metric} & \textbf{Constraints}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Tier} & \textbf{Representation} & \textbf{Content} & \textbf{Use/metric} & \textbf{Constraints}\\
+\midrule
+\endhead
+R0 & Individual organ / branch+leaf detail &
+Canonical A/B SDF capsules for selected branch order; SDF leaf/needle/scale
+primitive or full-rank procedural leaf cards with organ-local frames and
+Task~03 materials; SDF flower/fruit/cones where silhouette relevant; full
+wind rig/pose (Task~05). &
+Near close-ups where individual leaves/bark resolve (projected leaf/card
+$>$ calibration threshold, target $>2$--3\,px); error is canonical (zero). &
+No reconstruction; full SDF bounds; full material micro detail; roots/features
+only if in view/budget.\\
+R1 & Simplified individual branch / leaf group &
+Deterministic pruned branch hierarchy (\code{BotanicalBranchLod::Medium/Far}),
+pruned roots (\code{BotanicalRootLod}), reduced leaf cell count or card rank
+tiers with coverage-preserving retention, reduced organ/material octaves;
+same IDs/seeds. &
+Near-to-mid single plant where bark/fine twigs are sub-pixel; error metric =
+SDF/silhouette/coverage deviation from R0. &
+Parent-chain connectivity preserved; silhouette invariants checked; no leaf/
+flower identity reroll; reduced micro-detail first.\\
+R2 & Detailed plant / tree &
+Full tree: canonical growth/layer outputs (A--E) stamped as octree SDF
+(branch/root union, material regions) plus active foliage representation
+(R0/R1 or R4 envelope); complete silhouette, season, features per policy. &
+Near hero/forest trees within real-geometry radius (existing handoff scale,
+reworked to screen-space error); error = full detail reference. &
+SDF-first; conservative bounds include wind; per-layer material regions
+bounded; shadow in primary/shadow view.\\
+R3 & Simplified botanical structure (SDF proxy) &
+Pruned SDF proxy template per species/age/silhouette: trunk + primary
+scaffolds (+ subset secondary/twigs by policy) as capsule SDF plus species
+crown-envelope descriptors and coverage stats; deterministic yaw/scale/seed.
+Shared template instances, optionally via SDF compression scene-root
+templates with per-template LOD/error/cost. &
+Mid-distance single trees/groves where full octree detail costs more than its
+pixel footprint; error = template \code{maxSdfError}/silhouette deviation;
+also shadow/reflection/GI proxy. &
+No per-instance template duplication; capsule SDF only; conservative AABB
+with wind; same identity/material/palette; never a generic tree proxy.\\
+R4 & Foliage cluster / crown envelope or billboard &
+Species-shaped crown envelope(s) (multi-lobe ellipsoid/cone/tiered/sparse
+irregular/rosette descriptors) evaluated as SDF leaf-cluster envelopes or
+procedural cluster cards; or baked tree impostor (existing 12$\times$4 atlas,
+re-baked from species layers/procedural materials); coverage/AO/leaf-mask
+statistics matched to R0--R2. &
+Mid/far trees when individual leaves are sub-pixel; error = projected
+coverage/silhouette/colour error; card projected height drives rank tiers;
+impostor handoff uses hysteresis + bounded coverage cross-dither. &
+Coverage conservation (L2); colour/material parity; wind sway matches near
+pose; shadow proxy stays active; no hard gap/pop.\\
+R5 & Vegetation patches / clusters &
+Ground cover SDF patches (\code{GroundCover}/\code{GroundDebris}, Task~07 five
+bands) and tree/shrub clusters from Task~06 cluster process: representative
+subset (blue-noise core-set) or patch/envelope representation preserving
+species mix, count, height/canopy distribution and coverage moments. &
+Near/mid ground and groves; error = coverage/height/species-moment deviation
+plus projected coverage. &
+Deterministic same-cell identity; no re-seeding; cluster summaries stored in
+snapshot; no per-plant simulation.\\
+R6 & Forest stands & Stand-level statistical representation from Task~06
+\code{ForestStand}/stratum summaries: species fractions, stem density, mean
+and quantile heights, canopy closure/gap fraction, leaf-area/coverage index,
+deadwood; rendered as aggregate canopy shells/volumes, shared stand impostor
+card sets, or canopy density layers (per stand/chunk). &
+Far forest viewed as canopy architecture and gaps, not individual trees;
+error = canopy coverage/height/silhouette statistics and species palette
+moments. &
+Stored as immutable chunk/stand summary; preserves statistical moments;
+bounded instance budget; no individual tree geometry; chunk-seam moment
+continuity.\\
+R7 & Distant canopy coverage and biome-level vegetation &
+Macro canopy coverage/density/palette/season/litter layers integrated into
+terrain/solid shading and atmosphere; biome/stand summaries drive coverage
+masks, canopy height/horizon silhouette bands and seasonal colour; no
+per-plant geometry. &
+Horizon/landscape views beyond SDF/impostor range; metrics = coverage/time
+stability, palette and height continuity with R6, no visible tiling. &
+Deterministic world-space patterns, shared with Task~07 band~5; explicit
+config/environment invalidation only; atmospheric perspective consistent.\\
+\bottomrule
+\end{longtable}
+}
+
+\paragraph{R0--R1 (individual branch and leaf).}
+The canonical branch hierarchy and root system from the concurrent botanical
+core, plus Task~02/03 organ layers, provide the source. R1 reductions are
+deterministic filters of canonical IDs:
+\code{BotanicalBranchHierarchy::prunedForLod}, \code{BotanicalRootLod}, and
+leaf/card rank thinning with stable IDs. R0 and R1 never change species,
+positions, attachment anchors, materials or phases; they only remove detail
+whose projected footprint is below the pixel budget. Leaf cards/key
+inspiration: Task~03 procedural leaf materials and Task~02's procedural
+cards; legacy atlas cards remain a compatibility mode and are not the target
+of the new path.
+
+\paragraph{R2--R3 (detailed plant and simplified structure).}
+R2 is the current active near tree renderer extended with Task~02 material
+regions and Task~03 materials: octree SDF capsules, SDF leaf clusters or
+procedural cards, wind pose and SDF shadows. R3 is the new \emph{simplified
+botanical SDF structure}: a species/age-specific pruned SDF template
+(typically Far branch LOD + trunk/scaffold and species crown envelopes) used
+when the full octree tree is below the screen-space error budget or outside
+the near ring. It is still SDF (tapered capsules and analytic envelopes),
+uses the same material/palette profile, and can serve as shadow/reflection/GI
+proxy even when the visual representation is a billboard. R3 is where the
+existing SDF compression template/LOD/scene-root machinery is reused
+(Section~\ref{sec:sdf}).
+
+\paragraph{R4 (foliage clusters and crowns).}
+R4 is the bridge between geometry and raster canopy: species crown envelopes
+for SDF leaf clusters, procedural cluster cards, or the existing impostor
+atlas. Species envelopes must be fitted from canonical clusters (moments,
+convex hull, lobe decomposition, porosity/coverage statistics), not a single
+generic ellipsoid/cone. The existing far-envelope threshold (160 crown radii)
+and impostor distance are only the starting point; Task~08 selects R4 by
+screen-space coverage/error per policy.
+
+\paragraph{R5--R6 (patches and stands).}
+Task~07 defines the five ground bands (individual, small cluster, medium
+patch, distant coverage, very-distant biome material). Task~06 defines the
+stand/cluster snapshot and explicit cluster LOD: representative instances plus
+aggregate coverage/height/dominance moments, and far statistical stand
+fields. Task~08 unifies these into R5/R6 with the same canonical identity and
+coverage contract, so ground cover and tree strata cannot disagree at a chunk
+boundary or hand-off. Stand aggregates are stored in the Task~06 immutable
+snapshot; rendering them is a deterministic aggregation, not a new forest
+simulation.
+
+\paragraph{R7 (distant canopy coverage and biome vegetation).}
+At landscape scale no individual plants are rendered. Macro canopy coverage,
+height class, species palette, season and floor/litter state are sampled from
+Task~06 biome/stand summaries and fed into the existing terrain/solid
+material shading, atmosphere LUTs and sky/cloud shadows, with deterministic
+world-space variation to avoid tiling. This maps to Task~07 band~5 and avoids
+a separate distant vegetation renderer.
+
+\subsection{Layer, stratum and ground-cover mapping}
+
+{\scriptsize
+\begin{longtable}{L{3.2cm}L{4.2cm}L{3.6cm}L{4.2cm}}
+\caption{How the unified tiers consume existing layer and ecosystem
+contracts.}\\
+\toprule
+\textbf{Source contract} & \textbf{Relevant tiers} & \textbf{Source of identity} &
+\textbf{Constraint carried into LOD}\\
+\midrule
+\endhead
+Task~02 layer A (roots) &
+R0--R2 near; R3 exposed/buttress proxy; no roots at R4+ except impostor
+base silhouette. &
+\code{BotanicalRootLod} + root seed. &
+Fine/underground roots drop before trunk/crown; exposed roots conserved in
+close views only; no regrowth.\\
+Task~02 layer B (structure) &
+R0--R2 octree capsule SDF; R3 pruned capsule template; R4 trunk/limb
+silhouette in impostor; R5/R6 aggregate canopy patterns. &
+\code{BotanicalBranchHierarchy} + \code{BotanicalBranchLod}. &
+Trunk count/lean/twist, scaffold limb architecture and crown base preserved;
+height/silhouette metrics checked.\\
+Task~02 layer C (bark/surface) &
+R0/R2 full Task~03 material; R1/R3 material LOD (micro$\to$meso$\to$macro);
+R4+ baked/impostor average colour, roughness, AO, wetness response. &
+Species bark/wood material profile id + seed. &
+Palette/roughness/response averaged consistently; no hard-coded per-family
+bark constants in new path.\\
+Task~02 layer D (foliage) &
+R0/R1 SDF leaf/needle/frond or procedural card; R2 same; R3/R4 clusters and
+species crown envelopes; R5+ ground/tree coverage stats. &
+Task~03 foliage material + \code{FoliageCluster}/leaf IDs. &
+Species leaf architecture, density, seasonal state and coverage conserved;
+phyllotaxis/arrangement visible where resolved.\\
+Task~02 layer E (reproduction) &
+R0/R2 near SDF/feature proxies; R1/R3 large cones/fruits only; R4 baked
+silhouette features or omitted; never at R6+. &
+Feature schedule/maturity/persistence + seed. &
+Keep large silhouette-bearing persistent features (e.g.\ pine cones, olive
+fruits where policy marks) at mid; cull small flowers first; no seasonal
+reroll.\\
+Task~02 layer F / Task~07 ground cover &
+R5 ground patches/small clusters; R6 floor coverage summaries; R7 biome
+ground material. &
+\code{GroundCover}/\code{GroundDebris} descriptors + stable cell/clump IDs. &
+Five bands, species/stage mixture preserved; coverage conserved; moss/litter
+mats stay surface layers rather than geometry.\\
+Task~04 growth state &
+All tiers; canonical state is tier-independent. &
+\code{GrowthState} stable node/root IDs, \code{BotanicalPlant} seed. &
+LOD never mutates growth state/checkpoints; older stages remain cumulative
+identities; generation LOD only where explicitly cached as a separate variant.\\
+Task~05 wind/season &
+All tiers; per-view motion consistency. &
+Shared wind field sample + species response profile + stable phase/IDs. &
+Same pose/amplitude/season at hand-off; bounds include displacement; no
+per-tier phase jump.\\
+Task~06 forest hierarchy &
+R5--R7 clusters/stands/landscape; R2--R4 individual placements from chunks. &
+\code{ForestPlant}/\code{ForestStand} ids, chunk seed, species/community ids. &
+Chunk ownership, species mix, canopy moments and disturbances conserved across
+tiers; no LOD-driven placement change.\\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Species-specific representation policies and essential features}
+\label{sec:species}
+
+Representations are species-aware. The essential features are the minimal
+set of silhouette, architecture and colour traits that make a species
+recognisable at a distance; lower tiers are constrained to preserve them.
+Table~\ref{tab:species} gives the required examples and the viewing bands at
+which each essential feature must remain present.
+
+{\scriptsize
+\begin{longtable}{L{1.9cm}L{2.0cm}L{2.0cm}L{2.1cm}L{2.1cm}L{2.0cm}}
+\caption{Species-specific multi-scale policy examples (design targets;
+thresholds and exact thresholds are calibrated in Task~10). Bands are
+representative viewing regimes, not fixed global distances.}
+\label{tab:species}\\
+\toprule
+\textbf{Species / habit} & \textbf{Near (R0--R2)} & \textbf{Near-mid (R1/R3)} &
+\textbf{Mid (R3/R4)} & \textbf{Far (R4--R6)} & \textbf{Horizon (R6/R7)}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Species} & \textbf{Near} & \textbf{Near-mid} & \textbf{Mid} & \textbf{Far} & \textbf{Horizon}\\
+\midrule
+\endhead
+Cork oak (\emph{Quercus suber}) &
+Thick corky fissured trunk, buttress flare, large gnarled spreading scaffold
+limbs, broad irregular evergreen dome, leathery elliptic leaf clusters,
+catkins/acorns where season. &
+Keep trunk diameter/flare, main scaffold angles, twisted limb posture;
+prune fine twigs and leaf counts first. &
+Trunk+primary scaffold SDF proxy; multi-lobe broad crown envelope with open
+interior/irregular outline; dark-green palette + cork-brown trunk. &
+Crown width/height ratio ($\gtrsim 1$ target), broad flattened/irregular dome,
+thick trunk visible below crown; multi-lobe impostor/canopy not a spherical
+generic tree; cluster/stand retains evergreen canopy fraction. &
+Canopy coverage/height/palette class for cork woodland; trunk not individually
+resolved; no loss of broad-crown/woodland read.\\
+Olive (\emph{Olea europaea}) &
+Twisted/fluted gnarled multi-stem trunk, surface exposed roots, knots/hollows
+(where authored), low wide sparse irregular crown, narrow silver-green
+opposite leaves; spring blossom/autumn drupes. &
+Keep twisted trunk/surface-root base and main gnarled scaffolds; retain
+exposed-root silhouette longer than leaf detail; sparse crown gaps. &
+Twisted trunk + low wide irregular/multi-lobe crown envelope with lower
+coverage/opacity than oak; silver-green palette; sparse lobe/gap structure
+visible at mid. &
+Low wide gnarled crown silhouette + dark twisted trunk mass; retain
+asymmetry/sparse crown character in impostor/aggregate; do not turn into a
+dense generic dome; exposed roots only if policy keeps them at close-mid. &
+Stand/olive grove canopy coverage low-to-moderate, silver-green palette,
+irregular patches/gaps.\\
+Maritime pine (\emph{Pinus pinaster}) &
+Tall straight excurrent trunk with scaly plate bark, whorled tiered branches
+and bare lower bole, long paired needles in fascicles, persistent woody cones
+on branches. &
+Keep tall leader, conical/tiered structure and bare bole fraction; reduce
+needle cells/clusters and fine twigs, keep tier branch masses and cone
+silhouettes if resolved. &
+Tall trunk + tiered primary whorls/cone crown SDF proxy; narrow conical crown
+with distinct tiers and bare lower bole; needle bunches as clumped tier
+envelopes; colour/palette and cone accents. &
+Conical/tiered crown silhouette with high crown-base fraction and tall
+straight trunk; tier gaps/irregular old crown; impostor/stand canopy shows
+conifer architecture and needle-green palette, not a broadleaf dome. &
+Pine forest canopy as tall narrow conifer class; bare bole/canopy base and
+even/mixed stand height distribution preserved.\\
+Fern (Layer F ground cover) &
+Radial crown of arching fronds with species pinnae/blade arrangement
+(\emph{Pteridium} broad triangular vs compact shuttlecock), crozier/mature/
+senescent stages; SDF \code{GroundCover} Fern morphotype + procedural frond
+material. &
+Keep frond count/arch and pinna silhouette with fewer pinnae/fronds; branch
+proxy; retain radial crown and species aspect ratio. &
+Patch-level SDF envelope/clump silhouette: radial rosette/frond fan coverage,
+height/width and green/senescent palette; no individual pinnae. &
+Distant ground coverage via procedural impostor/surface layer; fern presence
+as shade/moisture-driven patch statistics, never tree impostor geometry; no
+density collapse. &
+Biome ground layer: fern fraction drives understorey palette/height mask in
+forest-floor material; seasonal browning/cover continuity.\\
+Grass communities (ground cover) &
+World-cell SDF \code{GroundCover} tufts with species-specific blade counts,
+length/width/curve, clump radius, flower/seed heads, stage; natural
+non-uniform density from coherent fields/clumping. &
+Fewer blades/petals, larger conservative clump proxies; keep species mix,
+height distribution and clump pattern; coverage conserved. &
+Patch-level SDF envelope with species-weighted height/colour/coverage;
+flowering fraction/stage mix; no individual blades; continuous density. &
+Distant coverage via simplified patch/impostor/surface layer; coverage and
+seasonal palette matched to near; coherent patch/clump structure (not
+uniform noise, not sparse dots). &
+Biome-level ground material: coverage, height class, green/dry/flower palette
+statistics continuous with distant coverage; deterministic world-space
+patterns, no tiling seams.\\
+\bottomrule
+\end{longtable}
+}
+
+\paragraph{Why these are not interchangeable.}
+Cork oak is recognised by a thick cork trunk plus a broad, heavy, rounded
+evergreen crown; olive by a twisted, often multi-stem low trunk and sparse
+irregular silver-green crown (its exposed-root base is a close-range identity
+feature); maritime pine by a tall excurrent trunk, bare lower bole and
+tiered/conical (later irregular) crown with needle whorls. Fern identity is
+the radial arching frond arrangement and species aspect; grass community
+identity is species mix, natural patchy density, height distribution and
+seasonal flowering/dry palette, not individual plants. A generic
+ellipsoid/conical impostor or a single random scatter would violate identity
+at the tiers where these features are still resolvable.
+
+\paragraph{Policy parameters (illustrative contract).}
+\begin{lstlisting}[language=C++]
+struct BotanicalLodBand {            // one tier threshold set, values are targets
+    float enterProjectedHeightPx = 0.0f; // or projected error budget
+    float exitProjectedHeightPx = 0.0f;
+    float maxProjectedCoverageError = 0.05f;
+    float maxSilhouetteError = 0.05f;
+    std::uint32_t representationMask = 0u; // allowed R0..R7 / sub-modes
+};
+struct BotanicalSpeciesLodPolicy {
+    std::uint32_t speciesId = 0;
+    std::uint8_t habit = 0;             // tree/shrub/fern/grass/...
+    std::uint32_t supportedTiers = 0;   // bitmask R0..R7
+    BotanicalLodBand bands[8];
+    std::uint32_t keepBranchOrder[3];   // Close/Medium/Far retained order
+    float crownEnvelopeLobes[3];        // species silhouette descriptor count
+    float leafDensityFactor[4];         // coverage-preserving per-tier factor
+    std::uint32_t shadowTierOffset[3];  // relative shadow proxy coarsening
+    std::uint32_t materialLodBias[3];   // micro/meso/macro budget
+    std::uint32_t flags = 0u;           // roots/exposed/features retention
+};
+\end{lstlisting}
+
+%=============================================================================
+\section{Species identity preservation}
+\label{sec:identity}
+%=============================================================================
+
+\subsection{Identity signature and invariants}
+
+Each species and age/habit gets a deterministic \code{BotanicalIdentitySignature}
+(CPU, Vulkan-free, content-hashed) derived from the canonical species profile,
+layers A--F, growth state and Task~03 material profile set. The signature is
+not a new species database; it is a compact derived description stored beside
+LOD policies and used by LOD builders, validators, diagnostics and tests. It
+contains:
+\begin{enumerate}
+  \item \textbf{Silhouette envelope descriptors}: total height; crown base
+    height fraction; crown width/height ratio; vertical crown profile moments;
+    lobe/decomposition count and asymmetry; trunk lean/twist amplitude; cross
+    section/flare class; branch tier spacing (for conifers).
+  \item \textbf{Structural topology descriptors}: stem count (single/multi);
+    retained branch orders per tier; branching angle distribution quantiles;
+    main scaffold count; dead/broken/cavity prominence class; exposed-root
+    class; root depth:spread class.
+  \item \textbf{Foliage descriptors}: architecture (broadleaf/needle/scale/
+    narrow/compound/fern/grass); leaf/frond area class; cluster density and
+    interior/exterior balance; vertical/radial foliage distribution; seasonal
+    palette and evergreen/deciduous class; leaf/card coverage moments.
+  \item \textbf{Reproductive/feature emphasis}: which features are
+    silhouette-relevant (large cones, persistent fruits) and their retention
+    tiers; seasonal timing class.
+  \item \textbf{Material palette identity}: bark, wood, leaf (adaxial/
+    abaxial/needle/frond), flower/fruit/cone, ground cover palette and
+    roughness/transmission response classes from Task~03; no separate colour
+    table is invented at LOD time.
+\end{enumerate}
+The signature is compared between tiers; differences beyond calibrated
+tolerance fail LOD construction (the builder falls back to a finer proxy or
+retains the next detail feature). For legacy atlas procedures where the task
+path is still used at implementation time, palette identity is taken from the
+species profile/atlas cell assignment; the layered path uses Task~03
+procedural profiles.
+
+\subsection{Reduction operators and identity constraints}
+
+All reductions are deterministic, ID-stable coarsenings of canonical data.
+Permitted operators:
+\begin{itemize}
+  \item \textbf{Hierarchy pruning} (\code{BotanicalBranchLod},
+    \code{BotanicalRootLod}): drop order/fine detail while keeping
+    parent-chain connectivity and trunk/main scaffolds. Identity constraint:
+    trunk count/lean/base radius, main scaffold angles and crown base
+    fraction remain within tolerance; layered roots keep exposed/buttress
+    features when the policy marks them close-range identity.
+  \item \textbf{Leaf/card/cell thinning} with stable IDs, stratified/rank or
+    blue-noise selection, and size/coverage compensation (Section~\ref{sec:density}).
+    Identity constraint: species leaf architecture/aspect, palette and
+    coverage moments preserved.
+  \item \textbf{Envelope/cluster fitting}: partition canonical foliage
+    clusters into $k$ species-shaped lobes/envelopes (ellipsoid, cone, tiered,
+    sparse, rosette) by clustering moment fitting; fit sizes/AO/coverage to
+    canonical projected coverage. Identity constraint: crown width/height
+    ratio, lobe/asymmetry count, vertical profile and interior gap fraction
+    within tolerance; a single default ellipsoid is only allowed for a generic
+    species, never for a named species with lobes/tiers.
+  \item \textbf{Impostor/impostor-atlas baking}: bake 12 yaw $\times$ 4 pitch
+    views from the species' canonical layers and Task~03 materials (legacy
+    atlas only as compatibility until the procedural path lands); include
+    shading normal/leaf mask/AO; record coverage/colour statistics and match
+    average albedo/roughness/transmission to SDF/card representations.
+    Identity constraint: percentile silhouette/coverage/colour deltas vs the
+    canonical high tier are recorded and gate hand-off.
+  \item \textbf{Aggregation} (clusters/stands): representative core-set or
+    statistical moments (Section~\ref{sec:density}); preserve species mix,
+    count/density, canopy coverage, height distribution and palette moments;
+    identity constraint applies at the aggregate/stand level.
+  \item \textbf{Biome coverage}: R7 only receives stand/biome summaries and
+    must match them in coverage/season/palette; no per-species geometry claim.
+\end{itemize}
+Explicitly forbidden: replacing a named species with a generic tree
+(ellipsoid/conical silhouette) at any tier where its identity features are
+still visible; random re-seeding species/stage/season at LOD switch; changing
+crown base/trunk fraction to make a coarser proxy; using one impostor atlas
+for multiple species; deleting all interior crown foliage to make cards
+cheaper (this changes gap/porosity identity); flattening multi-stem olive to
+a single generic trunk when the close-mid tier still resolves the trunk; or
+turning grass into uniformly random sparse dots.
+
+\subsection{Identity metadata propagation}
+
+The identity record (species, seed, material set, identity signature, tier and
+representation) travels with every GPU instance/card/cluster/stand record,
+diagnostic overlay and capture manifest. It is used to (i) keep cross-tier
+smoke/coverage/debug attribution correct, (ii) freeze/compare representations
+in the Lab, (iii) assert seed/identity equality in automated LOD tests, and
+(iv) prevent cache sharing between different species/ages/material profiles
+that happen to share geometry dimensions. Cache keys follow Task~02/03/04
+content-hash separation: geometry/LOD template keys exclude material-only
+fields; material cache keys exclude geometry; derived atlas/impostor caches
+include the visible layer/material/coverage/LOD bake hash.
+
+\subsection{Identity validation metrics}
+
+Identity is validated with quantitative metrics aligned with Task~10 L1:
+\begin{itemize}
+  \item \textbf{Silhouette IoU} and boundary distance between canonical tier
+    and each transformed tier at matched projected size;
+  \item \textbf{Crown/trunk ratios}: width/height, crown base fraction, trunk
+    silhouette fraction, lobe/asymmetry count and vertical moment differences;
+  \item \textbf{Projected foliage coverage ratio} $C_{\mathrm{tier}}/C_{\mathrm{canon}}$
+    with interior gap fraction and height/coverage distribution;
+  \item \textbf{Colour palette distance} (mean/percentile CIELAB or linear RGB
+    differences) and roughness/transmission average match;
+  \item \textbf{Species distinctness}: pairwise differences between species
+    silhouettes/palettes/architecture at the same stage must remain above a
+    calibrated margin (no collapse to a generic archetype).
+\end{itemize}
+Thresholds are frozen as targets after Task~10 reference measurements; failure
+rejects the generated LOD template or forces a finer tier/fallback, never a
+silent generic substitution.
+
+%=============================================================================
+\section{Transition algorithms}
+\label{sec:transitions}
+%=============================================================================
+
+\subsection{Unified selection metric}
+
+The primary continuous driver is a screen-space error metric, with projected
+footprint as a secondary metric for density/cluster tiers. For any candidate
+tier $t$ of a representation, estimate
+\begin{equation}
+e_{px}(t) = \frac{\hat{E}_{world}(t)\,s}{d}
+\quad\text{scaled by}\quad
+f_y=\frac{0.5\,H}{\tan(\mathrm{fov}_y/2)}
+\end{equation}
+using the existing \code{SdfLodSelector::projectedPixelError} formulation for
+SDF templates (where $\hat{E}_{world}$ is \code{maxSdfError}) and an effective
+world error for raster/cluster/impostor tiers derived from canonical identity
+and coverage validation (envelope fit residuals, silhouette boundary distance,
+coverage error and Species identity tolerances). The selector is shared for
+all representations; each policy supplies its tier error estimates and cost
+weights. For leaf cards and ground cells, projected card/cell height in
+viewport fraction (the existing card LOD metric
+$0.5\cdot size\cdot |VP_{11}|/d$) is a direct special case of the same
+quantity; for patches/stands, projected cell/stand footprint and coverage
+error are used.
+
+Selection chooses the coarsest tier whose predicted error satisfies the
+view-role budget $\tau_{\mathrm{role}}(\text{species},\text{quality})$:
+\begin{equation}
+t^* = \arg\max_{t:\ e_{px}(t) \le \tau_{\mathrm{role}}} (\text{coarseness}(t))
+\end{equation}
+with a cost-aware tie-break (reuse \code{SdfLodSelector::selectCostAware}
+using \code{gpuEvalCost} and memory cost) and a per-view error budget:
+primary is the reference; shadow/reflection/GI/volumetric may use a coarser
+tier (Section~\ref{sec:lighting}) bounded by their own contribution weight.
+Distance is never the sole threshold: thresholds are expressed in projected
+pixels/footprint plus visibility, with per-species policy multipliers
+(small/sparse olive vs tall pine vs low ground cover) and quality preset
+multipliers. Existing settings (impostor distance, card projected thresholds,
+SDF ray cell size, material LOD distances) become policy defaults converted
+into the unified selection, not a second independent decision system.
+
+\subsection{Hysteresis, temporal stability and boundary consistency}
+
+To prevent oscillation and popping at thresholds:
+\begin{itemize}
+  \item \textbf{Hysteresis}: adopt the existing band model
+    ($\tau_{\uparrow}=(1+h)\tau$, $\tau_{\downarrow}=(1-h)\tau$ from
+    \code{SdfLodSelector}) with a per-species hysteresis $h$ (target range
+    0.10--0.20; reuse 0.15 default) and a minimum dwell in frames or camera
+    movement before a tier change when not frozen; tier state is stored per
+    element/chunk/view role.
+  \item \textbf{Error smoothing and quantisation}: compute projection from
+    the quantised camera/cull state (existing UBO) and use deterministic
+    evaluation; optionally smooth the selection signal over two frames
+    without changing capture determinism when the scene clock is frozen.
+    Never base LOD on wall-clock frame time.
+  \item \textbf{Boundary consistency}: extend
+    \code{SdfLodSelector::boundaryConsistent} semantics to botanical chunks:
+    a chunk-boundary element or shared halo cell chooses no coarser tier than
+    required by its global bounds; shared cluster/stand summaries are blended
+    across a halo so adjacent chunks cannot show a coverage step. Selection
+    always uses world-space element bounds and identity (not per-chunk-local
+    camera distance), so ownership never changes the tier of a shared crown.
+  \item \textbf{No canonical rebuilds}: tier changes update only view/GPU
+    state and proxy activation; they never mutate \code{BotanicalPlant},
+    \code{GrowthState}, chunk snapshots or material caches.
+\end{itemize}
+
+\subsection{Transition mechanisms: cross-fading, blending, stochastic and
+density-preserving}
+
+The transition mechanisms table in Section~\ref{sec:transitions} compares the applicable methods. The chosen
+policy is a hybrid: geometric/SDF field blend where the SDF system already
+supports it; bounded coverage-preserving stochastic cross-dither for
+cross-representation opaque swaps; continuous per-element density/size
+fading for cards and ground cells; never long full double rendering of two
+expensive representations.
+
+{\scriptsize
+\begin{longtable}{L{2.3cm}L{3.5cm}L{3.2cm}L{3.2cm}L{2.2cm}}
+\caption{Transition mechanisms evaluated for each boundary.}\\
+\toprule
+\textbf{Mechanism} & \textbf{What it does} & \textbf{Strengths} &
+\textbf{Costs/risks} & \textbf{Use decision}\\
+\midrule
+\endhead
+Hard swap (current impostor/card handoff) &
+One frame representation A, next frame B. &
+Zero overlap cost; simple. &
+Popping, silhouette/density/colour/shadow jump; threshold flicker. &
+Rejected for visible transitions; only for sub-pixel tiers inside noise floor
+and frozen-tested.\\
+SDF field blend (adjacent LODs) &
+Evaluate $N$ and $N+1$ template fields, weight coarse/fine by smoothstep
+\code{coarseWeight}; existing \code{SdfLodBlend}. &
+Continuous scalar/normal field, no silhouette step; already tested in
+compressor. &
+Two field evaluations inside band; cost; normals approximated. &
+Primary choice for R3/SDF template LOD transitions and compressed
+scene-root SDF; bounded band and cost-aware weights. Reuse the
+\code{selectBlend} and GPU template-LOD-blend helpers.\\
+Cross-dissolve/screen dither (coverage-preserving) &
+Both A and B are active in a bounded overlap band; screen-space ordered/
+blue-noise threshold plus stable element hash picks one representation per
+pixel (coverage complementary), or premultiplied alpha/coverage fades. &
+No alpha blend overdraw for opaque foliage; smooth handoff; works for
+raster SDF/impostor. &
+Overlap band cost; without care double shadow/depth; dither visible if
+threshold too large or unstable. &
+Use for R4 impostor/cluster $\leftrightarrow$ R2/R3 SDF and card/SDF-leaf
+switches when not an explicit mode; bounded into/source band, one writes pixel
+(depth/colour) via discard; shadows handed with same weight.\\
+Stochastic density-preserving thinning &
+Per-card/leaf/cell hash decides keep with probability derived from LOD weight
+(rank/coverage); stable per world/element ID, stratified spatially. &
+Avoids uniform clumps when thinning; coverage conserved; deterministic;
+zero extra geometry. &
+Requires area/alpha/size compensation; probability must be stable; per-card
+identity retention. &
+Primary for card ranks, leaf cells, ground cells/clumps and cluster
+representatives. Replaces discrete rank steps with continuous probability and
+compensation.\\
+Size/coverage compensation &
+As retained count drops, increase proxy element size/coverage (area-match,
+clamped) and/or aggregate envelope coverage to keep projected silhouette. &
+Directly conserves coverage; simple shader math; no duplicate geometry. &
+Cap to avoid visibly oversized leaves/clumps; material/colour density mismatch
+if overdone. &
+Used with stochastic thinning for cards, SDF leaf clusters and ground cover;
+size factor computed from canonical stats and clamped by identity bounds.\\
+Multi-view impostor atlas blend &
+Existing 2$\times$2 yaw/pitch cell blend; optional second lower-res atlas tier
+for long-range. &
+Already implemented; smooth view changes; hides view-cell boundaries. &
+Second atlas tier adds $\approx$19\,MiB/model; not needed if per-pixel coverage
+dither and hysteresis suffice. &
+Keep existing view blend; do not add a second atlas tier by default; revisit
+only with measured memory/quality gain.\\
+Geometry SDF-to-raster overlap &
+Render SDF proxy and impostor in a narrow band with complementary dither and
+shared shadow proxy. &
+Preserves silhouette continuity; works across renderers. &
+SDF + raster overlap cost; depth/order and lighting differences. &
+Only bounded to one threshold band; prefer single-representation + dither;
+evaluate per species; never keep both expensive representations over long
+ranges.\\
+\bottomrule
+\end{longtable}
+}
+
+\paragraph{Chosen transition design.}
+Four rules define the policy:
+\begin{enumerate}
+  \item \textbf{Within an SDF family (R2/R3/R3-template LOD):} use SDF
+    template LOD blend (error-driven N/N+1 smoothstep) with conservative
+    Lipschitz margin as in existing compression; for octree near detail the
+    raymarch cell/screen LOD is continuous enough by itself, with hysteresis
+    and optional SDF proxy blend only at the proxy boundary.
+  \item \textbf{Within foliage density (cards, SDF leaf cells, ground cells):}
+    replace discrete rank drops with continuous, deterministic thinning
+    probability plus clamped size/coverage compensation. Each card/leaf/cell
+    carries a stable hash and rank; probability is a monotone function of
+    projected size/footprint with hysteresis; element survives identically as
+    it moves from one tier to the other (IDs preserved). No random reroll.
+  \item \textbf{Across representations (SDF/proxy $\leftrightarrow$
+    cluster/impostor, ground SDF $\leftrightarrow$ surface/impostor):} a
+    bounded overlap band (target band width a fraction of threshold, e.g.
+    $\pm 5$--10\% in footprint/error; calibrate) uses complementary
+    screen-space dither with a stable, screen-anchored pattern and world-space
+    element hash; one representation writes each pixel. Coverage/size are
+    matched so the expected coverage is continuous; shadow proxy selection
+    uses the same weight; the SDF/mesh geometry is retained or culled only
+    after the band. Long overlap and full double rendering are forbidden.
+    SDF leaves vs procedural cards remains an explicit authoring mode
+    (Task~05 contract), not a simultaneous blend, unless a specific
+    measurable transition is later approved.
+  \item \textbf{Across chunks/aggregates (R5--R7):} statistical moments are
+    interpolated/validated across halo/blend regions; cluster representatives
+    are selected once deterministically per cluster; stand canopy layers
+    cross-fade spatially over the stand halo with hysteresis; no chunk
+    boundary selection discontinuity.
+\end{enumerate}
+All transition weights are deterministic functions of camera/view state and
+policy only; no frame-time or random jitter. Wind/season phase and index
+identity are shared across both representations during any overlap.
+
+\paragraph{Avoiding excessive overdraw and duplicated geometry.}
+Overlap is restricted to the minimal band where the representation error
+crosses the tolerance; inside density tiers only surviving cards/leaves are
+drawn; SDF proxy templates are instanced (one shared template per
+species/age/tier) rather than duplicated per instance; the impostor overlap
+uses one representation per pixel (discard the complementary one, no alpha
+blending); shadow proxy roots avoid requiring a duplicate full-detail SDF.
+Diagnostics count both representations' work in the overlap band so cost is
+visible and bounded by a policy cap.
+
+\paragraph{Colour and lighting continuity.}
+All tiers use the same Task~03 botanical material profile set and the same
+view-dependent lighting model (Section~\ref{sec:lighting}). Average albedo,
+roughness, transmission, AO and leaf-mask coverage are matched between SDF,
+cards, cluster envelopes, impostors and aggregates. A cross-representation
+dithered pixel preserves energy (premultiplied coverage) rather than
+brightening/darkening; seasonal/wet/snow factors share the same inputs.
+
+%=============================================================================
+\section{SDF integration}
+\label{sec:sdf}
+%=============================================================================
+
+\subsection{SDF-first contract and non-goals}
+
+Every solid structure tier remains SDF:
+\begin{itemize}
+  \item \textbf{Near (R0--R2):} tapered-capsule SDF unions stamped into the
+    existing octree layers (per-layer material regions from Task~02's
+    \code{BotanicalSdfRegion}), with SDF leaf/needle/frond/cluster primitives
+    or procedural cards for foliage, and SDF feature proxies for reproductive
+    parts where used. The existing \code{TaperedCapsuleDistanceFunction}/
+    \code{MultiUnionDistanceFunction}/\code{TreeGeometry} path is reused.
+  \item \textbf{Simplified (R3):} shared pruned capsule SDF templates plus
+    analytic species crown envelopes; no triangle meshes, no surface
+    extraction, no QEF/Marching Cubes/Surface Nets/Dual Contouring.
+  \item \textbf{Foliage envelopes (R4):} analytic SDF crown envelopes
+    (species-shaped multi-lobe ellipsoid/cone/tiered/sparse/rosette) and the
+    existing leaf-cluster cell evaluator; impostors remain raster foliage
+    surrogates and never claim to be an SDF field.
+  \item \textbf{Explicitly forbidden:} polygonizing the tree octree or
+    compressed SDF field for LOD; using the engine's GPU chunk mesher or
+    offline Surface-Nets exporter as a botanical LOD; replacing SDF shadows
+    with a raster shadow map; or treating a billboard as a mesh-reconstruction
+    of SDF.
+\end{itemize}
+
+\subsection{Hierarchical SDF detail}
+
+Detail reductions are composed from existing layers:
+
+{\small\begin{tabularx}{\linewidth}{@{}L{4.2cm}Y@{}}
+\toprule
+Detail axis & Reduction strategy\\
+\midrule
+Branch hierarchy & \code{BotanicalBranchLod} (Close/Medium/Far) prunes
+orders and parity-sampled branches deterministically; canonical
+trunk/scaffolds retained per species policy.\\
+Root hierarchy & \code{BotanicalRootLod} drops fine/tertiary roots at Medium,
+underground at Far (exposed surface roots only), preserving buttress/exposed
+root identity near.\\
+Octree sampling & Forest tree leaf size from \code{forestMeshMinSize}
+($\approx 5\%$ of height, clamp 0.35--1.70\,m) may be raised for lower
+priority species/ages/proxy layers within conservative error bounds; the
+screen-space raymarch LOD continues to coarsen distant cells.\\
+SDF template LOD & Per species/age/silhouette proxy templates compiled to
+multiple \code{SdfTemplateLod} levels with error/cost/reconstruction metadata;
+selection reuses \code{SdfLodSelector} + GPU LOD table.\\
+Material detail & Task~03 micro/meso/macro octave LOD (micro fades first,
+meso keeps silhouette def, macro persists to far); shading proxies use matched
+averages.\\
+Feature/reproductive & Large persistent cone/fruit silhouettes kept to their
+policy tier; small flowers/seeds fade before geometry; no SDF micro-feature
+in shadow/reflection proxies.\\
+\bottomrule
+\end{tabularx}}
+
+\subsection{Simplified SDF proxy templates and scene-root reuse}
+
+\paragraph{Template definition.}
+A \code{BotanicalSdfProxyTemplate} (proposed, Vulkan-free) is derived
+deterministically from the canonical plant/chunk source and layered identity:
+\begin{lstlisting}[language=C++]
+struct BotanicalSdfProxyTemplate {
+    std::uint32_t speciesId = 0;
+    std::uint32_t ageStage = 0;
+    std::uint32_t silhouetteVariant = 0; // deterministic split of species/age variation
+    std::uint64_t identitySignature = 0;
+    std::vector<tree::TreeSegment> segments;   // pruned capsule SDF (SDF source)
+    std::vector<BotanicalClusterEnvelope> envelopes; // analytic foliage proxies
+    BoundingBox localBounds;                   // conservative, motion-padded
+    float maxSdfError = 0.0f;                  // vs canonical full field (sampled metric)
+    float rmsSdfError = 0.0f;
+    float silhouetteError = 0.0f;              // projected coverage/IoU estimate
+    float gpuEvalCost = 1.0f;
+    std::uint32_t lodLevel = 0;                // within template LOD ladder
+    std::uint64_t contentHash = 0;
+};
+\end{lstlisting}
+The segments are ordinary tapered-capsule primitives; envelopes use the same
+conservative SDF envelope distances as the leaf-cluster shader. One template
+is shared by all instances with the same species/age/silhouette/quality tier;
+instances carry only a small transform/identity/phase record (no per-instance
+template copy). Template LOD levels are compiled into the existing SDF
+compression template/LOD/epilogue path when compression scene-root support is
+enabled: the packed template LOD entries map to
+\code{SdfCompressedGpuLod} fields (\code{maxSdfError}, \code{rmsSdfError},
+\code{surfaceErrorEstimate}, \code{gpuEvalCost}) and the existing GPU
+\code{scSelectInstanceLodBlend} path selects/blends them by projected error.
+Where compression is not enabled, the staged fallback is the existing SDF
+primitive/leaf-cluster path plus an impostor/canopy surrogate and optional
+shadow envelope; the LOD policy API is identical.
+
+\paragraph{Scene-root/budget integration.}
+The raymarch root limit is 32 and a tree layer root is hidden as a whole; the
+compressed scene-root mechanism already supports multiple spatial instances
+under a root (region lookup by world-space bounds) and is the preferred
+vehicle for many proxy instances without adding per-chunk octree roots.
+Proposed staging:
+\begin{enumerate}
+  \item Near ring: full-detail trees stay in their existing octree layer
+    roots (R2) as today; their SDF leaf clusters are the existing SDF scene
+    (or Task~02/03 botanical leaf primitive).
+  \item Mid ring: simplified SDF proxy template instances (R3) are submitted
+    as shared template instances under bounded botanical proxy root(s) using
+    the compression scene-root/template path (or generic SDF primitive
+    instances if a per-root SDF definition path is chosen), with one
+    conservative AABB per instance. Their per-instance projected error
+    selects template LOD and/or a blend pair.
+  \item Far ring: R4/R6 impostor/canopy/stand aggregates; the shadow/reflection
+    proxy group can still evaluate the R3 template for shadow/reflection/GI
+    without drawing it in primary.
+\end{enumerate}
+If a scene's root count or compression capability cannot host proxy roots, the
+fallback is to keep the near ring smaller (fewer full trees stamped in the
+octree) and use impostor/aggregate + canopy shadow envelopes instead of SDF
+proxy geometry for mid; the diagnostic/benchmark must show which path is
+active (never silently degrade identity without a logged fallback).
+
+\subsection{Foliage cluster envelopes}
+
+The existing \code{SDF_PRIM_LEAF_CLUSTER} far envelope (ellipsoid or cone
+beyond 160 crown radii) is extended with species-aware envelope sets:
+\begin{itemize}
+  \item \textbf{Envelope descriptors}: multi-lobe ellipsoids (cork oak broad
+    irregular, olive sparse low-width, generic broadleaf), stacked conical/
+    tiered lobes (maritime pine), umbrella/low-flat lobes (stone pine),
+    columnar lobes (cypress), radial rosette/frond fan (ferns; via Task~07
+    ground primitive), low clump envelope (grass). Each lobe has center,
+    radii, orientation, density/porosity class and colour/AO statistics.
+  \item \textbf{Fit}: derived deterministically from canonical
+    \code{FoliageCluster} data and layered policy; moments/coverage stats
+    stored on the template; per-instance seed only varies small rotation/
+    variation within identity bounds. The closed surface returned by the far
+    envelope is conservative (outside the leaf cloud); coverage/opacity is
+    matched through the material/coverage parameters so the envelope does not
+    read as a solid blob or as thinner foliage.
+  \item \textbf{Reuse}: keep \code{SDF_PRIM_LEAF_CLUSTER} id 13 and its
+    existing packing for legacy; add a botanical envelope sidecar/definition
+    per Task~02/03 pattern rather than changing the 48/96/96\,B base structs.
+    New envelopes must keep conservative Lipschitz fields and bounds.
+  \item \textbf{Coverage-matching}: far envelopes' projected coverage and
+    average colour/AO/roughness are calibrated against canonical leaves;
+    inside the envelope, the shader uses coverage/transmittance and
+    species-aware shading so far crowns remain porous-looking at silhouette
+    (not hard ellipsoid edges).
+\end{itemize}
+
+\subsection{Distance-dependent evaluation and cost-aware SDF selection}
+
+Evaluation cost is controlled at every SDF call site:
+\begin{itemize}
+  \item \textbf{Primary march}: octree cell size LOD (existing
+    \code{octreeRaymarchLodPixels}) and per-root step-budget ramp (existing);
+    proxy template LOD selects one or a blended pair and rejects cheaply via
+    conservative bounds; the generic \code{SdfRenderer} vegetation march
+    resolves its per-container/instance LOD at the proxy/instance level
+    (the code notes per-container distance-scaled budgets are not yet
+    implemented for the generic pass; botanical proxy selection can set an
+    explicit active definition/tier per instance/container region first).
+  \item \textbf{Step budget}: reuse existing \code{sdfMaxSteps}/\code{maxSteps}
+    and ray-march cell limits; proxy fields with lower complexity (fewer
+    capsules, analytic envelope) naturally require fewer steps; do not raise
+    global hard caps.
+  \item \textbf{Material/eval LOD}: micro-octave normal/noise work is skipped
+    when projected footprint is below a threshold (Task~03 micro/meso/macro
+    LOD; existing SdfRenderer's \code{sdfLodNear}/\code{sdfLodFar} default
+    120/360\,m for C3 noise and H7 normals, and the shading tetrahedral vs
+    linear normal tier); botanical material LOD feeds the same thresholds.
+  \item \textbf{Cost-aware selection}: use \code{gpuEvalCost} and
+    memory-access weights (existing \code{selectCostAware}) when two
+    templates satisfy the error budget, preferring the cheaper; visual error
+    tolerance per species/role remains the hard constraint.
+  \item \textbf{Instance/container bounds}: cluster SDF containers by
+    deterministic spatial regions; reject instances outside their AABB
+    before field evaluation; avoid one giant globally evaluated container
+    for all leaf clusters.
+\end{itemize}
+
+\subsection{Conservative bounds and error metadata}
+
+Every SDF proxy/instance bound must contain the entire animated primitive:
+capsule radii, envelopes, wind lean/flutter, snow sag and optional bounded
+displacement (Task~03/05). Bounds are expanded by error padding for template
+LOD: a coarse template's field is never allowed to claim a surface outside
+its conservative box. Error metadata (\code{maxSdfError}, RMS, silhouette/
+coverage error, normal deviation, \code{gpuEvalCost}) is computed by
+deterministic sampled evaluation against canonical geometry/material (reuse
+\code{SdfErrorEvaluator} patterns and Task~10 reference protocols) and stored
+with the template cache key. Shadow/reflection proxy bounds may tighten only
+when the corresponding view field excludes snow/fine detail per existing
+\code{rmShadowFieldPass} conventions; never tighten below the proxy's actual
+surface potential.
+
+\subsection{Ray-march cost accounting}
+
+The cost model for a ray is the existing traversal structure: per root
+interval, node visits, field evaluations, steps, plus per-hit material
+evaluation. Task~08 adds per-tier accounting:
+\begin{itemize}
+  \item \textbf{Primary cost} $\propto$ rays $\times$ (visible proxy/root
+    nodes visited + field eval cost + hit material LOD cost); tier coarsening
+    must lower or bound this at threshold crossings (measured via telemetry
+    counters and \code{GpuProfiler}'s traversal/shading/solid/SDF buckets).
+  \item \textbf{Shadow cost} $\propto$ shadow rays $\times$ (shadow proxy
+    traversal + shadow template LOD + step budget scaled by receiver cell);
+    shadow LOD is selected separately and is never more expensive than the
+    primary tier it supports (target; verify).
+  \item \textbf{Secondary costs}: reflection/GI/volumetric reuse the same
+    proxy/template LOD machinery with view-role budgets; coarse stand-level
+    proxies may replace many individual root queries for far views.
+  \item \textbf{Budget enforcement}: policy caps on proxy instances per
+    chunk/root, SDF nodes/roots, template LOD count and active overlap bands;
+    overflow logs a descriptive fallback (finer/coarser) rather than
+    unbounded work.
+\end{itemize}
+
+\subsection{Shadow-specific SDF detail}
+
+Shadows do not need the same detail as the primary surface:
+\begin{itemize}
+  \item \textbf{Near}: receiver-inherited LOD shadow march (existing
+    \code{rmShadowMarchRoot}) continues; for foliage, do not trace 16 leaf
+    ellipsoids per step; use a canopy shadow envelope/coverage transmittance
+    proxy (species crown envelope lobes or a coarse SDF proxy) plus trunk/
+    scaffold capsules.
+  \item \textbf{Shadow template LOD}: shadow selects a coarser (never
+    finer) proxy template LOD than primary, with its own projected-error/
+    contribution tolerance and hysteresis. Error is weighted by shadow
+    penumbra/softness and receiver screen footprint (a distant canopy's
+    shadow on a distant terrain has low screen-frequency, so a 1--2 lobe
+    envelope suffices).
+  \item \textbf{Shadow proxies remain when visual roots hide}: per-view root
+    masks (Section~\ref{sec:lighting}) keep shadow proxy roots enabled for
+    impostor/aggregate trees; do not reuse \code{hiddenRootMask} for
+    shadow/reflection suppression. SDF shadow proxies should stay within the
+    existing root/table budget; if compressed proxy templates are enabled,
+    shadow evaluation uses the same template infrastructure with a shadow
+    LOD bias and bounds; otherwise a coarse capsule+envelope shadow root per
+    layer.
+  \item \textbf{Stability}: shadow LOD changes use hysteresis/dwell and the
+    same transition blend/dither weight as the primary tier where blending is
+    active; shadow bias scales with cell size/softness (existing shadow
+    contract) to avoid edge crawling; cloud shadows remain a smooth
+    attenuation that does not pop with tree LOD.
+\end{itemize}
+
+%=============================================================================
+\section{Foliage density conservation}
+\label{sec:density}
+%=============================================================================
+
+\subsection{Canonical coverage descriptors and species-aware estimates}
+
+Foliage density conservation must be measurable, not an impression. Every
+canonical plant/cluster/patch/stand produces CPU-side immutable
+\code{BotanicalCoverageStats} (Vulkan-free, cached with the canonical layer/
+chunk result):
+\begin{lstlisting}[language=C++]
+struct BotanicalCoverageStats {
+    std::uint64_t sourceHash = 0;       // canonical layer/plant/chunk hash
+    float leafAreaProxy = 0.0f;         // species leaf-area estimate (not m2 claim)
+    float leafAreaIndexProxy = 0.0f;    // per crown projected silhouette area
+    float crownVolumeProxy = 0.0f;
+    float projectedCoverage[8] = {};    // mean foliage coverage from 8 directions
+    float interiorGapFraction = 0.0f;   // porosity/gap statistic
+    float heightMean = 0.0f, heightStd = 0.0f;
+    float heightQuantiles[5] = {};      // 5/25/50/75/95%
+    float canopyClosure = 0.0f;         // stand/cluster fraction
+    float speciesMix[8] = {};           // fractions by ecological species slot
+    float colourLinearMean[3] = {};     // average linear albedo/palette
+    float roughnessMean = 0.5f;
+    float transmissionMean = 0.0f;
+    std::uint32_t leafElementCount = 0; // cards/cells/leaves canonical count
+    std::uint32_t clusterCount = 0;
+};
+\end{lstlisting}
+The estimates are \emph{species-aware}: derived from Task~02 foliage layer
+data (leaf count/size/shape, cluster half extents, architecture, distribution
+mode, density, interior/exterior weights), Task~03 material colours/
+transmission, Task~04 growth stage and Task~07 ground-cover species
+descriptors. They are proxies for conservation and selection, not claims of
+measured LAI from field data. The same stats are attached to every derived
+template/tier; the consistency check is tier-vs-canonical and tier-vs-tier at
+the same projected size. For ground cover, descriptors include stage/cover
+fractions (green/flowering/dry, litter/moss/lichen coverage) per Task~07.
+
+\subsection{Screen-space coverage and the density metric}
+
+Define screen-space effective foliage coverage within the projected crown/
+patch mask as
+\begin{equation}
+C(d) = \frac{1}{|M|}\sum_{p\in M} \alpha_{\mathrm{eff}}(p),
+\end{equation}
+where $\alpha_{\mathrm{eff}}$ is the resolved coverage of the tier's foliage
+(including dither/alpha-cutout expected coverage) and $M$ its projected mask.
+The conservation ratio vs the canonical/highest tier at matched projected
+size is
+\begin{equation}
+R_C(d) = C_{\mathrm{tier}}(d) / C_{\mathrm{canon}}(d).
+\end{equation}
+The selector's coverage-error term is $|R_C - 1|$; a tier is admissible only
+when silhouette error, coverage error and identity-palette error are within
+tolerance. Coverage is compared at matched projected size, not raw world
+distance, and separately for foliage vs trunk/ground so a denser card count
+cannot hide an overall thinning. The same canonical stats drive CPU
+prediction and GPU debug counters (Section~\ref{sec:lab}).
+
+\subsection{Deterministic thinning and area/coverage compensation}
+
+\paragraph{Rank/card thinning.}
+The existing rank order 0..15 inside a cluster is uniformly scattered over the
+cluster ellipsoid (source-verified in \code{FoliageSystem}). Replace the hard
+16/8/4 thresholds with a continuous retention probability:
+\begin{equation}
+p_{\mathrm{keep}}(r, q) = \mathrm{clamp}\!\left(\frac{L(q)-r}{L(q)-r+1}
+\ \text{or equivalent smooth rank envelope},\ 0, 1\right)
+\end{equation}
+where $r$ is the stable rank/hash and $L(q)$ is the tier's effective rank
+budget (a continuous function of projected card/cluster size; e.g.\ 16 down
+to 4). Each card is kept iff $p_{\mathrm{keep}}> \mathrm{hash}(cardId)$ (stable
+hash), so surviving cards are exactly a subset of the canonical set and are
+spread uniformly across the cluster; retained fraction $\rho=L(q)/16$.
+Compensate coverage by enlarging kept cards by
+$\kappa=\min(\kappa_{\max}, \rho^{-1/2})$ (area-preserving, $\kappa_{\max}$
+e.g.\ 1.25--1.4 target to avoid visibly oversized leaves) and/or alpha/coverage
+adjustment; residual mismatch is validated by $R_C$. Hysteresis on $L(q)$ and
+per-card fade/size ramp smooths the transition; no per-frame hash re-roll.
+
+\paragraph{SDF leaf-cell / leaf placement.}
+For \code{BotanicalLeafDistribution} (lod divisor) and SDF leaf cells, keep
+occupancy probability/density per cell and coverage per leaf:
+\begin{itemize}
+  \item lower leaf count per cell with stable IDs (subset property verified by
+    the existing hash chain); enlarge leaf ellipsoid/proxy semi-axes by an
+    area-matched factor within species bounds, or keep the leaf size and raise
+    cell occupancy density to compensate; tune to the canonical
+    \code{BotanicalCoverageStats} projected coverage.
+  \item for whole-tree SDF leaf clusters (instances per \code{FoliageCluster}),
+    reduce cells/leaf count under the envelope while retaining envelope
+    coverage/porosity; no cluster should vanish while its projected footprint
+    is above tolerance unless replaced by an envelope with matched coverage.
+  \item far envelope coverage/transmittance is calibrated to the canonical
+    projected coverage from 8 directions, using outer lobe size and interior
+    opacity/coverage; the smooth envelope must not read as either a solid
+    blob or a hollow shell.
+\end{itemize}
+
+\paragraph{Ground cover thinning.}
+The existing bladed-grass \code{DistanceDensitySettings} min factor 0.5 is a
+density reduction without compensation. Replace in the unified path by:
+(i) deterministic per-cell/clump retention probability with blue-noise/
+stratified spatial pattern (cells remain stable IDs), (ii) scale increasing
+with retained-fraction $^{-1/2}$ within identity height bounds and/or coverage
+alpha compensation, (iii) patch-level SDF envelopes/surface layers at mid/far
+whose coverage and species/stage mix are matched to canonical patch stats,
+and (iv) biome-level material coverage with the same moments. For ferns/forbs
+the Task~07 morphotype caps and surrogate topology are used; for grass
+communities the natural patchy density/distribution (coherent clumps, not
+regular lattice) must persist at every band. If scale/alpha compensation
+would visibly distort species (e.g.\ huge blades), switch earlier to the
+patch surface/proxy with matched coverage rather than over-enlarging.
+
+\paragraph{Determinism and identity.}
+Retention uses stable IDs/hashes (cluster index, card index, leaf index, cell
+coordinates, species seed) combined with deterministic blue-noise/stratified
+ordering; the same cell/card seen at any distance is the same element
+subset/superset. No per-frame re-sampling, no camera-history dependence.
+
+\subsection{Cluster, impostor and aggregate canopy conservation}
+
+\paragraph{Cluster core-set / aggregate.}
+For Task~06 cluster LOD, store for each cluster: plant count, species
+fractions, height distribution, canopy coverage and deadwood; construct a
+deterministic representative subset by blue-noise/stratified selection over
+canopy area and species/size buckets, with size compensation to match
+coverage/height moments. Switching to a cluster summary replaces individual
+instances only after the projected coverage/height moment errors are within
+tolerance; both carry the same cluster identity/seed and transition in a
+bounded band.
+
+\paragraph{Stand statistical canopy.}
+For R6, keep the full stand summarised in \code{ForestStand}/stratum fields.
+The rendered stand aggregate (canopy shell/volume, shared stand impostor
+cards, canopy density layers) is driven by these moments and calibrated so its
+projected coverage/height/species palette match the R5 cluster/individual
+population integrated over the stand. Do not derive far canopy from instance
+count alone; use coverage/moments. Cross-check with the Task~10 L2 metric and
+the Task~06 LOD moment preservation tests.
+
+\paragraph{Impostor atlas coverage.}
+Bake impostors from canonical layers using Task~03 materials (or legacy atlas
+only while compatibility mode is active). Bake at the canonical coverage and
+transmittance; premultiplied alpha mips already preserve average coverage
+under minification; adjust the distance cutoff/threshold only with
+coverage-calibration so the alpha-tested silhouette does not thin. Store
+\code{BotanicalCoverageStats} and colour/roughness/transmission averages with
+the atlas and compare each tier's projected coverage/colour in validation.
+The existing 12$\times$4 view atlas and view cross-fade are reused; the
+impostor must not be generated from a single generic profile or another
+species's atlas.
+
+\paragraph{Biome coverage (R7).}
+R7 renders no per-plant geometry; its coverage layers/statistics are not
+expected to match a rendered per-pixel canopy mask, but must match the
+stand/biome summary statistics (canopy cover fraction, height class, species
+palette, seasonal ground/litter cover) and transition smoothly from R6 so the
+horizon does not thin or change colour. Task~07's five-band very-distant
+surface layer and Task~06 biome summaries are the authoritative source.
+
+\subsection{Conservation tolerances (targets)}
+
+The following are \emph{proposed targets}, not measured thresholds; Task~10
+calibrates them against reference captures and sets the final values:
+\begin{itemize}
+  \item projected coverage ratio $R_C$ within target band (initial proposal
+    $0.90$--$1.10$ at matched projected size, tighter for airy/sparse species
+    where gaps are identity; measure per species and tier);
+  \item silhouette IoU and boundary error targets per L1;
+  \item interior gap fraction and height-distribution moments within
+    calibrated tolerances; species mix preserved exactly at deterministic
+    cluster/stand level;
+  \item no monotonic downward drift in coverage with distance across the
+    entire sweep; no step jump above the L3 popping threshold at tier
+    boundaries;
+  \item ground-cover tile/species cover fractions continuous across bands
+    (Task~10 L2/Task~07 density tests).
+\end{itemize}
+
+%=============================================================================
+\section{Lighting and shadow integration}
+\label{sec:lighting}
+%=============================================================================
+
+\subsection{Shared lighting contract across representations}
+
+The audit verified that SDF branches, cards, impostors, SDF vegetation and
+grass use different shading formulas, and that cards/impostors/SDF vegetation
+do not receive SDF shadows. Task~08 requires all tiers of a species/material
+to evaluate one shared botanical lighting contract (implemented in Task~03's
+material/response system and Task~05's wind/environment state):
+\begin{enumerate}
+  \item \textbf{Same inputs}: view/world position, normal (geometric for SDF,
+    normal map/atlas normal for cards/impostors), shared sun direction and
+    radiance, atmosphere transmittance/ambient LUTs, cloud-shadow
+    transmittance at world position, snow/wetness/season state, and species
+    material profile (albedo, roughness, specular, transmission/subsurface,
+    AO).
+  \item \textbf{Same response}: diffuse + hemisphere ambient + back-light/
+    transmission (weighted by foliage mask for leaves, zero for bark/wood) +
+    roughness-aware specular + moonlight + point lights. Hard-coded per-pass
+    constants are replaced by species/material parameters; legacy paths keep
+    their formulas only in Legacy compatibility mode.
+  \item \textbf{Same average energy}: average albedo/transmission/roughness/
+    AO matched across tiers; premultiplied coverage used for dithered/
+    alpha-tested foliage so coverage blend conserves radiance; no brightness
+    or colour pop when switching representation.
+  \item \textbf{Same material LOD curve}: Task~03 micro/meso/macro octave
+    fading driven by projected pixel footprint; micro detail fades first,
+    meso silhouette-defining normal/roughness persists, macro palette/AO
+    persists to far; impostor/canopy bakes store macro averages.
+\end{enumerate}
+
+\subsection{Direct lighting, atmosphere and cloud shadows}
+
+All representations evaluate direct sun with the same atmosphere LUT
+extinction/tint (existing \code{atmosphereSunAttenuation}/\code{ambientTint})
+and the same cloud-shadow transmittance (\code{cloudShadowAt}) so near/far
+hand-offs under weather changes do not show a climate or tone seam. The SDF
+branch path keeps the shared solid shading consumer (including snow/wetness
+and shadow terms); cards/impostors/SDF vegetation/ground cover add the missing
+shadow terms via the shared lighting helper (Section~\ref{sec:shadow}) rather
+than a second sun model. Ambient/hemisphere terms use the same AO/leaf-mask
+inputs; point lights remain unshadowed per existing policy unless a later
+budgeted extension adds a shared proxy test. Sky/atmosphere/fog aerial
+perspective is applied uniformly to all tiers (including R6/R7 canopy
+coverage) so distant forests blend consistently.
+
+\subsection{Per-view root visibility and shadow proxies}
+\label{sec:shadow}
+
+The existing \code{hiddenRootMask} hides a root from primary, shadow, water
+bed, reflection and GI loops simultaneously. Task~08 specifies an explicit
+per-view visibility contract (implementation extension of the octree push/
+descriptor state; it must be validated):
+\begin{itemize}
+  \item \textbf{Role bits per root/template}: primary camera, shadow casting,
+    water/solid reflection, diffuse GI, volumetric sunlight/shadow. A root
+    can be hidden in primary (because an impostor/aggregate draws the visible
+    tree) while remaining active as a shadow proxy or reflection proxy (and
+    vice versa). \code{hiddenRootMask} remains the all-view hide for disabled/
+    removed layers; \code{primaryRootMask} keeps its primary-only meaning for
+    camera frustum culling. Add explicit role masks for shadow/reflection/GI
+    rather than overloading primary visibility.
+  \item \textbf{Shadow proxy group}: near branches keep the SDF branch root
+    for shadow; mid/far trees use the R3 capsule+envelope shadow proxy (one
+    shared template/root per species/age class or compressed scene-root
+    instance) with its own LOD ladder; the visual impostor/aggregate hides the
+    real tree root in primary only. If no SDF proxy is affordable, the
+    canopy envelope transmittance can cast an approximate soft shadow via the
+    existing cloud/atmosphere shadow parametrisation, explicitly logged as a
+    budget fallback, not silently absent.
+  \item \textbf{Foliage shadow proxy}: card/SDF-leaf canopies cast a canopy
+    shadow proxy (crown envelope lobes + stem capsules) rather than
+    per-leaf/per-card geometry; transmittance/penumbra accounts for leaf
+    porosity using canonical coverage/leaf-mask stats; near cards may project
+    dappled coverage via the canopy proxy's species transmittance, not
+    thousands of card primitives. The primary SDF branch shadow and canopy
+    proxy are selected per shadow LOD and share bounds/pose.
+  \item \textbf{Role masks for reflections/GI/volumetric}: reflection rays
+    include near SDF branches (existing) plus the simplified proxy/canopy
+    for mid/far trees within a reflection error budget; GI uses the same
+    coarse proxy at its ray budget; volumetric sunlight samples the same
+    shadow proxies so light shafts through trees stay consistent. Far
+    R6/R7 canopy coverage contributes via macro canopy transmittance/ambient
+    occlusion rather than individual proxy instances outside their range.
+\end{itemize}
+
+\subsection{Shadow-specific LOD selection}
+
+Shadow LOD is selected independently from the primary visual tier using the
+shadow view's contribution:
+\begin{itemize}
+  \item \textbf{Metric}: projected shadow-space footprint of the caster on
+    receivers, receiver cell size (existing LOD-locked shadow march), sun
+    penumbra width/softness, and whether the shadow lands on visible surfaces;
+    shadow detail beyond what can resolve on the receiver is skipped.
+  \item \textbf{Budget}: shadow template LOD is chosen no finer than primary
+    (offset by policy; coarse templates may be used even when primary is a
+    high-detail SDF tree for tiny shadow contributions, and conversely keep a
+    coarse shadow proxy when primary is an impostor); shadow step budget
+    derives from distance/receiver cell as existing; canopy envelope replaces
+    leaf-cell evaluation; no micro features in shadows.
+  \item \textbf{Stability}: shadow LOD uses higher hysteresis than primary
+    (avoid shadow crawl); the hand-off from near SDF branch shadows to canopy
+    proxy shadows occurs over a bounded weight band, with the same dither/
+    blend weight and conservative bounds; penumbra/softness scaled with cell
+    size; cloud shadows stay smooth; shadow bias scaled to cell size as
+    existing.
+  \item \textbf{Shadow-specific cache}: shadow proxy template LOD and
+    bounds are immutable per species/age/tier; shadow selection state is
+    view-role state only; no per-frame rebuild.
+\end{itemize}
+
+\subsection{Ambient occlusion and canopy occlusion}
+
+AO is evaluated consistently by tier: SDF surface AO/near-contact shadow
+where the solid path provides it; card/impostor AO from generated shading
+atlas/params and canonical canopy AO; proxy templates carry per-vertex/
+envelope AO or use the canonical canopy AO average. Near canopy occlusion
+uses SDF depth/shadow proxy where available; mid/far stand canopy uses
+coverage/height-derived ambient occlusion/understory light from the Task~06
+stand summaries. AO averages must match between tiers so switching does not
+brighten/darken the crown. No expensive per-leaf AO in shadow/reflection
+proxies; SDF AO can be budgeted coarser for shadow/reflection rays.
+
+\subsection{Reflections, refraction, GI and volumetric sunlight}
+
+\begin{itemize}
+  \item \textbf{Reflection/refraction}: no reflection probe system exists
+    (binding 11 retired); water mirror rays march solid octree roots with
+    existing distance-ramped budget and procedural-sky fallback. Task~08
+    keeps this architecture: reflected tree silhouettes use near SDF roots
+    and mid/far template/canopy proxies under the reflection role mask and
+    a coarser LOD bias; cards/impostors do not need to be sampled as images
+    in reflections; far stand canopy coverage contributes through the
+    macro canopy/environment approximation or sky fallback, matched to the
+    primary palette. Do not add a second refraction pass or alpha path;
+    vegetation stays opaque.
+  \item \textbf{Diffuse GI}: when enabled, GI bounce rays march solid roots;
+    they should see the coarse R3 proxy/canopy envelope with role masks and
+    a coarse error tolerance so near trees contribute indirect bounce without
+    full detail; far stands contribute canonical macro reflectance/occlusion
+    from stand summaries; energy/AO averages matched.
+  \item \textbf{Volumetric sunlight}: its shadow march uses the same per-view
+    shadow role mask and coarse canopy/trunk proxies so crepuscular rays and
+    volumetric shadows remain stable when visual LOD changes; cloud shadow and
+    atmosphere inputs are shared.
+  \item \textbf{No LOD shadow holes}: role masks guarantee a tree that
+    disappears visually (impostor/aggregate) does not disappear from shadows/
+    reflections/GI unless the far representation is an explicit stand
+    statistical canopy whose macro shadow is included. Non-shadowed fallback
+    must be visible in diagnostics, never implicit.
+\end{itemize}
+
+%=============================================================================
+\section{Large-world performance strategy}
+\label{sec:performance}
+%=============================================================================
+
+\subsection{Metrics and error budgets}
+
+Selection uses the unified screen-space error metric of
+Section~\ref{sec:transitions}: projected pixel error from template/canonical
+error bounds, projected footprint (pixel height/area of cards/cells/crowns/
+patches), screen coverage, visibility (frustum) and optional occlusion.
+Per-species/quality error budgets $\tau$ are parameters; higher species
+silhouette complexity (pine tiers, cork lobes, olive sparse branches) can use
+stricter budgets where identity error is high, while ground cover uses
+footprint/coverage budgets. Quality presets scale tolerances/caps (Maximum is
+the reference verification path); budgets are deterministic per view/species,
+never wall-clock adaptive. Memory cost and GPU evaluation cost enter only as
+tie-breakers/targets, with hard caps per chunk/root/view role.
+
+\subsection{Per-species LOD policies and thresholds}
+
+Policies are data-driven per species/habit (Tables~\ref{tab:species} and the
+illustrative contract) and drive:
+\begin{itemize}
+  \item which tiers are supported (subset of R0--R7) and their representation
+    modes;
+  \item branch/root order limits and leaf/card/cell density factors per tier;
+  \item species-specific resolution of trunks/crowns/features (e.g.\ olive
+    exposed roots persist slightly longer in R1 than generic root fade; pine
+    keeps bare-bole fraction and lower whorl tiers; cork oak keeps crown
+    lobe/width identity; grass keeps species clump/patch structure);
+  \item shadow/reflection/GI tier offsets and proxy requirements;
+  \item thresholds in projected error/footprint (targets calibrated from
+    Task~10 sweeps, not absolute metres invented here).
+\end{itemize}
+Global legacy settings (impostor distance, card rank thresholds,
+\code{lodBias}/\code{maxTargetLod}, vegetation LOD distance, SDF ray cell
+pixels) are mapped into these policies for compatibility: default policies
+must reproduce current thresholds when unchanged, and a mode switch/document
+allows per-species overrides with sanitization and versioning (Task~02/09
+document conventions).
+
+\subsection{Chunk-level selection and boundary continuity}
+
+The spatial hierarchy reuses Task~06/Task~07 scales: 512\,m world/forest
+chunks (existing \code{WorldGenerationChunkGrid} default), 32--128\,m
+habitat/stand/cluster patches, individual plants/cells owned by deterministic
+world-space cells (\code{VegetationSpatialSampler}/Task~06 chunk seeds).
+Selection operates per element for near individual plants and per cluster/stand
+summary for aggregates. To avoid discontinuities across chunk boundaries:
+\begin{itemize}
+  \item \textbf{Global ownership and identity}: placements, seeds, cluster
+    IDs and canonical coverage stats are computed from world coordinates
+    before LOD; a crown/instance crossing a chunk boundary is owned by one
+    global element and its selection uses its global position/bounds, not
+    per-chunk clipped bounds. Chunk halos are sampled for clusters/fields
+    as in Task~06.
+  \item \textbf{Boundary consistency rule}: for elements/shared cells whose
+    influence overlaps a boundary, the selected tier is the finer of the
+    self and neighbour requirement (adapted from
+    \code{SdfLodSelector::boundaryConsistent}); chunk aggregate coverage/
+    stand layers blend across their halo (linear/smooth weights) so a camera
+    crossing a boundary sees no density/moment step. No chunk uses its local
+    camera distance to coarsen a shared crown below its global requirement.
+  \item \textbf{Chunk state}: store deterministic per-chunk LOD state
+    (selected tier per view role, summary weights, hysteresis) as view state,
+    updated with the chunk record; no chunk canonical snapshot rebuild on
+    camera/LOD change. Cache keys include camera-independent content/config;
+    LOD decisions are recomputed from current view.
+  \item \textbf{Streaming}: chunk snapshots and GPU buffers are prepared
+    off-thread using Task~06 background/LRU pattern; camera-near chunks are
+    prioritised; publication of completed immutable snapshots only;
+    prefetch/cancellation follows \code{SceneForestBuild}/\code{WorldGenerationCache}.
+    Counter/LOD histograms per chunk drive diagnostics.
+\end{itemize}
+
+\subsection{Frustum and occlusion integration}
+
+The existing GPU cull (\code{IndirectRenderer.comp}) already frustum-culls
+and compacts terrain/debug/vegetation/blade streams, and the octree raymarch
+uses per-root intervals and CPU-built primary root masks/frustum masks. Task~08
+extends this in stages rather than creating a second culling engine:
+\begin{itemize}
+  \item \textbf{Frustum}: element/chunk AABBs (expanded for wind/motion and
+    crown radius) reject off-screen individual plants/proxy instances and
+    select coarse chunk/stand tiers for off-frustum/behind-camera chunks;
+    shadow/reflection/GI view roles use their own conservative frusta/role
+    masks (a tree behind the camera can still cast a visible shadow or
+    reflect in water, so do not reuse camera-frustum results for secondary
+    roles without role-specific bounds).
+  \item \textbf{Occlusion}: the baseline has no hierarchical depth/occlusion
+    test for vegetation. Propose hierarchical chunk-level occlusion as an
+    optional stage measured in Task~10: build a conservative depth pyramid
+    from the existing solid depth at reduced resolution and reject a chunk/
+    element only when its conservative AABB is completely behind the depth
+    for all pixels it covers; never use it to drop shadow/reflection/GI
+    proxies unless the corresponding view has its own conservative occlusion
+    (shadows/reflections require separate visibility). Because depth is
+    produced by the solid raymarch/tree passes, occlusion for primary can be
+    tested for later passes/terrain vegetation after depth is available or
+    one frame later with reprojection only if conservative; start with
+    chunk-level only after measurement shows benefit.
+  \item \textbf{Role-aware visibility}: keep separate masks per view role
+    (primary/shadow/reflection/GI/volumetric) as in Section~\ref{sec:shadow};
+    a hidden primary root does not imply hidden secondary proxy.
+\end{itemize}
+
+\subsection{Temporal stability}
+
+Selection state uses hysteresis + optional minimum dwell, with quantised
+projected metrics so camera micro-motion does not chatter. Transition
+weights/coverage dithered patterns are stable functions of view/identity;
+the same element is never randomly thinned differently frame-to-frame.
+Camera-path tests (dolly near-to-far and back, pan/strafe) verify no
+oscillation and hysteresis asymmetry is bounded. Wind/season phases and
+material patterns are world/identity-anchored so LOD changes do not restart
+motion or flicker patterns. Deterministic offline capture requires no
+temporal accumulation dependency for LOD decisions.
+
+\subsection{Cache management and memory budgets}
+
+\paragraph{What is cached and shared.}
+\begin{itemize}
+  \item immutable species/habit/policy/material profiles; canonical growth
+    checkpoints; pruned branch/root LOD data; leaf distributions; coverage/
+    identity stats; proxy templates; impostor atlases; card templates/leaf
+    data; stride-compact per-instance transforms/IDs. Shared per unique
+    content hash across all instances/scenes where the cache allows
+    (\code{BiomeTreeCache}/\code{BiomeTreeModel} pattern).
+  \item per-chunk forest snapshots (Task~06) with content hashes and LRU
+    eviction; GPU instances/templates/buffers rebuilt only when the source
+    snapshot/material/config revision changes, not on camera/LOD changes.
+  \item derived atlases/previews only regenerate on visible-layer/material/
+    LOD-bake hash changes; cached CPU atlases are released/evicted by
+    reference count; deferred GPU destruction waits for frame fences.
+\end{itemize}
+
+\paragraph{Memory pressure and avoidance of per-instance duplication.}
+The existing 19\,MiB per unique impostor model and 7.34M-node table are hard
+constraints; Task~08 avoids duplicating templates/atlases per instance or per
+chunk. Proxy templates are tiny relative to atlases and shared per species/
+age/variant; instance records are compact (transform+identity+phase, tens of
+bytes \estnote). Atlases for extra views/tiers are not added by default; a
+far lower-resolution atlas is an optional measured optimization only if
+quality/cost demands. Total memory budgets for proxy templates/instances/
+shadow proxies are accounted and clamped; overflow logs a fallback
+(impostor/aggregate/canopy-shadow) rather than exceeding a device budget.
+
+\subsection{GPU workload balancing and deterministic budgets}
+
+Work is balanced across existing queue roles/passes (\code{SceneQueues}:
+solid/vegetation/SDF/sky/bbox/brush, parallel queues when available) and
+within the solid raymarch/solid pass; no new render pass is introduced.
+Per-view budgets (max proxy instances per chunk/root, max active SDF proxy
+templates, max cards/cells per cluster, max shadow proxies, reflection/GI
+recursion/budget) keep primary, shadow, reflection and GI costs bounded and
+attributable. Workload balancing is \emph{deterministic}: selection depends on
+camera/quality/scene/seed, not wall-clock timings; optional dynamic resolution
+or adaptive quality is out of scope (and would break deterministic captures
+unless explicitly formatted). The benchmark suite must show per-pass
+attribution (Section~\ref{sec:benchmarks}); if GPU cost rises without
+screen-space benefit, lower tier budgets/policy thresholds in authored data
+and re-measure, not hide it with runtime tuning.
+
+\subsection{Root/node capacity and the path beyond the current ceiling}
+
+The existing octree node cap and 32-root limit explain the historical forest
+scaling wall (terrain occupies most of the node table; 7,200 and 15,000-tree
+scenes store the same forest node count and prune more). Task~08's large-world
+path is incremental and measurable:
+\begin{enumerate}
+  \item \textbf{Policy-only phase}: unified per-species/chunk selection and
+    transition continuity over existing octree near trees + existing
+    impostors/cards; no change to stamping/placement; safe default.
+  \item \textbf{Proxy/streaming phase}: keep full-detail SDF stamping only
+    for the near ring within screen-space error/budget; far trees use R3
+    proxy templates (compressed scene-root/template infrastructure) and/or
+    R4/R6 aggregates; Task~06 chunk snapshots supply instances and summaries
+    on demand. This reduces octree node consumption and decouples visible
+    tree count from table size; when description nodes cannot host proxies,
+    the fallback path logs/uses aggregates/canopy shadows. Measure node
+    table bytes/frame slots, CPU/GPU memory, shadow proxy cost and LOD
+    stability at increasing tree counts.
+  \item \textbf{Biome-scale phase}: R7 canopy/ground layers for distant
+    biome-level coverage; no per-tree geometry; driven by Task~06 summaries
+    and Task~07 ground material.
+\end{enumerate}
+No phase changes existing default scenes without the gated policy
+(legacy/default-off preservation), and every phase is validated in Maximum
+mode when implemented.
+
+%=============================================================================
+\section{Botanical Lab diagnostics}
+\label{sec:lab}
+%=============================================================================
+
+\subsection{Integration with the unified Botanical Lab}
+
+Task~09 defines the unified Botanical Lab workspace
+(\code{BotanicalLabModel}/\allowbreak\code{BotanicalLabController}/\allowbreak\code{BotanicalLabWidget})
+and its LOD and rendering diagnostics section. Task~08 specifies the exact
+diagnostic semantics, data sources and controls that this section must
+expose; it does not add a second lab/window/renderer. The existing
+\code{GpuProfiler}, \code{DebugMode} overlays, \code{TreeLabValidationScene}
+cameras, Task~10 validation scenes and Task~05 environmental presets are
+reused. All diagnostics are read-only or view/LOD-selection-only: they never
+mutate canonical layer results, placements, growth state or chunk snapshots;
+freezing/changing LOD uses the same \code{LodPolicyOnly}/\code{RepresentationOnly}
+revision scope as Task~09. Unsupported controls are disabled with a reason,
+not faked.
+
+\subsection{Visualise LOD levels and freeze selection}
+
+\begin{itemize}
+  \item \textbf{LOD overlay}: toggleable false-colour view of the active
+    representation/tier for each plant/cluster/patch/stand region. Colours
+    encode R0--R7 and representation mode (SDF direct, SDF proxy + template
+    LOD/blend weight, card rank tier, cluster envelope, impostor, stand
+    aggregate, biome coverage), with a legend showing the active policy,
+    threshold and error ($e_{px}$/coverage error). For SDF hits, extend the
+    existing hit-LOD/VegetationLod debug views with botanical tier colour;
+    for raster cards/impostors/aggregates, a lightweight overlay/debug tint
+    or viewport overlay (no new renderer pass) shows tier per instance/chunk.
+    Also display process/quality settings and whether the legacy or botanical
+    path is active.
+  \item \textbf{Freeze LOD}: global and per-layer/per-species freeze mode
+    (Auto vs Freeze), with forced tier/representation allowed only when that
+    species policy supports it. Controls include: freeze distance/selection
+    (camera moves without changing tier); force generation/branch/root LOD
+    (Close/Medium/Far); force foliage representation (SDF leaf, procedural
+    card, cluster envelope, impostor, aggregate); force card rank tier /
+    coverage density; force shadow/reflection/GI proxy tier separately;
+    freeze transition weight to inspect/blend between N and N+1; lock
+    quality budget. Freeze is comparison/test view state saved with the
+    workspace/comparison condition, not canonical data.
+\end{itemize}
+
+\subsection{Compare representations and inspect transition zones}
+
+\begin{itemize}
+  \item \textbf{Compare representations}: split viewport or side-by-side
+    labelled slots with the same plant/seed/stage/environment/camera but two
+    frozen policies (e.g.\ R0 SDF vs R1 Simplified vs R4 impostor; cork oak vs
+    olive vs maritime pine policies at the same projected error; shadow proxy
+    on/off). \emph{Transition scrub} moves the camera/error across a chosen
+    threshold while freeze is off, stepping or playing a deterministic path;
+    shows active tier, weights, and cancellation/overlap bands. A difference/
+    overlay view can show silhouette/coverage deltas (using captured masks or
+    Lab readouts), never a fabricated quality score.
+  \item \textbf{Inspect transition zones}: viewport overlay shells/zones drawn
+    at active thresholds around the selected object/chunk (actual policy
+    values, not invented radii): card projected-size thresholds, SDF
+    cluster/envelope boundary, impostor/cluster hand-off band, proxy-template
+    error thresholds (primary/shadow/reflection as separate colours), chunk
+    boundaries and cluster halos. Show the overlap band and dither/coverage
+    weight; flag if both representations are simultaneously active outside
+    the bounded band or if a gap occurs. Boundary debug cubes/chunk outline
+    reuse existing octree/debug overlay style.
+  \item \textbf{Representation comparison readouts}: silhouette IoU/coverage
+    ratio, identity signature deltas, card/cluster/leaf/instance counts
+    emitted vs drawn, triangle/primitive counts, atlas/template bytes; label
+    static counts vs measured values.
+\end{itemize}
+
+\subsection{View foliage density and conservation}
+
+A colour overlay and tabular readout compares canonical expected coverage/
+moment stats with the active tier's projected coverage and rendered mask:
+\begin{itemize}
+  \item screen coverage $C(d)$, canonical $C_{\mathrm{canon}}$, ratio $R_C$,
+    interior gap fraction, height/coverage distribution, species mix,
+    seasonal palette; per plant/cluster/patch/stand and aggregated over the
+    camera;
+  \item counts per representation: canonical leaves/cards/cells/clusters,
+    emitted cards/cells, drawn cards (after rank/frustum/fade), ground cell
+    elements/occupied patches, proxy instances, stand/cluster summaries;
+    deterministic thinning factor/rank budget and coverage compensation
+    factors;
+  \item heatmap of coverage error/thinning across the viewport (Lab overlay/
+    exported PNG/CSV), with the same identity-before-LOD and no-reseeding
+    assurances visible. Density tiers (distant coverage/aggregate) show their
+    moment match to canonical; warnings if $R_C$ leaves the calibrated band.
+  \item For ground cover, show species/stage/litter/moss/lichen cover fractions
+    and clump patchiness metrics across the five bands; for forest stands,
+    show species mix, canopy closure, height distribution and deadwood
+    summaries from Task~06 snapshots vs rendered tier.
+\end{itemize}
+
+\subsection{Display GPU cost and workload}
+
+Use the existing \code{GpuProfiler::Times} pass buckets (octree
+traversal/shading, solid, cards, impostors, vegetation, SDF, post, cull,
+CPU update/record) and add/read botanical workload counters where available:
+SDF proxy/template instances, active template LODs/blends, root/proxy
+counts, ray-march steps/field evals/nodes (from telemetry counters or
+measured pass times), card/cell instances emitted/drawn, shadow proxy work,
+overlap-band instances, cache sizes/hits, LOD histogram. Distinguish static
+geometry counts from measured GPU/CPU timings and identify which pass/tier
+each timing covers; a copy/export action writes a machine-readable snapshot
+(build/hash/scene/camera/preset/timings/counters) into the configured log
+directory (Task~09/10 convention). No claim of per-plant isolated cost unless
+measured in an isolated capture. The panel also reports whether a tier is
+using SDF proxy templates, impostor, aggregate or fallback and why (e.g.\
+compression disabled/root budget).
+
+\subsection{Test individual species and dense forest scenes}
+
+\begin{itemize}
+  \item \textbf{Individual species mode}: select any of the 30 botanical
+    species (plus real non-tree profiles from Task~07), age/growth stage,
+    seed, season/phenology, material profile, and a single-plant lab layout on
+    the existing ground slab; view distance sweep (near/mid/far with fixed
+    height-relative cameras such as $0.5H,1H,2H,4H,8H$ plus policy thresholds
+    \target{}); freeze/compare representations; inspect identity features
+    (cork oak trunk/crown, olive twist/sparse crown, pine tiers/bare bole,
+    fern fronds, etc.) and verify data-driven policy differences.
+  \item \textbf{Dense forest mode}: load a fixed forest patch/community from
+    Task~06/Task~07 with deterministic seed, species mix and density; use
+    fixed camera paths (static, dolly, pan, strafe, chunk crossing) and
+    switch LOD policy, quality budget and shadow/reflection toggles; monitor
+    GPU buckets/load, LOD histogram, coverage conservation, chunk boundary
+    overlay, shadow stability and transition bands; run deterministic
+    regenerate/compare snapshots with background job progress/cancel
+    (Task~06 workflow). Dense forest scenes include existing forest benchmark
+    setups (e.g.\ \code{bench_forest_scaling.sh} classes) and mixed
+    vegetation/ground cover workloads from Task~10.
+  \item \textbf{Diagnostic snapshots and reproducibility}: every freeze/
+    compare/capture records scene/document hash, species/seed/age, camera
+    pose/FOV/resolution, quality preset, policy/threshold state, build and
+    hardware; logs/captures stay under \code{logs/<task>/}; no fabricated
+    screenshots or metrics.
+\end{itemize}
+
+%=============================================================================
+\section{Implementation phases}
+\label{sec:phases}
+%=============================================================================
+
+The work is staged in eight phases (L0--L7) aligned with the companion
+programme: Task~02 Phase~8 (wind/LOD/export/budgets), Task~03 M5 (LOD/impostor
+parity), Task~04 Phase~7/8, Task~05 Phase~7 (LOD handoff and benchmark), Task~06
+Phase~6 (large-world LOD/cache), Task~07 LOD sections, Task~09 LOD
+diagnostics and Task~10 validation. Every phase keeps existing/default
+behaviour unchanged unless explicitly enabled, updates folder README/API,
+handbook/specs and tests in the same implementation change, and is verified
+in Maximum graphics quality when GPU paths are exercised. No phase introduces
+QEF/Marching Cubes/Surface Nets/Dual Contouring/mesh reconstruction or a
+photographic leaf atlas in the layered botanical path.
+
+{\scriptsize
+\begin{longtable}{L{0.5cm}L{2.3cm}L{5.1cm}L{4.1cm}L{2.2cm}}
+\caption{Task~08 implementation phases and exit gates.}
+\label{tab:phases}\\
+\toprule
+\textbf{\#} & \textbf{Phase} & \textbf{Deliverables} & \textbf{Exit gate} &
+\textbf{Legacy protection}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{\#} & \textbf{Phase} & \textbf{Deliverables} & \textbf{Exit gate} & \textbf{Legacy protection}\\
+\midrule
+\endhead
+L0 & Contracts, instrumentation and baseline harness &
+Vulkan-free LOD/identity/coverage/policy types (one per header under the
+landed \code{src/world/botanical/} seam, no duplicate enums); policy registry
+defaulting to current behaviour; deterministic selection API stub; coverage
+stat extraction; workload counters (LOD histogram, card/cell emitted/drawn,
+shadow proxy counts, chunk/root fallback) and diagnostic snapshot writer;
+Task~10 workload hooks; fresh baseline measurements on fixed host (W1--W7
+subset). &
+CPU contract/determinism tests pass; default selection reproduces existing
+thresholds/behaviour; baseline logs archived; no visual change; existing
+tests unchanged. &
+Default policy = legacy path; no runtime rebuilds.\\
+L1 & Unified selection core, hysteresis and boundary rules &
+Shared screen-space error/footprint selector reusing
+\code{SdfLodSelector} formulas; per-view-role budgets; species policy
+multiplication; hysteresis/dwell; chunk/element ownership and
+\code{boundaryConsistent} halo rules; per-layer \code{BotanicalBranchLod}/
+\code{BotanicalRootLod}/\code{BotanicalLeafDistribution} mapping. &
+CPU tests for monotonic selection, hysteresis asymmetry, boundary
+consistency, determinism; no selection change by default; no engine
+rebuild on selection; camera/chunk view-state tests pass. &
+Legacy thresholds preserved via policy defaults.\\
+L2 & Identity signatures and coverage metrics &
+\code{BotanicalIdentitySignature}, \code{BotanicalCoverageStats} extraction
+for plants/clusters/stands/ground patches; envelope/moment fitting
+utilities; CPU comparison metrics (silhouette/coverage/moment estimates);
+per-species policy validation for required taxa (cork, olive, pine, fern,
+grass; plus all 30 supported policies). &
+Identity/coverage CPU tests; policy validation rejects generic substitutions
+for named species; deterministic repeats; no renderer change. &
+Canonical data/caches untouched.\\
+L3 & SDF multi-scale structures and proxy templates &
+R3 \code{BotanicalSdfProxyTemplate} builder from pruned branch capsules +
+species crown envelopes; template LOD descriptors/error/evaluation reuse
+\code{SdfTemplateLod}/compression template/LOD GPU path where enabled;
+instance/identity records and conservative motion bounds; shadow proxy
+template foundation; fallback path when compression/root budget unavailable. &
+Partition/zero-set equivalence and bounds tests; template error/determinism
+tests; Maximum validation of proxy rendering; SDF traversal/render cost
+counters; root/node cap logs; no QEF/mesh symbols. &
+Near R2 path untouched; proxy enabled only by policy.\\
+L4 & Foliage density conservation and continuous transitions &
+Continuous rank/card retention + size/coverage compensation; SDF leaf cell/
+distribution thinning; species cluster envelope coverage calibration;
+procedural/legacy card and impostor material/coverage parity; deterministic
+dither/overlap band for cross-representation; SDF template LOD blend
+integration; anti-pattern checks; density/debug counters. &
+Projected coverage $R_C$, silhouette, popping and overdraw tests in fixed
+sweeps; no gaps across thresholds; no long double representation; Maximum
+captures; deterministic repeat. &
+Legacy card/impostor mode remains switchable.\\
+L5 & Ground cover, clusters, stands and chunk-level selection &
+Task~07 five-band policy under the unified selector; Task~06 cluster/stand
+aggregate representations and statistical moments; chunk-level LOD state,
+halo boundary blending, LRU cache/streaming hooks, background prefetch;
+biome-level R7 coverage layers into terrain/solid material; frustum role
+masks; optional measured chunk occlusion experiment. &
+Chunk boundary/seam tests and deterministic serial/parallel equality; LOD
+moment/coverage conservation; no density thinning at distance; cache/eviction
+tests; memory/CPU/GPU measurements recorded. &
+Default static forest path unchanged until enable flag; legacy ground cover
+mode untouched.\\
+L6 & Lighting, shadow, reflection and GI coordination &
+Per-view root/proxy visibility masks (primary/shadow/reflection/GI/
+volumetric); shadow proxy roots/templates LOD policy; canopy shadow envelope/
+transmittance; shared botanical lighting/material response across all tiers;
+AO/impostor average parity; cloud/atmosphere/aerial-perspective consistency;
+water reflection/GI/volumetric proxy integration. &
+Shadow stability (no pop/crawl), primary/secondary consistency captures,
+no tree disappearing from shadows when visual tier changes, validation clean
+in Maximum mode; lighting/colour continuity metrics. &
+Existing single-path lighting remains for legacy scenes; new shared contract
+is opt-in/Layered path.\\
+L7 & Botanical Lab diagnostics, validation, benchmarks and gated rollout &
+LOD overlay, freeze, compare/transition scrub, density view, cost/workload
+readouts; single-species and dense-forest test modes aligned with Task~09;
+L1--L9 and W1--W7 benchmark scripts/results; Task~10 thresholds calibrated;
+documentation/handbook updates; default policy rollout gates and rollback. &
+All CPU/GPU tests pass; all acceptance gates in Section~\ref{sec:acceptance}
+met or explicitly renegotiated with measured evidence; validation layers
+clean; no warnings; docs updated; deterministic captures and logs archived. &
+Rollback flag restores previous thresholds/representations; legacy path
+available and regression-tested.\\
+\bottomrule
+\end{longtable}
+}
+
+%=============================================================================
+\section{Benchmarks and acceptance criteria}
+\label{sec:benchmarks}
+\label{sec:acceptance}
+%=============================================================================
+
+\subsection{Test scenes and camera protocols}
+
+All scenes use deterministic seeds, fixed sun/weather/clock (cloud time
+frozen where temporal stability is measured), fixed resolution (1280$\times$720
+unless a resolution sweep is the subject), Maximum graphics quality as the
+primary verification path, and several process repetitions per Task~10. Test
+scenes required by this task and their mapping to Task~10 workloads S/W are:
+
+{\scriptsize
+\begin{longtable}{L{2.4cm}L{4.5cm}L{3.9cm}L{3.4cm}}
+\caption{Required Task~08 validation scenes and what they exercise.}
+\label{tab:scenes}\\
+\toprule
+\textbf{Scene} & \textbf{Setup / content} & \textbf{Cameras / motion} &
+\textbf{Primary measurements}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Scene} & \textbf{Setup} & \textbf{Cameras} & \textbf{Measurements}\\
+\midrule
+\endhead
+One detailed tree &
+Single tree of each required architecture (cork oak, olive, maritime pine;
+plus fern/grass representative for F), all five stages or age brackets, fixed
+seed; near SDF/product/card and shadow proxy; single ground contact. (W1/W6) &
+Static close/mid cameras; height-normalised distance sweep through policy
+thresholds; forward and reverse dolly; shadow-only low-sun variant. &
+Identity (L1), silhouette/coverage, tier changes (L3), SDF steps/bounds/cost
+(L7), GPU time (L8), memory (L9), shadow stability (L4).\\
+Mixed vegetation &
+Fixed plot combining the required tree species, shrubs/ferns, grass/ground
+cover (S4/Task~10 W2, W4/W5) at defined age mix; fixed environment. &
+Ground-level and overview static cameras; deterministic pan/strafe; near/far
+LOD sweep; seasonal/wind frozen vs active. &
+Coverage conservation (L2), representation hand-offs, ground bands, GPU pass
+buckets (cards/impostors/SDF/veg), memory, temporal coherence (L5).\\
+Dense forest &
+Fixed forest plot at defined density classes (following the forest-scaling
+harness or Task~10 W3 synthetic plot); nine-layer or species-mix forest with
+Task~06 snapshot/placement; long-distance forest views included. &
+Static overview/horizon long-distance views; camera paths across near/mid/far
+rings and chunk boundaries; near-to-far and far-to-near sweeps. &
+GPU time/pass buckets, node/root table use, proxy instance counts, shadow
+proxy cost, coverage/density drift (L2), chunk seams (L6), shadow stability
+(L4), memory (L9).\\
+Grass and ground cover &
+Fixed area with SDF grass/flowers/ground cover (Task~07 bands if enabled),
+multiple density profiles and species community, fixed season; ground-level
+camera; include ferns/grass communities. &
+Low ground-level dolly/turn; distance sweep across the five bands; season/
+wind frozen vs active. &
+Ground coverage conservation, species/stage mix, band transitions, overdraw/
+element counts, SDF/vegetation pass cost, temporal stability and pattern
+repetition checks.\\
+Long-distance forest views &
+Fixed forest/landscape camera looking across the biome to horizon; fog/
+atmosphere and cloud shadow active; R6/R7 canopy coverage. &
+Static and slow pan/zoom; season/time-of-day optional fixed variants. &
+Coverage/height/palette continuity R6$\to$R7; no visible thinning/tiling;
+atmosphere/aerial perspective consistency; shadow macro stability; GPU cost
+with vegetation on/off.\\
+Moving cameras &
+Same mixed forest/dense forest scenes with deterministic paths
+(\code{dolly}, \code{pan5}, \code{pan60}, \code{strafe}, chunk crossing;
+Task~10 protocol); 60\,Hz nominal fixed timestep, $\ge 120$ frames covering
+forward/reverse sweeps. &
+All policy thresholds crossed; static noise-floor reference included. &
+Popping energy (L3), temporal coherence/shimmer (L5), hysteresis asymmetry,
+chunk boundary continuity (L6), shadow LOD stability (L4), GPU/CPU frame
+stats.\\
+Shadow transitions &
+Fixed tree/forest views with fixed sun angle/elevation (cloud clock frozen);
+near tree SDF shadow vs shadow proxy handoff; impostor-on/shadow-proxy-on
+vs off; sun near horizon/low angle variant. &
+Static stress plus slow camera/LOD crossing thresholds; shadow mask capture/
+classified region comparison. &
+Shadow mask IoU/temporal flicker (L4), shadow stability at handoff, cost of
+shadow proxies, no tree-shadow gap when visual representation becomes
+impostor.\\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Metrics and instrumentation}
+
+Use the Task~10 L1--L9 metric definitions and W1--W7 workload protocol.
+Task~08-specific instrumentation must capture:
+{\scriptsize
+\begin{longtable}{L{3.2cm}L{5.2cm}L{4.2cm}L{2.1cm}}
+\caption{Measurements required by Task~08. All numeric gates are targets
+until calibrated.}
+\label{tab:metrics}\\
+\toprule
+\textbf{Quantity} & \textbf{Definition / source} & \textbf{Acquisition} &
+\textbf{Gate class}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Quantity} & \textbf{Definition} & \textbf{Acquisition} & \textbf{Gate}\\
+\midrule
+\endhead
+Visual stability (L1--L6) &
+Silhouette IoU/boundary; coverage ratio/gap fraction; popping step energy;
+shadow flicker; shimmer; chunk seam metrics. &
+Deterministic captures/masks on fixed sweeps per Task~10 protocol;
+CPU comparison tools. &
+Target bands (L1--L6).\\
+GPU time (L8) &
+\code{[Bench]} \code{gpu}, median/p95 and pass buckets (traversal, solid,
+shade solid, cards, impostors, veg, SDF, post, cull); per-view shadow/
+reflection proxy cost if measurable. &
+\code{VULKAN_BENCH_REPORT=1}, ready-frame window (e.g.\ 60+ frames), same
+host/build/scene/baseline, $\ge 5$ process repeats, \code{[Bench]} parsing
+and \code{check_bench_log.py}. &
+Same-host relative budget.\\
+CPU time & Generation/stamp/bake/card/template build wall time; per-frame
+\code{cpu_update}/\code{cpu_record}; no per-frame CPU vegetation selection/
+allocation (target: selection/culling at chunk/GPU/coarse cached). &
+Standalone CPU drivers for build phases; bench logs for frame; phase timers. &
+No per-frame rebuild; relative budget.\\
+Memory (L9) &
+Peak RSS; GPU/estimated bytes for octree table, atlases, cards, SDF proxy/
+template/instance buffers, shadow proxies, texture arrays; unique asset/
+instance counts; cache hit/eviction stats. &
+\code{/usr/bin/time -v}, engine buffer/atlas logs, allocator/counter stats;
+estimates clearly marked. &
+No unexplained regression; streaming reclaims; shared caches not duplicated.\\
+Ray-march workload (L7) &
+SDF node visits, field evaluations, march steps/iters, LOD stops, child skips,
+ray counts; per-tier/proxy cost; bounds/traversal stats. &
+Telemetry-only stats shader counters (when available), benchmark pass
+attribution, CPU sampler/grid tests for SDF evaluation cost. &
+To verify: cost decreases or stays bounded with coarsening; proxy/shadow
+ray cost reported separately; target far-tier cost lower than near
+reference.\\
+Overdraw / duplicate geometry &
+Active card/cell/element counts emitted/drawn; overlap-band simultaneous
+representation counts; SDF/leaf element loop counts per sample; projected
+coverage overlap/overdraw estimate (card instances $\times$ covered pixels or
+instrumented counters/heatmaps). &
+Renderer counters (emitted/drawn/visible), Lab/LOD histogram, optional
+offline overdraw heatmap using existing diagnostic dumps/scripts. &
+Overlap band bounded; far counts decrease; no long double rendering.\\
+Density conservation (L2) &
+Projected coverage ratio $R_C$, interior gap fraction, height/coverage
+moments, species/stage mix, ground tile cover fractions. &
+Mask/coverage captures + CPU canonical stats; per-species and aggregate. &
+Target band (calibrate).\\
+Identity preservation &
+Identity signature deltas, silhouette/trunk/crown ratios, colour palette
+distances, species distinctness. &
+CPU signature comparisons + masked captures; per-species sweeps. &
+Target bands; generic substitution fails.\\
+Determinism & Repeat-run hashes/pixels (static frames), deterministic
+selection across repeats/threads/chunk orders; same seed/ID across tiers. &
+Repeat runs; unit tests; hash logs; reverse camera sweep. &
+Exact repeat equality (within declared GPU tolerance).\\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Measurement protocol and non-invention rules}
+
+Measurements follow Task~10's protocol: record hardware/driver/build
+type/flags/commit/pipeline-cache state, resolution, graphics quality, scene/
+seed/settings hashes and background state; use the same host/build/scene/
+baseline for comparisons; use \code{VULKAN_BENCH_EXIT_AFTER} with a stated
+ready-frame window and reject mismatched frame counts; run at least five
+process repetitions and report all runs/median/IQR/p95; never mix
+validation/GPU-assisted timed runs; discard timing runs with validation
+errors, missing captures or fallback-path changes; keep all raw logs under
+\code{logs/<task>/} (not beside sources). No number in this document is a
+Task~08 measurement. \code{make -j8 debug} builds and Maximum-mode validation
+are required at implementation time (per \fpath{AGENTS.md}); this docs-only
+task ran no app/build.
+
+\subsection{Acceptance gates (hard gates and proposed targets)}
+
+\paragraph{Hard gates (must all hold at implementation acceptance).}
+\begin{enumerate}
+  \item \textbf{No forbidden reconstruction/photo foundation}: no QEF/
+    Marching Cubes/Surface Nets/Dual Contouring/triangle-mesh reconstruction
+    in the botanical LOD path; no photographic leaf atlas dependency in the
+    new layered botanical path; legacy compatibility paths remain isolated.
+  \item \textbf{Determinism}: identical inputs/seeds/views produce identical
+    selection/placement/template hashes and static captures; tier changes
+    never mutate canonical growth/layer/snapshot caches or placements; no
+    per-frame RNG/wall-clock LOD.
+  \item \textbf{SDF and bounds correctness}: proxy/leaf/envelope SDFs are
+    conservative, wind-expanded bounds never clip, LOD-locked shadow contract
+    preserved, no NaNs/validation errors; SDF-first path intact.
+  \item \textbf{Identity}: every required species passes identity/silhouette
+    checks at all supported tiers; no generic template substitution for named
+    species where identity features are visible; species remain distinct.
+  \item \textbf{No density collapse or visible gaps}: coverage ratio does not
+    drop monotonically with distance and stays within calibrated bands;
+    transition bands show no frame-to-frame popping/holes; shadow proxy keeps
+    tree shadows coherent when visual roots hide; no long double
+    representation/overdraw outside bounded overlap.
+  \item \textbf{No canonical rebuilds on LOD}: LOD/freeze/compare/Lab actions
+    are view-only; caches/templates/atlases rebuild only on content/material/
+    config/hash changes; background/async publication and deferred destruction
+    rules preserved.
+  \item \textbf{Validation \& documentation}: Maximum graphics mode validation
+    (Khronos + synchronization layers; GPU-assisted when available) clean; no
+    new compiler warnings; README/API/spec/handbook updates; evidence logs
+    under \code{logs/<task>/}.
+\end{enumerate}
+
+\paragraph{Proposed quantitative targets (to calibrate in Task~10; not
+measurements).}
+\begin{itemize}
+  \item Silhouette IoU and boundary distance: target $\ge$ calibrated L1
+    threshold at each transition for each species (Task~10 sets values after
+    reference capture); identity ratios (crown width/height, crown base,
+    trunk fraction) within calibrated tolerance.
+  \item Coverage conservation: $R_C$ target within $0.90$--$1.10$ of canonical
+    at matched projected size (tightened per species where sparse/airy
+    identity requires); interior gap fraction/height moments within calibrated
+    tolerance; no systematic downward trend across any sweep.
+  \item Transition continuity: popping metric at/below the same-camera
+    frame-to-frame baseline noise floor target (L3); transition transient
+    duration bounded by the configured overlap band; reverse-sweep hysteresis
+    asymmetric but bounded; no visible double image.
+  \item Shadow stability: shadow-mask IoU/temporal flicker targets at
+    threshold crossings; no static-scene shadow crawl above noise floor;
+    monotonic shadow-cost decrease when shadow LOD coarsens.
+  \item Overdraw/work: card/cell emitted/drawn counts decrease monotonically
+    as tiers coarsen; overlap-band-active instance count bounded by a policy
+    cap (target: only elements inside the bounded band); no long-range
+    double representation; SDF ray-march steps/field evals/bounds cost
+    decrease or stay bounded when switching to proxies; global caps unchanged.
+  \item Performance: matched same-host/baseline regression budgets per Task~10
+    (e.g.\ proposed $+5\%$ frame/CPU/memory for W1--W6, chunk/load $+10\%$
+    target; no universal millisecond targets); candidate must meet or
+    explicitly renegotiate with measured evidence in the Task~10/GpuProfiler
+    buckets. LOD must measurably reduce far-distance cost vs full detail
+    (e.g.\ per-LOD GPU/pass cost and SDF workload monotonic, target decline
+    recorded per tier).
+  \item Memory: no per-instance template/atlas duplication; template/instance/
+    shadow-proxy buffers bounded and reported; atlases shared per unique
+    model; cache eviction reclaims; proposed target no worse than existing
+    per-model/heap budgets or explicit measured budget.
+  \item Ground cover: species/stage/litter cover fractions continuous across
+    bands; natural patch/clump distribution preserved (no uniform scatter or
+    regular tiling, Task~07/Task~10 tests); no individual grass cards beyond
+    configured budgets.
+  \item Diagnostics/tooling: Lab can freezes/compares/visualises all
+    supported tiers, species and dense forest; readouts match measured
+    counters/timings; snapshots reproducible and archived; unsupported
+    controls clearly disabled.
+\end{itemize}
+
+\subsection{Historical and contextual evidence}
+
+Only the existing historical/source facts in Section~\ref{sec:existing} (card
+dropping, forest scaling, atlas/node record sizes) are quoted in this report.
+They are \emph{not} re-measured here and must not be used as Task~08
+acceptance results. Task~08's own performance and quality gates are unrun
+targets until implementation and Task~10 execution produce fresh logs.
+
+%=============================================================================
+\section{Risks, assumptions and open decisions}
+\label{sec:risks}
+%=============================================================================
+
+{\scriptsize
+\begin{longtable}{L{3.0cm}L{5.1cm}L{6.0cm}}
+\caption{Risks, assumptions and mitigations for multi-scale botanical LOD.}
+\label{tab:risks}\\
+\toprule
+\textbf{Risk / assumption} & \textbf{Consequence} & \textbf{Mitigation / decision rule}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Risk / assumption} & \textbf{Consequence} & \textbf{Mitigation}\\
+\midrule
+\endhead
+All targets unmeasured until implementation. & Risk of overfitting thresholds
+before real captures or claiming unverified speedups. & Every value labelled
+\target/\requiresmeas; Task~10 calibration on fixed host/scenes/repetitions;
+gates revised only with logged evidence.\\
+Concurrent shared-worktree drift. & Source symbols/API change concurrently. &
+Baseline recorded; re-audit source at each implementation phase; extend
+additive seams; do not assume proposed names exist; legacy/default-preserving
+gates.\\
+SDF compression/root budget limits. & Proxy template path may be unavailable
+(disabled compression) or exceed root/node caps; trees may not fit proxy roots. &
+Phased fallback (existing SDF + impostor + canopy shadow); log explicit
+fallback; measure compression-on path vs defaults; keep near ring smaller
+rather than unbounded roots; no silent downgrade.\\
+32-root limit and per-view masks. & Extending hiddenRootMask into per-view role
+masks changes push constants/shader ABI and could break existing passes if
+inconsistent. & Version/align CPU/GPU constants; update shader API docs and
+tests; keep \code{hiddenRootMask} all-view hide semantics; validate every view
+in Maximum; measure added state cost; fall back to existing all-view behavior
+only when proxy not enabled.\\
+Shadow proxies mismatch primary silhouette or add cost. & Visible shadow
+popping/holes; shadow raymarch cost grows. & Coarse capsule+canopy envelope
+with transmittance calibrated to coverage; shadow-specific LOD bias/hysteresis;
+bounded budgets; L4 stability gates; measure per-pass.\\
+Density compensation distorts leaf/clump scale. & Oversized/unnatural leaves
+or ground cover patches. & Clamp size compensation by species identity bounds;
+prefer earlier switch to envelope/patch/surface with matched coverage; measure
+hostile species (large-leaf tropical, sparse olive).\\
+Overdraw in cross-representation overlap. & Both representations render in
+band; GPU cost/flicker. & Bounded narrow band; complementary per-pixel dither
+(one writes); shadows shared; counts instrumented; no long double rendering;
+reject secondary impostor atlas tier until measured.\\
+Botanical procedural materials/growth still landing. & New leaf primitives,
+procedural cards, surface bindings, growth checkpoints may not exist at early
+phases. & LOD contracts work with existing SDF leaf cluster/cards/impostor
+first via legacy fallback; procedural representation enters when Task~02/03/
+04 phases land; never require the new material path to test selection.\\
+Species identity metrics are new. & Calibrated thresholds may reject valid
+stylised vegetation or accept generic forms. & Build provisional reference
+envelopes via Task~10; validate on all 30 species and worked examples; expose
+per-species overrides; distinguish invariant order from tunable tolerance.\\
+Chunk streaming/forest snapshots unavailable initially. & Can't reduce
+node-table wall or support arbitrary large worlds at first. & Phase L5 is
+gated on Task~06 chunk/cache implementation; until then use static layers +
+policy selection; measure at existing 7,200/15,000-tree scale; do not claim
+streaming before it exists.\\
+Occlusion/Hi-Z traps. & Dropping shadows/reflections or popping if occlusion
+is misused. & Start without vegetation occlusion; optional chunk-level
+conservative test only after measured benefit; separate per-view visibility;
+never use camera occlusion for secondary views.\\
+Deterministic budgets vs adaptive quality. & Wall-clock adaptive LOD breaks
+offline reproducible captures. & Use deterministic per-view/per-species error/
+instance budgets; no frame-time-dependent selection; document any future
+adaptive option as non-default and capture-safe only.\\
+Wind/season coupling. & Phase/amplitude/gaps across LOD handoff; bounds clip. &
+Use Task~05 shared field/pose/phase and identity seeds; bounds include
+displacement/snow; LOD tests under frozen and active wind/season; no octree
+warping; canopy proxy shadows/wind matched.\\
+Ground-cover coverage vs natural patchiness. & Uniform scatter or distance
+thinning breaks species communities. & Task~07 coherent fields/Poisson-disc
+and species descriptors; coverage/fraction conservation; anti-lattice/repeated
+pattern checks; no individual cards for far ground.\\
+Legacy compatibility. & Existing scenes, tests, v2 documents and default
+profiles change. & Default policy = legacy thresholds; feature-gated proxy/
+shadow/continuity paths; run existing vegetation/tree/grass tests as
+regression; document migration/rollback.\\
+No Task~08 measurements. & Report could be mistaken for implemented results. &
+All targets explicitly labelled; only historical/source facts quoted;
+implementation phases log fresh evidence; PDF is compiled only.\\
+\bottomrule
+\end{longtable}
+}
+
+\paragraph{Open decisions.}
+(1) Whether botanical R3 proxy templates use the SDF compression scene-root
+path directly or a separate proxy root/def path (depends on measured
+compression/root-budget cost and scene availability). (2) Exact per-species
+thresholds/coverage tolerances and whether SDF leaves vs procedural cards
+remain strictly explicit modes (Task~05) while cross-representation overlap
+is used only for impostor/cluster/aggregate. (3) Shadow-proxy implementation
+choice: compressed template instances vs dedicated coarse capsule/envelope
+root per layer (cost/capacity). (4) Largest acceptable overlap-band width and
+dither pattern (screen-anchored vs world-stable hybrid) measured for L3/L5.
+(5) Whether ground-cover far bands use SDF proxy envelopes vs procedurally
+generated impostors/surface layers per morphotype and density. (6) Whether
+star/stand aggregate representations are baked impostor card sets or
+procedural canopy layers driven by Task~06 moments. None of these alters the
+identity, coverage, determinism, SDF-first or no-reconstruction contracts.
+
+%=============================================================================
+\section{Proposed contracts and data model}
+\label{sec:contracts}
+%=============================================================================
+
+The following logical contracts are illustrative, not existing code. They
+follow the repository one-public-type-per-header rule, Vulkan-free ownership
+in the botanical/geometry domain, renderer/GPU types in the render domain and
+explicit dependencies. Existing base layouts (\code{SdfDefinition} 48\,B,
+\code{SdfInstance} 96\,B, \code{SdfMaterial} 96\,B, \code{FoliageInstance}
+80\,B, \code{ProceduralTextureParamsGpu} 288\,B, octree one-int-per-vertex)
+stay unchanged; new data is sidecar tables/ids.
+
+\begin{lstlisting}[language=C++]
+// LOD policy / identity / coverage (Vulkan-free, under src/world/botanical/)
+enum class BotanicalViewRole : uint32_t { Primary, Shadow, Reflection, GI,
+    Volumetric, Count };
+enum class BotanicalLodTier : uint8_t { R0, R1, R2, R3, R4, R5, R6, R7, Count };
+enum class BotanicalRepresentation : uint32_t {
+    SdfDirect, SdfProxyTemplate, LeafCard, LeafClusterEnvelope,
+    GroundPatchSdf, ImpostorAtlas, ClusterAggregate, StandAggregate,
+    BiomeCoverage, LegacyAtlas, Count };
+
+struct BotanicalLodSelection {
+    BotanicalRepresentationIdentity identity;
+    BotanicalLodTier visualTier = BotanicalLodTier::R2;
+    BotanicalLodTier shadowTier = BotanicalLodTier::R3;
+    BotanicalLodTier reflectionTier = BotanicalLodTier::R3;
+    BotanicalLodTier giTier = BotanicalLodTier::R4;
+    BotanicalLodTier volumetricTier = BotanicalLodTier::R3;
+    std::uint32_t templateLod = 0;
+    std::uint32_t templateLodFine = 0;
+    float coarseWeight = 0.0f;       // SDF blend or cross-dither weight
+    float projectedErrorPx = 0.0f;
+    float coverageRatio = 1.0f;
+    float hysteresisState = 0.0f;
+    std::uint32_t flags = 0u;        // frozen, fallback, proxy available...
+};
+
+struct BotanicalChunkLodState {       // deterministic view state; not canonical
+    std::uint64_t chunkKey = 0;
+    std::uint64_t canonicalContentHash = 0;
+    std::uint32_t policyHash = 0;
+    std::uint32_t lodHistogram[8] = {};
+    float boundaryBlendWeight = 0.0f;
+    std::uint32_t flags = 0u;
+};
+\end{lstlisting}
+
+\paragraph{Selection flow.}
+\begin{enumerate}
+  \item Canonical layer/chunk content is built (Task~02/04/06/07, cached by
+    content hash) with branch/root/leaf/ground LOD primitives and
+    \code{BotanicalCoverageStats}/\code{BotanicalIdentitySignature}.
+  \item The view's camera/quality/role state and species policies compute
+    \code{BotanicalLodSelection} per element (CPU coarse level and/or GPU
+    compute for instanced/card/proxy subsets) with projected error/footprint,
+    hysteresis, boundary consistency and per-role budgets.
+  \item Render paths consume the selection:
+    \begin{itemize}
+      \item SDF direct octree layers add per-view role visibility and
+        conservative bounds; SDF proxy templates select
+        template/LOD/blend via existing \code{SdfLodSelector}/GPU fields.
+      \item Leaf clusters/cards/ground cells apply continuous retention/
+        coverage compensation and deterministically choose envelope/impostor/
+        surface at their band; overlap uses complementary dither.
+      \item Impostors/aggregates/canopy layers are selected by the same
+        decision; their material/coverage/lighting averages match canonical.
+      \item Shadow/reflection/GI/volumetric loops read role visibility and
+        proxy/shadow LOD selections; shared lighting/material helper evaluates
+        the same response.
+    \end{itemize}
+  \item Diagnostics record selection/weights/counters; none of the selection
+    returns into canonical caches or placement.
+\end{enumerate}
+
+\paragraph{File/module placement (proposed, consistent with landed core).}
+One public type per header under the existing botanical seam
+(\fpath{src/world/botanical/}, e.g.\ \code{BotanicalLodPolicy.hpp},
+\code{BotanicalIdentitySignature.hpp}, \code{BotanicalCoverageStats.hpp},
+\code{BotanicalLodSelection.hpp}, \code{BotanicalChunkLodState.hpp},
+\code{BotanicalSdfProxyTemplate.hpp}) with Vulkan-free builders/tests;
+renderer-side glue in existing tree/foliage/SDF/octree/vegetation renderers and
+shaders under \fpath{shaders/includes/botanical/} and
+\fpath{shaders/includes/octree/}; diagnostics in Task~09's Lab controller/model
+and shared debug views; tests under \fpath{tests/} with scripts under
+\fpath{scripts/} and logs under \fpath{logs/<task>/}. No parallel folder for
+existing systems and no duplicate layer enum/seed/invalidation types.
+
+%=============================================================================
+\section{Source reference index}
+\label{sec:references}
+%=============================================================================
+
+\paragraph{Existing source verified for this report.}
+\begin{itemize}
+  \item Octree/raymarch/SDF compression:
+    \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp};
+    \fpath{src/world/scenes/LocalScene.cpp};
+    \fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+    \fpath{RaymarchShadow.glsl}, \fpath{OctreeRaymarchTrace.frag},
+    \fpath{OctreeRaymarchShade.frag},
+    \fpath{OctreeRaymarchTelemetry.frag};
+    \fpath{shaders/includes/octree/SdfCompression.glsl};
+    \fpath{src/geometry/octree/compression/SdfLodSelector.*},
+    \code{SdfLodBlend.hpp}, \code{SdfTemplateLod.hpp},
+    \code{SdfCompressionConfig.*}, \code{SdfCompressedOctree.*},
+    \fpath{gpu_types/SdfCompressedGpuLod.hpp}; \fpath{docs/sdf_compression.md}.
+  \item Trees/botanical core:
+    \fpath{src/world/trees/TreeGenerationLod*},
+    \fpath{TreeGenerationLodSettings.hpp}, \fpath{TreeHandler.*},
+    \fpath{TreeGeometry.*}, \fpath{TreeParameters.hpp},
+    \fpath{TreeBiomeCatalog.hpp}, \fpath{TreeBiomeFamily.hpp},
+    \fpath{species/TreeSpeciesProfile.hpp}, \fpath{TreeSpeciesRegistry.cpp};
+    \fpath{src/world/botanical/BotanicalBranchLod.*},
+    \code{BotanicalRootLod.*}, \code{BotanicalLeafDistribution.*},
+    \code{BotanicalBranchHierarchy.*}, \code{BotanicalRootSystem.*}
+    (concurrent worktree addition, read as input contract).
+  \item Foliage/cards/impostors:
+    \fpath{src/render/passes/foliage/FoliageRenderer.*};
+    \fpath{src/world/trees/foliage/FoliageSystem.*},
+    \fpath{FoliageInstance.hpp}; \fpath{src/world/trees/LayerFoliage.hpp};
+    \fpath{src/core/settings/FoliageSettings.hpp}, \fpath{FoliageCardLod.hpp};
+    \fpath{shaders/renderer/foliage/Foliage.vert/.frag};
+    \fpath{src/world/trees/TreeImpostor.*},
+    \fpath{src/world/layers/LayerImpostor*.hpp};
+    \fpath{src/render/passes/tree/TreeImpostorRenderer.*};
+    \fpath{shaders/renderer/tree/TreeImpostor.vert/.frag};
+    \fpath{src/app/MyApp.cpp} (impostor hand-off hysteresis and hidden-root
+    masking);
+    \fpath{docs/specs/foliage.md}.
+  \item SDF vegetation/grass/ground:
+    \fpath{shaders/includes/sdf/SdfVegetation.glsl};
+    \fpath{src/app/controllers/SdfVegetationSceneBuilder.*};
+    \fpath{src/render/passes/sdf/SdfRenderer.*};
+    \fpath{shaders/renderer/sdf/SdfRenderer.frag};
+    \fpath{src/geometry/sdf/types/SdfDefinition.hpp},
+    \fpath{SdfPrimitiveType.hpp}, \fpath{SdfScene.hpp};
+    \fpath{src/core/settings/SdfVegetationSettings.hpp};
+    \fpath{src/render/passes/vegetation/VegetationRenderer.*},
+    \fpath{ImpostorCapture.*}, \fpath{ImpostorService.*};
+    \fpath{shaders/renderer/vegetation/*}; \fpath{src/world/plants/PlantGenerator.*}.
+  \item Placement/density/forest/ecology/chunks:
+    \fpath{src/world/vegetation/VegetationDensityConfig.hpp},
+    \fpath{VegetationDensityField.*}, \fpath{VegetationSpatialSampler.*},
+    \fpath{VegetationDistribution.*}, \fpath{src/world/scenes/BiomeForestBuilder.*},
+    \fpath{BiomeForestBuildSettings.hpp}, \fpath{BiomeTreeCache.*},
+    \fpath{GlobalTrees.*}, \fpath{src/world/ecology/EcologicalRenderSnapshot.*},
+    \fpath{EcologicalRepresentation.hpp},
+    \fpath{src/world/worldgen/WorldGenerationChunkGrid.hpp},
+    \fpath{WorldChunkSampler.*}, \fpath{src/world/scenes/RemoteScene.*}.
+  \item Settings/quality/UI/debug/profiling/tests:
+    \fpath{src/core/settings/Settings.hpp}; \fpath{src/core/types/GraphicsQuality.hpp};
+    \fpath{src/app/commands/GraphicsSettingsCommand.hpp};
+    \fpath{src/core/settings/document/SettingsSerializer.cpp};
+    \fpath{assets/settings/maximum.vksettings};
+    \fpath{src/render/gpu/includes/debug/DebugMode.hpp};
+    \fpath{src/app/controllers/GpuProfiler.*};
+    \fpath{src/world/trees/TreeValidationCatalog.*},
+    \fpath{src/world/scenes/components/TreeLabValidationScene.*};
+    \fpath{tests/sdf_compression_test.cpp}, \fpath{tests/tree_botanical_test.cpp},
+    \fpath{tests/procedural_tree_framework_test.cpp},
+    \fpath{tests/vegetation_density_field_test.cpp},
+    \fpath{scripts/bench_forest_scaling.sh}, \fpath{scripts/check_bench_log.py};
+    \fpath{AGENTS.md} (build/Maximum-mode/documentation rules).
+\end{itemize}
+
+\paragraph{Companion specifications.}
+\fpath{docs/botanical_vegetation_architecture_audit.tex},
+\fpath{docs/layered_botanical_architecture.tex},
+\fpath{docs/procedural_botanical_material_system.tex},
+\fpath{docs/species_morphology_growth_engine.tex},
+\fpath{docs/vegetation_wind_weather_response.tex},
+\fpath{docs/forest_ecosystem_biome_generator.tex},
+\fpath{docs/ground_cover_microvegetation_system.tex},
+\fpath{docs/unified_botanical_lab_editor.tex},
+\fpath{docs/botanical_validation_benchmark_suite.tex}.
+
+\end{document}
