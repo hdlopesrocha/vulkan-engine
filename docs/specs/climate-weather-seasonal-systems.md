@@ -87,7 +87,7 @@ Implemented:
   exposed as diagnostics; existing placement/render/LOD/impostor architecture
   unchanged;
 - material/shader integration: compact `ClimateRenderSettings` packed into the
-  existing `SkyUniform` (now 1168 B / 73 vec4s), extending the existing
+  existing `SkyUniform` (1168 B / 73 vec4s after Phase 8, now 1280 B / 80 vec4s after Phase 9 ADR-54), extending the existing
   dynamic snow material path in `Snow.glsl` (windward/rain-shadow/orientation/
   melt/accumulation/snowline modulation within conservative SDF bounds) and
   the existing solid wet-material response in `SolidSurface.glsl` (temporary
@@ -300,7 +300,7 @@ geometry.
   sun direction, wetness/humidity/moisture/cloud aggregates and means.
   `SkySphere::fillSkyUniform()` packs four appended `SkyUniform` vec4 fields
   (`climateSnow`, `climateAtmosphere`, `climateSnowMelt`, `climateSolar`,
-  total 1168 B, still set 0 binding 6) and overrides snow temperature/
+  1168 B at Phase 8, 1280 B after Phase 9, still set 0 binding 6) and overrides snow temperature/
   reference altitude when enabled. `Snow.glsl` multiplies snow presence/height
   by a bounded spatial factor (windward/leeward, solar aspect, melt retention,
   accumulation scale) and adds conservative Lipschitz terms so validation

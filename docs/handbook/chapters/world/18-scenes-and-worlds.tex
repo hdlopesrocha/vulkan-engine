@@ -1234,8 +1234,9 @@ edits are not continuously overwritten, and publishes
 \code{ClimateRenderSettings} to \code{SkyRenderer} each frame from live
 season/weather. Existing material composition (LandBrush, MaterialMixLibrary,
 procedural SDF graphs, Surface Mapping, Surface Effects) is untouched. Four
-vec4s are appended to \code{SkyUniform} (now 1168\,B, 73 vec4s, still set 0
-binding 6): climate wind/accumulation, atmosphere/orography/solar strength,
+vec4s are appended to \code{SkyUniform} (1168\,B / 73 vec4s at Phase 8, now
+1280\,B / 80 vec4s after the Phase 9 atmosphere tail, still set 0 binding 6):
+climate wind/accumulation, atmosphere/orography/solar strength,
 melt/snowline/wetness/humidity and sun/moisture; when enabled it also overrides
 the snow zonal temperature/reference altitude for snowline consistency.
 \code{Snow.glsl} applies a bounded spatial factor (windward/leeward, solar
@@ -1279,8 +1280,16 @@ climate query +232\,ns. Dedicated suite 157 checks passes; both-generator
 Classic/Fibonacci disabled parity and enabled climate+vegetation+hydrology
 integration with zero validation errors. Phase 8 does not implement missing
 Phase 6/7 erosion or geological-material formation; visual snowline uses the
-compact scalar shader context while rich spatial fields are CPU-side, and GPU
-A/B frame cost remains to be measured on the Radeon 680M target.
+compact scalar shader context while rich spatial fields are CPU-side. Phase 9
+now bridges the applied climate field into the environment renderer for a
+64x64 terrain/fog-potential/humidity/moisture map (post binding 44,
+terrain-aware local/valley fog), re-asserts the climate weather preset when a
+weather profile/manual edit drifts, and forwards the active Open World
+component's climate/erosion/environment/hydrology/vegetation/linear fields
+through \code{SceneDocumentScene} so file-loaded and generated Open World
+scenes share the same controls and diagnostics. Phase 9 also uses the Phase 8
+weather-state visibility modifier in the existing precipitation/visibility
+block rather than creating a second weather state.
 
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 

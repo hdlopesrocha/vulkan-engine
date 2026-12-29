@@ -344,7 +344,7 @@ fog reads the `AtmosphereFogMap` 64×64 climate-derived terrain/fog-potential
 map (R elevation, G fog potential, B humidity, A moisture) along a bounded
 number of quality-scaled taps; without a valid map the global fog path is
 unchanged. `AtmosphereLut.hpp`/`AtmosphereFogMap.hpp` are Vulkan-free and
-tested by `tests/atmosphere_phase9_test.cpp` (90 checks) through
+tested by `tests/atmosphere_phase9_test.cpp` (92 checks) through
 `scripts/test_atmosphere_phase9.sh`; CPU/GPU benchmarks live in
 `scripts/bench_atmosphere_phase9.sh`/`scripts/bench_atmosphere_phase9_gpu.sh`
 and the Maximum-mode visual sweep in `scripts/test_physical_atmosphere.sh`.

@@ -37,6 +37,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `landscape-evolution-erosion.tex` | Phase 6 landscape evolution: deterministic hydraulic/thermal/weathering/sediment/deposition flow, preserved original/evolved heights and ErodedTerrainSurface conservative SDF wrapper. | 18 |
 | `weather-pipeline.tex` | Scene-environment weather inputs and output blocks. | 19 |
 | `sky-moon.tex` | Sky/atmosphere/Moon/cloud pipeline and physical-vs-artistic Moon model. | 19 |
+| `physical-atmosphere.tex` | Phase 9 CPU/GPU atmosphere flow: Phase 8 climate terrain-fog map, precomputed 2D/3D LUTs, physical sky, post fog/precipitation and shared lighting. | 19 |
 | `water-lobes.tex` | Water surface, reflection/refraction lobes, bed and composition. | 20 |
 | `vegetation-pipeline.tex` | Material rules -> grass, trees and desert plants -> cards/impostors/octree SDF. | 21 |
 | `agent-ui.tex` | Agent HTTP/WS command/render flow, chunk streaming, widgets and input. | 23 |

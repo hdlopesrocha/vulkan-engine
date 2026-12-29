@@ -936,6 +936,47 @@ and validation-clean screenshots under \fpath{logs/climate-weather-seasonal/}.
 Missing Phase 6 erosion and Phase 7 geological material formation dependencies
 are documented in the report.
 
+\section{Physical atmosphere, sky and volumetric weather measurements (Phase 9)}
+
+The Phase 9 CPU benchmark \fpath{scripts/bench_atmosphere_phase9.sh}
+(\fpath{tests/atmosphere_phase9_benchmark.cpp}) writes
+\fpath{logs/physical-atmosphere-sky-volumetrics/measurement/atmosphere_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2},
+28 December 2026; host-dependent). Effective LUT bake at Low/Medium/High/Ultra
+measured 0.949/2.280/7.016/21.956\,ms; CPU sky-query mirror 127.2\,ns and
+transmittance query 21.7\,ns; 64x64 climate fog-map bake 0.905\,ms. Fixed
+resident storage is 327,680\,B for both RGBA32F LUTs (64x32 + 32x24x24) plus
+65,536\,B for the fog map (384\,KiB GPU memory total, independent of quality).
+The Maximum-quality visual sweep \fpath{scripts/test_physical_atmosphere.sh}
+completed all 15 scenes/debug cases and all 13 pixel A/B assertions
+validation-clean (75.28--100\% differing pixels across controls, including the
+64x64 climate fog map upload); \fpath{scripts/bench_atmosphere_phase9_gpu.sh} records the
+Low/Medium/High/Ultra quality matrix at 1280x720 plus Open World clear/fog
+cases under
+\fpath{logs/physical-atmosphere-sky-volumetrics/measurement/gpu/}. The Radeon
+680M timings are integrated real-time GPU frame readbacks (host-dependent),
+not microbenchmarks; the detailed table is in
+\fpath{docs/reports/physical_atmosphere_sky_volumetrics.tex}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Phase 9 Maximum-quality GPU frame and pass timings at 1280$\times$720 on the Radeon 680M host (ms, host-dependent \code{[Bench]} readbacks; CPU update means include the one-shot LUT bake on the first captured frame where applicable).}
+\label{tab:phase9-gpu}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Case & Frames & GPU mean & GPU median & GPU p95 & Post & Sky & Solid & CPU upd. \\
+\midrule
+Clear Low & 4 & 928.425 & 929.202 & 931.093 & 1.966 & 24.013 & 595.342 & 597.747 \\
+Clear Medium & 4 & 970.876 & 974.660 & 976.826 & 3.213 & 52.155 & 595.230 & 293.448 \\
+Clear High & 4 & 1041.541 & 1041.259 & 1053.911 & 4.665 & 123.864 & 593.332 & 642.332 \\
+Clear Ultra & 4 & 1014.859 & 983.900 & 1091.775 & 6.147 & 96.940 & 594.303 & 294.332 \\
+Open World clear & 4 & 1909.296 & 1906.614 & 1917.950 & 17.034 & 43.468 & 1428.718 & 3.338 \\
+Open World fog & 4 & 1931.044 & 1930.368 & 1938.508 & 17.060 & 44.271 & 1473.216 & 0.818 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Profiler, benchmark harness and log inventory}
 
 \begin{longtable}{@{}L{4.0cm}L{10.4cm}@{}}

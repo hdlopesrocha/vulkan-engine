@@ -702,7 +702,7 @@ through \code{waterLayerRainRipple()} and \code{lightningSkyRadiance()} in
 Phase 8 reuses the existing \code{SkyUniform} dynamic-snow and wet-material
 shading path rather than adding a water/material renderer: \code{ClimateRenderSettings}
 packs snow accumulation/melt/snowline/wind/solar and ambient wetness into four
-appended SkyUniform vec4s (1168\,B total, binding 6 unchanged).
+appended SkyUniform vec4s (1280\,B total with the Phase 9 tail, binding 6 unchanged).
 \code{Snow.glsl} multiplies the existing procedural snow SDF presence/height
 by a conservative bounded spatial factor and expands Lipschitz/depth bounds;
 \code{SolidSurface.glsl} feeds climate ambient wetness into the existing
@@ -712,3 +712,16 @@ weather states map onto those presets rather than duplicating water or
 precipitation systems. Snow remains procedural SDF shading/shell detail, not
 carved/stored terrain geometry. See
 \fpath{docs/specs/climate-weather-seasonal-systems.md}.
+
+\paragraph{Phase 9 atmosphere, cloud shadows and water reflection consistency.}
+Primary water now consumes the shared cloud sun transmittance and LUT direct
+sun extinction on direct sun terms (in-scatter, foam, specular/glitter,
+caustics) and cloud transmittance on Moonlit water; the previous whole-colour
+surface-shadow multiply was removed to avoid double-darkening reflected sky,
+terrain and refracted beds. Reflection and refraction miss backgrounds use the
+shared physical sky environment (the RADV-sensitive water-only split shader
+uses the coefficient-identical analytic \fpath{AtmosphereCheap.glsl} twin),
+while the sky probe still carries the physical on-screen sky and volumetric
+clouds. Existing Gerstner/ripple optics, reflection/refraction budgets,
+caustics, shoreline foam and the sky probe/water renderer are unchanged. See
+\fpath{docs/specs/physical-atmosphere-sky-volumetrics.md}.

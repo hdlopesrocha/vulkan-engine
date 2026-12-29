@@ -931,7 +931,7 @@ rises above it. Params/headers upload on the GPU timeline with
 Synchronization2 barriers connect transfer, compute passes and fragment shading.
 
 The persistent SSBO binds at octree set 2 binding 6 (the former binding-7 impact
-sidecar was removed; zeroed dummy when disabled), while a \code{SkyUniform} tail (now 1168\,B total after the Phase 8 climate vec4s)
+sidecar was removed; zeroed dummy when disabled), while a \code{SkyUniform} tail (now 1280\,B total after the Phase 8 climate vec4s and Phase 9 atmosphere/fog/precipitation vec4s)
 carries lightning colour/direction/seed/age, precipitation density/fall
 speed/turbulence/latitude-independent grid and puddle/ripple/wetness visual
 parameters. \fpath{shaders/includes/weather/SurfaceWater.glsl} provides bilinear
@@ -991,9 +991,79 @@ maps the applied climate config once per applied Open World field onto existing
 \code{WeatherSystem} season/preset/precipitation controls and a small
 \code{WeatherClimateOverrides} scalar set (cloud coverage, wind scale,
 temperature offset), with transitions handled by the existing
-\code{WeatherSystem}. The four appended climate vec4s in \code{SkyUniform}
-(1168\,B total) drive bounded spatial snow modulation in \code{Snow.glsl} and
+\code{WeatherSystem}. The four Phase 8 climate vec4s in \code{SkyUniform}
+(1280\,B total with the Phase 9 atmosphere tail) drive bounded spatial snow modulation in \code{Snow.glsl} and
 ambient wet-material wetness in \code{SolidSurface.glsl}; no new weather
 renderer or binding is added. Existing \code{.vkweather} documents/simulation
 and the Weather widget remain available for manual weather editing. See
 \fpath{docs/specs/climate-weather-seasonal-systems.md}.
+
+\subsection{Phase 9 physically based atmosphere, sky and volumetric weather}
+
+Phase 9 adds a precomputed physically motivated sky model and weather/lighting
+integration without replacing the existing sky, cloud, water, terrain or
+shadow renderers. \fpath{src/world/weather/AtmosphereLut.cpp} bakes a 64x32
+RGBA32F spherical transmittance table and a 32x24x24 RGBA32F sky-view table
+(relative sun azimuth, view elevation, sun elevation) from Rayleigh, Mie and
+ozone/Chappuis extinction with normalized phase functions and a bounded
+isotropic multiple-scattering approximation. Fixed storage is 320 KiB; the
+tables are uploaded once and rebaked in place only on scattering/quality
+changes. Scene bindings 49/50 carry the 2D transmittance and 3D sky LUTs; the
+1280-byte \code{SkyUniform} appends model/lighting/quality/fog/fog-map/
+precipitation controls at offsets 1168--1279. \code{AtmosphereModel} selects
+physical scattering (default) or the legacy artistic gradient.
+
+\fpath{SkyRenderer.frag} and \fpath{SkyRendererEquirect.frag} share
+\fpath{AtmosphereLut.glsl}: physical sky radiance and LUT-extinguished sun
+disc replace the authored daytime gradient while night/stars/Moon/aurora/
+clouds remain. Altitude correction thins local density and deepens blue with
+observer height. The physical sky environment is also used by reflection
+fallbacks in solid/water/dynamic paths; the RADV-sensitive water-only split
+shader uses the coefficient-identical analytic twin
+\fpath{AtmosphereCheap.glsl} to keep cold compilation stable.
+
+\fpath{AtmosphereFogMap.cpp} bakes a 64x64 terrain/fog-potential/humidity/
+moisture map from the Phase 8 \code{ClimateField} (64 KiB, post binding 44).
+Post step 8.25 integrates a quality-bounded 1--6 tap exponential fog layer
+above the sampled local terrain height, with shared-wind pattern drift,
+precipitation-visibility and cold-weather modulation; scenes without a
+climate map skip it at the uniform branch. \code{AtmosphereQuality} now has
+Low/Medium/High/Ultra profiles controlling effective LUT resolution,
+integration steps, cloud-shadow/fog taps, cloud raymarch/light steps and
+precipitation density/layers (resident memory fixed at 384 KiB; temporal
+accumulation disabled).
+
+Volumetric clouds retain their three-tier SDF/noise march and shared
+projected cloud shadow field; cheap fog shadow quadrature now includes
+mid/high tiers on Medium/High/Ultra. Cloud shadow and LUT sun/ambient
+lighting now reach solid, grass, foliage, tree impostors, dynamic SDF,
+generic SDF, atmospheric SDF and primary water (where the previous
+whole-colour shadow multiply was removed to avoid double-darkening
+reflections/beds). Post step 8.5 replaces the fixed overlay with bounded
+perspective-correct depth-layered rain/snow using scene-depth occlusion,
+wind tilt, drop/flake size, visibility/fog fade and quality scaling; legacy
+Snow preset fallback also drives visible snowfall.
+
+\begin{figure}[htbp]
+\centering
+\input{figures/tikz/physical-atmosphere.tex}
+\caption{Phase 9 CPU/GPU atmosphere data flow: Phase 8 climate bakes the
+terrain-aware fog map, CPU LUT baking uploads compact scene tables, and sky/
+post/lighting shaders share the same extinction/lighting contract.}
+\label{fig:phase9-atmosphere}
+\end{figure}
+
+\fpath{OpenWorldTerrainWidget} adds live Phase 9 controls (model, quality,
+sun/time/observer altitude, scattering, cloud coverage/altitude/thickness/
+density/wind response, fog/visibility, weather preset, shared wind and debug
+view selector); debug modes 168--171 show atmospheric scattering, global/
+terrain fog density, extinction and precipitation density, while existing
+cloud debug modes 40--49 remain the cloud density/shadow views. The new CPU
+suite \fpath{tests/atmosphere_phase9_test.cpp} has 92 checks (0 failures);
+\fpath{scripts/test_physical_atmosphere.sh} runs representative Maximum-quality
+scenes and debug captures, and \fpath{scripts/bench_atmosphere_phase9.sh} /
+\fpath{scripts/bench_atmosphere_phase9_gpu.sh} record CPU LUT/fog and Radeon
+680M GPU timing measurements. Physical formulas vs bounded/artistic
+approximations and remaining limitations are detailed in
+\fpath{docs/specs/physical-atmosphere-sky-volumetrics.md} and
+\fpath{docs/reports/physical_atmosphere_sky_volumetrics.tex}.

@@ -515,7 +515,7 @@ preset/snow-ground amount as the post snow-overlay fallback when no
 `VULKAN_MULTI_SCATTER`, `VULKAN_SKY_EXPOSURE`, `VULKAN_SUN_ATTENUATION`,
 `VULKAN_AMBIENT_SKY`, `VULKAN_LOCAL_FOG_DENSITY`/`HEIGHT`/`RANGE` and
 `VULKAN_ATMOSPHERE_QUALITY=ultra` (see the list below). CPU tests:
-`tests/atmosphere_phase9_test.cpp` (90 checks, `scripts/test_atmosphere_phase9.sh`)
+`tests/atmosphere_phase9_test.cpp` (92 checks, `scripts/test_atmosphere_phase9.sh`)
 and `tests/atmosphere_phase9_benchmark.cpp`
 (`scripts/bench_atmosphere_phase9.sh`); Maximum-mode visual/GPU benchmarks:
 `scripts/test_physical_atmosphere.sh` and
@@ -944,7 +944,7 @@ visibility for fog density (factor clamped 0.15..24). Lightning events
 additionally modulate CPU sunlight/sky flash values in `WeatherSystem`. The full
 climate and solar/aurora contract is tested by `scripts/test_weather_documents.sh`
 and `scripts/test_climate_simulation.sh`; Phase 9 is covered by
-`scripts/test_atmosphere_phase9.sh` (90 checks) and
+`scripts/test_atmosphere_phase9.sh` (92 checks) and
 `scripts/test_physical_atmosphere.sh`.
 
 

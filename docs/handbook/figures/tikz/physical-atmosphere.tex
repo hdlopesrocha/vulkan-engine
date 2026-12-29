@@ -1,0 +1,25 @@
+\begin{tikzpicture}[
+  node distance=7mm and 7mm,
+  box/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,minimum height=8mm,text width=24mm},
+  arr/.style={-{Stealth[length=1.6mm]},thick},
+  label/.style={font=\tiny}
+]
+  \node[box] (climate) {Phase 8\\\code{ClimateField}};
+  \node[box,right=of climate] (fogmap) {64$\times$64 RGBA32F\\fog map (post 44)};
+  \node[box,below=of climate] (lut) {CPU LUT bake\\64$\times$32 + 32$\times$24$\times$24};
+  \node[box,right=of lut] (gpu) {scene 49/50\\RGBA32F LUTs};
+  \node[box,right=of gpu] (sky) {physical sky\\sun disc / equirect};
+  \node[box,below=of gpu] (post) {post step 8\\global + terrain fog};
+  \node[box,below=of sky] (precip) {step 8.5\\depth-layered rain/snow};
+  \node[box,left=of post] (lighting) {solid / water / veg / SDF\\sun LUT + ambient tint};
+  \draw[arr] (climate) -- (fogmap);
+  \draw[arr] (climate) -- (lut);
+  \draw[arr] (lut) -- (gpu);
+  \draw[arr] (gpu) -- (sky);
+  \draw[arr] (gpu) -- (lighting);
+  \draw[arr] (gpu) -- (post);
+  \draw[arr] (fogmap) -- (post);
+  \draw[arr] (post) -- (precip);
+  \node[label,above=1mm of lut] {CPU};
+  \node[label,above=1mm of sky] {GPU};
+\end{tikzpicture}

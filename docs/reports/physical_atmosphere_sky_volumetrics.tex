@@ -1,0 +1,668 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Physically Based Atmosphere, Sky and Volumetric Weather\\\large Phase 9 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Physically Based Atmosphere, Sky and Volumetric Weather: Phase 9 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} production rendering implementation uniting a precomputed physically motivated atmosphere/sky model, volumetric cloud lighting and cloud shadows, terrain-aware local/valley fog, bounded perspective-correct precipitation, LUT-derived environmental lighting and water/reflection consistency over the existing Vulkan renderer, Open World scene and Phase 8 climate/weather system.\par
+\noindent\textbf{Prerequisite verification:} the current repository, \fpath{AGENTS.md}, the existing sky/atmosphere/lighting/fog/cloud/shadow implementations, solid/octree/water/vegetation pipelines, Open World integration and the Phase 8 climate/weather implementation were audited before editing. \fpath{docs/reports/climate_weather_seasonal_systems.tex} exists and the live \code{ClimateField}, \code{ClimateQueryState}, \code{ClimateSample}, \code{ClimateRenderSettings} and \code{ClimateWeatherModifiers} implementations are present. Phase 6 erosion also exists separately; Phase 7 geological material formation remains unimplemented and is not claimed here. No Phase 8 climate data was invented or duplicated.\par
+\noindent\textbf{Approximation boundary:} this is a real-time, physically motivated rendering approximation. Rayleigh/Mie/ozone scattering and spherical transmittance are evaluated from an established single-scattering formulation with a compact multiple-scattering approximation; clouds, fog, precipitation and ambient/sun modulation remain bounded procedural models rather than full fluid dynamics, meteorological simulation or spectral radiative transfer. Physically motivated calculations and artistic/explicitly bounded terms are distinguished in each section below.\par
+\noindent\textbf{Documentation scope:} documentation updates cover this report, the new Phase 9 specification, report indexes, cross-spec notes and handbook sections; the report is archived with the updated technical handbook in the timeline.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing rendering architecture audit}
+
+The live renderer already contained a substantial atmospheric foundation that
+Phase 9 extended instead of replacing:
+\begin{itemize}
+\item \fpath{src/world/weather/AtmosphereSettings.hpp},
+\fpath{AtmosphereQuality.hpp}, \fpath{CloudSettings.hpp},
+\fpath{SkySettings.hpp}, \fpath{MoonRuntime.*} and
+\fpath{WeatherSystem.*} provide the authored fog/scattering/sky/cloud/weather
+state. Sky, cloud, snow, aurora, atmospheric-SDF, dust, precipitation,
+surface-water and climate settings share one canonical std140
+\code{SkyUniform} block at set~0 binding~6 (previously 1168\,B; Phase 9
+extends it to 1280\,B). The Phase 8 climate tail occupies offsets
+1104--1167.
+\item \fpath{SkyRenderer.frag} and \fpath{SkyRendererEquirect.frag} draw the
+same authored day/night gradient, stars/Milky Way, Moon, aurora and
+three-tier SDF/noise volumetric clouds into the on-screen sky and the
+equirectangular probe. The on-screen sky and probe are fullscreen passes; the
+sky is not applied through a traditional render pass.
+\item \fpath{shaders/includes/weather/Atmosphere.glsl} implements a closed-form
+exponential height fog, homogeneous distance fog, Rayleigh/Mie sun
+transmittance, aerial perspective and cloud-shadowed fog in-scatter. The post
+composite at \fpath{PostProcessRenderer.frag} step~8 is the single place
+where fog is applied to finite-depth scene pixels, avoiding per-material
+double application. An optional adaptive bounded-medium path already existed
+in \fpath{MediumIntegration.glsl}.
+\item \fpath{Clouds.glsl} contains three SDF-backed cloud tiers, wind drift,
+conservative empty-space skipping, cheap sun/Moon self-shadowing and projected
+cloud-shadow transmittance consumed by solid/octree/grass shaders. Its
+cheap fog quadrature previously skipped mid/high cloud tiers.
+\item \fpath{SolidSurface.glsl}, \fpath{RaymarchShadeBody.glsl},
+\fpath{RaymarchDynamicShade.glsl}, \fpath{RaymarchShadeBody.glsl},
+\fpath{Foliage.frag}, \fpath{TreeImpostor.frag}, \fpath{SdfRenderer.frag}
+and grass shaders contained separate lighting/reflection paths. Water
+reflection and refraction miss backgrounds used a simple authored gradient
+without night blending or clouds; primary water had no cloud-shadow
+attenuation and no LUT sun extinction. Foliage/tree cards and generic SDF
+shaders had no cloud-shadow contribution.
+\item \fpath{PostProcessRenderer.frag} step~8.5 contained an artistic
+screen-space rain/snow overlay (four fixed rain layers, three fixed snow
+layers) that ignored scene depth, automatic perspective size, drop size,
+manual wind bias and atmospheric visibility attenuation. \code{AtmosphereSettings::quality}
+was packed into the UBO but unused by shaders; the enum had only
+Low/Medium/High and cloud step budgets were independent user values.
+\item Phase 8 already supplies \code{ClimateField}, \code{ClimateRenderSettings}
+(including relative humidity, wetness, cloud coverage, temperature and
+moisture) and \code{ClimateWeatherModifiers::visibilityScale}, but no GPU
+terrain/fog height map was bound and local fog was previously limited to the
+global altitude profile. The Open World scene\u2019s \code{OpenWorldTerrain} builder
+was not exposed through the generic \fpath{SceneDocumentScene} forwarding
+interface, so file-loaded Open World scenes previously did not reach the
+climate-to-weather/UI bridge.
+\end{itemize}
+
+The implementation preserves the existing renderers, shadow architecture
+(SDF raymarching, no replacement shadow map), water renderer, terrain octree
+and material renderer. No new external vocabulary asset or third-party
+atmospheric library was added.
+
+\section{Atmospheric scattering formulation}
+
+\subsection{Physical model}
+
+The sky model uses an established spherical single-scattering formulation
+\cite{bruneton2008} adapted to the engine\u2019s SI units and display-referred
+pipeline. Planet radius is $R=6360$\,km and the shell top is
+$H_{\mathrm{top}}=100$\,km. A point at altitude $h$ has exponential densities
+\begin{align}
+  \rho_R(h) &= e^{-h/H_R}, & H_R &= \max(\code{atmosphereHeight}, 500\,\mathrm{m}),\\
+  \rho_M(h) &= e^{-h/H_M}, & H_M &= \max(1200\,\mathrm{m}, 0.15 H_R),\\
+  \rho_O(h) &= e^{-((h-25\,\mathrm{km})/15\,\mathrm{km})^2},
+\end{align}
+where $H_R$ defaults to 8000\,m. Per-channel extinction along a ray is
+\begin{equation}
+  \sigma(\lambda,h) = \boldsymbol{\beta}_R(\lambda)\rho_R(h)
+                    + \boldsymbol{\beta}_M(\lambda)\rho_M(h)
+                    + \boldsymbol{\beta}_O(\lambda)\rho_O(h),
+\end{equation}
+with the authored per-channel Rayleigh/Mie coefficients scaled by
+\code{scatteringScale}; ozone absorption is
+$\boldsymbol{\beta}_O = (0.65,1.0,0.30)\times1.4\times10^{-6}\,
+\max(\code{absorption},0)$\,m$^{-1}$. This gives the expected blue zenith,
+reddened low-sun horizon and wavelength-selective extinction.
+
+Transmittance through the spherical shell is integrated numerically with 48
+steps while generating the transmittance LUT. Sky radiance is evaluated along
+the view ray as a single-scattering integral with a spherical view-ray exit
+distance and a quadratic step distribution that concentrates samples near the
+observer:
+\begin{equation}
+  L(\mathbf{d},\mathbf{s},h_0) =
+  \int_0^{t_{\mathrm{top}}}
+  T_{\mathrm{view}}(t)\left[
+    \boldsymbol{\beta}_R\rho_R(t) P_R(\mu) +
+    \boldsymbol{\beta}_M\rho_M(t) P_M(\mu,\code{mieAnisotropy})
+  \right] T_{\mathrm{sun}}(t,\mathbf{s})\,dt
+  + L_{\mathrm{multi}},
+\end{equation}
+where $P_R(\mu)=\frac{3}{16\pi}(1+\mu^2)$ and
+$P_M(\mu,g)=\frac{1-g^2}{4\pi(1+g^2-2g\mu)^{3/2}}$ are normalized phase
+functions. $T_{\mathrm{sun}}$ is looked up from the transmittance LUT at the
+sample altitude and local sun zenith angle. $L_{\mathrm{multi}}$ is an
+explicitly bounded isotropic multiple-scattering approximation (not a second
+ray-marched integral):
+\begin{equation}
+  L_{\mathrm{multi}} = T_{\mathrm{sun,ground}}\,
+  (0.35,0.48,0.65)\,m\,(0.25+0.75\max(s_y,0))\,(1-e^{-\tau_{\mathrm{view},g}}),
+\end{equation}
+with $m=\code{multiScattering}\times0.18$. Radiance is scaled by
+$12\times\code{skyExposure}$ into the engine\u2019s display-referred range so
+a daytime zenith stays blue and below 1.0 while sunset horizons approach warm
+values without clipping to white. This calibration is an artistic exposure
+choice; the spectral ratios come from the scattering coefficients.
+
+The analytic post-process fog model (existing \fpath{Atmosphere.glsl}) is
+retained for closed-form extinction and in-scatter over arbitrary distances;
+it now includes the same ozone/Chappuis absorption term in sun and view
+optical depth. This makes sky and fog share the same physical coefficients
+while avoiding a second expensive per-pixel raymarch.
+
+\subsection{Physically based vs artistic terms}
+
+Physically motivated: spherical transmittance integration, Rayleigh/Mie/ozone
+wavelength dependence, normalized phase functions, sun-path extinction,
+altitude-dependent transmittance, sunset/reddening from the same coefficients
+and sun/moon disc extinction. Explicitly approximate/artistic: the bounded
+isotropic multiple-scattering lift, sky exposure scale, artist-authored fog
+tint blending, cloud representation and procedural detail, moon halo/phase
+artistic terms inherited from the existing MoonRuntime/CelestialSphere system,
+and all fog/cloud/precipitation sampling budgets. No claim of calibrated
+radiative transfer or real-time spectral rendering is made.
+
+\section{Lookup-table design}
+
+Two compact CPU-baked lookup tables are produced by
+\fpath{src/world/weather/AtmosphereLut.cpp} (the CPU twin of the shader
+sampling in \fpath{AtmosphereLut.glsl}):
+\begin{itemize}
+\item \textbf{Transmittance LUT:} fixed resident 2D table, 64\,$\times$\,32
+RGBA32F, 32\,KiB. Coordinate mapping:
+  $u = \arccos(\cos\theta_z)/\pi$, $v=\sqrt{h/H_{\mathrm{top}}}$.
+  It stores RGB transmittance to the top of the spherical shell; rays that hit
+  the ground return zero. Ray integration uses 48 midpoint steps.
+\item \textbf{Sky-view LUT:} fixed resident 3D table, 32\,$\times$\,24\,$\times$\,24
+RGBA32F (294\,912\,B), indexed by relative azimuth
+  $u = \Delta\mathrm{az}/(2\pi)+0.5$ (wrapped),
+  $v=\sqrt{0.5+0.5\max(d_y,0)}$ and
+  $w=\sqrt{0.5+0.5s_y}$. The sun\u2019s horizontal azimuth is fixed along $+X$
+  during the bake; yaw invariance removes any need to rebake when the sun
+  moves around the sky. Below-horizon texels mirror the horizon to avoid
+  bilinear dark seams.
+\end{itemize}
+Total resident GPU texture memory for both LUTs is
+$64\cdot32\cdot16 + 32\cdot24\cdot24\cdot16 = 327\,680$\,B
+(320\,KiB); the terrain fog map adds $64\cdot64\cdot16=65\,536$\,B
+(64\,KiB), for 384\,KiB total. The GPU textures stay at fixed capacity when
+the quality tier changes: the CPU bakes an effective smaller table and
+bilinearly/trilinearly upsamples into fixed storage, so image views and
+descriptors never have to be rewritten for a quality edit.
+
+The transmittance LUT is bound at scene-set binding~49
+(\code{atmosphereTransmittanceLut}) and the 3D sky LUT at binding~50
+(\code{atmosphereSkyLut}). Scene descriptor layout, descriptor-buffer offset
+query, static descriptor writes and SceneView copy lists were extended
+consistently. LUTs are baked at init and rebaked in place only when
+\code{AtmosphereSettings} scattering/quality parameters change
+(\code{skyRenderer->update} signature check), never per frame.
+
+\section{Sky rendering architecture}
+
+\code{SkyRenderer.frag} and \code{SkyRendererEquirect.frag} both include the
+shared \fpath{AtmosphereLut.glsl}. When
+\code{atmosphereEnabled} and \code{atmosphereModel.x >= 0.5} (the physical
+default), the authored day gradient is replaced by
+\code{atmospherePhysicalSky(viewDir, sunDir, cameraAltitude)}; the existing
+night gradient, stars/Milky Way, Moon/phase/halo, aurora and cloud march are
+preserved. Physical altitude correction thins local density and raises
+relative blue transmittance as the observer climbs; at sea level the function
+returns the exact baked LUT. The authored
+\code{AtmosphereModel::ArtisticGradient} remains selectable for exact legacy
+comparison.
+
+A physical sun disc with the standard angular radius ($0.266^\circ$), limb
+darkening and LUT transmittance is added (the authored \code{sunFlare} glow
+remains an artistic bloom around it). Sun and moon directions come from the
+same live scene directional light and \code{MoonRuntime} already used by
+lighting and shadows; no second astronomical clock exists. The equirect
+probe renders the same physical sky and cloud march at half cloud steps and
+remains view-independent for water/droplet/scene-view reflections. The
+existing sky-probe cache includes the extended SkyUniform bytes and scene sun
+inputs.
+
+\section{Volumetric cloud representation}
+
+The existing three-tier volumetric cloud system is retained and extended:
+low ($\sim$2\,km), mid ($\sim$4.5\,km) and high ($\sim$9\,km) slabs each use
+conservative ellipsoid-puff SDF bounds, two incommensurate puff layers,
+base/detail/fine noise bands, domain warp, animated drift along the shared
+vector wind field, local gust/tornado shear, edge erosion and adaptive
+SDF-guided empty-space skipping with early transmittance termination. This
+delivers multi-scale natural variation without repeated lattice patterns,
+while preserving bounded ray-march steps and avoiding a fluid or particle
+cloud simulation.
+
+Phase 9 integrates quality with the existing system:
+\code{AtmosphereQualityProfile} scales the per-sky cloud ray-march steps
+(Low 0.5$\times$ through Ultra 2$\times$ of the authored budget, clamped
+4--24) and the cloud light-march steps (Low 1 through Ultra 4). Cloud
+screenspace ray quantization remains controlled by the existing
+\code{cloudRaycastPixelSize}. Mid/high cloud shadow tiers are now included in
+the cheap fog quadrature for Medium/High/Ultra; Low keeps the low-tier-only
+fast path. Cloud tint/coverage/darkness are additionally modulated by the
+existing precipitation condition controls
+(\code{cloudCoverage}, \code{cloudDarkness}) in the SkyUniform packer, with
+identity defaults when no rain condition is active. Temporal accumulation is
+intentionally not introduced: the current sky pass has no history buffer and
+the single-frame bounded budgets are deterministic and stable without it.
+
+\section{Cloud lighting and shadows}
+
+Cloud self-lighting remains a bounded sector march toward the sun and Moon
+using cheap cloud density, Henyey--Greenstein forward scattering, silver
+lining, powder term, ambient sky lift and lightning interior glow. Sun color
+comes from the live scene/weather light, so sunrise/sunset cloud lighting
+track the same time-of-day palette; the physical sky provides the ambient
+background passed to the cloud march.
+
+Cloud shadows continue to use the single shared projected transmittance field
+(\code{cloudSunTransmittanceEx}) rather than a second shadow renderer. Phase
+9 widened and unified its consumers:
+\begin{itemize}
+\item Primary solid/octree terrain, grass and Moonlight already consumed the
+shared transmittance; primary water now combines it with SDF surface shadow
+on direct sun terms (in-scatter, foam, specular/glitter, caustics) and applies
+Moon cloud transmittance to Moonlit water, with the previous whole-colour
+shadow multiply removed to avoid double-darkening reflections and beds.
+\item Foliage cards and tree impostors now consume cloud shadow for sun and
+Moon direct terms and use the same LUT sun extinction/ambient tint.
+\item Dynamic SDF bodies and the generic SDF renderer apply cloud
+transmittance to primary sun (and Moon for dynamic bodies); post-process
+atmospheric SDF surfaces apply it to directional/Moon/fallback sun.
+\item The opaque solid and water shaders use the same cloud transmittance
+API; fog quadrature uses the tier-aware cheap path.
+\end{itemize}
+Softness still comes from the authored \code{cloudShadowSoftness} coverage
+remap; movement follows the same host-integrated shared wind drift as the
+visible cloud domain. This is a compact analytic/procedural representation,
+not a discrete shadow map or volumetric light-transport solve.
+
+\section{Atmospheric perspective}
+
+The post composite at \fpath{PostProcessRenderer.frag} applies global
+aerial perspective exactly once to composited finite-depth pixels using the
+closed-form height/distance/Rayleigh/Mie/ozone optical depth and
+cloud-shadowed in-scatter. The sky probe supplies the radiance along the same
+view direction, so distant geometry fades into the same physical sky; the
+adaptive bounded-medium path remains available through existing ray-transport
+controls. The fog-free sky pixels are not fogged a second time. The Phase 9
+terrain-aware local layer (next section) is added as an additional bounded
+optical depth only for finite-depth pixels.
+
+Solid, water, water-lobe and dynamic reflection/environment fallbacks now
+sample the LUT-equivalent sky environment (\code{atmosphereSkyEnvironment})
+or the lightweight analytic twin in the RADV-sensitive water-only split
+shader, instead of the old day-only gradient. This improves horizon
+consistency and night reflections without adding a scene-set probe binding or
+breaking the existing split-shading architecture. The water-only pipeline
+uses \fpath{AtmosphereCheap.glsl} with the same coefficients and day/night
+behavior to avoid RADV cold-compile instability observed with the full LUT
+call graph in that module; the sky, solid and post paths use the LUT.
+Secondary reflection/refraction rays still receive their own hit lighting;
+they are not given a second per-ray atmosphere march, which is documented as
+a limitation.
+
+\section{Fog implementation}
+
+\subsection{Global fog and terrain-aware local/valley fog}
+
+Global depth/height fog remains the existing closed-form model with LUT-
+consistent ozone absorption. Phase 9 adds a compact terrain-aware layer
+without full-resolution volumetric integration:
+\begin{itemize}
+\item \fpath{AtmosphereFogMap.cpp} samples the existing Phase 8
+\code{ClimateField} at 64\,$\times$\,64 cells and stores RGBA32F:
+  R = terrain elevation, G = local fog potential (humidity, moisture,
+  wetness, cold, wind shelter/calm, reduced by solar exposure), B = relative
+  humidity, A = moisture availability. It owns no GPU or duplicate climate
+  model; build time is 0.905\,ms and memory 64\,KiB in the CPU benchmark.
+\item The map is uploaded to post-set binding~44 on the next
+\code{SkyRenderer::update} when the applied Open World climate field changes;
+  a 1$\times$1/constant fallback keeps the binding valid when no climate map
+  is active. Map origin/extent are packed in the extended SkyUniform.
+\item Post step~8.25 integrates a bounded number of taps (quality-dependent
+  1/2/4/6 for Low/Medium/High/Ultra) along the camera-to-surface segment,
+  clamping range to \code{localFogRange}. At each tap the local terrain
+  height is subtracted from the ray height, and an exponential layer
+  $\exp(-h_{\mathrm{above}}/\code{localFogHeight})$ is multiplied by the
+  stored fog potential, local density, shared-wind map drift, precipitation
+  visibility boost and a cold-weather boost. Days with no map skip the whole
+  layer at the uniform branch.
+\item Local in-scatter reuses \code{atmosphereInscatter} so global and local
+  layers agree; cloud shadow transmittance modulates the local sun term.
+  The layer responds to elevation (valley pooling vs exposed ridges),
+  humidity/moisture from Phase 8, precipitation visibility and cold
+  conditions, and moves with the shared wind drift.
+\end{itemize}
+The local map is sampled bilinearly from world XZ and clamped to bounds; no
+terrain ray traversal or 3D froxel volume is allocated.
+
+\subsection{Weather coupling}
+
+\code{WeatherSimulation::evaluate} now uses final preset-modulated visibility
+for its fog factor, so Fog/Storm/Rain presets drive fog density consistently
+with their reported visibility. \code{PrecipitationSettings} condition
+defaults now carry visibility scales (1.0 clear down to 0.42 severe
+thunderstorm); the Open World climate weather-state visibility modifier is
+consumed through the existing precipitation/visibility block. Open World
+file-loaded scenes now forward the active component\u2019s climate/erosion/
+environment/hydrology/vegetation/linear fields through \code{SceneDocumentScene},
+and the climate-to-weather mapping re-asserts the configured preset/
+precipitation when a weather profile attachment or manual edit causes drift.
+No second weather state system was created.
+
+\section{Precipitation rendering}
+
+The artistic fixed-layer overlay was replaced with a bounded GPU procedural
+depth-layered model in the post composite:
+\begin{itemize}
+\item Seven to eight geometric depth slices (quality-dependent 2--8 layers)
+  span roughly 2--30\,m; screen-space cell frequency scales with depth so
+  near drops are larger/faster angularly and far drops smaller/denser,
+  providing perspective-correct scaling without per-particle CPU/GPU storage.
+\item Scene depth (obstacle/water/brush composition) clips particles behind
+  geometry and fades near occluders. Rain streaks stretch along the
+  wind-driven fall tilt; snowflakes use hash-varied sizes, elliptical shapes,
+  sway and drift. Wind comes from the shared \code{windSVF} field plus the
+  manual precipitation wind direction/strength; fall velocity, drop size,
+  density, turbulence and visibility are consumed from the existing
+  \code{PrecipitationSettings} packed into SkyUniform.
+\item Visibility and fog extinction attenuate layer opacity by depth;
+  quality scales precipitation density (0.5/0.75/1.0/1.25) and layer count.
+  Lightning bolt/flash remains the existing procedural post effect driven by
+  \code{LightningRuntime}.
+\item A legacy Snow preset fallback now produces snowfall overlay even
+  without a \code{.vkweather} profile; weather profile snow intensity remains
+  the primary source when present.
+\end{itemize}
+This is still a view-local procedural screen-space density model with
+depth-aware layering, not a world-space particle fluid; no unbounded particle
+counts are allocated.
+
+\section{Lighting and water integration}
+
+LUT direct-sun transmittance and ambient sky tint are shared across the
+primary lighting paths via \fpath{AtmosphereLut.glsl}: solid terrain
+(\fpath{SolidSurface.glsl}), octree/solid shading and compact secondary solid
+shading, grass blades/impostors (\fpath{GrassShading.glsl}), foliage cards,
+tree impostors, dynamic SDF bodies, generic SDF shading and water (analytic
+twin in the water-only split shader). The primary directional sun is
+attenuated by LUT transmittance (strength \code{sunAttenuation}); the ambient
+term receives the analytic day/twilight/night sky tint
+(\code{ambientSkyLight}); weather-authored sun color/intensity remains the
+scene-local source of truth. Moonlight keeps its existing derived direction/
+phase/radiance path and gains consistent cloud transmittance in the updated
+surfaces.
+
+Water integration retains the existing octree SDF water renderer, reflection/
+refraction lobe budgets, Gerstner/ripple optics, caustics, shoreline foam and
+the existing sky probe. Reflection/refraction miss backgrounds now use the
+shared physical sky environment (or analytic water-only twin) plus cloud and
+lightning approximations; primary water uses cloud/SDF shadows on direct sun
+terms, LUT sun extinction, consistent Moon visibility and avoids darkening
+reflected sky/terrain/bed twice. Analytic specular/glitter remains an
+artistic BRDF lobe, now modulated by the same direct-sun visibility; it does
+not double-count a sun disc from the reflection background because the
+reflection environment helper excludes the sun disc.
+
+\section{CPU/GPU responsibilities}
+
+\textbf{CPU:} \code{AtmosphereLut} bakes deterministic transmittance and
+sky-view tables and does not depend on Vulkan; \code{AtmosphereFogMap} bakes
+the climate-derived terrain/fog map; \code{SkySphere} packs the 1280\,B
+SkyUniform; \code{WeatherSystem} and Phase 8 climate bridges update authored
+state; \code{SkyRenderer} uploads LUT/fog-map contents only on change.
+\textbf{GPU:} sky shaders evaluate physical sky LUT samples, star/Moon/aurora
+and volumetric cloud march; post evaluates global/local fog, precipitation
+and lightning; solid/octree/water/vegetation/sdf shaders evaluate lighting,
+shadows, reflections and LUT/analytic atmosphere terms. There is no new
+compute atmosphere pass, no new render pass, no new GPU buffer per frame and
+no CPU/GPU synchronization per frame for LUTs (updates use a rare one-shot
+upload when settings change). Both LUT textures and the fog map stay in
+\code{SHADER_READ_ONLY_OPTIMAL} with explicit Synch\-ronization2 barriers
+inside their one-shot upload commands.
+
+\section{Quality levels and memory consumption}
+
+\code{AtmosphereQuality} now has four ordered tiers. The profile table is the
+single source of truth (effective LUT bake resolution, integration steps,
+cloud-shadow taps, local fog taps, cloud raymarch/light steps, precipitation
+density scale):
+
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Setting & Low & Medium & High & Ultra \\
+\midrule
+Transmittance effective bake & 32$\times$16 & 48$\times$24 & 64$\times$32 & 64$\times$32 \\
+Sky LUT effective (az$\times$el$\times$sun) & 12$\times$8$\times$8 & 16$\times$12$\times$12 & 24$\times$16$\times$16 & 32$\times$24$\times$24 \\
+CPU sky-view integration steps & 4 & 8 & 12 & 16 \\
+Cloud-shadow fog taps & 1 & 2 & 4 & 6 \\
+Terrain fog taps & 1 & 2 & 4 & 6 \\
+Cloud raymarch scale & 0.5$\times$ & 1.0$\times$ & 1.5$\times$ & 2.0$\times$ \\
+Cloud light steps (max) & 1 & 2 & 3 & 4 \\
+Mid/high cloud in cheap shadow & off & on & on & on \\
+Precipitation density scale & 0.5 & 0.75 & 1.0 & 1.25 \\
+Precipitation depth layers & 2 & 4 & 6 & 8 \\
+Temporal accumulation & off & off & off & off \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Resident GPU memory is fixed at 320\,KiB for the two RGBA32F LUT textures plus
+64\,KiB for the 64$\times$64 RGBA32F fog map (384\,KiB total), independent of
+quality. CPU LUT storage is 327\,680\,B; the fog map is 65\,536\,B. No 3D
+froxel volume, history buffer or particle buffer was added. The existing
+\code{volumetricSteps} slider now acts as an optional manual lower bound
+(0 = tier budget; positive values are clamped 1--8 and combined with the tier
+minimum); quality/profile settings preserve all existing scene-local
+controls.
+
+\section{GPU performance measurements}
+
+\subsection{CPU lookup/fog benchmark (fresh)}
+
+Measured with \fpath{scripts/bench_atmosphere_phase9.sh} on the current host
+(g++ 13.3, \code{-O2}); wall-clock host-dependent values are shown as
+measured, not portable promises.
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Measurement & Value \\
+\midrule
+LUT bake, Low / Medium / High / Ultra & 0.949 / 2.280 / 7.016 / 21.956\,ms \\
+Sky-view query (CPU mirror) & 127.2\,ns \\
+Transmittance query (CPU mirror) & 21.7\,ns \\
+Terrain fog map bake (64$\times$64) & 0.905\,ms \\
+Resident LUT / fog-map GPU memory & 327\,680 / 65\,536\,B \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{GPU frame timings and visual captures}
+
+Representative Maximum-quality GPU measurements were captured at
+1280$\times$720 on the Radeon 680M integrated GPU host with
+\fpath{scripts/test_physical_atmosphere.sh} (visual/debug sweep) and
+\fpath{scripts/bench_atmosphere_phase9_gpu.sh} (quality/Open World timing
+matrix). The capture matrix covers clear daytime, sunrise, sunset, night,
+mountain landscape, foggy valley, overcast, heavy rain, snowfall and the
+atmospheric/cloud/fog/extinction/precipitation debug views, plus
+Low/Medium/High/Ultra quality tiers and Open World clear/fog cases. GPU figures are the engine's \code{[Bench]} timestamp readbacks
+(\code{logs/physical-atmosphere-sky-volumetrics/}); they measure the existing
+sky/post/composite passes and include the normal host/pipeline-cache variance.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+Case & Frames & GPU mean & GPU median & GPU p95 & Post & Sky & Solid & CPU upd. & CPU rec. \\
+\midrule
+Clear Low & 4 & 928.425 & 929.202 & 931.093 & 1.966 & 24.013 & 595.342 & 597.747 & 5.975 \\
+Clear Medium & 4 & 970.876 & 974.660 & 976.826 & 3.213 & 52.155 & 595.230 & 293.448 & 4.431 \\
+Clear High & 4 & 1041.541 & 1041.259 & 1053.911 & 4.665 & 123.864 & 593.332 & 642.332 & 4.838 \\
+Clear Ultra & 4 & 1014.859 & 983.900 & 1091.775 & 6.147 & 96.940 & 594.303 & 294.332 & 5.760 \\
+Open World clear & 4 & 1909.296 & 1906.614 & 1917.950 & 17.034 & 43.468 & 1428.718 & 3.338 & 3.773 \\
+Open World fog & 4 & 1931.044 & 1930.368 & 1938.508 & 17.060 & 44.271 & 1473.216 & 0.818 & 4.425 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Mean CPU update includes the one-shot LUT bake on the first captured frame
+when a tier is applied after scene load (for example 597--642\,ms means versus
+0.51--0.62\,ms medians for Clear Low/High, and 0.80--1.00\,ms Open World
+medians); the post and sky columns isolate the Phase 9 passes. The full-frame
+GPU averages are real-time integrated graphics evidence, not a controlled
+microbenchmark: the Radeon 680M shares system memory and the test process
+includes scene load, validation and the normal engine frame loop dominated by
+existing terrain traversal/solid shading. Tier differences are small relative
+to that background and host/pipeline-cache variance (Clear Ultra's 983.9\,ms
+median is below Clear High's 1041.3\,ms in this run), so the table is reported
+as measured rather than as a monotonic tier scaling claim. Frame times remain
+bounded under all four quality tiers and the Maximum preset, with no new
+unbounded volumetric pass.
+
+\section{Validation and visual comparisons}
+
+\subsection{Automated CPU and contract tests}
+
+The new \fpath{scripts/test_atmosphere_phase9.sh} compiles and runs
+\fpath{tests/atmosphere_phase9_test.cpp}: 92 checks, 0 failures covering
+four-tier profile ordering, LUT dimensions/determinism/memory, Rayleigh blue
+extinction, altitude transmittance, grazing-sun reddening, opaque ground/
+space limits, ozone absorption, sun transmittance consistency, noon/
+sunset/night sky behaviour, rotational invariance, altitude darkening and
+blue shift, exposure scaling, finite non-negative sweep, extreme-parameter
+clamping, degenerate directions, fog-map bounds/height/humidity/potential,
+determinism, local density falloff and invalid-field safety. Existing
+\fpath{scripts/test_atmosphere_math.sh} remains green (297 checks, 0
+failures), \fpath{scripts/test_weather_water.sh} CPU suite remains green
+(260 checks) and the CPU Moon/MoonRuntime regression
+(\code{MOON_SKIP_GPU=1 scripts/test_moon_system.sh}) passed 419 checks with
+0 failures (\fpath{logs/physical-atmosphere-sky-volumetrics/reg_moon_cpu.log});
+scene document (426 checks) and weather document (895 checks) CPU suites
+also pass with 0 failures after the \code{SceneDocumentScene} forwarding and
+weather/visibility changes, along with the Phase 8 climate field (157 checks)
+and Phase 6 erosion (84 checks) suites.
+
+\subsection{Shader and Vulkan validation}
+
+\code{make shaders} compiles every GLSL entry point including the new
+\fpath{AtmosphereLut.glsl}, \fpath{AtmosphereCheap.glsl} and
+\fpath{TerrainFog.glsl} includes. Headless Maximum-quality runs at
+1280$\times$720 were checked for \code{Validation Error}, \code{VUID-},
+\code{ERROR:}, device loss and nonzero exit code; every accepted visual and
+benchmark case
+is validation-clean and logs atmosphere/terrain-fog/resource cleanup lines.
+The RADV split-shading compiler crash observed while adding the full LUT call
+graph to the water-only module was resolved by using the coefficient-identical
+analytic \fpath{AtmosphereCheap.glsl} twin there; all test captures run
+without compiler or validation failures.
+
+\subsection{Representative visual scenes}
+
+The test script generates Open World climate-enabled scene variants
+(clear, fog, overcast, heavy rain, snow) from the checked-in
+\fpath{assets/scenes/open-world.vkscene}, disables the weather profile for
+direct weather-state control, and captures:
+\begin{itemize}
+\item clear daytime (blue sky, lit terrain),
+\item sunrise and sunset (warm horizon/LUT reddening),
+\item night (stars/Moon and dark sky),
+\item mountain landscape (Open World aerial perspective),
+\item foggy valley (terrain-aware local fog over climate field),
+\item overcast (closed cloud deck and grey light),
+\item heavy rain (wind-tilted perspective streaks), and
+\item snowfall (depth-aware flakes with wind/sway).
+\end{itemize}
+Pixel A/B assertions compare every representative case against its control
+(clear vs sunrise/sunset/night, mountain vs foggy/overcast, overcast vs
+rain/snow) and verify all six debug views differ from the live frame. In the
+fresh Maximum-quality sweep all 15 cases (9 representative + 6 debug) completed
+validation-clean, all 13 pixel A/B assertions passed (differing pixels
+75.28--100\% across the controls) and the foggy-valley log recorded the
+\code{[Atmosphere] terrain fog map 64x64 origin=(-4096,-4096)
+size=(8192,8192) memory=65536 B} upload together with the effective physical
+atmosphere settings.
+
+Screenshots and logs are stored under
+\fpath{logs/physical-atmosphere-sky-volumetrics/runtime/}; the report\u2019s
+numbers are taken from fresh runs made for this change and are not merged
+with older phase measurements.
+
+\section{Known limitations}
+
+\begin{itemize}
+\item The atmosphere is a bounded single-scattering/multiple-scattering
+approximation with a finite spherical shell; it is not a spectral radiative
+transfer solve, full Navier--Stokes atmosphere or meteorological simulation.
+No planetary/ocean/tide simulation or external weather API is used.
+\item The sky-view LUT fixes the observer at sea-level reference altitude and
+applies an analytic altitude correction; local terrain height does not
+refract/skew the sky dome. Below-horizon sky LUT texels mirror the horizon.
+\item Clouds remain SDF/noise volumetric approximations with bounded steps
+and analytic projected shadows; there is no temporal accumulation, cloud
+shadow map, fluid dynamics, particle sediment/rain simulation, or
+solar-angle-dependent cloud phase in the LUT (clouds use the shared art
+phase/lighting model).
+\item Terrain-aware fog is a bounded 2D climate height/potential map sampled
+with 1--6 taps; it is not a 3D froxel/volumetric medium, does not do terrain
+ray traversal, and local wind moves the sampled pattern rather than solving
+advection. The map is only built when an Open World climate field is active;
+non-climate scenes keep global height fog only.
+\item The water-only octree split shader uses the analytic atmosphere twin
+instead of the LUT to keep RADV cold compilation stable; it shares scattering
+coefficients and day/night behavior but is not a texture-LUT match. Secondary
+reflection/refraction rays do not receive an extra per-ray atmosphere march.
+\item Precipitation is a bounded screen-space depth-layered procedural
+effect, not world-space particle physics; it is intentionally view-local and
+does not persist/simulate splashes beyond the existing surface-water path.
+\item Phase 7 geological material formation is still unimplemented; Phase 9
+does not consume missing Phase 7 data and does not fabricate material
+formation.
+\end{itemize}
+
+\section{Future opportunities}
+
+\begin{itemize}
+\item Add a GPU compute/bake path for the LUTs only if parameter editing
+frequency justifies it; current CPU bake is milliseconds and rare. Extend
+the LUT with a compact multiple-scattering table or real sun/moon spectral
+samples if hardware budgets allow.
+\item Add a sun-free reflection probe or shared probe binding for water/solid
+mirror reflectivity, with explicit timeline synchronization, to eliminate the
+remaining analytic water special-case and double-specular risk.
+\item Explore temporal cloud reprojection/accumulation and a compact
+world-space cloud-shadow representation only after Radeon 680M frame-time
+headroom is measured; keep bounded fallbacks for Low.
+\item Extend the terrain fog map to a vertical froxel/occupancy layer or
+cheap terrain traversal if localized fog shafts become a priority; retain the
+current 2D climate path as the low-cost tier.
+\item When Phase 7 is implemented, feed its material/geological layer
+classification into the existing atmospheric wetness/snow material paths
+rather than creating a second atmosphere system.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{bruneton2008}
+E. Bruneton and F. Neyret, ``Precomputed Atmospheric Scattering,''
+\emph{Computer Graphics Forum}, vol. 27, no. 4, pp. 1079--1086, 2008.
+\end{thebibliography}
+
+\end{document}

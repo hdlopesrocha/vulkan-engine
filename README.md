@@ -59,11 +59,16 @@ subtraction; see
   and R16 atlas, and free text/font/size/depth editing in the Text SDF widget,
   the Test Shape `Text` entry and the agent API. See
   [docs/specs/text-sdf.md](docs/specs/text-sdf.md).
-- **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
-  clouds, a real Milky Way panorama, and a physically lit Moon with real lunar
-  maps, artistic Moon Illusion (disc/halo only), atmospheric refraction/
-  compression/extinction/halo and radiometric scene-owned Moonlight with
-  optional SDF shadows; see
+- **Sky and atmosphere** — precomputed physically based Rayleigh/Mie/ozone
+  scattering LUTs with a physical sky/sun disc, height and terrain-aware
+  local/valley fog, shared cloud-shadow/lighting across terrain, water,
+  vegetation and SDF paths, volumetric clouds, four-tier atmosphere quality
+  (Low/Medium/High/Ultra), perspective-correct depth-layered rain/snow, a real
+  Milky Way panorama, and a physically lit Moon with real lunar maps, artistic
+  Moon Illusion (disc/halo only), atmospheric refraction/compression/
+  extinction/halo and radiometric scene-owned Moonlight with optional SDF
+  shadows; see
+  [docs/specs/physical-atmosphere-sky-volumetrics.md](docs/specs/physical-atmosphere-sky-volumetrics.md),
   [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md) and the handbook chapter on
   weather, sky, atmosphere and lighting
   ([docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex)).
@@ -254,6 +259,7 @@ top-level API index are in [API.md](API.md); project specifications live under
 | Documentation index and project specifications | [docs/README.md](docs/README.md) |
 | Historical performance, RenderDoc and dead-code reports | [docs/reports/README.md](docs/reports/README.md) · [report template](docs/reports/performance.md#template-for-a-performance-report) |
 | Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
+| Physically based atmosphere, sky and volumetric weather | [docs/specs/physical-atmosphere-sky-volumetrics.md](docs/specs/physical-atmosphere-sky-volumetrics.md), [report](docs/reports/physical_atmosphere_sky_volumetrics.tex) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
 | GPU SDF Surface Effects System | [docs/specs/surface_effects.md](docs/specs/surface_effects.md), [report](docs/sdf_surface_effects_and_raymarch.tex), [handbook ch. 16](docs/handbook/chapters/materials/16-material-mixing-and-shading.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |

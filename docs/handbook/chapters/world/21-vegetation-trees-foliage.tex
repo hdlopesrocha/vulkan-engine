@@ -1057,3 +1057,12 @@ appearance continues through the existing WeatherSystem \code{foliageTint} and
 exactly; this is heuristic environmental suitability, not growth/mortality or
 full phenology simulation. See
 \fpath{docs/specs/climate-weather-seasonal-systems.md}.
+
+\paragraph{Phase 9 atmosphere and cloud-shadow coupling.}
+Grass blades/impostors, foliage leaf cards and tree impostors now consume the
+shared cloud sun transmittance (and Moon cloud transmittance), LUT direct-sun
+extinction and analytic ambient sky tint; the previous fixed hemisphere
+ambient on cards/impostors remains as the base term multiplied by the shared
+sky tint. Vegetation placement, LOD, impostor capture and seasonal foliage
+tint are unchanged. See
+\fpath{docs/specs/physical-atmosphere-sky-volumetrics.md}.

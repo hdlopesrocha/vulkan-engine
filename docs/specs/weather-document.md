@@ -320,4 +320,4 @@ config once per applied field to the active `WeatherSystem` (existing preset,
 season, precipitation kind/intensity and scalar cloud/wind/temperature
 overrides) while preserving the `.vkweather` document/Weather widget for
 manual weather editing; the climate shading tail is packed into `SkyUniform`
-(1168 B total including the four appended climate vec4s).
+(1168 B after the four appended Phase 8 climate vec4s; extended to 1280 B by the Phase 9 atmosphere/fog/precipitation tail).
