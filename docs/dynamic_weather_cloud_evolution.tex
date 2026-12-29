@@ -1,0 +1,272 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Dynamic Weather and Cloud Evolution\\\large Phase 3: Atmospheric Formation, Convection and Weather Simulation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Dynamic Weather and Cloud Evolution: Phase 3 Atmospheric Formation, Convection and Weather Simulation},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} dynamic atmospheric evolution layer integrated with the existing scene-owned weather system, deterministic climate simulation, shared wind/precipitation/lightning blocks and the Phase~1/2 hierarchical SDF cloud renderer. Existing weather presets, season/time-of-day model, wind field and cloud shadow/reflection paths are preserved; this is not a second weather renderer or a full fluid solver.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase; build, Maximum-mode GPU captures and performance measurements await release of the shared render-worktree lock. No unmeasured results are claimed.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing weather and cloud architecture}
+
+The weather stack is already layered:
+\begin{itemize}
+\item \code{WeatherSimulation} (\fpath{src/world/weather/WeatherSimulation.hpp/.cpp}) owns a deterministic civil clock, monthly/daily climate interpolation, seasonal phase palettes, seeded weather/special-event episodes and aurora episodes. It produces a \code{WeatherClimateSnapshot} (temperature, humidity, wind, precipitation, cloud coverage, solar position) without touching renderer resources.
+\item \code{WeatherSystem} (\fpath{WeatherSystem.hpp/.cpp}) owns the scene's season palettes, preset/time-of-day selection, blend transitions, climate profile loading, snow/dust blocks, precipitation/thunderstorm settings, surface-water settings and a deterministic lightning runtime. It captures/writes the renderer-facing settings blocks (sun light, sky, clouds, atmosphere, water, wind, snow, dust, precipitation, surface water). It is scene-local (one per scene) and saves/loads its state in a versioned binary bundle (currently format 7).
+\item \code{CloudSettings} contains the three altitude tiers, wind/detail/lighting controls and the Phase~1 morphology blocks and Phase~2 lighting controls. \code{SkySphere::fillSkyUniform} packs it into the canonical set-0 binding-6 \code{SkyUniform}.
+\item \code{Clouds.glsl} evaluates the hierarchical conservative SDF/density field, Phase~2 light transport and projected cloud shadows/reflections. Weather currently influences it through coverage, density, scale, wind response/time scale, cloud tint/exposure and the shared wind drift/shear. Cloud shapes themselves are static in time apart from bulk wind translation and slow noise-domain warp.
+\item Precipitation/lightning already exist as live \code{PrecipitationSettings} and \code{LightningRuntime} blocks with deterministic strike envelopes, thunder delay and GPU rain/surface water. Presets and weather profiles drive them at a coarse level.
+\end{itemize}
+
+\subsection{Limitations addressed by this phase}
+\begin{itemize}
+\item Clouds are authored directly as coverage/density/scale values; there is no state connecting atmospheric humidity, temperature, pressure, stability, vertical air motion and convection to cloud formation, growth, vertical development, anvil spread, precipitation potential or dissipation.
+\item Morphology profiles are selected by the user and do not evolve with weather: a cumulus formation cannot grow into towering cumulus and cumulonimbus through conditions, nor weaken incrementally when conditions change.
+\item Cloud coverage is global per tier; large-scale weather fronts and localized storm regions do not produce a coherent spatial field of formation/enhancement/clearing across the world.
+\item Wind acts on cloud domain drift but does not organize or advect weather systems, fronts or storm cells, and there is no vertical-velocity/convection coupling.
+\item Weather evolution time is not separate from render frame rate for a dedicated atmospheric state, and accelerated/paused experimentation is limited to the climate clock.
+\item Precipitation and lightning rates are mostly condition-preset driven rather than emerging from evolving cloud water, convection and storm intensity.
+\end{itemize}
+
+\section{Proposed architecture}
+
+\subsection{Three-layer state separation}
+\begin{description}
+\item[Environmental conditions] Authored/forced boundary conditions in \code{WeatherEvolutionSettings}: humidity, temperature offset, pressure offset, stability, vertical-motion bias, convective activity, cloud formation/growth/dissipation rates, precipitation potential, storm development, wind shear, plus an optional moving front and storm cell (direction, speed, width, initial strength/radius). Also includes simulation controls (mode, time scale, fixed step, seed, pause through the existing simulation clock).
+\item[Weather state] \code{WeatherEvolutionState}, updated only in deterministic fixed steps by \code{WeatherEvolution}: temperature, pressure, humidity, stability, vertical motion, convection, cloud water, cloud development, precipitation potential/rate, storm intensity, wind vector/shear, front position/strength, storm centre/strength/radius, visibility, accumulation clock, RNG state and classified \code{WeatherEvolutionStage}.
+\item[Cloud rendering state] \code{CloudDynamicsSettings} appended to \code{CloudSettings} and packed into \code{SkyUniform}: a compact snapshot of the evolution state consumed by \code{Clouds.glsl} to spatially modulate coverage, growth/vertical development, anvil development, density and dissipation around fronts, storm cells and procedural regional fields.
+\end{description}
+\code{WeatherEvolution} is owned by \code{WeatherSystem} (one instance per scene, no globals, no second system). It updates the state, writes \code{CloudDynamicsSettings} into the scene's cloud block, and optionally updates the existing precipitation target intensity and lightning frequency when automatic precipitation is enabled. Manual/legacy weather configurations with evolution disabled are unchanged (default \code{Disabled}).
+
+\subsection{Fixed-step deterministic simulation}
+\code{WeatherEvolution::update(realDeltaSeconds, forcing)} multiplies real time by the authored \code{timeScale}, accumulates it and advances in fixed steps of \code{fixedStepSeconds} (default 0.25\,s). The step loop is bounded (large frame gaps are clamped to the configured maximum catch-up rather than taking unbounded physical time), pauses when the simulation clock is paused or the mode is Disabled, and leaves a fractional remainder for interpolation by the next frame. All state and the xorshift/PCG RNG state are trivially copyable POD, so serialization, reset and deterministic replay are exact. Weather forcing supplies ambient temperature, humidity, wind vector and day factor from the existing climate snapshot when a climate profile is loaded, otherwise neutral defaults; the evolution settings act as editable boundary conditions. Time scale and pause are independent from render frame rate, so accelerated runs use the same fixed equations.
+
+\section{Atmospheric variables and evolution equations}
+
+Let $h$ be the fixed step, $F$ the front influence at the global reference region,
+$B_F=\exp(-(x_F/w_F)^2)\,\text{strength}_F$, and $S$ the storm intensity. Ambient
+values $T_a, \vec w_a, d$ come from the forcing/climate snapshot. The update uses
+bounded relaxation toward physical targets and smooth saturation rather than
+unstable unbounded feedback:
+\begin{align}
+  T_\mathrm{target} &= T_a + \Delta T_\mathrm{user} - 2.5S - 1.5F, &
+  P_\mathrm{target} &= 1013 + \Delta P_\mathrm{user} - 7S - 3F,\\
+  \sigma_\mathrm{target} &= \operatorname{clamp}(\sigma_\mathrm{user} + 0.25S - 0.2F,0,1),&
+  H_\mathrm{target} &= \operatorname{clamp}(H_\mathrm{user} + 0.28F + 0.15S - 0.15 r_p/4,0,1),
+\end{align}
+with relaxation rates scaled by $h$ and small deterministic seeded perturbations
+($\pm$ a fraction of a degree/hPa) to avoid perfectly static equilibrium. Here
+$\sigma$ is atmospheric stability (1 = stable, 0 = unstable) and $r_p$ is
+precipitation rate. Instability is $I=1-\sigma$, and vertical motion relaxes to
+\begin{equation}
+  v_\mathrm{target} = \operatorname{clamp}\!\left(v_\mathrm{user}
+  + A_\mathrm{conv} I H (0.4 + 0.6d) - 0.55 r_p (0.5+0.5S), -1, 1\right),
+\end{equation}
+where the last term is precipitation-driven downdraft/outflow. Convection relaxes to
+\begin{equation}
+  C_\mathrm{target} = \operatorname{clamp}\!\left(
+  A_\mathrm{conv}(0.3+0.7d)\operatorname{clamp}(1.2I + 0.35\max(v,0),0,1.5)
+  \operatorname{smoothstep}(0.25,0.85,H) + 0.35F + 0.25S, 0, 1\right).
+\end{equation}
+Condensation and cloud water follow availability, convection, formation rate and
+precipitation depletion:
+\begin{align}
+  K &= \operatorname{clamp}(H - (0.38 + 0.18\sigma),0,1)\,\text{formation rate},\\
+  \dot W &= K(0.35+0.65C) - 0.035\,r_p\,\text{(depletion)},
+\end{align}
+with $W\in[0,1]$. Cloud development $D\in[0,1]$ integrates growth and dissipation:
+\begin{equation}
+  \dot D = r_\mathrm{growth}(0.35+1.2C)(0.4+0.6W)(1-0.3\sigma) \cdot 0.14
+        - r_\mathrm{diss}(0.05 + 0.25(1-H) + 0.05 r_p),
+\end{equation}
+so low humidity or high dissipation erodes development gradually, while strong
+convection and cloud water grow it. Precipitation potential relaxes toward
+$\text{potential}_\mathrm{user}\,W(0.4+0.6D)(0.4+0.6C)$; precipitation rate
+relaxes toward $4\,\text{potential}(0.5+0.5C)$ (plus storm weighting), so rain
+requires suitable cloud development and convection rather than being toggled
+directly by a preset. Storm intensity grows only when storm-development potential,
+cloud development, convection and cloud water align:
+\begin{equation}
+  \dot S \propto r_\mathrm{storm}\,D\,C\,\operatorname{smoothstep}(0.35,0.8,W) - \text{decay}(C,S),
+\end{equation}
+and decays when convection/cloud water fall, preventing permanent storms. Wind is
+advected from forcing plus front convergence and storm outflow; shear relaxes to
+the authored value. Front position moves along its normal at the authored speed
+(km/h), its strength relaxes to the authored value; the storm centre advects with
+the wind, and its radius relaxes to the authored radius. Visibility is derived from
+precipitation rate and high humidity, giving fog/visibility responses coherent with
+the forcing.
+
+\subsection{Stage classification}
+A readable stage is derived from the state (not a rigid preset):
+\begin{itemize}
+\item Clear: low cloud development and no precipitation;
+\item Cumulus Forming / Fair Cumulus: development grows past small thresholds;
+\item Towering Cumulus: development, convection and vertical motion indicate vertical organisation;
+\item Cumulonimbus: strong development/convection/updraft with emerging storm intensity;
+\item Thunderstorm: high storm intensity and precipitation potential/rate;
+\item Dissipating: development is decreasing from an elevated level;
+\item Overcast: high humidity/stable low-convection deck with developed cloud water.
+\end{itemize}
+These labels are diagnostics/readouts; rendering consumes the continuous fields, so transitions are smooth and no state switch causes a visual jump.
+
+\section{Spatial weather field and cloud integration}
+
+The shader evaluates a deterministic world-space weather field from the packed
+\code{CloudDynamicsSettings} uniforms and the Phase~1/2 cloud parameters:
+\begin{itemize}
+\item \textbf{Regional variation:} a slow value-noise field advected by the
+simulation wind/time gives spatially coherent moisture/convection patches with
+noise wavelengths much larger than cloud formations, avoiding repeated tiled
+cells or independent random spawning.
+\item \textbf{Front:} signed distance to the moving front line in world
+kilometres, $d_F=\mathbf{n}_F\cdot (x,z)-x_F$; a smooth Gaussian/band influence
+modulates humidity, convection, coverage and density, with trailing clearing
+behind the front and a broad moist/convective band along it. The line moves with
+the front position updated by the fixed-step simulation.
+\item \textbf{Storm cell:} Gaussian radial influence around the storm centre
+(advected by wind) boosts vertical growth, anvil development, density and
+precipitation/storm shading; its radius and strength come from the evolving
+state.
+\end{itemize}
+The resulting local modulators are applied consistently in SDF occupancy,
+density and projected shadow/reflection fields:
+\begin{itemize}
+\item effective tier coverage = base tier coverage $\times$ local coverage factor,
+used both by the cell occupancy probability and the density coverage remap;
+\item morphology growth scales \code{verticalDevelopment} (taller lobes/towers,
+higher vertical profile top), adds storm-driven \code{anvilDevelopment}
+(cumulonimbus), and slightly increases complexity/density in convective regions;
+\item low-humidity/dissipating regions reduce coverage, density and vertical
+development smoothly so formations thin, shrink and fragment gradually;
+\item the SDF remains conservative: weather modulators only alter the
+piecewise-defined lobes/coverage bounds deterministically from world position
+and uniforms; the ellipsoid bound/culling and inward-only density support
+contracts of Phase~1 are unchanged. All modulators are continuous in space/time
+and are evaluated identically by SDF and density for the same point.
+\end{itemize}
+Wind already drives cloud domain drift through the shared field; the new state
+also advects regional weather, fronts and storm cells and sets a shear parameter
+used by the Phase~1/2 wind/shear integration, so cloud motion and weather-system
+motion agree. Interactions/merging emerge from the smooth SDF union plus shared
+spatial weather fields rather than per-cloud objects: nearby formations grow in
+the same convective region and merge through the existing smooth unions; dry
+regions dissolve them; no stable per-cloud identity is stored or needed.
+
+\section{Precipitation, lightning and atmospheric coupling}
+When evolution is active and automatic precipitation is enabled, the evolving
+precipitation rate/frequency drives the existing \code{PrecipitationSettings}
+targets (rate smoothed by the existing precipitation transition) and lightning
+frequency scales with storm intensity. Presets remain the explicit condition
+overrides; with evolution disabled, existing weather paths are untouched. The
+storm's precipitation cools/downdrafts in the state equations and its outflow
+modulates wind, closing a simplified feedback loop. Temperature, pressure,
+humidity, stability, vertical motion and visibility are exposed in the UI/state
+so atmosphere/surface systems (fog, wetness, etc.) can consume them in later
+phases; Phase~3 writes the renderer snapshot and precipitation coupling now.
+
+\section{Controls, scenarios, persistence and diagnostics}
+\code{CloudWidget} gains a \emph{Weather Evolution} section (backed by the active
+scene's \code{WeatherSystem}, rebound on scene switches): mode (Disabled,
+Natural, Assisted, Direct Override), scenario selector (Clear Conditions, Fair
+Weather Cumulus, Overcast, Incoming Cold Front, Warm and Humid, Developing
+Thunderstorms, Mature Thunderstorm, Widespread Rain, Clearing After Rain),
+time scale/fixed step/seed, pause/reset, main atmospheric conditions (humidity,
+temperature and pressure offsets, stability, vertical motion, convection,
+wind shear), formation/growth/dissipation rates, precipitation potential, storm
+development, front/storm options and live state readouts (stage, humidity,
+temperature, pressure, wind, convection, cloud development, precipitation,
+storm intensity, visibility). Controls write the actual evolution settings; the
+scenario applies initial conditions and resets the simulation, which then
+evolves rather than freezing a look.
+
+\code{WeatherEvolutionSettings} and \code{WeatherEvolutionState} are appended to
+the \code{WeatherSystem} binary bundle (format 8; earlier formats 5--7 remain
+readable with evolution disabled defaults). \code{CloudDynamicsSettings} is
+appended to \code{CloudSettings}, so \code{SceneEnvironment} format 13 carries
+the renderer snapshot and reads older prefixes onto default-initialised values.
+Headless env overrides (\code{VULKAN_WEATHER_EVOLUTION},
+\code{VULKAN_WEATHER_SCENARIO}, humidity/temperature/stability/convection/storm
+and speed/seed) enable deterministic scenario captures.
+
+The existing cloud debug views are preserved; new debug readouts/visuals are
+exposed through the evolution UI state (stage/fields) and can be extended in the
+dedicated Weather Lab phase. The shader weather modulators are inspectable by
+comparing scenario captures and the debug sky modes; a compact debug mode can
+show the local weather factor via existing cloud density/coverage debug views.
+
+\section{Performance and large-world considerations}
+The simulation is scalar (no per-pixel CPU work, no world grid, no allocations,
+no GPU readbacks): fixed-step updates cost negligible CPU time per frame.
+Spatial variation is evaluated analytically in the shader from a few uniforms
+and one/two low-cost value-noise samples per SDF/density query. No new texture
+or descriptor is added; \code{SkyUniform} grows by six \code{vec4}s (1408 to
+1504 bytes). World-space coordinates in kilometres preserve precision for large
+scenes and give seamless fields across chunk/camera boundaries; there is no
+per-chunk state and no pop-in. Cloud rendering cost is the existing Phase~1/2
+march plus a small uniform/field evaluation, which will be measured old vs new
+after the render lock is released. Lower quality tiers reduce ray/light samples
+as before; evolution update cost is independent of render resolution.
+
+\section{Validation strategy}
+\begin{enumerate}
+\item CPU contract tests (\fpath{tests/cloud_weather_evolution_test.cpp}):
+defaults/sanitisation; fixed-step frame-rate independence and deterministic
+repeatability for the same seed; Disabled mode leaves state unchanged; scenarios
+produce gradual formation, growth, storm development, precipitation and decay
+over simulated time without instantaneous jumps; front position advection and
+storm centre wind advection; disabled-mode/setting persistence round-trip and
+WeatherSystem/SceneEnvironment version compatibility; cloud dynamics snapshot
+mapping; shader/UI source contracts (world-space weather field, front/storm
+modulation, conservative SDF integration, Weather Evolution UI, serialization).
+\item Static shader compilation of every consumer of \code{Clouds.glsl}.
+\item GPU captures after lock release: fixed camera/time/scenario matrix of
+Clear→Fair Cumulus→Towering→Cumulonimbus/Thunderstorm→Dissipating, front passage
+and accelerated evolution, plus performance comparison. Captures/logs under
+\fpath{logs/cloud-weather/}; measurements reported only from actual runs.
+\end{enumerate}
+
+\section{Known limitations and report boundary}
+The evolution layer is a bounded low-order atmospheric model, not a fluid solver:
+it has a compact set of global conditions plus one authored front and storm cell
+with procedural spatial influence; it does not simulate full 3D Navier--Stokes,
+microphysics, cloud droplet spectra or multi-cell storm interactions. Cloud
+morphology evolution is a continuous modulation of the existing Phase~1 profiles
+rather than new species; precipitation/lightning reuse the existing systems with
+emergence coupling. No GPU performance or visual comparison is claimed until
+the shared build/render lock is released and actual measurements are recorded.
+\end{document}
