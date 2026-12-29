@@ -1,0 +1,126 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 9: Interaction, Animation and Final Experience}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Interaction architecture}
+\code{VehicleLabController} owns deterministic interaction state per vehicle
+instance: six opening panel progress values with targets (driver/passenger/
+rear-left/rear-right doors, bonnet, boot lid), wheel spin angle and front
+steering angle. Baseline transforms are snapshotted per instance; every
+interaction application starts from those baselines and composes rotations
+around authored pivots, then decomposes back to position/Euler rotation. This
+guarantees repeated interactions cannot accumulate transform error and
+restoring closed/zero state returns exactly to the authored configuration.
+
+\section{Opening panels, wheels and steering}
+Panel targets animate smoothly in \code{update(dt)} (bounded speed with
+one panel step per call to bound re-stamping) and angle limits: doors
+$62^\circ$--$66^\circ$, bonnet $55^\circ$, boot/tailgate $72^\circ$, rotating
+about the component's local pivot/pivotAxis. Door child components (skin,
+windows, mirror, interior card) move with the parent hinge. Tagged
+\code{wheel-spin} components (tyre, rim, hub, cap, lug bolts and brake disc)
+rotate about the local X axle; brake caliper/pads/bracket/line are not tagged
+and remain stationary relative to the steering corner. Front corner groups
+tagged \code{steer-corner} rotate about the vertical corner pivot up to
+$\pm35^\circ$; rear corners do not steer. The steering-wheel group rotates
+about its tilted local axis at a 12:1 visual ratio (opposite sign) through the
+same interaction state. No driving physics, tyre forces or suspension travel
+simulation is implemented.
+
+\section{Inspection modes, selection and camera views}
+The widget provides selection from the hierarchy, component name/category/
+parent/path/geometry/material display, local transform editing, world position
+readout, anchors/pivot readout, material role dropdown, paint HSV/base
+controls, focus selected, isolate selected, visibility/enabled toggles,
+versioned inspection modes (Complete, Exterior, Chassis, Wheels \& Brakes,
+Suspension, Steering, Drivetrain, Transmission, Engine Compartment, Interior,
+Exhaust, Isolate Selected) and Restore Complete Vehicle. The view preset
+combo computes camera positions/targets for Front, Rear, Left/Right Side, Top,
+Front/Rear Three-Quarter, Interior, Engine Compartment and Underside from the
+active instance bounds and placement, applying the view through the existing
+camera pose API.
+
+\section{Studio environment and interface}
+\fpath{assets/scenes/vehicle-lab.vkscene} provides a neutral ground slab and
+display pad, soft shadowed directional key, cool fill and rim lights and a
+three-quarter camera framing; the vehicle layer renders through the existing
+octree raymarch shading, shadows and procedural materials. The Vehicle Lab
+widget remains one ImGui panel with section selector (Overview, Hierarchy,
+Component \& Transform, Materials \& Paint, Inspection Modes \& Views,
+Interaction \& Animation, Vehicle Library, Vehicle Creator, Component
+Library), avoiding tabs and a new UI framework.
+
+\section{Reliability and state management}
+Visibility restoration uses per-instance snapshots; inspection filtering never
+edits transforms; interaction always recomputes from baselines; library
+reloads and part installs re-capture baselines; preview part instances are
+temporary and excluded from active-vehicle mutation; multi-instance placement
+is stored separately from component transforms. CPU tests exercise repeated
+panel open/close, wheel spin/steer cycles, caliper stationarity, steering-wheel
+ratio, isolation/restore, material changes, library switching and persistence.
+
+\section{Validation and honest project assessment}
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+
+\textbf{Fully implemented (CPU-verified):} component hierarchy and geometry
+compiler; seven built-in definitions including the complete sedan, sports
+coupé and SUV variants; full external interior/exterior/mechanical if not
+visually validated; inspection modes, hierarchy selection, visibility/
+enabled, material/paint edits; opening-panel/wheel/steering state with exact
+baseline restoration; vehicle library, independent instances, creator
+save/load/duplicate/delete, component library discovery/parameters/variants/
+compatibility/preview and built-in protection; deterministic octree stamping.
+
+\textbf{Partially implemented / pending validation:} real-time camera
+transition between viewpoints is a direct pose change rather than a timed
+smooth interpolation; suspension visual movement is not implemented; GPU
+build, Maximum-mode rendering, visual multi-view validation, interactive
+stamp latency measurement and regression runs against other scenes remain
+pending the release of the shared render lock.
+
+\textbf{Known visual/architectural limitations:} SDF panel/mechanical
+geometry is procedural and approximate; glass is dark glossy opaque-style
+procedural shading rather than true layered transparency; stylised details
+replace CAD-level surfaces; live editing re-stamps the whole vehicle layer
+and may need dirty-region optimisation after profiling (the measured CPU cost
+of a full 319-leaf sedan restamp was about 6.1~s, so interactive edits and
+panel animation currently depend on infrequent restamps or will feel slow);
+vehicle physics,
+crash deformation and internal mechanisms are out of scope.
+
+\textbf{Recommended future work:} run the full debug build and Maximum-mode
+validation, capture all required views, correct visual defects and tune
+material/geometry parameters from real renders; add smooth camera
+transitions; profile/reduce restamp cost; optionally add animation-studio
+tracks for vehicle pivots/properties and transparent glass material support.
+
+\end{document}
