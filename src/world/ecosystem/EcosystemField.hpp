@@ -18,6 +18,7 @@
 
 class EnvironmentalField;
 class ClimateField;
+class SurfaceFormationField;
 
 // Deterministic, scene-local CPU ecosystem field. It samples the existing
 // EnvironmentalField (with attached climate/hydrology when present) once over
@@ -32,7 +33,8 @@ public:
     EcosystemField(std::shared_ptr<const EnvironmentalField> field,
                    const EcosystemConfig& config,
                    std::vector<EcosystemSpeciesProfile> profiles =
-                       defaultEcosystemSpeciesProfiles());
+                       defaultEcosystemSpeciesProfiles(),
+                   const SurfaceFormationField* surfaceFormation = nullptr);
 
     bool valid() const { return valid_; }
     const EcosystemConfig& config() const { return config_; }
@@ -123,8 +125,10 @@ private:
         bool waterBody = false;
     };
 
-    void build(std::shared_ptr<const EnvironmentalField> field);
-    void initializeEnvironment(const EnvironmentalField& field);
+    void build(std::shared_ptr<const EnvironmentalField> field,
+               const SurfaceFormationField* surfaceFormation = nullptr);
+    void initializeEnvironment(const EnvironmentalField& field,
+                               const SurfaceFormationField* surfaceFormation = nullptr);
     void computeNicheAndSimulate();
     void computeAggregateArrays(
         const std::vector<float>& densities, std::vector<float>& canopy,

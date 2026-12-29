@@ -10,6 +10,8 @@
 
 #include "src/world/climate/ClimateField.hpp"
 #include "src/world/climate/ClimateSample.hpp"
+#include "src/world/environment/SurfaceFormationField.hpp"
+#include "src/world/environment/SurfaceFormationSample.hpp"
 #include "src/world/environment/EnvironmentFieldSample.hpp"
 #include "src/world/environment/EnvironmentProperty.hpp"
 #include "src/world/environment/EnvironmentalField.hpp"
@@ -217,11 +219,12 @@ EcosystemField::EcosystemField() { config_.sanitize(); }
 EcosystemField::EcosystemField(
     std::shared_ptr<const EnvironmentalField> field,
     const EcosystemConfig& config,
-    std::vector<EcosystemSpeciesProfile> profiles)
+    std::vector<EcosystemSpeciesProfile> profiles,
+    const SurfaceFormationField* surfaceFormation)
     : config_(config), profiles_(std::move(profiles)) {
     config_.sanitize();
     for (EcosystemSpeciesProfile& profile : profiles_) profile.sanitize();
-    build(std::move(field));
+    build(std::move(field), surfaceFormation);
 }
 
 const EcosystemSpeciesProfile* EcosystemField::profileAt(
@@ -242,7 +245,8 @@ std::size_t EcosystemField::enabledProfileCount() const {
     return count;
 }
 
-void EcosystemField::build(std::shared_ptr<const EnvironmentalField> field) {
+void EcosystemField::build(std::shared_ptr<const EnvironmentalField> field,
+                           const SurfaceFormationField* surfaceFormation) {
     valid_ = false;
     cells_.clear();
     baseSuitability_.clear();
@@ -306,14 +310,16 @@ void EcosystemField::build(std::shared_ptr<const EnvironmentalField> field) {
     }
     cols_ = std::max(2, static_cast<int>(std::ceil(width / step_)) + 1);
     rows_ = std::max(2, static_cast<int>(std::ceil(depth / step_)) + 1);
-    initializeEnvironment(*field);
+    initializeEnvironment(*field, surfaceFormation);
     if (cells_.size() != cellCount()) return;
     computeNicheAndSimulate();
     computeFinalSummaries();
     valid_ = true;
 }
 
-void EcosystemField::initializeEnvironment(const EnvironmentalField& field) {
+void EcosystemField::initializeEnvironment(
+    const EnvironmentalField& field,
+    const SurfaceFormationField* surfaceFormation) {
     const std::size_t n = cellCount();
     cells_.assign(n, CellEnvironment{});
     const glm::vec3 mn = bounds_.getMin();
@@ -431,6 +437,23 @@ void EcosystemField::initializeEnvironment(const EnvironmentalField& field) {
                 env.formationClass == 6 /* Valley */)
                 fertility += 0.04f;
             env.baseSoilFertility = clamp01(fertility);
+            if (surfaceFormation != nullptr && surfaceFormation->valid()) {
+                SurfaceFormationSample surface;
+                if (surfaceFormation->sample(x, z, surface) && surface.valid) {
+                    // Phase 11 Stage F -> G data flow: surface soil/material
+                    // composition modestly adjusts the ecological fertility and
+                    // moisture inputs; bounded and read-only.
+                    const float surfaceFertility = clamp01(
+                        0.48f * surface.soilFertility +
+                        0.32f * surface.forestSoilPotential +
+                        0.20f * surface.organicMatter);
+                    env.baseSoilFertility = clamp01(
+                        0.55f * env.baseSoilFertility +
+                        0.45f * surfaceFertility);
+                    env.moisture = clamp01(
+                        0.65f * env.moisture + 0.35f * surface.moisture);
+                }
+            }
             cells_[cellIndex(col, row)] = env;
         }
     }
