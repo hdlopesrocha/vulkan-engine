@@ -6,7 +6,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
-// (std140, 1376 B), set=0 binding=6.
+// (std140, 1408 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -281,8 +281,15 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 midMorphologyDetail{0.0f};               // offset 1328
     alignas(16) glm::vec4 highMorphology{0.0f};                    // offset 1344
     alignas(16) glm::vec4 highMorphologyDetail{0.0f};              // offset 1360
+
+    // ── Phase 2 cloud lighting (src/world/weather/CloudSettings) ──
+    // A = (directLightIntensity, multipleScattering, internalLightAttenuation,
+    // densityLightingResponse); B = (ambientSkyContribution,
+    // moonlightContribution, lightningIllumination, reserved 0).
+    alignas(16) glm::vec4 cloudLightingA{0.0f};                    // offset 1376
+    alignas(16) glm::vec4 cloudLightingB{0.0f};                    // offset 1392
 };
-static_assert(sizeof(SkyUniform) == 1376, "SkyUniform must be 1376 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1408, "SkyUniform must be 1408 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -441,3 +448,5 @@ static_assert(offsetof(SkyUniform, midMorphology) == 1312, "midMorphology offset
 static_assert(offsetof(SkyUniform, midMorphologyDetail) == 1328, "midMorphologyDetail offset");
 static_assert(offsetof(SkyUniform, highMorphology) == 1344, "highMorphology offset");
 static_assert(offsetof(SkyUniform, highMorphologyDetail) == 1360, "highMorphologyDetail offset");
+static_assert(offsetof(SkyUniform, cloudLightingA) == 1376, "cloudLightingA offset");
+static_assert(offsetof(SkyUniform, cloudLightingB) == 1392, "cloudLightingB offset");

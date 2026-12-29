@@ -602,20 +602,148 @@ float cloudSlabDensity(vec3 pos, int tier, bool cheap) {
                                    cloudPuffSDF(pos, tier));
 }
 
-// Cheap density for the light march and other multi-sample queries.
-float cloudDensityCheapAt(vec3 pos) {
+// Shared density-to-extinction constant (1/m per unit density) used by the
+// camera march, directional light march, lightning estimate and debug probes.
+const float CLOUD_EXTINCTION = 0.012;
+
+// Cheap density for the light march and multi-sample queries, plus the
+// minimum conservative SDF skip distance for the current sample. If any tier
+// contains the sample inside the cloud domain (SDF < 0) the skip distance is
+// zeroed: cheap density may be zero due to coverage gaps while cloud still
+// exists nearby, so skipping would be unsafe.
+float cloudCheapDensityAndSdf(vec3 pos, out float skipDist) {
+    skipDist = 1e5;
     if (sky.cloudsEnabled == 0u) return 0.0;
-    float d = cloudSlabDensity(pos, 0, true)
-            + cloudSlabDensity(pos, 1, true)
-            + cloudSlabDensity(pos, 2, true);
-    return d * max(sky.densityScale, 0.0);
+    float density = 0.0;
+    float minPositive = 1e5;
+    bool inDomain = false;
+    for (int tier = 0; tier < 3; ++tier) {
+        vec4 tt;
+        vec2 geom;
+        bool onTier;
+        cloudTierParams(tier, tt, geom, onTier);
+        if (!onTier) continue;
+        float thick = max(geom.y, 1.0);
+        if (pos.y <= geom.x || pos.y >= geom.x + thick) continue;
+        float sdfW = cloudPuffSDF(pos, tier);
+        if (sdfW >= 0.0) {
+            minPositive = min(minPositive, sdfW);
+        } else {
+            inDomain = true;
+            density += cloudSlabDensityFromSdf(pos, tier, true, sdfW);
+        }
+    }
+    skipDist = inDomain ? 0.0 : minPositive;
+    return density * max(sky.densityScale, 0.0);
 }
 
-// Henyey-Greenstein phase for the sun scattering lobe.
+float cloudDensityCheapAt(vec3 pos) {
+    float skipDist;
+    return cloudCheapDensityAndSdf(pos, skipDist);
+}
+
+// Distance along `dir` to the next horizontal slab boundary of any enabled
+// tier. Used to bound SDF skips in the light march so a jump cannot cross
+// from one cloud layer into another.
+float cloudNextSlabBoundary(vec3 pos, vec3 dir) {
+    float best = 1e5;
+    if (abs(dir.y) < 1e-5) return best;
+    for (int tier = 0; tier < 3; ++tier) {
+        vec4 tt;
+        vec2 geom;
+        bool onTier;
+        cloudTierParams(tier, tt, geom, onTier);
+        if (!onTier) continue;
+        float thick = max(geom.y, 1.0);
+        float t0 = (geom.x - pos.y) / dir.y;
+        if (t0 > 1.0e-3) best = min(best, t0);
+        float t1 = (geom.x + thick - pos.y) / dir.y;
+        if (t1 > 1.0e-3) best = min(best, t1);
+    }
+    return best;
+}
+
+float cloudLightPathLength(vec3 pos, vec3 dir, vec2 geom) {
+    float thick = max(geom.y, 1.0);
+    float cap = thick * 4.0;
+    if (abs(dir.y) < 1.0e-4) return min(cap, thick * 2.0);
+    if (dir.y > 0.0) {
+        return clamp((geom.x + thick - pos.y) / dir.y, thick * 0.15, cap);
+    }
+    return clamp((pos.y - geom.x) / (-dir.y), thick * 0.15, cap);
+}
+
+// Directional optical depth toward a light. Bounded by slab exit (capped at
+// 4H), uses the existing lightSteps as the maximum number of density samples,
+// early-outs at high optical depth and skips empty space with the conservative
+// SDF limited by slab boundaries. The empty-space skip does not consume a
+// density sample; a small iteration cap bounds worst-case skips.
+float cloudLightOpticalDepth(vec3 p, vec3 dir, vec2 geom, int lsteps,
+                             float attenuation) {
+    float maxDist = cloudLightPathLength(p, dir, geom);
+    int samples = int(clamp(lsteps, 1, 6));
+    float baseStep = maxDist / float(samples);
+    float tau = 0.0;
+    float dist = 0.0;
+    int used = 0;
+    for (int iter = 0; iter < 16; ++iter) {
+        if (dist >= maxDist - 1e-3 || used >= samples || tau > 36.0) break;
+        float step = min(baseStep, maxDist - dist);
+        vec3 lp = p + dir * (dist + step * 0.5);
+        float skipDist;
+        float dens = cloudCheapDensityAndSdf(lp, skipDist);
+        if (dens <= 1.0e-4 && skipDist > 0.0) {
+            float boundary = cloudNextSlabBoundary(lp, dir);
+            float jump = min(skipDist * 0.9, boundary);
+            if (jump >= step * 0.5) {
+                dist = min(dist + step * 0.5 + jump, maxDist);
+                continue;
+            }
+        }
+        tau += dens * step;
+        dist += step;
+        ++used;
+    }
+    return tau * CLOUD_EXTINCTION * max(attenuation, 0.0);
+}
+
+// Shared atmospheric transmittance/tint for cloud lighting when the sky shader
+// has the Phase 9 atmosphere LUT compiled in (include order: AtmosphereLut
+// before Clouds). Other consumers of Clouds.glsl (shadows/reflection helpers)
+// never call raymarchClouds and evaluate the fallback identities.
+vec3 cloudAtmosSunTransmittance(vec3 sunDir, float altitudeMeters) {
+#ifdef ATMOSPHERE_LUT_GLSL
+    return atmosphereSunAttenuation(sunDir, altitudeMeters);
+#else
+    return vec3(1.0);
+#endif
+}
+
+vec3 cloudAtmosAmbientTint(vec3 sunDir, float altitudeMeters) {
+#ifdef ATMOSPHERE_LUT_GLSL
+    return atmosphereAmbientTint(sunDir, altitudeMeters);
+#else
+    return vec3(1.0);
+#endif
+}
+
+// Henyey-Greenstein phase for the sun/Moon scattering lobe. The 0.25 factor
+// normalises the isotropic case (g = 0) to 1/(4*pi).
 float cloudPhaseHG(float cosTheta, float g) {
     float g2 = g * g;
     float denom = pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5);
     return (1.0 - g2) / max(denom, 1e-4) * 0.25;
+}
+
+// Profile-dependent scattering anisotropy scale (layered microphysics
+// approximation): cirrus forward-scatters more, stratus/stratocumulus more
+// isotropically; convective profiles stay near the authored value.
+float cloudProfileAnisotropyScale(int profile) {
+    if (profile == CLOUD_PROFILE_CIRRUS) return 1.15;
+    if (profile == CLOUD_PROFILE_STRATUS) return 0.75;
+    if (profile == CLOUD_PROFILE_STRATOCUMULUS) return 0.85;
+    if (profile == CLOUD_PROFILE_CUMULONIMBUS) return 0.95;
+    return 1.0;
 }
 
 // Slab ray intersection: parametric [t0,t1] of ray with horizontal slab.
@@ -633,9 +761,144 @@ bool cloudSlabIntersect(vec3 origin, vec3 dir, float base, float thickness,
     return t1 > t0;
 }
 
+// Complete lighting components at one volumetric sample. Shared by the camera
+// march and the Phase 2 lighting debug views so both always agree.
+struct CloudLightSample {
+    vec3 directSun;
+    vec3 directMoon;
+    vec3 multiScatter;
+    vec3 ambientSky;
+    vec3 silver;
+    vec3 lightning;
+    vec3 totalSource;
+    float solarTau;
+    float lunarTau;
+    float solarTransmittance;
+    float lunarTransmittance;
+    float phaseSun;
+    float phaseMoon;
+};
+
+// Evaluate direct sunlight, Moonlight, multiple-scattering diffusion, ambient
+// sky, structural silver lining and localized lightning at one sample. All
+// source terms are independent of the camera step size; extinction enters via
+// directional optical depth and the caller's optical-depth integration.
+CloudLightSample cloudEvaluateSampleLighting(
+    vec3 p, vec3 viewDir, vec3 sunDir, vec3 moonDir,
+    vec3 sunRadiance, vec3 moonRadiance, vec3 skyBackground,
+    float dayFactor, bool moonActive, int lsteps, vec2 geom,
+    float h01, float sdfW, float dens, float coreBand,
+    float phaseSun, float phaseMs, float phaseMoon, float phaseMoonMs,
+    float forwardRimBase, float moonForwardBase,
+    vec3 horizonAmb, vec3 zenithAmb, vec3 ambientTint,
+    vec3 lightningPos, bool lightningActive, vec3 lightningCol,
+    float lightningFlash) {
+    CloudLightSample ls;
+    ls.directSun = vec3(0.0);
+    ls.directMoon = vec3(0.0);
+    ls.multiScatter = vec3(0.0);
+    ls.ambientSky = vec3(0.0);
+    ls.silver = vec3(0.0);
+    ls.lightning = vec3(0.0);
+    ls.totalSource = vec3(0.0);
+    ls.phaseSun = phaseSun;
+    ls.phaseMoon = phaseMoon;
+
+    float attenuation = clamp(sky.cloudLightingA.z, 0.0, 2.5);
+    float solarTau = 0.0;
+    float lunarTau = 0.0;
+    if (dayFactor > 0.001) {
+        solarTau = cloudLightOpticalDepth(p, sunDir, geom, lsteps, attenuation);
+    }
+    if (moonActive) {
+        lunarTau = cloudLightOpticalDepth(p, moonDir, geom, lsteps, attenuation);
+    }
+    ls.solarTau = solarTau;
+    ls.lunarTau = lunarTau;
+    float sunT = exp(-clamp(solarTau, 0.0, 40.0));
+    float moonT = exp(-clamp(lunarTau, 0.0, 40.0));
+    ls.solarTransmittance = sunT;
+    ls.lunarTransmittance = moonT;
+
+    float densityResp = clamp(sky.cloudLightingA.w, 0.0, 1.0);
+    float rho = smoothstep(0.02, 0.85, max(dens, 0.0));
+    float directDensity = mix(1.0, 1.0 - 0.30 * rho, densityResp);
+    float msDensity = mix(1.0, 0.72 + 0.58 * rho, densityResp);
+    float core = clamp(-sdfW / max(coreBand, 1.0), 0.0, 1.0);
+    float thin = 1.0 - smoothstep(0.0, 1.0, core);
+    float msControl = clamp(sky.cloudLightingA.y, 0.0, 1.0);
+    float silverAmt = clamp(sky.silverLining, 0.0, 2.0);
+
+    vec3 directSun = vec3(0.0);
+    if (dayFactor > 0.001) {
+        directSun = sunRadiance * phaseSun * 2.2 * sunT * directDensity;
+        float tauS = clamp(solarTau, 0.0, 40.0);
+        float msTrans = 0.65 * exp(-tauS * 0.35) * (1.0 - exp(-tauS * 0.8))
+                      + 0.35 * exp(-tauS * 0.12) * (1.0 - exp(-tauS * 0.4));
+        ls.multiScatter = sunRadiance *
+            (msControl * msTrans * phaseMs * 2.2 * msDensity * 0.85);
+        float silverLobe = forwardRimBase * silverAmt * thin *
+                           (0.30 + 0.70 * sunT);
+        ls.silver = sunRadiance * silverLobe;
+        directSun += ls.silver;
+    }
+    ls.directSun = directSun;
+
+    if (moonActive) {
+        vec3 directMoon = moonRadiance * phaseMoon * 2.2 * moonT * directDensity;
+        float tauM = clamp(lunarTau, 0.0, 40.0);
+        float msTransM = 0.65 * exp(-tauM * 0.35) * (1.0 - exp(-tauM * 0.8))
+                       + 0.35 * exp(-tauM * 0.12) * (1.0 - exp(-tauM * 0.4));
+        directMoon += moonRadiance *
+            (msControl * 0.5 * msTransM * phaseMoonMs * 2.2 * msDensity * 0.85);
+        float silverM = moonForwardBase * silverAmt * 0.35 * thin *
+                        (0.30 + 0.70 * moonT);
+        directMoon += moonRadiance * silverM;
+        ls.directMoon = directMoon;
+    }
+
+    // Height-dependent sky ambient: upper samples see more zenith sky, bases
+    // see horizon; blended with sampled sky radiance and physical tint.
+    vec3 ambLocal = mix(horizonAmb, zenithAmb,
+                        smoothstep(0.0, 0.85, clamp(h01, 0.0, 1.0)));
+    ambLocal = mix(ambLocal, skyBackground, 0.25 + 0.15 * dayFactor);
+    ambLocal *= ambientTint;
+    float ambientAmt = clamp(sky.cloudLightingB.x, 0.0, 2.0);
+    float ambientBoost = 0.6 + 0.4 * clamp(sky.ambientBoost * 2.0, 0.0, 2.0);
+    float ambientDensity = mix(1.0, 0.78 + 0.22 * thin, densityResp);
+    ls.ambientSky = ambLocal * (ambientAmt * ambientBoost * ambientDensity);
+
+    // Localized lightning: only evaluated during an active flash. Field is a
+    // local source around the reconstructed strike position with density-based
+    // transmission estimate and forward phase; accumulated with optical depth
+    // so it reveals nearby interior structure rather than globally lifting.
+    if (lightningActive) {
+        vec3 lv = lightningPos - p;
+        float ld = length(lv);
+        vec3 ldir = lv / max(ld, 1.0e-4);
+        float radius = max(geom.y * 2.0, 400.0);
+        float q = ld / radius;
+        float falloff = 1.0 / (1.0 + q * q);
+        float sigmaLocal = max(dens, 0.0) * CLOUD_EXTINCTION * attenuation;
+        float transEst = exp(-clamp(sigmaLocal * min(ld, geom.y * 2.0) * 0.5,
+                                    0.0, 20.0));
+        float phaseL = cloudPhaseHG(dot(ldir, viewDir), 0.30);
+        float illum = clamp(sky.cloudLightingB.z, 0.0, 3.0);
+        ls.lightning = lightningCol *
+            (lightningFlash * illum * falloff * (0.4 + 0.6 * transEst) *
+             (0.5 + phaseL * 2.0));
+    }
+
+    ls.totalSource = ls.directSun + ls.directMoon + ls.multiScatter
+                   + ls.ambientSky + ls.lightning;
+    return ls;
+}
+
 // Volumetric march through all enabled slabs.
-// Returns vec4(rgb, transmittance). Step budget and lighting remain unchanged
-// in Phase 1; the conservative skip rule now uses only the distance bound.
+// Returns vec4(rgb, transmittance). Energy-conserving front-to-back
+// integration with a step-size-independent scattering source, bounded
+// directional light marches, multiple-scattering diffusion, height-dependent
+// sky ambient, structural silver lining, Moonlight and localized lightning.
 vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
                     vec3 skyBackground, float dayFactor, int maxSteps) {
     if (sky.cloudsEnabled == 0u) return vec4(vec3(0.0), 1.0);
@@ -645,24 +908,29 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
     int lsteps = int(clamp(sky.lightSteps, 1.0, 6.0));
 
     float cosTheta = dot(viewDir, sunDir);
-    float phase = cloudPhaseHG(cosTheta, clamp(sky.sunForwardG, -0.9, 0.9));
-    float silver = pow(max(cosTheta, 0.0), 6.0) * clamp(sky.silverLining, 0.0, 2.0);
     const vec3 moonDir = normalize(sky.moonDirection);
     const vec3 moonColor = (sky.moonLightColor.w > 0.5)
         ? max(sky.moonLightColor.rgb, vec3(0.0)) : vec3(0.0);
     const bool moonActive = dot(moonColor, moonColor) > 1.0e-10;
     const float moonCos = dot(viewDir, moonDir);
-    const float moonPhase = cloudPhaseHG(moonCos, clamp(sky.sunForwardG, -0.9, 0.9));
-    const float moonSilver = pow(max(moonCos, 0.0), 6.0) *
-                             clamp(sky.silverLining, 0.0, 2.0) * 0.35;
+    const float forwardRimBase = pow(max(cosTheta, 0.0), 6.0);
+    const float moonForwardBase = pow(max(moonCos, 0.0), 6.0);
 
-    vec3 ambient = (skyBackground * 0.7 + vec3(0.35, 0.38, 0.42) * 0.3)
-                 * (0.25 + 0.75 * dayFactor);
-    ambient *= (0.6 + 0.4 * clamp(sky.ambientBoost * 2.0, 0.0, 2.0));
     const float lightningFlash = clamp(sky.lightningColorFlash.w, 0.0, 4.0);
     const vec3 lightningCol = max(sky.lightningColorFlash.rgb, vec3(0.0));
-    const vec3 lightningDirN = normalize(sky.lightningDirectionDistance.xyz);
-    const float lightningView = pow(max(dot(viewDir, lightningDirN), 0.0), 6.0);
+    const bool lightningActive =
+        (sky.lightningParams.w > 0.5) && (lightningFlash > 0.001);
+    vec3 lightningPos = camPos +
+        normalize(sky.lightningDirectionDistance.xyz) *
+        max(sky.lightningDirectionDistance.w, 1.0);
+
+    // Ambient horizon/zenith colours: separate authored night dome from day
+    // sky; per-sample height interpolation happens in the lighting helper.
+    float nightAmt = clamp(sky.nightIntensity, 0.0, 1.0);
+    vec3 horizonAmb = mix(sky.nightHorizonColor * nightAmt,
+                          sky.horizonColor, dayFactor);
+    vec3 zenithAmb = mix(sky.nightZenithColor * nightAmt,
+                         sky.zenithColor, dayFactor);
 
     vec3 accum = vec3(0.0);
     float transmittance = 1.0;
@@ -674,8 +942,28 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
         cloudTierParams(tier, tt, geom, onTier);
         if (!onTier) continue;
         float t0, t1;
-        if (!cloudSlabIntersect(camPos, viewDir, geom.x, max(geom.y, 1.0), t0, t1))
+        float thickness = max(geom.y, 1.0);
+        if (!cloudSlabIntersect(camPos, viewDir, geom.x, thickness, t0, t1))
             continue;
+        CloudMorphParams mt = cloudTierMorphology(tier);
+        float gEff = clamp(sky.sunForwardG *
+                           cloudProfileAnisotropyScale(mt.profile), -0.9, 0.9);
+        float phaseSun = cloudPhaseHG(cosTheta, gEff);
+        float phaseMs = cloudPhaseHG(cosTheta, clamp(gEff * 0.35, -0.9, 0.9));
+        float phaseMoon = cloudPhaseHG(moonCos, gEff);
+        float phaseMoonMs = cloudPhaseHG(moonCos, clamp(gEff * 0.35, -0.9, 0.9));
+        float midAlt = geom.x + thickness * 0.5;
+        vec3 sunAtten = cloudAtmosSunTransmittance(sunDir, midAlt);
+        vec3 sunRadiance = sunColor * sunAtten *
+            clamp(sky.cloudLightingA.x, 0.0, 3.0);
+        vec3 moonRadiance = moonColor *
+            clamp(sky.cloudLightingB.y, 0.0, 2.0);
+        vec3 ambientTint = cloudAtmosAmbientTint(sunDir, midAlt);
+        float scale = max(tt.z, 1e-7);
+        float fs = clamp(mt.formationScale, 0.35, 2.0);
+        float coreBand = cloudCoreBand(thickness, mt.verticalDevelopment,
+                                       scale / fs);
+
         int tierSteps = (tier == 2) ? max(steps / 2, 2) : steps;
         float dtBig = (t1 - t0) / float(tierSteps);
         float dtSmall = dtBig * 0.3;
@@ -686,8 +974,6 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
             if (transmittance < 0.02) break;
             if (t > t1) break;
             vec3 p = camPos + viewDir * t;
-            // Conservative SDF skip: SDF is a lower bound of distance to the
-            // density support and density is zero wherever SDF >= 0.
             float sdfW = cloudPuffSDF(p, tier);
             if (sdfW > 0.0) {
                 float skip = min(sdfW * 0.9 + 1e-3, t1 - t);
@@ -698,45 +984,19 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
             float dens = cloudSlabDensityFromSdf(p, tier, false, sdfW)
                        * max(sky.densityScale, 0.0);
             if (dens > 0.003) {
-                const float ldt = max(geom.y, 1.0) / float(lsteps);
-                const float beers = exp(-dens * dt * 0.012);
-                const float powder = 1.0 - exp(-dens * dt * 0.05);
-                vec3 directLight = vec3(0.0);
-                if (dayFactor > 0.001) {
-                    float lightTrans = 1.0;
-                    vec3 lp = p + sunDir * ldt * 0.5;
-                    for (int j = 0; j < 6; ++j) {
-                        if (j >= lsteps) break;
-                        lightTrans *= exp(-cloudDensityCheapAt(lp) * ldt * 0.012);
-                        lp += sunDir * ldt;
-                    }
-                    directLight += sunColor *
-                        (phase * 2.2 + silver * powder) * lightTrans * dayFactor;
-                }
-                if (moonActive) {
-                    float lightTransM = 1.0;
-                    vec3 lpM = p + moonDir * ldt * 0.5;
-                    for (int j = 0; j < 6; ++j) {
-                        if (j >= lsteps) break;
-                        lightTransM *= exp(-cloudDensityCheapAt(lpM) * ldt * 0.012);
-                        lpM += moonDir * ldt;
-                    }
-                    directLight += moonColor *
-                        (moonPhase * 2.2 + moonSilver * powder) * lightTransM;
-                }
-                if (lightningFlash > 0.001) {
-                    directLight += lightningCol * lightningFlash *
-                        (0.22 + 1.9 * lightningView) * (0.4 + 0.6 * powder);
-                }
-                vec3 s = directLight
-                       + ambient * (0.5 + 0.5 * powder) * dayFactor
-                       + ambient * 0.08;
-                if (lightningFlash > 0.001) {
-                    s += lightningCol * lightningFlash * 0.12;
-                }
-                float a = (1.0 - beers) * transmittance;
-                accum += s * a;
-                transmittance *= beers;
+                float h01 = (p.y - geom.x) / thickness;
+                float tauStep = min(dens * dt * CLOUD_EXTINCTION, 40.0);
+                CloudLightSample ls = cloudEvaluateSampleLighting(
+                    p, viewDir, sunDir, moonDir, sunRadiance, moonRadiance,
+                    skyBackground, dayFactor, moonActive, lsteps, geom,
+                    h01, sdfW, dens, coreBand, phaseSun, phaseMs, phaseMoon,
+                    phaseMoonMs, forwardRimBase, moonForwardBase,
+                    horizonAmb, zenithAmb, ambientTint, lightningPos,
+                    lightningActive, lightningCol, lightningFlash);
+                float stepT = exp(-tauStep);
+                float a = (1.0 - stepT) * transmittance;
+                accum += ls.totalSource * a;
+                transmittance *= stepT;
             }
             t += dt;
         }
@@ -887,7 +1147,11 @@ vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor) {
 //       8 = cloud shadows, 9 = ray-march steps, 10 = empty-space skipping,
 //       11 = morphology components (R base, G lobes/protrusions, B anvil),
 //       12 = morphology profile identity, 13 = continuous SDF distance,
-//       14 = core/shell density structure, 15 = SDF/density consistency.
+//       14 = core/shell density structure, 15 = SDF/density consistency,
+//       16 = direct light optical depth, 17 = direct sunlight,
+//       18 = multiple-scattering fill, 19 = ambient sky, 20 = phase terms,
+//       21 = structural silver lining, 22 = Moonlight/lightning,
+//       23 = combined sample light source.
 vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
     if (sky.cloudsEnabled == 0u) return vec3(0.0);
     int tier = -1;
@@ -951,16 +1215,11 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         return vec3(clamp(dens * max(sky.densityScale, 0.0), 0.0, 1.0));
     }
     if (mode == 7) {
-        float lightTrans = 1.0;
         int lsteps = int(clamp(sky.lightSteps, 1.0, 6.0));
-        float ldt = thickness / float(lsteps);
-        vec3 lp = mid + sunDir * ldt * 0.5;
-        for (int j = 0; j < 6; ++j) {
-            if (j >= lsteps) break;
-            lightTrans *= exp(-cloudDensityCheapAt(lp) * ldt * 0.012);
-            lp += sunDir * ldt;
-        }
-        return vec3(lightTrans);
+        float attenuation = clamp(sky.cloudLightingA.z, 0.0, 2.5);
+        float tau = cloudLightOpticalDepth(mid, sunDir, geom, lsteps,
+                                           attenuation);
+        return vec3(exp(-clamp(tau, 0.0, 40.0)));
     }
     if (mode == 8) {
 #ifndef CLOUDS_NO_SCENE_UBO
@@ -1012,6 +1271,72 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         if (fullDens > 1.0e-4) return vec3(0.0, clamp(fullDens, 0.0, 1.0), clamp(cheapDens, 0.0, 1.0));
         return vec3(0.0, 0.0, 0.0);
     }
+    // Phase 2 lighting diagnostics: evaluate the same CloudLightSample helper
+    // as the main march at the probe point (neutral debug sun colour; actual
+    // sky/moon/lightning colours where available).
+    if (mode >= 16 && mode <= 23) {
+        float dens = cloudSlabDensityFromSdf(mid, tier, false, sdfW)
+                   * max(sky.densityScale, 0.0);
+        int lsteps = int(clamp(sky.lightSteps, 1.0, 6.0));
+        float cosT = dot(viewDir, sunDir);
+        vec3 moonDirD = normalize(sky.moonDirection);
+        vec3 moonColD = (sky.moonLightColor.w > 0.5)
+            ? max(sky.moonLightColor.rgb, vec3(0.0)) : vec3(0.0);
+        bool moonAct = dot(moonColD, moonColD) > 1.0e-10;
+        float dayF = smoothstep(-0.05, 0.15, sunDir.y);
+        float gEff = clamp(sky.sunForwardG *
+                           cloudProfileAnisotropyScale(m.profile), -0.9, 0.9);
+        float phaseSunD = cloudPhaseHG(cosT, gEff);
+        float phaseMsD = cloudPhaseHG(cosT, clamp(gEff * 0.35, -0.9, 0.9));
+        float moonCosD = dot(viewDir, moonDirD);
+        float phaseMoonD = cloudPhaseHG(moonCosD, gEff);
+        float phaseMoonMsD = cloudPhaseHG(moonCosD,
+                                          clamp(gEff * 0.35, -0.9, 0.9));
+        float midAlt = geom.x + thickness * 0.5;
+        vec3 sunRadD = vec3(1.0) *
+            cloudAtmosSunTransmittance(sunDir, midAlt) *
+            clamp(sky.cloudLightingA.x, 0.0, 3.0);
+        vec3 moonRadD = moonColD * clamp(sky.cloudLightingB.y, 0.0, 2.0);
+        vec3 skyBgD = mix(sky.horizonColor, sky.zenithColor, 0.5);
+        float nAmt = clamp(sky.nightIntensity, 0.0, 1.0);
+        vec3 hAmb = mix(sky.nightHorizonColor * nAmt, sky.horizonColor, dayF);
+        vec3 zAmb = mix(sky.nightZenithColor * nAmt, sky.zenithColor, dayF);
+        vec3 ambTintD = cloudAtmosAmbientTint(sunDir, midAlt);
+        bool lightActD = (sky.lightningParams.w > 0.5) &&
+                         (sky.lightningColorFlash.w > 0.001);
+        vec3 lightPosD = camPos +
+            normalize(sky.lightningDirectionDistance.xyz) *
+            max(sky.lightningDirectionDistance.w, 1.0);
+        CloudLightSample ls = cloudEvaluateSampleLighting(
+            mid, viewDir, sunDir, moonDirD, sunRadD, moonRadD, skyBgD,
+            dayF, moonAct, lsteps, geom, h01, sdfW, dens, coreBand,
+            phaseSunD, phaseMsD, phaseMoonD, phaseMoonMsD,
+            pow(max(cosT, 0.0), 6.0), pow(max(moonCosD, 0.0), 6.0),
+            hAmb, zAmb, ambTintD, lightPosD, lightActD,
+            max(sky.lightningColorFlash.rgb, vec3(0.0)),
+            clamp(sky.lightningColorFlash.w, 0.0, 4.0));
+        if (mode == 16) {
+            return vec3(1.0 - exp(-ls.solarTau * 0.2),
+                        1.0 - exp(-ls.lunarTau * 0.2), 0.0);
+        }
+        if (mode == 17) return 1.0 - exp(-max(ls.directSun, vec3(0.0)));
+        if (mode == 18) return 1.0 - exp(-max(ls.multiScatter, vec3(0.0)));
+        if (mode == 19) return 1.0 - exp(-max(ls.ambientSky, vec3(0.0)));
+        if (mode == 20) {
+            return vec3(clamp(phaseSunD * 2.2 / 4.0, 0.0, 1.0),
+                        clamp(phaseMsD * 2.2 / 4.0, 0.0, 1.0),
+                        clamp(phaseMoonD * 2.2 / 4.0, 0.0, 1.0));
+        }
+        if (mode == 21) return 1.0 - exp(-max(ls.silver, vec3(0.0)));
+        if (mode == 22) {
+            float lm = dot(ls.directMoon, vec3(0.333333));
+            float ll = dot(ls.lightning, vec3(0.333333));
+            return vec3(1.0 - exp(-lm), 1.0 - exp(-ll),
+                        1.0 - exp(-(lm + ll)));
+        }
+        return 1.0 - exp(-max(ls.totalSource, vec3(0.0)));
+    }
+
     // Modes 9/10: bounded mini-march over the first tier, counting density
     // evaluations (heat) vs distance advanced by conservative SDF skips.
     {

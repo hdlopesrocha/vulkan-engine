@@ -25,12 +25,15 @@ namespace {
 // missing climate fields default to Mediterranean climate and a 24-minute day.
 // version 10 appends the water environment profile fields to WaterSettings.
 // version 11 appends the per-tier CloudSettings morphology blocks
-// (lowMorphology/midMorphology/highMorphology). Pre-v11 documents use the
+// (lowMorphology/midMorphology/highMorphology); version 12 appends the cloud
+// lighting/light-transport controls (directLightIntensity, multipleScattering,
+// internalLightAttenuation, densityLightingResponse, ambientSkyContribution,
+// moonlightContribution, lightningIllumination). Pre-v12 documents use the
 // prefix-compatible block reader for every block; it overlays the stored prefix
 // onto the default-initialised value so newly appended fields keep their
 // sensible defaults instead of zeroing. Current bundles require an exact size
 // match so a mismatched build is rejected rather than misread.
-constexpr uint32_t kSceneEnvironmentSaveVersion = 11;
+constexpr uint32_t kSceneEnvironmentSaveVersion = 12;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 template <typename T>

@@ -4,6 +4,9 @@
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/server/AnimationEditorApi.hpp"
 #include "src/app/MyApp.hpp"
+
+#include "src/world/vehicles/VehicleOctreeStamper.hpp"
+#include <glm/gtc/matrix_transform.hpp>
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -3395,6 +3398,10 @@ bool MyApp::hasEnvironmentEnvOverrides() const {
             "VULKAN_CLOUD_MORPH_LOBE", "VULKAN_CLOUD_MORPH_COMPLEXITY",
             "VULKAN_CLOUD_MORPH_ANVIL", "VULKAN_CLOUD_MORPH_EROSION",
             "VULKAN_CLOUD_MORPH_VARIATION",
+            "VULKAN_CLOUD_DIRECT_LIGHT", "VULKAN_CLOUD_MULTI_SCATTER",
+            "VULKAN_CLOUD_INTERNAL_ATTEN", "VULKAN_CLOUD_DENSITY_LIGHT",
+            "VULKAN_CLOUD_AMBIENT_SKY", "VULKAN_CLOUD_MOON_LIGHT",
+            "VULKAN_CLOUD_LIGHTNING_LIGHT",
             "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY", "VULKAN_AURORA_TYPE",
             "VULKAN_DUST",
             "VULKAN_DUST_DENSITY", "VULKAN_DAY_DURATION_MINUTES",
@@ -5191,6 +5198,159 @@ void MyApp::applyHumanCharacterValidationCamera() {
               << "\" position=(" << view->position.x << ", "
               << view->position.y << ", " << view->position.z << ") fov="
               << view->fovDeg << std::endl;
+}
+
+bool MyApp::activeSceneIsVehicleLab() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (!type) return false;
+    if (type->id == scene::kVehicleLabType) return true;
+    if (!type->document) return false;
+    return type->document->configObject("vehicle") != nullptr ||
+           type->document->configObject("vehicleLibrary") != nullptr;
+}
+
+void MyApp::focusVehicleLabSelected(const glm::vec3& target, float radius) {
+    const glm::vec3 forward = camera.getForward();
+    const float distance = std::max(radius * 3.2f, 1.0f);
+    applyVehicleLabView(target - forward * distance, target);
+}
+
+void MyApp::applyVehicleLabView(const glm::vec3& position,
+                                const glm::vec3& target) {
+    glm::vec3 delta = target - position;
+    const float length = glm::length(delta);
+    if (length < 1.0e-4f) return;
+    delta /= length;
+    const float yawDeg = glm::degrees(std::atan2(-delta.x, -delta.z));
+    const float pitchDeg =
+        glm::degrees(std::asin(std::clamp(delta.y, -1.0f, 1.0f)));
+    camera.setPose(position, Transformation::getRotation(yawDeg, pitchDeg, 0.0f));
+}
+
+bool MyApp::stampVehicleLabLayer() {
+    if (!world || useRemote || vehicleLabController_.instanceCount() == 0)
+        return false;
+    Scene& scene = world->activeScene();
+    Layer* vehicleLayer = nullptr;
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (layer && layer->name() == "Vehicle" && layer->octree()) {
+            vehicleLayer = layer;
+            break;
+        }
+    }
+    if (!vehicleLayer) return false;
+    glm::vec3 rootMin(-4.0f, -1.0f, -4.0f);
+    float rootLength = 10.0f;
+    for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
+        const auto* instance = vehicleLabController_.instance(i);
+        if (!instance || instance->preview) continue;
+        rootMin = instance->assembly.boundsMin();
+        rootLength = instance->assembly.boundsLength();
+        break;
+    }
+    float painterScale = 1.0f;
+    const SceneDocument* document = vehicleLabConfiguredDocument_;
+    if (document) painterScale = document->configFloat("painterScale", 1.0f);
+
+    if (proceduralMaterials_) {
+        for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
+            const auto* instance = vehicleLabController_.instance(i);
+            if (!instance) continue;
+            for (const VehicleMaterial& material : instance->assembly.materials()) {
+                if (!material.procedural) continue;
+                proceduralMaterials_->ensureBase(
+                    static_cast<uint32_t>(std::clamp(material.base, 0, 4096)),
+                    true);
+            }
+        }
+    }
+
+    // The raymarch worker reads the octree; join it before resetting the
+    // dedicated vehicle layer.
+    waitForRaymarchBuild();
+    Octree& tree = *vehicleLayer->octree();
+    bool resetRoot = true;
+    size_t stampedTotal = 0;
+    for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
+        const auto* instance = vehicleLabController_.instance(i);
+        if (!instance) continue;
+        glm::mat4 placement = glm::translate(
+            glm::mat4(1.0f), instance->placementPosition);
+        placement = glm::rotate(placement, glm::radians(instance->placementYawDeg),
+                                glm::vec3(0.0f, 1.0f, 0.0f));
+        VehicleOctreeStamper::Stats stats;
+        std::string error;
+        if (!VehicleOctreeStamper::stamp(
+                instance->assembly, tree, rootMin, rootLength, painterScale,
+                0.02f, placement, resetRoot, &stats, &error)) {
+            std::cerr << "[VehicleLab] stamp failed: " << error << std::endl;
+            return false;
+        }
+        resetRoot = false;
+        stampedTotal += stats.stamped;
+    }
+    if (resetRoot) return false;
+    markRaymarchWholeLayerDirty(vehicleLayer->id());
+    raymarchDirty_ = true;
+    raymarchDirtyTime_ = 1.0f;
+    std::cout << "[VehicleLab] stamped " << stampedTotal
+              << " components into layer '" << vehicleLayer->name() << "'"
+              << std::endl;
+    return true;
+}
+
+void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
+    const SceneDocument* document = nullptr;
+    if (sceneManager_ && sceneManager_->tabCount() > 0) {
+        const scene::SceneType* type = sceneManager_->activeType();
+        if (type && type->document) document = type->document.get();
+    }
+    const bool active = activeSceneIsVehicleLab();
+    if (vehicleLabWidget) vehicleLabWidget->setAvailable(active);
+    if (!active) {
+        if (vehicleLabController_.configured()) {
+            vehicleLabController_.clear();
+            vehicleLabConfiguredDocument_ = nullptr;
+            vehicleLabStampedDocument_ = nullptr;
+            vehicleLabStampedRevision_ = 0;
+        }
+        return;
+    }
+    if (!document) return;
+    if (!vehicleLabController_.configured() ||
+        vehicleLabConfiguredDocument_ != document) {
+        if (!vehicleLabController_.configure(document->sceneConfiguration)) {
+            std::cerr << "[VehicleLab] configuration failed: "
+                      << vehicleLabController_.error() << std::endl;
+            return;
+        }
+        vehicleLabConfiguredDocument_ = document;
+        vehicleLabStampedDocument_ = document;
+        vehicleLabStampedRevision_ = 0;
+        if (!vehicleLabAutoShown_ && vehicleLabWidget) {
+            vehicleLabAutoShown_ = true;
+            vehicleLabWidget->show();
+        }
+        std::cout << "[VehicleLab] configured instances="
+                  << vehicleLabController_.instanceCount() << std::endl;
+        return;
+    }
+    if (!vehicleLabAutoShown_ && vehicleLabWidget) {
+        vehicleLabAutoShown_ = true;
+        vehicleLabWidget->show();
+    }
+    vehicleLabController_.update(deltaTimeSeconds);
+    if (!world || useRemote || sceneContentLoading() || !sceneContentReady())
+        return;
+    if (vehicleLabStampedDocument_ == document &&
+        vehicleLabStampedRevision_ == vehicleLabController_.revision())
+        return;
+    if (stampVehicleLabLayer()) {
+        vehicleLabStampedDocument_ = document;
+        vehicleLabStampedRevision_ = vehicleLabController_.revision();
+    }
 }
 
 bool MyApp::activeSceneIsBiomeText() const {

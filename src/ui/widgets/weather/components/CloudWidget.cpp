@@ -213,22 +213,51 @@ void CloudWidget::renderContent() {
             "Multiplies the final cloud radiance: the artist cloud colour.\n"
             "Warm white = sunny, grey-blue = rain/storm, cold blue = winter.\n"
             "The Season/Weather tabs drive this; edit here for a custom look.");
-        ImGuiComponents::FieldLabel("Silver Lining", "Bright rim when looking near the sun through thin cloud.");
-        ImGui::SetNextItemWidth(kSettingsColWidth);
-        ImGui::SliderFloat("##Silver Lining", &settings.silverLining, 0.0f, 2.0f, "%.2f");
-        ImGuiComponents::TooltipOnHover("Bright rim when looking near the sun through thin cloud.");
-        ImGuiComponents::FieldLabel("Ambient Boost", "Ambient lift inside clouds.");
-        ImGui::SetNextItemWidth(kSettingsColWidth);
-        ImGui::SliderFloat("##Ambient Boost", &settings.ambientBoost, 0.0f, 1.0f, "%.2f");
-        ImGuiComponents::FieldLabel("Forward g", "Henyey-Greenstein asymmetry: 0 = isotropic, >0 = forward scatter.");
-        ImGui::SetNextItemWidth(kSettingsColWidth);
-        ImGui::SliderFloat("##Forward g", &settings.sunForwardG, -0.9f, 0.9f, "%.2f");
-        ImGuiComponents::TooltipOnHover("Henyey-Greenstein asymmetry: 0 = isotropic, >0 = forward scatter.");
+        ImGuiComponents::SliderFloatField(
+            "Direct Light", &settings.directLightIntensity, 0.0f, 3.0f, "%.2f",
+            "Sunlight scattering response inside the cloud (0 = no direct sun).");
+        ImGuiComponents::SliderFloatField(
+            "Scattering g", &settings.sunForwardG, -0.9f, 0.9f, "%.2f",
+            "Henyey-Greenstein anisotropy: 0 = isotropic, >0 = forward\n"
+            "scattering, <0 = backward. Profile scales it per cloud family.");
+        ImGuiComponents::SliderFloatField(
+            "Multiple Scatter", &settings.multipleScattering, 0.0f, 1.0f,
+            "%.2f",
+            "Optical-depth-dependent multi-order diffusion fill. Softens\n"
+            "dense cores without raising uniform ambient.");
+        ImGuiComponents::SliderFloatField(
+            "Internal Atten", &settings.internalLightAttenuation, 0.0f, 2.5f,
+            "%.2f",
+            "Scales self-shadow optical depth in the sunlight/Moonlight\n"
+            "marches (1 = physical, 0 = no internal shadowing).");
+        ImGuiComponents::SliderFloatField(
+            "Density Light", &settings.densityLightingResponse, 0.0f, 1.0f,
+            "%.2f",
+            "How strongly local density modulates direct vs diffuse\n"
+            "light response.");
+        ImGuiComponents::SliderFloatField(
+            "Silver Lining", &settings.silverLining, 0.0f, 2.0f, "%.2f",
+            "Forward-scattered brightening through thin cloud boundaries\n"
+            "(derived from SDF thinness and sunlight transmittance).");
+        ImGuiComponents::SliderFloatField(
+            "Ambient Sky", &settings.ambientSkyContribution, 0.0f, 2.0f,
+            "%.2f",
+            "Sky/altitude-dependent ambient illumination (horizon vs zenith\n"
+            "sky, with physical atmosphere tint when enabled).");
+        ImGuiComponents::SliderFloatField(
+            "Ambient Boost", &settings.ambientBoost, 0.0f, 1.0f, "%.2f",
+            "Existing ambient lift multiplier inside clouds.");
+        ImGuiComponents::SliderFloatField(
+            "Moonlight", &settings.moonlightContribution, 0.0f, 2.0f, "%.2f",
+            "Derived physical Moonlight scattering contribution at night.");
+        ImGuiComponents::SliderFloatField(
+            "Lightning", &settings.lightningIllumination, 0.0f, 3.0f, "%.2f",
+            "Localized storm-lightning illumination inside cloud volumes.");
     });
 
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
-    static const std::vector<float> estimates = {260.0f, 700.0f, 700.0f,
-                                                 700.0f, 220.0f, 250.0f};
+    static const std::vector<float> estimates = {260.0f, 720.0f, 720.0f,
+                                                 720.0f, 220.0f, 540.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

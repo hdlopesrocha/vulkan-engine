@@ -155,3 +155,6 @@ Run `VULKAN_ANIMATION_AUTOTEST=football_stadium VULKAN_ANIMATION_OUTPUT=<absolut
 - `scripts/bench_geological_time_machine.sh` — Phase 12 CPU benchmark for eight presets, resolution sweep, checkpoint resume, cross-section/state compare, RSS and World Genesis Classic/Fibonacci integration; writes `logs/geological-time-machine/measurement/geological_time_benchmark.json`.
 - `scripts/generate_geological_time_maps.sh` — runs `tests/geological_time_debug_maps.cpp` for ancient-mountain-range, glacial-alpine-landscape, volcanic-region and coastal-landscape presets; writes 18 PPM/PNG channels + cross-sections under `logs/geological-time-machine/geological-maps/`.
 - `scripts/generate_geological_cross_section_figure.py` — turns actual `cross_section.json` columns/layers into the TikZ cross-section figure used by the Phase 12 report (`docs/reports/figures/geological_time_cross_section.tex`).
+
+| `test_cloud_morphology.sh` | Cloud morphology Phase 1 CPU/static acceptance (`tests/cloud_morphology_test.cpp`, GLSL compilation, optional `CLOUD_MORPH_RUN_GPU=1` captures under `logs/cloud-morphology/`). |
+| `test_cloud_lighting.sh` | Cloud lighting Phase 2 CPU/static acceptance (`tests/cloud_lighting_test.cpp`, GLSL compilation, optional `CLOUD_LIGHTING_RUN_GPU=1` captures under `logs/cloud-lighting/`). |

@@ -101,6 +101,8 @@
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/worldgen/WorldGenerationCache.hpp"
 #include "src/ui/widgets/HumanCharacterStudioWidget.hpp"
+#include "src/ui/widgets/VehicleLabWidget.hpp"
+#include "src/app/controllers/VehicleLabController.hpp"
 #include "src/app/controllers/MiniaudioSpeechAudioBackend.hpp"
 #include "src/app/controllers/MiniaudioMicrophoneCapture.hpp"
 #include "src/render/mapping/SurfaceMappingManager.hpp"
@@ -622,6 +624,7 @@ public:
     std::shared_ptr<SettingsWidget> settingsWidget;
     std::shared_ptr<SdfCompressionWidget> sdfCompressionWidget;
     std::shared_ptr<HumanCharacterStudioWidget> humanCharacterStudioWidget;
+    std::shared_ptr<VehicleLabWidget> vehicleLabWidget;
     std::unique_ptr<MiniaudioSpeechAudioBackend> speechAudioBackend_;
     std::unique_ptr<MiniaudioMicrophoneCapture> speechMicrophoneCapture_;
     std::unique_ptr<SurfaceMappingManager> surfaceMappingManager_;
@@ -732,6 +735,12 @@ public:
     BrickTextRuntime brickTextRuntime_;
     MatrixSphereRuntime matrixSphereRuntime_;
     HumanCharacterStudioController humanCharacterController_;
+    VehicleLabController vehicleLabController_;
+    bool vehicleLabAutoShown_ = false;
+    const SceneDocument* vehicleLabStampedDocument_ = nullptr;
+    const SceneDocument* vehicleLabConfiguredDocument_ = nullptr;
+    uint64_t vehicleLabStampedRevision_ = 0;
+    bool vehicleLabResetLayers_ = false;
     bool humanCharacterStudioAutoShown_ = false;
     // Validation-scene pose/mode/camera selection state (document defaults,
     // VULKAN_HUMAN_ANATOMY_VIEW/POSE/MODE and widget camera changes).
@@ -2458,6 +2467,13 @@ public:
         c.lowMorphology.sanitize();
         c.midMorphology.sanitize();
         c.highMorphology.sanitize();
+        morphValue("VULKAN_CLOUD_DIRECT_LIGHT", c.directLightIntensity, 0.0f, 3.0f);
+        morphValue("VULKAN_CLOUD_MULTI_SCATTER", c.multipleScattering, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_INTERNAL_ATTEN", c.internalLightAttenuation, 0.0f, 2.5f);
+        morphValue("VULKAN_CLOUD_DENSITY_LIGHT", c.densityLightingResponse, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_AMBIENT_SKY", c.ambientSkyContribution, 0.0f, 2.0f);
+        morphValue("VULKAN_CLOUD_MOON_LIGHT", c.moonlightContribution, 0.0f, 2.0f);
+        morphValue("VULKAN_CLOUD_LIGHTNING_LIGHT", c.lightningIllumination, 0.0f, 3.0f);
         std::cout << "[MyApp] clouds: coverage=" << c.lowCoverage << "/"
                   << c.midCoverage << "/" << c.highCoverage
                   << " shadow=" << c.shadowStrength
@@ -3368,6 +3384,9 @@ public:
                        kind == "human-voice" || kind == "human_voice") {
                 sceneManager_->requestGenerate(
                     HumanVoiceSpeechValidationProject::kSceneTypeId, {});
+            } else if (kind == "vehicle-lab" || kind == "vehicle_lab" ||
+                       kind == "vehicle" || kind == "vehicles") {
+                sceneManager_->requestGenerate(scene::kVehicleLabType, {});
             } else if (kind == "matrix-sphere" || kind == "matrix_sphere" ||
                        kind == "matrix") {
                 sceneManager_->requestGenerate(scene::kMatrixSphereType, {});
@@ -3723,6 +3742,16 @@ public:
         humanCharacterStudioWidget =
             std::make_shared<HumanCharacterStudioWidget>(&humanCharacterController_);
         humanCharacterStudioWidget->hide();
+        vehicleLabWidget = std::make_shared<VehicleLabWidget>(
+            &vehicleLabController_,
+            [this](const glm::vec3& target, float radius) {
+                focusVehicleLabSelected(target, radius);
+            },
+            [this](const glm::vec3& position, const glm::vec3& target) {
+                applyVehicleLabView(position, target);
+            });
+        vehicleLabWidget->hide();
+        vehicleLabWidget->setAvailable(false);
 
         // Radial menu (input-agnostic overlay, not a Widget subclass)
         radialMenu = std::make_shared<RadialMenu>();
@@ -3765,6 +3794,7 @@ public:
         widgetManager.addWidget(foliageWidget);
         widgetManager.addWidget(animationStudioWidget_);
         widgetManager.addWidget(humanCharacterStudioWidget);
+        widgetManager.addWidget(vehicleLabWidget);
     }
 
     void setupInputAndCamera() {
@@ -4268,9 +4298,14 @@ public:
     bool activeSceneIsBrickText() const;
     bool activeSceneIsMatrixSphere() const;
     bool activeSceneIsHumanCharacter() const;
+    bool activeSceneIsVehicleLab() const;
     bool activeSceneHasHumanCharacter() const;
     bool activeSceneIsBiomeText() const;
     void syncCinematicSceneRuntime(float sceneTimeSeconds);
+    void syncVehicleLabRuntime(float deltaTimeSeconds);
+    void focusVehicleLabSelected(const glm::vec3& target, float radius);
+    void applyVehicleLabView(const glm::vec3& position, const glm::vec3& target);
+    bool stampVehicleLabLayer();
     void syncHumanCharacterValidationState(const SceneDocument* document);
     void applyHumanCharacterValidationCamera();
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
@@ -4521,6 +4556,10 @@ public:
         // keeps the original wall-clock accumulation untouched.
         const float simDelta = deterministicAnimationActive_
             ? deterministicFrameDelta_ : deltaTime;
+
+        // Vehicle Lab: configure on scene entry, tick panel animation and
+        // re-stamp the dedicated Vehicle layer when component state changed.
+        syncVehicleLabRuntime(simDelta);
 
         // Agent queue first: camera/scene/layer commands must be applied
         // before input and before this frame's camera-derived state is built.
@@ -7255,6 +7294,8 @@ public:
                         }
                         if (ImGui::MenuItem("Surface Effects Lab"))
                             commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Vehicle Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kVehicleLabType, scene::LoadOptions{}, true));
                         ImGui::EndMenu();
                     }
                     ImGui::Separator();

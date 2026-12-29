@@ -149,5 +149,13 @@ void main() {
         outColor = vec4(dbgCol, 1.0);
         return;
     }
+    if (dbgMode >= DEBUG_MODE_CLOUD_LIGHT_OPTICAL_DEPTH &&
+        dbgMode <= DEBUG_MODE_CLOUD_LIGHT_FINAL) {
+        int lightMode = 16 + (dbgMode - DEBUG_MODE_CLOUD_LIGHT_OPTICAL_DEPTH);
+        vec3 dbgCol = cloudDebugView(ubo.viewPosition, cloudViewDir,
+                                     normalize(sunDir), lightMode);
+        outColor = vec4(dbgCol, 1.0);
+        return;
+    }
     outColor = vec4(color, 1.0);
 }

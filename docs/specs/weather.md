@@ -118,6 +118,34 @@ Debug modes 11–15 expose morphology components, profile identity, continuous S
 distance, density structure and SDF/density consistency. Full design and proof are in
 [`../../cloud_morphology_upgrade.tex`](../../cloud_morphology_upgrade.tex).
 
+## Cloud lighting and light transport (Phase 2)
+
+`Clouds.glsl` uses one density-to-extinction constant
+`CLOUD_EXTINCTION = 0.012` shared by camera integration, the directional
+sun/Moon light march and debug probes. Camera march integration is
+energy-conserving front-to-back (`tauStep = dens * dt * CLOUD_EXTINCTION`,
+`stepT = exp(-tauStep)`, `accum += source * (1 - stepT) * transmittance`,
+`transmittance *= stepT`); the scattering source is independent of camera step
+size. The directional march is bounded by slab exit (capped at 4H), uses the
+existing `lightSteps` as the maximum number of density samples, skips empty
+space with the conservative SDF limited by slab boundaries, early-terminates at
+high optical depth, and does not count skips against the density budget.
+`cloudEvaluateSampleLighting()` (shared with debug modes 16–23) evaluates:
+direct sunlight with `directLightIntensity` and atmospheric LUT transmittance
+(when compiled into the sky shader), HG phase with profile-dependent anisotropy
+scale, `multipleScattering` two-exponential diffusion driven by directional
+optical depth, height-dependent ambient sky with `ambientSkyContribution` and
+atmosphere ambient tint, structural silver lining from SDF thinness and
+transmittance, Moonlight via the same framework with `moonlightContribution`,
+and localized density-aware lightning around the reconstructed strike position
+gated by `lightningIllumination` and active flash. The new controls are
+user-owned (not in `WeatherSystem::State`), appended to `CloudSettings`
+(SceneEnvironment format 12) and packed in `cloudLightingA/B` @1376/1392.
+Static contracts and CPU reference checks live in
+[`../tests/cloud_lighting_test.cpp`](../tests/cloud_lighting_test.cpp) and
+[`../scripts/test_cloud_lighting.sh`](../scripts/test_cloud_lighting.sh); full
+design is in [`../cloud_lighting_upgrade.tex`](../cloud_lighting_upgrade.tex).
+
 ## Cloud colour
 
 `CloudSettings::cloudTint` multiplies the final cloud radiance (sun-lit plus
@@ -322,7 +350,7 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
 is false. `SkySphere::fillSkyUniform` packs the twelve `atmSdf*` `vec4` fields
-into the 1376-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+into the 1408-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
@@ -510,7 +538,7 @@ adds ozone/Chappuis absorption to sun transmittance and view optical depth;
 `SkyUniform` appends `atmosphereModel` @1168, `atmosphereLighting` @1184,
 `atmosphereQualityParams` @1200, `atmosphereFog` @1216, `atmosphereFogMap`
 @1232, `atmosphereFogMapRect` @1248 and `precipitationParams` @1264 (1168 →
-1376 B after the Phase 1 morphology tail). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
+1408 B after the Phase 1/2 tails). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
 quality profile, multiplies cloud-tier coverages by
 `PrecipitationSettings::cloudCoverage` and darkens `cloudTint` by
 `cloudDarkness`.
@@ -637,7 +665,7 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation). Total `SkyUniform` size is 1376 bytes (86 × `vec4`; the atmospheric
+  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation), plus the Phase 2 lighting tail `cloudLightingA` 1376 (direct, multipleScattering, internalAttenuation, densityResponse) and `cloudLightingB` 1392 (ambientSky, moonlight, lightning, reserved). Total `SkyUniform` size is 1408 bytes (88 × `vec4`; the atmospheric
   SDF `atmSdfMotion` @800, `atmSdfMask` @816 and `atmSdfMaskParams` @832
   fields follow the dust block, then the Moon appearance block 848..960,
   thunderstorm/surface-water tail 976..1088, spatial-climate tail 1104..1152

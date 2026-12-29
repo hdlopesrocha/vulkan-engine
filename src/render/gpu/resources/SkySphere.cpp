@@ -220,6 +220,16 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
                        out.midMorphologyDetail);
         packMorphology(cloudSettings->highMorphology, out.highMorphology,
                        out.highMorphologyDetail);
+        out.cloudLightingA = glm::vec4(
+            std::clamp(cloudSettings->directLightIntensity, 0.0f, 3.0f),
+            std::clamp(cloudSettings->multipleScattering, 0.0f, 1.0f),
+            std::clamp(cloudSettings->internalLightAttenuation, 0.0f, 2.5f),
+            std::clamp(cloudSettings->densityLightingResponse, 0.0f, 1.0f));
+        out.cloudLightingB = glm::vec4(
+            std::clamp(cloudSettings->ambientSkyContribution, 0.0f, 2.0f),
+            std::clamp(cloudSettings->moonlightContribution, 0.0f, 2.0f),
+            std::clamp(cloudSettings->lightningIllumination, 0.0f, 3.0f),
+            0.0f);
     } else {
         out.cloudsEnabled = 0u;
     }

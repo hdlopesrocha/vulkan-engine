@@ -146,6 +146,20 @@ void applyClouds(CloudSettings& clouds, const geojson::Value& block) {
     if (readVec3(documentJsonMember(block, "cloudTint"), tint) ||
         readVec3(documentJsonMember(block, "tint"), tint))
         clouds.cloudTint = tint;
+    readNumber(block, "directLightIntensity", clouds.directLightIntensity);
+    readNumber(block, "multipleScattering", clouds.multipleScattering);
+    readNumber(block, "internalLightAttenuation", clouds.internalLightAttenuation);
+    readNumber(block, "densityLightingResponse", clouds.densityLightingResponse);
+    readNumber(block, "ambientSkyContribution", clouds.ambientSkyContribution);
+    readNumber(block, "moonlightContribution", clouds.moonlightContribution);
+    readNumber(block, "lightningIllumination", clouds.lightningIllumination);
+    clouds.directLightIntensity = std::clamp(clouds.directLightIntensity, 0.0f, 3.0f);
+    clouds.multipleScattering = std::clamp(clouds.multipleScattering, 0.0f, 1.0f);
+    clouds.internalLightAttenuation = std::clamp(clouds.internalLightAttenuation, 0.0f, 2.5f);
+    clouds.densityLightingResponse = std::clamp(clouds.densityLightingResponse, 0.0f, 1.0f);
+    clouds.ambientSkyContribution = std::clamp(clouds.ambientSkyContribution, 0.0f, 2.0f);
+    clouds.moonlightContribution = std::clamp(clouds.moonlightContribution, 0.0f, 2.0f);
+    clouds.lightningIllumination = std::clamp(clouds.lightningIllumination, 0.0f, 3.0f);
     applyMorphology(block, "lowMorphology", clouds.lowMorphology);
     applyMorphology(block, "midMorphology", clouds.midMorphology);
     applyMorphology(block, "highMorphology", clouds.highMorphology);

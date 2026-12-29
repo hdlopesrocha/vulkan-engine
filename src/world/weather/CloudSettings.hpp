@@ -81,4 +81,16 @@ struct CloudSettings {
     CloudMorphologySettings highMorphology{
         CloudMorphologyProfile::Cirrus, 1.00f, 0.10f, 1.10f, 0.40f,
         0.00f, 0.65f, 0.40f};
+
+    // --- Phase 2 lighting / light transport (appended, user-owned) ---
+    // Not part of WeatherSystem::State so weather transitions never overwrite
+    // lighting tuning. Shared extinction (0.012/m per unit density) is used by
+    // the camera march, directional light march and cheap probes.
+    float directLightIntensity = 1.0f;       // 0..3 direct sun response
+    float multipleScattering = 0.55f;        // 0..1 diffusion fill contribution
+    float internalLightAttenuation = 1.0f;   // 0..2.5 directional self-shadow bias
+    float densityLightingResponse = 0.5f;    // 0..1 density coupling of light response
+    float ambientSkyContribution = 0.65f;    // 0..2 sky/height ambient contribution
+    float moonlightContribution = 1.0f;      // 0..2 derived Moonlight response
+    float lightningIllumination = 1.0f;      // 0..3 localized lightning response
 };

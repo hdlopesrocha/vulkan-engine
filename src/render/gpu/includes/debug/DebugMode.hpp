@@ -229,6 +229,15 @@ enum class DebugMode : int {
     CloudSdfDistance,          // continuous conservative SDF distance + contours
     CloudDensityStructure,     // R=edge, G=core depth, B=core/periphery density factor
     CloudSdfConsistency,       // R=violation outside SDF, G=full density, B=cheap density
+    // Phase 2 cloud lighting/light-transport diagnostics (sky pass).
+    CloudLightOpticalDepth,    // direct light-march optical depth heat
+    CloudLightDirect,          // direct sun scattering contribution (RGB)
+    CloudLightMultipleScatter, // multi-order diffusion contribution (RGB)
+    CloudLightAmbient,         // height/sky ambient contribution (RGB)
+    CloudLightPhase,           // HG phase contribution (direct + diffuse heat)
+    CloudLightSilver,          // structural silver-lining contribution (RGB)
+    CloudLightMoonLightning,   // R=Moonlight, G=lightning, B=combined
+    CloudLightFinal,           // combined sample light source (RGB)
     Count
 };
 
@@ -410,6 +419,14 @@ inline constexpr const char* kDebugModeNames[] = {
     "Cloud SDF Distance Estimate",
     "Cloud Density Structure",
     "Cloud SDF/Density Consistency",
+    "Cloud Light Optical Depth",
+    "Cloud Direct Sunlight",
+    "Cloud Multiple Scattering",
+    "Cloud Ambient Sky",
+    "Cloud Phase Contribution",
+    "Cloud Silver Lining",
+    "Cloud Moonlight / Lightning",
+    "Cloud Final Light Source",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])
