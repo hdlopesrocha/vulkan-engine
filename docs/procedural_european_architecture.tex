@@ -1,0 +1,130 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{booktabs,longtable,array,tabularx,enumitem,listings,tikz,url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\title{Vulkan Engine --- Procedural European Residential Architecture}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+\section{Scope and implementation}
+This report documents Prompt~3: the first complete procedural architecture
+generator, focused on residential buildings and driven by the historical
+database of Prompt~2. It is implemented under \fpath{src/world/civilizations/}
+as a Vulkan-free module except the generic scene builder
+\code{ArchitectureLabScene}, and produces complete buildings rather than
+boxes with styled materials. No existing renderer, shader, SDF primitive or
+material system was replaced: generated plans serialize to the existing
+\code{vulkan-model} v1 operation schema and are executed by
+\code{ModelDocument::stamp()} / \code{Octree::apply()}.
+
+\section{Pipeline and components}
+\code{ResidentialBuildingGenerator::generate()} runs: (1) typology lookup;
+(2) period/year resolution (explicit year/period, style period or
+applicability midpoint); (3) culture/region provenance and style
+compatibility; (4) \code{ArchitecturalStyleCatalog::resolve()} to convert a
+historical style + regional tradition + typology into an
+\code{ArchitecturalStyleProfile} (plan form, roof/chimney/shutter/stair
+forms, material roles, dimensions, pitch, wall thickness, opening ranges);
+(5) deterministic dimension sampling with \code{ArchitecturalVariation}
+SplitMix64 streams and user overrides; (6) structural programme per plan
+form (rooms, partitions, interior doors); (7) shell walls/floors/foundations
+and timber framing; (8) roof (gable/cross-gable/hipped/flat terrace with
+parapets/steep thatch); (9) openings (cut boxes, timber/stone frames, sills,
+lintels, glass, shutters/lattice) and details (hearth, stairs, balcony,
+veranda, columns, azulejo bench, espigueiro, eira, cistern, outbuilding
+wing, courtyard fountain); (10) materials/provenance; (11)
+\code{ArchitecturalValidator}; (12) \code{ResidentialBuilding} output.
+
+The reusable component kit \code{ArchitecturalComponents} provides static
+builders for boxes/prisms/pyramids/cylinders, opening cuts/details, roofs,
+regional chimneys, external stone stairs, balconies, verandas, hearths,
+interior stairs, column rows, espigueiro, outbuilding wings, eira, cistern,
+azulejo benches, fountain basins and half-timbering. Rooms
+(\code{ResidentialRoom}) and openings (\code{ResidentialOpening}) are
+first-class records for validation and future furniture/interior work.
+\code{ArchitecturalPlan} owns primitives, rooms, openings, material ids,
+provenance, warnings, content hash and JSON/ \code{.vkmodel} export with
+procedural-only materials mapped to stable scene material bases/HSV.
+
+\section{Historical/regional configurations}
+Profiles distinguish Portuguese traditions meaningfully: Minho granite
+two-storey sobrado with external stone stair, balcony/veranda, espigueiro and
+eira; Tr\'as-os-Montes stone house with slate roof, external stair, cellar
+and espigueiro; Douro schist/granite house with cellar/lagar wing; Beira
+whitewashed/stone house with external stair and espigueiro; Estremadura low
+whitewashed limestone/adobe casa saloia with hipped tile roof; Ribatejo low
+whitewashed earth/brick house with Alentejo chimney and outbuilding; Alentejo
+single-storey whitewashed thick-walled house with small windows, low hipped
+roof, decorative chimney and azulejo bench; Algarve whitewashed house with
+flat a\c{c}oteia roof, parapets/copings, openwork chimney, lattice shutters
+and cistern; Madeira palheiro with basalt walls, steep thatch, attic loft,
+steep stair and Madeira chimney; Azores whitewashed gabled house with dark
+volcanic trim, veranda, balcony and cistern. European configurations include
+Roman Iberian \emph{domus} (plaster walls, peristyle courtyard with columns,
+impluvium/fountain, wing roofs and atrium/triclinium/culina/cubicula rooms),
+medieval northern half-timbered jettied hall (timber posts/beams, steep slate
+roof, interior stair, hearth, shutters), Renaissance symmetric residence
+(central hall, side rooms, hipped roof, porch columns, balcony, stair) and
+modern flat-roofed house (concrete frame bands, large glazing, balcony, no
+chimney/hearth). Cultural influences and transitions come from database
+queries and evidence-tagged style compatibility rather than hardcoded
+branches.
+
+\section{Validation, geometry and performance}
+\code{ArchitecturalValidator} checks primitive validity and finite bounds,
+presence/support/coverage of walls, floors and roof, room validity and
+non-overlap, opening validity, wall containment, overlap, door dimensions,
+openings having matching cuts, multi-storey stair presence, profile roof
+pitch, style/region/year compatibility, material availability windows,
+anachronistic materials (e.g.\ modern concrete before 1750), typology/style
+compatibility, provenance and regional identity rules (Alentejo chimney,
+Algarve parapet, Madeira thatch, Minho external stair, half-timber frame,
+courtyard room). Geometry stays compact: one-storey Alentejo monte plans use
+roughly 70--100 operations, Minho two-storey plans over 120, with tile sizes
+0.14--0.45\,m according to detail level and 1\,m triplanar scale; multiple
+buildings can be merged into one layer for the lab without introducing new
+renderer state.
+
+\section{Architecture Lab and integration}
+\fpath{assets/scenes/architecture-lab.vkscene} declares
+\code{sceneKind: "architecture-lab"} and
+\code{sceneConfiguration.architectureLab} (\code{entries} of
+\code{ResidentialBuildingConfig}, \code{spacingMeters}, \code{includeGround}).
+\code{ArchitectureLabRecipe} parses/serializes the recipe;
+\code{ArchitectureLabScene} (a \code{SceneContentBuilder} wired into generic
+\code{SceneDocumentScene}) generates all entries, offsets them side-by-side,
+adds a ground slab, merges plans into one \code{.vkmodel} document and stamps
+it through \code{ModelDocument::stamp()} into the opaque layer. The default
+document compares Minho, Tr\'as-os-Montes, Alentejo, Algarve and Madeira
+examples. Interactive ImGui widget controls and GPU screenshots were not
+wired/captured in this step because the shared worktree's \code{MyApp} files
+are under concurrent edit by another task and the parent render lock forbids
+\code{make}/app/GPU runs; the recipe/scene builder are syntax-checked and
+ready for widget integration in the parent follow-up.
+
+\section{Tests and limitations}
+\code{scripts/test_residential_architecture.sh} compiles and runs
+\code{tests/residential_architecture_test.cpp} on CPU: \textbf{96 checks, 0
+failures}, covering all required scenarios (Minho, Tr\'as-os-Montes,
+Alentejo, Algarve, Madeira, Roman Iberian courtyard house, medieval northern
+half-timbered house, Renaissance residence), extra Portuguese regions
+(Beira, Douro, Ribatejo, Estremadura, Azores), modern smoke test, deterministic
+seeds/variation, dimension/floor overrides, JSON round-trip, \code{.vkmodel}
+export with procedural-only materials, regional feature checks and historical
+no-anachronism checks. Limitations: interiors include room metadata,
+partitions, floors/ceilings, doors, stairs, hearths and cellar/attic spaces but
+not full furniture; arches/roof ornament are simplified SDF approximations;
+lab widget control and Maximum-mode visual captures remain for the shared
+build follow-up.
+\end{document}

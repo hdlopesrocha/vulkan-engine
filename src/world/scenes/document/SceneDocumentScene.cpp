@@ -56,6 +56,8 @@
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/TestScene.hpp"
 #include "src/world/scenes/components/DesertBiome.hpp"
+#include "src/world/civilizations/ArchitectureLabRecipe.hpp"
+#include "src/world/civilizations/ArchitectureLabScene.hpp"
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/WaterEnvironmentsScene.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
@@ -172,6 +174,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<MadeiraCinematicScene> madeiraCinematic;
     std::unique_ptr<TreeLabValidationScene> treeLabValidation;
     std::unique_ptr<DesertBiome> desert;
+    std::unique_ptr<ArchitectureLabScene> architectureLab;
     SceneContentBuilder* activeComponent = nullptr;
 
     // Test scene foliage binding.
@@ -183,7 +186,7 @@ struct SceneDocumentScene::Impl {
                          std::shared_ptr<const SceneDocument> sharedDoc) {
         if (document == doc && (program || heightmap || openWorld || lisbon ||
                                 madeira || madeiraCinematic ||
-                                treeLabValidation || desert))
+                                treeLabValidation || desert || architectureLab))
             return;
         document = doc;
         program.reset();
@@ -194,6 +197,7 @@ struct SceneDocumentScene::Impl {
         madeiraCinematic.reset();
         treeLabValidation.reset();
         desert.reset();
+        architectureLab.reset();
         activeComponent = nullptr;
         if (!doc) return;
         if (doc->configObject("program") ||
@@ -272,6 +276,10 @@ struct SceneDocumentScene::Impl {
                 options.foliage, options.plantCache);
             if (sharedDoc) desert->setSceneDocument(sharedDoc);
             activeComponent = desert.get();
+        } else if (kind == ArchitectureLabRecipe::kSceneKind) {
+            architectureLab = std::make_unique<ArchitectureLabScene>();
+            if (sharedDoc) architectureLab->setSceneDocument(sharedDoc);
+            activeComponent = architectureLab.get();
         }
     }
 

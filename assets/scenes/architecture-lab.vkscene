@@ -1,0 +1,92 @@
+{
+  "format": "vulkan-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Architecture Lab",
+    "description": "Procedural European residential architecture laboratory. Generates historically grounded Portuguese and European houses from the historical database via ResidentialBuildingGenerator.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "architecture-lab",
+  "sceneName": "Architecture Lab",
+  "worldSize": 256,
+  "chunkSize": 32,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Architecture Lab",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [10, 12, 24],
+    "yawDeg": 0,
+    "pitchDeg": -18,
+    "rollDeg": 0,
+    "farPlane": 1024
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [1.0, 0.96, 0.88],
+      "intensity": 1.1,
+      "direction": [-0.4, -0.65, -0.65]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "architecture-lab",
+    "painterScale": 1.0,
+    "architectureLab": {
+      "spacingMeters": 4.0,
+      "includeGround": true,
+      "entries": [
+        {
+          "regionId": "portugal-minho",
+          "styleId": "portuguese-vernacular",
+          "typologyId": "casa-de-sobrado",
+          "periodId": "portuguese-19c",
+          "seed": 101
+        },
+        {
+          "regionId": "portugal-tras-os-montes",
+          "styleId": "portuguese-vernacular",
+          "typologyId": "casa-de-sobrado",
+          "periodId": "portuguese-19c",
+          "seed": 102
+        },
+        {
+          "regionId": "portugal-alentejo",
+          "styleId": "portuguese-vernacular",
+          "typologyId": "monte",
+          "periodId": "portuguese-19c",
+          "seed": 103
+        },
+        {
+          "regionId": "portugal-algarve",
+          "styleId": "portuguese-vernacular",
+          "typologyId": "casa-algarvia",
+          "periodId": "portuguese-19c",
+          "seed": 104
+        },
+        {
+          "regionId": "portugal-madeira",
+          "styleId": "portuguese-vernacular",
+          "typologyId": "palheiro",
+          "periodId": "portuguese-19c",
+          "seed": 105
+        }
+      ]
+    }
+  },
+  "requiredFeatures": ["scene-document-v1", "architecture-lab"],
+  "assets": [],
+  "objects": [],
+  "dynamicLayers": []
+}
