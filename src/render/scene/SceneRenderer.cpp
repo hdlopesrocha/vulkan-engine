@@ -706,6 +706,16 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
             std::cerr << "[SceneRenderer::init] Missing aurora texture for descriptor binding 33"
                       << std::endl;
         }
+        if (skyRenderer->getAtmosphereTransmittanceView() != VK_NULL_HANDLE) {
+            addImageWrite(49, skyRenderer->getAtmosphereTransmittanceSampler(),
+                          skyRenderer->getAtmosphereTransmittanceView(),
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        if (skyRenderer->getAtmosphereSkyView() != VK_NULL_HANDLE) {
+            addImageWrite(50, skyRenderer->getAtmosphereSkySampler(),
+                          skyRenderer->getAtmosphereSkyView(),
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
     }
     // Create and bind Materials SSBO at binding 5. Require an external MaterialManager.
     materialManagerPtr = materialManager;
@@ -1150,7 +1160,7 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     static constexpr uint32_t kSet0Bindings[] = {
         0u, 1u, 2u, 3u, 5u, 6u, 7u, 12u, 13u, 14u, 15u, 16u, 17u, 18u,
         27u, 28u, 29u, 30u, 31u, 32u, 33u, 42u, 43u, 44u, 45u, 46u,
-        47u, 48u
+        47u, 48u, 49u, 50u
     };
     for (uint32_t binding : kSet0Bindings) {
         VkDeviceSize off = 0;
@@ -1253,6 +1263,13 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             // by the compute resolve pass (GENERAL layout).
             wImg(33, skyRenderer->getAuroraSampler(), skyRenderer->getAuroraView(),
                  VK_IMAGE_LAYOUT_GENERAL);
+            // Bindings 49/50: Phase 9 transmittance and sky-view LUTs.
+            wImg(49, skyRenderer->getAtmosphereTransmittanceSampler(),
+                 skyRenderer->getAtmosphereTransmittanceView(),
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            wImg(50, skyRenderer->getAtmosphereSkySampler(),
+                 skyRenderer->getAtmosphereSkyView(),
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         // Binding 5: materials SSBO. Binding 7: water params SSBO.
         // NOTE: vkGetDescriptorEXT forbids VK_WHOLE_SIZE ranges

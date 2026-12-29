@@ -8,6 +8,7 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/weather/SkyView.glsl"
 #include "../../includes/weather/Atmosphere.glsl"
+#include "../../includes/weather/AtmosphereLut.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
@@ -29,6 +30,8 @@ void main() {
     float userWarmth = clamp(sky.warmth, 0.0, 1.0);
     // Flip lightDir.y so positive elevation corresponds to sun above the horizon
     float sunElev = -clamp(ubo.lightElevation, -1.0, 1.0); // 1=overhead, 0=horizon, -1=below
+    // Sun direction in world space (toward the sun).
+    vec3 sunDir = -normalize(ubo.lightDirection);
     // compute a smooth factor in [0,1] where 1 means sun at horizon or below (warm sunsets)
     float sunFactor = clamp((1.0 - sunElev) * 0.75, 0.0, 1.0);
     sunFactor = pow(sunFactor, 1.5); // bias towards stronger effect when very low
@@ -49,6 +52,12 @@ void main() {
     // --- Night blending ---
     // Compute a smooth day factor from sun elevation (sunElev in [-1,1])
     float dayFactor = smoothstep(-0.2, 0.2, sunElev);
+    // Physical scattering path: replace the authored day gradient with the
+    // precomputed Rayleigh/Mie/ozone LUT; the night gradient, stars, Moon and
+    // aurora remain the shared night-sky blocks.
+    if (sky.atmosphereEnabled != 0u && sky.atmosphereModel.x >= 0.5) {
+        dayColor = atmospherePhysicalSky(viewDir, sunDir, ubo.viewPosition.y);
+    }
     // Read night colors and intensity from Sky UBO
     vec3 nightHor = sky.nightHorizonColor;
     vec3 nightZen = sky.nightZenithColor;
@@ -71,8 +80,6 @@ void main() {
     // Added to the sky background before the cloud march so clouds occlude it.
     vec3 aurora = auroraRadiance(viewDir, 1.0 - dayFactor);
     // --- Sun flare/glow ---
-    // Sun direction in world space (normalized)
-    vec3 sunDir = -normalize(ubo.lightDirection); // flip sun direction in all axes
     // --- Moon ---
     // Lit sphere at the authored direction: phase from the live sun, colour
     // extinguished by the same atmosphere the view ray crosses. Drawn before
@@ -90,8 +97,12 @@ void main() {
     // Sky background before clouds (gradient + stars + aurora + moon + sun disc).
     vec3 halo = celestialMoonHalo(viewDir);
     vec3 lunarScatter = atmosphereLunarScatter(viewDir) * (1.0 - dayFactor);
+    // Physical sun disc (LUT extinction + limb darkening) replaces the
+    // diffuse-only flare when the physical sky model is active; the authored
+    // flare remains as a soft bloom around it.
+    vec3 sunDisc = atmosphereSunDisc(viewDir, sunDir, sunColor, ubo.viewPosition.y);
     vec3 color = baseColor + stars + aurora + moon + halo + lunarScatter +
-                 sunColor * flare;
+                 sunColor * flare + sunDisc;
     // Volumetric clouds: raymarched through the three altitude tiers from the
     // camera position. Slab intersection decides visibility, so this covers
     // every direction: from below, from above (cloud tops), from inside, and

@@ -9,6 +9,11 @@
 // SOLID-root march stays in RaymarchShadeBody.glsl so both lobes share one
 // rmMarchSolidRoots/rmShadeSolidHit call site.
 #include "../weather/WaterOptics.glsl"
+#ifdef OCTREE_WATER_ONLY_SHADE
+#include "../weather/AtmosphereCheap.glsl"
+#else
+#include "../weather/AtmosphereLut.glsl"
+#endif
 
 // Reflection distance cap (T2, opt-in through RM_WATER_DISTANCE_CAPS_FLAG).
 const float RM_WATER_REFLECTION_MAX_DIST = 900.0;
@@ -92,8 +97,9 @@ void rmWaterReflectionRay(WaterParamsNamed wp, vec3 rd, vec3 Nw,
 // Background radiance behind the reflection lobe (procedural sky + optional
 // clouds + lightning). Used for the miss path and compact water response.
 vec3 rmWaterReflectionBackground(vec3 dir, vec3 toSun) {
-    vec3 bg = proceduralSkyGradient(dir, sky.horizonColor,
-                                    sky.zenithColor, sky.exponent);
+    // Phase 9: reflection miss/fallback uses the same physical sky LUT (or the
+    // legacy gradient when disabled) as the sky shader and solid reflections.
+    vec3 bg = atmosphereSkyEnvironment(dir, toSun, ubo.viewPosition.y);
     if (sky.cloudsEnabled != 0u) {
         float day = smoothstep(-0.2, 0.2, -ubo.lightElevation);
         bg += cloudApproxForReflection(dir, toSun, day);

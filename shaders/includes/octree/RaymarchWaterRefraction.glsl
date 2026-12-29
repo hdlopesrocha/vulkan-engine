@@ -10,6 +10,11 @@
 // RaymarchShadeBody.glsl::shadeRaymarchWaterSDF.
 #include "../weather/WaterOptics.glsl"
 #include "../weather/WaterShoreline.glsl"
+#ifdef OCTREE_WATER_ONLY_SHADE
+#include "../weather/AtmosphereCheap.glsl"
+#else
+#include "../weather/AtmosphereLut.glsl"
+#endif
 
 bool rmWaterRefractionEnabled(WaterParamsNamed wp) {
     return wp.enableRefraction && ubo.refractionsEnabled != 0u;
@@ -60,8 +65,8 @@ void rmWaterRefractionRay(vec3 rd, vec3 N, vec3 Nw, vec3 hitPos,
 
 // Deep-water tint + procedural sky for the refraction side (miss path).
 vec3 rmWaterRefractionBackground(vec3 dir, WaterParamsNamed wp) {
-    vec3 deep = proceduralSkyGradient(dir, sky.horizonColor,
-                                      sky.zenithColor, sky.exponent);
+    vec3 deep = atmosphereSkyEnvironment(
+        dir, normalize(-ubo.lightDirection), ubo.viewPosition.y);
     vec3 body = mix(max(wp.waterColor, vec3(0.0)),
                     max(wp.shallowColor, vec3(0.0)),
                     wp.shallowColorDepth > 0.01 ? 0.35 : 0.0);

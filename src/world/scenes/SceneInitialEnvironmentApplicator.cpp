@@ -135,6 +135,26 @@ void applyAtmosphere(AtmosphereSettings& atmosphere,
     readNumber(block, "sunScattering", atmosphere.sunScattering);
     readNumber(block, "ambientTinting", atmosphere.ambientTinting);
     readNumber(block, "noiseStrength", atmosphere.noiseStrength);
+    readNumber(block, "absorption", atmosphere.absorption);
+    readNumber(block, "multiScattering", atmosphere.multiScattering);
+    readNumber(block, "skyExposure", atmosphere.skyExposure);
+    readNumber(block, "sunAttenuation", atmosphere.sunAttenuation);
+    readNumber(block, "ambientSkyLight", atmosphere.ambientSkyLight);
+    readNumber(block, "localFogDensity", atmosphere.localFogDensity);
+    readNumber(block, "localFogHeight", atmosphere.localFogHeight);
+    readNumber(block, "localFogRange", atmosphere.localFogRange);
+    readNumber(block, "localFogWindResponse", atmosphere.localFogWindResponse);
+    std::string model;
+    if (documentJsonReadString(block, "model", model)) {
+        atmosphere.model = (model == "artistic" || model == "gradient")
+            ? AtmosphereModel::ArtisticGradient
+            : AtmosphereModel::PhysicalScattering;
+    }
+    float qualityValue = static_cast<float>(static_cast<int>(atmosphere.quality));
+    if (readNumber(block, "quality", qualityValue)) {
+        atmosphere.quality = static_cast<AtmosphereQuality>(
+            std::clamp(static_cast<int>(std::lround(qualityValue)), 0, 3));
+    }
     glm::vec3 v3;
     if (readVec3(documentJsonMember(block, "color"), v3) ||
         readVec3(documentJsonMember(block, "fogColor"), v3))

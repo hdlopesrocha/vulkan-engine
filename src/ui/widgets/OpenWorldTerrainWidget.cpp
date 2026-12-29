@@ -15,6 +15,15 @@
 #include "src/world/linear/LinearFeatureMaterialResolver.hpp"
 #include "src/world/linear/LinearRoutePlanner.hpp"
 #include "src/world/vegetation/VegetationProfileCatalog.hpp"
+#include "src/render/gpu/includes/debug/DebugMode.hpp"
+#include "src/world/lighting/DirectionalLight.hpp"
+#include "src/world/lighting/LightCollection.hpp"
+#include "src/world/weather/AtmosphereQualityProfile.hpp"
+#include "src/world/weather/AtmosphereSettings.hpp"
+#include "src/world/weather/CloudSettings.hpp"
+#include "src/world/weather/SkySettings.hpp"
+#include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/WindSettings.hpp"
 
 namespace {
 
@@ -3184,6 +3193,169 @@ void OpenWorldTerrainWidget::drawErosionControls(bool& changed) {
     }
 }
 
+void OpenWorldTerrainWidget::drawPhase9AtmosphereControls() {
+    if (!ImGui::CollapsingHeader("Atmosphere, Sky & Volumetric Weather (Phase 9)"))
+        return;
+    if (!liveAtmosphere_ && !liveClouds_ && !liveWeather_) {
+        ImGui::TextDisabled("Live atmosphere controls are unavailable until an "
+                            "Open World scene is active.");
+        return;
+    }
+    ImGui::TextWrapped(
+        "Physically based atmosphere, sky and volumetric weather controls "
+        "applied live to the active Open World scene. Scene-local weather "
+        "presets, terrain regeneration and the existing renderers are preserved.");
+
+    if (liveAtmosphere_) {
+        AtmosphereSettings& a = *liveAtmosphere_;
+        const char* modelNames[] = {"Artistic Gradient", "Physical Scattering"};
+        int model = a.model == AtmosphereModel::PhysicalScattering ? 1 : 0;
+        if (ImGui::Combo("Atmospheric Model", &model, modelNames, 2)) {
+            a.model = model == 1 ? AtmosphereModel::PhysicalScattering
+                                 : AtmosphereModel::ArtisticGradient;
+        }
+        const char* qualityNames[] = {"Low", "Medium", "High", "Ultra"};
+        int quality = std::clamp(static_cast<int>(a.quality), 0, 3);
+        if (ImGui::Combo("Atmosphere Quality", &quality, qualityNames, 4)) {
+            a.quality = static_cast<AtmosphereQuality>(quality);
+        }
+        ImGui::DragFloat("Atmospheric Density (scatter x)", &a.scatteringScale,
+                         0.01f, 0.0f, 8.0f, "%.2f");
+        glm::vec3 rayleighMicro = a.rayleigh * 1.0e6f;
+        if (ImGui::DragFloat3("Rayleigh (1e-6/m)", &rayleighMicro.x, 0.1f,
+                              0.0f, 100.0f, "%.2f")) {
+            a.rayleigh = glm::max(rayleighMicro, glm::vec3(0.0f)) * 1.0e-6f;
+        }
+        float mieMicro = a.mie.x * 1.0e6f;
+        if (ImGui::DragFloat("Mie (1e-6/m)", &mieMicro, 0.05f, 0.0f, 60.0f,
+                             "%.2f")) {
+            a.mie = glm::vec3(std::max(mieMicro, 0.0f) * 1.0e-6f);
+        }
+        ImGui::SliderFloat("Mie Anisotropy", &a.mieAnisotropy, -0.95f, 0.95f,
+                           "%.2f");
+        ImGui::SliderFloat("Absorption (ozone)", &a.absorption, 0.0f, 4.0f,
+                           "%.2f");
+        ImGui::SliderFloat("Multiple Scattering", &a.multiScattering, 0.0f,
+                           2.0f, "%.2f");
+        ImGui::SliderFloat("Sky Exposure", &a.skyExposure, 0.1f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Sun Atmospheric Attenuation",
+                           &a.sunAttenuation, 0.0f, 1.0f, "%.2f");
+        ImGui::SliderFloat("Ambient Sky Lighting", &a.ambientSkyLight, 0.0f,
+                           1.0f, "%.2f");
+        ImGui::SliderFloat("Fog Density (1/m @ alt)", &a.density, 0.0f,
+                           0.0015f, "%.6f");
+        ImGui::SliderFloat("Fog Reference Altitude (m)",
+                           &a.referenceAltitude, -1000.0f, 6000.0f, "%.0f m");
+        ImGui::SliderFloat("Terrain Fog Density (1/m)",
+                           &a.localFogDensity, 0.0f, 0.0015f, "%.6f");
+        ImGui::SliderFloat("Terrain Fog Height (m)",
+                           &a.localFogHeight, 5.0f, 500.0f, "%.0f m");
+        ImGui::SliderFloat("Terrain Fog Range (m)",
+                           &a.localFogRange, 100.0f, 12000.0f, "%.0f m");
+        ImGui::SliderFloat("Terrain Fog Wind Response",
+                           &a.localFogWindResponse, 0.0f, 4.0f, "%.2f");
+        ImGui::Checkbox("Atmosphere Enabled", &a.enabled);
+    }
+
+    if (liveSky_) {
+        SkySettings& s = *liveSky_;
+        ImGui::SliderFloat("Sun Flare", &s.sunFlare, 0.0f, 2.0f, "%.2f");
+    }
+    if (liveLights_) {
+        if (lighting::DirectionalLight* sun = liveLights_->firstDirectional()) {
+            float azimuth = 0.0f, elevation = 0.0f;
+            sun->getHorizonSpherical(azimuth, elevation);
+            bool changed = false;
+            if (ImGui::SliderFloat("Sun Azimuth (deg)", &azimuth, 0.0f,
+                                   360.0f, "%.1f deg")) changed = true;
+            if (ImGui::SliderFloat("Sun Elevation (deg)", &elevation, -30.0f,
+                                   90.0f, "%.1f deg")) changed = true;
+            if (changed) sun->setFromHorizonSpherical(azimuth, elevation);
+            float intensity = sun->getIntensity();
+            if (ImGui::SliderFloat("Sun Intensity", &intensity, 0.0f, 4.0f,
+                                   "%.2f")) {
+                sun->setIntensity(intensity);
+            }
+        }
+    }
+    if (getObserverAltitude_ && setObserverAltitude_) {
+        float altitude = getObserverAltitude_();
+        if (ImGui::SliderFloat("Observer Altitude (m)", &altitude, -100.0f,
+                               6000.0f, "%.0f m")) {
+            setObserverAltitude_(altitude);
+        }
+    }
+    if (liveWeather_) {
+        weather::WeatherSystem& w = *liveWeather_;
+        const int tod = std::clamp(static_cast<int>(w.timeOfDay()), 0,
+                                   weather::kTimeOfDayCount - 1);
+        int newTod = tod;
+        if (ImGui::Combo("Time of Day", &newTod, weather::kTimeOfDayNames,
+                         weather::kTimeOfDayCount)) {
+            w.setTimeOfDay(static_cast<weather::TimeOfDay>(newTod));
+        }
+        const int preset = std::clamp(static_cast<int>(w.preset()), 0,
+                                      weather::kPresetCount - 1);
+        int newPreset = preset;
+        if (ImGui::Combo("Weather Preset", &newPreset, weather::kPresetNames,
+                         weather::kPresetCount)) {
+            w.setPreset(static_cast<weather::Preset>(newPreset));
+        }
+        ImGui::SliderFloat("Atmospheric Visibility Scale",
+                           &w.precipitationSettings().visibilityScale, 0.05f,
+                           1.0f, "%.2f");
+    }
+
+    if (liveClouds_) {
+        CloudSettings& c = *liveClouds_;
+        ImGui::SliderFloat("Cloud Coverage (low)", &c.lowCoverage, 0.0f, 1.0f,
+                           "%.2f");
+        ImGui::SliderFloat("Cloud Altitude (low base, m)",
+                           &c.lowBaseHeight, 200.0f, 6000.0f, "%.0f m");
+        ImGui::SliderFloat("Cloud Thickness (low, m)",
+                           &c.lowThickness, 50.0f, 2500.0f, "%.0f m");
+        ImGui::SliderFloat("Cloud Density (low)", &c.lowDensity, 0.0f, 3.0f,
+                           "%.2f");
+        ImGui::SliderFloat("Cloud Density Scale", &c.densityScale, 0.0f, 3.0f,
+                           "%.2f");
+        ImGui::SliderFloat("Cloud Wind Response", &c.windResponse, 0.0f,
+                           10.0f, "%.2f");
+        ImGui::SliderFloat("Cloud Wind Time Scale", &c.timeScale, 0.0f, 0.2f,
+                           "%.3f");
+        ImGui::SliderFloat("Cloud Shadow Strength", &c.shadowStrength, 0.0f,
+                           1.0f, "%.2f");
+    }
+    if (liveWind_) {
+        ImGui::SliderFloat("Shared Wind Speed (m/s)",
+                           &liveWind_->fbmAmplitude, 0.0f, 40.0f, "%.1f m/s");
+        ImGui::SliderFloat("Shared Wind Evolution", &liveWind_->speed, 0.0f,
+                           4.0f, "%.2f");
+        ImGui::TextDisabled("Cloud/wind direction follows the shared vector wind field.");
+    }
+    if (liveDebugMode_) {
+        const char* dbgNames[] = {
+            "Default (live)", "Atmospheric Scattering", "Cloud Density",
+            "Cloud Shadows", "Fog Density (global + terrain)",
+            "Atmospheric Extinction", "Precipitation Density"};
+        const int dbgValues[] = {
+            static_cast<int>(DebugMode::None),
+            static_cast<int>(DebugMode::AtmosphereScattering),
+            static_cast<int>(DebugMode::CloudFinalDensity),
+            static_cast<int>(DebugMode::CloudShadows),
+            static_cast<int>(DebugMode::AtmosphereFogDensity),
+            static_cast<int>(DebugMode::AtmosphereExtinction),
+            static_cast<int>(DebugMode::PrecipitationDensity)};
+        int choice = phase9DebugChoice_;
+        for (int i = 0; i < 7; ++i) {
+            if (*liveDebugMode_ == dbgValues[i]) choice = i;
+        }
+        if (ImGui::Combo("Atmosphere Debug View", &choice, dbgNames, 7)) {
+            phase9DebugChoice_ = choice;
+            *liveDebugMode_ = dbgValues[choice];
+        }
+    }
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
     WindowGuard guard(displayTitle().c_str(), &open_);
@@ -3236,6 +3408,8 @@ void OpenWorldTerrainWidget::render() {
     drawClimateControls(changed);
     ImGui::Separator();
     drawErosionControls(changed);
+    ImGui::Separator();
+    drawPhase9AtmosphereControls();
 
     if (changed) {
         draft_.sanitize();

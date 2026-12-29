@@ -2,6 +2,9 @@
 #define OCTREE_RAYMARCH_DYNAMIC_SHADE_GLSL
 
 #include "../lighting/SceneLighting.glsl"
+#include "../weather/SkyView.glsl"
+#include "../weather/Clouds.glsl"
+#include "../weather/AtmosphereLut.glsl"
 
 // Shading for dynamic SDF bodies (brick wall/fragments, projectile sphere,
 // debris). Shares the scene UBO lights and the octree SDF shadow march: the
@@ -1175,6 +1178,18 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         N = normalize(N + micro * microNormalStrength);
     }
     vec3 toSun = normalize(-ubo.lightDirection);
+    vec3 sunAtmo = atmosphereSunAttenuation(toSun, hitPos.y);
+    vec3 ambientAtmo = atmosphereAmbientTint(toSun, hitPos.y);
+    float dynamicCloudShadow = (sky.cloudsEnabled != 0u)
+        ? cloudShadowAt(hitPos) : 0.0;
+    const bool dynamicMoonOn = ubo.moonLight.directionEnabled.w > 0.5;
+    const vec3 dynamicToMoon = dynamicMoonOn
+        ? -normalize(ubo.moonLight.directionEnabled.xyz) : vec3(0.0, 1.0, 0.0);
+    float dynamicMoonCloud = 0.0;
+    if (dynamicMoonOn && ubo.moonLight.colorShadow.w > 0.5 &&
+        sky.cloudsEnabled != 0u) {
+        dynamicMoonCloud = 1.0 - cloudSunTransmittance(hitPos, dynamicToMoon);
+    }
     // Ground contact darkening (bricks/fragments resting on the floor) and
     // analytic cavity/edge occlusion give ambient contact shading without an
     // extra ray-march pass; directional shadows remain ray-marched SDF casts.
@@ -1182,9 +1197,13 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
     if (!dustLike) detailAo *= mix(0.56, 1.0, floorContact);
     detailAo = clamp(detailAo, 0.30, 1.0);
     const float upFacing = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 skyAmbient = mix(sky.horizonColor, sky.zenithColor, mix(0.35, 0.75, upFacing)) *
-                      (dustLike ? 0.72 : 0.55) +
-                      vec3(0.11, 0.088, 0.064);
+    vec3 skyAmbient = (sky.atmosphereEnabled != 0u && sky.atmosphereModel.x >= 0.5)
+        ? atmosphereSkyEnvironment(normalize(vec3(N.x, 0.35 + 0.65 * upFacing, N.z) +
+                                             vec3(0.0, 1.0e-3, 0.0)),
+                                   toSun, hitPos.y)
+        : mix(sky.horizonColor, sky.zenithColor, mix(0.35, 0.75, upFacing));
+    skyAmbient = skyAmbient * (dustLike ? 0.72 : 0.55) +
+                 vec3(0.11, 0.088, 0.064) * ambientAtmo;
     // Warm floor bounce fills the underside of falling bricks and mortar.
     skyAmbient += vec3(0.12, 0.082, 0.050) * clamp(-N.y, 0.0, 1.0) * (1.0 - floorContact);
     vec3 color = albedo * skyAmbient * detailAo;
@@ -1258,6 +1277,12 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                 ? 1.0 : 0.0;
         }
         float lit = 1.0 - visibility;
+        if (i == 0u && directionalCount > 0u) {
+            radiance *= sunAtmo;
+            lit *= (1.0 - dynamicCloudShadow);
+        } else if (moonOn && i == directionalCount) {
+            lit *= (1.0 - dynamicMoonCloud);
+        }
         if (dustLike) {
             // Airborne dust scatters light forward through the cloud; the
             // Henyey-Greenstein lobe makes backlit puffs glow near the rim.
@@ -1304,8 +1329,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
     // SDF reflection on the metallic projectile so fragments visibly mirror in
     // the sphere when one is nearby.
     vec3 reflDir = reflect(-V, N);
-    vec3 env = proceduralSkyGradient(reflDir, sky.horizonColor,
-                                     sky.zenithColor, sky.exponent);
+    vec3 env = atmosphereSkyEnvironment(reflDir, toSun, hitPos.y);
     if (type == RM_DYN_SPHERE && ubo.reflectionsEnabled != 0u) {
         vec3 rOrigin = hitPos + N * 0.006;
         RmDynHit refl = rmDynamicIntersect(rOrigin, reflDir, 0.0, 18.0, 72, false);
@@ -1315,7 +1339,8 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             if (dot(rn, reflDir) > 0.0) rn = -rn;
             vec3 rAlb = rmDynamicAlbedoAt(refl.body, rh);
             float rSun = max(dot(rn, toSun), 0.0);
-            vec3 rCol = rAlb * (ubo.lightColor * rSun * 0.85 + skyAmbient);
+            vec3 rCol = rAlb * (ubo.lightColor * sunAtmo * rSun * 0.85 *
+                                (1.0 - dynamicCloudShadow) + skyAmbient);
             env = mix(env, rCol, 0.82);
         }
     }

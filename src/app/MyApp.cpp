@@ -3338,7 +3338,12 @@ bool MyApp::hasEnvironmentEnvOverrides() const {
             "VULKAN_TIME", "VULKAN_SNOW", "VULKAN_SNOW_AMOUNT",
             "VULKAN_SNOW_TEMP", "VULKAN_SNOW_HEIGHT", "VULKAN_SUN",
             "VULKAN_ATMOSPHERE", "VULKAN_ATMOSPHERE_RAYS",
-            "VULKAN_ATMOSPHERE_QUALITY", "VULKAN_FOG_DENSITY",
+            "VULKAN_ATMOSPHERE_QUALITY", "VULKAN_ATMOSPHERE_MODEL",
+            "VULKAN_ABSORPTION", "VULKAN_MULTI_SCATTER",
+            "VULKAN_SKY_EXPOSURE", "VULKAN_SUN_ATTENUATION",
+            "VULKAN_AMBIENT_SKY", "VULKAN_LOCAL_FOG_DENSITY",
+            "VULKAN_LOCAL_FOG_HEIGHT", "VULKAN_LOCAL_FOG_RANGE",
+            "VULKAN_FOG_DENSITY",
             "VULKAN_FOG_DISTANCE", "VULKAN_FOG_ALTITUDE", "VULKAN_FOG_FALLOFF",
             "VULKAN_FOG_COLOR", "VULKAN_FOG_NOISE", "VULKAN_SCATTER",
             "VULKAN_SCATTER_STRENGTH", "VULKAN_MIE_G", "VULKAN_CLOUD_SOFTNESS",
@@ -5514,6 +5519,10 @@ void MyApp::applyOpenWorldClimateToWeather(const ClimateConfig& config) {
         activeWeather_->setPrecipitationIntensityOverride(-1.0f);
     }
     activeWeather_->apply();
+    // Phase 9: consume the climate weather-state visibility modifier in the
+    // existing precipitation/visibility block (no duplicate weather state).
+    activeWeather_->precipitationSettings().visibilityScale =
+        std::clamp(mods.visibilityScale, 0.05f, 1.0f);
     climateWeatherOverridesApplied_ = true;
 }
 
@@ -5545,18 +5554,50 @@ void MyApp::syncActiveClimate() {
                     climateRender_);
             }
         }
+        if (lastAtmosphereFogField_ != nullptr || atmosphereFogMap_.valid()) {
+            atmosphereFogMap_.clear();
+            lastAtmosphereFogField_ = nullptr;
+            if (sceneRenderer && sceneRenderer->skyRenderer) {
+                sceneRenderer->skyRenderer->setAtmosphereFogMap(atmosphereFogMap_);
+            }
+        }
         lastClimateField_ = nullptr;
         lastClimateTab_ = nullptr;
         climateWeatherOverridesApplied_ = false;
         return;
     }
     const ClimateConfig& config = field->config();
-    if (field != lastClimateField_ || tabPtr != lastClimateTab_) {
+    // A .vkweather profile attachment or weather preset edit can overwrite the
+    // climate-selected preset/precipitation after the first application;
+    // re-assert the Open World climate mapping when it drifts so the spatial
+    // climate weather state and the live weather block stay consistent.
+    bool climateWeatherDrifted = false;
+    if (activeWeather_) {
+        const weather::Preset expectedPreset =
+            climatePresetForState(config.weatherState);
+        const weather::PrecipitationKind expectedPrecip =
+            climatePrecipitationForState(config.weatherState);
+        climateWeatherDrifted =
+            activeWeather_->preset() != expectedPreset ||
+            activeWeather_->precipitationSettings().kind != expectedPrecip;
+    }
+    if (field != lastClimateField_ || tabPtr != lastClimateTab_ ||
+        climateWeatherDrifted) {
         if (activeWeather_) {
             applyOpenWorldClimateToWeather(config);
             lastClimateField_ = field;
             lastClimateTab_ = tabPtr;
             climateWeatherOverridesApplied_ = true;
+        }
+        // Phase 9: bake the compact terrain+fog potential map from the same
+        // applied ClimateField and hand it to the renderer for terrain-aware
+        // local/valley fog (uploaded on the next SkyRenderer::update).
+        if (field != lastAtmosphereFogField_) {
+            atmosphereFogMap_.build(*field);
+            lastAtmosphereFogField_ = field;
+            if (sceneRenderer && sceneRenderer->skyRenderer) {
+                sceneRenderer->skyRenderer->setAtmosphereFogMap(atmosphereFogMap_);
+            }
         }
     }
     ClimateQueryState query;
@@ -5591,10 +5632,29 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setHydrologyField(nullptr);
         openWorldTerrainWidget->setClimateField(nullptr);
         openWorldTerrainWidget->setErosionField(nullptr);
+        openWorldTerrainWidget->setAtmosphereWeatherLive(
+            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         return;
     }
     scene::SceneTab* tab = activeSceneTab();
     if (!tab) return;
+    if (sceneRenderer) {
+        weather::WindSettings* wind =
+            sceneRenderer->vegetationRenderer
+                ? &sceneRenderer->vegetationRenderer->getWindSettings()
+                : nullptr;
+        openWorldTerrainWidget->setAtmosphereWeatherLive(
+            &sceneRenderer->getAtmosphereSettings(),
+            &sceneRenderer->getCloudSettings(),
+            &sceneRenderer->getSkySettings(), activeWeather_, wind,
+            activeLightCollection(), &settings.debugMode,
+            [this]() { return camera.getPosition().y; },
+            [this](float y) {
+                glm::vec3 p = camera.getPosition();
+                p.y = y;
+                camera.setPose(p, camera.getOrientation());
+            });
+    }
     openWorldTerrainWidget->setEnvironmentField(
         tab->builder() ? tab->builder()->environmentField() : nullptr);
     openWorldTerrainWidget->setVegetationDensityField(

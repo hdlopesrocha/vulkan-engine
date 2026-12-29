@@ -246,8 +246,30 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 climateSnowMelt{0.0f};                   // offset 1136
     // climateSolar: xyz direction toward the sun for aspect melt, w moisture.
     alignas(16) glm::vec4 climateSolar{0.0f};                      // offset 1152
+
+    // ── Phase 9 physically based atmosphere / fog / precipitation ──
+    // atmosphereModel: x physical sky 0/1, y ozone absorption strength,
+    // z multiple-scattering approximation, w sky LUT exposure.
+    alignas(16) glm::vec4 atmosphereModel{0.0f};                   // offset 1168
+    // atmosphereLighting: x direct sun LUT attenuation strength,
+    // y ambient sky tint strength, zw reserved.
+    alignas(16) glm::vec4 atmosphereLighting{0.0f};                // offset 1184
+    // atmosphereQualityParams: x quality tier (0..3), y local fog taps,
+    // z precipitation density scale, w reserved.
+    alignas(16) glm::vec4 atmosphereQualityParams{0.0f};           // offset 1200
+    // atmosphereFog: x local fog density 1/m, y local fog scale height m,
+    // z local fog max range m, w wind drift response.
+    alignas(16) glm::vec4 atmosphereFog{0.0f};                     // offset 1216
+    // atmosphereFogMap: x enabled 0/1, y origin X, z origin Z, w inv size X.
+    alignas(16) glm::vec4 atmosphereFogMap{0.0f};                  // offset 1232
+    // atmosphereFogMapRect: x inv size Z, y climate cloud coverage (-1 off),
+    // z climate mean temperature C, w reserved.
+    alignas(16) glm::vec4 atmosphereFogMapRect{0.0f};              // offset 1248
+    // precipitationParams: x drop size scale, y wind strength,
+    // z visibility scale, w manual wind direction radians.
+    alignas(16) glm::vec4 precipitationParams{0.0f};               // offset 1264
 };
-static_assert(sizeof(SkyUniform) == 1168, "SkyUniform must be 1168 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1280, "SkyUniform must be 1280 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -393,3 +415,10 @@ static_assert(offsetof(SkyUniform, climateSnow) == 1104, "climateSnow offset");
 static_assert(offsetof(SkyUniform, climateAtmosphere) == 1120, "climateAtmosphere offset");
 static_assert(offsetof(SkyUniform, climateSnowMelt) == 1136, "climateSnowMelt offset");
 static_assert(offsetof(SkyUniform, climateSolar) == 1152, "climateSolar offset");
+static_assert(offsetof(SkyUniform, atmosphereModel) == 1168, "atmosphereModel offset");
+static_assert(offsetof(SkyUniform, atmosphereLighting) == 1184, "atmosphereLighting offset");
+static_assert(offsetof(SkyUniform, atmosphereQualityParams) == 1200, "atmosphereQualityParams offset");
+static_assert(offsetof(SkyUniform, atmosphereFog) == 1216, "atmosphereFog offset");
+static_assert(offsetof(SkyUniform, atmosphereFogMap) == 1232, "atmosphereFogMap offset");
+static_assert(offsetof(SkyUniform, atmosphereFogMapRect) == 1248, "atmosphereFogMapRect offset");
+static_assert(offsetof(SkyUniform, precipitationParams) == 1264, "precipitationParams offset");

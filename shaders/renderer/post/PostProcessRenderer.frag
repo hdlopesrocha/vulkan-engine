@@ -97,6 +97,7 @@ layout(std140, set = 0, binding = 21) uniform AtmosphereBlock {
 };
 
 #include "../../includes/weather/Atmosphere.glsl"
+#include "../../includes/weather/TerrainFog.glsl"
 // Cloud sun transmittance (the same function terrain/vegetation use) for the
 // fog in-scatter quadrature. Pulls the shared SDF/Perlin/WindField framework;
 // binding 27 (wind field) is already part of this layout. The scene-UBO-based
@@ -876,9 +877,38 @@ void main() {
         }
     }
 
+    // 8.25 Phase 9 terrain-aware local/valley fog: bounded taps against the
+    // climate fog map's terrain height and humidity/fog potential. Runs on top
+    // of the global atmosphere (and after a volumetric pass, if active) for
+    // finite-depth pixels only; skipped when no fog map is bound.
+    if (matrixFlare.flareFlags.z < 0.5 &&
+        sky.atmosphereEnabled != 0u &&
+        sky.atmosphereFogMap.x > 0.5 && sky.atmosphereFog.x > 0.0) {
+        float localDepth = min(obstacleDepth, waterSurfaceDepth);
+        if (brushPresent) localDepth = min(localDepth, brushDepth);
+        if (localDepth < 1.0) {
+            vec3 localWorld = atmosphereWorldAt(ndc, localDepth);
+            vec3 localOrigin = ubo.viewPosition;
+            vec3 localDelta = localWorld - localOrigin;
+            float localDist = length(localDelta);
+            float sunLen = length(windPush.sunDirection);
+            if (localDist > 1.0e-3 && sunLen > 1.0e-4) {
+                vec3 sunDir = windPush.sunDirection / sunLen;
+                vec3 localDir = localDelta / localDist;
+                float cloudT = atmosphereCloudTransmittance(
+                    localOrigin, localDir, min(localDist, sky.fogMaxDistance),
+                    sunDir);
+                finalColor = applyTerrainFog(
+                    finalColor, localOrigin, localDir, localDist, skyColor,
+                    sunDir, cloudT, clamp(windPush.dayFactor, 0.0, 1.0));
+            }
+        }
+    }
+
     // 8.5 Climate precipitation and lightning overlay (GPU procedural effect,
-    // no CPU particle simulation). Uses the existing post composite pass and
-    // push-constant block; gated to zero cost when precipitation is off.
+    // no CPU particle simulation). Phase 9: perspective-correct depth-layered
+    // rain/snow with wind tilt, drop/flake size, quality-scaled density, depth
+    // occlusion against the composed scene and atmospheric visibility fade.
     {
         float rainAmount = clamp(max(windPush.precipitation.x, sky.precipitationFx.x), 0.0, 4.0);
         float snowAmount = clamp(windPush.precipitation.y, 0.0, 2.5);
@@ -887,50 +917,119 @@ void main() {
         float t = windPush.windTime;
         vec2 screen = max(ubo.screenSize, vec2(1.0));
         vec2 p = gl_FragCoord.xy / screen.y;
+        float precipDepth = min(obstacleDepth, waterSurfaceDepth);
+        if (brushPresent) precipDepth = min(precipDepth, brushDepth);
+        float precipDist = precipDepth < 1.0
+            ? length(atmosphereWorldAt(ndc, precipDepth) - ubo.viewPosition)
+            : 200.0;
+        float qualityTier = clamp(sky.atmosphereQualityParams.x, 0.0, 3.0);
+        int precipLayers = int(clamp(2.0 + qualityTier * 2.0, 2.0, 8.0));
+        float densityScale = clamp(sky.atmosphereQualityParams.z, 0.25, 2.0);
+        float dropSize = clamp(sky.precipitationParams.x, 0.2, 4.0);
+        float windStrength = max(sky.precipitationParams.y, 0.0);
+        float visibility = clamp(sky.precipitationParams.z, 0.05, 1.0);
+        float visTau = max(
+            sky.fogDensity * exp(-sky.fogHeightFalloff *
+                (ubo.viewPosition.y - sky.fogReferenceAltitude)) +
+            sky.fogDistanceDensity + sky.atmosphereFog.x * 0.35, 1.0e-5);
+        vec3 windV = windSVF(ubo.viewPosition + viewDir * 12.0, t);
+        vec2 manualDir = vec2(sin(sky.precipitationParams.w),
+                              cos(sky.precipitationParams.w));
+        vec2 windXZ = vec2(windV.x, windV.z) * 0.55 +
+                      manualDir * (windStrength * 0.85);
         if (rainAmount > 0.001) {
             float density = clamp(sky.precipitationFx.y, 0.0, 1.5);
             float fallSpeed = clamp(sky.precipitationFx.z, 0.5, 30.0);
             float turb = clamp(sky.precipitationFx.w, 0.0, 1.5);
-            vec3 windV = windSVF(ubo.viewPosition + viewDir * 24.0, t);
-            vec2 tilt = vec2(windV.x, windV.z) * 0.055;
+            float baseFreq = mix(22.0, 36.0, clamp(density / 1.5, 0.0, 1.0));
+            const float refDepth = 8.0;
             float acc = 0.0;
-            for (int i = 0; i < 4; ++i) {
+            float windTilt = clamp(windXZ.x / max(fallSpeed, 0.5) * 0.55,
+                                   -0.45, 0.45);
+            for (int i = 0; i < 8; ++i) {
+                if (i >= precipLayers) break;
                 float fi = float(i);
-                float speed = (0.7 + fallSpeed * 0.32) * (0.85 + fi * 0.22);
-                vec2 q = p * vec2(42.0 + fi * 10.0, 8.5 + fi * 2.4)
-                       + vec2(t * (0.55 * (1.0 + turb * 0.4) + tilt.x * speed),
-                              -t * speed);
-                float jitter = sin(t * 7.3 + fi * 2.1 + floor(q.y * 0.25)) *
-                               turb * 0.04;
-                q.x += jitter;
-                vec2 cell = floor(q);
-                vec2 f = fract(q) - 0.5;
-                float h = sdfHash(vec3(cell, fi + 11.0));
-                float tiltX = f.x + f.y * (0.12 + tilt.x * 1.6);
-                float streak = smoothstep(0.05, 0.0, abs(tiltX))
-                             * smoothstep(0.48, 0.0, abs(f.y));
-                float threshold = mix(0.82, 0.42, clamp(density, 0.0, 1.0));
-                acc += step(threshold, h) * streak * (0.55 + 0.45 * h);
+                float depth = 2.2 * pow(30.0 / 2.2,
+                    (fi + 0.5) / float(precipLayers));
+                if (depth > precipDist) continue;
+                float layerScale = depth / refDepth;
+                float fallPhase = t * fallSpeed * baseFreq / refDepth * 0.34;
+                vec2 cellUV = p * baseFreq * layerScale;
+                cellUV.y -= fallPhase;
+                cellUV.x -= t * windXZ.x * baseFreq / refDepth * 0.08;
+                // Wind turbulence perturbs horizontal lanes organically.
+                cellUV.x += sin(cellUV.y * 0.17 + fi * 1.9 + t * 2.1) *
+                            turb * 0.18;
+                vec2 cell = floor(cellUV);
+                vec2 f = fract(cellUV) - 0.5;
+                float h = sdfHash(vec3(cell, fi * 19.0 + 11.0));
+                float h2 = sdfHash(vec3(cell, fi * 19.0 + 13.0));
+                float threshold = mix(0.88, 0.44,
+                    clamp(density * densityScale, 0.0, 1.2));
+                if (h > threshold) {
+                    float windTiltLayer = windTilt +
+                        sin(t * 3.1 + fi * 1.3) * turb * 0.05;
+                    float sx = f.x - f.y * windTiltLayer;
+                    float width = mix(0.032, 0.070,
+                        clamp((dropSize - 0.2) / 3.8, 0.0, 1.0) * 0.5 +
+                        h2 * 0.3);
+                    float streak = smoothstep(width, width * 0.15, abs(sx)) *
+                                   smoothstep(0.48, 0.10, abs(f.y));
+                    float fogAtt = exp(-depth * visTau * 1.25) *
+                                   (0.30 + 0.70 * visibility);
+                    float nearFade = smoothstep(0.0, 2.5, precipDist - depth);
+                    acc += (0.45 + 0.55 * h2) * streak * fogAtt * nearFade;
+                }
             }
-            float a = clamp(acc * rainAmount * 0.36, 0.0, 0.66);
+            float a = clamp(acc * rainAmount * (0.16 + 0.07 * qualityTier),
+                            0.0, 0.72);
             finalColor = mix(finalColor, vec3(0.60, 0.69, 0.80), a);
         }
         if (snowAmount > 0.001) {
+            float density = clamp(sky.precipitationFx.y, 0.0, 1.5);
+            float baseFreq = mix(30.0, 42.0, clamp(density / 1.5, 0.0, 1.0));
+            const float refDepth = 8.0;
             float acc = 0.0;
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 8; ++i) {
+                if (i >= precipLayers) break;
                 float fi = float(i);
-                float speed = 0.8 + fi * 0.45;
-                vec2 q = p * vec2(25.0 + fi * 9.0, 25.0 + fi * 9.0)
-                       + vec2(sin(t * 0.8 + fi) * 0.7 + t * 0.18,
-                              -t * speed);
-                vec2 cell = floor(q);
-                vec2 f = fract(q) - 0.5;
-                float h = sdfHash(vec3(cell, fi + 31.0));
-                float flake = smoothstep(0.16, 0.02, length(f + vec2(0.12 * sin(t + h * 6.0), 0.0)));
-                acc += step(0.58, h) * flake * (0.5 + 0.5 * h);
+                float depth = 2.4 * pow(28.0 / 2.4,
+                    (fi + 0.5) / float(precipLayers));
+                if (depth > precipDist) continue;
+                float layerScale = depth / refDepth;
+                float fallPhase = t * 1.55 * baseFreq / refDepth * 0.30;
+                vec2 cellUV = p * baseFreq * layerScale;
+                cellUV.y -= fallPhase;
+                cellUV.x -= t * windXZ.x * baseFreq / refDepth * 0.06;
+                cellUV.x += sin(t * 0.8 + fi * 1.7 + depth * 0.11) *
+                            0.65 / max(layerScale, 0.15);
+                vec2 cell = floor(cellUV);
+                vec2 f = fract(cellUV) - 0.5;
+                float h = sdfHash(vec3(cell, fi * 23.0 + 31.0));
+                float h2 = sdfHash(vec3(cell, fi * 23.0 + 37.0));
+                float threshold = mix(0.86, 0.46,
+                    clamp((density * 0.85 + 0.25) * densityScale, 0.0, 1.2));
+                if (h > threshold) {
+                    float radius = mix(0.055, 0.135,
+                        clamp((dropSize - 0.2) / 3.8, 0.0, 1.0) * 0.6 +
+                        h2 * 0.4);
+                    vec2 sway = vec2(0.11 * sin(t * 1.2 + h * 6.0 + fi),
+                                     0.07 * cos(t * 0.9 + h2 * 5.0));
+                    vec2 d = f - sway;
+                    // Slightly elliptical flakes at different apparent sizes.
+                    float flake = smoothstep(radius, radius * 0.25,
+                                             length(d * vec2(1.0, 1.08)));
+                    float fogAtt = exp(-depth * visTau * 1.10) *
+                                   (0.34 + 0.66 * visibility);
+                    float nearFade = smoothstep(0.0, 2.5, precipDist - depth);
+                    acc += (0.50 + 0.50 * h2) * flake * fogAtt * nearFade;
+                }
             }
-            float a = clamp(acc * snowAmount * 0.55, 0.0, 0.70);
-            finalColor = mix(finalColor, vec3(0.92, 0.95, 1.0), a);
+            float a = clamp(acc * snowAmount * (0.24 + 0.06 * qualityTier),
+                            0.0, 0.68);
+            vec3 snowTint = mix(vec3(0.92, 0.95, 1.0),
+                max(skyColor, vec3(0.45)), 0.18 * windPush.dayFactor);
+            finalColor = mix(finalColor, snowTint, a);
         }
         // Procedural branching lightning bolt + flash, drawn only against sky
         // pixels so terrain/buildings/vegetation occlude it; surfaces receive
@@ -1021,6 +1120,56 @@ void main() {
         float extinct = clamp(1.0 - mediumTransmittance, 0.0, 1.0);
         outColor = vec4(stepFrac, extinct,
                         float(transportFlags & 15u) / 15.0, 1.0);
+        return;
+    }
+    // Phase 9 atmosphere / weather diagnostic views.
+    if (dbg >= DEBUG_MODE_ATMOSPHERE_SCATTERING &&
+        dbg <= DEBUG_MODE_PRECIPITATION_DENSITY) {
+        vec3 sunDir = normalize(windPush.sunDirection +
+                                vec3(0.0, 1.0e-4, 0.0));
+        vec3 origin = ubo.viewPosition;
+        float viewL = (sceneDepth < 1.0)
+            ? length(atmosphereWorldAt(ndc, sceneDepth) - origin)
+            : max(sky.fogMaxDistance, 1.0);
+        viewL = clamp(viewL, 0.0, max(sky.fogMaxDistance, 1.0));
+        if (dbg == DEBUG_MODE_ATMOSPHERE_SCATTERING) {
+            vec3 chroma = atmosphereScatterChromaticity(viewDir, sunDir, origin);
+            vec3 tau = atmosphereViewOpticalDepth(origin, viewDir, viewL);
+            float amount = 1.0 - exp(-max(tau.g, 0.0));
+            outColor = vec4(clamp(chroma * amount, vec3(0.0), vec3(1.0)), 1.0);
+            return;
+        }
+        if (dbg == DEBUG_MODE_ATMOSPHERE_EXTINCTION) {
+            vec3 tau = atmosphereViewOpticalDepth(origin, viewDir, viewL);
+            vec3 extinct = vec3(1.0) - exp(-tau);
+            outColor = vec4(clamp(extinct, vec3(0.0), vec3(1.0)), 1.0);
+            return;
+        }
+        if (dbg == DEBUG_MODE_ATMOSPHERE_FOG_DENSITY) {
+            vec3 mid = origin + viewDir * min(viewL, 1500.0) * 0.5;
+            vec4 mapSample = terrainFogSampleWorld(mid);
+            float localDensity = 0.0;
+            if (sky.atmosphereFogMap.x > 0.5) {
+                float above = max(mid.y - mapSample.x, 0.0);
+                localDensity = sky.atmosphereFog.x *
+                    clamp(mapSample.y, 0.0, 1.0) *
+                    exp(-above / max(sky.atmosphereFog.y, 1.0));
+            }
+            float globalDensity = atmosphereDensityAt(mid);
+            outColor = vec4(
+                clamp(mapSample.y, 0.0, 1.0),
+                clamp(mapSample.x / 3000.0 + 0.5, 0.0, 1.0),
+                clamp((globalDensity / max(sky.atmosphereFog.x, 1.0e-5)) * 0.15 +
+                      localDensity * 1500.0, 0.0, 1.0),
+                1.0);
+            return;
+        }
+        // DEBUG_MODE_PRECIPITATION_DENSITY: R rain, G snow, B particle density.
+        outColor = vec4(
+            clamp(max(windPush.precipitation.x, sky.precipitationFx.x) / 4.0, 0.0, 1.0),
+            clamp(windPush.precipitation.y / 2.5, 0.0, 1.0),
+            clamp(sky.precipitationFx.y * sky.atmosphereQualityParams.z / 2.0, 0.0, 1.0),
+            1.0);
         return;
     }
     if (dbg >= DEBUG_MODE_MOON_PHYSICAL_DIAMETER &&

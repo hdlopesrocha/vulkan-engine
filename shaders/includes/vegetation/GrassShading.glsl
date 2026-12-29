@@ -21,6 +21,7 @@ const float kGrassTransl   = 0.25;
 #include "NormalTilt.glsl"
 #include "../weather/Foliage.glsl"
 #include "../weather/Lightning.glsl"
+#include "../weather/AtmosphereLut.glsl"
 
 // Per-tuft albedo variation. Blades call it with the fragment world pos,
 // impostors with the depth-reconstructed blade pos: same 3 m cells, same
@@ -50,9 +51,14 @@ vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
     float throughView = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0);
     float transl = (pow(backlit, 2.0) * 0.65 +
                     pow(backlit, 1.5) * throughView * 0.55) * kGrassTransl;
-    vec3 ambient  = kGrassAmbient            * ubo.lightColor;
-    vec3 diffuse  = NdotL                    * ubo.lightColor;
-    vec3 specular = pow(NdotH, kGrassShine) * kGrassSpecular * ubo.lightColor;
+    // Phase 9 environmental lighting: same LUT sun extinction and ambient sky
+    // tint as solid/water so the vegetation hand-off stays consistent.
+    vec3 sunAtmo = atmosphereSunAttenuation(L, worldPos.y);
+    vec3 ambientAtmo = atmosphereAmbientTint(L, worldPos.y);
+    vec3 sunRadiance = ubo.lightColor * sunAtmo;
+    vec3 ambient  = kGrassAmbient            * ubo.lightColor * ambientAtmo;
+    vec3 diffuse  = NdotL                    * sunRadiance;
+    vec3 specular = pow(NdotH, kGrassShine) * kGrassSpecular * sunRadiance;
     float shadow = 0.0;
     if (!shadowPass && (sky.cloudsEnabled != 0u) && NdotL > 0.01) {
         float cloudShadow = cloudShadowAt(worldPos);
@@ -60,7 +66,7 @@ vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
     }
     vec3 lighting = ambient + (diffuse + specular) * (1.0 - shadow);
     vec3 result = albedo * lighting +
-                  albedo * transl * ubo.lightColor * (1.0 - shadow);
+                  albedo * transl * sunRadiance * (1.0 - shadow);
     // Physical Moonlight: independent directional contribution using the same
     // two-sided thin-blade response and cloud transmittance. Zero when disabled,
     // below the horizon, New Moon or occluded by a cloud.
@@ -79,8 +85,9 @@ vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
             moonShadow = 1.0 - cloudSunTransmittance(worldPos, moonL);
         }
         float moonLit = 1.0 - moonShadow;
-        result += albedo * moonRad * (moonNdotL + moonTransl) * moonLit;
-        result += moonRad * pow(moonNdotH, kGrassShine) * kGrassSpecular * moonLit;
+        vec3 moonVisRad = moonRad * moonLit;
+        result += albedo * moonVisRad * (moonNdotL + moonTransl);
+        result += moonVisRad * pow(moonNdotH, kGrassShine) * kGrassSpecular;
     }
     // Lightning flash (zero cost when no strike is active).
     result += lightningSurfaceLighting(N, V, albedo, kGrassShine);

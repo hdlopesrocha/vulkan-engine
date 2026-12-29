@@ -168,6 +168,24 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     auroraBinding.pImmutableSamplers = nullptr;
     auroraBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    // bindings 49/50: Phase 9 atmospheric lookup tables sampled by the sky,
+    // solid, octree, water and vegetation shaders through AtmosphereLut.glsl.
+    // 49 = 64x32 RGBA32F transmittance LUT (2D); 50 = 32x24x24 RGBA32F sky-view
+    // LUT (3D). Both stay SHADER_READ_ONLY and are updated in place.
+    VkDescriptorSetLayoutBinding atmosphereTransmittanceBinding{};
+    atmosphereTransmittanceBinding.binding = 49;
+    atmosphereTransmittanceBinding.descriptorCount = 1;
+    atmosphereTransmittanceBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    atmosphereTransmittanceBinding.pImmutableSamplers = nullptr;
+    atmosphereTransmittanceBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutBinding atmosphereSkyBinding{};
+    atmosphereSkyBinding.binding = 50;
+    atmosphereSkyBinding.descriptorCount = 1;
+    atmosphereSkyBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    atmosphereSkyBinding.pImmutableSamplers = nullptr;
+    atmosphereSkyBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     // Hierarchical material mixing (bindings 14-18).
     // 14: precomputed seamless noise array sampled by both mixing levels.
     // 15: Material Group records (level-1 mixer + variations).
@@ -237,7 +255,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
 
     // Binding numbers are sparse by design: 4, 8, 9, 10, 11, 19 and 20 are
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 28> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 30> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding,
         roughnessSamplerBinding, aoSamplerBinding,
@@ -248,7 +266,8 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         mixBufferBindings[2], textureMixerBinding,
         mappingDataBinding, mappingGridBinding, mappingStatsBinding,
         proceduralTableBinding, proceduralLabTableBinding,
-        surfaceEffectStacksBinding, surfaceEffectLayersBinding
+        surfaceEffectStacksBinding, surfaceEffectLayersBinding,
+        atmosphereTransmittanceBinding, atmosphereSkyBinding
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "src/world/climate/ClimateRenderSettings.hpp"
+#include "src/world/weather/AtmosphereFogMap.hpp"
+#include "src/world/weather/AtmosphereLut.hpp"
 #include "src/world/weather/MoonRuntime.hpp"
 
 #include "src/render/scene/Renderer.hpp"
@@ -38,6 +40,9 @@ public:
     // atmosphere block is appended to the same SkyUBO (binding 6), so the
     // scene set and the post-process set read one upload.
     void setAtmosphereSettings(AtmosphereSettings* atmosphere);
+    // Optional Phase 9 terrain-aware fog map built from the Open World climate
+    // field. Copied into the renderer and uploaded on the next update().
+    void setAtmosphereFogMap(const AtmosphereFogMap& map);
     // Attach the dynamic ground-snow block (src/world/weather/SnowSettings); shares the
     // sky UBO, no extra binding.
     void setSnowSettings(weather::SnowSettings* snow);
@@ -130,6 +135,20 @@ public:
     VkImageView getAuroraView() const { return auroraView; }
     VkSampler getAuroraSampler() const { return auroraSampler; }
 
+    // Phase 9 compact atmospheric lookup tables (scene set bindings 49/50):
+    // 64x32 RGBA32F transmittance LUT and 32x24x24 RGBA32F sky-view LUT.
+    // Always valid after init(); updated in place when AtmosphereSettings
+    // scattering/quality change so descriptors never need rewriting.
+    VkImageView getAtmosphereTransmittanceView() const { return transmittanceLut_.view; }
+    VkSampler getAtmosphereTransmittanceSampler() const { return transmittanceLut_.sampler; }
+    VkImageView getAtmosphereSkyView() const { return skyLut_.view; }
+    VkSampler getAtmosphereSkySampler() const { return skyLut_.sampler; }
+    // Phase 9 terrain-aware fog map (post binding 44): 64x64 RGBA32F climate
+    // height/fog-potential/humidity/moisture map; 1x1 zero fallback when no
+    // climate field has been attached.
+    VkImageView getAtmosphereFogMapView() const { return fogMapTexture_.view; }
+    VkSampler getAtmosphereFogMapSampler() const { return fogMapTexture_.sampler; }
+
     // Record the per-frame IFS aurora density compute pass (accumulate into
     // bins, resolve into the current frame's array layer). No-op when the
     // aurora is disabled or the compute resources are unavailable.
@@ -182,6 +201,29 @@ private:
 
     void createAuroraResources(VulkanApp* app);
     void destroyAuroraResources(VulkanApp* app);
+
+    struct AtmosphereLutTexture {
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkSampler sampler = VK_NULL_HANDLE;
+        bool uploaded = false;
+    };
+    void createAtmosphereLutResources(VulkanApp* app);
+    void destroyAtmosphereLutResources(VulkanApp* app);
+    void uploadAtmosphereLutTextures(VulkanApp* app);
+    void uploadFogMapTexture(VulkanApp* app);
+    uint64_t atmosphereLutSignature(const AtmosphereSettings& settings) const;
+
+    AtmosphereLut atmosphereLut_;
+    AtmosphereLutTexture transmittanceLut_;
+    AtmosphereLutTexture skyLut_;
+    AtmosphereLutTexture fogMapTexture_;
+    AtmosphereFogMap fogMap_;
+    bool fogMapDirty_ = false;
+    uint64_t lutSignature_ = 0;
+    bool lutBaked_ = false;
 
     VkImage auroraImage = VK_NULL_HANDLE;
     VmaAllocation auroraAllocation = VK_NULL_HANDLE;

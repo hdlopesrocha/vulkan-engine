@@ -546,12 +546,16 @@ float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap) {
                     * max(sky.lowDensity, 0.0) * 0.55;
         }
     }
-    if (!cheap) {
+    // Phase 9: Medium/High/Ultra quality include the mid/high tiers in the
+    // cheap fog quadrature so surface and fog cloud shadows agree; Low keeps
+    // the low-tier-only fast path.
+    const bool includeMidHigh = (!cheap) || (sky.atmosphereQuality >= 1u);
+    if (includeMidHigh) {
         if (sky.midEnabled != 0u) {
             float h = sky.midBaseHeight - worldPos.y;
             if (h > 0.0) {
                 vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
-                shadow += cloudShadowFieldEx(hitXZ, 1, soft01, false)
+                shadow += cloudShadowFieldEx(hitXZ, 1, soft01, cheap)
                         * max(sky.midDensity, 0.0) * 0.40;
             }
         }
@@ -560,7 +564,7 @@ float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap) {
             if (h > 0.0) {
                 vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
                 // Cirrus barely shadows (ice crystals, optically thin).
-                shadow += cloudShadowFieldEx(hitXZ, 2, soft01, false)
+                shadow += cloudShadowFieldEx(hitXZ, 2, soft01, cheap)
                         * max(sky.highDensity, 0.0) * 0.18;
             }
         }

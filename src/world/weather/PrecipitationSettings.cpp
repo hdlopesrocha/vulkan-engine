@@ -25,37 +25,44 @@ PrecipitationSettings defaultPrecipitationSettings(PrecipitationKind kind) {
             s.rainIntensity = 0.0f; s.particleDensity = 0.0f;
             s.rainVelocity = 6.0f; s.lightningFrequency = 0.0f;
             s.cloudCoverage = 1.0f; s.cloudDarkness = 0.0f;
+            s.visibilityScale = 1.0f;
             break;
         case PrecipitationKind::Drizzle:
             s.rainIntensity = 0.25f; s.particleDensity = 0.25f;
             s.rainVelocity = 6.0f; s.lightningFrequency = 0.0f;
             s.cloudCoverage = 1.05f; s.cloudDarkness = 0.15f;
+            s.visibilityScale = 0.92f;
             break;
         case PrecipitationKind::LightRain:
             s.rainIntensity = 0.55f; s.particleDensity = 0.45f;
             s.rainVelocity = 7.5f; s.lightningFrequency = 0.0f;
             s.cloudCoverage = 1.10f; s.cloudDarkness = 0.25f;
+            s.visibilityScale = 0.86f;
             break;
         case PrecipitationKind::ModerateRain:
             s.rainIntensity = 1.00f; s.particleDensity = 0.65f;
             s.rainVelocity = 9.0f; s.lightningFrequency = 0.0f;
             s.cloudCoverage = 1.25f; s.cloudDarkness = 0.35f;
+            s.visibilityScale = 0.76f;
             break;
         case PrecipitationKind::HeavyRain:
             s.rainIntensity = 1.70f; s.particleDensity = 0.85f;
             s.rainVelocity = 10.0f; s.lightningFrequency = 0.0f;
             s.cloudCoverage = 1.45f; s.cloudDarkness = 0.50f;
+            s.visibilityScale = 0.64f;
             break;
         case PrecipitationKind::TorrentialRain:
             s.rainIntensity = 2.60f; s.particleDensity = 1.00f;
             s.rainVelocity = 11.0f; s.lightningFrequency = 0.0f;
             s.cloudCoverage = 1.70f; s.cloudDarkness = 0.65f;
+            s.visibilityScale = 0.52f;
             break;
         case PrecipitationKind::Thunderstorm:
             s.rainIntensity = 2.00f; s.particleDensity = 0.90f;
             s.rainVelocity = 9.5f; s.lightningFrequency = 0.28f;
             s.cloudCoverage = 1.65f; s.cloudDarkness = 0.65f;
             s.windStrength = 1.35f; s.windTurbulence = 0.7f;
+            s.visibilityScale = 0.56f;
             break;
         case PrecipitationKind::SevereThunderstorm:
             s.rainIntensity = 3.40f; s.particleDensity = 1.00f;
@@ -63,6 +70,7 @@ PrecipitationSettings defaultPrecipitationSettings(PrecipitationKind kind) {
             s.cloudCoverage = 1.95f; s.cloudDarkness = 0.85f;
             s.windStrength = 1.8f; s.windTurbulence = 0.95f;
             s.lightningIntensity = 1.35f;
+            s.visibilityScale = 0.42f;
             break;
         case PrecipitationKind::Count:
         default:

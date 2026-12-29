@@ -9,6 +9,8 @@
 #include "src/world/weather/AuroraSettings.hpp"
 #include "src/world/weather/CloudSettings.hpp"
 #include "src/world/weather/AtmosphereSettings.hpp"
+#include "src/world/weather/AtmosphereFogMap.hpp"
+#include "src/world/weather/AtmosphereQualityProfile.hpp"
 #include "src/render/gpu/ubo/SkyUniform.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -132,6 +134,16 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     }
     // Clouds share the same UBO. When no CloudSettings are attached the
     // toggles stay zero (= disabled), keeping old sky-only behavior.
+    const AtmosphereQuality activeQuality =
+        atmosphereSettings ? atmosphereSettings->quality : AtmosphereQuality::Medium;
+    const AtmosphereQualityProfile qualityProfile =
+        AtmosphereQualityProfile::forQuality(activeQuality);
+    float precipCoverage = 1.0f;
+    float precipDarkness = 0.0f;
+    if (precipitationSettings) {
+        precipCoverage = std::clamp(precipitationSettings->cloudCoverage, 0.0f, 2.5f);
+        precipDarkness = std::clamp(precipitationSettings->cloudDarkness, 0.0f, 1.0f);
+    }
     bool masterOn = false;
     if (cloudSettings) {
         masterOn = cloudSettings->enabled;
@@ -150,21 +162,34 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.detailStrength = cloudSettings->detailStrength;
         out.cloudTime = cloudTime * std::max(cloudSettings->timeScale, 0.0f);
         out.shadowStrength = cloudSettings->shadowStrength;
-        out.raymarchSteps = static_cast<float>(cloudSettings->raymarchSteps);
-        out.lightSteps = static_cast<float>(cloudSettings->lightSteps);
-        out.lowCoverage = cloudSettings->lowCoverage;
+        // AtmosphereQuality scales the per-sky cloud raymarch and light march.
+        const int scaledSteps = static_cast<int>(std::lround(
+            static_cast<float>(std::clamp(cloudSettings->raymarchSteps, 4, 24)) *
+            qualityProfile.cloudRaymarchScale));
+        out.raymarchSteps = static_cast<float>(
+            std::clamp(scaledSteps, 4, 24));
+        out.lightSteps = static_cast<float>(
+            std::clamp(cloudSettings->lightSteps, 1,
+                       std::max(qualityProfile.cloudLightSteps, 1)));
+        // Precipitation condition controls authored for storms/rain: scale
+        // cloud coverage and darken the cloud tint. Clear/no-rain defaults are
+        // 1.0 / 0.0, preserving the legacy look.
+        out.lowCoverage = std::clamp(cloudSettings->lowCoverage * precipCoverage,
+                                     0.0f, 1.0f);
         out.lowDensity = cloudSettings->lowDensity;
         out.lowScale = cloudSettings->lowScale;
         out.lowWindSpeedMul = cloudSettings->lowWindSpeedMul;
         out.lowBaseHeight = cloudSettings->lowBaseHeight;
         out.lowThickness = cloudSettings->lowThickness;
-        out.midCoverage = cloudSettings->midCoverage;
+        out.midCoverage = std::clamp(cloudSettings->midCoverage * precipCoverage,
+                                     0.0f, 1.0f);
         out.midDensity = cloudSettings->midDensity;
         out.midScale = cloudSettings->midScale;
         out.midWindSpeedMul = cloudSettings->midWindSpeedMul;
         out.midBaseHeight = cloudSettings->midBaseHeight;
         out.midThickness = cloudSettings->midThickness;
-        out.highCoverage = cloudSettings->highCoverage;
+        out.highCoverage = std::clamp(cloudSettings->highCoverage * precipCoverage,
+                                      0.0f, 1.0f);
         out.highDensity = cloudSettings->highDensity;
         out.highScale = cloudSettings->highScale;
         out.highWindSpeedMul = cloudSettings->highWindSpeedMul;
@@ -174,7 +199,8 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.ambientBoost = cloudSettings->ambientBoost;
         out.sunForwardG = cloudSettings->sunForwardG;
         out.exposure = cloudSettings->exposure;
-        out.cloudTint = glm::max(cloudSettings->cloudTint, glm::vec3(0.0f));
+        out.cloudTint = glm::max(cloudSettings->cloudTint, glm::vec3(0.0f)) *
+                        (1.0f - 0.45f * precipDarkness);
         out.timeScale = cloudSettings->timeScale;
     } else {
         out.cloudsEnabled = 0u;
@@ -208,6 +234,13 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     out.fogMaxDistance = 1.0f;
     out.volumetricShadowSteps = 0.0f;
     out.cloudShadowSoftness = 0.0f;
+    out.atmosphereModel = glm::vec4(0.0f);
+    out.atmosphereLighting = glm::vec4(0.0f);
+    out.atmosphereQualityParams = glm::vec4(0.0f);
+    out.atmosphereFog = glm::vec4(0.0f);
+    out.atmosphereFogMap = glm::vec4(0.0f);
+    out.atmosphereFogMapRect = glm::vec4(0.0f);
+    out.precipitationParams = glm::vec4(0.0f);
     // Atmospheric SDF block defaults to all-zero (disabled) when no
     // AtmosphereSettings are attached.
     out.atmSdfMode = glm::vec4(0.0f);
@@ -246,13 +279,53 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         // Zero taps disable the atmospheric-ray quadrature entirely while
         // leaving the analytic fog/scattering in place (the shader returns
         // unit transmittance for a zero step count).
+        const int tierSteps = qualityProfile.volumetricShadowSteps;
+        const int userSteps = atmosphereSettings->volumetricSteps > 0
+                                  ? std::clamp(atmosphereSettings->volumetricSteps, 1, 8)
+                                  : 0;
         const int steps = !atmosphereSettings->raysEnabled
                               ? 0
-                              : (atmosphereSettings->quality == AtmosphereQuality::Low
-                                     ? 1
-                                     : std::max(atmosphereSettings->volumetricSteps, 1));
-        out.volumetricShadowSteps = static_cast<float>(std::min(steps, 8));
+                              : std::clamp(std::max(tierSteps, userSteps), 1, 8);
+        out.volumetricShadowSteps = static_cast<float>(steps);
         out.cloudShadowSoftness = std::max(atmosphereSettings->cloudShadowSoftness, 0.0f);
+
+        out.atmosphereModel = glm::vec4(
+            atmosphereSettings->model == AtmosphereModel::PhysicalScattering ? 1.0f : 0.0f,
+            std::max(atmosphereSettings->absorption, 0.0f),
+            std::max(atmosphereSettings->multiScattering, 0.0f),
+            std::max(atmosphereSettings->skyExposure, 0.0f));
+        out.atmosphereLighting = glm::vec4(
+            std::clamp(atmosphereSettings->sunAttenuation, 0.0f, 1.0f),
+            std::clamp(atmosphereSettings->ambientSkyLight, 0.0f, 1.0f),
+            0.0f, 0.0f);
+        out.atmosphereQualityParams = glm::vec4(
+            static_cast<float>(static_cast<int>(atmosphereSettings->quality)),
+            static_cast<float>(qualityProfile.localFogSamples),
+            qualityProfile.precipitationDensityScale,
+            0.0f);
+        const float fogScale = std::clamp(
+            atmosphereSettings->density / 4.0e-5f, 0.0f, 8.0f);
+        out.atmosphereFog = glm::vec4(
+            std::max(atmosphereSettings->localFogDensity, 0.0f) * fogScale,
+            std::max(atmosphereSettings->localFogHeight, 1.0f),
+            std::max(atmosphereSettings->localFogRange, 1.0f),
+            std::clamp(atmosphereSettings->localFogWindResponse, 0.0f, 4.0f));
+        if (atmosphereFogMap && atmosphereFogMap->valid()) {
+            out.atmosphereFogMap = glm::vec4(
+                1.0f,
+                atmosphereFogMap->originX(),
+                atmosphereFogMap->originZ(),
+                1.0f / std::max(atmosphereFogMap->sizeX(), 1.0f));
+            out.atmosphereFogMapRect = glm::vec4(
+                1.0f / std::max(atmosphereFogMap->sizeZ(), 1.0f),
+                climateRenderSettings.enabled
+                    ? std::clamp(climateRenderSettings.cloudCoverage, 0.0f, 1.0f)
+                    : -1.0f,
+                climateRenderSettings.enabled
+                    ? climateRenderSettings.meanTemperatureC
+                    : 12.0f,
+                0.0f);
+        }
 
         // ── Atmospheric SDF (independent of atmosphereSettings->enabled) ──
         // Repeated brush-style SDFs ray marched in the post-process pass
@@ -479,6 +552,11 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             std::clamp(p.particleDensity, 0.0f, 1.5f),
             std::clamp(p.rainVelocity, 0.5f, 30.0f),
             std::clamp(p.windTurbulence, 0.0f, 1.5f));
+        out.precipitationParams = glm::vec4(
+            std::clamp(p.dropSize, 0.2f, 4.0f),
+            std::max(p.windStrength, 0.0f),
+            std::clamp(p.visibilityScale, 0.05f, 1.0f),
+            glm::radians(p.windDirectionDeg));
     }
     if (lightningRuntime && lightningRuntime->strike.active) {
         const weather::LightningStrike& s = lightningRuntime->strike;

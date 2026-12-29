@@ -100,7 +100,12 @@ vec3 atmosphereSunTransmittance(vec3 pos, vec3 sunDir) {
                                        : 300000.0;
     float h = atmosphereRayIntegral(pos.y, sunDir.y, length,
                                     sky.fogReferenceAltitude, falloff);
-    vec3 tau = (sky.scatterRayleigh + sky.scatterMie) * h;
+    // Phase 9 ozone/Chappuis absorption: a separate Gaussian-like upper layer
+    // (25 km centre, 15 km e-folding) whose strength is sky.atmosphereModel.y.
+    float ozoneH = atmosphereRayIntegral(pos.y, sunDir.y, length,
+                                         25000.0, 1.0 / 15000.0);
+    vec3 ozoneCoeff = vec3(0.65, 1.0, 0.30) * (1.4e-6 * max(sky.atmosphereModel.y, 0.0));
+    vec3 tau = (sky.scatterRayleigh + sky.scatterMie) * h + ozoneCoeff * ozoneH;
     tau = clamp(tau, vec3(0.0), vec3(ATMOSPHERE_MAX_OPTICAL_DEPTH));
     return exp(-tau);
 }
@@ -122,7 +127,11 @@ vec3 atmosphereViewOpticalDepth(vec3 origin, vec3 dir, float distance) {
     float hAtm = atmosphereRayIntegral(origin.y, dir.y, min(L, max(sky.fogMaxDistance, 0.0)),
                                        0.0, 1.0 / max(sky.atmosphereHeight, 1.0));
     vec3 tauScatter = (sky.scatterRayleigh + sky.scatterMie) * hAtm;
-    vec3 tau = vec3(tauFog + tauDist) + tauScatter;
+    float cappedL = min(L, max(sky.fogMaxDistance, 0.0));
+    float hOzone = atmosphereRayIntegral(origin.y, dir.y, cappedL,
+                                         25000.0, 1.0 / 15000.0);
+    vec3 ozoneCoeff = vec3(0.65, 1.0, 0.30) * (1.4e-6 * max(sky.atmosphereModel.y, 0.0));
+    vec3 tau = vec3(tauFog + tauDist) + tauScatter + ozoneCoeff * hOzone;
     return clamp(tau, vec3(0.0), vec3(ATMOSPHERE_MAX_OPTICAL_DEPTH));
 }
 

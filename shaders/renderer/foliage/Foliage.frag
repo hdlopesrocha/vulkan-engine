@@ -25,6 +25,12 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
 };
 
 #include "../../includes/weather/Foliage.glsl"
+#include "../../includes/weather/SkyView.glsl"
+layout(std140, set = 0, binding = 6) uniform SkyUBOBlock {
+    SkyUniform sky;
+};
+#include "../../includes/weather/Clouds.glsl"
+#include "../../includes/weather/AtmosphereLut.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2DArray colorAtlas;
 layout(set = 1, binding = 1) uniform sampler2DArray normalAtlas;
@@ -100,12 +106,19 @@ void main() {
     vec3 albedo = max(colorSample.rgb, vec3(0.0)) * tint;
     albedo = applyFoliageTint(albedo, 1.0);
 
-    vec3 sunColor = ubo.lightColor;
-    if (dot(sunColor, sunColor) < 1e-6) sunColor = vec3(1.0);
+    // Phase 9 environmental lighting: LUT sun extinction, ambient sky tint and
+    // the shared cloud-shadow transmittance (cards previously had neither).
+    vec3 sunAtmo = atmosphereSunAttenuation(sunDirection, inWorldPos.y);
+    vec3 ambientAtmo = atmosphereAmbientTint(sunDirection, inWorldPos.y);
+    float foliageCloudShadow = (sky.cloudsEnabled != 0u && sunAmount > 0.01)
+        ? cloudShadowAt(inWorldPos) : 0.0;
+    vec3 sunColor = ubo.lightColor * sunAtmo * (1.0 - foliageCloudShadow);
+    if (dot(ubo.lightColor, ubo.lightColor) < 1e-6) sunColor = vec3(1.0);
 
     const float hemisphere = 0.5 + 0.5 * normal.y;
     const vec3 ambient =
-        mix(vec3(0.18, 0.22, 0.26), vec3(0.48, 0.55, 0.62), hemisphere) * ao;
+        mix(vec3(0.18, 0.22, 0.26), vec3(0.48, 0.55, 0.62), hemisphere) *
+        ao * ambientAtmo;
     const float specularPower = mix(64.0, 8.0, roughness);
     const float specular =
         pow(max(dot(normal, halfDirection), 0.0), specularPower) *
@@ -120,6 +133,10 @@ void main() {
                                            vec3(0.0, 1.0, 0.0));
         vec3 moonRad = ubo.moonLight.colorShadow.rgb;
         float moonNdotL = max(dot(normal, moonL), 0.0);
+        float moonCloud = (ubo.moonLight.colorShadow.w > 0.5 &&
+                           sky.cloudsEnabled != 0u && moonNdotL > 0.01)
+            ? (1.0 - cloudSunTransmittance(inWorldPos, moonL)) : 0.0;
+        moonRad *= (1.0 - moonCloud);
         float moonBack = max(dot(-normal, moonL), 0.0);
         float moonBacklit = clamp(dot(-normal, moonL) * 0.5 + 0.5, 0.0, 1.0);
         float moonThrough = pow(clamp(dot(-viewDirection, moonL), 0.0, 1.0), 3.0);

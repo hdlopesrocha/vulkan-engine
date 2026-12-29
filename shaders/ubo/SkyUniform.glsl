@@ -280,6 +280,27 @@ struct SkyUniform {
     vec4 climateAtmosphere;        // offset 1120  x precip scale, y orographic, z rain shadow, w solar
     vec4 climateSnowMelt;          // offset 1136  x snow melt, y snowline offset m, z wetness, w humidity
     vec4 climateSolar;             // offset 1152  xyz to-sun, w moisture availability
+    // ── Phase 9 physically based atmosphere / fog / precipitation ──
+    // atmosphereModel: x physical sky 0/1, y ozone absorption strength,
+    // z multiple-scattering approximation, w sky LUT exposure.
+    vec4 atmosphereModel;          // offset 1168
+    // atmosphereLighting: x direct sun LUT attenuation strength,
+    // y ambient sky tint strength, zw reserved.
+    vec4 atmosphereLighting;       // offset 1184
+    // atmosphereQualityParams: x quality tier (0..3), y local fog taps,
+    // z precipitation density scale, w reserved.
+    vec4 atmosphereQualityParams;  // offset 1200
+    // atmosphereFog: x local fog density 1/m, y local fog scale height m,
+    // z local fog max range m, w wind drift response.
+    vec4 atmosphereFog;            // offset 1216
+    // atmosphereFogMap: x enabled 0/1, y origin X, z origin Z, w inv size X.
+    vec4 atmosphereFogMap;         // offset 1232
+    // atmosphereFogMapRect: x inv size Z, y climate cloud coverage (-1 off),
+    // z climate mean temperature C, w reserved.
+    vec4 atmosphereFogMapRect;     // offset 1248
+    // precipitationParams: x drop size scale, y wind strength,
+    // z visibility scale, w manual wind direction radians.
+    vec4 precipitationParams;      // offset 1264
 };
 
 #endif // SKY_UNIFORM_GLSL

@@ -103,6 +103,7 @@
 #include "src/world/weather/CloudSettings.hpp"
 #include "src/world/weather/SkySettings.hpp"
 #include "src/world/climate/ClimateRenderSettings.hpp"
+#include "src/world/weather/AtmosphereFogMap.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/ui/widgets/weather/WeatherWidget.hpp"
@@ -1030,6 +1031,8 @@ public:
     const void* lastClimateTab_ = nullptr;
     bool climateWeatherOverridesApplied_ = false;
     ClimateRenderSettings climateRender_{};
+    AtmosphereFogMap atmosphereFogMap_{};
+    const void* lastAtmosphereFogField_ = nullptr;
     WeatherDocumentLibrary weatherDocumentLibrary_;
     bool weatherLibraryLoaded_ = false;
     // Per-frame derived lunar geometry/illusion/phase/Moonlight state.
@@ -1943,7 +1946,16 @@ public:
     //   VULKAN_SCATTER_STRENGTH=<0..1> sky <-> physical blend
     //   VULKAN_MIE_G=<-0.95..0.95>     Henyey-Greenstein anisotropy
     //   VULKAN_CLOUD_SOFTNESS=<m>      cloud penumbra width
-    //   VULKAN_ATMOSPHERE_QUALITY=low|medium|high
+    //   VULKAN_ATMOSPHERE_QUALITY=low|medium|high|ultra
+    //   VULKAN_ATMOSPHERE_MODEL=physical|artistic
+    //   VULKAN_ABSORPTION=<0..4>       ozone absorption multiplier
+    //   VULKAN_MULTI_SCATTER=<0..2>    multiple-scattering approximation
+    //   VULKAN_SKY_EXPOSURE=<x>        physical sky LUT exposure
+    //   VULKAN_SUN_ATTENUATION=<0..1>  direct sun LUT extinction strength
+    //   VULKAN_AMBIENT_SKY=<0..1>      ambient sky tint strength
+    //   VULKAN_LOCAL_FOG_DENSITY=<1/m> terrain-aware/valley fog density
+    //   VULKAN_LOCAL_FOG_HEIGHT=<m>    local fog scale height above terrain
+    //   VULKAN_LOCAL_FOG_RANGE=<m>     local fog integration range
     void applyAtmosphereEnvOverrides() {
         if (!sceneRenderer) return;
         AtmosphereSettings& a = sceneRenderer->getAtmosphereSettings();
@@ -1990,8 +2002,31 @@ public:
             const std::string q(env);
             if (q == "low") a.quality = AtmosphereQuality::Low;
             else if (q == "high") a.quality = AtmosphereQuality::High;
+            else if (q == "ultra") a.quality = AtmosphereQuality::Ultra;
             else a.quality = AtmosphereQuality::Medium;
         }
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_MODEL")) {
+            const std::string m(env);
+            a.model = (m == "artistic" || m == "gradient")
+                ? AtmosphereModel::ArtisticGradient
+                : AtmosphereModel::PhysicalScattering;
+        }
+        if (const char* env = std::getenv("VULKAN_ABSORPTION"))
+            a.absorption = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_MULTI_SCATTER"))
+            a.multiScattering = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_SKY_EXPOSURE"))
+            a.skyExposure = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_SUN_ATTENUATION"))
+            a.sunAttenuation = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+        if (const char* env = std::getenv("VULKAN_AMBIENT_SKY"))
+            a.ambientSkyLight = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+        if (const char* env = std::getenv("VULKAN_LOCAL_FOG_DENSITY"))
+            a.localFogDensity = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_LOCAL_FOG_HEIGHT"))
+            a.localFogHeight = std::max(1.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_LOCAL_FOG_RANGE"))
+            a.localFogRange = std::max(1.0f, static_cast<float>(std::atof(env)));
         // Atmospheric SDF headless A/B (same live block the weather tab edits).
         AtmosphericSdfSettings& sdf = a.atmosphericSdf;
         if (const char* env = std::getenv("VULKAN_ATM_SDF"))
@@ -2042,6 +2077,11 @@ public:
                   << " falloff=" << a.heightFalloff
                   << " scatter=" << a.scatteringScale
                   << " strength=" << a.scatteringStrength
+                  << " model=" << (a.model == AtmosphereModel::PhysicalScattering ? "physical" : "artistic")
+                  << " absorption=" << a.absorption
+                  << " multiScatter=" << a.multiScattering
+                  << " skyExposure=" << a.skyExposure
+                  << " localFog=" << a.localFogDensity
                   << " quality=" << static_cast<int>(a.quality)
                   << " atmSdf=" << (sdf.enabled ? 1 : 0)
                   << " atmSdfSurface="
@@ -8051,6 +8091,20 @@ public:
                         weatherRain = std::max(weatherRain, climate.rainIntensity);
                     weatherSnow = climate.snowIntensity;
                 }
+                // Legacy Snow preset (no .vkweather profile) also drives the
+                // GPU snowfall overlay; cold snow-ground scenes use the snow
+                // amount as a bounded fallback intensity.
+                if (weatherSnow <= 0.001f) {
+                    const weather::SnowSettings& snow = activeWeather_->snowSettings();
+                    if (activeWeather_->preset() == weather::Preset::Snow) {
+                        weatherSnow = std::min(1.6f,
+                            std::max(0.85f, snow.amount * 0.85f));
+                    } else if (snow.enabled && snow.amount > 0.05f &&
+                               snow.temperatureC <= 0.0f) {
+                        weatherSnow = std::min(1.6f,
+                            std::max(0.35f, snow.amount * 0.85f));
+                    }
+                }
             }
             sceneRenderer->postProcessRenderer->render(
                 this,
@@ -8122,7 +8176,11 @@ public:
                     settings.volumetricSunlight.debugView != VolumetricDebugView::Off,
                 matrixFlare,
                 matrixSourceMask,
-                weatherBoltWidth);
+                weatherBoltWidth,
+                // Phase 9 terrain-aware fog map view (post binding 44).
+                (sceneRenderer->skyRenderer
+                    ? sceneRenderer->skyRenderer->getAtmosphereFogMapView()
+                    : VK_NULL_HANDLE));
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 

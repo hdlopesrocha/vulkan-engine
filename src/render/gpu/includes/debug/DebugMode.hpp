@@ -218,6 +218,11 @@ enum class DebugMode : int {
     SurfaceEffectLipschitzBound,
     SurfaceEffectClearance,
     SurfaceEffectRayConsistency,
+    // Phase 9 atmosphere / weather diagnostic views (post composite).
+    AtmosphereScattering,      // Rayleigh/Mie/absorption chromaticity + optical depth
+    AtmosphereFogDensity,      // global vs terrain-aware local fog density
+    AtmosphereExtinction,      // 1 - atmospheric transmittance along the view ray
+    PrecipitationDensity,      // rain/snow/particle density channel view
     Count
 };
 
@@ -390,6 +395,10 @@ inline constexpr const char* kDebugModeNames[] = {
     "Surface Effect Lipschitz Bound",
     "Surface Effect Clearance",
     "Surface Effect Ray Consistency",
+    "Atmosphere Scattering",
+    "Fog Density (global + terrain)",
+    "Atmospheric Extinction",
+    "Precipitation Density",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

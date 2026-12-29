@@ -18,6 +18,12 @@
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/vegetation/VegetationDensityField.hpp"
 
+struct AtmosphereSettings;
+struct CloudSettings;
+struct SkySettings;
+namespace weather { class WeatherSystem; struct WindSettings; }
+namespace lighting { class LightCollection; }
+
 // Open World-only terrain generation panel. Owns a local draft of the active
 // tab's OpenWorldTerrainSettings; the algorithm selector is visible to the user
 // only when MyApp marks the active scene type as kOpenWorldType. Applying
@@ -119,6 +125,26 @@ public:
         return erosionField_;
     }
 
+    // Phase 9 live Open World atmosphere/sky/weather controls. These pointers
+    // borrow the active scene's live renderer/weather blocks; null disables
+    // the corresponding section gracefully.
+    void setAtmosphereWeatherLive(
+        AtmosphereSettings* atmosphere, CloudSettings* clouds,
+        SkySettings* sky, weather::WeatherSystem* weather,
+        weather::WindSettings* wind, lighting::LightCollection* lights,
+        int* debugMode, std::function<float()> getObserverAltitude = {},
+        std::function<void(float)> setObserverAltitude = {}) {
+        liveAtmosphere_ = atmosphere;
+        liveClouds_ = clouds;
+        liveSky_ = sky;
+        liveWeather_ = weather;
+        liveWind_ = wind;
+        liveLights_ = lights;
+        liveDebugMode_ = debugMode;
+        getObserverAltitude_ = std::move(getObserverAltitude);
+        setObserverAltitude_ = std::move(setObserverAltitude);
+    }
+
 private:
     void drawClassicFbmControls(bool& changed);
     void drawFibonacciControls(bool& changed);
@@ -129,6 +155,7 @@ private:
     void drawHydrologyControls(bool& changed);
     void drawClimateControls(bool& changed);
     void drawErosionControls(bool& changed);
+    void drawPhase9AtmosphereControls();
     void refreshGeologicalDebugMap();
     void refreshVegetationDebugMap();
     void refreshLinearDebugMap();
@@ -199,6 +226,18 @@ private:
     int vegetationDebugChannelLast_ = -1;
     int vegetationDebugProfileLast_ = -1;
     bool vegetationDebugMapDirty_ = true;
+
+    // Phase 9 live Open World atmosphere/sky/weather controls (borrowed).
+    AtmosphereSettings* liveAtmosphere_ = nullptr;
+    CloudSettings* liveClouds_ = nullptr;
+    SkySettings* liveSky_ = nullptr;
+    weather::WeatherSystem* liveWeather_ = nullptr;
+    weather::WindSettings* liveWind_ = nullptr;
+    lighting::LightCollection* liveLights_ = nullptr;
+    int* liveDebugMode_ = nullptr;
+    std::function<float()> getObserverAltitude_;
+    std::function<void(float)> setObserverAltitude_;
+    int phase9DebugChoice_ = 0;
 
     bool sceneActive_ = false;
     bool busy_ = false;

@@ -1285,6 +1285,42 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
     return impl_->program ? impl_->program->cameraPose() : SceneCameraPose{};
 }
 
+std::shared_ptr<const EnvironmentalField>
+SceneDocumentScene::environmentField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->environmentField() : nullptr;
+}
+
+std::shared_ptr<const VegetationDensityField>
+SceneDocumentScene::vegetationDensityField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->vegetationDensityField() : nullptr;
+}
+
+std::shared_ptr<const LinearFeatureNetwork>
+SceneDocumentScene::linearFeatureNetwork() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->linearFeatureNetwork() : nullptr;
+}
+
+std::shared_ptr<const HydrologyField>
+SceneDocumentScene::hydrologyField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->hydrologyField() : nullptr;
+}
+
+std::shared_ptr<const ClimateField>
+SceneDocumentScene::climateField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->climateField() : nullptr;
+}
+
+std::shared_ptr<const ErosionField>
+SceneDocumentScene::erosionField() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->erosionField() : nullptr;
+}
+
 IEventHandler* SceneDocumentScene::eventHandler() {
     return impl_->activeComponent
         ? impl_->activeComponent->eventHandler() : nullptr;

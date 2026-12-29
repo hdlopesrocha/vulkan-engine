@@ -4,6 +4,7 @@
 #include "src/core/io/FileReader.hpp"
 #include "src/world/weather/AuroraSettings.hpp"
 #include "src/world/weather/DustSettings.hpp"
+#include "src/world/weather/AtmosphereQualityProfile.hpp"
 #include "src/render/gpu/core/PipelineCompileLock.hpp"
 #include "src/render/scene/DescriptorWriter.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -12,7 +13,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <vector>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -64,6 +67,10 @@ void SkyRenderer::init(VulkanApp* app) {
     // Created here so SceneRenderer can write binding 33 right after the
     // async init group joins.
     createAuroraResources(app);
+    // Phase 9 compact atmospheric LUTs (bindings 49/50) and the terrain fog
+    // map fallback (post binding 44). Created with default LUT settings;
+    // update() re-bakes/updates in place when AtmosphereSettings change.
+    createAtmosphereLutResources(app);
 
     // --- Fullscreen sky pipelines (no vertex input, 3-vertex triangle) ---
     // These are used for on-screen rendering. The vertex shader reconstructs
@@ -163,6 +170,7 @@ void SkyRenderer::render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet d
 }
 
 void SkyRenderer::cleanup(VulkanApp* app) {
+    destroyAtmosphereLutResources(app);
     destroyAuroraResources(app);
     destroyStarMap(app);
     destroyMoonMaps(app);
@@ -197,6 +205,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
                                          pendingSurfaceWaterLayout,
                                          pendingSurfaceWaterVisual,
                                          pendingSurfaceWaterWeather);
+        skySphere->setAtmosphereFogMap(fogMap_.valid() ? &fogMap_ : nullptr);
         skySphere->setCloudTime(pendingCloudTime);
         skySphere->setCloudWindDrift(pendingCloudWindDrift);
         skySphere->setDustWindDrift(pendingDustWindDrift);
@@ -217,6 +226,13 @@ void SkyRenderer::setCloudSettings(CloudSettings* clouds) {
 void SkyRenderer::setAtmosphereSettings(AtmosphereSettings* atmosphere) {
     pendingAtmosphere = atmosphere;
     if (skySphere) skySphere->setAtmosphereSettings(atmosphere);
+}
+
+void SkyRenderer::setAtmosphereFogMap(const AtmosphereFogMap& map) {
+    fogMap_ = map;
+    fogMapDirty_ = true;
+    if (skySphere)
+        skySphere->setAtmosphereFogMap(fogMap_.valid() ? &fogMap_ : nullptr);
 }
 
 void SkyRenderer::setSnowSettings(weather::SnowSettings* snow) {
@@ -280,6 +296,40 @@ void SkyRenderer::setRaycastPixelSize(int px) {
 }
 
 void SkyRenderer::update(VulkanApp* app) {
+    if (app && transmittanceLut_.view != VK_NULL_HANDLE && skyLut_.view != VK_NULL_HANDLE) {
+        const AtmosphereSettings fallbackSettings{};
+        const AtmosphereSettings& active =
+            pendingAtmosphere ? *pendingAtmosphere : fallbackSettings;
+        const uint64_t sig = atmosphereLutSignature(active);
+        if (!lutBaked_ || sig != lutSignature_) {
+            atmosphereLut_.bake(active, active.quality);
+            uploadAtmosphereLutTextures(app);
+            lutSignature_ = sig;
+            lutBaked_ = true;
+            std::cout << "[Atmosphere] LUT baked quality="
+                      << AtmosphereQualityProfile::name(active.quality)
+                      << " effective=" << atmosphereLut_.effectiveSkyWidth()
+                      << "x" << atmosphereLut_.effectiveSkyHeight() << "x"
+                      << atmosphereLut_.effectiveSkyDepth()
+                      << " steps=" << atmosphereLut_.integrationSteps()
+                      << " memory=" << atmosphereLut_.memoryBytes() << " B"
+                      << std::endl;
+        }
+        if (fogMapDirty_) {
+            uploadFogMapTexture(app);
+            fogMapDirty_ = false;
+            if (skySphere)
+                skySphere->setAtmosphereFogMap(fogMap_.valid() ? &fogMap_ : nullptr);
+            if (fogMap_.valid()) {
+                std::cout << "[Atmosphere] terrain fog map "
+                          << fogMap_.width() << "x" << fogMap_.height()
+                          << " origin=(" << fogMap_.originX() << ","
+                          << fogMap_.originZ() << ") size=(" << fogMap_.sizeX()
+                          << "," << fogMap_.sizeZ() << ") memory="
+                          << fogMap_.memoryBytes() << " B" << std::endl;
+            }
+        }
+    }
     if (skySphere) skySphere->update(app);
 }
 
@@ -945,6 +995,346 @@ void SkyRenderer::destroyAuroraResources(VulkanApp* app) {
     if (auroraBins.buffer != VK_NULL_HANDLE)
         app->destroyBuffer(auroraBins);
     auroraBins = {};
+}
+
+// ---------- Phase 9 atmosphere LUT / fog-map resources (bindings 49/50, post 44) ----------
+
+uint64_t SkyRenderer::atmosphereLutSignature(const AtmosphereSettings& s) const {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](float v) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof(bits));
+        h ^= static_cast<uint64_t>(bits);
+        h *= 1099511628211ull;
+    };
+    mix(static_cast<float>(static_cast<int>(s.model)));
+    mix(static_cast<float>(static_cast<int>(s.quality)));
+    mix(s.absorption);
+    mix(s.multiScattering);
+    mix(s.skyExposure);
+    mix(s.scatteringScale);
+    mix(s.rayleigh.x); mix(s.rayleigh.y); mix(s.rayleigh.z);
+    mix(s.mie.x); mix(s.mie.y); mix(s.mie.z);
+    mix(s.mieAnisotropy);
+    mix(s.atmosphereHeight);
+    return h;
+}
+
+void SkyRenderer::createAtmosphereLutResources(VulkanApp* app) {
+    if (!app || transmittanceLut_.view != VK_NULL_HANDLE ||
+        skyLut_.view != VK_NULL_HANDLE || fogMapTexture_.view != VK_NULL_HANDLE)
+        return;
+
+    auto createTexture = [&](AtmosphereLutTexture& tex, uint32_t width,
+                             uint32_t height, uint32_t depth, bool is3D,
+                             bool wrapU, const char* name) {
+        VkImageCreateInfo imageInfo{};
+        imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        imageInfo.imageType = is3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+        imageInfo.extent = { width, height, depth };
+        imageInfo.mipLevels = 1;
+        imageInfo.arrayLayers = 1;
+        imageInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                          VK_IMAGE_USAGE_SAMPLED_BIT;
+        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        app->createImageWithVma(imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                tex.image, tex.allocation, tex.memory, name);
+        if (tex.image == VK_NULL_HANDLE)
+            throw std::runtime_error(std::string("SkyRenderer: failed to allocate ") + name + " image");
+
+        VkImageViewCreateInfo viewInfo{};
+        viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        viewInfo.image = tex.image;
+        viewInfo.viewType = is3D ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        viewInfo.subresourceRange.baseMipLevel = 0;
+        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.baseArrayLayer = 0;
+        viewInfo.subresourceRange.layerCount = 1;
+        if (vkCreateImageView(app->getDevice(), &viewInfo, nullptr, &tex.view) != VK_SUCCESS) {
+            tex.view = VK_NULL_HANDLE;
+            app->destroyImageWithVma(tex.image, tex.allocation, tex.memory);
+            tex.image = VK_NULL_HANDLE;
+            tex.allocation = VK_NULL_HANDLE;
+            tex.memory = VK_NULL_HANDLE;
+            throw std::runtime_error(std::string("SkyRenderer: failed to create ") + name + " image view");
+        }
+        app->resources.addImageView(tex.view, name);
+
+        VkSamplerCreateInfo samplerInfo{};
+        samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        samplerInfo.magFilter = VK_FILTER_LINEAR;
+        samplerInfo.minFilter = VK_FILTER_LINEAR;
+        samplerInfo.addressModeU = wrapU ? VK_SAMPLER_ADDRESS_MODE_REPEAT
+                                         : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.anisotropyEnable = VK_FALSE;
+        samplerInfo.maxAnisotropy = 1.0f;
+        samplerInfo.unnormalizedCoordinates = VK_FALSE;
+        samplerInfo.compareEnable = VK_FALSE;
+        samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
+        samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        samplerInfo.minLod = 0.0f;
+        samplerInfo.maxLod = 0.0f;
+        tex.sampler = app->createSampler(samplerInfo, name);
+        if (tex.sampler == VK_NULL_HANDLE)
+            throw std::runtime_error(std::string("SkyRenderer: failed to create ") + name + " sampler");
+    };
+
+    createTexture(transmittanceLut_, AtmosphereLut::kTransmittanceStorageWidth,
+                  AtmosphereLut::kTransmittanceStorageHeight, 1, false, false,
+                  "SkyRenderer: atmosphereTransmittanceLut");
+    createTexture(skyLut_, AtmosphereLut::kSkyStorageWidth,
+                  AtmosphereLut::kSkyStorageHeight, AtmosphereLut::kSkyStorageDepth,
+                  true, true, "SkyRenderer: atmosphereSkyLut");
+    createTexture(fogMapTexture_, AtmosphereFogMap::kDefaultResolution,
+                  AtmosphereFogMap::kDefaultResolution, 1, false, false,
+                  "SkyRenderer: atmosphereFogMap");
+
+    // Initial default bake (Medium tier). update() re-bakes when the live
+    // AtmosphereSettings differ; the images/views never need recreation.
+    AtmosphereSettings defaults{};
+    atmosphereLut_.bake(defaults, defaults.quality);
+    uploadAtmosphereLutTextures(app);
+    lutSignature_ = atmosphereLutSignature(defaults);
+    lutBaked_ = true;
+    fogMapDirty_ = true;
+    uploadFogMapTexture(app);
+    fogMapDirty_ = false;
+}
+
+void SkyRenderer::uploadAtmosphereLutTextures(VulkanApp* app) {
+    if (!app || !atmosphereLut_.valid()) return;
+    auto upload = [&](AtmosphereLutTexture& tex, const std::vector<float>& rgba,
+                      uint32_t width, uint32_t height, uint32_t depth,
+                      const char* name) {
+        if (tex.image == VK_NULL_HANDLE) return;
+        const size_t floats = static_cast<size_t>(width) * static_cast<size_t>(height) *
+                              static_cast<size_t>(depth) * 4u;
+        if (rgba.size() < floats) return;
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(floats) * sizeof(float);
+        Buffer staging = app->createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (staging.buffer == VK_NULL_HANDLE || staging.mappedData == nullptr) {
+            std::cerr << "[SkyRenderer] " << name << " staging allocation failed" << std::endl;
+            return;
+        }
+        std::memcpy(staging.mappedData, rgba.data(), static_cast<size_t>(bytes));
+        const VkImageLayout oldLayout = tex.uploaded
+            ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            : VK_IMAGE_LAYOUT_UNDEFINED;
+        // Why: the LUT is rewritten in place only when settings change; the
+        // one-shot command buffer orders the transfer write before fragment
+        // sampling without adding a per-frame barrier or command buffer.
+        app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+            VkImageMemoryBarrier2 toTransfer{};
+            toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+            toTransfer.srcStageMask = tex.uploaded
+                ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
+            toTransfer.srcAccessMask = tex.uploaded
+                ? VK_ACCESS_2_SHADER_READ_BIT : 0;
+            toTransfer.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+            toTransfer.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            toTransfer.oldLayout = oldLayout;
+            toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toTransfer.image = tex.image;
+            toTransfer.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            VkDependencyInfo toTransferDep{};
+            toTransferDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            toTransferDep.imageMemoryBarrierCount = 1;
+            toTransferDep.pImageMemoryBarriers = &toTransfer;
+            vkCmdPipelineBarrier2(cmd, &toTransferDep);
+
+            VkBufferImageCopy region{};
+            region.bufferOffset = 0;
+            region.bufferRowLength = 0;
+            region.bufferImageHeight = 0;
+            region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.mipLevel = 0;
+            region.imageSubresource.baseArrayLayer = 0;
+            region.imageSubresource.layerCount = 1;
+            region.imageOffset = { 0, 0, 0 };
+            region.imageExtent = { width, height, depth };
+            vkCmdCopyBufferToImage(cmd, staging.buffer, tex.image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   1, &region);
+
+            VkImageMemoryBarrier2 toSample{};
+            toSample.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+            toSample.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+            toSample.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            toSample.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+            toSample.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+            toSample.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            toSample.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            toSample.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toSample.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toSample.image = tex.image;
+            toSample.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            VkDependencyInfo toSampleDep{};
+            toSampleDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            toSampleDep.imageMemoryBarrierCount = 1;
+            toSampleDep.pImageMemoryBarriers = &toSample;
+            vkCmdPipelineBarrier2(cmd, &toSampleDep);
+        });
+        app->destroyBuffer(staging);
+        tex.uploaded = true;
+    };
+
+    upload(transmittanceLut_, atmosphereLut_.transmittanceRGBA(),
+           AtmosphereLut::kTransmittanceStorageWidth,
+           AtmosphereLut::kTransmittanceStorageHeight, 1,
+           "SkyRenderer: atmosphereTransmittanceLut");
+    upload(skyLut_, atmosphereLut_.skyRGBA(),
+           AtmosphereLut::kSkyStorageWidth, AtmosphereLut::kSkyStorageHeight,
+           AtmosphereLut::kSkyStorageDepth, "SkyRenderer: atmosphereSkyLut");
+}
+
+void SkyRenderer::uploadFogMapTexture(VulkanApp* app) {
+    if (!app || fogMapTexture_.image == VK_NULL_HANDLE) return;
+    const int w = AtmosphereFogMap::kDefaultResolution;
+    const int h = AtmosphereFogMap::kDefaultResolution;
+    std::vector<float> data(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 0.0f);
+    if (fogMap_.valid()) {
+        if (fogMap_.width() == w && fogMap_.height() == h &&
+            fogMap_.rgba().size() == data.size()) {
+            data = fogMap_.rgba();
+        } else {
+            for (int y = 0; y < h; ++y) {
+                const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(h);
+                const float wz = fogMap_.originZ() + v * fogMap_.sizeZ();
+                for (int x = 0; x < w; ++x) {
+                    const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(w);
+                    const float wx = fogMap_.originX() + u * fogMap_.sizeX();
+                    const glm::vec4 c = fogMap_.sample(wx, wz);
+                    const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(w) +
+                                        static_cast<size_t>(x)) * 4u;
+                    data[idx] = c.x; data[idx + 1] = c.y;
+                    data[idx + 2] = c.z; data[idx + 3] = c.w;
+                }
+            }
+        }
+    }
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(data.size()) * sizeof(float);
+    Buffer staging = app->createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (staging.buffer == VK_NULL_HANDLE || staging.mappedData == nullptr) return;
+    std::memcpy(staging.mappedData, data.data(), static_cast<size_t>(bytes));
+    const VkImageLayout oldLayout = fogMapTexture_.uploaded
+        ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        : VK_IMAGE_LAYOUT_UNDEFINED;
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        VkImageMemoryBarrier2 toTransfer{};
+        toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+        toTransfer.srcStageMask = fogMapTexture_.uploaded
+            ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+            : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
+        toTransfer.srcAccessMask = fogMapTexture_.uploaded
+            ? VK_ACCESS_2_SHADER_READ_BIT : 0;
+        toTransfer.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        toTransfer.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        toTransfer.oldLayout = oldLayout;
+        toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toTransfer.image = fogMapTexture_.image;
+        toTransfer.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.imageMemoryBarrierCount = 1;
+        dep.pImageMemoryBarriers = &toTransfer;
+        vkCmdPipelineBarrier2(cmd, &dep);
+
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = { 0, 0, 0 };
+        region.imageExtent = { static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1 };
+        vkCmdCopyBufferToImage(cmd, staging.buffer, fogMapTexture_.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+        VkImageMemoryBarrier2 toSample{};
+        toSample.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+        toSample.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        toSample.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        toSample.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        toSample.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+        toSample.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toSample.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        toSample.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toSample.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toSample.image = fogMapTexture_.image;
+        toSample.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        VkDependencyInfo dep2{};
+        dep2.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep2.imageMemoryBarrierCount = 1;
+        dep2.pImageMemoryBarriers = &toSample;
+        vkCmdPipelineBarrier2(cmd, &dep2);
+    });
+    app->destroyBuffer(staging);
+    fogMapTexture_.uploaded = true;
+}
+
+void SkyRenderer::destroyAtmosphereLutResources(VulkanApp* app) {
+    auto destroy = [&](AtmosphereLutTexture& tex) {
+        if (!app) {
+            tex.sampler = VK_NULL_HANDLE;
+            tex.view = VK_NULL_HANDLE;
+            tex.image = VK_NULL_HANDLE;
+            tex.allocation = VK_NULL_HANDLE;
+            tex.memory = VK_NULL_HANDLE;
+            tex.uploaded = false;
+            return;
+        }
+        VkDevice device = app->getDevice();
+        if (tex.sampler != VK_NULL_HANDLE) {
+            VkSampler s = tex.sampler;
+            app->deferDestroyUntilAllPending([device, s, app]() {
+                if (app->resources.removeSampler(s)) vkDestroySampler(device, s, nullptr);
+            });
+            tex.sampler = VK_NULL_HANDLE;
+        }
+        if (tex.view != VK_NULL_HANDLE) {
+            VkImageView v = tex.view;
+            app->deferDestroyUntilAllPending([device, v, app]() {
+                if (app->resources.removeImageView(v)) vkDestroyImageView(device, v, nullptr);
+            });
+            tex.view = VK_NULL_HANDLE;
+        }
+        if (tex.image != VK_NULL_HANDLE) {
+            VkImage img = tex.image;
+            VmaAllocation alloc = tex.allocation;
+            VkDeviceMemory mem = tex.memory;
+            app->deferDestroyUntilAllPending([img, alloc, mem, app]() {
+                app->destroyImageWithVma(img, alloc, mem);
+            });
+            tex.image = VK_NULL_HANDLE;
+            tex.allocation = VK_NULL_HANDLE;
+            tex.memory = VK_NULL_HANDLE;
+        }
+        tex.uploaded = false;
+    };
+    destroy(transmittanceLut_);
+    destroy(skyLut_);
+    destroy(fogMapTexture_);
+    fogMap_.clear();
+    fogMapDirty_ = false;
+    lutBaked_ = false;
+    lutSignature_ = 0;
 }
 
 void SkyRenderer::recordAuroraCompute(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex) {

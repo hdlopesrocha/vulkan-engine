@@ -59,6 +59,8 @@ layout(location = VARY_BRUSHPATCH) flat in int fragContainerIndex;
 // binding 27 carries VERTEX|FRAGMENT|COMPUTE stage flags — no C++ change.
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
+#include "../../includes/weather/Clouds.glsl"
+#include "../../includes/weather/AtmosphereLut.glsl"
 #include "../../includes/sdf/SdfVegetation.glsl"
 #include "../../includes/sdf/SdfPitchGrass.glsl"
 
@@ -846,6 +848,9 @@ void main() {
                 : sdfSurfaceNormalFD(p, bestInst, bestDef, bestMat, time, e, dBest, t);
             vec3 L = -normalize(ubo.lightDirection);
             float ndl = max(dot(nn, L), 0.0);
+            vec3 sdfSunAtmo = atmosphereSunAttenuation(L, p.y);
+            if (sky.cloudsEnabled != 0u)
+                sdfSunAtmo *= (1.0 - cloudShadowAt(p));
             float alpha = clamp(bestMat.opacity, 0.0, 1.0);
             if (vegSolid) {
                 float dLocalShade;
@@ -873,7 +878,7 @@ void main() {
                                               ubo.foliageTintStrength);
                 }
                 float back = max(dot(-L, nn), 0.0);
-                vec3 lightC = max(ubo.lightColor, vec3(0.0));
+                vec3 lightC = max(ubo.lightColor, vec3(0.0)) * sdfSunAtmo;
                 vec3 lit;
                 if (pitchSolid) {
                     // Turf / painted-line response: roughness-aware Blinn
@@ -902,7 +907,9 @@ void main() {
                 hitColor = lit;
                 alpha = 1.0;
             } else {
-                hitColor = bestMat.baseColor.rgb * (0.2 + ndl) * ubo.lightColor + bestMat.emission * 0.2;
+                hitColor = bestMat.baseColor.rgb * (0.2 + ndl) *
+                           ubo.lightColor * sdfSunAtmo +
+                           bestMat.emission * 0.2;
             }
             if (renderMode == 3u) {
                 outColor = vec4(hitColor, alpha);

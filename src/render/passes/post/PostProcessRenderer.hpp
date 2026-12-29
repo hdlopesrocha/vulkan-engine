@@ -84,7 +84,8 @@ public:
                 bool volumetricDebugView = false,
                 const MatrixLensFlareUniform& matrixFlare = MatrixLensFlareUniform{},
                 VkImageView matrixSourceMaskView = VK_NULL_HANDLE,
-                float lightningBoltWidth = 1.0f);
+                float lightningBoltWidth = 1.0f,
+                VkImageView atmosphereFogMapView = VK_NULL_HANDLE);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 
@@ -118,7 +119,8 @@ private:
                                      const VkDescriptorBufferInfo& skyBufferInfo,
                                      const PostProcessSurfaceResources& surfaceResources,
                                      const VkDescriptorImageInfo& matrixMaskInfo,
-                                     const VkDescriptorBufferInfo& matrixFlareInfo);
+                                     const VkDescriptorBufferInfo& matrixFlareInfo,
+                                     const VkDescriptorImageInfo& fogMapInfo);
 
     TrackedHandle<VkPipeline> pipeline;
     TrackedHandle<VkPipelineLayout> pipelineLayout;
@@ -132,7 +134,7 @@ private:
     std::array<Buffer, FRAMES_IN_FLIGHT> descBuffers_{};
     std::array<VkDeviceAddress, FRAMES_IN_FLIGHT> descAddresses_{};
     VkDeviceSize descSetSize_ = 0;
-    std::array<VkDeviceSize, 44> descBindingOffsets_{};
+    std::array<VkDeviceSize, 45> descBindingOffsets_{};
     bool descReady_ = false;
 
     // Per-frame-slot cache of the last descriptor contents written by render().
@@ -160,6 +162,10 @@ private:
         VkSampler matrixMaskSampler = VK_NULL_HANDLE;
         VkImageView matrixMaskView = VK_NULL_HANDLE;
         VkImageLayout matrixMaskLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        // Phase 9 terrain-aware fog map (post binding 44).
+        VkSampler fogMapSampler = VK_NULL_HANDLE;
+        VkImageView fogMapView = VK_NULL_HANDLE;
+        VkImageLayout fogMapLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         // Atmospheric SDF surface resources (post bindings 34-41).
         std::array<VkSampler, 4> surfaceSamplers{};
         std::array<VkImageView, 4> surfaceViews{};
@@ -179,6 +185,9 @@ private:
                    matrixMaskSampler == o.matrixMaskSampler &&
                    matrixMaskView == o.matrixMaskView &&
                    matrixMaskLayout == o.matrixMaskLayout &&
+                   fogMapSampler == o.fogMapSampler &&
+                   fogMapView == o.fogMapView &&
+                   fogMapLayout == o.fogMapLayout &&
                    surfaceSamplers == o.surfaceSamplers &&
                    surfaceViews == o.surfaceViews &&
                    surfaceSceneUbo == o.surfaceSceneUbo &&

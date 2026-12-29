@@ -14,6 +14,7 @@ namespace weather { struct SnowSettings; }
 namespace weather { struct DustSettings; }
 namespace weather { struct PrecipitationSettings; }
 namespace weather { struct LightningRuntime; }
+class AtmosphereFogMap;
 
 class SkySphere {
 public:
@@ -35,6 +36,12 @@ public:
     // disabled by default so existing snow/wetness shading is unchanged).
     void setClimateRenderSettings(const ClimateRenderSettings& settings) {
         climateRenderSettings = settings;
+    }
+    // Optional Phase 9 terrain-aware fog height/potential map. Pointer is
+    // owned by SkyRenderer and stays valid until the next set; null disables
+    // the local terrain fog layer without touching global height fog.
+    void setAtmosphereFogMap(const AtmosphereFogMap* map) {
+        atmosphereFogMap = map;
     }
     // Procedural ground flying-dust block (src/world/weather/DustSettings). Shares the
     // sky UBO; null disables dust.
@@ -111,6 +118,7 @@ private:
     AtmosphereSettings* atmosphereSettings = nullptr;
     weather::SnowSettings* snowSettings = nullptr;
     ClimateRenderSettings climateRenderSettings{};
+    const AtmosphereFogMap* atmosphereFogMap = nullptr;
     weather::DustSettings* dustSettings = nullptr;
     const weather::PrecipitationSettings* precipitationSettings = nullptr;
     const weather::LightningRuntime* lightningRuntime = nullptr;

@@ -9,7 +9,8 @@ AtmosphereWidget::AtmosphereWidget(AtmosphereSettings& settingsRef)
 namespace {
 constexpr float kSettingsColWidth = ImGuiComponents::kColumnWidth;
 
-const char* kQualityNames[] = {"Low", "Medium", "High"};
+const char* kQualityNames[] = {"Low", "Medium", "High", "Ultra"};
+const char* kModelNames[] = {"Artistic Gradient", "Physical Scattering"};
 } // namespace
 
 void AtmosphereWidget::render() {
@@ -31,6 +32,16 @@ void AtmosphereWidget::renderContent() {
             "Master gate for depth fog, exponential height fog, aerial\n"
             "perspective and atmospheric scattering. Off = the exact\n"
             "pre-atmosphere render path (bit-identical baseline).");
+
+        int model = settings.model == AtmosphereModel::PhysicalScattering ? 1 : 0;
+        if (ImGui::Combo("Atmospheric Model", &model, kModelNames, 2)) {
+            settings.model = model == 1 ? AtmosphereModel::PhysicalScattering
+                                        : AtmosphereModel::ArtisticGradient;
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Physical: precomputed Rayleigh/Mie/ozone scattering LUTs with\n"
+            "sun/moon extinction, ambient sky lighting and physical sun disc.\n"
+            "Artistic: legacy authored horizon/zenith gradient.");
 
         ImGui::Checkbox("Atmospheric Rays", &settings.raysEnabled);
         ImGuiComponents::TooltipOnHover(
@@ -121,10 +132,57 @@ void AtmosphereWidget::renderContent() {
         ImGui::SliderFloat("##Scale Height", &settings.atmosphereHeight, 500.0f, 20000.0f, "%.0f m");
         ImGuiComponents::TooltipOnHover("Scale height of the scattering layer (m).\nReal atmosphere ~8000 m.");
 
+        ImGuiComponents::FieldLabel("Absorption", "Ozone/Chappuis absorption multiplier (0 disables).");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Absorption", &settings.absorption, 0.0f, 4.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover("Ozone/Chappuis absorption multiplier (0 disables).");
+
+        ImGuiComponents::FieldLabel("Multi Scattering", "Isotropic multiple-scattering approximation added to the sky LUT.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Multi Scattering", &settings.multiScattering, 0.0f, 2.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover("Isotropic multiple-scattering approximation added to the sky LUT.");
+
+        ImGuiComponents::FieldLabel("Sky Exposure", "Exposure applied to the physical sky LUT radiance.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Sky Exposure", &settings.skyExposure, 0.1f, 3.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover("Exposure applied to the physical sky LUT radiance.");
+
+        ImGuiComponents::FieldLabel("Sun Attenuation", "Strength of LUT-derived direct-sun transmittance on lighting.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Sun Attenuation", &settings.sunAttenuation, 0.0f, 1.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover("Strength of LUT-derived direct-sun transmittance on lighting.");
+
+        ImGuiComponents::FieldLabel("Ambient Sky Light", "Strength of the physical sky ambient tint.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Ambient Sky Light", &settings.ambientSkyLight, 0.0f, 1.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover("Strength of the physical sky ambient tint.");
+
         ImGuiComponents::FieldLabel("Max Distance", "Longest integrated ray (m); also bounds sky-ray fog.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
         ImGui::SliderFloat("##Max Distance", &settings.maxDistance, 2000.0f, 100000.0f, "%.0f m");
         ImGuiComponents::TooltipOnHover("Longest integrated ray (m); also bounds sky-ray fog.");
+
+        ImGui::Text("Terrain-Aware Fog");
+        ImGuiComponents::ColSeparator();
+        ImGuiComponents::FieldLabel("Local Density", "Terrain/valley fog density at the ground (1/m). Requires an Open World climate fog map.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Local Density", &settings.localFogDensity, 0.0f, 0.0015f, "%.6f");
+        ImGuiComponents::TooltipOnHover("Terrain/valley fog density at the ground (1/m).\nRequires an Open World climate fog map.");
+
+        ImGuiComponents::FieldLabel("Local Height", "e-folding height of terrain fog above the local surface (m).");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Local Height", &settings.localFogHeight, 5.0f, 500.0f, "%.0f m");
+        ImGuiComponents::TooltipOnHover("e-folding height of terrain fog above the local surface (m).");
+
+        ImGuiComponents::FieldLabel("Local Range", "Longest terrain-fog integration distance (m).");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Local Range", &settings.localFogRange, 100.0f, 12000.0f, "%.0f m");
+        ImGuiComponents::TooltipOnHover("Longest terrain-fog integration distance (m).");
+
+        ImGuiComponents::FieldLabel("Local Wind", "Shared-wind drift response of terrain fog.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##Local Wind", &settings.localFogWindResponse, 0.0f, 4.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover("Shared-wind drift response of terrain fog.");
     });
 
     // 2: Cloud shadows + quality.
@@ -136,20 +194,18 @@ void AtmosphereWidget::renderContent() {
         ImGui::SliderFloat("##Cloud Softness", &settings.cloudShadowSoftness, 0.0f, 1500.0f, "%.0f m");
         ImGuiComponents::TooltipOnHover("Penumbra width (m). Widens the cloud coverage remap so\nmoving shadows never have hard edges.");
 
-        int quality = static_cast<int>(settings.quality);
-        ImGuiComponents::FieldLabel("Quality", "Low: analytic fog, one cloud-shadow sample.\nMedium: 2-tap volumetric quadrature.\nHigh: 4-tap quadrature.");
+        int quality = std::clamp(static_cast<int>(settings.quality), 0, 3);
+        ImGuiComponents::FieldLabel("Quality", "Low: compact LUT/fog budgets, 1 cloud-shadow tap.\nMedium: 2 taps.\nHigh: 4 taps.\nUltra: 6 taps, full LUT/cloud/precipitation budgets.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
-        if (ImGui::Combo("##Quality", &quality, kQualityNames, 3)) {
+        if (ImGui::Combo("##Quality", &quality, kQualityNames, 4)) {
             settings.quality = static_cast<AtmosphereQuality>(quality);
         }
-        ImGuiComponents::TooltipOnHover("Low: analytic fog, one cloud-shadow sample.\nMedium: 2-tap volumetric quadrature.\nHigh: 4-tap quadrature.");
+        ImGuiComponents::TooltipOnHover("Low: compact LUT/fog budgets, 1 cloud-shadow tap.\nMedium: 2 taps.\nHigh: 4 taps.\nUltra: 6 taps, full LUT/cloud/precipitation budgets.");
 
-        if (settings.quality != AtmosphereQuality::Low) {
-            ImGuiComponents::FieldLabel("Volumetric Steps", "Cloud-shadow taps along the fog ray.\nMore = smoother light shafts, higher cost.");
-            ImGui::SetNextItemWidth(kSettingsColWidth);
-            ImGui::SliderInt("##Volumetric Steps", &settings.volumetricSteps, 1, 4);
-            ImGuiComponents::TooltipOnHover("Cloud-shadow taps along the fog ray.\nMore = smoother light shafts, higher cost.");
-        }
+        ImGuiComponents::FieldLabel("Volumetric Steps Override", "0 = use the quality tier budget (Low 1, Medium 2, High 4, Ultra 6).");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderInt("##Volumetric Steps", &settings.volumetricSteps, 0, 8);
+        ImGuiComponents::TooltipOnHover("0 = use the quality tier budget (Low 1, Medium 2, High 4, Ultra 6).\nPositive values clamp up to the tier minimum.");
     });
 
     // ---- Packing: best-fit over the last frame's measured section heights.

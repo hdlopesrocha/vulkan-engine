@@ -11,6 +11,7 @@
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/weather/SkyView.glsl"
 #include "../../includes/weather/Atmosphere.glsl"
+#include "../../includes/weather/AtmosphereLut.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
@@ -70,6 +71,10 @@ void main() {
     exponent *= mix(1.0, 1.6, pow(sunFactor, 0.8));
     float tt = pow(t, exponent);
     vec3 dayColor = mix(horizonColor, zenithColor, tt);
+    vec3 sunDir = -normalize(ubo.lightDirection);
+    if (sky.atmosphereEnabled != 0u && sky.atmosphereModel.x >= 0.5) {
+        dayColor = atmospherePhysicalSky(viewDir, sunDir, ubo.viewPosition.y);
+    }
 
     // --- Night blending ---
     float dayFactor = smoothstep(-0.2, 0.2, sunElev);
@@ -94,7 +99,6 @@ void main() {
     vec3 aurora = auroraRadiance(dir, 1.0 - dayFactor);
 
     // --- Sun flare/glow ---
-    vec3 sunDir = -normalize(ubo.lightDirection);
     // Moon: same lit-sphere model and atmospheric extinction as the on-screen
     // sky, so reflections agree with the image behind the geometry.
     vec3 moon = celestialMoon(dir, sky.moonDirection, sunDir);
@@ -108,8 +112,9 @@ void main() {
 
     vec3 halo = celestialMoonHalo(dir);
     vec3 lunarScatter = atmosphereLunarScatter(dir) * (1.0 - dayFactor);
+    vec3 sunDisc = atmosphereSunDisc(dir, sunDir, sunColor, ubo.viewPosition.y);
     vec3 color = baseColor + stars + aurora + moon + halo + lunarScatter +
-                 sunColor * flare;
+                 sunColor * flare + sunDisc;
     // Volumetric clouds in the reflection probe, marched from the camera like
     // the on-screen sky (camera-dependent: MyApp bypasses the H8 cache and
     // re-renders every frame while clouds are active). No direction guard:

@@ -887,8 +887,10 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
     state.midCoverage = std::clamp(basePalette.midCoverage * cloudScale, 0.0f, 1.0f);
     state.highCoverage = std::clamp(basePalette.highCoverage * cloudScale, 0.0f, 1.0f);
 
-    const float fogFactor = std::clamp(18.0f / std::max(visibilityBase, 0.05f),
-                                       0.15f, 12.0f);
+    // Use the final preset-modulated visibility so mist/fog/rain presets drive
+    // the fog density consistently with the reported visibility readout.
+    const float fogFactor = std::clamp(18.0f / std::max(visibility, 0.05f),
+                                       0.15f, 24.0f);
     state.fogDensity = std::max(0.0f, basePalette.fogDensity * fogFactor);
     state.fogDistanceDensity =
         std::max(0.0f, basePalette.fogDistanceDensity * fogFactor);

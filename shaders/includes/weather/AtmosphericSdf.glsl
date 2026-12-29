@@ -280,10 +280,14 @@ vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
             DirectionalLightData light = sceneUbo.directionalLights[i];
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
+            if (i == 0u && sky.cloudsEnabled != 0u)
+                radiance *= cloudSunTransmittance(p, L);
         } else if (i == dirCount && moonLightOn) {
             DirectionalLightData light = sceneUbo.moonLight;
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
+            if (sky.cloudsEnabled != 0u)
+                radiance *= cloudSunTransmittance(p, L);
         } else {
             uint pointIndex = i - dirCount - (moonLightOn ? 1u : 0u);
             PointLightData light = sceneUbo.pointLights[pointIndex];
@@ -309,6 +313,8 @@ vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
         vec3 L = normalize(sunDir);
         float ndl = max(dot(worldNormal, L), 0.0);
         vec3 radiance = vec3(1.0, 0.96, 0.88) * day;
+        if (sky.cloudsEnabled != 0u)
+            radiance *= cloudSunTransmittance(p, L);
         directDiffuse += albedo * radiance * ndl;
         vec3 h = normalize(L + viewDir);
         directSpecular += radiance * pow(max(dot(worldNormal, h), 0.0),

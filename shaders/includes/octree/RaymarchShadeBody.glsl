@@ -29,6 +29,7 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 // what keeps the RADV cold compile memory within bounds.
 #include "../weather/SkyView.glsl"
 #include "../weather/Clouds.glsl"
+#include "../weather/AtmosphereCheap.glsl"
 #include "../weather/Foliage.glsl"
 #include "../lighting/SceneLighting.glsl"
 #include "../solid/MaterialMixSample.glsl"
@@ -287,13 +288,15 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     }
     float aoBlend = (blendedRA.z > 0.5 && aoEnabled) ? ambientOcclusion : 1.0;
     aoBlend = mix(1.0, aoBlend, blendedRA.y);
-    vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend;
+    vec3 toSun = normalize(-ubo.lightDirection);
+    vec3 sunAtmo = atmosphereSunAttenuation(toSun, pos.y);
+    vec3 ambientAtmo = atmosphereAmbientTint(toSun, pos.y);
+    vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend * ambientAtmo;
     vec3 viewDir = normalize(ubo.viewPosition - pos);
     float shininess = max(blendedSpec.y, 1.0);
     float specPower = max(mix(shininess, 1.0, roughnessValue * blendedRA.x), 1.0);
     vec3 directDiffuse = vec3(0.0);
     vec3 directSpecular = vec3(0.0);
-    vec3 toSun = normalize(-ubo.lightDirection);
     float cloudShadow = 0.0;
     if (ubo.lightCounts.x > 0u && sky.cloudsEnabled != 0u && dot(worldNormal, toSun) > 0.01)
         cloudShadow = cloudShadowAt(pos);
@@ -324,6 +327,7 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             radiance = light.colorShadow.rgb;
             castShadows = light.colorShadow.w > 0.5;
             primaryDirectional = (i == 0u);
+            if (primaryDirectional) radiance *= sunAtmo;
             shadowMaxT = (ubo.shadowMaxDistance > 0.0)
                 ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
                 : max(ubo.farPlane, 1.0);
@@ -404,9 +408,8 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
             float rough = clamp(roughnessValue * blendedRA.x, 0.0, 1.0);
             vec3 reflDir = reflect(-reflV, reflN);
-            vec3 skyApprox = proceduralSkyGradient(
-                normalize(reflDir), sky.horizonColor, sky.zenithColor,
-                sky.exponent);
+            vec3 reflD = normalize(reflDir);
+            vec3 skyApprox = atmosphereSkyEnvironment(reflD, toSun, pos.y);
             vec3 skyAverage = mix(sky.horizonColor, sky.zenithColor, 0.5) *
                               (0.70 + 0.30 * aoBlend);
             skyApprox = mix(skyApprox, skyAverage, rough * 0.72);
@@ -498,6 +501,13 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         ? -normalize(ubo.moonLight.directionEnabled.xyz) : vec3(0.0, 1.0, 0.0);
     const vec3 moonColor = moonLightOn
         ? max(ubo.moonLight.colorShadow.rgb, vec3(0.0)) : vec3(0.0);
+    const vec3 sunAtmo = atmosphereSunAttenuation(toSun, hitPos.y);
+    const float cloudShadow = (sky.cloudsEnabled != 0u)
+        ? cloudShadowAt(hitPos) : 0.0;
+    const float moonCloudShadow =
+        (moonLightOn && ubo.moonLight.colorShadow.w > 0.5 &&
+         sky.cloudsEnabled != 0u)
+            ? (1.0 - cloudSunTransmittance(hitPos, toMoon)) : 0.0;
     foamCrestOut = 0.0;
     foamContactOut = 0.0;
     waterDepthOut = -1.0;
@@ -567,6 +577,14 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         }
     }
 
+    // Phase 9 water illumination: cloud shadow (same shared transmittance as
+    // terrain/vegetation) and LUT direct-sun extinction apply to the sun-lit
+    // water terms; reflected sky/terrain and refracted beds keep their own
+    // lighting (no second whole-colour shadow multiply).
+    const float sunVisibility =
+        clamp((1.0 - surfaceShadow) * (1.0 - cloudShadow), 0.0, 1.0);
+    const float moonVisibility = clamp(1.0 - moonCloudShadow, 0.0, 1.0);
+
     // ── Secondary lobes: refraction (bed) and reflection ──
     // Both lobes march the SOLID roots and shade the hit with the shared solid
     // shading body. Their ray construction/background/column math lives in
@@ -579,7 +597,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // keeps the loop instead of unrolling it back into two copies; the
     // per-iteration gates (R4 weight, T2 distance) only guard the march.
     float thickness = max(wp.maxThickness, 0.0);
-    const vec3 sunForCaustics = max(ubo.lightColor, vec3(0.0));
+    const vec3 sunForCaustics = max(ubo.lightColor, vec3(0.0)) *
+                                sunAtmo * sunVisibility;
     vec3 refrOrigin;
     vec3 refrDir;
     rmWaterRefractionRay(wp, rd, N, Nw, hitPos, shadePos, nearestT,
@@ -758,8 +777,7 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // breaking-crest and shoreline-contact foam using the already-evaluated
     // Gerstner sample and the measured refracted column depth.
     const float time = sky.windTime;
-    const float sunVisibility = clamp(1.0 - surfaceShadow, 0.0, 1.0);
-    const vec3 sunColor = max(ubo.lightColor, vec3(0.0));
+    const vec3 sunColor = max(ubo.lightColor, vec3(0.0)) * sunAtmo;
     const float volumetricDepth = max(refrDepth, 0.0);
     const vec3 inScatter = waterVolumetricInscatter(
         wp, -V, toSun, volumetricDepth, sunColor * sunVisibility);
@@ -768,9 +786,10 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         // Moonlit water-column scattering (same scattering coefficients/phase)
         // and the BRDF highlight from the physical lunar direction.
         vec3 moonIn = waterVolumetricInscatter(
-            wp, -V, toMoon, volumetricDepth, moonColor);
+            wp, -V, toMoon, volumetricDepth, moonColor * moonVisibility);
         color += moonIn * (reflectionAllowed ? (1.0 - reflMix) : 1.0) * 0.6;
-        color += rmWaterMoonSpecular(Nw, V, toMoon, moonColor, wp);
+        color += rmWaterMoonSpecular(Nw, V, toMoon,
+                                     moonColor * moonVisibility, wp);
     }
 
     // Lightning bright streak/specular on the water surface.
@@ -801,7 +820,7 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             foamRadiance += max(wp.foamColor, vec3(0.0)) * moonColor * 0.35;
         color = mix(color, foamRadiance, foamMask);
     }
-    return color * mix(1.0, 0.55, surfaceShadow);
+    return color;
 }
 
 #endif // OCTREE_SOLID_ONLY_SHADE
@@ -850,9 +869,18 @@ vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal) {
     float spec = pow(max(dot(N, halfDir), 0.0),
                      max(wp.specularPower, 1.0)) *
                  max(wp.specularIntensity, 0.0);
-    color += vec3(1.0, 0.97, 0.90) * spec;
-    if (moonLightOn)
-        color += rmWaterMoonSpecular(N, V, toMoon, moonColor, wp);
+    float compactCloudShadow = (sky.cloudsEnabled != 0u)
+        ? cloudShadowAt(ubo.viewPosition) : 0.0;
+    vec3 sunSpecColor = vec3(1.0, 0.97, 0.90) *
+        atmosphereSunAttenuation(toSun, ubo.viewPosition.y) *
+        (1.0 - compactCloudShadow);
+    color += sunSpecColor * spec;
+    if (moonLightOn) {
+        float moonVis = (ubo.moonLight.colorShadow.w > 0.5 &&
+                         sky.cloudsEnabled != 0u)
+            ? cloudSunTransmittance(ubo.viewPosition, toMoon) : 1.0;
+        color += rmWaterMoonSpecular(N, V, toMoon, moonColor * moonVis, wp);
+    }
     if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
     return clamp(color, 0.0, 1.0);
 }
@@ -1331,14 +1359,19 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                                            V, nearestT, 1.0, wave,
                                            foamCrest, foamContact, waterDepth);
         // Sun specular highlight (the raster water adds it separately) plus
-        // profile-driven micro-facet glitter after the highlight.
+        // profile-driven micro-facet glitter after the highlight. Both are
+        // direct-sun terms, so they receive the same cloud shadow and LUT
+        // atmospheric extinction as the shaded water body.
         vec3 toSun = normalize(-ubo.lightDirection);
+        vec3 sunSpecColor = vec3(1.0, 0.97, 0.90) *
+            atmosphereSunAttenuation(toSun, displacedHit.y) *
+            ((sky.cloudsEnabled != 0u) ? (1.0 - cloudShadowAt(displacedHit)) : 1.0);
         vec3 halfDir = normalize(toSun + V);
         float spec = pow(max(dot(Nw, halfDir), 0.0), max(wp.specularPower, 1.0)) *
                      max(wp.specularIntensity, 0.0);
-        color += vec3(1.0, 0.97, 0.90) * spec;
+        color += sunSpecColor * spec;
         color += waterGlitterSpecular(wp, Nw, V, toSun, displacedHit,
-                                      sky.windTime, vec3(1.0, 0.97, 0.90),
+                                      sky.windTime, sunSpecColor,
                                       waveDetail);
         if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
         const bool transportDebug = rmTransportDebugActive();

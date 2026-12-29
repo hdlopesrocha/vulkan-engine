@@ -2,13 +2,14 @@
 
 #include <glm/glm.hpp>
 
-#include "src/world/weather/AtmosphericSdfSettings.hpp"
+#include "src/world/weather/AtmosphereModel.hpp"
 #include "src/world/weather/AtmosphereQuality.hpp"
+#include "src/world/weather/AtmosphericSdfSettings.hpp"
 
 // Plain-old-data settings for atmospheric depth fog, exponential height fog,
-// aerial perspective, Rayleigh/Mie scattering and the volumetric (cloud
-// shadowed) in-scatter probe. Intentionally public for easy UI binding, in
-// the same style as SkySettings / CloudSettings.
+// aerial perspective, Rayleigh/Mie/absorption scattering and the volumetric
+// (cloud shadowed) in-scatter probe. Intentionally public for easy UI binding,
+// in the same style as SkySettings / CloudSettings.
 //
 // Units are SI: metres, 1/m extinction coefficients, radians-free (HG g is
 // the usual cosine anisotropy). The values are uploaded verbatim into the
@@ -23,6 +24,12 @@ struct AtmosphereSettings {
     // keeping analytic fog; the Maximum preset and this widget turn them on.
     // Weather transitions never write this flag.
     bool raysEnabled = true;
+
+    // ── Sky scattering model ─────────────────────────────────────────────
+    // PhysicalScattering evaluates the precomputed Rayleigh/Mie/ozone LUTs
+    // (skylight, transmittance, sun/moon extinction); ArtisticGradient keeps
+    // the legacy authored horizon/zenith gradient path.
+    AtmosphereModel model = AtmosphereModel::PhysicalScattering;
 
     // ── Exponential height fog ───────────────────────────────────────────
     // Extinction at `referenceAltitude` (1/m). 4e-5 gives ~20% haze at 5 km
@@ -53,7 +60,7 @@ struct AtmosphereSettings {
     float mieAnisotropy = 0.76f;
     // Global multiplier on both coefficients.
     float scatteringScale = 1.0f;
-    // Scale height (m) of the exponential scattering layer.
+    // Scale height (m) of the exponential Rayleigh scattering layer.
     float atmosphereHeight = 8000.0f;
     // Artistic blend 0..1 between sky-coloured and physically tinted
     // in-scatter (0 = fog invisible against the sky).
@@ -68,6 +75,30 @@ struct AtmosphereSettings {
     // Longest distance (m) the atmosphere is integrated over (sky rays).
     float maxDistance = 30000.0f;
 
+    // ── Physical scattering extensions (Phase 9) ─────────────────────────
+    // Ozone/Chappuis absorption multiplier. 0 disables the absorbing species;
+    // 1 uses the standard total ozone column in AtmosphereLut.
+    float absorption = 1.0f;
+    // Isotropic multiple-scattering approximation [0..2] added to the
+    // single-scattered sky LUT so zenith/horizon transitions stay smooth.
+    float multiScattering = 0.35f;
+    // Exposure applied to the physical sky LUT radiance.
+    float skyExposure = 1.0f;
+    // Strength of the LUT-derived direct-sun transmittance applied to the
+    // primary directional light (0 = legacy unattenuated, 1 = full).
+    float sunAttenuation = 0.65f;
+    // Strength of the LUT-derived ambient sky tint applied to ambient terms.
+    float ambientSkyLight = 0.45f;
+
+    // ── Terrain-aware local / valley fog (Phase 9) ───────────────────────
+    // Extra ground-hugging fog layer evaluated against the compact climate
+    // fog map (height + humidity/moisture potential) in the post composite.
+    // Disabled automatically when no fog map is bound (no climate field).
+    float localFogDensity = 0.00018f; // 1/m at the terrain surface
+    float localFogHeight = 90.0f;     // e-folding height above local terrain (m)
+    float localFogRange = 5000.0f;    // longest local-fog integration (m)
+    float localFogWindResponse = 1.0f; // shared wind drift on the fog map
+
     // ── Cloud shadow transmittance ───────────────────────────────────────
     // Penumbra width in metres: widens the cloud coverage remap so a moving
     // cloud never produces a hard-edged shadow. 0 = crisp.
@@ -75,8 +106,11 @@ struct AtmosphereSettings {
 
     // ── Quality ──────────────────────────────────────────────────────────
     AtmosphereQuality quality = AtmosphereQuality::Medium;
-    // Shadow taps along the fog ray (Medium/High). Low always uses 1.
-    int volumetricSteps = 2;
+    // Optional manual lower bound for shadow taps along the fog ray. 0 = use
+    // the AtmosphereQualityProfile tier budget (Low 1, Medium 2, High 4,
+    // Ultra 6); positive values are clamped 1..8 and combined with the tier
+    // minimum.
+    int volumetricSteps = 0;
 
     // ── Atmospheric SDF ──────────────────────────────────────────────────
     // Repeated brush-style SDFs ray marched in the post-process pass before

@@ -19,6 +19,12 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
 
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Foliage.glsl"
+#include "../../includes/weather/SkyView.glsl"
+layout(std140, set = 0, binding = 6) uniform SkyUBOBlock {
+    SkyUniform sky;
+};
+#include "../../includes/weather/Clouds.glsl"
+#include "../../includes/weather/AtmosphereLut.glsl"
 #include "../../includes/lighting/SceneLighting.glsl"
 
 // Colour atlas: linear albedo premultiplied by coverage (RGB) + coverage (A).
@@ -121,10 +127,13 @@ void main() {
     // impostor and the near leaf cards hand off without a brightness edge.
     vec3 sunDirection = impostorSafeNormalize(
         -ubo.lightDirection, vec3(0.0, 1.0, 0.0));
-    vec3 sunColor = ubo.lightColor;
-    if (dot(sunColor, sunColor) < 1e-6) sunColor = vec3(1.0);
-
+    vec3 sunAtmo = atmosphereSunAttenuation(sunDirection, inWorldPos.y);
+    vec3 ambientAtmo = atmosphereAmbientTint(sunDirection, inWorldPos.y);
     float NdotL = max(dot(N, sunDirection), 0.0);
+    float impostorCloudShadow = (sky.cloudsEnabled != 0u && NdotL > 0.01)
+        ? cloudShadowAt(inWorldPos) : 0.0;
+    vec3 sunColor = ubo.lightColor * sunAtmo * (1.0 - impostorCloudShadow);
+    if (dot(ubo.lightColor, ubo.lightColor) < 1e-6) sunColor = vec3(1.0);
     // Thin leaves transmit a little light; trunks do not.
     float backLight = max(dot(-N, sunDirection), 0.0) * foliageMask;
     float hemisphere = 0.5 + 0.5 * N.y;
@@ -132,7 +141,8 @@ void main() {
                            vec3(0.48, 0.55, 0.62), hemisphere) * ao;
     // Trunks keep the solid-surface ambient factor (0.4) so bark stays darker
     // than the leaf canopy, matching the raymarched branches.
-    vec3 ambient = color * mix(vec3(0.40 * ao), leafAmbient, foliageMask);
+    vec3 ambient = color * mix(vec3(0.40 * ao), leafAmbient, foliageMask) *
+                   ambientAtmo;
 
     float roughness = mix(0.90, 0.60, foliageMask);
     vec3 halfDirection = impostorSafeNormalize(sunDirection + V, N);
@@ -148,6 +158,10 @@ void main() {
                                            vec3(0.0, 1.0, 0.0));
         vec3 moonRad = ubo.moonLight.colorShadow.rgb;
         float moonNdotL = max(dot(N, moonL), 0.0);
+        float moonCloud = (ubo.moonLight.colorShadow.w > 0.5 &&
+                           sky.cloudsEnabled != 0u && moonNdotL > 0.01)
+            ? (1.0 - cloudSunTransmittance(inWorldPos, moonL)) : 0.0;
+        moonRad *= (1.0 - moonCloud);
         float moonBack = max(dot(-N, moonL), 0.0) * foliageMask;
         vec3 moonH = impostorSafeNormalize(moonL + V, N);
         float moonSpec = pow(max(dot(N, moonH), 0.0),

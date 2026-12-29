@@ -1,5 +1,6 @@
 
 #include "../weather/Clouds.glsl"
+#include "../weather/AtmosphereLut.glsl"
 #include "../weather/Snow.glsl"
 #include "../weather/Lightning.glsl"
 #include "../weather/SurfaceWater.glsl"
@@ -411,6 +412,10 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // environment-reflection and raster paths keep their fast path; direct
     // shading below iterates the full directional + point set.
     vec3 toLight = -normalize(ubo.lightDirection);
+    // Phase 9 environmental lighting: LUT extinction attenuates the primary
+    // directional sun and the ambient term receives the physical sky tint.
+    vec3 sunAtmo = atmosphereSunAttenuation(toLight, fragPosWorld.y);
+    vec3 ambientAtmo = atmosphereAmbientTint(toLight, fragPosWorld.y);
     float NdotL = max(dot(worldNormal, toLight), 0.0);
 
     // Primary directional visibility, kept for the shadow debug views. The
@@ -452,7 +457,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     
     float aoBlend = (useAOf > 0.5 && aoEnabled) ? ambientOcclusion : 1.0;
     aoBlend = mix(1.0, aoBlend, aoFactor);
-    vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend;
+    vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend * ambientAtmo;
 
     // Publish the inputs of the one-bounce diffuse GI term. The octree entry
     // point adds the bounce once after this function returns (see
@@ -565,6 +570,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 #endif
         }
         if (primaryDirectional) {
+            radiance *= sunAtmo;
             shadow = visibility;
             visibility = 1.0 - (1.0 - visibility) * (1.0 - cloudShadow);
         } else if (moonDirectional) {
@@ -623,8 +629,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             float rough = clamp(roughnessValue * roughnessFactor, 0.0, 1.0);
             vec3 reflDir = reflect(-reflV, reflN);
             vec3 reflD = normalize(reflDir);
-            vec3 skyApprox = proceduralSkyGradient(reflD, sky.horizonColor,
-                                             sky.zenithColor, sky.exponent);
+            vec3 skyApprox = atmosphereSkyEnvironment(
+                reflD, toLight, fragPosWorld.y);
             // Rough-lobe prefilter approximation: blend the mirror sample
             // toward the average sky/horizon radiance as roughness rises
             // instead of multiplying the reflection away to zero. This keeps
