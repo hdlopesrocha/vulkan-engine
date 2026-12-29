@@ -277,6 +277,26 @@ variation data instead of duplicating it.
   site differences, disturbance impact/recovery, serialization and a CPU
   benchmark.
 
+## Multi-scale LOD and streaming (Task 22)
+
+- `BotanicalLodLevel.hpp`, `BotanicalLodPolicy.hpp/.cpp`,
+  `BotanicalLodSelection.hpp` and `BotanicalLodSelector.hpp/.cpp` implement
+  screen-space-size + distance LOD selection with hysteresis, culling,
+  cross-fade and density-conserving scales across Near/Intermediate/Far/
+  VeryFar. Policy validates and serializes as JSON.
+- `BotanicalCanopyDescriptor.hpp`, `BotanicalForestPatch.hpp` and
+  `BotanicalCanopyBuilder.hpp/.cpp` construct species-aware procedural far
+  canopies and aggregated community patches from the leaf/species/ecology
+  catalogues (crown shape, conifer/scale identity, density, seasonal colour,
+  opacity, stable content hash) without photographic atlases.
+- `BotanicalChunkLodState.hpp` and `BotanicalVegetationStreamer.hpp/.cpp`
+  manage deterministic chunk residency with camera updates, chunk budgets,
+  multi-scale instance counts, memory tracking and content-identity stability
+  across unload/reload and LOD changes.
+- `shaders/includes/botanical/BotanicalCanopy.glsl` provides procedural
+  canopy shading, opacity conservation, cross-fade and aggregated patch
+  helpers (isolated `glslc` compile verified).
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -346,3 +366,9 @@ rendering/scene captures and real GPU cost remain deferred.
 composition, ecological relationships, succession, disturbance/recovery,
 determinism and CPU performance. Visual ecological-region captures and GPU
 overlays remain deferred until the app lock is released.
+
+`scripts/test_botanical_lod.sh` runs `tests/botanical_lod_test.cpp` covering
+LOD thresholds/screen-size projection/hysteresis/culling, species canopy
+descriptors, seasonal colour, community patch aggregation, deterministic
+streaming/residency/memory/content stability and CPU streaming performance.
+GPU cost and visual LOD transition captures remain deferred.

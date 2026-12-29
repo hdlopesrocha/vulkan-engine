@@ -361,6 +361,42 @@
   `sampleCommunity(habitat, succession, worldX = 0, worldZ = 0, seed = 1)`,
   `updateSuccession(state, habitat, yearsDelta)`.
 
+## LOD and streaming (Task 22)
+
+- `enum class BotanicalLodLevel` — `Near`, `Intermediate`, `Far`, `VeryFar`,
+  `Count`.
+- `struct BotanicalLodPolicy` — near/intermediate/far/cull distances, screen
+  size thresholds, hysteresis, crossFadeFraction, density scales; `validate`,
+  `toJson`, `fromJson`.
+- `struct BotanicalLodSelection` — level, visible, distance, projectedSize,
+  crossFade, densityScale, memoryWeight.
+- `class BotanicalLodSelector` — `select(cameraPosition, viewDirection,
+  verticalFovDeg, viewportHeightPixels, objectPosition, objectHeight,
+  objectRadius, policy, previousLevel = -1)`.
+- `struct BotanicalCanopyDescriptor` — speciesId, lod, center, height,
+  crownRadius/crownHeight/crownDensity/crownIrregularity,
+  conifer/scale weights, opacity, densityConservation, crossFade, colours,
+  seed.
+- `struct BotanicalForestPatch` — chunk coords/center/extent, biome, lod,
+  dominant/secondary/tertiary species, speciesCount, canopyCoverage,
+  treeDensity, meanHeight, opacity, colours, contentHash.
+- `class BotanicalCanopyBuilder` — `describeSpecies(speciesId, center,
+  heightMeters, lod, seasonProgress, seed = 0)`,
+  `describeCommunity(community, chunkX, chunkZ, chunkCenter, extent,
+  seasonProgress, seed = 0)`.
+- `struct BotanicalChunkLodState` — chunk coords/center/extent, level,
+  visibility, distance, projectedSize, crossFade, densityScale, contentHash,
+  representation counts, memoryBytes, lastSeenFrame.
+- `class BotanicalVegetationStreamer` — constructor(policy, regionSize = 64,
+  maxResidentChunks = 64, worldSeed = 1); `update`, `clear`, `chunks`,
+  `findChunk`, `contentHashFor`, `frame`, `policy`, `regionSize`,
+  `maxResidentChunks`, `residentCount`, `totalMemoryBytes`,
+  `detailedInstanceCount`, `intermediateInstanceCount`, `farInstanceCount`,
+  `aggregateInstanceCount`.
+- GLSL: `shaders/includes/botanical/BotanicalCanopy.glsl`
+  (`botanicalCanopyShade`, `botanicalCanopyOpacity`,
+  `botanicalCanopyCrossFade`, `botanicalForestPatchColor`).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:
