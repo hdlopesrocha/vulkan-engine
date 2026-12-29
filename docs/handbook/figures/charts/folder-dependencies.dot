@@ -20,7 +20,7 @@ digraph G {
   "app" -> "render" [penwidth="1.99", label="90"];
   "app" -> "server" [penwidth="1.56", label="12"];
   "app" -> "ui" [penwidth="1.91", label="61"];
-  "app" -> "world" [penwidth="2.13", label="167"];
+  "app" -> "world" [penwidth="2.13", label="169"];
   "commands" -> "core" [penwidth="1.98", label="86"];
   "commands" -> "geometry" [penwidth="1.24", label="2"];
   "commands" -> "world" [penwidth="1.51", label="9"];
@@ -36,16 +36,16 @@ digraph G {
   "server" -> "world" [penwidth="1.62", label="16"];
   "tests" -> "app" [penwidth="1.51", label="9"];
   "tests" -> "commands" [penwidth="1.30", label="3"];
-  "tests" -> "core" [penwidth="2.30", label="371"];
-  "tests" -> "geometry" [penwidth="2.24", label="285"];
+  "tests" -> "core" [penwidth="2.30", label="375"];
+  "tests" -> "geometry" [penwidth="2.25", label="288"];
   "tests" -> "render" [penwidth="1.84", label="44"];
   "tests" -> "server" [penwidth="1.30", label="3"];
-  "tests" -> "world" [penwidth="2.46", label="765"];
+  "tests" -> "world" [penwidth="2.47", label="806"];
   "ui" -> "commands" [penwidth="1.70", label="23"];
   "ui" -> "core" [penwidth="2.03", label="105"];
   "ui" -> "geometry" [penwidth="1.93", label="66"];
   "ui" -> "render" [penwidth="1.89", label="56"];
-  "ui" -> "world" [penwidth="2.09", label="142"];
-  "world" -> "core" [penwidth="2.33", label="420"];
+  "ui" -> "world" [penwidth="2.10", label="146"];
+  "world" -> "core" [penwidth="2.33", label="426"];
   "world" -> "geometry" [penwidth="2.26", label="302"];
 }

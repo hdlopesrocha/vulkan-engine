@@ -1107,3 +1107,18 @@ continues to feed optional ecosystem soil/moisture suitability and existing
 tree/grass/SDF placement. Phase 7 material formation remains absent and no
 vegetation renderer is replaced; see
 \fpath{docs/specs/geological-time-machine.md}.
+
+\paragraph{Phase 14 persistent ecological snapshot coupling.}
+\code{tree::findBiomeForests}/\code{findFamilyForest} accept an optional
+immutable \code{EcologicalRenderSnapshot} after the ecosystem pointer. When
+valid, exact persistent tree instances are filtered by family/map volume/
+forest mask/slope/material/road clearance, deterministically capped and
+emitted through the existing nine-layer family/generation assets and patch
+summaries; \code{sceneforest::BuildSettings::ecologicalSnapshot} forwards it
+through \code{BiomeForestBuilder}. \code{app::buildVegetationSamples} accepts
+the snapshot and \code{PendingRaymarchSamples}/\code{MyApp} propagate it into
+the existing grass/SDF bucket placement, using snapshot ground-cover density/
+tint/species/seed while keeping scoped/full equality and the existing
+\code{VegetationPlacement.comp}/SDF renderer/GPU allocations unchanged. Null
+snapshot preserves exact Phase 1--10 placement; see
+\fpath{docs/specs/persistent-living-worlds.md}.

@@ -1,0 +1,44 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=4.2cm] (config) at (2.2,7.6)
+    {\textbf{Config + codec}\\\code{EcologicalEvolutionConfig}: presets, initial conditions, bounded time, growth/regeneration/stress/disturbance/climate/hierarchy/species mask; JSON \code{terrainConfiguration.ecologicalEvolution}};
+  \node[phase,text width=4.2cm] (inputs) at (7.7,7.6)
+    {\textbf{Existing inputs}\\ \code{EnvironmentalField} + climate/hydrology/surface formation; Phase 10 ecosystem field; immutable 12-profile species catalogue + life-history traits};
+  \node[phase,text width=4.2cm] (world) at (13.2,7.6)
+    {\textbf{World plumbing}\\ World Genesis Stage G or legacy \code{OpenWorldTerrain}; stage seed/hash/cache/cancel; \code{SceneContentBuilder}/MyApp};
+  \node[phase,text width=4.2cm] (state) at (2.2,4.5)
+    {\textbf{Persistent state}\\ individuals (trees/shrubs) + cohorts (grass/ground/distant); seed bank, litter/deadwood, soil nutrient, disturbance history, representation, checkpoints};
+  \node[phase,text width=4.2cm] (process) at (7.7,4.5)
+    {\textbf{Deterministic processes}\\ nonlinear growth/stress, 3$\times$3 competition, wind/animal/gravity/water dispersal + germination, mortality/decomposition/recycling, climate/disturbance, emergent succession};
+  \node[phase,text width=4.2cm] (inspect) at (13.2,4.5)
+    {\textbf{Inspection/metrics}\\ spatial-scale cached metrics, 12 CPU debug channels, location/organism readout, stable world/region IDs, versioned serialization/checkpoints};
+  \node[io,text width=4.2cm] (snapshot) at (2.2,1.2)
+    {\textbf{Immutable snapshot}\\\code{EcologicalRenderSnapshot}: tree instances, tree-family/ground-cover samples, tint, species mask, revision/time; plain CPU data};
+  \node[io,text width=4.2cm] (trees) at (7.7,1.2)
+    {\textbf{Existing tree path}\\\code{TreeImpostor}/\code{BiomeForestBuilder}: exact snapshot instances through nine-layer family/generation assets, slope/material/mask/road gates};
+  \node[io,text width=4.2cm] (grass) at (13.2,1.2)
+    {\textbf{Existing grass/SDF path}\\\code{VegetationSampler}/buckets, \code{VegetationPlacement.comp}/SDF scene, world-seeded placement; no new renderer/GPU resource};
+  \draw[flow] (config) -- (inputs);
+  \draw[flow] (inputs) -- (world);
+  \draw[flow] (inputs) -- (state);
+  \draw[flow] (config) -- (process);
+  \draw[flow] (state) -- (process);
+  \draw[flow] (process) -- (inspect);
+  \draw[flow] (process) -- (snapshot);
+  \draw[flow] (snapshot) -- (trees);
+  \draw[flow] (snapshot) -- (grass);
+  \draw[flowd] (inspect) -- (state);
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-1.5)
+    {CPU-only deterministic preprocessing; no per-frame full-world work, no all-to-all comparisons, no new GPU pass/binding/texture or per-organism GPU allocation};
+  \node[note,anchor=west,text width=15.2cm] at (0.0,-2.35)
+    {Bounded ecological approximations, not calibrated ecophysiology: no full wildfire/storm simulation or calibrated soil chemistry; Phase 7 geological material formation remains absent};
+\end{tikzpicture}
+\caption{Phase 14 persistent living worlds and long-term ecological evolution:
+existing environmental/climate/hydrology/surface/ecosystem and species-
+catalogue inputs feed a persistent CPU individual/cohort state; deterministic
+growth, competition, dispersal/regeneration, mortality/decomposition,
+climate/disturbance and emergent succession produce cached metrics/debug maps
+and an immutable snapshot consumed by existing tree and grass/SDF placement.}
+\label{fig:persistent-living-worlds}
+\end{figure}

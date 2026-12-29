@@ -1550,6 +1550,66 @@ warning-free. \textbf{Evidence:} \fpath{docs/specs/dynamic-hydrological-landscap
 \fpath{scripts/bench_hydrological_landscapes.sh},
 \fpath{scripts/generate_hydrological_landscapes_maps.sh}.
 
+\paragraph{ADR-59 --- Optional Phase 14 persistent living worlds and long-term ecological evolution (\statusCurrent).}
+\textbf{Context:} Phases 1--13 provided terrain/environment/climate/hydrology/
+erosion/surface/ecosystem fields, the 12-profile species catalogue and existing
+tree/grass/SDF placement, but no persistent individual/cohort state independent
+of rendering, life-history-driven growth/reproduction/mortality/decomposition/
+nutrient recycling, emergent long-term structural succession, hierarchical
+representation transitions or immutable renderer snapshot contract; Phase 7
+geological material formation remains absent. \textbf{Decision:} add a
+default-disabled Vulkan-free Phase 14 module under \fpath{src/world/ecology/}:
+\code{EcologicalEvolutionConfig} (presets, six initial conditions, bounded
+time steps, growth/regeneration/stress/population/disturbance/decomposition/
+climate/hierarchy/species-mask controls, JSON codec), persistent
+\code{EcologicalWorld} (individual trees/shrubs + aggregate ground/distant
+cohorts, seed bank/litter/deadwood/soil nutrient/disturbance/representation
+state, nonlinear growth/stress and fixed 3$\times$3 competition, deterministic
+wind/animal/gravity/water dispersal + germination, age/stress mortality and
+persistent deadwood/litter decomposition/recycling, emergent structural
+succession, climate forcing + common disturbance interface/history, spatial-
+scale cached metrics, deterministic two-step statistical macro cadence and
+property-preserving representation transitions, incremental region refresh,
+versioned serialization with stable world/region/species identity validation,
+checkpoints/reset/replay/pause/cancel/progress), immutable
+\code{EcologicalRenderSnapshot}, and 12-channel CPU debug maps. Extend existing
+systems narrowly: \code{EcosystemSpeciesProfile} life-history traits with
+Phase 10 defaults; \code{TreeImpostor}/\code{BiomeForestBuilder} optional
+snapshot placement; \code{VegetationSampler}/\code{PendingRaymarchSamples}/
+\code{MyApp} snapshot grass/SDF sampling; \code{terrainConfiguration.
+ecologicalEvolution} settings codec; World Genesis Stage G and legacy Open
+World create/simulate/store world+snapshot with stage seed/hash/cache/
+invalidation/cancel/memory; \code{OpenWorldTerrain}/\code{SceneContentBuilder}/
+\code{SceneDocumentScene}/widget/MyApp forwarding and controls. Reuse existing
+renderers, buckets, \code{VegetationPlacement.comp}, \code{OctreeRaymarchTable},
+species catalogue and world-generation plumbing; add no GPU resource/pass/
+binding/texture; default-off preserves exact legacy parity. \textbf{Consequences:}
+bounded deterministic ecological approximations, not calibrated ecophysiology
+or a validated forest simulator; 12 representative profiles, local 3$\times$3
+competition, allometric proxies, seeded dispersal proxies, instantaneous
+bounded disturbances (no wildfire spread/storm simulation), statistical macro
+cadence, capped cohort render representatives, single bounded soil nutrient
+pool and absent Phase 7 material formation are documented limits. Dedicated
+suite passes 149 checks; regressions pass (ecosystem 312, hydrological
+landscapes 178, World Genesis 229); benchmark/debug maps/Maximum-quality
+Classic/Fibonacci/legacy runtime and disabled-parity evidence live under
+\fpath{logs/persistent-living-worlds/}; \code{make -j8 debug} is warning-free.
+\textbf{Evidence:} \fpath{docs/specs/persistent-living-worlds.md},
+\fpath{docs/reports/persistent_living_worlds.tex},
+\fpath{src/world/ecology/},
+\fpath{src/world/ecosystem/EcosystemSpeciesProfile.*},
+\fpath{src/world/trees/TreeImpostor.*},
+\fpath{src/app/controllers/VegetationSampler.*},
+\fpath{src/world/worldgen/WorldGenerationCoordinator.cpp},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.*},
+\fpath{tests/persistent_living_worlds_test.cpp},
+\fpath{tests/persistent_living_worlds_benchmark.cpp},
+\fpath{tests/persistent_living_worlds_debug_maps.cpp},
+\fpath{scripts/test_persistent_living_worlds.sh},
+\fpath{scripts/bench_persistent_living_worlds.sh},
+\fpath{scripts/generate_persistent_living_worlds_maps.sh}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

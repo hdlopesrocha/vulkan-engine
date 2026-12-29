@@ -1,0 +1,556 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\definecolor{flowcolor}{RGB}{70,110,160}
+\definecolor{ctxcolor}{RGB}{160,112,70}
+\definecolor{iocolor}{RGB}{80,130,90}
+\tikzset{
+  phase/.style={draw=flowcolor,fill=blue!4,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  ctx/.style={draw=ctxcolor,fill=orange!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  io/.style={draw=iocolor,fill=green!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  flow/.style={-{Latex[length=2mm]},draw=flowcolor,thick},
+  flowd/.style={-{Latex[length=2mm]},draw=flowcolor,thick,dashed},
+  note/.style={draw=black!30,fill=gray!5,rounded corners=2pt,font=\scriptsize,align=left,inner sep=3pt}
+}
+\title{Vulkan Engine --- Persistent Living Worlds and Long-Term Ecological Evolution\\\large Phase 14 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Persistent Living Worlds and Long-Term Ecological Evolution: Phase 14 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} deterministic CPU persistent ecological state and
+long-term evolution over the existing terrain, environmental, climate,
+hydrology, surface-formation, ecosystem, species-catalogue, tree/grass
+placement, World Genesis and Open World architecture: individual trees/shrubs
+and aggregated cohorts, growth/competition/stress, deterministic seed
+production/dispersal/regeneration, mortality/deadwood/litter/decomposition/
+nutrient recycling, emergent succession, climate/disturbance response,
+hierarchical representation transitions, immutable renderer snapshot,
+Open World controls/visualisations, automated verification, benchmark, report
+and handbook evidence.\par
+\noindent\textbf{Prerequisite verification:} the repository was audited in
+source against Phases 1--13: \code{EnvironmentalField} and attached
+\code{ClimateField}/\code{HydrologyField}/\code{SurfaceFormationField};
+Phase 10 \code{EcosystemSpeciesProfile}/\code{EcosystemSpeciesCatalog} and
+\code{EcosystemField}; \code{VegetationSampler}/\code{VegetationPlacement.comp}/
+\code{OctreeRaymarchTable} and SDF grass; \code{TreeImpostor}/\code{BiomeForestBuilder}
+nine-layer family/generation assets; \code{OpenWorldTerrain} legacy/World
+Genesis paths; \code{WorldGenerationCoordinator}/Data/cache/manifest; and the
+Open World widget/MyApp/document plumbing. \textbf{Missing dependency (not
+fabricated):} Phase 7 geological material formation remains absent (no
+specification, report or runtime). Phase 14 consumes existing semantic
+geological/soil/formation classes and does not claim mineral formation.\par
+\noindent\textbf{New vs existing:} the new Vulkan-free module lives under
+\fpath{src/world/ecology/} (state/model PODs, config/codec, \code{EcologicalWorld},
+\code{EcologicalRenderSnapshot}, 12-channel CPU debug maps). Existing systems
+are extended narrowly: \code{EcosystemSpeciesProfile} adds default-preserving
+life-history traits for all 12 catalogue profiles; \code{TreeImpostor} and
+\code{BiomeForestBuilder} accept an optional render snapshot;
+\code{VegetationSampler}/\code{PendingRaymarchSamples}/\code{MyApp} propagate
+the snapshot through existing grass/SDF placement; \code{OpenWorldTerrainSettings},
+World Genesis Stage G, legacy \code{OpenWorldTerrain},
+\code{SceneContentBuilder}/\code{SceneDocumentScene},
+\code{OpenWorldTerrainWidget} and \code{MyApp} carry configuration, world,
+snapshot and inspection. No new renderer, GPU pass, binding, texture or
+per-organism GPU allocation is introduced; default-off preserves prior
+placement and rendering behavior.\par
+\noindent\textbf{Evidence tags:} [M] measured benchmark/runtime/log data, [D]
+decoded diagnostic maps, [S] source/build inspection, [E] bounded estimate.
+Host wall times are host-dependent; runtime evidence is 1280$\times$720
+Maximum-quality debug-build smoke evidence only.
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture audit}
+
+\textbf{Environment and fields.} \code{EnvironmentalField} samples terrain
+height/slope/aspect, geological/soil/formation classes, moisture, hydrology
+and optional climate properties through selective property masks and an
+optional exact-point cache; \code{ClimateField} provides spatial
+temperature/precipitation/wind/solar/snow/season queries and
+\code{SurfaceFormationField} supplies substrate/soil/organic/forest-soil
+outputs. \textbf{Ecosystems.} Phase 10 \code{EcosystemField} provides a
+deterministic aggregate grid simulation over a 12-profile species catalogue
+(\code{EcosystemSpeciesProfile}: niche ranges, structure/colour, root/soil,
+competition, reproduction, sensitivities and affinities) with continuous
+niches, damped competition/succession, disturbance/recovery, continuous biomes
+and O(1) placement queries. \textbf{Placement/render.}
+\code{TreeImpostor::findBiomeForests} places three tree families across three
+age-generation layers using height/slope/material/forest-mask/road gates;
+\code{BiomeForestBuilder} stamps existing tree models into the nine-layer
+asset cache. \code{VegetationSampler} samples the raymarch table into
+512\,m buckets consumed by the bladed vegetation renderer and
+\code{SdfVegetationSceneBuilder}/SDF grass; \code{OctreeRaymarchTable} and
+\code{VegetationPlacement.comp} remain the existing GPU contract.
+\textbf{World construction.} \code{WorldGenerationCoordinator} orchestrates
+Stages A--I with deterministic stage seeds, dependency DAG, manifest/cache,
+cancellation and regional regeneration; Stage G currently builds the Phase 10
+ecosystem field. Legacy \code{OpenWorldTerrain} builds environment/climate/
+hydrology/erosion/surface/ecosystem/forest/grass in one path and exposes
+fields to widget/MyApp. \textbf{Audit conclusion.} No persistent individual/
+cohort long-term ecological state, life-history-driven growth/dispersal/
+mortality/decomposition/nutrient recycling, emergent structural succession
+beyond the Phase 10 aggregate layer, hierarchical representation transitions
+or renderer snapshot contract existed. Phase 14 adds those as extensions,
+not a parallel terrain/ecosystem/renderer stack.
+
+\section{Persistent ecological state model}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[ctx,text width=4.0cm] (cfg) at (2.0,7.4)
+    {\textbf{Config/codec}\\ \code{EcologicalEvolutionConfig}\\ presets/conditions, bounded time,\\ growth/regeneration/stress/disturbance/\\ climate/hierarchy/species mask\\ JSON \code{terrainConfiguration.}\\\code{ecologicalEvolution}};
+  \node[ctx,text width=4.0cm] (inputs) at (7.0,7.4)
+    {\textbf{Existing inputs}\\ \code{EnvironmentalField} + climate/\\hydrology/surface formation;\\ Phase 10 ecosystem field;\\ immutable 12-profile species\\ catalogue + life-history traits};
+  \node[ctx,text width=4.0cm] (worldgen) at (12.0,7.4)
+    {\textbf{Existing world plumbing}\\ World Genesis Stage G or\\ legacy \code{OpenWorldTerrain};\\ stage seed/hash/cache/cancel;\\ \code{SceneContentBuilder}/MyApp};
+  \node[phase,text width=4.0cm] (state) at (2.0,4.3)
+    {\textbf{Persistent state}\\ individual trees/shrubs\\ + aggregated grass/ground/distant\\ cohorts, seed bank, soil nutrient,\\ litter/deadwood, disturbance history,\\ representation, checkpoints};
+  \node[phase,text width=4.0cm] (process) at (7.0,4.3)
+    {\textbf{Deterministic processes}\\ nonlinear growth/stress/3$\times$3\\ competition, mode-specific seed\\ dispersal/germination, mortality/\\ decomposition/recycling, climate/\\ disturbance, emergent succession};
+  \node[phase,text width=4.0cm] (metrics) at (12.0,4.3)
+    {\textbf{Inspection/metrics}\\ spatial-scale cached metrics,\\ 12 CPU debug channels,\\ location/organism inspection,\\ world/region IDs,\\ serialization/checkpoints};
+  \node[io,text width=4.0cm] (snapshot) at (2.0,1.2)
+    {\textbf{Immutable snapshot}\\ \code{EcologicalRenderSnapshot}:\\ tree instances, tree-family/\\ ground-cover samples, tint,\\ species mask, revision/time};
+  \node[io,text width=4.0cm] (trees) at (7.0,1.2)
+    {\textbf{Existing tree path}\\ \code{TreeImpostor}/\\ \code{BiomeForestBuilder}: exact\\ snapshot instances through\\ nine-layer family/generation assets};
+  \node[io,text width=4.0cm] (grass) at (12.0,1.2)
+    {\textbf{Existing grass/SDF path}\\ \code{VegetationSampler}/buckets,\\ \code{VegetationPlacement.comp}/\\ SDF scene, world-seeded placement;\\ no new renderer/GPU resource};
+  \draw[flow] (cfg) -- (inputs);
+  \draw[flow] (inputs) -- (worldgen);
+  \draw[flow] (inputs) -- (state);
+  \draw[flow] (cfg) -- (process);
+  \draw[flow] (state) -- (process);
+  \draw[flow] (process) -- (metrics);
+  \draw[flow] (process) -- (snapshot);
+  \draw[flow] (snapshot) -- (trees);
+  \draw[flow] (snapshot) -- (grass);
+  \draw[flowd] (metrics) -- (state);
+  \draw[flowd] (metrics) -- (worldgen);
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-0.9)
+    {CPU-only deterministic preprocessing on the existing background/content path; no per-frame full-world work, no all-to-all comparisons and no new GPU pass/resource};
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-1.7)
+    {Bounded ecological approximations (not calibrated ecophysiology): no full wildfire/storm simulation, no calibrated soil chemistry; Phase 7 material formation remains absent};
+\end{tikzpicture}}
+\caption{Phase 14 architecture: existing environmental/climate/hydrology/
+surface/ecosystem and species-catalogue inputs feed a persistent CPU
+ecological world; deterministic growth/competition/reproduction/mortality/
+decomposition/disturbance/succession produce cached metrics and an immutable
+snapshot consumed by existing tree and grass/SDF placement paths.}
+\label{fig:persistent-living-worlds-architecture}
+\end{figure}
+
+\textbf{Immutable species traits.} \code{EcosystemSpeciesProfile} gains
+\code{maxAgeYears}, \code{maturityAgeYears}, \code{heightGrowthExponent},
+\code{waterRequirement}, \code{nutrientRequirement}, \code{litterFraction},
+\code{woodFraction}, \code{decompositionRate}, \code{baseMortalityRate},
+\code{stressMortalityThreshold}, \code{resproutProbability},
+\code{dispersalMode} and \code{seasonalGrowthAmplitude}. Defaults preserve
+Phase 10; sanitize clamps finite ranges (age 0.5--5000\,yr, maturity
+0.05--max age, exponent 0.15--2, water/nutrient 0--2, fractions 0--1,
+decomposition 0.001--4, mortality 0--1, threshold 0.05--1, seasonal 0--1) and
+repairs invalid dispersal modes. All 12 catalogue profiles are differentiated
+(e.g. temperate oak 300\,yr, wood 0.60, litter 0.25; grassland meadow 7\,yr,
+wood 0.12, litter 0.55).\par
+\textbf{Mutable persistent state.} \code{EcologicalWorld::Impl::StateData}
+owns vectors of \code{EcologicalOrganism} (trees/shrubs in detailed cells:
+stable ID, species index, position/elevation, age, height, canopy radius,
+biomass, health, growth potential, reproductive maturity, water/nutrient/
+temperature/competition/flood/total stress, mortality risk, disturbance
+impact, dead/dead age/deadwood, birth step; carbon derived as
+$0.47\,\mathrm{biomass}$), \code{EcologicalCohort} (per-cell/species count,
+dead count, mean/spread age and height, mean canopy, total/dead biomass,
+health/stress/mortality/disturbance/deadwood), species-major seed bank,
+litter/deadwood/soil nutrient per cell, disturbance history/age, per-cell
+representation, bounded disturbance records ($\le 64$), ID counters, revision,
+ecological time, step counters and climate forcing. Immutable environment
+samples, niche grid, aggregate derived arrays, 3$\times$3 local pressure,
+peaks and metrics cache are reconstructed caches and are excluded from
+serialization.\par
+\textbf{Stable identity.} \code{worldId()} hashes seed, bounds, resolution and
+grid dimensions; \code{regionId()} identifies the whole grid and
+\code{regionId(col,row)}/\code{regionIdAt(x,z)} identify cells. Serialization
+stores/validates \code{version: 1}, config, bounds, \code{worldId},
+\code{regionId} and \code{speciesIds}; restore rejects malformed/future data,
+bounds/identity mismatches and mismatched species catalogues.
+
+\section{Ecological time and configuration}
+
+\code{EcologicalEvolutionConfig} serializes under
+\code{terrainConfiguration.ecologicalEvolution} and is forwarded to
+\code{WorldGenerationConfig}. It controls enable, seed, ecosystem preset,
+initial condition (Bare Ground, Pioneer Grassland, Shrubland, Young Woodland,
+Mature Forest, Disturbed Forest), disturbance type/fire gate/automatic event,
+resolution 8--256\,m, simulation span 1\,day--10{,}000\,yr, requested step
+1\,day--span, max steps 1--64, process speed, growth, regeneration,
+environmental stress, population density, disturbance intensity/year fraction,
+decomposition, nutrient recycling, climate response/seasonal amplitude/static
+temperature/precipitation/moisture forcing and temperature drift per century,
+hierarchical radii/focus center, organism/cohort budgets and enabled species
+mask.\par
+The effective time step is enlarged when necessary so
+\code{effectiveStepCount()}$\le$\code{maxSteps}. Ecological time is a
+\code{double} year count (\code{stepNumber * stepYears}); per-step process
+\code{dt} is a \code{float} year value multiplied by \code{simulationSpeed}.
+The world supports \code{simulate(cancel, progress)}, \code{step},
+\code{simulateToStep}, \code{pause}/\code{resume}, \code{reset}, \code{replay},
+named bounded checkpoints (12), cooperative cancellation and progress
+callbacks without rendering. Day/season/year/long-span stepping is bounded by
+the 64-step cap and cell budget (250{,}000 cells).
+
+\section{Growth, stress and spatial competition}
+
+Each step rebuilds derived aggregates and the niche grid for current state and
+season. The niche is a geometric mean of bounded range responses for
+temperature, precipitation, moisture, elevation, slope, solar/understory
+light, wind, water proximity, soil fertility, rock exposure/hardness,
+geological/soil/formation classes, preset affinity, flooding, drought and
+snow. Growth uses a nonlinear diminishing size limit and stress/health:
+\begin{align}
+H_{\max} &= H_{\mathrm{mature}}\left(0.52+0.48\sqrt{\mathrm{niche}}\right),\\
+g_{\mathrm{limit}} &= \left(1-\operatorname{clamp}(h/H_{\max},0,1)\right)^{e_h},\\
+\Delta h &= r_s r_g s_{\mathrm{season}}\,\mathrm{niche}\,
+(0.35+0.65\,h_s)\prod_f(1-c_f\sigma_f)\,
+g_{\mathrm{limit}}\,\Delta t\,0.095\,H_{\max},
+\end{align}
+where $e_h$ is \code{heightGrowthExponent}, $r_s$ species growth rate, $r_g$
+config growth rate, $h_s$ health, and $\sigma_f$ water/nutrient/competition
+stress terms. Height is clamped to $[0.02,H_{\max}]$; biomass/canopy use
+allometric proxies ($4.5 h^{2.10}(0.55+0.45\,c)$ for trees, $1.8 h^{1.75}$ for
+other woody/cohort forms).\par
+Stress components are bounded: water deficit/drought tolerance; nutrient
+deficit vs requirement; cold/heat outside preferred temperature with
+snow/drought tolerance; competition from 3$\times$3 local canopy crowd, local
+root pressure and understory light deficit reduced by competitive ability;
+flood susceptibility/wetland vs flooding tolerance; wind exposure above
+preferred maximum times windthrow risk; and snow cover times snow sensitivity.
+Their weighted sum is clamped and scaled by \code{environmentalStress}. Health
+relaxes toward $1-0.90\,\mathrm{stress}$ with
+$\Delta t\cdot0.35\cdot\mathrm{climateResponse}$. Seasonal growth/temperature/
+moisture use analytic season position and species/config amplitude; no
+season-dependent rebake or forest regeneration occurs. Local competition is
+always a fixed 3$\times$3 cell neighbourhood (no all-to-all comparisons);
+uptake lowers cell soil nutrient and decomposition/turnover replenishes it.
+
+\section{Reproduction, dispersal and regeneration}
+
+Mature organisms/cohorts (smoothstep maturity $\times$ health above 0.18,
+health $>0.12$) generate seed rain scaled by \code{seedProduction},
+\code{regenerationIntensity}, maturity/health, seasonal growth factor and
+process \code{dt}. \code{disperseSeeds} deposits bounded amounts into nearby
+cell seed banks using deterministic hash streams seeded by world seed, source
+cell, species, subsystem/attempt, owner ID and step. Dispersal kernels are
+mode-specific: \textbf{Wind} uses a stable global wind bearing with local
+exposure-dependent jitter/spread; \textbf{Animal} uses shorter clustered
+isotropic dispersal; \textbf{Gravity} biases downhill from a bounded 3$\times$3
+elevation central difference and penalizes uphill targets; \textbf{Water} uses
+downhill/wetness bias with water-proximity boost and uphill reduction. All
+kernels are capped by species dispersal distance and seed-bank clamp (12).\par
+Every cell starts with niche/preset/pioneer/climax-dependent seed rain
+(scaled by regeneration intensity; disturbed starts richer). Germination
+requires seed $>0.015$, niche $>0.04$, moisture/temperature within species
+germination limits, and scales establishment/regeneration by light/shade,
+fertility/canopy/shrub/ground habitat, pioneer/climax affinity, crowding
+suppression, disturbance gap boost and \code{dt}. Recruits become individuals
+in Detailed cells when the organism cap permits, otherwise cohorts under
+cohort caps; seed consumption uses deterministic hash-based stochastic
+rounding. Initial conditions and disturbance events seed bare/disturbed
+ground. Recruitment reaches renderers only through the snapshot and existing
+placement paths.
+
+\section{Mortality, deadwood, litter and decomposition}
+
+Mortality is a deterministic probability with hash rolls per organism/cohort:
+\begin{align}
+r_{\mathrm{age}} &= m_b\,\Delta t\,(0.55+2.6\,\operatorname{clamp}(a/a_{\max},0,1)),\\
+r_{\mathrm{stress}} &= \operatorname{smoothstep}(0.55\,s_t,s_t,\sigma)
+(0.20+1.8\,\sigma)\,\Delta t\,0.30,\\
+r_m &= \operatorname{clamp}\left(r_{\mathrm{age}}+r_{\mathrm{stress}}
++\max(0,\sigma-0.92)\,\Delta t\,0.5\right).
+\end{align}
+Dead organisms/cohorts remain as persistent dead vegetation with deadwood
+(0.75 of biomass in organism/cohort deadwood, 0.25 in cell pool and 0.08--0.10
+litter). Dead state ages and decays exponentially using species
+\code{decompositionRate} times config \code{decompositionRate}; dead
+individuals persist until dead age $\ge$40\,yr or deadwood $\le$0.02\,kg;
+dead cohorts persist while deadwood $>0.02$\,kg and dead age $<40$\,yr. Cell
+litter/deadwood pools decay exponentially; when nutrient recycling is enabled
+a bounded fraction transfers to litter/soil nutrient (clamped 0--1). Living
+biomass also produces bounded leaf-turnover litter. Decomposition/recycling is
+visible in metrics/samples/maps and affects subsequent growth/establishment.
+
+\section{Emergent succession and spatial metrics}
+
+Succession is derived per cell from actual living structure (total biomass,
+ground/shrub/tree biomass, canopy height/cover) into bare, pioneer/grass,
+shrub, young woodland, developing and mature forest stages (0--5); it is not a
+biome-ID switch. Initial conditions are only starting points; suitability,
+reproduction, competition, mortality, climate and disturbances drive stage
+changes over long spans.\par
+\code{EcologicalMetrics} reports species counts/relative abundance,
+richness/Shannon/evenness, total biomass/carbon, mean canopy, age distribution,
+biomass age distribution, structural-layer biomass distribution, canopy/
+understory fractions, deadwood/litter abundance, regeneration density,
+mortality rate and regeneration/mortality ratio, habitat diversity,
+structural complexity and bounded stability. Metrics are cached by state
+revision and query region; repeated unchanged queries increment cache hits
+without recomputation. \code{EcologicalSample} provides O(1) per-cell
+inspection of environment, biomass/carbon/canopy/height/mean age, health/
+stress, deadwood/litter/seed bank/regeneration/mortality/richness/
+biodiversity/structure/succession, counts, representation, species abundance
+and structural coverage.
+
+\section{Climate and disturbance integration}
+
+Climate forcing is stored in persistent state: static temperature offset,
+precipitation/moisture scale, extra drought stress and temperature drift per
+century. It modifies effective temperature/moisture, niche, stress, growth,
+mortality, regeneration and succession, and is observable in samples.
+Drought/heat/cold/excess moisture/flood/snow/wind stress are all bounded and
+tracked per organism/cohort.\par
+\code{EcologicalDisturbanceEvent} is a common interface over existing
+\code{EcosystemDisturbanceType} (Mortality, Windthrow, Drought, optional Fire):
+center/radius/intensity/seed produce deterministic spatial falloff and
+species sensitivity effects on organism death/health/stress and cohort
+mortality, deposit deadwood/litter, release seed bank and append a compact
+\code{EcologicalDisturbanceRecord} history ($\le 64$) with affected counts and
+killed biomass. Automatic disturbance is scheduled once by
+\code{disturbanceYearFraction}/intensity/type; Fire requires explicit
+\code{fireEnabled} and is a simple mortality/stress event (no ignition,
+spread, fuel or storm simulation).
+
+\section{Hierarchical simulation and renderer integration}
+
+Representation is per grid cell: \textbf{Detailed} stores individual trees/
+shrubs, \textbf{Cohort} aggregates ground cover/intermediate cells and
+\textbf{Statistical} stores distant aggregate populations. \code{setDetailFocus}
+and \code{convertCellRepresentation} transition deterministically:
+Detailed$\to$Cohort/Statistical merges individuals into per-cell/species
+cohorts preserving count, total biomass, species, mean age/height, health/
+stress and deadwood; Cohort/Statistical$\to$Detailed expands organisms with
+deterministic positions/ages/heights and an exact total-biomass remainder
+adjustment under the organism cap (capped cells retain cohorts rather than
+pretending to expand). Statistical cells update on a deterministic two-step
+macro cadence with aggregate cohorts only, while detailed/cohort cells update
+every step; transitions preserve population/biomass/species properties at the
+boundary.\par
+\code{createRenderSnapshot()} creates an immutable compact snapshot containing
+revision, seed, world time, bounds/grid, bilinear tree-family density/height/
+health, ground-cover density/tint/species/understory light, enabled species
+mask, compact tree list (individual organisms plus deterministic representatives
+for cohort trees capped per cohort) and memory accounting. Renderer/placement
+code reads the snapshot and never owns or mutates the simulation.\par
+\textbf{Tree placement.} \code{tree::findBiomeForests}/\code{findFamilyForest}
+accept an optional snapshot after the ecosystem pointer. When valid, exact
+snapshot tree instances are filtered by family/map volume/forest mask/slope/
+material/road clearance, deterministically capped by hash/ID and emitted
+through existing family/generation \code{Spot} assets; null preserves prior
+placement. \code{sceneforest::BuildSettings::ecologicalSnapshot} forwards it
+through \code{BiomeForestBuilder}.\par
+\textbf{Grass/SDF placement.} \code{app::buildVegetationSamples} accepts an
+optional snapshot; \code{PendingRaymarchSamples} and \code{MyApp} move it into
+the background job. Snapshot ground-cover density/placement multiplier, tint,
+species and seed feed existing buckets/SDF grass with world-space placement
+seeds; \code{VegetationPlacement.comp}, \code{OctreeRaymarchTable} and
+vegetation buckets are reused unchanged. No new renderer/pass/binding/texture
+or per-organism GPU allocation is added.
+
+\section{Open World, World Genesis and UI integration}
+
+\code{OpenWorldTerrainSettings::ecologicalEvolution} is read/written as
+\code{terrainConfiguration.ecologicalEvolution} and copied into
+\code{WorldGenerationConfig}. World Genesis Stage G builds the optional Phase
+10 ecosystem field and then initializes/simulates \code{EcologicalWorld} over
+the environment/surface/ecosystem inputs, stores
+\code{WorldGenerationData::ecologicalWorld} and \code{ecologicalRenderSnapshot}
+and includes their memory; stage seed stream 1, Stage G config hash, cache
+reuse, invalidation and cancellation cover the new config/output. Legacy
+\code{OpenWorldTerrain} runs the same pass after final environment/climate/
+hydrology/ecosystem state and before forest/grass placement and forwards the
+snapshot to \code{BiomeForestBuildSettings}. \code{SceneContentBuilder}/
+\code{SceneDocumentScene} forward the persistent world and snapshot to
+\code{MyApp} and \code{OpenWorldTerrainWidget}.\par
+The widget adds a Phase 14 section with enable, preset, initial condition,
+time span/step/max steps, resolution, speed, growth, regeneration,
+environmental stress, population density, disturbance type/intensity/auto/
+fire gate, decomposition, nutrient recycling, climate response/static forcing/
+drift/precipitation/moisture scales, hierarchical radii/focus center and
+per-species mask; applied world ID/region/time/counts/biomass/carbon/canopy/
+richness/diversity/stability/deadwood/litter/regeneration/mortality/
+structural readout; pause/resume/step/reset/focus-at-sample controls;
+location/organism inspection; and a 12-channel cached CPU debug map (species
+distribution, vegetation age, biomass, health/stress, canopy density,
+regeneration, mortality, succession, biodiversity, deadwood/litter, seed bank,
+representation). No new GPU preview/texture/pass is added.
+
+\section{Persistence, determinism and incremental regions}
+
+\textbf{Serialization and checkpoints.} \code{serialize()} writes version 1,
+config, bounds, \code{worldId}, \code{regionId}, \code{speciesIds} and
+persistent state only; derived arrays, niche, metrics and snapshots are
+excluded. \code{deserialize()} validates version, environment bounds, world/
+region identity and species catalogue order/IDs and restores exact state.
+Checkpoints store named versioned serialized states; restore pauses and
+reproduces exact state; reset/replay reproduce deterministic initial/final
+states; malformed/future/mismatched-catalogue restores are rejected.\par
+\textbf{Determinism.} Randomness is a pure function of seed, cell/region,
+species, subsystem/attempt, owner ID and step; mutable RNG call order is never
+shared. Fixed cell/state iteration order and sorted render-tree output make
+independent/concurrent simulations bit-identical and independent of thread
+execution order. Snapshot state is plain CPU data and survives renderer/GPU
+recreation.\par
+\textbf{Incremental regions.} \code{rebuildRegion(minX,minZ,maxX,maxZ)}
+resamples only the inclusive region's environment cells and recomputes only
+affected derived cells plus their 3$\times$3 local pressure ring, preserving
+persistent state outside and matching a full rebuild at chunk seams. No
+per-frame full-world work runs; metrics cache unchanged queries. Numerical
+stability is maintained by finite checks, clamps on health/stress/pools,
+bounded step counts/resolution/cell budgets, exponential decay and bounded
+caps for organisms/cohorts/checkpoints/disturbance history.
+
+\section{Verification, benchmark and runtime evidence}
+
+\paragraph{Acceptance suite.} \fpath{scripts/test_persistent_living_worlds.sh}
+compiles and runs \fpath{tests/persistent_living_worlds_test.cpp}: \textbf{149
+checks, 0 failures}. Coverage includes config/sanitize/bounded steps/JSON and
+Open World codec, species life-history validity/sanitize, deterministic init/
+growth/size limits, concurrent thread equality, stress/health/mortality,
+decomposition/recycling, all six initial conditions, seed production and
+wind/animal/gravity/water dispersal kernels, germination gating, competition,
+emergent succession, all disturbance types/recovery/fire gate, climate
+forcing/drift, spatial-scale metrics/cache/biomass distributions, all 12 debug
+channels, detailed/cohort/statistical transitions and macro cadence,
+serialization/world-region IDs/derived exclusion/catalogue mismatch rejection,
+checkpoints/reset/replay/pause/cancel/progress, regional refresh equivalence
+and chunk seams, render snapshot queries and World Genesis Stage G integration/
+cache/invalidation/hash. Regressions pass: ecosystem 312, hydrological
+landscapes 178, World Genesis 229 checks (0 failures). \code{make -j8 debug}
+builds with zero warnings.
+
+\paragraph{CPU benchmark.} \fpath{scripts/bench_persistent_living_worlds.sh}
+writes \fpath{logs/persistent-living-worlds/measurement/persistent_living_worlds_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2}, 29
+December 2026; host-dependent; peak RSS 78{,}308\,KiB). Selected measured rows:
+
+\begin{longtable}{@{}L{4.4cm}L{2.0cm}L{1.6cm}L{1.7cm}L{1.9cm}L{2.1cm}@{}}
+\caption{Phase 14 CPU benchmark rows (120\,yr, 8 steps unless noted; deterministic repeats all true).}
+\label{tab:phase14-benchmark}\\
+\toprule
+Case & Cells & Organisms/cohorts & Init/sim (ms) & Memory (B) & Biomass (kg) \\
+\midrule
+\endfirsthead
+\toprule
+Case & Cells & Organisms/cohorts & Init/sim (ms) & Memory (B) & Biomass (kg) \\
+\endhead
+512\,m, 64\,m & 81 & 828 / 3 & 0.41 / 2.61 & 250,308 & 351,632 \\
+1,024\,m, 64\,m & 289 & 4,536 / 20 & 1.22 / 9.75 & 1,277,812 & 2,333,203 \\
+2,048\,m, 64\,m & 1,089 & 6,000 / 2,225 & 4.66 / 46.85 & 2,846,220 & 9,379,604 \\
+1,024\,m, 32\,m & 1,089 & 6,001 / 2,511 & 4.38 / 46.39 & 3,179,836 & 6,273,074 \\
+1,024\,m, 128\,m & 81 & 1,545 / 29 & 2.01 / 4.02 & 454,428 & 808,603 \\
+1,024\,m density 0.25 & 289 & 4,101 / 4 & 1.08 / 8.75 & 1,153,572 & 2,072,145 \\
+1,024\,m density 2.00 & 289 & 5,105 / 76 & 1.23 / 11.20 & 1,432,940 & 2,550,370 \\
+1,024\,m detailed & 289 & 4,536 / 20 & 1.13 / 9.79 & 1,277,812 & 2,333,203 \\
+1,024\,m hierarchical & 289 & 304 / 529 & 1.35 / 7.92 & 520,108 & 1,769,513 \\
+Bare ground 512\,m, 100\,yr & 81 & 760 / 6 & 0.28 / 1.79 & 225,756 & 314,880 \\
+Mature forest 512\,m, 100\,yr & 81 & 878 / 20 & 0.33 / 2.18 & 267,972 & 404,494 \\
+\bottomrule
+\end{longtable}
+
+Hierarchical representation (256\,m detailed / 768\,m cohort radii) reduced
+simulation state memory from 1,277,812 to 520,108\,B and simulation time from
+9.79 to 7.92\,ms at 1,024\,m. Query latency measured 138.68\,ns per
+\code{sample}, 32.71\,ns per snapshot tree-family query and 30.11\,ns per
+snapshot ground-cover query; incremental region rebuild was 0.11\,ms vs
+0.51\,ms full rebuild (region result matched full), checkpoint create/restore
+was 14.69/16.73\,ms, and 15 repeated metrics queries were served from cache.
+World Genesis 512\,m Stage G took 1.96/1.95\,ms total Classic/Fibonacci
+(7.76/4.46\,ms whole generation; ecological state included in 1,097,317/
+1,104,197\,B data memory), deterministic true.
+
+\paragraph{Diagnostic maps.} \fpath{scripts/generate_persistent_living_worlds_maps.sh}
+writes 12 PPM/PNG channels at 384$\times$384 for a 120\,yr mature-forest
+fixture with windthrow disturbance under
+\fpath{logs/persistent-living-worlds/debug-maps/}: 3,002 organisms, 2,889
+cohorts, population 7,047, biomass 2,420,137.75\,kg, canopy 0.6774, deadwood
+1,032,521.5\,kg, litter 21,364.88\,kg, 5 species, 6,998 snapshot trees,
+1,997,987\,B memory, simulation 53.62\,ms, world ID
+\code{f26b4b5d4b947dd9}. All 12 channels rendered.
+
+\paragraph{Maximum-quality runtime evidence.} 1280$\times$720 debug-build
+headless runs with \code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_BENCH_EXIT_AFTER=3}, and validation enabled:
+\begin{itemize}
+\item \textbf{Classic fBM} (\fpath{logs/persistent-living-worlds/runtime/persistent-living-classic.log}):
+Stage G 1,718.21\,ms; ecological evolution 427 organisms, 3,829 cohorts,
+population 7,311, 120\,yr, biomass $6.2994\times10^6$\,kg, canopy 0.00404,
+7 species, 3,574,427\,B, world ID \code{fadc1731f5b159a4}, grid 65$\times$65;
+144 snapshot forest instances; exit screenshot saved; 0 validation errors.
+\item \textbf{Fibonacci Curves} (\fpath{persistent-living-fibonacci.log}):
+Stage G 1,542.69\,ms; 844 organisms, 3,024 cohorts, population 6,853, 120\,yr,
+biomass $6.17268\times10^6$\,kg, canopy 0.00417, 8 species, 3,418,195\,B,
+same stable world ID/region; 144 snapshot forest instances; 0 validation
+errors.
+\item \textbf{Legacy Open World} (\fpath{persistent-living-legacy.log}):
+ecological evolution 1,383.31\,ms; 1,200 organisms, 4,051 cohorts, population
+8,670, 120\,yr, biomass $6.95247\times10^6$\,kg, canopy 0.004999, 7 species,
+3,642,611\,B; 144 snapshot forest instances; 0 validation errors.
+\item \textbf{Disabled parity} (\fpath{parity-disabled-classic.log}): the
+same Classic scene with ecology disabled reproduces the previous Phase 13
+placement count of 78 forest instances across three families and three
+generations, 0 validation errors.
+\end{itemize}
+All three ecological runtime scenes use 128\,m ecological resolution, 120\,yr
+in 8 steps, hierarchical radii 1,024/3,072\,m, automatic windthrow disturbance
+and 48 trees per family to bound headless stamping; the low reported mean
+canopy reflects averaging over 128\,m grid cells on an 8,192\,m map.
+
+\section{Limitations and future extensions}
+
+This is a deterministic bounded ecological approximation for landscape
+structure and long-term behavior, not calibrated ecophysiology or a validated
+forest simulator. Species are 12 representative profiles; competition is a
+fixed 3$\times$3 local grid; growth/biomass/canopy are allometric proxies;
+dispersal kernels are seeded anisotropic proxies rather than meteorological/
+animal movement models; disturbances are instantaneous bounded mortality/
+stress events with no wildfire spread or atmospheric storm simulation;
+statistical cells use a two-step macro cadence rather than exact sub-stepping;
+cohort tree snapshot representatives are capped per cohort; soil nutrient is a
+single bounded pool rather than full chemistry; no dedicated shrub/ground-
+cover renderer is added (existing tree/grass/SDF paths are reused); Phase 7
+geological material formation remains absent. Natural extensions include
+per-cell organism lists for larger individual budgets, calibrated trait sets,
+spatially explicit seed/animal movement, dead-tree render variants, optional
+project-level persistent save bundles, and richer soil/climate feedback.
+
+\end{document}

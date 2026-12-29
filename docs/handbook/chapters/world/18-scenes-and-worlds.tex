@@ -1850,6 +1850,131 @@ geotime sea level/base level used), bulk-volume sediment proxies, bounded
 checkpoint/replay API rather than durable project serialization, and
 host-dependent CPU/debug smoke timings.
 
+\subsection{Persistent living worlds and long-term ecological evolution (Phase 14)}
+\label{sec:persistent-living-worlds}
+\input{figures/tikz/persistent-living-worlds}
+
+The Phase 14 Vulkan-free extension in \fpath{src/world/ecology/} adds
+persistent deterministic ecological state and long-term evolution independent
+of rendering. Existing \code{EcosystemSpeciesProfile}/\code{defaultEcosystemSpeciesProfiles()}
+remain the immutable species catalogue; the profile gains default-preserving
+life-history traits (\code{maxAgeYears}, \code{maturityAgeYears},
+\code{heightGrowthExponent}, water/nutrient requirements, litter/wood
+fractions, decomposition/base mortality/stress threshold, resprout,
+\code{EcologicalDispersalMode} and seasonal amplitude). \code{EcologicalWorld}
+owns mutable individual trees/shrubs in detailed cells, aggregate cohorts for
+grass/ground cover and distant cells, seed bank, soil nutrient, litter/deadwood
+pools, disturbance history, representation, checkpoints and stable world/
+region IDs. No GPU resource/pass/binding/texture is added; default
+\code{EcologicalEvolutionConfig::enabled=false} preserves prior behavior.
+See \fpath{docs/specs/persistent-living-worlds.md}; dated evidence is in
+\fpath{docs/reports/persistent_living_worlds.tex}. Phase 7 geological material
+formation remains absent and is not fabricated.
+
+\paragraph{State, time and life-history processes.}
+\code{EcologicalEvolutionConfig} serializes under
+\code{terrainConfiguration.ecologicalEvolution} and supports presets, six
+initial conditions (bare ground, pioneer grassland, shrubland, young woodland,
+mature forest, disturbed forest), resolution 8--256\,m, spans 1\,day--10{,}000\,yr
+in at most 64 bounded effective steps, speed/growth/regeneration/stress/
+population density/disturbance/decomposition/nutrient recycling/climate
+forcing and drift/hierarchy radii/focus/species mask/organism/cohort budgets.
+Each step rebuilds cached derived/niche state and updates individuals and
+cohorts with nonlinear diminishing height growth
+$(1-h/H_{\max})^{e_h}$, bounded water/nutrient/temperature/competition/flood/
+wind/snow stress, health relaxation and allometric biomass/canopy. Competition
+uses only the fixed 3$\times$3 cell neighbourhood (canopy crowd, root pressure,
+understory light), so there are no all-to-all comparisons. Climate forcing
+(temperature offset/drift, precipitation/moisture scales, extra drought) and
+seasonal phase drive niche/stress/growth/mortality.
+
+\paragraph{Reproduction, mortality, decomposition and succession.}
+Mature organisms/cohorts produce seed rain into per-cell seed banks;
+\code{disperseSeeds} uses deterministic world/cell/species/subsystem/owner/step
+hash streams and mode-specific bounded kernels (wind bearing/exposure, animal
+clustering, gravity downhill elevation bias, water downhill/wetness bias).
+Germination checks seed/niche/moisture/temperature plus light/shade,
+fertility/canopy/shrub/ground habitat, pioneer/climax affinity, crowding,
+disturbance gaps and establishment/regeneration probabilities; recruits become
+individuals or cohorts under caps. Mortality combines age and stress risks
+with deterministic hash rolls; dead organisms/cohorts persist as deadwood with
+litter pools, exponential decomposition (species $\times$ config rate), bounded
+recycling to soil nutrient and leaf turnover. Structural succession is derived
+from living biomass/canopy layers (bare/pioneer/shrub/young woodland/
+developing/mature), never a biome-ID switch. The common
+\code{EcologicalDisturbanceEvent} interface over existing
+\code{EcosystemDisturbanceType} (mortality/windthrow/drought/optional fire)
+applies deterministic falloff/sensitivity damage, deadwood/litter/seed-bank
+release and compact bounded history; fire remains a simple opt-in mortality/
+stress event, not wildfire spread. Spatial metrics (richness/abundance/
+diversity/canopy/age and biomass distributions/deadwood/litter/regeneration/
+mortality/habitat/structure/stability) are cached by state revision and region;
+\code{EcologicalSample} gives O(1) inspection.
+
+\paragraph{Hierarchy, renderer snapshot and placement integration.}
+Cells are \code{Detailed} (individual trees/shrubs), \code{Cohort} (aggregate
+ground/distant cells) or \code{Statistical} (distant aggregate populations
+using a deterministic two-step macro cadence). \code{setDetailFocus} and
+\code{convertCellRepresentation} merge/expand deterministically preserving
+count, total biomass, species, age/height means, health/stress and deadwood
+under organism caps. \code{createRenderSnapshot()} publishes immutable revision/
+seed/time/bounds/grid, bilinear tree-family/ground-cover samples, tint/species
+mask, compact tree list and memory accounting. Existing
+\code{tree::findBiomeForests}/\code{findFamilyForest} consume exact snapshot
+tree instances through the nine-layer family/generation assets and existing
+height/slope/material/forest-mask/road gates; \code{VegetationSampler}/
+\code{PendingRaymarchSamples}/\code{MyApp} pass snapshot ground cover into the
+existing bucket/SDF grass path. \code{VegetationPlacement.comp},
+\code{OctreeRaymarchTable}, renderers and GPU allocations are reused unchanged;
+null snapshot preserves prior placement.
+
+\paragraph{Open World/World Genesis/UI/persistence.}
+World Genesis Stage G builds/simulates the world after the existing ecosystem
+field and stores \code{WorldGenerationData::ecologicalWorld}/
+\code{ecologicalRenderSnapshot} (stage seed stream 1, Stage G hash,
+reuse/invalidation/cancel/memory); legacy \code{OpenWorldTerrain} runs the same
+pass after final environment/climate/hydrology/ecosystem state and before
+forest/grass. \code{OpenWorldTerrainSettings} serializes the config and
+\code{OpenWorldTerrain}/\code{SceneContentBuilder}/\code{SceneDocumentScene}
+forward world/snapshot to \code{MyApp}/widget. The widget adds enable/preset/
+condition/time/step/max steps/resolution/speed/growth/regeneration/stress/
+population density/disturbance/decomposition/climate/hierarchy/species-mask
+controls, applied metrics, pause/resume/step/reset/focus-at-sample controls,
+location/organism inspection and a 12-channel cached CPU debug map (species
+distribution, age, biomass, health/stress, canopy, regeneration, mortality,
+succession, biodiversity, deadwood/litter, seed bank, representation).
+\code{serialize()} stores version 1/config/bounds/stable world+region IDs/
+species IDs and persistent state only (derived caches/metrics/snapshots
+excluded); \code{deserialize()} validates version/bounds/identity/catalogue;
+checkpoints/reset/replay/pause/cancel/progress work without rendering;
+\code{rebuildRegion()} resamples/recomputes only the affected region and 3x3
+pressure ring, matching a full rebuild at chunk seams. Deterministic hash
+streams, fixed ordering and sorted snapshot output make concurrent runs
+bit-identical and independent of execution order.
+
+\paragraph{Evidence.}
+\fpath{scripts/test_persistent_living_worlds.sh} passes 149 checks with zero
+failures; regressions pass (ecosystem 312, hydrological landscapes 178, World
+Genesis 229). CPU benchmark \fpath{scripts/bench_persistent_living_worlds.sh}
+on the AMD Ryzen 9 6900HX host measures 512/1024/2048\,m worlds at 64\,m/120\,yr/
+8 steps in 2.61/9.75/46.85\,ms simulation with 250,308/1,277,812/2,846,220\,B
+state+snapshot, hierarchical 1024\,m state 520,108\,B vs 1,277,812\,B detailed
+(7.92 vs 9.79\,ms), snapshot tree/ground queries 32.71/30.11\,ns, region
+rebuild 0.11\,ms vs 0.51\,ms full, peak RSS 78,308\,KiB, all deterministic
+repeats true; World Genesis 512\,m Stage G 1.96/1.95\,ms Classic/Fibonacci.
+\fpath{scripts/generate_persistent_living_worlds_maps.sh} writes 12 channels at
+384$\times$384 for a 120\,yr mature-forest/windthrow fixture under
+\fpath{logs/persistent-living-worlds/debug-maps/} (3,002 organisms, 2,889
+cohorts, 7,047 population, 2.42\,Mkg biomass, 1.03\,Mkg deadwood, 6,998
+snapshot trees, 1,997,987\,B). Maximum-quality 1280$\times$720 debug-build
+runtime scenes are validation-clean: Classic (Stage G 1,718.21\,ms, 427
+organisms/3,829 cohorts/7,311 population, 6.299\,Mkg, 3,574,427\,B), Fibonacci
+(1,542.69\,ms, 844/3,024/6,853, 6.173\,Mkg, 3,418,195\,B) and legacy
+(1,383.31\,ms, 1,200/4,051/8,670, 6.952\,Mkg, 3,642,611\,B), all placing 144
+snapshot forest instances; disabled-parity Classic reproduces the previous 78
+instances with zero validation errors. Full details and limitations are in
+\fpath{docs/reports/persistent_living_worlds.tex}.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM

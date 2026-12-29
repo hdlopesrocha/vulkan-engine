@@ -1176,6 +1176,50 @@ report tables.}
 \label{fig:hydrological-evolution-benchmark}
 \end{figure}
 
+
+\section{Persistent living world measurements (Phase 14)}
+
+\fpath{scripts/bench_persistent_living_worlds.sh} writes
+\fpath{logs/persistent-living-worlds/measurement/persistent_living_worlds_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2}, 29
+December 2026; host-dependent; peak RSS 78,308\,KiB). At 64\,m resolution,
+120\,yr in eight steps, 512/1024/2048\,m worlds take 2.61/9.75/46.85\,ms
+simulation and 250,308/1,277,812/2,846,220\,B state+snapshot memory (81/289/
+1,089 cells; 828/4,536/6,000 organisms). At 1,024\,m, 32/64/128\,m resolution
+takes 46.39/9.75/4.02\,ms and 3,179,836/1,277,812/454,428\,B; density
+0.25/0.5/1/2 takes 8.75/9.13/9.82/11.20\,ms and 1,153,572/1,202,020/1,277,812/
+1,432,940\,B. Hierarchical 256/768\,m radii reduce organisms 4,536$\to$304 and
+state memory 1,277,812$\to$520,108\,B while simulation is 7.92 vs 9.79\,ms
+detailed. Bare/pioneer/shrub/young/mature/disturbed 512\,m initial conditions
+simulate in 1.79--2.18\,ms with 225,756--306,436\,B. Query latency is 138.68\,ns
+per world sample and 32.71/30.11\,ns per snapshot tree/ground sample;
+incremental region rebuild is 0.11\,ms vs 0.51\,ms full rebuild (identical
+result), checkpoint create/restore 14.69/16.73\,ms and 15 repeated metrics
+queries are cached. World Genesis 512\,m Stage G is 1.96/1.95\,ms total for
+Classic/Fibonacci (7.76/4.46\,ms whole generation; 1,097,317/1,104,197\,B
+world data). All deterministic repeats match. Diagnostic fixture
+\fpath{scripts/generate_persistent_living_worlds_maps.sh} writes 12 channels at
+384$\times$384 under \fpath{logs/persistent-living-worlds/debug-maps/} (3,002
+organisms, 2,889 cohorts, 2,420,137.75\,kg biomass, 1,032,521.5\,kg deadwood,
+6,998 snapshot trees, 53.62\,ms simulation). Maximum-quality 1280$\times$720
+debug-build runtime scenes are validation-clean: Classic Stage G 1,718.21\,ms
+(3,574,427\,B, 144 snapshot forest instances), Fibonacci 1,542.69\,ms
+(3,418,195\,B, 144 instances) and legacy 1,383.31\,ms (3,642,611\,B, 144
+instances); disabled-parity Classic reproduces the prior 78 instances. Full
+tables/limitations are in \fpath{docs/reports/persistent_living_worlds.tex}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/charts/persistent-living-worlds.png}
+\caption{Phase 14 CPU benchmark (host AMD Ryzen 9 6900HX, g++ 13.3
+\code{-O2}): 512/1024/2048\,m world-size scaling at 64\,m/120\,yr/8 steps and
+detailed vs hierarchical representation at 1,024\,m; values from
+\fpath{logs/persistent-living-worlds/measurement/persistent_living_worlds_benchmark.json}.
+Host wall times are host-dependent; portable cell/memory counts are in the
+report tables.}
+\label{fig:persistent-living-worlds-benchmark}
+\end{figure}
+
 \section{Geological time evolution measurements (Phase 12)}
 
 \fpath{scripts/bench_geological_time_machine.sh} writes

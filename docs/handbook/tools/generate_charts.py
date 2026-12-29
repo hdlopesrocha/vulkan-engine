@@ -421,11 +421,55 @@ def chart_hydrological_evolution() -> None:
     ax2.legend(lines3 + lines4, labels3 + labels4, fontsize=7, loc="upper right")
     save(fig, "hydrological-evolution.png")
 
+def chart_persistent_living_worlds() -> None:
+    """Phase 14 CPU benchmark (persistent living worlds)."""
+    sizes = [512.0, 1024.0, 2048.0]
+    cells = [81, 289, 1089]
+    sim_ms = [2.6086, 9.7540, 46.8452]
+    memory_mib = [250308 / 1048576.0, 1277812 / 1048576.0,
+                  2846220 / 1048576.0]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.7))
+    x = np.arange(len(sizes))
+    ax1.plot(sizes, sim_ms, marker="o", color=BLUE, label="simulation (ms)")
+    ax1.set_xlabel("World extent (m, 64 m grid)")
+    ax1.set_ylabel("Simulation (ms)")
+    ax1.set_xticks(sizes, [f"{int(v)} m" for v in sizes])
+    ax1b = ax1.twinx()
+    ax1b.plot(sizes, memory_mib, marker="s", color=ORANGE,
+              label="state + snapshot (MiB)")
+    ax1b.set_ylabel("Memory (MiB)")
+    ax1b.grid(False)
+    ax1.set_title("World-size scaling (120 yr, 8 steps)")
+    labels = ["Detailed", "Hierarchical"]
+    h_sim = [9.7938, 7.9161]
+    h_mem = [1277812 / 1048576.0, 520108 / 1048576.0]
+    hx = np.arange(len(labels))
+    ax2.bar(hx - 0.18, h_sim, width=0.36, color=BLUE,
+            label="simulation (ms)")
+    ax2.set_xticks(hx, labels)
+    ax2.set_ylabel("Simulation (ms)")
+    ax2.set_ylim(0, 12.5)
+    ax2b = ax2.twinx()
+    ax2b.bar(hx + 0.18, h_mem, width=0.36, color=ORANGE,
+             label="memory (MiB)")
+    ax2b.set_ylabel("Memory (MiB)")
+    ax2b.grid(False)
+    ax2.set_title("Hierarchical representation (1,024 m, 64 m)")
+    l1, lb1 = ax1.get_legend_handles_labels()
+    l2, lb2 = ax1b.get_legend_handles_labels()
+    ax1.legend(l1 + l2, lb1 + lb2, fontsize=7, loc="upper left")
+    l3, lb3 = ax2.get_legend_handles_labels()
+    l4, lb4 = ax2b.get_legend_handles_labels()
+    ax2.legend(l3 + l4, lb3 + lb4, fontsize=7, loc="upper right")
+    save(fig, "persistent-living-worlds.png")
+
+
 def main() -> None:
     chart_pipeline_startup()
     chart_forest_scaling()
     chart_svso_work()
     chart_hydrological_evolution()
+    chart_persistent_living_worlds()
     chart_source_inventory()
     architecture_graph()
     chart_frame_passes()
