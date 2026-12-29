@@ -267,6 +267,33 @@
   `play`, `pause`, `toggle`, `reset`, `seek`, `advance`, `evaluate`,
   `serialize`, `deserialize`, `validate`.
 
+## Wind and motion (Task 19)
+
+- `struct BotanicalWindSettings` — direction, speed, gustStrength,
+  gustFrequency, gustWavelength, turbulence, turbulenceScale, frequency,
+  shelter, rain, wetness, temperatureC, stormFactor, seasonalLeafDensity,
+  canopyCoverage; `botanicalWindFromWeather(...)`,
+  `botanicalWindSettingsValid(...)`.
+- `struct BotanicalWindSample` — velocity, direction, speed, gust,
+  turbulence, shelter, exposure, gustPhase.
+- `class BotanicalWindField` — `sample(x, z, time, settings,
+  extraCanopyCoverage = 0, terrainShelter = 0)`,
+  `sampleAt(position, time, settings, extraCanopyCoverage = 0)`.
+- `struct BotanicalWindProfile` — identity/legacy, trunk/primary/secondary/
+  twig stiffness, damping, branch/leaf/cluster flexibility, needle stiffness,
+  flutter frequency/amplitude, drag, crown shelter, mass proxies; `validate`,
+  `toJson`, `fromJson`.
+- `class BotanicalWindCatalog` — `profiles`, `find`, `profileFor`,
+  `validateAll`.
+- `struct BotanicalWindNodeDeformation` — id, parentId, level, offset,
+  localOffset, bendAngle, leafOffset, flutterPhase, flutterAmplitude,
+  detailActive.
+- `struct BotanicalWindDeformation` — `nodes`, `find`, `offsetOf`, `valid`.
+- `class BotanicalWindSolver` — `evaluate(hierarchy, profile, wind, time,
+  lod = Close)`.
+- GLSL: `shaders/includes/botanical/BotanicalWind.glsl`
+  (`botanicalWindField`, `botanicalBranchSway`, `botanicalLeafFlutter`).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

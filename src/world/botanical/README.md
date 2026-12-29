@@ -203,6 +203,29 @@ variation data instead of duplicating it.
   serialization. Existing shared branch/root/reproductive generators provide
   stable structure identities across life stages.
 
+## Hierarchical wind and motion (Task 19)
+
+- `BotanicalWindSettings.hpp/.cpp` + `BotanicalWindSample.hpp` define
+  direction/speed/gust/turbulence/shelter/weather/season inputs and the
+  spatial-temporal wind sample.
+- `BotanicalWindField.hpp/.cpp` evaluates a deterministic world-space coherent
+  wind field (traveling gust fronts + smooth turbulence + canopy/terrain
+  shelter + weather damping); pure function of XZ/time, chunk-order
+  independent and continuous across boundaries.
+- `BotanicalWindProfile.hpp/.cpp` + `BotanicalWindCatalog.hpp/.cpp` define
+  seven species wind-response profiles (trunk/primary/secondary/twig stiffness,
+  damping, flexibility, leaf flexibility, needle stiffness, flutter and drag,
+  shelter, mass proxies) and JSON serialization.
+- `BotanicalWindDeformation.hpp`, `BotanicalWindNodeDeformation.hpp` and
+  `BotanicalWindSolver.hpp/.cpp` compute hierarchical deformation: children
+  inherit parent displacement and add stiffness/length/radius/drag-dependent
+  local bend; foliage attachment nodes add coherent flutter; LOD suppresses
+  fine/secondary local motion at further distances while keeping inherited
+  structural motion.
+- `shaders/includes/botanical/BotanicalWind.glsl` provides matching GLSL
+  field/sway/flutter helpers, included by the existing
+  `shaders/includes/foliage/Wind.glsl` and compiled in isolation with `glslc`.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -253,3 +276,10 @@ branch/root/reproductive identities, continuous seed-preserving
 `TreeParameters`, playback controls/serialization and a CPU benchmark. Visual
 growth sequence and octree/GPU update cost remain deferred until the app lock
 is released.
+
+`scripts/test_botanical_wind.sh` runs `tests/botanical_wind_test.cpp` covering
+spatial/temporal field coherence, boundary consistency, shelter/canopy/storm
+response, species profiles, parent-child deformation inheritance, zero-wind
+stability, direction reversal, foliage flutter, LOD hierarchy and a CPU
+benchmark. GPU rendering/visual capture and bandwidth measurements remain
+deferred until the app lock is released.

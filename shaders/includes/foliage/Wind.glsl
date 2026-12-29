@@ -1,6 +1,8 @@
 #ifndef FOLIAGE_WIND_GLSL
 #define FOLIAGE_WIND_GLSL
 
+#include "../botanical/BotanicalWind.glsl"
+
 // Leaf-card wind helpers. The motion is deliberately small and stable:
 //   - branch sway translates a whole card downwind, scaled by its stiffness
 //     (the builder lowers stiffness toward the crown);
