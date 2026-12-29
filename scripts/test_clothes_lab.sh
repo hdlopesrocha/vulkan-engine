@@ -45,9 +45,19 @@ build_and_run() {
 
 phase="${1:-all}"
 case "$phase" in
-    phase1|all)
+    phase1)
         build_and_run tests/clothes_lab_geometry_test.cpp \
             clothes_lab_geometry_test
+        ;;
+    phase2)
+        build_and_run tests/clothes_lab_fitting_test.cpp \
+            clothes_lab_fitting_test
+        ;;
+    all)
+        build_and_run tests/clothes_lab_geometry_test.cpp \
+            clothes_lab_geometry_test
+        build_and_run tests/clothes_lab_fitting_test.cpp \
+            clothes_lab_fitting_test
         ;;
     *)
         echo "Unknown Clothes Lab test phase: $phase" >&2

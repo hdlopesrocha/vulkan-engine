@@ -1,0 +1,191 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 2: Body Fitting, Clearance and Air Gaps}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary and status}
+
+Phase 2 adds a body-relative fitting, clearance and air-gap layer on top of the
+Phase 1 core garment geometry engine (Phase 1 commit \code{bb7df44f}; audit
+baseline \code{a94e4f8362540567c573c3704c6a8a527060d50c}). The implementation
+keeps the SDF-first architecture: garments remain procedural SDF component
+templates evaluated through the existing \code{CharacterSdfModel}, now compiled
+from anatomical measurements and independent fit/clearance parameters rather
+than a reference body alone. No existing character anatomy, animation, shader,
+renderer, build script or shared documentation file was modified. GPU visual
+capture and the full project build are deferred until the shared worktree render
+lock is released.
+
+\section{Fitting architecture}
+
+\begin{enumerate}
+\item \textbf{Body measurements.}
+  \code{GarmentBodyMeasurements::fromRestPose()} extracts landmark positions
+  from the existing \code{CharacterSkeleton} rest world matrices (pelvis,
+  spine, chest, neck, head, left/right shoulder/elbow/wrist, hip/knee/ankle),
+  scales vertical landmarks to \code{BodyProportions::height} relative to the
+  skeleton's observed rest stature (avoiding double scaling), and derives
+  independent left/right arm and leg segment lengths using
+  \code{armLengthForSide}, \code{legLengthForSide}, \code{upperArmScale},
+  \code{forearmScale}, \code{thighScale}, \code{calfScale},
+  \code{muscleVolumeForSide} and shoulder height asymmetry. Torso/chest/waist/
+  hip widths and depths come from \code{BodyProportions}; foot length/width
+  scale with body height and optional per-side foot scale inputs. All fields
+  are sanitized/validated and hashed for deterministic caching.
+\item \textbf{Regional compilation.} \code{GarmentGeometryBuilder::build()}
+  now accepts \code{GarmentBodyMeasurements} (the Phase 1
+  skeleton/proportions overload delegates to it). Components consume measured
+  landmarks and proportions independently: torso shells use chest/waist/hip
+  width/depth and torso length; sleeves use measured arm segment positions,
+  arm lengths and per-side muscle volume; legs use measured hip/knee/ankle
+  positions, leg lengths, thigh/calf clearances and fading hip allowance;
+  footwear uses measured foot length/width and clearance; accessories use
+  measured waist/hand/head frames. Changing one region does not uniformly
+  scale unrelated regions.
+\item \textbf{Fit profiles.} The four data profiles Fitted, Regular, Loose and
+  Oversized are presets over the 20 independent \code{GarmentFitParameters}
+  (fabric thickness, base skin clearance, chest/waist/hip/shoulder/upper-arm/
+  forearm/thigh/knee/calf/hem clearances, ease allowance, torso volume, sleeve
+  volume, waist/hip allowance, hem flare, hem drop, collar height/openness).
+  \code{GarmentBodyFitter::resolveFit()} applies the profile preset while
+  preserving the garment's material/construction fabric thickness; named metric
+  overrides are validated against the stable parameter keys. New profiles are
+  data presets, not new algorithm branches.
+\end{enumerate}
+
+\section{Body-relative geometry and air gaps}
+
+The torso shell is now a hollow SDF shell with five overlapping subtractive
+ellipsoid cavities arranged along the torso profile: cavities follow the
+silhouette closely enough to keep a thin wall, open at the hem, and taper at the
+top so the shoulder yoke and neck opening remain intact while the body/shoulder
+volume is enclosed in air rather than cloth. (An earlier rounded-box cavity
+prototype was rejected because axis-aligned rounded boxes cut diagonal corner
+holes in the superelliptical torso silhouette.) Sleeves and legs are hollow
+swept tubes with subtractive tapered-capsule/ellipsoid cavities; terminal
+cavities extend past the opening so cuffs/hems are genuinely open. Sleeves are
+shifted outward according to their own radius and torso half-width so enlarged
+sleeve shells clear the torso body and still contain the arm; the shoulder cap
+bridges the seam into the torso shell. Shoe uppers now contain an inner foot
+cavity plus an ankle opening, so footwear is a hollow shell around the foot
+rather than a solid block. Neck/front openings remain subtractive CSG in the
+parent torso domain and are limited so every domain stays within the existing
+8-cut GPU compatibility bound.
+
+The garment now distinguishes geometric boundaries explicitly: (1) skin/body
+surface, (2) skin clearance void between body and garment inner wall, (3)
+fabric thickness between inner and outer walls, (4) additional designed air gap
+in loose/oversized regions, and (5) outer visible surface. Air gaps are real
+empty volume in the SDF: ray probes pass through openings and cavities. Fabric
+thickness is independent from skin clearance: the outer wall moves outward with
+\code{fabricThickness} while the inner clearance is controlled separately;
+similarly, changing a regional clearance does not alter unrelated regions.
+
+\section{Clearance analysis and local intersection correction}
+
+\code{GarmentBodyFitter::analyzeClearance(garment, bodySdf, measurements)}
+performs deterministic fitting-time probe-ray analysis against any existing
+\code{CharacterSdfModel} body field. Probe origins lie inside the body at
+anatomically meaningful torso/chest/waist/hip/shoulder/neck/head/limb/foot
+positions and travel along radial/cardinal directions. For each ray the body
+surface exit is root-found by conservative marching and bisection; the garment
+shell entry (positive air/cavity to negative cloth wall) and exit are then
+root-found from the same origin. Signed clearance is
+$t_{\text{garment entry}} - t_{\text{body exit}}$: positive is a geometric air
+gap, negative detects skin-garment penetration (including the case where the
+garment wall lies inside the body volume and the body protrudes through the
+garment). The report stores minimum/mean/max clearance, per-body-region
+minimum clearance/sample counts/penetration, maximum penetration and measured
+wall thickness. This is a fitting/validation pass, never per-frame or per-ray
+march work.
+
+\code{GarmentBodyFitter::correctPenetration()} iterates compile/analyze passes
+and increases only the clearance parameters of regions with negative clearance,
+using a conservative correction scaled for swept-tube distance compression,
+with a bounded iteration count. It does not inflate unrelated regions (for
+example, a torso penetration does not change forearm/thigh clearances) and
+returns the final report/error. \code{accountInnerLayer()} prepares multiple
+layers by adding an inner garment's fabric thickness plus an explicit
+inter-garment clearance only to a caller-provided body-region mask, leaving the
+outer fabric thickness unchanged; Phase 6 will supply the full region-aware
+layer relationship schedule.
+
+\section{Tests and validation scene}
+
+\fpath{scripts/test_clothes_lab.sh phase2} compiles/runs
+\fpath{tests/clothes_lab_fitting_test.cpp}: \textbf{102 checks, 0 failures}.
+Coverage includes measurement extraction/validation/hash/determinism,
+asymmetry, wider shoulders/chest widening torso but not length, longer arms
+extending sleeves/cuffs without lengthening torso, wider hips expanding
+waistband/pelvis without inflating calves, taller body scaling torso length
+and shoulder alignment, longer legs extending trouser hems, larger feet
+changing only footwear, extreme valid proportions, fit-profile grading,
+garment thickness independent of clearance, silhouette/construction identity
+across profiles (hood/cuffs/two legs retained), geometric air-gap probes,
+positive regular/fitted/oversized clearance, forced zero-clearance penetration
+detection, local correction isolating affected regions, deterministic reports,
+footwear cavity sampling and layering foundation behavior.
+
+A validation scene document was added at
+\fpath{assets/clothes/validation/fitting-validation.vkscene}: it reuses the
+existing human character recipe and rendering scene path, declares the
+T-shirt/hoodie/jacket/trousers fitting comparisons across Fitted/Regular/Loose/
+Oversized, and lists full-body plus chest/shoulders/sleeves/waist/hips/knees
+close-up views. It is placed outside \fpath{assets/scenes/} so the existing
+built-in scene-count test remains untouched. GPU screenshots are explicitly
+pending (scene block marks \code{capturePending}); no visual correctness is
+claimed from compilation.
+
+\section{Performance, future animation support and limitations}
+
+Fitting/measurement/clearance work runs at template compilation or validation
+time; runtime ray marching still evaluates the existing grouped SDF/BVH words.
+Measured geometry is cached by the template content hash and measurements
+content hash for future instance caches; no new per-ray pipeline or physics
+simulation was introduced. Garment component metadata already carries stable
+bone bindings and normalized weights so Phase 3 skeletal deformation can
+operate on component groups/anchors without redesigning fitting: pose changes
+will deform bound garments and re-run local clearance checks only where
+required.
+
+Limitations: the body-SDF probe analysis is a deterministic sampled diagnostic,
+not a continuous proof of non-intersection; ellipsoid cavity cuts leave slightly
+thicker shells in corners; sleeve/torso seams still rely on overlapping
+volumes; the clearance correction handles measurable skin penetration at probe
+regions and does not yet resolve every possible garment-garment intersection
+(Phase 6) or arbitrary extreme body profiles; GPU visual validation and
+silhouette polish remain deferred.
+\end{document}

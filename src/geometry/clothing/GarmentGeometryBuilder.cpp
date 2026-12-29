@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/core/character/CharacterRegion.hpp"
+#include "src/core/clothing/GarmentBodyMeasurements.hpp"
 #include "src/core/clothing/GarmentBoneBinding.hpp"
 
 namespace {
@@ -32,40 +33,49 @@ struct BodyRef {
     std::array<glm::vec3, 2> hip{};
     std::array<glm::vec3, 2> knee{};
     std::array<glm::vec3, 2> ankle{};
+    std::array<float, 2> armLength{};
+    std::array<float, 2> legLength{};
+    std::array<float, 2> footLength{};
+    std::array<float, 2> footWidth{};
+    std::array<float, 2> muscleVolume{1.0f, 1.0f};
+    float torsoLength = 0.53f;
 
     float waistY() const { return lerp(pelvis.y, spine.y, 0.55f) + 0.01f; }
     float chestY() const { return chest.y; }
     float shoulderY() const { return 0.5f * (shoulder[0].y + shoulder[1].y); }
+    float torsoLengthScale() const {
+        return std::clamp(torsoLength / 0.53f, 0.6f, 1.6f);
+    }
+    float armLengthScale(int side) const {
+        return std::clamp(armLength[side] / 0.51f, 0.55f, 1.7f);
+    }
+    float legLengthScale(int side) const {
+        return std::clamp(legLength[side] / 0.87f, 0.55f, 1.7f);
+    }
 };
 
-BodyRef makeBodyRef(const CharacterSkeleton& skeleton,
-                    const BodyProportions& proportions) {
+BodyRef makeBodyRef(const GarmentBodyMeasurements& measurements) {
     BodyRef ref;
-    ref.prop = proportions;
+    ref.prop = measurements.proportions;
     ref.prop.sanitize();
-    const auto world = skeleton.evaluateWorld(SkeletonPose{});
-    auto pos = [&](CharacterBoneId bone) {
-        return glm::vec3(world[static_cast<size_t>(bone)][3]);
-    };
-    ref.pelvis = pos(CharacterBoneId::Pelvis);
-    ref.spine = pos(CharacterBoneId::Spine);
-    ref.chest = pos(CharacterBoneId::Chest);
-    ref.neck = pos(CharacterBoneId::Neck);
-    ref.head = pos(CharacterBoneId::Head);
-    ref.shoulder[0] = pos(CharacterBoneId::LeftShoulder);
-    ref.shoulder[1] = pos(CharacterBoneId::RightShoulder);
-    ref.elbow[0] = pos(CharacterBoneId::LeftElbow);
-    ref.elbow[1] = pos(CharacterBoneId::RightElbow);
-    ref.wrist[0] = pos(CharacterBoneId::LeftWrist);
-    ref.wrist[1] = pos(CharacterBoneId::RightWrist);
-    ref.hip[0] = pos(CharacterBoneId::LeftHip);
-    ref.hip[1] = pos(CharacterBoneId::RightHip);
-    ref.knee[0] = pos(CharacterBoneId::LeftKnee);
-    ref.knee[1] = pos(CharacterBoneId::RightKnee);
-    ref.ankle[0] = pos(CharacterBoneId::LeftAnkle);
-    ref.ankle[1] = pos(CharacterBoneId::RightAnkle);
-    // Keep reference measurements consistent with the skeleton landmarks.
-    ref.prop.height = std::max(ref.prop.height, 0.5f);
+    ref.pelvis = measurements.pelvis;
+    ref.spine = measurements.spine;
+    ref.chest = measurements.chest;
+    ref.neck = measurements.neck;
+    ref.head = measurements.head;
+    ref.shoulder = measurements.shoulder;
+    ref.elbow = measurements.elbow;
+    ref.wrist = measurements.wrist;
+    ref.hip = measurements.hip;
+    ref.knee = measurements.knee;
+    ref.ankle = measurements.ankle;
+    ref.armLength = measurements.armLength;
+    ref.legLength = measurements.legLength;
+    ref.footLength = measurements.footLength;
+    ref.footWidth = measurements.footWidth;
+    ref.muscleVolume = measurements.muscleVolume;
+    ref.torsoLength = measurements.torsoLength;
+    ref.prop.height = std::max(measurements.height, 0.5f);
     return ref;
 }
 
@@ -375,12 +385,13 @@ ComponentResult buildTorsoShell(const BuildContext& ctx,
     float bottomY = 0.0f;
     if (lowerBody) {
         topY = body.waistY() + 0.02f;
-        const float length = comp.parameter("length", 0.21f);
-        bottomY = topY - std::clamp(length, 0.08f, 0.45f);
+        const float length =
+            comp.parameter("length", 0.21f) * body.torsoLengthScale();
+        bottomY = topY - std::clamp(length + fit.hemDrop, 0.08f, 0.62f);
     } else {
-        const float length = comp.parameter("length", 0.60f);
-        topY -= 0.0f;
-        bottomY = topY - std::clamp(length + fit.hemDrop, 0.15f, 1.35f);
+        const float length =
+            comp.parameter("length", 0.60f) * body.torsoLengthScale();
+        bottomY = topY - std::clamp(length + fit.hemDrop, 0.15f, 1.55f);
     }
     const float range = std::max(topY - bottomY, 0.08f);
     auto outerRadii = [&](float y) {
@@ -436,20 +447,27 @@ ComponentResult buildTorsoShell(const BuildContext& ctx,
                  profilePower, 0.35f, ctx.style, group,
                  regionForAttachment(comp.attachmentRegion),
                  CharacterBoneId::Chest);
-    // Inner cavities: ellipsoids (GPU-compatible CSG cuts) leave a hollow
-    // shell with fabric thickness and open hem/crotch access.
+    // Inner cavities: five overlapping subtractive ellipsoids follow the
+    // torso silhouette closely enough to leave a hollow shell with fabric
+    // thickness and an open hem (the lowest cavity extends below the hem;
+    // the top cavity tapers to the neck opening leaving the shoulder yoke).
     const float thickness = fit.fabricThickness;
     const float cutBlend = 0.004f;
-    for (int i = 0; i < 3; ++i) {
-        const float t = 0.20f + 0.29f * static_cast<float>(i);
+    const std::array<float, 5> cutCenters = {0.10f, 0.28f, 0.46f, 0.64f, 0.82f};
+    for (size_t i = 0; i < cutCenters.size(); ++i) {
+        const float t = cutCenters[i];
         const float cy = lerp(bottomY, topY, t);
-        const glm::vec2 r = outerRadii(cy);
-        const float innerW = std::max(0.015f, r.x - thickness * 1.35f - 0.003f);
-        const float innerD = std::max(0.015f, r.y - thickness * 1.35f - 0.003f);
-        const float ry = std::max(0.06f, range * 0.27f);
-        const float centerY = (i == 0) ? cy - range * 0.06f : cy;
-        addEllipsoid(result.subtractive,
-                     glm::vec3(0.0f, centerY, 0.0f),
+        const glm::vec2 outer = outerRadii(cy);
+        const float innerW =
+            std::max(0.012f, outer.x - thickness * 1.15f - 0.001f);
+        const float innerD =
+            std::max(0.012f, outer.y - thickness * 1.15f - 0.001f);
+        float ry = range * 0.55f;
+        if (i + 1u == cutCenters.size()) {
+            const float topGap = std::max(0.01f, topY - cy);
+            ry = std::min(ry, topGap / 0.92f);
+        }
+        addEllipsoid(result.subtractive, glm::vec3(0.0f, cy, 0.0f),
                      glm::vec3(innerW, ry, innerD),
                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group,
                      regionForAttachment(comp.attachmentRegion),
@@ -511,22 +529,25 @@ ComponentResult buildSleeve(const BuildContext& ctx,
     const float upperLen = glm::length(body.elbow[side] - body.shoulder[side]);
     const float foreLen = glm::length(body.wrist[side] - body.elbow[side]);
     const float totalLen = std::max(upperLen + foreLen, 0.10f);
-    const float length = std::clamp(comp.parameter("length", 0.50f), 0.03f,
-                                    totalLen);
+    const float designLength =
+        comp.parameter("length", 0.50f) * body.armLengthScale(side);
+    const float length = std::clamp(designLength, 0.03f, totalLen);
     const float widthScale = std::max(0.3f, comp.parameter("widthScale", 1.0f));
     const float sleeveCapScale = std::max(0.3f, comp.parameter("shoulderCapScale", 1.0f));
     const float sign = side == 0 ? 1.0f : -1.0f;
     const glm::vec3 shoulder = body.shoulder[side];
     const glm::vec3 inward = glm::vec3(-sign * 0.047f, 0.012f, 0.0f);
     const float thickness = fit.fabricThickness;
+    const float limbVolumeScale =
+        std::clamp(body.muscleVolume[side], 0.75f, 1.35f);
     auto baseRadiusAt = [&](float distance) {
         if (distance <= upperLen) {
             const float u = clamp01(distance / std::max(upperLen, 1.0e-4f));
-            return lerp(0.056f, 0.045f, u);
+            return lerp(0.056f, 0.045f, u) * limbVolumeScale;
         }
         const float u = clamp01((distance - upperLen) /
                                 std::max(foreLen, 1.0e-4f));
-        return lerp(0.045f, 0.034f, u);
+        return lerp(0.045f, 0.034f, u) * limbVolumeScale;
     };
     auto clearanceAt = [&](float distance) {
         const float t = clamp01(distance / std::max(totalLen, 1.0e-4f));
@@ -541,15 +562,28 @@ ComponentResult buildSleeve(const BuildContext& ctx,
                                      fit.easeAllowance * 0.35f + volumeExtra +
                                      thickness);
     };
+    // Rest-pose arms hang beside the torso. Larger garments need their sleeve
+    // tubes shifted outward so the hollow sleeve wall clears the torso body
+    // surface while still containing the arm; the shoulder cap bridges the
+    // resulting seam into the garment torso shell.
+    const float shoulderAbsX = std::abs(shoulder.x);
+    const float torsoHalfX = body.prop.chestWidth * 0.5f;
+    const float requiredCenterX =
+        torsoHalfX + 0.002f + outerRadiusAt(0.0f);
+    const float sleeveCenterX =
+        std::max(shoulderAbsX + 0.015f, requiredCenterX);
+    const float outwardDistance = sleeveCenterX - shoulderAbsX;
+    const glm::vec3 outward(sign * outwardDistance, 0.0f, 0.0f);
     std::vector<glm::vec3> positions;
     std::vector<glm::vec2> radii;
     // Shoulder cap inserted into the torso shoulder region, then along arm.
-    const glm::vec3 capCenter = shoulder + inward;
+    const glm::vec3 capCenter = shoulder + inward + outward;
     const float capRadius =
         std::max(0.03f, (outerRadiusAt(0.0f) + 0.012f) * sleeveCapScale);
     positions.push_back(capCenter);
     radii.emplace_back(capRadius, capRadius);
-    const glm::vec3 shoulderStation = shoulder + glm::vec3(0.0f, -0.01f, 0.0f);
+    const glm::vec3 shoulderStation =
+        shoulder + outward + glm::vec3(0.0f, -0.01f, 0.0f);
     positions.push_back(shoulderStation);
     const float shoulderR = outerRadiusAt(0.0f);
     radii.emplace_back(shoulderR, shoulderR);
@@ -558,7 +592,8 @@ ComponentResult buildSleeve(const BuildContext& ctx,
                                       length};
     for (float d : sampleDistances) {
         if (d <= 0.03f && positions.size() > 2) continue;
-        const glm::vec3 p = armPointAt(body, side, std::max(d, 0.04f));
+        const glm::vec3 p =
+            armPointAt(body, side, std::max(d, 0.04f)) + outward;
         const float r = outerRadiusAt(d);
         positions.push_back(p);
         radii.emplace_back(r, r);
@@ -574,8 +609,8 @@ ComponentResult buildSleeve(const BuildContext& ctx,
     // Hollow cavity cuts along the sleeve, last cut extends past the open end.
     const float innerStart = 0.02f;
     const float innerEnd = length;
-    const glm::vec3 a = armPointAt(body, side, innerStart);
-    const glm::vec3 b = armPointAt(body, side, innerEnd);
+    const glm::vec3 a = armPointAt(body, side, innerStart) + outward;
+    const glm::vec3 b = armPointAt(body, side, innerEnd) + outward;
     const glm::vec3 mid = (a + b) * 0.5f;
     const float halfLen = std::max(0.02f, glm::length(b - a) * 0.5f);
     const float rA = std::max(0.01f, outerRadiusAt(innerStart) -
@@ -586,7 +621,7 @@ ComponentResult buildSleeve(const BuildContext& ctx,
                       quatAlignY(b - a), ctx.style, group, region, bone, true,
                       0.004f);
     // Extend the terminal cavity beyond the sleeve opening.
-    const glm::vec3 endPoint = armPointAt(body, side, length);
+    const glm::vec3 endPoint = armPointAt(body, side, length) + outward;
     const glm::vec3 dir = glm::length(b - a) > 1.0e-4f
                               ? glm::normalize(b - a)
                               : glm::vec3(0.0f, -1.0f, 0.0f);
@@ -636,21 +671,25 @@ ComponentResult buildLeg(const BuildContext& ctx,
     upperLen = glm::length(knee - hip);
     const float lowerLen = glm::length(ankle - knee);
     const float totalLen = std::max(upperLen + lowerLen, 0.12f);
-    const float length = std::clamp(comp.parameter("length", totalLen - 0.02f),
-                                    0.08f, totalLen - 0.01f);
+    const float length =
+        std::clamp(comp.parameter("length", totalLen - 0.02f) *
+                       body.legLengthScale(side),
+                   0.08f, totalLen - 0.01f);
     const float widthScale = std::max(0.3f, comp.parameter("widthScale", 1.0f));
     const float hemScale = std::max(0.4f, comp.parameter("hemScale", 1.0f));
     const float thighScale = std::max(0.4f, comp.parameter("thighScale", 1.0f));
     const float thickness = fit.fabricThickness;
     const float sign = side == 0 ? 1.0f : -1.0f;
+    const float limbVolumeScale =
+        std::clamp(body.muscleVolume[side], 0.8f, 1.3f);
     auto baseRadiusAt = [&](float distance) {
         if (distance <= upperLen) {
             const float u = clamp01(distance / std::max(upperLen, 1.0e-4f));
-            return lerp(0.084f * thighScale, 0.060f, u);
+            return lerp(0.084f * thighScale, 0.060f, u) * limbVolumeScale;
         }
         const float u = clamp01((distance - upperLen) /
                                 std::max(lowerLen, 1.0e-4f));
-        return lerp(0.060f, 0.046f, u);
+        return lerp(0.060f, 0.046f, u) * limbVolumeScale;
     };
     auto clearanceAt = [&](float distance) {
         if (distance <= upperLen) {
@@ -943,26 +982,18 @@ ComponentResult buildCutComponent(const BuildContext& ctx,
                      CharacterRegion::Neck, CharacterBoneId::Neck, true,
                      0.006f);
         const float frontDrop = std::max(0.0f, comp.parameter("frontDrop", 0.0f));
-        if (frontDrop > 0.004f) {
-            addEllipsoid(result.subtractive,
-                         glm::vec3(0.0f, topY - frontDrop * 0.35f,
-                                   (parentAnchor ? parentAnchor->topHalfDepth
-                                                 : halfDepth) * 0.72f),
-                         glm::vec3(halfWidth * 0.62f,
-                                   frontDrop * 0.52f + 0.025f,
-                                   std::max(0.03f, halfDepth * 0.75f)),
-                         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, 0u,
-                         CharacterRegion::Neck, CharacterBoneId::Neck, true,
-                         0.006f);
-        }
         const float backDrop = std::max(0.0f, comp.parameter("backDrop", 0.0f));
-        if (backDrop > 0.004f) {
+        if (frontDrop > 0.004f || backDrop > 0.004f) {
+            const bool useFront = frontDrop >= backDrop;
+            const float drop = useFront ? frontDrop : backDrop;
+            const float depthSign = useFront ? 1.0f : -1.0f;
             addEllipsoid(result.subtractive,
-                         glm::vec3(0.0f, topY - backDrop * 0.3f,
-                                   -(parentAnchor ? parentAnchor->topHalfDepth
-                                                  : halfDepth) * 0.68f),
-                         glm::vec3(halfWidth * 0.55f, backDrop * 0.5f + 0.02f,
-                                   0.04f),
+                         glm::vec3(0.0f, topY - drop * 0.35f,
+                                   depthSign *
+                                       (parentAnchor ? parentAnchor->topHalfDepth
+                                                     : halfDepth) * 0.70f),
+                         glm::vec3(halfWidth * 0.62f, drop * 0.52f + 0.025f,
+                                   std::max(0.03f, halfDepth * 0.75f)),
                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, 0u,
                          CharacterRegion::Neck, CharacterBoneId::Neck, true,
                          0.006f);
@@ -1001,11 +1032,18 @@ ComponentResult buildShoeSole(const BuildContext& ctx,
                               uint32_t group) {
     ComponentResult result;
     const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
     const float ankleX = body.ankle[side].x;
     const float ankleY = body.ankle[side].y;
-    const float soleHeight = std::max(0.012f, comp.parameter("soleHeight", 0.030f));
-    const float length = std::max(0.15f, comp.parameter("length", 0.265f));
-    const float width = std::max(0.065f, comp.parameter("width", 0.100f));
+    const float footPad = std::max(0.0f, fit.hemClearance) + fit.fabricThickness;
+    const float soleHeight = std::max(0.012f,
+        comp.parameter("soleHeight", 0.030f) + fit.fabricThickness * 1.5f);
+    const float footLengthScale = body.footLength[side] / 0.26f;
+    const float footWidthScale = body.footWidth[side] / 0.10f;
+    const float length = std::max(0.12f,
+        comp.parameter("length", 0.265f) * footLengthScale + 2.0f * footPad);
+    const float width = std::max(0.055f,
+        comp.parameter("width", 0.100f) * footWidthScale + 2.0f * footPad);
     const float heelHeight = std::max(0.0f, comp.parameter("heelHeight", 0.0f));
     const float baseY = std::max(0.0f, ankleY - 0.08f);
     const CharacterRegion region =
@@ -1042,15 +1080,20 @@ ComponentResult buildShoeUpper(const BuildContext& ctx,
                                uint32_t group) {
     ComponentResult result;
     const BodyRef& body = ctx.body;
+    const GarmentFitParameters& fit = ctx.fit;
+    const float footPad = std::max(0.0f, fit.hemClearance) + fit.fabricThickness;
     const float ankleX = body.ankle[side].x;
     const float ankleY = body.ankle[side].y;
-    const float soleHeight = std::max(0.012f, comp.parameter("soleHeight", 0.030f));
-    const float length = std::max(0.15f, comp.parameter("length", 0.265f));
-    const float width = std::max(0.065f, comp.parameter("width", 0.100f));
+    const float soleHeight = std::max(0.012f,
+        comp.parameter("soleHeight", 0.030f) + fit.fabricThickness * 1.5f);
+    const float footLengthScale = body.footLength[side] / 0.26f;
+    const float footWidthScale = body.footWidth[side] / 0.10f;
+    const float length = std::max(0.12f,
+        comp.parameter("length", 0.265f) * footLengthScale + 2.0f * footPad);
+    const float width = std::max(0.055f,
+        comp.parameter("width", 0.100f) * footWidthScale + 2.0f * footPad);
     const float baseY = std::max(0.0f, ankleY - 0.08f);
     const float topBase = baseY + soleHeight;
-    const float outerTop = topBase;
-    (void)outerTop;
     const CharacterRegion region =
         side == 0 ? CharacterRegion::LeftFoot : CharacterRegion::RightFoot;
     const CharacterBoneId bone =
@@ -1071,6 +1114,13 @@ ComponentResult buildShoeUpper(const BuildContext& ctx,
     }
     addSweptTube(result.additive, positions, radii, glm::vec3(0.0f, 1.0f, 0.0f),
                  2.4f, 0.45f, ctx.style, group, region, bone);
+    // Inner foot cavity so the upper is a real hollow shell around the foot.
+    addEllipsoid(result.subtractive,
+                 glm::vec3(ankleX, topBase + 0.036f,
+                           body.ankle[side].z + length * 0.075f),
+                 glm::vec3(width * 0.44f, 0.038f, length * 0.35f),
+                 glm::quat(1.0f, 0.0f, 0.0f, 0.0f), ctx.style, group, region,
+                 bone, true, 0.006f);
     // Ankle opening cut at the heel/top so the foot/ankle can enter.
     addEllipsoid(result.subtractive,
                  glm::vec3(ankleX, topBase + 0.075f,
@@ -1097,7 +1147,9 @@ ComponentResult buildShoeShaft(const BuildContext& ctx,
     const GarmentFitParameters& fit = ctx.fit;
     const float ankleX = body.ankle[side].x;
     const float ankleY = body.ankle[side].y;
-    const float shaftHeight = std::max(0.08f, comp.parameter("height", 0.18f));
+    const float heightScale = std::clamp(body.prop.height / 1.75f, 0.7f, 1.35f);
+    const float shaftHeight =
+        std::max(0.08f, comp.parameter("height", 0.18f) * heightScale);
     const float topY = ankleY + shaftHeight;
     const float bottomY = std::max(0.02f, ankleY - 0.05f);
     const float thickness = fit.fabricThickness;
@@ -1279,8 +1331,11 @@ ComponentResult buildGloveHand(const BuildContext& ctx,
     const GarmentFitParameters& fit = ctx.fit;
     const glm::vec3 wrist = body.wrist[side];
     const float thickness = fit.fabricThickness;
-    const float width = std::max(0.06f, comp.parameter("width", 0.086f));
-    const float length = std::max(0.12f, comp.parameter("length", 0.185f));
+    const float heightScale = std::clamp(body.prop.height / 1.75f, 0.75f, 1.3f);
+    const float width =
+        std::max(0.06f, comp.parameter("width", 0.086f) * heightScale);
+    const float length =
+        std::max(0.12f, comp.parameter("length", 0.185f) * heightScale);
     const float clearance = fit.forearmClearance;
     const CharacterRegion region =
         side == 0 ? CharacterRegion::LeftHand : CharacterRegion::RightHand;
@@ -1508,12 +1563,20 @@ GarmentGeometryTemplate GarmentGeometryBuilder::build(
     const GarmentDefinition& definition, const CharacterSkeleton& skeleton,
     const BodyProportions& proportions, const GarmentFitParameters& fit,
     std::string* error) {
+    return build(definition,
+                 GarmentBodyMeasurements::fromRestPose(skeleton, proportions),
+                 fit, error);
+}
+
+GarmentGeometryTemplate GarmentGeometryBuilder::build(
+    const GarmentDefinition& definition,
+    const GarmentBodyMeasurements& measurements,
+    const GarmentFitParameters& fit, std::string* error) {
     GarmentGeometryTemplate out;
     if (!validateDefinition(definition, error)) return out;
     GarmentFitParameters sanitizedFit = fit;
     sanitizedFit.sanitize();
-    BuildContext ctx{definition, sanitizedFit,
-                     makeBodyRef(skeleton, proportions),
+    BuildContext ctx{definition, sanitizedFit, makeBodyRef(measurements),
                      CharacterMaterialStyle::Shirt};
     switch (definition.category) {
         case GarmentCategory::LowerBody:
