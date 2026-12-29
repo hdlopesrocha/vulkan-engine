@@ -60,6 +60,9 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/ecology/EcologicalEvolutionConfig.cpp \
+    src/world/ecology/EcologicalWorld.cpp \
+    src/world/ecology/EcologicalRenderSnapshot.cpp \
     src/world/environment/SurfaceFormationConfig.cpp \
     src/world/environment/SurfaceFormationField.cpp \
     src/world/erosion/ErosionConfig.cpp \

@@ -140,6 +140,7 @@ MAPFILE="$BUILD_DIR/sources.txt"
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/ecology/EcologicalEvolutionConfig.cpp \
     src/world/hydrology/HydrologyEvolutionConfig.cpp \
     src/world/hydrology/HydrologyLandscapePreset.cpp \
     src/world/geotime/GeologicalTime.cpp \
