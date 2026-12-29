@@ -30,7 +30,7 @@ live in `src/app/scenes/`.
 | `SceneContentBuilder.hpp`, `SceneCameraPose.hpp` | Generic content-builder interface (layers/handlers, impostor/foliage bindings, event listener, camera pose). |
 | `SceneType.hpp` | Registry entry (`id`, `displayName`, presentation flags, `makeBuilder`, `cameraPose`, authoritative `SceneDocument`). |
 | `SceneLightPresets.hpp/.cpp` | Applies authored lights from `.vkscene` documents. |
-| `SceneInitialEnvironmentApplicator.hpp/.cpp` | Applies `.vkscene`/`.vkanim` `initialEnvironment` blocks (weather/sky/clouds/atmosphere/wind/sun/snow/fog/lights plus dust and optional volumetric-sunlight settings; `applyDust`/`applyVolumetricSunlight` exposed for recipe replay). |
+| `SceneInitialEnvironmentApplicator.hpp/.cpp` | Applies `.vkscene`/`.vkanim` `initialEnvironment` blocks (weather/sky/clouds/atmosphere/wind/sun/snow/fog/lights plus `surfaceWater` clamped settings, dust and optional volumetric-sunlight settings; `applyDust`/`applyVolumetricSunlight` exposed for recipe replay). |
 | `document/` | `.vkscene` format/library plus the generic `SceneDocumentScene` builder (authored object interpreter, specialized view components, world component adapters). |
 | `program/` | Data-driven `.vkscene` scene program compiler/runner (`SceneProgram`, `SceneProgramScene`). |
 | `components/` | Generic terrain/biome/validation components (`HeightmapIslandTerrain`, `OpenWorldTerrain`, `LisbonTerrain`, `MadeiraTerrain`, `MadeiraCinematicScene`, `DesertBiome`, `WaterEnvironmentsScene`, `TreeLabValidationScene`) driven by document configuration. Lisbon/Madeira stamp OSM lakes as transparent prisms and paint rivers into the opaque terrain with `InlandWaterStamp::paintInlandRivers` (`riverPaint` document block). |

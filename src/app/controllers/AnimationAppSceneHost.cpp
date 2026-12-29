@@ -19,6 +19,7 @@
 #include "src/world/lighting/LightCollection.hpp"
 #include "src/world/scenes/Scene.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/SurfaceWaterSettings.hpp"
 
 namespace {
 
@@ -378,6 +379,39 @@ bool AnimationAppSceneHost::hostReset(const AnimationSceneRecipe& recipe,
             SceneInitialEnvironmentApplicator::applyVolumetricSunlight(
                 *vol, app_->settings.volumetricSunlight);
         }
+        if (const auto* surfaceWater = animationJsonMember(
+                recipe.initialEnvironment, "surfaceWater");
+            surfaceWater && surfaceWater->isObject() && app_->activeWeather_) {
+            weather::SurfaceWaterSettings& s =
+                app_->activeWeather_->surfaceWaterSettings();
+            readBool(*surfaceWater, "enabled", s.enabled);
+            readFloat(*surfaceWater, "cellSize", s.cellSize);
+            readFloat(*surfaceWater, "accumulationRate", s.accumulationRate);
+            readFloat(*surfaceWater, "evaporationRate", s.evaporationRate);
+            readFloat(*surfaceWater, "drainageRate", s.drainageRate);
+            readFloat(*surfaceWater, "retention", s.retention);
+            readFloat(*surfaceWater, "runoff", s.runoff);
+            readFloat(*surfaceWater, "flowResistance", s.flowResistance);
+            readFloat(*surfaceWater, "puddleThreshold", s.puddleThreshold);
+            readFloat(*surfaceWater, "puddleSensitivity", s.puddleSensitivity);
+            readFloat(*surfaceWater, "rippleIntensity", s.rippleIntensity);
+            readFloat(*surfaceWater, "rippleDamping", s.rippleDamping);
+            readFloat(*surfaceWater, "wetnessResponse", s.wetnessResponse);
+            readFloat(*surfaceWater, "wetnessDryingRate", s.wetnessDryingRate);
+            readFloat(*surfaceWater, "wetnessCapacity", s.wetnessCapacity);
+            readFloat(*surfaceWater, "maxDepth", s.maxDepth);
+            readFloat(*surfaceWater, "windExposure", s.windExposure);
+            float v = static_cast<float>(s.tileCells);
+            if (readFloat(*surfaceWater, "tileCells", v))
+                s.tileCells = static_cast<int>(std::lround(v));
+            v = static_cast<float>(s.poolTilesX);
+            if (readFloat(*surfaceWater, "poolTilesX", v))
+                s.poolTilesX = static_cast<int>(std::lround(v));
+            v = static_cast<float>(s.poolTilesZ);
+            if (readFloat(*surfaceWater, "poolTilesZ", v))
+                s.poolTilesZ = static_cast<int>(std::lround(v));
+            weather::clampSurfaceWaterSettings(s);
+        }
     } else if (app_->activeWeather_) {
         app_->activeWeather_->setEnabled(true);
         app_->activeWeather_->applyImmediately();
@@ -569,6 +603,17 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
                                                const geojson::Value& parameters,
                                                std::string* error) {
     if (brushId.empty()) return fail(error, "brush id is empty");
+    // Animation brush records also feed the real selected-brush preview entry
+    // so offline/recorded brush commands display the same SDF volume and
+    // composite program that the apply path uses. Continuous
+    // brush.preview.* tracks can then animate transform/material/opacity.
+    auto syncPreviewEntry = [&](const BrushEntry& previewEntry) {
+        if (!app_) return;
+        if (app_->brushManager.entries.empty()) app_->brushManager.addEntry();
+        app_->brushManager.selectedIndex = 0;
+        if (BrushEntry* selected = app_->brushManager.getSelectedEntry())
+            *selected = previewEntry;
+    };
     if (operation == "create") {
         if (brushes_.count(brushId))
             return fail(error, "brush already exists: " + brushId);
@@ -580,6 +625,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         if (!brushEntryFromJson(*entryJson, entry, &parseError))
             return fail(error, "CreateBrush entry invalid: " + parseError);
         brushes_[brushId] = entry;
+        syncPreviewEntry(entry);
         return true;
     }
     auto it = brushes_.find(brushId);
@@ -598,6 +644,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         if (!brushEntryFromJson(merged, updated, &parseError))
             return fail(error, "EditBrush patch invalid: " + parseError);
         entry = updated;
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "move") {
@@ -605,6 +652,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         if (readVec3(animationJsonMember(parameters, "position"), position) ||
             readVec3(animationJsonMember(parameters, "translate"), position)) {
             entry.translate = position;
+            syncPreviewEntry(entry);
             return true;
         }
         glm::vec3 delta;
@@ -612,6 +660,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
             !readVec3(animationJsonMember(parameters, "offset"), delta))
             return fail(error, "MoveBrush requires valid vec3 position/delta");
         entry.translate += delta;
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "rotate") {
@@ -620,6 +669,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         if (!rot) rot = animationJsonMember(parameters, "rot");
         if (readQuat(rot, q)) {
             entry.rot = glm::normalize(q);
+            syncPreviewEntry(entry);
             return true;
         }
         float yaw = entry.yaw, pitch = entry.pitch, roll = entry.roll;
@@ -642,6 +692,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         const glm::quat qp = glm::angleAxis(glm::radians(pitch), glm::vec3(1, 0, 0));
         const glm::quat qr = glm::angleAxis(glm::radians(roll), glm::vec3(0, 0, 1));
         entry.rot = glm::normalize(qy * qp * qr);
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "scale") {
@@ -650,12 +701,14 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
             if (scale.x <= 0.0f || scale.y <= 0.0f || scale.z <= 0.0f)
                 return fail(error, "ScaleBrush scale must be positive");
             entry.scale = scale;
+            syncPreviewEntry(entry);
             return true;
         }
         float factor = 0.0f;
         if (!readFloat(parameters, "factor", factor) || factor <= 0.0f)
             return fail(error, "ScaleBrush requires vec3 scale or positive factor");
         entry.scale *= factor;
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "set_operation") {
@@ -681,6 +734,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
             entry.targetLayer = static_cast<int>(std::llround(d));
         if (animationJsonReadNumber(parameters, "materialIndex", d))
             entry.materialIndex = static_cast<int>(std::llround(d));
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "set_falloff") {
@@ -693,6 +747,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         readFloat(parameters, "effectFrequency", entry.effectFrequency);
         readFloat(parameters, "effectThreshold", entry.effectThreshold);
         readFloat(parameters, "effectCellSize", entry.effectCellSize);
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "set_material") {
@@ -706,6 +761,7 @@ bool AnimationAppSceneHost::hostBrushOperation(const std::string& operation,
         std::string path;
         if (animationJsonReadString(parameters, "svgPath", path)) entry.svgPath = path;
         readBool(parameters, "useSecondarySdf", entry.useSecondarySdf);
+        syncPreviewEntry(entry);
         return true;
     }
     if (operation == "apply") {

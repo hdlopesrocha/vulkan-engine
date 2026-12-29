@@ -18,8 +18,12 @@ builder. Include the owning header directly.
 Generic object, `test-shape` and `procedural-texture-lab` stamping uses
 `sceneConfiguration.painterScale` as the triplanar UV scale, with a `1.0`
 fallback (real-world one texture cycle per metre). Every built-in scene except
-Main authors `1.0`; Main keeps its historical `0.01` (100 m cycle) in
-`HeightmapIslandTerrain`/`InfiniteTerrainListener`/`GlobalTrees`.
+Main (implicit historical `0.01` in `HeightmapIslandTerrain`/
+`InfiniteTerrainListener`/`GlobalTrees`) and `brush-showcase` (`0.1`, 10 m
+cycle for its authored 8-50 m objects) authors `1.0`. `MyApp::applyBrushEventToLayer`
+reads the active scene document's `painterScale` for brush rewrites. The
+`initialEnvironment` applicator also parses `surfaceWater` (enabled and
+clamped `SurfaceWaterSettings` fields).
 
 Object records in `objects` support `shape` = `box`, `sphere`/`ellipsoid`
 (radius or radii), `capsule`, `taperedCapsule` (radiusA/radiusB), `cylinder`

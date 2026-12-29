@@ -43,6 +43,7 @@
 #include "src/core/character/FacialExpression.hpp"
 #include "src/core/character/PosePreset.hpp"
 #include "src/app/controllers/MadeiraCinematicProject.hpp"
+#include "src/app/controllers/BrushShowcaseProject.hpp"
 #include "src/app/controllers/StadiumHumanWalkProject.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
@@ -1767,6 +1768,15 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
                     : static_cast<const BrushPainter&>(simpleBrush);
 
     Simplifier simplifier(0.05f);
+    // Match the active authored scene's triplanar texel frequency so brush
+    // edits keep the same texture scale as the base terrain. Documents without
+    // an explicit painterScale keep the historical 0.01 (100 m) cycle.
+    float painterScale = 0.01f;
+    if (sceneManager_ && sceneManager_->tabCount() > 0) {
+        if (const auto& document = sceneManager_->activeTab().document())
+            painterScale = document->configFloat("painterScale", 0.01f);
+    }
+    const glm::vec2 brushUvScale(painterScale);
     // The tetrahedron's sampled field needs a finer octree lattice than the
     // widget default to represent its beveled edges; other primitives keep the
     // user's Min Size unchanged.
@@ -1775,7 +1785,7 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
     auto applyEntry = [&](SignedDistanceFunction& sourceFunc) {
         if (!sampled.useInterpolation) {
             applyBrushWithEffect(sampled, sourceFunc, octree, brushOp, model, brush, simplifier,
-                                 updateHandler, deleteHandler);
+                                 updateHandler, deleteHandler, brushUvScale);
             return;
         }
 
@@ -1789,7 +1799,7 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
             InterpolatedDistanceFunction mixed(sourceFunc, targetFunc,
                                                sampled.interpolationFactor, model, sampled.minSize);
             applyBrushWithEffect(sampled, mixed, octree, brushOp, model, brush, simplifier,
-                                 updateHandler, deleteHandler);
+                                 updateHandler, deleteHandler, brushUvScale);
             mixedApplied = true;
         };
         forEachBrushSDF(target, targetModel, targetSweepStart, target.minSize,
@@ -1797,7 +1807,7 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
         if (!mixedApplied) {
             // Invalid target SDF (e.g. an unreadable SVG): keep the source.
             applyBrushWithEffect(sampled, sourceFunc, octree, brushOp, model, brush, simplifier,
-                                 updateHandler, deleteHandler);
+                                 updateHandler, deleteHandler, brushUvScale);
         }
     };
     BoundingSphere compositeBounds;
@@ -1810,7 +1820,7 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
             CompositeBrushSdf compositeFunc(entry.composite, &loadSvgShapeCached);
             compositeBounds = compositeFunc.bounds();
             applyBrushWithEffect(sampled, compositeFunc, octree, brushOp, model, brush,
-                                 simplifier, updateHandler, deleteHandler);
+                                 simplifier, updateHandler, deleteHandler, brushUvScale);
         } else {
             std::cerr << "[applyBrushEventToLayer] invalid composite brush, skipping"
                       << std::endl;
@@ -7072,6 +7082,8 @@ void MyApp::checkAnimationAutoTest() {
             wantedType = scene::kFootballStadiumType;
         else if (MadeiraCinematicProject::isAutotestMode(mode))
             wantedType = scene::kMadeiraRiverCinematicType;
+        else if (BrushShowcaseProject::isAutotestMode(mode))
+            wantedType = scene::kBrushShowcaseType;
         else if (HumanAnatomyValidationProject::isAutotestMode(mode))
             wantedType = HumanAnatomyValidationProject::kSceneTypeId;
         else if (HumanLocomotionValidationProject::isAutotestMode(mode))
@@ -7253,6 +7265,7 @@ void MyApp::startPendingAnimationAutoTest() {
          HumanSocialInteractionValidationProject::isAutotestMode(mode) ||
          HumanVoiceSpeechValidationProject::isAutotestMode(mode) ||
          MadeiraCinematicProject::isAutotestMode(mode) ||
+         BrushShowcaseProject::isAutotestMode(mode) ||
          StadiumHumanWalkProject::isAutotestMode(mode))
             ? SettingsDocument::loadActive().animationOutputDirectory()
             : "animation_autotest");
@@ -9071,6 +9084,101 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] matrix_sphere startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (BrushShowcaseProject::isAutotestMode(mode)) {
+        const scene::SceneType* type =
+            sceneTypes_.find(scene::kBrushShowcaseType);
+        if (!type || !type->document) {
+            std::cout << "[AnimationStudioTest] brush showcase scene document "
+                         "missing from registry (expected "
+                      << BrushShowcaseProject::kSceneFileName << ")\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        const uint32_t showcaseW = static_cast<uint32_t>(std::max(
+            16, envInt("VULKAN_ANIMATION_WIDTH",
+                       BrushShowcaseProject::kDefaultWidth)));
+        const uint32_t showcaseH = static_cast<uint32_t>(std::max(
+            16, envInt("VULKAN_ANIMATION_HEIGHT",
+                       BrushShowcaseProject::kDefaultHeight)));
+        RenderSettings rs =
+            BrushShowcaseProject::defaultRenderSettings(outDir);
+        rs.width = showcaseW;
+        rs.height = showcaseH;
+        rs.resume = envInt("VULKAN_ANIMATION_RESUME", 0) != 0;
+        rs.overwriteExisting = !rs.resume;
+        applyPreviewOverride(rs);
+        const std::string scenePath =
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene,
+                BrushShowcaseProject::kSceneFileName);
+        std::string buildError;
+        AnimationProject built = BrushShowcaseProject::buildProjectFromAssets(
+            scenePath, type->document.get(), rs,
+            BrushShowcaseProject::kNarrationManifestPath, &buildError);
+        if (built.sequences.empty()) {
+            std::cout << "[AnimationStudioTest] brush showcase project build "
+                         "failed: " << buildError << "\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        animationStudio_->project() = std::move(built);
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string projectPath;
+        if (!saveAnimationAutoTestProject(
+                animationStudio_->project(),
+                BrushShowcaseProject::kProjectFileName, &projectPath,
+                &saveErr)) {
+            std::cout << "[AnimationStudioTest] brush showcase save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::string srtError;
+        const std::string srtOut =
+            (std::filesystem::path(outDir) /
+             BrushShowcaseProject::kSrtFileName).string();
+        if (!BrushShowcaseProject::writeSrt(
+                animationStudio_->project(), srtOut, &srtError)) {
+            std::cout << "[AnimationStudioTest] brush showcase SRT failed: "
+                      << srtError << std::endl;
+        }
+        const std::filesystem::path projectDir =
+            std::filesystem::path(projectPath).parent_path();
+        if (!projectDir.empty()) {
+            BrushShowcaseProject::writeSrt(
+                animationStudio_->project(),
+                (projectDir / BrushShowcaseProject::kSrtFileName).string(),
+                nullptr);
+        }
+        std::cout << "[AnimationStudioTest] saved recipe project: "
+                  << projectPath
+                  << " frames="
+                  << static_cast<int>(std::ceil(
+                         animationStudio_->project().durationSeconds *
+                         BrushShowcaseProject::kFrameRate -
+                         1.0e-7))
+                  << " fps=" << BrushShowcaseProject::kFrameRate
+                  << " duration="
+                  << animationStudio_->project().durationSeconds
+                  << " scene=" << scenePath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] brush_showcase startRender "
+                         "failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

@@ -118,7 +118,7 @@ pitch-SDF readiness, builds/saves `stadium_human_walk_8s.vkanim` (default
 ## Validation
 
 - `scripts/test_stadium_human_walk.sh` — **91 checks, 0 failures**.
-- `scripts/test_scene_documents.sh` — **426 checks, 0 failures** (37 built-in
+- `scripts/test_scene_documents.sh` — **436 checks, 0 failures** (38 built-in
   scene documents including `football-stadium-human-walk`).
 - `scripts/test_human_character.sh` — **1,738 checks, 0 failures** (shared
   `appendGaitTracks` refactor preserves the 4 s 150-track walk project).

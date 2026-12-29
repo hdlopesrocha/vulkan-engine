@@ -14,12 +14,15 @@ that mirror algorithm constants are explicitly listed as metadata in
 Diorama tree crowns can be authored as `sceneConfiguration.leafCanopies`
 entries (`center`, `radii`, optional `shape`/`density`/`color`), which
 `SdfVegetationSceneBuilder` renders as wind-reactive SDF leaf clusters.
-All built-in scenes except `main.vkscene` explicitly author
-`sceneConfiguration.painterScale = 1.0`, the real-world convention of one
-triplanar texture cycle per metre (`OpenWorldTerrainConfig::kTextureUvScale`).
-`main.vkscene` keeps its historical 0.01 (100 m cycle) implicit inside
-`HeightmapIslandTerrain`, `InfiniteTerrainListener` and `GlobalTrees`, and does
-not author a `painterScale` field.
+All built-in scenes except `main.vkscene` and `brush-showcase.vkscene`
+explicitly author `sceneConfiguration.painterScale = 1.0`, the real-world
+convention of one triplanar texture cycle per metre
+(`OpenWorldTerrainConfig::kTextureUvScale`). `main.vkscene` keeps its historical
+0.01 (100 m cycle) implicit inside `HeightmapIslandTerrain`,
+`InfiniteTerrainListener` and `GlobalTrees`, and does not author a
+`painterScale` field. `brush-showcase.vkscene` authors `0.1` (10 m cycle) for
+its compact 8-50 m authored brush-landscape objects and the brush edits painted
+onto them.
 
 A `.vkscene` file is a deterministic JSON scene recipe (`format:
 "vulkan-scene"`, `version: 1`). It never stores octree nodes, topology,
@@ -51,6 +54,7 @@ Files:
 | `surface-water-weather.vkscene` | Thunderstorm / surface-water validation scene: flat base, shallow inclined slab, steep slope, carved concave bowl, V-valley drainage channel, multiple material slots and reflective props across multiple chunks/LODs. |
 | `water-environments.vkscene` | Water rendering overhaul validation scene (`water-environments`): nine authored environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough sea, river with rocks, estuary, sheltered lagoon, waterfall and rapids) with nine camera presets (`VULKAN_WATER_ENV_VIEW=0..8`, named views) and suggested profiles rendered via `VULKAN_WATER_PROFILE`/UI. |
 | `tree-lab-validation.vkscene` | Tree Lab botanical validation scene (`tree-lab-validation`): full 30-species × five-stage catalogue manifest (150 entries) and seven camera presets (`front`, `side`, `three-quarter`, `closeup-trunk`, `closeup-foliage`, `closeup-root`, `crown-silhouette`). `TreeLabValidationScene` builds the selected species' five stages on dedicated layers from `assets/trees/library/**` and `assets/models/trees/library/**`; select with `VULKAN_TREE_VALIDATION_SPECIES/_STAGE/_VIEW` (`VULKAN_GENERATE_SCENE=tree-lab-validation` or `VULKAN_SCENE=../assets/scenes/tree-lab-validation.vkscene`). |
+| `brush-showcase.vkscene` | `brush-showcase` (38th built-in scene, category `Cinematics`): 18 authored SDF landscape objects (valley floor, cliffs, ridge, terraces, shelves, outcrops, boulders), warm four-light rig, afternoon sky/clouds/atmosphere/wind/sun, `painterScale` 0.1, `surfaceWater.enabled=false`, disabled `weatherProfile` driver and enabled SDF grass; companion project `assets/animations/brush_showcase.vkanim`; see `docs/specs/brush-showcase.md`. |
 | `surface-mapping.vkscene` | Five mapping test objects sharing one material |
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |

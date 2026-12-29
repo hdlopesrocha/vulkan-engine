@@ -17,6 +17,7 @@
 #include "src/world/weather/DustSettings.hpp"
 #include "src/world/weather/VolumetricSunlightSettings.hpp"
 #include "src/world/weather/WindSettings.hpp"
+#include "src/world/weather/SurfaceWaterSettings.hpp"
 
 namespace {
 
@@ -188,6 +189,37 @@ void applySnow(weather::SnowSettings& snow, const geojson::Value& block) {
     readNumber(block, "freezeTempC", snow.freezeTempC);
     readNumber(block, "slopeStart", snow.slopeStart);
     readNumber(block, "slopeFull", snow.slopeFull);
+}
+
+void applySurfaceWater(weather::SurfaceWaterSettings& settings,
+                       const geojson::Value& block) {
+    readBool(block, "enabled", settings.enabled);
+    readNumber(block, "cellSize", settings.cellSize);
+    readNumber(block, "accumulationRate", settings.accumulationRate);
+    readNumber(block, "evaporationRate", settings.evaporationRate);
+    readNumber(block, "drainageRate", settings.drainageRate);
+    readNumber(block, "retention", settings.retention);
+    readNumber(block, "runoff", settings.runoff);
+    readNumber(block, "flowResistance", settings.flowResistance);
+    readNumber(block, "puddleThreshold", settings.puddleThreshold);
+    readNumber(block, "puddleSensitivity", settings.puddleSensitivity);
+    readNumber(block, "rippleIntensity", settings.rippleIntensity);
+    readNumber(block, "rippleDamping", settings.rippleDamping);
+    readNumber(block, "wetnessResponse", settings.wetnessResponse);
+    readNumber(block, "wetnessDryingRate", settings.wetnessDryingRate);
+    readNumber(block, "wetnessCapacity", settings.wetnessCapacity);
+    readNumber(block, "maxDepth", settings.maxDepth);
+    readNumber(block, "windExposure", settings.windExposure);
+    float value = static_cast<float>(settings.tileCells);
+    if (readNumber(block, "tileCells", value))
+        settings.tileCells = static_cast<int>(std::lround(value));
+    value = static_cast<float>(settings.poolTilesX);
+    if (readNumber(block, "poolTilesX", value))
+        settings.poolTilesX = static_cast<int>(std::lround(value));
+    value = static_cast<float>(settings.poolTilesZ);
+    if (readNumber(block, "poolTilesZ", value))
+        settings.poolTilesZ = static_cast<int>(std::lround(value));
+    weather::clampSurfaceWaterSettings(settings);
 }
 
 void applySun(lighting::DirectionalLight* sun, const geojson::Value& block) {
@@ -369,6 +401,12 @@ void SceneInitialEnvironmentApplicator::apply(
     if (const geojson::Value* snowBlock = documentJsonMember(block, "snow");
         snowBlock && snowBlock->isObject()) {
         applySnow(weatherSystem.snowSettings(), *snowBlock);
+    }
+    if (const geojson::Value* surfaceWaterBlock =
+            documentJsonMember(block, "surfaceWater");
+        surfaceWaterBlock && surfaceWaterBlock->isObject()) {
+        applySurfaceWater(weatherSystem.surfaceWaterSettings(),
+                          *surfaceWaterBlock);
     }
     if (const geojson::Value* dustBlock = documentJsonMember(block, "dust");
         dustBlock && dustBlock->isObject()) {

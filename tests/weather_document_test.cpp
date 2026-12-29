@@ -494,9 +494,18 @@ void testSceneWeatherIntegration() {
     SceneDocumentLibrary scenes;
     std::string error;
     check(scenes.loadBuiltins(&error), "scene document library loads: " + error);
-    check(scenes.documents().size() == 37, "37 built-in scenes loaded");
+    check(scenes.documents().size() == 38, "38 built-in scenes loaded");
     bool allDefaultClimate = true;
+    bool showcaseDriverDisabled = false;
     for (const SceneDocument& document : scenes.documents()) {
+        if (document.sceneType == "brush-showcase") {
+            showcaseDriverDisabled =
+                document.weatherProfile.profileId == "mediterranean" &&
+                !document.weatherProfile.enabled &&
+                nearf(document.weatherSimulation.dayDurationMinutes, 24.0) &&
+                nearf(document.weatherSimulation.simulationSpeed, 1.0);
+            continue;
+        }
         if (document.weatherProfile.profileId != "mediterranean" ||
             !document.weatherProfile.enabled ||
             !nearf(document.weatherSimulation.dayDurationMinutes, 24.0) ||
@@ -504,7 +513,9 @@ void testSceneWeatherIntegration() {
             allDefaultClimate = false;
     }
     check(allDefaultClimate,
-          "all existing built-in scenes default to Mediterranean and 24-minute day");
+          "all existing built-in scenes except brush-showcase default to Mediterranean and 24-minute day");
+    check(showcaseDriverDisabled,
+          "brush-showcase keeps Mediterranean config but disables the weather-profile driver for explicit tracks");
 
     SceneDocument custom;
     custom.name = "Weather Scene";

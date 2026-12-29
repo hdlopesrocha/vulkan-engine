@@ -57,8 +57,8 @@ void testBuiltins() {
     std::string error;
     check(library.loadBuiltins(&error), "built-in scene document library loads");
     if (!error.empty()) std::fprintf(stderr, "library error: %s\n", error.c_str());
-    check(library.documents().size() == 37,
-          "37 built-in .vkscene documents loaded (" +
+    check(library.documents().size() == 38,
+          "38 built-in .vkscene documents loaded (" +
               std::to_string(library.documents().size()) + ")");
 
     const std::set<std::string> expected = {
@@ -75,7 +75,7 @@ void testBuiltins() {
         "human-environment-interaction-validation",
         "human-social-interaction-validation",
         "tree-lab-validation", "volumetric-sunlight",
-        "matrix-sphere", "water-environments"};
+        "matrix-sphere", "water-environments", "brush-showcase"};
     for (const std::string& type : expected) {
         const SceneDocument* document = library.findByType(type);
         check(document != nullptr, "built-in scene document present: " + type);
@@ -106,10 +106,18 @@ void testBuiltins() {
 
     bool allBuiltinsRealWorldScale = true;
     bool mainKeepsLegacyScale = false;
+    bool showcaseTerrainScale = false;
     for (const SceneDocument& document : library.documents()) {
         const geojson::Value* painter = document.configMember("painterScale");
         if (document.sceneType == "main") {
             mainKeepsLegacyScale = painter == nullptr;
+            continue;
+        }
+        if (document.sceneType == "brush-showcase") {
+            // 10 m triplanar cycle tuned for the showcase's 8-50 m authored
+            // brush-landscape objects and the brush edits painted onto them.
+            showcaseTerrainScale = painter && documentJsonIsFiniteNumber(*painter) &&
+                nearf(static_cast<float>(painter->number), 0.1f);
             continue;
         }
         if (!painter || !documentJsonIsFiniteNumber(*painter) ||
@@ -117,9 +125,11 @@ void testBuiltins() {
             allBuiltinsRealWorldScale = false;
     }
     check(allBuiltinsRealWorldScale,
-          "every built-in scene except main authors sceneConfiguration.painterScale 1.0");
+          "every built-in scene except main/brush-showcase authors sceneConfiguration.painterScale 1.0");
     check(mainKeepsLegacyScale,
           "main keeps its implicit historical 0.01 painterScale (100 m cycle)");
+    check(showcaseTerrainScale,
+          "brush-showcase authors 0.1 painterScale (10 m cycle) for its authored landscape");
 
     const SceneDocument* main = library.findByType("main");
     if (main) {

@@ -1,0 +1,405 @@
+{
+  "durationSeconds": 2.5054807865813054,
+  "sampleRate": 48000,
+  "language": "en",
+  "alignmentSource": "phoneme-timing",
+  "confidence": 1,
+  "phonemes": [
+    {
+      "phoneme": "SIL",
+      "startTime": 0,
+      "duration": 0.045,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "EH",
+      "startTime": 0.045,
+      "duration": 0.15385488060689154,
+      "stress": 1,
+      "language": "en"
+    },
+    {
+      "phoneme": "V",
+      "startTime": 0.19885488060689155,
+      "duration": 0.09070295098416598,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "ER",
+      "startTime": 0.2895578315910575,
+      "duration": 0.1303854920397386,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "IY",
+      "startTime": 0.4199433236307961,
+      "duration": 0.1303854920397386,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "SIL",
+      "startTime": 0.5503288156705347,
+      "duration": 0.022,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "CH",
+      "startTime": 0.5723288156705347,
+      "duration": 0.0850340165476556,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "AE",
+      "startTime": 0.6573628322181904,
+      "duration": 0.15385488060689154,
+      "stress": 1,
+      "language": "en"
+    },
+    {
+      "phoneme": "NG",
+      "startTime": 0.8112177128250819,
+      "duration": 0.08163265588574938,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "SIL",
+      "startTime": 0.8928503687108313,
+      "duration": 0.022,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "IH",
+      "startTime": 0.9148503687108314,
+      "duration": 0.15385488060689154,
+      "stress": 1,
+      "language": "en"
+    },
+    {
+      "phoneme": "Z",
+      "startTime": 1.068705249317723,
+      "duration": 0.09070295098416598,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "SIL",
+      "startTime": 1.1594082003018888,
+      "duration": 0.022,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "AH",
+      "startTime": 1.1814082003018889,
+      "duration": 0.15385488060689154,
+      "stress": 1,
+      "language": "en"
+    },
+    {
+      "phoneme": "SIL",
+      "startTime": 1.3352630809087804,
+      "duration": 0.022,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "R",
+      "startTime": 1.3572630809087805,
+      "duration": 0.07369614767463487,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "IY",
+      "startTime": 1.4309592285834154,
+      "duration": 0.15385488060689154,
+      "stress": 1,
+      "language": "en"
+    },
+    {
+      "phoneme": "L",
+      "startTime": 1.584814109190307,
+      "duration": 0.07369614767463487,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "SIL",
+      "startTime": 1.658510256864942,
+      "duration": 0.022,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "S",
+      "startTime": 1.680510256864942,
+      "duration": 0.09070295098416598,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "T",
+      "startTime": 1.7712132078491079,
+      "duration": 0.06235827880161411,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "R",
+      "startTime": 1.833571486650722,
+      "duration": 0.07369614767463487,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "AA",
+      "startTime": 1.907267634325357,
+      "duration": 0.15385488060689154,
+      "stress": 1,
+      "language": "en"
+    },
+    {
+      "phoneme": "K",
+      "startTime": 2.0611225149322485,
+      "duration": 0.06235827880161411,
+      "stress": 0,
+      "language": "en"
+    },
+    {
+      "phoneme": "SIL",
+      "startTime": 2.1234807937338624,
+      "duration": 0.34199999284744265,
+      "stress": 0,
+      "language": "en"
+    }
+  ],
+  "visemes": [
+    {
+      "viseme": "silence",
+      "startTime": 0,
+      "duration": 0.045,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "wide",
+      "startTime": 0.045,
+      "duration": 0.15385488060689154,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "labiodental",
+      "startTime": 0.19885488060689155,
+      "duration": 0.09070295098416598,
+      "weight": 1,
+      "coarticulation": 0.30000001192092896
+    },
+    {
+      "viseme": "rounded",
+      "startTime": 0.2895578315910575,
+      "duration": 0.1303854920397386,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "wide",
+      "startTime": 0.4199433236307961,
+      "duration": 0.1303854920397386,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "silence",
+      "startTime": 0.5503288156705347,
+      "duration": 0.022,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "postalveolar",
+      "startTime": 0.5723288156705347,
+      "duration": 0.0850340165476556,
+      "weight": 1,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "open",
+      "startTime": 0.6573628322181904,
+      "duration": 0.15385488060689154,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "velar",
+      "startTime": 0.8112177128250819,
+      "duration": 0.08163265588574938,
+      "weight": 1,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "silence",
+      "startTime": 0.8928503687108313,
+      "duration": 0.022,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "wide",
+      "startTime": 0.9148503687108314,
+      "duration": 0.15385488060689154,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "alveolar",
+      "startTime": 1.068705249317723,
+      "duration": 0.09070295098416598,
+      "weight": 1,
+      "coarticulation": 0.30000001192092896
+    },
+    {
+      "viseme": "silence",
+      "startTime": 1.1594082003018888,
+      "duration": 0.022,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "open",
+      "startTime": 1.1814082003018889,
+      "duration": 0.15385488060689154,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "silence",
+      "startTime": 1.3352630809087804,
+      "duration": 0.022,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "postalveolar",
+      "startTime": 1.3572630809087805,
+      "duration": 0.07369614767463487,
+      "weight": 1,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "wide",
+      "startTime": 1.4309592285834154,
+      "duration": 0.15385488060689154,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "alveolar",
+      "startTime": 1.584814109190307,
+      "duration": 0.07369614767463487,
+      "weight": 1,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "silence",
+      "startTime": 1.658510256864942,
+      "duration": 0.022,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "alveolar",
+      "startTime": 1.680510256864942,
+      "duration": 0.09070295098416598,
+      "weight": 1,
+      "coarticulation": 0.30000001192092896
+    },
+    {
+      "viseme": "alveolar",
+      "startTime": 1.7712132078491079,
+      "duration": 0.06235827880161411,
+      "weight": 1,
+      "coarticulation": 0.20000000298023224
+    },
+    {
+      "viseme": "postalveolar",
+      "startTime": 1.833571486650722,
+      "duration": 0.07369614767463487,
+      "weight": 1,
+      "coarticulation": 0.4000000059604645
+    },
+    {
+      "viseme": "open",
+      "startTime": 1.907267634325357,
+      "duration": 0.15385488060689154,
+      "weight": 1,
+      "coarticulation": 0.550000011920929
+    },
+    {
+      "viseme": "velar",
+      "startTime": 2.0611225149322485,
+      "duration": 0.06235827880161411,
+      "weight": 1,
+      "coarticulation": 0.20000000298023224
+    },
+    {
+      "viseme": "silence",
+      "startTime": 2.1234807937338624,
+      "duration": 0.34199999284744265,
+      "weight": 0,
+      "coarticulation": 0.4000000059604645
+    }
+  ],
+  "words": [
+    {
+      "word": "Every",
+      "startTime": 0.045,
+      "duration": 0.5053288156705347,
+      "phonemeStart": 1,
+      "phonemeCount": 4
+    },
+    {
+      "word": "change",
+      "startTime": 0.5723288156705347,
+      "duration": 0.3205215530402966,
+      "phonemeStart": 6,
+      "phonemeCount": 3
+    },
+    {
+      "word": "is",
+      "startTime": 0.9148503687108314,
+      "duration": 0.24455783159105748,
+      "phonemeStart": 10,
+      "phonemeCount": 2
+    },
+    {
+      "word": "a",
+      "startTime": 1.1814082003018889,
+      "duration": 0.15385488060689156,
+      "phonemeStart": 13,
+      "phonemeCount": 1
+    },
+    {
+      "word": "real",
+      "startTime": 1.3572630809087805,
+      "duration": 0.30124717595616146,
+      "phonemeStart": 15,
+      "phonemeCount": 3
+    },
+    {
+      "word": "stroke",
+      "startTime": 1.680510256864942,
+      "duration": 0.4429705368689205,
+      "phonemeStart": 19,
+      "phonemeCount": 5
+    }
+  ]
+}

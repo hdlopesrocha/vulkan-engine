@@ -234,3 +234,16 @@ the sparse surface-water simulation above:
   `scripts/test_water_environment.sh` cover profiles, migration, layout/packing,
   wave/shore/flow/foam/LOD reference checks and source/scene contracts; GPU
   captures remain for the integrating Maximum-mode validation run.
+
+
+## Dry scenes and headed/serialized settings
+
+Scene documents and animation recipes may carry an optional
+`initialEnvironment.surfaceWater` object (`enabled` plus the clamped
+`SurfaceWaterSettings` fields), applied by `SceneInitialEnvironmentApplicator`
+and `AnimationAppSceneHost::hostReset()`. When `enabled` is false (for example
+the dry `assets/scenes/brush-showcase.vkscene` valley),
+`SurfaceWaterController::prepare()` publishes a zero-grid disabled shade gate
+and returns without allocating/rebuilding the sparse tile window or SDF region
+table, avoiding per-frame sparse-water work in offline renders whose scenes
+author no precipitation or surface water.

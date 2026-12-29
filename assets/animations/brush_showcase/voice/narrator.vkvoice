@@ -1,0 +1,19 @@
+{
+  "id": "voice.brush_showcase_narrator",
+  "name": "Brush Showcase Narrator",
+  "voiceIdentity": "clear-warm-narrator",
+  "language": "en",
+  "accent": "neutral",
+  "basePitchHz": 136,
+  "pitchRangeSemitones": 8.5,
+  "pitchVariation": 0.550000011920929,
+  "speakingRate": 0.9800000190734863,
+  "resonance": 0.550000011920929,
+  "breathiness": 0.11999999731779099,
+  "roughness": 0.05000000074505806,
+  "intensity": 0.8600000143051147,
+  "expressiveness": 0.699999988079071,
+  "pauseDuration": 0.3199999928474426,
+  "provider": "builtin",
+  "pronunciation": {}
+}

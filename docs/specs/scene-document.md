@@ -16,15 +16,17 @@ scene. Application settings/directories are supplied by `.vksettings`
 (`docs/specs/settings-document.md`).
 
 The **built-in scene library lives in [`assets/scenes/`](../../assets/scenes/)**,
-one `<scene-type>.vkscene` file per built-in scene (thirty-three files: `empty`,
+one `<scene-type>.vkscene` file per built-in scene (thirty-eight files: `empty`,
 `main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `madeira-river-cinematic`, `desert`,
 `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`,
 `visibility-test`, `lighting-test`, `volumetric-sunlight`, `surface-water-weather`,
 `water-environments`, `surface-mapping`, `sdf-materials`, `realism`,
 `wall-destruction`, `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
 `surface-effects-lab`, `procedural-texture-lab`, `football-stadium`, `football-stadium-human-walk`,
-`human-character`, `human-anatomy-validation`, `tree-lab-validation` and `matrix-sphere`). The build stages the directory to
-`bin/assets/scenes/`.
+`human-character`, `human-anatomy-validation`, `human-locomotion-validation`,
+`human-environment-interaction-validation`, `human-social-interaction-validation`,
+`human-voice-speech-validation`, `tree-lab-validation`, `brush-showcase` and
+`matrix-sphere`). The build stages the directory to `bin/assets/scenes/`.
 
 ## Top-level schema
 
@@ -112,7 +114,7 @@ one `<scene-type>.vkscene` file per built-in scene (thirty-three files: `empty`,
   `sdf-materials`, `realism`, `wall-destruction`,
   `real-brick-wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
   `surface-effects-lab`, `procedural-texture-lab`, `football-stadium`, `football-stadium-human-walk`,
-  `human-character`, `human-anatomy-validation`, `tree-lab-validation` and `matrix-sphere`).
+  `human-character`, `human-anatomy-validation`, `tree-lab-validation`, `brush-showcase` and `matrix-sphere`).
 - `sceneName` is the scene's authored name; `metadata.name` is the document
   name. `worldSize`/`chunkSize` are positive recipe bounds with
   `chunkSize <= worldSize`; `seed` is a decimal string (a non-negative JSON
@@ -140,13 +142,15 @@ one `<scene-type>.vkscene` file per built-in scene (thirty-three files: `empty`,
   `SceneInitialEnvironmentApplicator` and `AnimationAppSceneHost::hostReset()`
   apply the weather preset first and then overlay the explicit blocks so
   authored look controls survive weather-driven palette rewrites. The
-  applicator additionally parses `initialEnvironment.dust` (procedural ground
-  dust slab fields via `applyDust()`), optional
-  `initialEnvironment.volumetricSunlight` (`applyVolumetricSunlight()`), and
-  `initialEnvironment.cinematicToneMapping` (`{enabled, exposure}`) which the
-  active document's post composite reads to enable opt-in ACES filmic
-  exposure/tone mapping (default disabled; both wall-destruction scenes enable
-  it at exposure 0.68).
+  applicator additionally parses `initialEnvironment.surfaceWater` (enabled
+  plus `SurfaceWaterSettings` fields clamped by `clampSurfaceWaterSettings`;
+  disabled publishes a zero-grid gate without sparse tile work),
+  `initialEnvironment.dust` (procedural ground dust slab fields via
+  `applyDust()`), optional `initialEnvironment.volumetricSunlight`
+  (`applyVolumetricSunlight()`), and `initialEnvironment.cinematicToneMapping`
+  (`{enabled, exposure}`) which the active document's post composite reads to
+  enable opt-in ACES filmic exposure/tone mapping (default disabled; both
+  wall-destruction scenes enable it at exposure 0.68).
 - `sceneConfiguration.pitchGrass` is an optional object enabling the dedicated
   football-pitch SDF grass (`SdfPitchGrass` / `SdfVegetationSceneBuilder::buildFootballPitchScene()`),
   used by `football-stadium.vkscene`: `enabled` (default true when present),
@@ -181,12 +185,15 @@ one `<scene-type>.vkscene` file per built-in scene (thirty-three files: `empty`,
   composites the animated downhill `RiverSurface.glsl` overlay. Lakes remain
   transparent water prisms stamped by `InlandWaterStamp::stampInlandWater`.
   `VULKAN_NO_INLAND_WATER` skips both lake stamping and river painting.
-- **Texture scale convention.** Every built-in scene except `main` authors
-  `sceneConfiguration.painterScale = 1.0` (one triplanar texture cycle per
-  metre); `SceneDocumentScene` fallback and `SceneProgramScene` default are
-  also `1.0`, and `.vkmodel` operations resolve through the same convention.
-  Main omits the field and keeps its historical `0.01` (100 m cycle) inside
-  `HeightmapIslandTerrain`, `InfiniteTerrainListener` and `GlobalTrees`.
+- **Texture scale convention.** Every built-in scene except `main` and
+  `brush-showcase` authors `sceneConfiguration.painterScale = 1.0` (one
+  triplanar texture cycle per metre); `SceneDocumentScene` fallback and
+  `SceneProgramScene` default are also `1.0`, and `.vkmodel` operations resolve
+  through the same convention. Main omits the field and keeps its historical
+  `0.01` (100 m cycle) inside `HeightmapIslandTerrain`, `InfiniteTerrainListener`
+  and `GlobalTrees`; `brush-showcase` explicitly authors `0.1` (10 m cycle) for
+  its compact 8-50 m authored objects and the brush rewrites painted onto them
+  (which read the active scene's `painterScale`).
   The wall-destruction scenes now use `1.0` (paving bricks about 0.167 m);
   `procedural-biome-text.vkscene` pairs `1.0` with `kLabMappingScale = 0.14`
   to preserve the authored 20-70 cm graph feature size.
@@ -622,16 +629,18 @@ weather/light edits) stays in the binary `.scene` bundle.
 ## Cinematic scene documents
 
 `brick-text-cinematic.vkscene`, `procedural-biome-text.vkscene`,
-`matrix-sphere.vkscene`, `madeira-river-cinematic.vkscene` and the two
-wall-destruction scenes are built-in cinematic scene documents.
+`matrix-sphere.vkscene`, `madeira-river-cinematic.vkscene`,
+`brush-showcase.vkscene` and the two wall-destruction scenes are built-in
+cinematic scene documents.
 `madeira-river-cinematic.vkscene` is the real-world Madeira river shot
 described above; its companion project is built by `MadeiraCinematicProject`
 and selected with `VULKAN_ANIMATION_AUTOTEST=madeira_river` (aliases
 `madeira-river`, `madeira_cinematic`, `madeira-cinematic`). The wall-destruction
 scenes and all other sequences use `OverlayLayer::brandingDefaults()` (single
 looping transparent VP9-alpha 480 px `branding-banner` video at the bottom-left
-with `chromaKey=false` and `blendMode=screen`); only
-the dedicated analytic-validation stills projects deliberately clear overlays. `wall-destruction.vkscene` hosts the original 4 s
+with `chromaKey=false` and `blendMode=screen`); the dedicated analytic-validation
+stills projects deliberately clear overlays, and `brush-showcase` deliberately
+replaces the branding layer with timed title/section text captions. `wall-destruction.vkscene` hosts the original 4 s
 Voronoi SDF wall film (120 frames); `real-brick-wall-destruction.vkscene`
 hosts the independent 12 s individual-brick masonry film (310 bricks, 360
 frames, no Voronoi path). Both author the upgraded warm-key/cool-fill/cool-rim/
@@ -653,15 +662,20 @@ interval/brightness/trail/seed controls, the ten `glyphShadow*` controls, the
 eleven `lensFlare*` controls and camera distance/orbit/push-in/FOV). The actual
 rendered sphere shell and glyph volume are deterministic functions of this
 logical configuration and absolute time; the document stores no generated
-glyphs, shadow maps, topology or GPU state.
+glyphs, shadow maps, topology or GPU state. `brush-showcase.vkscene` is the
+authored 18-object Brush Showcase valley (`painterScale` 0.1, enabled SDF
+grass, disabled surface water/snow/weather-profile driver, warm four-light rig
+and explicit reveal tracks); its narrated 700-frame project, measured builtin
+anatomical voice assets, 7-brush/23-stroke command log, timed captions and
+validation pipeline are specified in [`brush-showcase.md`](brush-showcase.md).
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (426
-  checks, 0 failures): built-in library discovery (37 documents, including
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (436
+  checks, 0 failures): built-in library discovery (38 documents, including
   `volumetric-sunlight`, `surface-water-weather`, `water-environments`,
   `tree-lab-validation`, `human-anatomy-validation`, `human-locomotion-validation`, `human-environment-interaction-validation`, `human-social-interaction-validation`, `human-voice-speech-validation`, `madeira-river-cinematic`,
-  `matrix-sphere`, `wall-destruction`, `real-brick-wall-destruction` and the
+  `matrix-sphere`, `brush-showcase`, `wall-destruction`, `real-brick-wall-destruction` and the
   `.vkgeo` georeferences), schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
@@ -723,7 +737,7 @@ glyphs, shadow maps, topology or GPU state.
   displacement contract) includes the `GraphicsSettingsCommand`
   Minimal/Maximum profile loading contract.
 - `scripts/test_water_environment.sh` (348 checks), `test_river_surface.sh`
-  (152 checks), `test_tree_botanical.sh` (895 checks),
+  (152 checks), `test_tree_botanical.sh` (897 checks),
   `test_tree_botanical_library.sh` (732 checks),
   `test_human_anatomy.sh` (1786 checks),
   `test_human_anatomy_validation.sh` (797 checks),

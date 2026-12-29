@@ -51,8 +51,8 @@ int main() {
     std::string libraryError;
     check(library.loadBuiltins(&libraryError),
           "built-in scene library loads: " + libraryError);
-    check(library.documents().size() == 37u,
-          "built-in scene library includes 37 scenes");
+    check(library.documents().size() == 38u,
+          "built-in scene library includes 38 scenes");
     check(library.findByType("human-social-interaction-validation") != nullptr,
           "built-in scene library exposes social validation scene");
 

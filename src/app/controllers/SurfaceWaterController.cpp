@@ -152,6 +152,28 @@ void SurfaceWaterController::prepare(
     const uint32_t poolX = static_cast<uint32_t>(std::clamp(settings.poolTilesX, 1, 48));
     const uint32_t poolZ = static_cast<uint32_t>(std::clamp(settings.poolTilesZ, 1, 48));
     const uint32_t tileCells = static_cast<uint32_t>(std::clamp(settings.tileCells, 8, 32));
+    if (!enabled) {
+        // Dry/disabled scene: publish a disabled shade gate without allocating
+        // or rebuilding the sparse tile window and SDF region table. This also
+        // prevents per-frame sparse-water work in offline renders whose scenes
+        // author no precipitation or surface-water effects.
+        skyGrid_ = glm::vec4(0.0f, 0.0f, cellSize, 1.0f / cellSize);
+        skyLayout_ = glm::vec4(static_cast<float>(poolX),
+                               static_cast<float>(poolZ),
+                               static_cast<float>(tileCells), 0.0f);
+        skyVisual_ = glm::vec4(settings.puddleThreshold,
+                               settings.puddleSensitivity,
+                               settings.rippleIntensity,
+                               settings.wetnessResponse);
+        skyWeather_ = glm::vec4(settings.accumulationRate,
+                                settings.evaporationRate,
+                                settings.retention, settings.runoff);
+        pending_ = SurfaceWaterSim::FrameConfig{};
+        pending_.enabled = false;
+        hasPending_ = false;
+        lastEnabled_ = false;
+        return;
+    }
 
     if (!initialized_ || !sim_) {
         sim_ = std::make_unique<SurfaceWaterSim>();

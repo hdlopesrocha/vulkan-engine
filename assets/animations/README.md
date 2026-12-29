@@ -33,6 +33,13 @@ the deliberate clean exception with empty overlays.
 | `madeira_river_cinematic.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=madeira_river\|madeira-river\|madeira_cinematic\|madeira-cinematic`; 8 s aerial -> Ribeira da Janela valley descent with tropical vegetation) | `assets/scenes/madeira-river-cinematic.vkscene` | `output/animations/madeira_river_cinematic_banner.mp4` |
 | `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`, 150 multilayer-anatomy tracks: 86 gait-articulated bones incl fingers/toes/vertebrae/clavicles, 24 muscle activations, toe/arch/hand/fat/breath/heartbeat channels, camera/environment, banner; companion `human_walk_in_place_4s.vkanim`; `VULKAN_ANIMATION_PROJECT_OUTPUT` redirects) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s_banner.mp4` / `human_walk_in_place_4s_banner.mp4` |
 | `matrix_sphere.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=matrix_sphere`) | `assets/scenes/matrix-sphere.vkscene` | `output/animations/matrix_sphere_banner.mp4` (project also copied to `output/animations/matrix_sphere.vkanim`) |
+| `brush_showcase.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=brush_showcase|brush-showcase|brush_showcase_cinematic|brush-showcase-cinematic`; 700 frames / 23.3333 s at 30 FPS, 1920x1080 streaming H.264/AAC, 7 brushes / 23 real `ApplyBrush` strokes, 16 timed caption/title overlays, 7 measured anatomical narration segments under `assets/animations/brush_showcase/voice/`; companion `brush_showcase.srt`) | `assets/scenes/brush-showcase.vkscene` | `output/animations/brush_showcase.mp4` (validated by `scripts/validate_brush_showcase.py`; reproducible via `scripts/render_brush_showcase.sh`) |
+
+The Brush Showcase assets under `brush_showcase/voice/` (seven WAVs, seven
+timing JSONs, `narrator.vkvoice` and `narration_manifest.json`) are generated
+once by `scripts/generate_brush_showcase_voice.sh` using only the existing
+anatomical `BuiltinFormantSpeechProvider`; renders reuse them and never
+re-synthesize speech. See `docs/specs/brush-showcase.md`.
 
 Rendered MP4s and render manifests remain under `output/animations/`.
 Banner-overlay exports use new `*_banner.mp4` filenames so existing clean
@@ -42,9 +49,11 @@ Banner-overlay exports use new `*_banner.mp4` filenames so existing clean
 `football_stadium`, `football_stadium_night`, `human_walk`,
 `human_walk_in_place`, `madeira_river` / `madeira-river` / `madeira_cinematic` /
 `madeira-cinematic`, `stadium_human_walk` / `stadium-human-walk` / `stadium_walk` /
-`stadium-walk` / `football_stadium_human_walk` / `football-stadium-human-walk`) keep `VULKAN_ANIMATION_OUTPUT` as the render output directory
-(default `output/animations`) and save their `.vkanim` projects to this directory by
-default. The separate `human_anatomy_validation` autotest writes 36 clean inspection
+`stadium-walk` / `football_stadium_human_walk` / `football-stadium-human-walk`,
+`brush_showcase` / `brush-showcase` / `brush_showcase_cinematic` /
+`brush-showcase-cinematic`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
+directory (default `output/animations`) and save their `.vkanim` projects to
+this directory by default. The separate `human_anatomy_validation` autotest writes 36 clean inspection
 stills (one per catalogue view), `manifest.json` and
 `human_anatomy_validation.vkanim` into `VULKAN_ANIMATION_OUTPUT` (it does not add a
 tracked project to this directory). `scripts/render_cinematics.sh` supports targets `brick_text`,

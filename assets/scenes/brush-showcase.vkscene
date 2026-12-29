@@ -1,0 +1,766 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Brush Showcase Landscape",
+    "description": "Compact authored valley for the Phase 17 cinematic brush showcase: grassy central terrace, layered rock shelves and warm canyon cliffs; all animation brush strokes apply to the solid layer through the real Animation Studio command log.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "brush-showcase",
+  "sceneName": "Brush Showcase Landscape",
+  "worldSize": 256,
+  "chunkSize": 16,
+  "seed": 0,
+  "presentation": {
+    "displayName": "Brush Showcase",
+    "category": "Cinematics",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      34,
+      24,
+      62
+    ],
+    "yawDeg": 26.57,
+    "pitchDeg": -14.8,
+    "rollDeg": 0,
+    "farPlane": 1400
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Showcase Warm Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.86,
+        0.68
+      ],
+      "intensity": 0.95,
+      "direction": [
+        -0.5223032123987,
+        -0.5825689676754731,
+        -0.6227461378599886
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Showcase Soft Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.48,
+        0.64,
+        1.0
+      ],
+      "intensity": 0.14,
+      "direction": [
+        0.5525197101223362,
+        -0.22100788404893446,
+        -0.8036650329052163
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Showcase Rim",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.55,
+        0.68,
+        1.0
+      ],
+      "intensity": 0.36,
+      "direction": [
+        -0.41937141396552724,
+        -0.4493265149630649,
+        0.7888176596018251
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Showcase Warm Bounce",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.7,
+        0.42
+      ],
+      "intensity": 0.25,
+      "position": [
+        0,
+        2,
+        2
+      ],
+      "attenuation": [
+        1.0,
+        0.18,
+        0.08
+      ],
+      "range": 30.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "brush-showcase",
+    "painterScale": 0.1,
+    "rootHalfExtent": 128,
+    "objects": []
+  },
+  "weatherProfile": {
+    "path": "assets/weather/mediterranean.vkweather",
+    "profileId": "mediterranean",
+    "enabled": false,
+    "autoAdvance": false
+  },
+  "initialEnvironment": {
+    "weather": {
+      "season": "Summer",
+      "preset": "PartlyCloudy",
+      "timeOfDay": "Afternoon",
+      "enabled": true
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0
+    },
+    "sky": {
+      "horizonColor": [
+        0.56,
+        0.72,
+        0.88
+      ],
+      "zenithColor": [
+        0.06,
+        0.18,
+        0.46
+      ],
+      "warmth": 0.12,
+      "exponent": 1.0,
+      "sunFlare": 0.8
+    },
+    "clouds": {
+      "enabled": true,
+      "lowCoverage": 0.38,
+      "midCoverage": 0.28,
+      "highCoverage": 0.18,
+      "densityScale": 1.0,
+      "timeScale": 0.38,
+      "windResponse": 2.0,
+      "exposure": 1.03,
+      "shadowStrength": 0.62,
+      "cloudTint": [
+        1.0,
+        0.975,
+        0.93
+      ],
+      "raymarchSteps": 20,
+      "lightSteps": 4,
+      "lowBaseHeight": 75,
+      "lowThickness": 32,
+      "midBaseHeight": 170,
+      "midThickness": 45,
+      "highBaseHeight": 320,
+      "highThickness": 60
+    },
+    "atmosphere": {
+      "enabled": true,
+      "raysEnabled": true,
+      "density": 0.00018,
+      "distanceDensity": 4e-05,
+      "scatteringScale": 1.0,
+      "sunScattering": 0.32,
+      "ambientTinting": 0.55,
+      "noiseStrength": 0.12,
+      "color": [
+        0.58,
+        0.72,
+        0.88
+      ]
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.65,
+      "fbmAmplitude": 2.8,
+      "strength": 1.6,
+      "fbmFrequency": 0.008,
+      "fbmSeed": 12.0,
+      "gustStrength": 0.36,
+      "turbulence": 0.48
+    },
+    "sun": {
+      "color": [
+        1.0,
+        0.86,
+        0.68
+      ],
+      "intensity": 0.95,
+      "direction": [
+        -0.5223032123987,
+        -0.5825689676754731,
+        -0.6227461378599886
+      ]
+    },
+    "cinematicToneMapping": {
+      "enabled": true,
+      "exposure": 0.62
+    },
+    "surfaceWater": {
+      "enabled": false
+    }
+  },
+  "terrainConfiguration": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "valley-floor",
+      "shape": "box",
+      "center": [
+        0,
+        -6,
+        0
+      ],
+      "halfExtents": [
+        102,
+        6,
+        80
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 63
+      },
+      "tileSize": 8,
+      "simplifier": 0.045,
+      "label": "grass valley floor"
+    },
+    {
+      "id": "west-cliff",
+      "shape": "box",
+      "center": [
+        -72,
+        15,
+        -44
+      ],
+      "halfExtents": [
+        25,
+        23,
+        27
+      ],
+      "rotationDeg": [
+        0,
+        18,
+        -4
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 3,
+      "simplifier": 0.035,
+      "perlinAmplitude": 2.9250000000000003,
+      "perlinFrequency": 0.055,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "warm canyon cliff"
+    },
+    {
+      "id": "east-cliff",
+      "shape": "box",
+      "center": [
+        72,
+        11,
+        -40
+      ],
+      "halfExtents": [
+        23,
+        19,
+        26
+      ],
+      "rotationDeg": [
+        0,
+        -20,
+        3
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 25
+      },
+      "tileSize": 3,
+      "simplifier": 0.035,
+      "perlinAmplitude": 2.7300000000000004,
+      "perlinFrequency": 0.055,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "grey east cliff"
+    },
+    {
+      "id": "back-ridge",
+      "shape": "box",
+      "center": [
+        2,
+        6,
+        -74
+      ],
+      "halfExtents": [
+        64,
+        16,
+        18
+      ],
+      "rotationDeg": [
+        0,
+        4,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 4,
+      "simplifier": 0.04,
+      "perlinAmplitude": 3.0,
+      "perlinFrequency": 0.045,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "distant sandstone ridge"
+    },
+    {
+      "id": "west-outcrop",
+      "shape": "box",
+      "center": [
+        -50,
+        2.5,
+        -16
+      ],
+      "halfExtents": [
+        16,
+        4.0,
+        19
+      ],
+      "rotationDeg": [
+        0,
+        8,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 25
+      },
+      "tileSize": 2,
+      "simplifier": 0.03,
+      "perlinAmplitude": 1.0,
+      "perlinFrequency": 0.08,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "west rock outcrop"
+    },
+    {
+      "id": "east-outcrop",
+      "shape": "box",
+      "center": [
+        50,
+        2.2,
+        -18
+      ],
+      "halfExtents": [
+        15,
+        3.6,
+        17
+      ],
+      "rotationDeg": [
+        0,
+        -6,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 2,
+      "simplifier": 0.03,
+      "perlinAmplitude": 1.0,
+      "perlinFrequency": 0.08,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "east canyon outcrop"
+    },
+    {
+      "id": "central-terrace",
+      "shape": "box",
+      "center": [
+        -2,
+        1.8,
+        -8
+      ],
+      "halfExtents": [
+        29,
+        2.8,
+        21
+      ],
+      "rotationDeg": [
+        0,
+        5,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 2.5,
+      "simplifier": 0.025,
+      "perlinAmplitude": 0.65,
+      "perlinFrequency": 0.07,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "grassy central terrace"
+    },
+    {
+      "id": "upper-terrace",
+      "shape": "box",
+      "center": [
+        -8,
+        1.0,
+        -25
+      ],
+      "halfExtents": [
+        22,
+        1.8,
+        12
+      ],
+      "rotationDeg": [
+        0,
+        -4,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 63
+      },
+      "tileSize": 2.5,
+      "simplifier": 0.025,
+      "perlinAmplitude": 0.65,
+      "perlinFrequency": 0.07,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "upper grass terrace"
+    },
+    {
+      "id": "sand-bank",
+      "shape": "box",
+      "center": [
+        -31,
+        0.8,
+        21
+      ],
+      "halfExtents": [
+        17,
+        2.0,
+        10
+      ],
+      "rotationDeg": [
+        0,
+        10,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 8
+      },
+      "tileSize": 2.5,
+      "simplifier": 0.04,
+      "perlinAmplitude": 0.35,
+      "perlinFrequency": 0.11,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "sand bank"
+    },
+    {
+      "id": "pebble-shelf",
+      "shape": "box",
+      "center": [
+        27,
+        0.6,
+        20
+      ],
+      "halfExtents": [
+        14,
+        1.6,
+        8
+      ],
+      "rotationDeg": [
+        0,
+        -12,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 49
+      },
+      "tileSize": 2.5,
+      "simplifier": 0.04,
+      "perlinAmplitude": 0.35,
+      "perlinFrequency": 0.11,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "pebble shelf"
+    },
+    {
+      "id": "boulder-a",
+      "shape": "box",
+      "center": [
+        -17,
+        3.8,
+        6
+      ],
+      "halfExtents": [
+        6,
+        4.5,
+        5
+      ],
+      "rotationDeg": [
+        0,
+        24,
+        6
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 74
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.03,
+      "perlinAmplitude": 0.7,
+      "perlinFrequency": 0.14,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "mossy boulder"
+    },
+    {
+      "id": "boulder-b",
+      "shape": "box",
+      "center": [
+        25,
+        3.2,
+        1
+      ],
+      "halfExtents": [
+        4.8,
+        3.6,
+        4.2
+      ],
+      "rotationDeg": [
+        0,
+        -32,
+        -5
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 25
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.03,
+      "perlinAmplitude": 0.7,
+      "perlinFrequency": 0.14,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "grey boulder"
+    },
+    {
+      "id": "boulder-c",
+      "shape": "box",
+      "center": [
+        -56,
+        3.0,
+        12
+      ],
+      "halfExtents": [
+        7,
+        5,
+        6
+      ],
+      "rotationDeg": [
+        0,
+        40,
+        4
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.03,
+      "perlinAmplitude": 0.7,
+      "perlinFrequency": 0.14,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "canyon boulder"
+    },
+    {
+      "id": "boulder-d",
+      "shape": "box",
+      "center": [
+        55,
+        2.5,
+        8
+      ],
+      "halfExtents": [
+        5,
+        3.8,
+        4.2
+      ],
+      "rotationDeg": [
+        0,
+        -25,
+        5
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 74
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.03,
+      "perlinAmplitude": 0.7,
+      "perlinFrequency": 0.14,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "moss boulder"
+    },
+    {
+      "id": "back-left-spire",
+      "shape": "box",
+      "center": [
+        -86,
+        22,
+        -28
+      ],
+      "halfExtents": [
+        17,
+        24,
+        17
+      ],
+      "rotationDeg": [
+        0,
+        15,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 25
+      },
+      "tileSize": 3,
+      "simplifier": 0.04,
+      "perlinAmplitude": 2.4,
+      "perlinFrequency": 0.055,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "west spire"
+    },
+    {
+      "id": "back-right-spire",
+      "shape": "box",
+      "center": [
+        88,
+        18,
+        -26
+      ],
+      "halfExtents": [
+        15,
+        22,
+        17
+      ],
+      "rotationDeg": [
+        0,
+        -12,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 3,
+      "simplifier": 0.04,
+      "perlinAmplitude": 2.4,
+      "perlinFrequency": 0.055,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "east spire"
+    },
+    {
+      "id": "foreground-left-rock",
+      "shape": "box",
+      "center": [
+        -66,
+        2.0,
+        42
+      ],
+      "halfExtents": [
+        10,
+        4.5,
+        7.5
+      ],
+      "rotationDeg": [
+        0,
+        -15,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 25
+      },
+      "tileSize": 2,
+      "simplifier": 0.04,
+      "perlinAmplitude": 0.8,
+      "perlinFrequency": 0.11,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "foreground left rock"
+    },
+    {
+      "id": "foreground-right-rock",
+      "shape": "box",
+      "center": [
+        58,
+        1.8,
+        44
+      ],
+      "halfExtents": [
+        8.5,
+        3.5,
+        6.5
+      ],
+      "rotationDeg": [
+        0,
+        20,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 2,
+      "simplifier": 0.04,
+      "perlinAmplitude": 0.8,
+      "perlinFrequency": 0.11,
+      "perlinBrightness": 0.0,
+      "perlinContrast": 1.0,
+      "label": "foreground right rock"
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "authored-brush-landscape",
+    "brush-preview",
+    "cinematic-camera"
+  ],
+  "dependencyVersions": {}
+}

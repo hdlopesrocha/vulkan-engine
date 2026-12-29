@@ -2288,6 +2288,10 @@ public:
         // Headless gates win over the preset (applySetupEnvOverrides runs
         // before the boot preset; these must also override Maximum for
         // reproducible headless A/Bs).
+        if (const char* env = std::getenv("VULKAN_TEXTURE_ARRAY_SIZE")) {
+            settings.textureArraySize =
+                std::clamp(std::atoi(env), 256, 4096);
+        }
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
         if (std::getenv("VULKAN_SHADOWS") != nullptr) settings.enableShadows = true;
         if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;

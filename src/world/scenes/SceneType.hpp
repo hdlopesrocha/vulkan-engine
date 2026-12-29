@@ -22,6 +22,7 @@ inline constexpr const char* kLisbonType = "lisbon";
 inline constexpr const char* kMadeiraType = "madeira";
 inline constexpr const char* kMadeiraRiverCinematicType =
     "madeira-river-cinematic";
+inline constexpr const char* kBrushShowcaseType = "brush-showcase";
 inline constexpr const char* kTestType = "test";
 inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";

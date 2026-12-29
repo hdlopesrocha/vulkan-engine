@@ -47,12 +47,16 @@ void forEachBrushSDF(const BrushEntry& entry, const Transformation& model,
 }
 
 // Wrap the primitive in the selected effect (if any) and apply it to the octree.
+// `uvScale` is the triplanar texel frequency painted onto rewritten nodes; the
+// caller supplies the active scene's sceneConfiguration.painterScale so brush
+// edits match the authored terrain (0.01 preserves the historical 100 m cycle).
 void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
                           Octree& octree, const SignedDistanceOperation& op,
                           const Transformation& model, const BrushPainter& brush,
                           const Simplifier& simplifier,
                           Octree::OctreeNodeDataHandler& updateHandler,
-                          Octree::OctreeNodeDataHandler& deleteHandler);
+                          Octree::OctreeNodeDataHandler& deleteHandler,
+                          glm::vec2 uvScale = glm::vec2(0.01f));
 
 BoundingSphere brushEntryBounds(const BrushEntry& entry, const glm::vec3& sweepStart);
 BoundingSphere unionBoundingSpheres(const BoundingSphere& a, const BoundingSphere& b);

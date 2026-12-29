@@ -55,15 +55,17 @@ void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
                                  const Transformation& model, const BrushPainter& brush,
                                  const Simplifier& simplifier,
                                  Octree::OctreeNodeDataHandler& updateHandler,
-                                 Octree::OctreeNodeDataHandler& deleteHandler) {
+                                 Octree::OctreeNodeDataHandler& deleteHandler,
+                                 glm::vec2 uvScale) {
     float minSize = entry.minSize;
+    const TriplanarMappingPainter painter(uvScale);
     if (entry.useEffect) {
         switch (entry.effectType) {
             case 0: {
                 PerlinDistortDistanceEffect effect(func,
                     entry.effectAmplitude, entry.effectFrequency,
                     glm::vec3(0), entry.effectBrightness, entry.effectContrast, model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, effect, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
             case 1: {
@@ -73,20 +75,20 @@ void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
                 // Keep the brush's UI threshold in effect while the constructor
                 // stays aligned with PerlinDistortDistanceEffect.
                 effect.threshold = entry.effectThreshold;
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, effect, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
             case 2: {
                 SineDistortDistanceEffect effect(func,
                     entry.effectAmplitude, entry.effectFrequency, glm::vec3(0), model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, effect, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
             case 3: {
                 VoronoiCarveDistanceEffect effect(func,
                     entry.effectAmplitude, entry.effectCellSize,
                     glm::vec3(0), entry.effectBrightness, entry.effectContrast, model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, effect, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
             case 4: {
@@ -94,7 +96,7 @@ void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
                     entry.effectAmplitude, entry.effectFrequency,
                     glm::vec3(0), entry.effectBrightness, entry.effectContrast,
                     model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, effect, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
             case 5: {
@@ -105,15 +107,15 @@ void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
                 // Keep the brush's UI threshold in effect while the
                 // constructor stays aligned with the other carve effects.
                 effect.threshold = entry.effectThreshold;
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, effect, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
             default:
-                octree.apply(op, func, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                octree.apply(op, func, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
                 break;
         }
     } else {
-        octree.apply(op, func, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+        octree.apply(op, func, brush, painter, minSize, simplifier, updateHandler, deleteHandler);
     }
 }
 
