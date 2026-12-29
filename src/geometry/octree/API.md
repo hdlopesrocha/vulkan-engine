@@ -176,6 +176,18 @@ Per-node/chunk file serialization; friend of `OctreeFile`.
 - `void save()`
 - `void load(const BoundingCube &cube)`
 
+### Task 27 memory integration additions
+
+- `Octree(const BoundingCube&, float chunkSize, MemoryBudgetController* = nullptr)`, `Octree()`; `setMemoryBudgetController(MemoryBudgetController*)`, `memoryBudgetController()`, `setMemoryRegion(MemoryRegionId)`, `memoryStats() -> OctreeMemoryStats`, `countNodesByRegion(float regionSizeMeters, uint64_t* totalNodes = nullptr)`, `reducedApplyCount()`, `budgetDeniedApplyCount()`.
+- `Octree::apply(..., OctreeNodeDataHandler& updateHandler, OctreeNodeDataHandler& deleteHandler, const std::atomic<bool>* cancel = nullptr)`.
+- `OctreeAllocator`: `setMemoryBudgetController(MemoryBudgetController*)`, `setMemoryRegion(MemoryRegionId)`, `memoryBudgetController()`, `memoryStats()`, `freeNodeSlots()`, `freeChildSlots()`.
+- `Allocator<T>`: `setMemoryAccount(MemoryBudgetController*, MemoryCategory, MemorySubsystem, MemoryRegionId = 0)`, `setMemoryRegion`, `memoryController()`, `capacitySlots()`, `liveSlots()`, `freeSlots()`, `blockCount()`, `budgetDeniedCount()`, `allocationFailureCount()`; `allocate()` returns `nullptr` on budget/malloc denial (callers handle cleanly).
+- `OctreeNode::setChildren(OctreeAllocator&, OctreeNode* [8])` now returns `bool` (false on child-block budget denial, leaving existing block unchanged).
+- `OctreeNodePayloadPool`: `setMemoryAccount(MemoryBudgetController*, MemoryRegionId = 0)`; `OctreeNodePayloadPoolStats` adds `reservedBytes`, `usedBytes`, `capacitySlots`, `liveSlots`, `budgetDeniedCount`.
+- `ShapeArgs`: `refinement` (`OctreeRefinementControl*`), `trimShapeCache`; `NodeOperationResult`: `nodeCreated`, `allocationFailed`, `refinementReduced`.
+- `ShapeSdfCache`: `retainedBytes()`, `trim()`.
+- `OctreeMemoryStats`: `nodeLive`, `nodeCapacity`, `nodeBlocks`, `childLive`, `childCapacity`, `childBlocks`, `payloadUnique`, `payloadLiveReferences`, `payloadSlots`, `payloadCapacitySlots`, `payloadSharedBytesSaved`, `reservedBytes`, `usedBytes`, `budgetDeniedCount`, `allocationFailureCount`.
+
 ## Structs and enums
 
 | Type | Header | Fields / values | Notes |

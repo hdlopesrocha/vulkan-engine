@@ -34,7 +34,9 @@ OctreeNode * allocateNode(Octree * tree, OctreeNodeSerialized &serialized) {
     Vertex vertex(glm::vec3(0), glm::vec3(0), serialized.data, serialized.brushIndex);
     vertex.hsv = serialized.hsv;
     vertex.textureType = serialized.textureType;
-    OctreeNode * node = tree->allocator->allocate()->init(vertex);
+    OctreeNode * node = tree->allocator->allocate();
+    if (!node) return nullptr;
+    node->init(vertex);
     node->setSDF(serialized.sdf);
     node->bits = serialized.bits;
     node->setLod(serialized.lod);
@@ -60,6 +62,7 @@ OctreeNode * OctreeNodeFile::loadSubtree(Octree * tree, OctreeNode * workingNode
 	OctreeNodeSerialized serialized = nodes->at(i);
 	if(workingNode == NULL) {
 		workingNode = allocateNode(tree, serialized);
+		if (!workingNode) return NULL;
 	}
 
 	bool isLeaf = true;
@@ -69,7 +72,12 @@ OctreeNode * OctreeNodeFile::loadSubtree(Octree * tree, OctreeNode * workingNode
 			break;
 		}
 	}
-	ChildBlock * block = isLeaf ? NULL : workingNode->allocate(*tree->allocator)->init();
+	ChildBlock * block = NULL;
+	if (!isLeaf) {
+		block = workingNode->allocate(*tree->allocator);
+		if (!block) return workingNode; // budget denied: keep loaded coarse node
+		block->init();
+	}
 	if(chunked && cube.getLengthX() <= chunkSize) {
 		std::string chunkName = getChunkName(cube);
 		OctreeNodeFile file(tree, workingNode, baseFolder + "/" + filename_ + "_" + chunkName + ".bin");

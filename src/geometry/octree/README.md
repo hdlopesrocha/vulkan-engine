@@ -21,6 +21,7 @@ GPU from these nodes.
 | `OctreeTriangleTessellator.*`, `EdgeCell.hpp`, `EdgeSpan.hpp`, `CellVertex.hpp`, `OctreeNodeTriangleHandler.hpp`, `Tesselator.*` | CPU adaptive Surface Nets topology walk: edge spans, LOD-aware cell lookup, triangle emission and the `Geometry` collector. Reference/offline path only (Blender export). |
 | `IteratorHandler.*`, `ThreadPool.*`, `SmallFunction.hpp`, `OctreeSharedLock.hpp`, `UniqueChangeCollector.hpp` | Multithreaded traversal, cooperative fork-join thread pool, small-buffer task wrapper, recursive-read lock guard and deduplicated add/delete event collection. |
 | `OctreeFile.*`, `OctreeNodeFile.*`, `OctreeNodeSerialized.hpp`, `OctreeSerialized.hpp` | Binary tree serialization: whole-tree streams plus per-node/chunk files, with a packed node record for disk. |
+| `OctreeMemoryStats.hpp`, `OctreeRefinementControl.hpp` | Task 27 memory diagnostics (live/capacity slabs, payload sharing savings, budget denials) and per-apply refinement allowance/cancellation shared by recursive worker tasks. |
 | `Model3DVersion.hpp` | Small `(meshId, version)` pair used to track a renderer mesh against its source node revision. |
 | `compression/` | Adaptive SDF compression subsystem: structural DAG dedup, Symbol Dictionary, Fourier/Wavelet/LowRank, progressive residuals, Lorenzo, BlockFloat, AdaptiveQuant, memory-access-aware hybrid optimizer, error/LOD, CoW/incremental editor, validated serialization, GPU table packer with runtime direct/predecoded selection, cost/layout options and multi-scene benchmark; see [`compression/README.md`](compression/README.md) and [`docs/advanced_sdf_compression.tex`](../../../docs/advanced_sdf_compression.tex). |
 
@@ -33,6 +34,21 @@ GPU from these nodes.
 - Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged so a new apply invalidates it without clearing storage.
 - Node payloads are immutable and interned in 16 shards; editing a node setter (`setSDF`, `setBrush`, `setHSV`, `setTextureType`, `setData`, `setState`) re-interns a new payload (copy-on-write), so concurrent node materialization is safe. `OctreeAllocator::allocate()` binds the pool before `init()`, `deallocate()`/`reset()` release references and the pool destructor frees entries. Serialization (`OctreeNodeFile`) packs/unpacks through the accessors unchanged. `Octree::payloadPoolStats()` exposes intern/reuse/uniqueness counters; measured repeated-shape trees demonstrate the dedup ratio under `logs/sdf-compression/octree_payload_pool.log`.
 - Node addresses are recycled, so change collectors key on address and replace entries rather than comparing node versions.
+- Task 27 memory protection: `Allocator<T>` slab growth is admitted through
+  `MemoryBudgetController` (AuthoritativeWorld/Octree); payload slabs are
+  admitted as AuthoritativeWorld/SdfPayload. `Octree::apply` takes the
+  controller pressure policy's detail scale (coarser `minSize` under High /
+  Critical), a per-apply new-node allowance derived from free slots plus
+  admission headroom, and an optional cooperative cancel flag. Budget denial or
+  cancellation stops refinement without corrupting existing nodes; newly
+  created nodes/blocks are recycled when a cell aborts. `Octree::memoryStats()`
+  reports reserved vs used slab bytes, `countNodesByRegion()` reports
+  on-demand per-region node counts, and `reducedApplyCount()`/
+  `budgetDeniedApplyCount()` expose pressure outcomes. Existing octree data
+  model, serialization format and SDF semantics are unchanged.
+- `OctreeNodePayloadPool` remains the exact persistent SDF/material payload
+  deduplicator (canonical ±0/NaN keys, all payload fields in the hash/equality
+  check, shared references counted once in memory accounting).
 - See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex`, `docs/specs/blender_export.md` and `docs/specs/sdf_compression.md`; the adaptive compression architecture/report lives in `docs/advanced_sdf_compression.tex`.
 
 ## Adaptive compression boundary

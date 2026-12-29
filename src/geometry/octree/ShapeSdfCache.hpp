@@ -79,6 +79,22 @@ public:
     // Slow path for positions that are not canonical lattice points.
     tsl::robin_map<glm::vec3, float> &fallback() { return fallback_; }
 
+    // Estimate of retained transient capacity (diagnostics and pressure
+    // trimming). Releases the peak table/fallback capacity so per-apply
+    // caches do not retain unbounded memory between applies.
+    std::size_t retainedBytes() const {
+        return entries_.capacity() * sizeof(Entry) +
+               fallback_.size() * (sizeof(glm::vec3) + sizeof(float)) +
+               columns_.size() * (sizeof(glm::vec2) + sizeof(HeightFieldColumn));
+    }
+    void trim() {
+        generation_ = 0;
+        live_ = 0;
+        std::vector<Entry>().swap(entries_);
+        fallback_.clear();
+        columns_.clear();
+    }
+
     // Heightmap-only shapes: one surface column per distinct (x, z) per
     // generation. The height and normal are the expensive part and are the
     // same for every y, so they are cached bit-exactly by the queried float

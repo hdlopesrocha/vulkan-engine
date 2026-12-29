@@ -4,7 +4,11 @@
 #include "src/geometry/octree/OctreeNodeFrame.hpp"
 #include "src/geometry/octree/OctreeAllocator.hpp"
 #include "src/geometry/octree/OctreeNodePayloadPoolStats.hpp"
+#include "src/core/memory/MemoryRegionId.hpp"
+#include "src/geometry/octree/OctreeMemoryStats.hpp"
+#include <atomic>
 #include <functional>
+#include <memory>
 #include "src/geometry/octree/NodeID.hpp"
 #include "src/geometry/octree/ShapeArgs.hpp"
 #include <shared_mutex>
@@ -12,8 +16,7 @@
 #include <cstdint>
 
 class Ray;
-
-
+class MemoryBudgetController;
 
 class Octree: public BoundingCube {
     public:
@@ -30,15 +33,49 @@ class Octree: public BoundingCube {
     using IterateThreadedHandler = std::function<bool(const Octree&, OctreeNodeData&)>;
 
     OctreeAllocator * allocator;
+    MemoryBudgetController * memoryBudgetController_ = nullptr;
+    // Declared before allocator-related state conceptually: destruction of
+    // this member happens after ~Octree deletes the allocator.
+    std::unique_ptr<MemoryBudgetController> ownedBudgetController_;
+    std::atomic<std::uint64_t> reducedApplyCount_{0};
+    std::atomic<std::uint64_t> budgetDeniedApplyCount_{0};
     ThreadPool threadPool = ThreadPool(std::thread::hardware_concurrency());
     // Read/write guard for tree structure + node data. iterate* take a shared
     // (read) lock; apply takes a unique (write) lock so traversal threads never
     // walk nodes that a concurrent brush/mesh op is mutating.
     mutable std::shared_mutex treeMutex;
 
-    Octree(const BoundingCube &minCube, float chunkSize);
+    // Optional shared memory budget controller. When null, the octree owns a
+    // private controller configured from the host/environment so standalone
+    // trees still enforce budgets and expose accounting. Must remain valid for
+    // the lifetime of the octree.
+    Octree(const BoundingCube &minCube, float chunkSize,
+           MemoryBudgetController* memoryBudget = nullptr);
     Octree();
     ~Octree();
+
+    void setMemoryBudgetController(MemoryBudgetController* controller);
+    MemoryBudgetController* memoryBudgetController() const {
+        return memoryBudgetController_;
+    }
+    void setMemoryRegion(MemoryRegionId region);
+    OctreeMemoryStats memoryStats() const;
+    // Counts live nodes in this tree and per axis-aligned XZ region grid of
+    // `regionSizeMeters` (on-demand diagnostics; never called per frame).
+    struct RegionNodeCount {
+        int x = 0;
+        int z = 0;
+        std::uint64_t nodes = 0;
+        MemoryRegionId region = kMemoryRegionGlobal;
+    };
+    std::vector<RegionNodeCount> countNodesByRegion(
+        float regionSizeMeters, std::uint64_t* totalNodes = nullptr) const;
+    std::uint64_t reducedApplyCount() const {
+        return reducedApplyCount_.load(std::memory_order_relaxed);
+    }
+    std::uint64_t budgetDeniedApplyCount() const {
+        return budgetDeniedApplyCount_.load(std::memory_order_relaxed);
+    }
 
     void expand(const ShapeArgs &args);
     void apply(
@@ -47,9 +84,10 @@ class Octree: public BoundingCube {
         const BrushPainter &painter, 
         const TextureCoordPainter &coordPainter,
         float minSize, 
-        const Simplifier &simplifier, 
+        const Simplifier &simplifier,
         OctreeNodeDataHandler &updateHandler,
-        OctreeNodeDataHandler &deleteHandler
+        OctreeNodeDataHandler &deleteHandler,
+        const std::atomic<bool> *cancel = nullptr
     );
     void reset();
     OctreeNodePayloadPoolStats payloadPoolStats() const {

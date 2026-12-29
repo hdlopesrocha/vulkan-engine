@@ -145,11 +145,13 @@ ChildBlock * OctreeNode::getBlock(OctreeAllocator &allocator) const {
     return allocator.childAllocator.getFromIndex(this->blockId);
 }
 
-void OctreeNode::setChildren(OctreeAllocator &allocator, OctreeNode * childrenPtr[8]) {
+bool OctreeNode::setChildren(OctreeAllocator &allocator, OctreeNode * childrenPtr[8]) {
     uint localBlockId = this->blockId;
     ChildBlock * block = NULL;
     if(localBlockId == UINT_MAX) {
-        block = allocator.childAllocator.allocate()->init();
+        ChildBlock * allocated = allocator.childAllocator.allocate();
+        if (allocated == NULL) return false;
+        block = allocated->init();
         this->blockId = allocator.childAllocator.getIndex(block);
     } else {
         block = allocator.childAllocator.getFromIndex(localBlockId);
@@ -162,6 +164,7 @@ void OctreeNode::setChildren(OctreeAllocator &allocator, OctreeNode * childrenPt
         }
     }
     memcpy(block->children, childNodes, sizeof(uint)*8);
+    return true;
 }
 
 void OctreeNode::getChildren(OctreeAllocator &allocator, OctreeNode * childNodes[8]) const {

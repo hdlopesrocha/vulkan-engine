@@ -43,7 +43,9 @@ public:
     ChildBlock * getBlock(OctreeAllocator &allocator) const;
     ChildBlock * allocate(OctreeAllocator &allocator);
     void getChildren(OctreeAllocator &allocator, OctreeNode * childNodes[8]) const;
-    void setChildren(OctreeAllocator &allocator, OctreeNode * children[8]);
+    // Returns false when the child-block allocator denies the allocation; the
+    // node's existing block/children remain unchanged in that case.
+    bool setChildren(OctreeAllocator &allocator, OctreeNode * children[8]);
 
     void setType(SpaceType type);
 

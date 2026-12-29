@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <iostream>
 #include <optional>
 #include <vector>
@@ -20,6 +21,8 @@
 #include <algorithm>
 #include "src/geometry/octree/OctreeAllocator.hpp"
 #include "src/geometry/octree/OctreeNode.hpp"
+#include "src/geometry/octree/OctreeRefinementControl.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 #include "src/geometry/octree/OctreeNodeData.hpp"
 #include "src/geometry/sdf/core/SDF.hpp"
 #include "src/geometry/sdf/core/HeightFieldSurface.hpp"
@@ -33,14 +36,102 @@
 //    |/    |/
 //    0-----1x
 
-Octree::Octree(const BoundingCube &minCube, float chunkSize_) : BoundingCube(minCube), allocator(new OctreeAllocator()) {
+Octree::Octree(const BoundingCube &minCube, float chunkSize_,
+               MemoryBudgetController *memoryBudget)
+    : BoundingCube(minCube), root(nullptr), allocator(nullptr) {
     this->chunkSize = chunkSize_;
-	this->root = allocator->allocate()->init(glm::vec3(minCube.getCenter()));
+    if (memoryBudget != nullptr) {
+        memoryBudgetController_ = memoryBudget;
+    } else {
+        ownedBudgetController_ = std::make_unique<MemoryBudgetController>();
+        memoryBudgetController_ = ownedBudgetController_.get();
+    }
+    std::unique_ptr<OctreeAllocator> created = std::make_unique<OctreeAllocator>();
+    created->setMemoryBudgetController(memoryBudgetController_);
+    OctreeNode *rootNode = created->allocate();
+    if (!rootNode) {
+        throw std::runtime_error(
+            "Octree: memory budget denied initial root node allocation");
+    }
+    rootNode->init(glm::vec3(minCube.getCenter()));
+    allocator = created.release();
+    this->root = rootNode;
 }
 
 Octree::Octree() : Octree(glm::vec3(0.0f), 1.0f) {
     this->chunkSize = 1.0f;
-    this->root = NULL;
+}
+
+void Octree::setMemoryBudgetController(MemoryBudgetController *controller) {
+    if (controller == nullptr) return;
+    memoryBudgetController_ = controller;
+    ownedBudgetController_.reset();
+    if (allocator != nullptr)
+        allocator->setMemoryBudgetController(memoryBudgetController_);
+}
+
+void Octree::setMemoryRegion(MemoryRegionId region) {
+    if (allocator != nullptr) allocator->setMemoryRegion(region);
+}
+
+OctreeMemoryStats Octree::memoryStats() const {
+    return allocator ? allocator->memoryStats() : OctreeMemoryStats{};
+}
+
+std::vector<Octree::RegionNodeCount> Octree::countNodesByRegion(
+    float regionSizeMeters, std::uint64_t *totalNodes) const {
+    std::vector<RegionNodeCount> result;
+    if (totalNodes) *totalNodes = 0;
+    if (!root || !allocator) return result;
+    const float size = regionSizeMeters > 0.0f && std::isfinite(regionSizeMeters)
+                           ? regionSizeMeters
+                           : 256.0f;
+    std::shared_lock<std::shared_mutex> lock(treeMutex);
+    struct Entry {
+        OctreeNode *node;
+        BoundingCube cube;
+    };
+    std::vector<Entry> stack;
+    stack.push_back({root, *this});
+    while (!stack.empty()) {
+        Entry entry = stack.back();
+        stack.pop_back();
+        if (!entry.node) continue;
+        const glm::vec3 center = entry.cube.getCenter();
+        const int rx = static_cast<int>(std::floor(center.x / size));
+        const int rz = static_cast<int>(std::floor(center.z / size));
+        bool found = false;
+        for (auto &region : result) {
+            if (region.x == rx && region.z == rz) {
+                ++region.nodes;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            RegionNodeCount region;
+            region.x = rx;
+            region.z = rz;
+            region.nodes = 1;
+            char key[96];
+            std::snprintf(key, sizeof(key), "octree:%d:%d", rx, rz);
+            region.region = memoryRegionIdFromKey(key);
+            result.push_back(region);
+        }
+        if (totalNodes) ++(*totalNodes);
+        OctreeNode *children[8] = {};
+        entry.node->getChildren(*allocator, children);
+        for (int i = 0; i < 8; ++i) {
+            if (!children[i]) continue;
+            if (children[i] == entry.node) continue;
+            stack.push_back({children[i], entry.cube.getChild(i)});
+        }
+    }
+    std::sort(result.begin(), result.end(),
+              [](const RegionNodeCount &a, const RegionNodeCount &b) {
+                  return a.region < b.region;
+              });
+    return result;
 }
 
 int getNodeIndex(const glm::vec3 &vec, const BoundingCube &cube) {
@@ -247,12 +338,34 @@ void Octree::expand(const ShapeArgs &args) {
         glm::vec3 point = args.function.getCenter();
         unsigned int i = getNodeIndex(point, *this) ^ 0x7;
 
-        setMin(getMin() - Octree::getShift(i) * getLengthX());
-        setLength(getLengthX()*2);
+        const glm::vec3 newMin =
+            getMin() - Octree::getShift(i) * getLengthX();
+        const float newLength = getLengthX() * 2.0f;
 
         OctreeNode* oldRoot = root;
-        OctreeNode* newRoot = allocator->allocate()->init(getCenter());
-        ChildBlock* newBlock = newRoot->allocate(*allocator)->init();
+        // Allocate the new root/block before mutating the root cube so a
+        // memory-budget denial leaves the tree and its coordinate frame
+        // unchanged.
+        OctreeNode* newRoot = allocator->allocate();
+        if (!newRoot) {
+            budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        ChildBlock* newBlock = newRoot->allocate(*allocator);
+        if (!newBlock) {
+            allocator->deallocate(newRoot);
+            budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        newBlock->init();
+        // The new root cube is the doubled cube centred at getCenter() - shift
+        // along the old cube's coordinate frame; compute the centre from the
+        // new bounds before mutating this->min/length.
+        const BoundingCube nextCube(newMin, newLength);
+        newRoot->init(nextCube.getCenter());
+
+        setMin(newMin);
+        setLength(newLength);
 
         if (oldRoot != NULL) {
             ChildBlock* oldBlock = oldRoot->getBlock(*allocator);
@@ -431,20 +544,94 @@ void Octree::apply(
         float minSize,
         const Simplifier &simplifier,
         OctreeNodeDataHandler &updateHandler,
-        OctreeNodeDataHandler &deleteHandler
+        OctreeNodeDataHandler &deleteHandler,
+        const std::atomic<bool> *cancel
     ) {
     std::unique_lock<std::shared_mutex> writeLock(treeMutex);
+
+    // Memory-budget admission for the refinement itself: compute the
+    // degradation policy before any node allocation. Detail reduction raises
+    // the leaf size (coarser cells) and the per-apply node allowance bounds
+    // new node growth to the remaining budget headroom. Existing nodes are
+    // never deleted by budget pressure.
+    OctreeRefinementControl refinement;
+    if (memoryBudgetController_ != nullptr) {
+        const MemoryWorkloadPolicy policy =
+            memoryBudgetController_->workloadPolicy();
+        refinement.controller = memoryBudgetController_;
+        refinement.detailScale = policy.detailScale;
+        refinement.cancelFlag = cancel;
+        if (policy.detailScale > 0.0 && policy.detailScale < 1.0) {
+            const double inverse = 1.0 / policy.detailScale;
+            const double scaled = static_cast<double>(minSize) * inverse;
+            if (std::isfinite(scaled) &&
+                scaled > static_cast<double>(minSize)) {
+                const float rootLength = getLengthX();
+                minSize = static_cast<float>(
+                    std::min(scaled,
+                             static_cast<double>(rootLength > 0.0f
+                                                     ? rootLength
+                                                     : scaled)));
+                refinement.noteReduced();
+            }
+        }
+        MemoryAllocationRequest request;
+        request.bytes = 1;
+        request.category = MemoryCategory::AuthoritativeWorld;
+        request.subsystem = MemorySubsystem::Octree;
+        request.priority = MemoryRequestPriority::High;
+        request.authoritative = true;
+        request.description = "octree refinement allowance";
+        const std::uint64_t headroom =
+            memoryBudgetController_->admissionHeadroom(request);
+        const std::uint64_t freeNodes =
+            static_cast<std::uint64_t>(allocator->freeNodeSlots());
+        constexpr std::uint64_t kEstimateBytesPerNode =
+            sizeof(OctreeNode) + sizeof(ChildBlock) + sizeof(OctreeNodePayload);
+        const std::uint64_t extra =
+            headroom == std::numeric_limits<std::uint64_t>::max()
+                ? std::numeric_limits<std::uint64_t>::max()
+                : headroom / kEstimateBytesPerNode;
+        const std::uint64_t allowance =
+            extra == std::numeric_limits<std::uint64_t>::max()
+                ? extra
+                : (freeNodes > std::numeric_limits<std::uint64_t>::max() - extra
+                       ? std::numeric_limits<std::uint64_t>::max()
+                       : freeNodes + extra);
+        refinement.remainingNewNodes.store(
+            allowance, std::memory_order_relaxed);
+    }
 
     ShapeArgs args = ShapeArgs(operation, function, painter, coordPainter, simplifier, minSize);	
     expand(args);
     // Must run after expand(): the root cube (and therefore the lattice
     // origin, leaf length and packed index range) is final then.
     configureShapeCache(args);
+    if (memoryBudgetController_ != nullptr) {
+        args.refinement = &refinement;
+        args.trimShapeCache =
+            memoryBudgetController_->pressureLevel() >=
+            MemoryPressureLevel::High;
+    }
 
     OctreeNodeFrame frame = OctreeNodeFrame(root, NULL, *this, root ? root->getType() : SpaceType::Empty, 0, root ? root->sdfData() : nullptr, DISCARD_BRUSH_INDEX, *this);
     OctreeThreadContext localChunkContext;
     NodeOperationResult r = NodeOperationResult();
     shape(r, frame, args, &localChunkContext, updateHandler, deleteHandler);
+    if (refinement.reduced.load(std::memory_order_acquire)) {
+        reducedApplyCount_.fetch_add(1, std::memory_order_relaxed);
+        // Release retained peak capacity of the transient apply cache when the
+        // engine is under pressure; normal runs keep the reuse capacity.
+        if (localChunkContext.shapeSdfCache.retainedBytes() > 0 &&
+            memoryBudgetController_ != nullptr &&
+            memoryBudgetController_->pressureLevel() !=
+                MemoryPressureLevel::Normal) {
+            localChunkContext.shapeSdfCache.trim();
+        }
+    }
+    if (refinement.budgetStopped.load(std::memory_order_acquire)) {
+        budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
+    }
 }
 
 int Octree::heightRootToChunk(int lod, float minSize) const {
@@ -580,6 +767,8 @@ void Octree::shapeChildren(
                     thread_local OctreeThreadContext workerContext;
                     shape((*results)[i], frame, argsCopy, &workerContext,
                           updateHandler, deleteHandler);
+                    if (argsCopy.trimShapeCache)
+                        workerContext.shapeSdfCache.trim();
                 });
         } else {
             shape(childResult[i], childFrames[i].value(), args, threadContext, updateHandler, deleteHandler);
@@ -640,6 +829,33 @@ void Octree::shape(
     r.selectedLod = isLeaf ? 1u : 0u;
     r.selectedChunkLod = isChunk ? 1u : 0u;
 
+    auto preserveExistingNode = [&]() {
+        if (!frame.node) return;
+        r.node = frame.node;
+        r.resultType = frame.type;
+        r.shapeType = frame.type;
+        for (int i = 0; i < 8; ++i) r.resultSDF[i] = frame.sdf[i];
+        r.brushIndex = frame.node->getBrush();
+        r.brushHsv = frame.node->getHSV();
+        r.textureType = frame.node->getTextureType();
+        r.data = frame.node->getData();
+        r.selectedLod = frame.node->getLod();
+        r.selectedChunkLod = frame.node->getChunkLod();
+        r.refinementReduced = true;
+        if (args.refinement) args.refinement->noteReduced();
+    };
+
+    // Entry cancellation/budget stop: never mutate an existing subtree once
+    // the apply has no refinement allowance left; keep its exact state.
+    if (args.refinement &&
+        frame.node != nullptr &&
+        (args.refinement->cancelled() ||
+         args.refinement->remainingNewNodes.load(std::memory_order_relaxed) ==
+            0)) {
+        preserveExistingNode();
+        return;
+    }
+
     NodeOperationResult children[8] = { 
         NodeOperationResult(), NodeOperationResult(), 
         NodeOperationResult(), NodeOperationResult(),
@@ -656,10 +872,28 @@ void Octree::shape(
     // the node in every branch would apply the same setters twice and make
     // each painter observe a partially updated node.
     auto paintNode = [&args, &r, &frame]() {
-        r.brushHsv = args.painter.paintHSV(*r.node);
+        const glm::vec3 nodeCenter = frame.cube.getCenter();
+        r.brushHsv = args.painter.paintHSV(*r.node, nodeCenter);
         r.textureType = static_cast<int>(args.coordPainter.textureType());
         r.data = args.coordPainter.paintUV(*r.node);
-        r.brushIndex = args.painter.paint(*r.node, frame.cube.getCenter());
+        r.brushIndex = args.painter.paint(*r.node, nodeCenter);
+    };
+
+    auto allocateNode = [&](const glm::vec3 &center) -> OctreeNode* {
+        if (args.refinement && !args.refinement->tryAcquireNode()) {
+            args.refinement->noteReduced();
+            return nullptr;
+        }
+        OctreeNode *node = allocator->allocate();
+        if (!node) {
+            if (args.refinement) {
+                args.refinement->budgetStopped.store(true,
+                                                     std::memory_order_release);
+                args.refinement->noteReduced();
+            }
+            return nullptr;
+        }
+        return node->init(Vertex(center));
     };
 
     buildShapeSDF(args, frame, r, children, threadContext, true);
@@ -791,9 +1025,49 @@ void Octree::shape(
                     process = true;
                 }
             }
+            if(process && args.refinement &&
+               (args.refinement->cancelled() ||
+                args.refinement->remainingNewNodes.load(
+                    std::memory_order_relaxed) == 0)) {
+                if (frame.node != nullptr) {
+                    preserveExistingNode();
+                    return;
+                }
+                process = false;
+                r.refinementReduced = true;
+                args.refinement->noteReduced();
+            }
             if(process) {
                 shapeChildren(frame, args, threadContext, children, updateHandler, deleteHandler);
                 childrenProcessed = true;
+                bool childAllocationFailed = false;
+                bool childReduced = false;
+                for (int i = 0; i < 8; ++i) {
+                    if (children[i].allocationFailed) childAllocationFailed = true;
+                    if (children[i].refinementReduced) childReduced = true;
+                }
+                if (childReduced) {
+                    r.refinementReduced = true;
+                    if (args.refinement) args.refinement->noteReduced();
+                }
+                if (childAllocationFailed) {
+                    for (int i = 0; i < 8; ++i) {
+                        if (children[i].nodeCreated && children[i].node) {
+                            children[i].node->clear(*allocator, NULL);
+                            allocator->deallocate(children[i].node);
+                            children[i].node = NULL;
+                        }
+                    }
+                    if (frame.node != nullptr) {
+                        preserveExistingNode();
+                    } else {
+                        r.allocationFailed = true;
+                        r.resultType = SpaceType::Empty;
+                        r.node = NULL;
+                    }
+                    r.allocationFailed = true;
+                    return;
+                }
             } else {
                 r.shapeType = SDF::eval(r.shapeSDF);
                 r.resultType = frame.type;
@@ -848,8 +1122,15 @@ void Octree::shape(
         if(r.resultType == SpaceType::Surface) {
             // Create nodes for surface results if they don't exist
             if(r.node == NULL) {
-                r.node = allocator->allocate()->init(Vertex(frame.cube.getCenter()));   
+                r.node = allocateNode(frame.cube.getCenter());
+                if (r.node == NULL) {
+                    r.allocationFailed = true;
+                    r.refinementReduced = true;
+                    r.resultType = SpaceType::Empty;
+                    return;
+                }
                 createdNode = true;
+                r.nodeCreated = true;
             }
 
             if(r.node!= NULL) {
@@ -888,6 +1169,19 @@ void Octree::shape(
                             }
                         }
                         OctreeNode * childNodes[8] = {NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL};
+                        bool childAllocFailed = false;
+                        auto cleanupCreatedChildren = [&]() {
+                            for (int c = 0; c < 8; ++c) {
+                                if (children[c].nodeCreated && children[c].node &&
+                                    children[c].node != r.node) {
+                                    children[c].node->clear(*allocator, NULL);
+                                    allocator->deallocate(children[c].node);
+                                    children[c].node = NULL;
+                                    children[c].nodeCreated = false;
+                                    childNodes[c] = NULL;
+                                }
+                            }
+                        };
                         for(uint i =0 ; i < 8 ; ++i) {
                             NodeOperationResult &child = children[i];
                             OctreeNode * childNode = child.node;
@@ -895,8 +1189,13 @@ void Octree::shape(
 
                             if(child.resultType != SpaceType::Surface) {
                                 if(childNode == NULL) {
-                                    childNode = allocator->allocate()->init(Vertex(childCube.getCenter()));
+                                    childNode = allocateNode(childCube.getCenter());
+                                    if (!childNode) {
+                                        childAllocFailed = true;
+                                        break;
+                                    }
                                     children[i].node = childNode;
+                                    children[i].nodeCreated = true;
                                 }
                                 childNode->setType(child.resultType);
                                 childNode->setSDF(child.resultSDF);
@@ -913,8 +1212,13 @@ void Octree::shape(
                                 // (see createdNode above), but linking NULL
                                 // here would silently delete the child's whole
                                 // surface subtree from the mesh and raymarch.
-                                childNode = allocator->allocate()->init(Vertex(childCube.getCenter()));
+                                childNode = allocateNode(childCube.getCenter());
+                                if (!childNode) {
+                                    childAllocFailed = true;
+                                    break;
+                                }
                                 children[i].node = childNode;
+                                children[i].nodeCreated = true;
                                 childNode->setType(SpaceType::Surface);
                                 childNode->setSDF(child.resultSDF);
                                 childNode->setChunk(child.selectedChunkLod > 0);
@@ -931,7 +1235,29 @@ void Octree::shape(
                             }        
                             childNodes[i] = childNode;
                         }
-                        r.node->setChildren(*allocator, childNodes);
+                        bool childrenSet = false;
+                        if (!childAllocFailed) {
+                            childrenSet = r.node->setChildren(*allocator, childNodes);
+                        }
+                        if (childAllocFailed || !childrenSet) {
+                            cleanupCreatedChildren();
+                            if (createdNode) {
+                                r.node->clear(*allocator, NULL);
+                                allocator->deallocate(r.node);
+                                r.node = frame.node;
+                                createdNode = false;
+                            }
+                            r.allocationFailed = true;
+                            r.refinementReduced = true;
+                            if (args.refinement) args.refinement->noteReduced();
+                            if (frame.node != nullptr) {
+                                preserveExistingNode();
+                                return;
+                            }
+                            r.node = NULL;
+                            r.resultType = SpaceType::Empty;
+                            return;
+                        }
                     }
                 }
             }
@@ -1034,6 +1360,7 @@ void Octree::shape(
             updateHandler(data);
         }
     }
+    r.nodeCreated = createdNode;
 }
 
 Octree::~Octree() {
@@ -1043,6 +1370,7 @@ Octree::~Octree() {
     // counter is needed.
     threadPool.stop();
     delete allocator;
+    allocator = nullptr;
 }
 
 void Octree::reset() {
@@ -1051,7 +1379,9 @@ void Octree::reset() {
     // its fork tasks before returning, so none can be using the allocator.
     if(root != NULL) {
         allocator->reset();
-        this->root = allocator->allocate()->init(glm::vec3(getCenter()));
+        this->root = allocator->allocate();
+        if (this->root != NULL)
+            this->root->init(glm::vec3(getCenter()));
     }
 }
 

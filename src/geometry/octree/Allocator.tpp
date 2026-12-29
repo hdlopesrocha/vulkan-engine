@@ -2,10 +2,53 @@
 
 #include <cstdlib>
 
+#include "src/core/memory/MemoryAllocationRequest.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
+
 template <typename T>
-void Allocator<T>::allocateBlock() {
-    T* data = static_cast<T*>(std::malloc(blockSize * sizeof(T)));
-    if (!data) throw std::bad_alloc();
+bool Allocator<T>::allocateBlock() {
+    const std::size_t bytes = blockSize * sizeof(T);
+    if (budgetController_ != nullptr) {
+        MemoryAllocationRequest request;
+        request.bytes = static_cast<std::uint64_t>(bytes);
+        request.category = memoryCategory_;
+        request.subsystem = memorySubsystem_;
+        request.region = memoryRegion_;
+        request.priority = MemoryRequestPriority::High;
+        request.authoritative =
+            memoryCategory_ == MemoryCategory::AuthoritativeWorld;
+        request.reconstructible = false;
+        request.allowDetailReduction = false;
+        request.deferrable = false;
+        request.description = "octree pool block";
+        MemoryAdmissionResult admission = budgetController_->admit(request);
+        if (!admission.admitted()) {
+            ++budgetDeniedCount_;
+            return false;
+        }
+        T* data = static_cast<T*>(std::malloc(bytes));
+        if (!data) {
+            admission.reservation.cancel();
+            ++allocationFailureCount_;
+            return false;
+        }
+        admission.reservation.commit(bytes, 0);
+        blocks.push_back({ data, totalAllocated });
+        for (size_t i = 0; i < blockSize; ++i) {
+            freeList.push_back(&data[i]);
+            #ifndef NDEBUG
+            deallocatedSet.insert(&data[i]);
+            #endif
+        }
+        totalAllocated += blockSize;
+        return true;
+    }
+
+    T* data = static_cast<T*>(std::malloc(bytes));
+    if (!data) {
+        ++allocationFailureCount_;
+        return false;
+    }
 
     blocks.push_back({ data, totalAllocated });
 
@@ -17,6 +60,7 @@ void Allocator<T>::allocateBlock() {
     }
 
     totalAllocated += blockSize;
+    return true;
 }
 
 template <typename T>
@@ -25,13 +69,37 @@ Allocator<T>::Allocator(size_t blockSize_) : blockSize(blockSize_) {
 
 template <typename T>
 Allocator<T>::~Allocator() {
+    // Release the full reserved capacity and any still-live logical bytes so
+    // controller accounting returns to zero when the owning octree dies.
+    if (budgetController_ != nullptr) {
+        const std::uint64_t capacityBytes =
+            static_cast<std::uint64_t>(blocks.size()) * blockSize * sizeof(T);
+        const std::uint64_t liveBytes =
+            static_cast<std::uint64_t>(liveSlots_) * sizeof(T);
+        if (capacityBytes > 0 || liveBytes > 0) {
+            budgetController_->accounting().recordDeallocation(
+                capacityBytes, liveBytes, capacityBytes, memoryCategory_,
+                memorySubsystem_, memoryRegion_);
+        }
+    }
     for (auto &b : blocks) std::free(b.data);
+}
+
+template <typename T>
+void Allocator<T>::recordUsedDelta(std::int64_t slotDelta) {
+    if (budgetController_ == nullptr) return;
+    const std::int64_t byteDelta =
+        slotDelta * static_cast<std::int64_t>(sizeof(T));
+    budgetController_->accounting().recordUsedDelta(
+        memoryCategory_, memorySubsystem_, memoryRegion_, byteDelta);
 }
 
 template <typename T>
 T* Allocator<T>::allocate() {
     std::unique_lock lock(mutex);
-    if (freeList.empty()) allocateBlock();
+    if (freeList.empty()) {
+        if (!allocateBlock()) return nullptr;
+    }
 
     T* ptr = freeList.back();
     freeList.pop_back();
@@ -42,6 +110,10 @@ T* Allocator<T>::allocate() {
     }
     deallocatedSet.erase(ptr);
     #endif
+    ++liveSlots_;
+    recordUsedDelta(1);
+    if (budgetController_ != nullptr)
+        budgetController_->accounting().recordObjectAllocation(1);
     return ptr;
 }
 
@@ -68,6 +140,12 @@ void Allocator<T>::deallocate(T* ptr) {
     deallocatedSet.insert(ptr);
     #endif
     freeList.push_back(ptr);
+    if (liveSlots_ > 0) {
+        --liveSlots_;
+        recordUsedDelta(-1);
+    }
+    if (budgetController_ != nullptr)
+        budgetController_->accounting().recordObjectDeallocation(1);
 }
 
 template <typename T>
@@ -140,6 +218,13 @@ void Allocator<T>::getFromIndices(T * nodes[8], uint indices[8]) {
 template <typename T>
 void Allocator<T>::reset() {
     std::unique_lock lock(mutex);
+    if (budgetController_ != nullptr && liveSlots_ > 0) {
+        budgetController_->accounting().recordUsedDelta(
+            memoryCategory_, memorySubsystem_, memoryRegion_,
+            -static_cast<std::int64_t>(liveSlots_ * sizeof(T)));
+        budgetController_->accounting().recordObjectDeallocation(liveSlots_);
+    }
+    liveSlots_ = 0;
     freeList.clear();
     #ifndef NDEBUG
     deallocatedSet.clear();
@@ -157,3 +242,50 @@ void Allocator<T>::reset() {
     }
 }
 
+template <typename T>
+void Allocator<T>::setMemoryAccount(MemoryBudgetController* controller,
+                                    MemoryCategory category,
+                                    MemorySubsystem subsystem,
+                                    MemoryRegionId region) {
+    std::unique_lock lock(mutex);
+    budgetController_ = controller;
+    memoryCategory_ = category;
+    memorySubsystem_ = subsystem;
+    memoryRegion_ = region;
+}
+
+template <typename T>
+size_t Allocator<T>::capacitySlots() const {
+    std::shared_lock lock(mutex);
+    return totalAllocated;
+}
+
+template <typename T>
+size_t Allocator<T>::liveSlots() const {
+    std::shared_lock lock(mutex);
+    return liveSlots_;
+}
+
+template <typename T>
+size_t Allocator<T>::freeSlots() const {
+    std::shared_lock lock(mutex);
+    return freeList.size();
+}
+
+template <typename T>
+size_t Allocator<T>::blockCount() const {
+    std::shared_lock lock(mutex);
+    return blocks.size();
+}
+
+template <typename T>
+std::uint64_t Allocator<T>::budgetDeniedCount() const {
+    std::shared_lock lock(mutex);
+    return budgetDeniedCount_;
+}
+
+template <typename T>
+std::uint64_t Allocator<T>::allocationFailureCount() const {
+    std::shared_lock lock(mutex);
+    return allocationFailureCount_;
+}

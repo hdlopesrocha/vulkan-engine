@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "src/core/memory/MemoryBudgetController.hpp"
+
 namespace {
 
 uint32_t canonicalFloatBits(float value) {
@@ -29,14 +31,25 @@ uint32_t vec3Bits(const glm::vec3& v, int i) {
 
 } // namespace
 
+OctreeNodePayloadPool::OctreeNodePayloadPool() = default;
+
 OctreeNodePayloadPool::~OctreeNodePayloadPool() {
     for (auto& shard : shards_) {
         if (!shard) continue;
-        for (auto& bucket : shard->buckets)
-            for (OctreeNodePayload* payload : bucket.second)
-                delete payload;
+        std::lock_guard<std::mutex> lock(shard->mutex);
         shard->buckets.clear();
     }
+    delete fallbackPayload_;
+    fallbackPayload_ = nullptr;
+}
+
+void OctreeNodePayloadPool::setMemoryAccount(
+    MemoryBudgetController* controller, MemoryRegionId region) {
+    region_ = region;
+    payloadAllocator_.setMemoryAccount(
+        controller, MemoryCategory::AuthoritativeWorld,
+        MemorySubsystem::SdfPayload, region);
+    budgetController_ = controller;
 }
 
 uint64_t OctreeNodePayloadPool::hashPayload(const OctreeNodePayload& value) {
@@ -85,7 +98,24 @@ const OctreeNodePayload* OctreeNodePayloadPool::intern(
             return existing;
         }
     }
-    OctreeNodePayload* entry = new OctreeNodePayload(value);
+    OctreeNodePayload* entry = payloadAllocator_.allocate();
+    if (!entry) {
+        // Budget denied a new slab: keep the caller alive with a shared
+        // immutable default payload instead of corrupting ownership. The
+        // caller (OctreeNode::assignPayload) preserves its existing payload
+        // when possible; this fallback is only for a freshly initialized node.
+        std::lock_guard<std::mutex> statsLock(statsMutex_);
+        if (!fallbackPayload_) {
+            fallbackPayload_ = new OctreeNodePayload();
+            for (int i = 0; i < 8; ++i)
+                fallbackPayload_->sdf[i] = INFINITY;
+            fallbackPayload_->brushIndex = -1;
+        }
+        ++internCalls_;
+        return fallbackPayload_;
+    }
+    // Placement-new the copy into the slab slot (Allocator hands raw memory).
+    entry = new (entry) OctreeNodePayload(value);
     entry->references.store(1u, std::memory_order_relaxed);
     bucket.push_back(entry);
     {
@@ -98,14 +128,14 @@ const OctreeNodePayload* OctreeNodePayloadPool::intern(
 }
 
 void OctreeNodePayloadPool::retain(const OctreeNodePayload* payload) {
-    if (!payload) return;
+    if (!payload || payload == fallbackPayload_) return;
     payload->references.fetch_add(1u, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(statsMutex_);
     ++liveReferences_;
 }
 
 void OctreeNodePayloadPool::release(const OctreeNodePayload* payload) {
-    if (!payload) return;
+    if (!payload || payload == fallbackPayload_) return;
     const uint64_t hash = hashPayload(*payload);
     Shard& shard = *shards_[shardFor(hash)];
     bool deleted = false;
@@ -121,7 +151,7 @@ void OctreeNodePayloadPool::release(const OctreeNodePayload* payload) {
                              bucket.end());
                 if (bucket.empty()) shard.buckets.erase(it);
             }
-            delete payload;
+            payloadAllocator_.deallocate(const_cast<OctreeNodePayload*>(payload));
             deleted = true;
         }
     }
@@ -134,11 +164,9 @@ void OctreeNodePayloadPool::reset() {
     for (auto& shardPtr : shards_) {
         if (!shardPtr) continue;
         std::lock_guard<std::mutex> lock(shardPtr->mutex);
-        for (auto& bucket : shardPtr->buckets)
-            for (OctreeNodePayload* payload : bucket.second)
-                delete payload;
         shardPtr->buckets.clear();
     }
+    payloadAllocator_.reset();
     std::lock_guard<std::mutex> lock(statsMutex_);
     uniquePayloads_ = 0;
     liveReferences_ = 0;
@@ -146,12 +174,22 @@ void OctreeNodePayloadPool::reset() {
 
 OctreeNodePayloadPoolStats OctreeNodePayloadPool::stats() const {
     OctreeNodePayloadPoolStats result;
-    std::lock_guard<std::mutex> lock(statsMutex_);
-    result.internCalls = internCalls_;
-    result.reusableHits = reusableHits_;
-    result.uniquePayloads = uniquePayloads_;
-    result.liveReferences = liveReferences_;
+    const uint64_t unique = [&]() {
+        std::lock_guard<std::mutex> lock(statsMutex_);
+        result.internCalls = internCalls_;
+        result.reusableHits = reusableHits_;
+        result.uniquePayloads = uniquePayloads_;
+        result.liveReferences = liveReferences_;
+        return uniquePayloads_;
+    }();
     result.payloadEntryBytes = sizeof(OctreeNodePayload);
-    result.sharedBytesSaved = reusableHits_ * sizeof(OctreeNodePayload);
+    result.sharedBytesSaved = result.reusableHits * sizeof(OctreeNodePayload);
+    result.reservedBytes =
+        static_cast<uint64_t>(payloadAllocator_.capacitySlots()) *
+        sizeof(OctreeNodePayload);
+    result.usedBytes = static_cast<uint64_t>(unique) * sizeof(OctreeNodePayload);
+    result.capacitySlots = payloadAllocator_.capacitySlots();
+    result.liveSlots = payloadAllocator_.liveSlots();
+    result.budgetDeniedCount = payloadAllocator_.budgetDeniedCount();
     return result;
 }

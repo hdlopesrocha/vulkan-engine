@@ -22,5 +22,10 @@ struct NodeOperationResult {
 
     uint8_t selectedLod;
     uint8_t selectedChunkLod;
+    // Memory-admission bookkeeping: true when this call created a new node
+    // (so an aborted parent can recycle it) or stopped due to failure.
+    bool nodeCreated = false;
+    bool allocationFailed = false;
+    bool refinementReduced = false;
     NodeOperationResult();
 };

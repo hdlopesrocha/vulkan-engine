@@ -14,6 +14,7 @@
 #include <memory>
 
 class HeightFieldSurface;
+struct OctreeRefinementControl;
 
 struct ShapeArgs {
     const SignedDistanceOperation * operation;
@@ -38,6 +39,13 @@ struct ShapeArgs {
     // octree then caches the surface column instead of the full 3D point; see
     // ShapeSdfCache.
     const HeightFieldSurface * heightField = nullptr;
+
+    // Optional per-apply memory-budget refinement control: shared allowance
+    // for new node allocations, cancellation flag and reduced-detail flag.
+    OctreeRefinementControl * refinement = nullptr;
+    // When true, worker thread-local shape caches release retained peak
+    // capacity after this apply (pressure trimming).
+    bool trimShapeCache = false;
 
     ShapeArgs(
         const SignedDistanceOperation &operation,
