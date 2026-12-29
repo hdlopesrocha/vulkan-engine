@@ -1,0 +1,138 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- European Historical Database and Cultural Generation Model}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and implemented foundation}
+This report documents Prompt~2 of the European Civilizations and Procedural
+Architecture programme: the foundational historical and cultural data model,
+implemented as a Vulkan-free tier-2 module in \fpath{src/world/history/} with
+a representative builtin dataset \fpath{assets/history/european_civilizations.vkhistory}.
+It builds directly on \fpath{docs/european_civilizations_procedural_architecture.tex}
+and implements the knowledge layer only; no procedural building, garden or
+agriculture generator or complete environment is implemented here.
+
+\section{Historical data model}
+The model separates five concepts (periods, geographic regions,
+cultures/civilisations, architectural styles and building typologies) plus
+garden traditions/plants, crops, agricultural practices/systems, materials,
+construction techniques, historical examples and sources. One public type
+per header is used throughout. All dated/placed facts use
+\code{RegionDateApplicability} or \code{CropAvailability} entries carrying a
+region, a signed-year \code{HistoricalDateRange}, optional period and
+\code{HistoricalEvidence} (level, confidence, note, source references).
+Crops add a hard \code{notBeforeYear} introduction boundary (for example
+1492 for American maize, potato, tomato and tobacco). Style characteristics
+store descriptive vocabularies and numeric proportion ranges, never geometry
+code.
+
+\section{Database and query API}
+\code{HistoricalDatabase} owns typed collections, ID lookups, region
+ancestry/matching, validation, JSON serialization (\code{vulkan-history} v1),
+builtin path resolution, deterministic FNV content hashing and weighted
+compatibility queries: \code{stylesFor}, \code{culturesFor},
+\code{influencesFor}, \code{materialsFor}, \code{techniquesFor},
+\code{typologiesFor}, \code{gardenTraditionsFor}, \code{gardenPlantsFor},
+\code{cropsFor}, \code{agriculturalSystemsFor}, \code{practicesFor},
+\code{examplesFor} and \code{transitionsAt}. Each result is a
+\code{HistoricalCompatibility} with score, \code{hardRejected} flag, reason,
+evidence level/confidence and provenance. Hard rejection occurs when a
+record has no applicability entry for the requested region, the requested
+year lies outside its availability window, or a crop predates its
+introduction boundary; soft scoring rewards exact region specificity,
+evidence strength/confidence, period matches and requested culture/style/
+typology links. The region hierarchy (Portugal's Minho, Tr\'as-os-Montes,
+Douro, Beira, Estremadura, Ribatejo, Alentejo, Algarve, Madeira and Azores,
+under Portugal/Iberia/Mediterranean/Europe) lets broader records apply to
+subregions.
+
+\section{Building typologies, gardens and agriculture}
+The 72-entry typology catalogue covers residential (ordinary houses,
+farmhouses, regional Portuguese houses, townhouses, courtyard houses, Roman
+\emph{domus}/\emph{insula}/\emph{villa}, manor houses, palaces, apartments),
+religious (churches, parish churches, chapels, cathedrals, monasteries,
+convents, basilicas, mosques, synagogues, temples, sanctuaries), defensive
+(castles, fortifications, \emph{alcazabas}, towers), civic (forums, markets,
+town halls, theatres, baths, hospitals, schools, libraries, museums,
+parliaments), infrastructure (bridges, aqueducts, roads, stations) and rural
+buildings (barns, stables, granaries/\emph{espigueiros}, dovecotes,
+\emph{lagares}, \emph{adegas}, \emph{eiras}, mills). Fifteen garden traditions
+encode spatial grammar (geometry, enclosure, axes, symmetry, terrain
+adaptation, water relationship, elements, planting systems, plants), including
+Greek/Roman, medieval monastic, Islamic Iberian, Mud\'ejar, Portuguese
+Renaissance/Baroque/Romantic, Italian Renaissance, French formal, English
+landscape, Victorian/botanical, Mediterranean terraced and kitchen gardens,
+grounded in 129 documented example records. Twenty-six crops include
+Old World cereals/pulses/vines/olives/fruits and period-gated New World and
+industrial crops; sixteen practices and twelve regional agricultural systems
+(Portuguese Minho, Tr\'as-os-Montes, Douro, Alentejo, Algarve, Ribatejo,
+Madeira, Azores; Mediterranean triad, northern open field, Islamic huerta,
+Roman villa) describe rotations, field layouts, irrigation, livestock and
+rural buildings.
+
+\section{Serialization, validation and extensibility}
+Records round-trip through the existing \code{geojson::Value} and
+\code{DocumentJson} helpers. \code{validate()} rejects duplicate IDs within a
+collection, invalid evidence/confidence, invalid dates, region parent cycles,
+dangling references across all collections and crop availability earlier than
+\code{notBeforeYear}. The schema is extensible to non-European regions,
+cultures, styles, plants and crops purely by adding records.
+
+\section{Tests and validation scenarios}
+\code{scripts/test_history_database.sh} compiles and runs
+\code{tests/history_database_test.cpp} on CPU (129 checks, 0 failures):
+schema/round-trip/hash, validation negative cases, region hierarchy, crop
+introduction gates, weighted compatibility and the seven required scenarios:
+(1) medieval Portuguese rural settlement (Minho 1300: Romanesque/vernacular,
+granite, wheat/rye/olive/vine, no maize/potato/tea); (2) Portuguese Manueline
+religious building (1510: Manueline, azulejo, Jer\'onimos example);
+(3) Roman settlement in Iberia (100 CE: Roman classical, \emph{opus
+caementicium}, \emph{domus}/\emph{villa rustica}, wheat/olive, no maize/rice);
+(4) Islamic-influenced Iberian garden (Andalusia 1300: Islamic courtyard
+garden, citrus/myrtle/palm, no camellia, huerta/rice, mosque/Alhambra);
+(5) northern European medieval village (England 1250: open-field system,
+Gothic, barn/parish church, rye/oats/barley, no maize/potato); (6) Renaissance
+European garden (France 1700: French formal garden, box/citrus/cypress, no
+camellia, baroque; Italian Renaissance rejected by date); (7) agricultural
+landscapes with historically appropriate crops (Douro 1800 vineyard/quinta,
+Alentejo 1850 montado/cork oak/monte, Algarve 1850 orchard/casa algarvia,
+Madeira 1600 sugar cane/levadas/palheiro, Azores 1900 tea).
+
+\section{Implementation decisions and limitations}
+The module is Vulkan-free, has no mutable globals, follows one public type per
+header and contains no hardcoded generator branches. Initial data is a
+representative foundation rather than an exhaustive European catalogue;
+evidence/citation coverage is limited to a small source list and should be
+expanded. The historical database does not generate geometry; the next
+recommended phase is the shared architectural component kit and residential
+generator (Prompt~3), which will resolve style, region, period, typology and
+material choices exclusively through these queries.
+\end{document}
