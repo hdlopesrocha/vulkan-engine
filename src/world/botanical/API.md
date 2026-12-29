@@ -94,6 +94,31 @@
   `appliedLayerVersion`, `layerRuntime`, `anyGeometryDirty`,
   `anyMaterialDirty`.
 
+## Bark and wood (Task 13)
+
+- `enum class BotanicalBarkModel` — `Generic`, `CorkOak`, `HolmOak`, `Olive`,
+  `MaritimePine`, `StonePine`, `StrawberryTree`, `Count`; `botanicalBarkModelName`,
+  `botanicalBarkModelKey`, `botanicalBarkModelFromKey`.
+- `struct BotanicalBarkQuery` — `age01`, `diameterMeters`, `moisture`,
+  `sunExposure`, `damage`, `corkRemoved`, `moss`, `lichen`, `seed`.
+- `struct BotanicalBarkSample` — `height`, `fissure`, `exposedWood`, `cork`,
+  `moss`, `lichen`, `albedo`, `roughness`, `ao`, `moisture`.
+- `struct BotanicalBarkProfile` — species/model/material base, palettes,
+  roughness, fissure depth/density, plate scale/irregularity, ridge
+  verticality, cork thickness/removal, peel amount, twist, knot tendency,
+  lenticels, detail scale, moisture darkening, moss/lichen affinity, age
+  threshold; `validate`, `sample(query, uv)`, `toJson`, `fromJson`.
+- `struct BotanicalWoodProfile` — palettes, ring spacing/contrast, grain
+  strength/scale, knot/scar/pore density, roughness, decay, moisture
+  darkening; `validate`, `sample(query, local, cutSurface = false)`, `toJson`,
+  `fromJson`.
+- `struct BotanicalWoodSample` — `height`, `ring`, `grain`, `knot`, `scar`,
+  `decay`, `albedo`, `roughness`, `ao`.
+- `class BotanicalBarkCatalog` — `profiles()`, `find(id)`, `profileFor(id)`,
+  `wood(id)`, `woodFor(id)`, `validateAll(error)`.
+- `class BotanicalBarkMaterial` — `applyToSettings(profile, settings)` and
+  `applyToTreeParameters(bark, wood, parameters)` (material-only fields).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

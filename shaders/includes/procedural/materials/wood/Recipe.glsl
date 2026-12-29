@@ -5,6 +5,7 @@
 // recipeB=(fiberAmp, knotThreshold, knotScale, extraBias)
 // recipeC=(accentBias, bumpScale, secondaryBias, jointBias)
 // recipeD=(extraAmp, extraFreq, surfaceBias, styleContrast)
+#include "../../../botanical/BotanicalWood.glsl"
 void proc3BuildWood(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
                     float seed, float rows, float aspect, float jw,
                     float bevel, float erosion, float erg,
@@ -112,5 +113,6 @@ void proc3BuildWood(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
     f.jointMask = clamp(f.jointMask * C.w, 0.0, 1.0);
     f.materialStyle = vec4(D.z, C.w * 0.4, 0.0, D.w);
 #endif
+    botanicalWoodSpecies(p, q, wq, seed, f);
 }
 #endif

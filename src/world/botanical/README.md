@@ -53,6 +53,29 @@ variation data instead of duplicating it.
   generator, SDF tree geometry, foliage cards and impostor pipeline remain the
   active renderer while new layers become authoritative incrementally.
 
+## Bark and wood generation (Task 13)
+
+- `BotanicalBarkModel.hpp/.cpp` selects distinct construction models:
+  cork plates, dense holm fissures, twisted olive ridges/knots, layered
+  maritime-pine plates, age-dependent stone-pine mosaic plates and irregular
+  strawberry-tree peeling flakes.
+- `BotanicalBarkProfile.hpp/.cpp` stores species parameters and a CPU
+  reference evaluator (`sample(query, uv)`) with domain warping, Voronoi-like
+  plates, ridged noise, macro/micro detail, age/diameter/moisture/damage/cork
+  removal response, moss/lichen overlays and albedo/roughness/AO output.
+- `BotanicalWoodProfile.hpp/.cpp` evaluates longitudinal grain, growth rings,
+  knots, scars, decay, exposed/cut wood and moisture/damage response.
+- `BotanicalBarkCatalog.hpp/.cpp` owns the seven profiles and wood profiles;
+  `BotanicalBarkMaterial.hpp/.cpp` maps them into the existing
+  `ProceduralTextureSettings` and `TreeParameters` without touching topology,
+  roots, foliage or reproductive flags.
+- `shaders/includes/botanical/BotanicalBark.glsl` and
+  `BotanicalWood.glsl` provide the shared GLSL filters invoked from the
+  existing bark/wood `Recipe.glsl` builders for material bases 27, 28, 29, 30,
+  31, 33 and 32/38. Large fissures remain in the SDF field; fine micro-detail
+  stays in shading/displacement, preserving the existing Lipschitz-bounded
+  march.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -61,3 +84,10 @@ It covers the seven species definitions, validation, identity/seeds, layer
 independence, invalidation matrix, 64-bit serialization round trips, version
 handling, backward-compatible minimal document loading and exact preservation
 of existing `treeSpecimenParameters` output.
+
+`scripts/test_botanical_bark_wood.sh` runs `tests/botanical_bark_wood_test.cpp`
+covering species distinctness, age/diameter/moisture/damage/cork-removal
+responses, wood structure, serialization, material/TreeParameters mapping and
+a CPU sampling micro-benchmark. The shader filter is also compiled in
+isolation with `glslc` during verification; full GPU validation/performance is
+deferred until the shared app lock is released.

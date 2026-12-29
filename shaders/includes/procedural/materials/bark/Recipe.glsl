@@ -5,6 +5,7 @@
 // recipeB=(smoothPhase, forceInner, ridgeMask, innerThreshold)
 // recipeC=(accentBias, bumpScale, secondaryBias, jointBias)
 // recipeD=(extraAmp, extraFreq, surfaceBias, styleContrast)
+#include "../../../botanical/BotanicalBark.glsl"
 void proc3BuildBark(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
                     float seed, float rows, float aspect, float jw,
                     float bevel, float erosion, float erg,
@@ -67,5 +68,8 @@ void proc3BuildBark(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
     f.jointMask = clamp(f.jointMask * C.w, 0.0, 1.0);
     f.materialStyle = vec4(D.z, C.w * 0.4, 0.0, D.w);
 #endif
+    // Species-aware correction (cork plates, holm fissures, olive twist,
+    // pine layered plates, strawberry peeling) reusing the recipe tuple.
+    botanicalBarkSpecies(p, q, wq, seed, f);
 }
 #endif
