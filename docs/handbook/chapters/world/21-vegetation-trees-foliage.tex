@@ -1097,3 +1097,13 @@ features from Stage H retain the existing clearance/deformation seams into
 tree and grass/SDF placement. Existing tree/grass/SDF renderers and default
 legacy path are unchanged; see
 path{docs/specs/integrated-world-generation.md}.
+
+\paragraph{Phase 12 geological exposure coupling.}
+Exposed strata/deposits from \code{GeologicalState} override the existing
+environmental field's geological class/hardness/exposure/soil class/depth/layer
+id through \code{GeologicalExposureProvider} (null preserves analytic legacy);
+their \code{ErosionSampleProvider} also feeds Stage F surface formation, which
+continues to feed optional ecosystem soil/moisture suitability and existing
+tree/grass/SDF placement. Phase 7 material formation remains absent and no
+vegetation renderer is replaced; see
+\fpath{docs/specs/geological-time-machine.md}.

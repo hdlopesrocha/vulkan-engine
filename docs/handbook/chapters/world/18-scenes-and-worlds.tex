@@ -1599,6 +1599,133 @@ weather/sky consumers without replacing them; host-dependent CPU timings and
 1280$\times$720 debug-build runtime evidence only. Full report:
 \fpath{docs/reports/integrated_world_generation.tex}.
 
+\subsection{Geological time machine — deep-time evolution (Phase 12)}
+
+\input{figures/tikz/geological-time-machine}
+
+The Phase 12 Vulkan-free module \fpath{src/world/geotime/} adds an explicit
+geological timeline over the existing Open World/World Genesis stack. It is
+specified in \fpath{docs/specs/geological-time-machine.md}; dated measurements,
+cross-section evidence and results are in
+\fpath{docs/reports/geological_time_machine.tex}. Phase 7 geological material
+formation remains absent and is not fabricated: strata use semantic procedural
+deposit classes mapped to the existing \code{GeologicalClass}/material-key and
+\code{SurfaceSubstrate} systems.
+
+\code{GeologicalTimelineConfig} (serialized as
+\code{terrainConfiguration.geologicalTime}, default disabled) stores seed,
+\code{startAgeMa}/\code{endAgeMa} labels, canonical double-precision years,
+simulation resolution, initial substrate/resistance, checkpoint interval/max,
+speed, fallback temperature and data-driven \code{GeologicalEvent} records.
+Each event has unique id, type, start/duration, enabled/intensity, seed,
+dependencies, spatial influence (whole map/circle/ellipse/oriented band) and
+typed parameters; validation checks unique ids, times, dependencies and
+cycles. The deterministic Kahn topological/start-index schedule supports
+overlapping events and selected-age evaluation by applying each event at
+progress $\operatorname{clamp}((t_\text{target}-s_i)/d_i,0,1)$ from the
+initial state; end-age evaluation matches full replay. Eight real presets
+cover ancient/young mountains, eroded plateau, glacial alpine, volcanic region,
+sedimentary basin, river-carved canyon and coastal landscape.
+
+\paragraph{State, events and strata.}
+\code{GeologicalState} holds initial/current heights, cumulative uplift,
+subsidence, folding, fault displacement, erosion, deposition, hydraulic/
+thermal erosion, weathering, river incision, glacial erosion/deposition/
+moraine, glacier extent/thickness, coastal erosion/deposition, volcanic
+deposit, resistance, exposure, soil, sediment, chronological
+\code{GeologicalLayer} thickness grids, fold/fault structures, compact event
+records and sea-level history. Columns return actual top/bottom/thickness/age/
+material/orientation/compaction/unconformity/exposure layers; erosion removes
+youngest cover first then original substrate, exposing older layers. Weathering
+is a separate depth field; temporary appearance stays in Stage F presentation
+tint. Tectonic errors use broad seeded spatial patterns; mountain building adds
+ridged/wave belts; folding uses sinusoidal anticline/syncline displacement
+with amplitude/wavelength/orientation/sharpness; faulting uses finite-width
+continuous ramp throw (normal/reverse) or horizontal shear resample
+(strike-slip) with end taper and fracture zone influencing resistance/erosion;
+sedimentation adds variable-thickness layers, compaction reduces deposited
+thickness while preserving initial thickness, volcanism adds
+cone/crater/caldera/lava-flow/plateau deposits with high resistance, sea level
+is tracked separately from terrain with historical records and shoreline-band
+coastal erosion/deposition, and glacial events use temperature/snow
+eligibility, bounded ice thickness and deterministic downhill/directional flow
+passes with glacial erosion, till/moraine deposition and proglacial
+lake-basin overdeepening. These are documented physically motivated
+approximations, not full plate/mantle/ice/lava/ocean simulations.
+
+\paragraph{Existing solver and environment integration.}
+Erosion-style events (\code{HydraulicErosion}, \code{ThermalErosion},
+\code{Weathering}, \code{RiverIncision}) do not add a second hydraulic solver:
+they build temporary existing \code{EnvironmentalField}/\code{HydrologyField}
+over the evolved state and call \code{ErosionField} with \code{GeologicalState}
+as optional \code{ErosionResistanceProvider}. The provider combines exposed
+layer material resistance/compaction, fault fracture, weathering and climate
+precipitation/temperature/vegetation heuristic rates; solver deltas update
+strata/substrate and process fields. \code{GeologicalState} also implements
+\code{ErosionSampleProvider} for \code{SurfaceFormationField} and
+\code{GeologicalExposureProvider} so \code{EnvironmentalField} sees actual
+exposed strata/soil properties (null preserves analytic legacy behavior).
+\code{GeologicalEvolvedTerrainSurface} wraps evolved heights in one
+conservative \code{TerrainColumnGrid} with probe-radius heightfield SDF and
+regional \code{rebuildRegion()}; the octree/ray-marcher contract and
+conservative map bounds are preserved, with no per-node geological volumes or
+replacement meshing.
+
+\paragraph{Time machine, World Genesis and Open World.}
+\code{GeologicalTimeMachine} supports forward simulation, selected age,
+pause/resume, single-event stepping, reset, replay, cancellation/progress,
+bounded automatic plus manual checkpoints and event enable/intensity edits;
+only initial/final states and bounded checkpoints are retained. World Genesis
+\code{WorldGenerationConfig} adds \code{geologicalTime}; Stage E runs the
+timeline when enabled, replaces direct Phase 6 erosion with the timeline
+(erosion events own the solver), records \code{WorldGenerationData::
+geologicalEvolution}/\code{geologicalEvolvedSurface}, sets effective water
+level to final simulated sea level and passes the state exposure/erosion
+providers to Stages F--I. Legacy Open World (World Genesis off) runs the same
+timeline before final environment/hydrology/water/forest when enabled, skips
+direct Phase 6 erosion and exposes \code{geologicalEvolution()}/
+\code{geologicalState()} through \code{SceneContentBuilder}/
+\code{SceneDocumentScene}. Timeline edits invalidate Stage E--I; unchanged
+runs reuse the cached result. \code{OpenWorldTerrainWidget} adds preset/seed/
+age/resolution/checkpoint/speed controls, event add/remove/edit with
+type-specific parameters, timeline age scrub/snapshot/play-pause/reset/
+checkpoint-marker controls, location column/layer/event history, cross-section
+line preview/render and an 18-channel cached CPU debug map (elevation, uplift/
+subsidence, folding, faulting, erosion/deposition/sediment, weathering, strata
+age, surface material, glacier extent/thickness, coastal erosion/deposition,
+volcanic deposit, sea-level/shoreline, resistance). No GPU pass/texture/resource
+is added.
+
+\paragraph{Evidence.}
+The dedicated suite \fpath{scripts/test_geological_time_machine.sh} passes 227
+checks; fresh regressions pass environmental field 121, vegetation density 76,
+climate 157, hydrology 135+15, tree botanical 895, atmosphere 92, Fibonacci
+322, model documents 142, linear features 136, scene documents 426, ecosystem
+312, erosion 84 and world generation 229. Benchmark JSON
+\fpath{logs/geological-time-machine/measurement/geological_time_benchmark.json}
+(host AMD Ryzen 9 6900HX, g++ 13.3 \code{-O2}) gives 14.95/12.27/25.96/6.83/
+12.59/6.67/18.91/12.06\,ms for the eight presets at 256\,m on an 8,192\,m
+world, final state 159,912--187,477\,B, peak RSS 36,948\,KiB; resolution sweep
+512/256/128/64\,m is 10.58/12.58/21.63/88.58\,ms and 45,504/169,626/646,298/
+2,533,530\,B. Cross-section 512$\times$192 is 15.54\,ms; World Genesis
+integration Classic/Fibonacci is 6.27/4.18\,ms total (0.74/0.68\,ms geological
+simulation, 13,910/13,040\,B state). Four presets $\times$ 18 channels at
+384$\times$384 (72 maps, all 147,456 pixels nonzero) plus cross-sections/
+actual column JSON live under \fpath{logs/geological-time-machine/geological-maps/}.
+Maximum-quality 1280$\times$720 debug-build runtime scenes complete with zero
+validation errors for Classic Glacial Alpine (world id
+\code{wg1-8376d006008f4356-51a7f00d}, Stage E 238.6\,ms, geotime 4/4 events,
+2 layers, 150,998\,B state, 62.0\,ms, 11,647,056\,B world, GPU mean
+1877.920\,ms), Fibonacci Glacial Alpine (\code{wg1-2e1aca088c7d7689-51a7f00d},
+246.2\,ms, 63.9\,ms, 11,656,120\,B, GPU mean 2001.970\,ms), Classic Coastal
+(\code{wg1-1356d02153fbd4a7-51a7f00d}, 6/6 events, 6 layers, sea level 18\,m,
+187,477\,B, 117.7\,ms, GPU mean 1909.330\,ms) and legacy Open World Coastal
+(6/6, 6 layers, 900.0\,ms including legacy temporary fields, GPU mean
+1783.983\,ms). Limitations: Phase 7 missing, semantic procedural strata,
+approx physical models, timeline-grid erosion resolution, bounded event-
+boundary checkpoints, CPU host-dependent timings and 1280$\times$720 debug
+runtime evidence only.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM

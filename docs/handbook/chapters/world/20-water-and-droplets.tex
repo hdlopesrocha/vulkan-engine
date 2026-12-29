@@ -733,3 +733,12 @@ network; Stage E explicitly recalculates hydrology on evolved terrain only when
 configured, preserving pre-erosion hydrology separately. Stage H retains the
 existing road/hydrology diagnostics and water-surface painting/stamping seams;
 see \fpath{docs/specs/integrated-world-generation.md}.
+
+\paragraph{Phase 12 geological time hydrology/sea-level coupling.}
+Erosion and river-incision events rebuild the existing \code{HydrologyField}
+over evolved terrain with climate runoff input and delegate hydraulic/thermal/
+weathering/river incision to the existing \code{ErosionField}; glacial
+overdeepening/moraines and sea-level flooding/exposed shelves are rebuilt with
+that same hydrology. Sea level and terrain elevation are tracked separately,
+and water-level changes alone do not arbitrarily displace terrain. See
+\fpath{docs/specs/geological-time-machine.md}.

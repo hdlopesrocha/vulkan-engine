@@ -470,3 +470,18 @@ from tab switching or mere draft edits.
   materials referenced by the published raymarch table; SDF octree compression
   is disabled by default and was not the cause. Fresh enabled/disabled captures
   show complete terrain.
+
+## Phase 12 geological time codec and loader
+
+`OpenWorldTerrainSettings` adds default-disabled `geologicalTime`
+(`GeologicalTimelineConfig`, `terrainConfiguration.geologicalTime`). When
+World Genesis is enabled, Stage E owns the timeline and evolved surface. When
+World Genesis is disabled and `geologicalTime.enabled` is true, the legacy
+Open World loader runs the same `GeologicalTimeMachine` before its final
+environment/hydrology/water/forest build, skips the separate direct Phase 6
+erosion pass, updates the selected water level to the final simulated sea
+level, exposes `geologicalEvolution()`/`geologicalState()`, and attaches the
+final `GeologicalState` exposure provider to `EnvironmentalField`. The widget
+adds timeline/event editing, preview/checkpoint navigation, cross-section,
+location history and 18-channel CPU debug controls. See
+[`geological-time-machine.md`](geological-time-machine.md).

@@ -1,0 +1,44 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=4.4cm] (config) at (2.2,7.8)
+    {\textbf{Timeline + events}\\\code{GeologicalTimelineConfig}\\\code{GeologicalEvent} + 8 presets\\ start/end Ma, seed, resolution, dependencies, spatial influence};
+  \node[phase,text width=4.4cm] (schedule) at (7.7,7.8)
+    {\textbf{Deterministic schedule}\\ validation + topological/start order, selected-age progress, pause/resume/cancel, bounded checkpoints/replay};
+  \node[phase,text width=4.4cm] (machine) at (13.2,7.8)
+    {\textbf{Geological}\code{TimeMachine}\\ initial terrain sampling; tectonics, folds, faults, strata, volcanic, glacial, sea level/coast, existing ErosionField events};
+  \node[io,text width=4.4cm] (state) at (2.2,4.4)
+    {\textbf{GeologicalState}\\ height/process grids, chronological layers, folds/faults, sea-level + event history; column/elevation samples; resistance/rate/erosion/exposure providers};
+  \node[io,text width=4.4cm] (surface) at (7.7,4.4)
+    {\textbf{Conservative SDF surface}\\\code{GeologicalEvolved}\\\code{TerrainSurface} into one \code{TerrainColumnGrid}; probe-radius distance; regional rebuild};
+  \node[io,text width=4.4cm] (inspect) at (13.2,4.4)
+    {\textbf{Inspection}\\\code{GeologicalCrossSection}\\\code{GeologicalDebugMap} (18 channels); column/location history; widget timeline/debug controls};
+  \node[phase,text width=4.4cm] (existing) at (2.2,1.0)
+    {\textbf{Existing-system providers}\\ \code{ErosionResistanceProvider}\\ \code{ErosionSampleProvider}\\ \code{GeologicalExposureProvider}\\ into ErosionField/SurfaceFormation/\allowbreak EnvironmentalField};
+  \node[phase,text width=4.4cm] (worldgen) at (7.7,1.0)
+    {\textbf{World Genesis Stage E}\\ timeline replaces direct Phase 6 erosion when enabled; evolved surface/effective sea level/exposure feed F--I; default-off legacy};
+  \node[phase,text width=4.4cm] (legacy) at (13.2,1.0)
+    {\textbf{Legacy Open World}\\ timeline runs before final environment/hydrology/water/forest when World Genesis is off; existing renderers/SDF unchanged};
+  \draw[flow] (config) -- (schedule);
+  \draw[flow] (schedule) -- (machine);
+  \draw[flow] (config) -- (state);
+  \draw[flow] (machine) -- (state);
+  \draw[flow] (state) -- (surface);
+  \draw[flow] (state) -- (inspect);
+  \draw[flow] (state) -- (existing);
+  \draw[flow] (surface) -- (worldgen);
+  \draw[flowd] (machine) -- (worldgen);
+  \draw[flowd] (machine) -- (legacy);
+  \draw[flowd] (worldgen) -- (legacy);
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-1.8)
+    {CPU-only preprocessing on the existing background content thread; default-disabled; no new GPU pass/resource/renderer and no per-frame geological evolution};
+  \node[note,anchor=west,text width=15.0cm] at (0.0,-2.65)
+    {Physically motivated approximations (not full plate/mantle/ice/lava/ocean simulations); Phase 7 geological material formation remains absent and is not claimed};
+\end{tikzpicture}
+\caption{Phase 12 geological time machine: timeline/event schedule drives
+deterministic state evolution over structured strata/folds/faults and
+glacial/coastal/volcanic approximations; existing erosion/environment/surface
+systems consume the state through providers and a conservative evolved
+height/SDF wrapper in World Genesis Stage E or the legacy Open World loader.}
+\label{fig:geological-time-machine}
+\end{figure}

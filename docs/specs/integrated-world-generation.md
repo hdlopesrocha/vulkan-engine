@@ -262,3 +262,19 @@ strings rather than migrating old cached data; no planetary scale, real-world
 prediction, full geological time simulation, GPU universe fields or
 multiplayer synchronization; host-dependent timings and only 1280×720 headless
 runtime evidence are claimed.
+
+## Phase 12 geological time integration
+
+`WorldGenerationConfig` adds `GeologicalTimelineConfig geologicalTime`
+(serialized as `terrainConfiguration.geologicalTime`, default disabled).
+`effectiveConfig()` derives its seed from the world seed/Stage E stream,
+scales its resolution with quality and enables it only when Stage E is
+enabled. When enabled, Stage E runs `GeologicalTimeMachine` over the Stage B
+surface with the existing climate/hydrology/environment/erosion configs,
+replaces the direct Phase 6 erosion surface with
+`GeologicalEvolvedTerrainSurface`, exposes `WorldGenerationData::geologicalEvolution`/
+`geologicalEvolvedSurface`, rebuilds final environment/hydrology over evolved
+terrain/final sea level with the state exposure provider and passes the state
+as `SurfaceFormationField` erosion provider. Timeline config edits invalidate
+Stage E--I; unchanged runs reuse the cached timeline and dependents. See
+[`geological-time-machine.md`](geological-time-machine.md).

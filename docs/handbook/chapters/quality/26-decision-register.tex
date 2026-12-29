@@ -1435,6 +1435,62 @@ shaders compile/validate. \textbf{Evidence:}
 
 \paragraph{ADR-56 --- Optional Phase 11 integrated deterministic world generation (\statusCurrent).}
 \textbf{Context:} Phases 1--6 and 8--10 provided terrain/environment/geology/vegetation/linear/hydrology/erosion/climate/atmosphere/ecosystem systems, but Open World loader order/dependencies were implicit and repeated, with no world identity, dependency DAG, stage manifest/versioning, independent stage streams, selective stage reuse, regional/chunk ownership, cancellation/progress or scene save write-back for applied terrain configuration; Phase 7 geological material formation remains missing and all EnvironmentProperty bits are occupied. \textbf{Decision:} add a default-disabled Vulkan-free Phase 11 module under \fpath{src/world/worldgen/} (WorldGenesisConfig/WorldGenerationConfig codec/snapshot, WorldGenerationDependencyGraph A--I pipeline, independent SplitMix64 stage seeds, WorldIdentity/compact manifest, WorldGenerationData bundle, thread-safe cache/progress/cancel, WorldGenerationChunkGrid/WorldChunkSampler, WorldGenerationCoordinator full/selective/regional generation/reuse) and Stage F \code{SurfaceFormationField} under \fpath{src/world/environment/} consuming existing environment/hydrology/erosion/climate metadata. Orchestrate existing Classic/Fibonacci terrain, GeologicalTerrainSurface/EnvironmentalField, ClimateField/runoff, HydrologyField, ErosionField/ErodedTerrainSurface, linear route/network/RoadModifiedTerrainSurface, EcosystemField (now optionally consuming Stage F surface soil/moisture) and VegetationDensityField through A--I stages with explicit erosion/hydrology recalculation policy and final Stage I environment preparation, preserving all renderers/SDF/hydrology/material/vegetation and authored features. Add Open World terrainConfiguration.worldGenesis/surfaceFormation, OpenWorldTerrain coordinator/cache consumption before layer mutation, SceneContentBuilder/SceneDocumentScene forwarding, MyApp cache/cancel/persistence write-back, widget controls (Generate/Regenerate Selected/Rebuild Invalidated/Reset Original/Restore Saved/Cancel) and 13-channel CPU debug preview/offline maps. No new GPU resource/renderer/pass/binding/texture; failed/cancelled generation publishes no partial data. \textbf{Consequences:} procedural orchestration/integration rather than new physical simulation; Phase 7 still unimplemented and no replacement material renderer; regional rebuild limited to Stage F/G derived fields; dependency-closed stage masks required with explicit missing-prerequisite/cycle errors; Stage I prepares runtime environment params for existing weather/sky consumers without replacing them; CPU-only host-dependent timings and 1280$\times$720 runtime evidence only. Dedicated suite passes 229 checks; regressions pass; benchmark, 13-channel both-generator maps and Maximum runtime evidence live under \fpath{logs/integrated-world-generation/}; \code{make -j8 debug} warning-free. \textbf{Evidence:} \fpath{docs/specs/integrated-world-generation.md}, \fpath{docs/reports/integrated_world_generation.tex}, \fpath{src/world/worldgen/}, \fpath{src/world/environment/SurfaceFormationField.*}, \fpath{src/world/scenes/components/OpenWorldTerrain.hpp}, \fpath{src/world/scenes/OpenWorldTerrainSettings.*}, \fpath{src/ui/widgets/OpenWorldTerrainWidget.*}, \fpath{tests/world_generation_test.cpp}, \fpath{tests/world_generation_benchmark.cpp}, \fpath{tests/world_generation_debug_maps.cpp}, \fpath{scripts/test_world_generation.sh}, \fpath{scripts/bench_world_generation.sh}, \fpath{scripts/generate_world_generation_maps.sh}.
+\paragraph{ADR-57 --- Optional Phase 12 geological time machine and deep-time landscape evolution (\statusCurrent).}
+\textbf{Context:} Phases 1--6 and 8--11 provided static procedural terrain/
+environment/geology/climate/hydrology/erosion/ecosystem/linear/world-gen
+systems, but there was no explicit geological timeline/history, event model,
+strata/layer stack, fold/fault structures, glacial/coastal/volcanic evolution,
+selected-age evaluation, checkpoints/replay or geological cross-section/debug
+tools. Existing \code{ErosionField} already implements hydraulic/thermal/
+weathering/sediment/river processes and must not be duplicated; Phase 7
+geological material formation remains absent. \textbf{Decision:} add a
+default-disabled Vulkan-free \fpath{src/world/geotime/} module:
+\code{GeologicalTime}, timeline/event/spatial-influence/preset configs,
+deterministic dependency/start schedule, \code{GeologicalState} (heights,
+process fields, chronological strata, folds/faults, event/sea-level history,
+surface/column/elevation sampling), \code{GeologicalTimeMachine} (forward/
+selected age/pause/resume/step/reset/replay/cancel/progress, bounded
+checkpoints and event editing), \code{GeologicalEvolvedTerrainSurface}
+conservative \code{TerrainColumnGrid} SDF wrapper with regional rebuild,
+\code{GeologicalCrossSection} and 18-channel \code{GeologicalDebugMap}.
+Extend existing systems narrowly: optional \code{ErosionResistanceProvider}
+third argument on \code{ErosionField}; \code{ErosionSampleProvider} on
+\code{SurfaceFormationField}; optional \code{GeologicalExposureProvider} on
+\code{EnvironmentalField}; timeline config/codec and Stage E integration in
+World Genesis/legacy Open World; effective sea-level update; widget event
+editor/timeline/checkpoint/cross-section/location history/debug preview;
+\code{MyApp}/scene-document forwarding. Reuse existing erosion solver,
+terrain/SDF/octree renderers, hydrology, climate and material/weather systems;
+add no GPU resources/passes/shaders/bindings/textures; default-off preserves
+exact legacy behavior. \textbf{Consequences:} procedural physically motivated
+approximations only (no full plate/mantle/ice-sheet/lava-fluid/ocean
+simulation or calibrated prediction); Phase 7 still missing and strata are
+semantic procedural deposit classes mapped to existing material keys/
+substrates, not mineralogy; layers store thickness grids/metadata (no 3-D
+voxel composition); erosion runs at timeline grid resolution via existing
+solver; checkpoints are bounded event-boundary snapshots; timeline preview
+uses actual stored states; CPU-only host-dependent timings and 1280$\times$720
+debug-build runtime evidence. Dedicated suite passes 227 checks; regressions
+pass (environment 121, vegetation 76, climate 157, hydrology 135+15, tree
+botanical 895, atmosphere 92, Fibonacci 322, model docs 142, linear 136, scene
+docs 426, ecosystem 312, erosion 84, world generation 229); benchmark, maps
+and Maximum-quality Classic/Fibonacci/Coastal/legacy runtime evidence live
+under \fpath{logs/geological-time-machine/}; \code{make -j8 debug} is
+warning-free. \textbf{Evidence:} \fpath{docs/specs/geological-time-machine.md},
+\fpath{docs/reports/geological_time_machine.tex}, \fpath{src/world/geotime/},
+\fpath{src/world/erosion/ErosionResistanceProvider.hpp},
+\fpath{src/world/erosion/ErosionSampleProvider.hpp},
+\fpath{src/world/environment/GeologicalExposureProvider.hpp},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/world/scenes/OpenWorldTerrainSettings.*},
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.*},
+\fpath{tests/geological_time_machine_test.cpp},
+\fpath{tests/geological_time_benchmark.cpp},
+\fpath{tests/geological_time_debug_maps.cpp},
+\fpath{scripts/test_geological_time_machine.sh},
+\fpath{scripts/bench_geological_time_machine.sh},
+\fpath{scripts/generate_geological_time_maps.sh}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

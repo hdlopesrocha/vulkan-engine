@@ -255,3 +255,16 @@ erosion recomputation with measured feedback controls if required.
 ## Phase 11 integration
 
 Phase 11 orchestrates this system as a named dependency-graph stage in the unified world-generation coordinator; see [`integrated-world-generation.md`](integrated-world-generation.md).
+
+## Phase 12 geological resistance/sample extension
+
+`ErosionField` accepts an optional third constructor argument
+`const ErosionResistanceProvider*` (default null preserves exact legacy
+behavior) and implements `ErosionSampleProvider`. Its build multiplies
+existing geological resistance/susceptibility by the provider's bounded
+`geologicalResistanceMultiplier(x,z)`/`erosionRateScale(x,z)`. Phase 12
+`GeologicalState` implements the provider from exposed layer material/
+resistance/compaction/weathering/fault fracture plus climate/vegetation
+heuristics, and delegates hydraulic/thermal/weathering/river-incision events
+to the existing solver rather than adding another hydraulic solver. See
+[`geological-time-machine.md`](geological-time-machine.md).

@@ -1075,3 +1075,12 @@ atmosphere/material-tint preparation snapshot for the existing WeatherSystem,
 Phase 9 sky/cloud/fog/precipitation renderer and material paths. It does not
 replace those renderers or add new runtime weather simulation; see
 \fpath{docs/specs/integrated-world-generation.md} and chapter 18.
+
+\paragraph{Phase 12 geological time climate coupling.}
+Geological time erosion and glacial events sample the existing spatial
+\code{ClimateField} temperature/precipitation/snow when available (fallback
+temperature with lapse otherwise), and Stage I still owns runtime
+season/weather/atmosphere parameters. Sea level is simulated separately from
+terrain elevation; final simulated sea level becomes the effective Open World
+water level while sky/weather renderers remain unchanged. See
+\fpath{docs/specs/geological-time-machine.md}.

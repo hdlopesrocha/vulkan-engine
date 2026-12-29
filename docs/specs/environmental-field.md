@@ -483,3 +483,16 @@ verified; cross-platform transcendental functions (`Perlin2D`, `exp`, `pow`,
 ## Phase 11 surface formation cross-link
 
 Phase 11 adds `SurfaceFormationField` under `src/world/environment/` as Stage F, consuming this field plus hydrology/erosion/climate; it does not add new `EnvironmentProperty` bits. See [`integrated-world-generation.md`](integrated-world-generation.md).
+
+## Phase 12 geological exposure provider
+
+`EnvironmentalField` accepts an optional `const GeologicalExposureProvider*`
+constructor argument (or `attachGeologicalExposureProvider()`); null
+preserves exact Phase 1/2/10 analytic classification. Phase 12
+`GeologicalState` implements the provider from actual exposed strata/layers,
+overriding geological class/hardness/exposure/soil class/depth/layer id while
+keeping all 32 `EnvironmentProperty` bits and the existing sample/cache
+contract unchanged. `SurfaceFormationField` also accepts an optional
+`const ErosionSampleProvider*` so it can read aggregate geological erosion
+samples without depending on a concrete geotime type. See
+[`geological-time-machine.md`](geological-time-machine.md).

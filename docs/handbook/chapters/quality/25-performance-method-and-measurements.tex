@@ -1133,3 +1133,27 @@ the dominating traversal/solid SDF-raymarch frame). The constant-cell 2 m /
 ready-frame window. Raw logs and tables live in
 \fpath{logs/surface-water-weather/bench/} and
 \fpath{docs/surface_water_thunderstorm.tex} (Implementation status).
+
+\section{Geological time evolution measurements (Phase 12)}
+
+\fpath{scripts/bench_geological_time_machine.sh} writes
+\fpath{logs/geological-time-machine/measurement/geological_time_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2},
+29 December 2026; host-dependent; peak RSS 36,948\,KiB). On the 8,192\,m
+synthetic terrain at 256\,m geological resolution the eight presets take
+14.95/12.27/25.96/6.83/12.59/6.67/18.91/12.06\,ms (Ancient/Young/Eroded
+Plateau/Glacial/Volcanic/Basin/Canyon/Coastal), final states
+169,626/160,379/178,003/159,912/177,981/169,286/168,731/187,477\,B with
+4/3/5/3/5/4/4/6 layers; all deterministic true and checkpoint-resumed runs
+match exactly. Resolution sweep 512/256/128/64\,m for Ancient Mountain Range is
+10.58/12.58/21.63/88.58\,ms and 45,504/169,626/646,298/2,533,530\,B
+(289/1,089/4,225/16,641 cells). Cross-section 512$\times$192 render is
+15.54\,ms and state comparison 0.0017\,ms. World Genesis integration on the
+512\,m synthetic world (64\,m geological resolution, Glacial Alpine) takes
+6.27/4.18\,ms total Classic/Fibonacci (geological simulation 0.74/0.68\,ms),
+state 13,910/13,040\,B and world data 963,424/960,118\,B, deterministic true.
+Diagnostic fixture \fpath{scripts/generate_geological_time_maps.sh} writes four
+presets $\times$ 18 channels at 384$\times$384 (all 147,456 pixels nonzero)
+plus cross-sections/actual-column JSON under
+\fpath{logs/geological-time-machine/geological-maps/}. Full tables and
+limitations are in \fpath{docs/reports/geological_time_machine.tex}.
