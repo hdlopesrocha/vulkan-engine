@@ -1174,7 +1174,9 @@ void CharacterSdfModel::packGpuWords(std::vector<glm::vec4>& outWords,
         rec.rotation = glm::vec4(p.rotation.x, p.rotation.y, p.rotation.z,
                                  p.rotation.w);
         rec.radiiBlend = glm::vec4(p.radii, p.blendRadius);
-        const float packedStyleLayer = static_cast<float>(p.style + 32u * p.layer);
+        // 64 style slots per anatomical layer: the material-style enum now
+        // has 35 entries (>32), so the legacy 5-bit style field would wrap.
+        const float packedStyleLayer = static_cast<float>(p.style + 64u * p.layer);
         if (p.kind == static_cast<uint32_t>(CharacterPrimitiveKind::CurvedPlate)) {
             rec.bevelMeta = glm::vec4(p.bevel, p.curvature.x, p.curvature.y,
                                       packedStyleLayer);
@@ -1253,8 +1255,8 @@ float CharacterSdfModel::evaluatePackedWords(
             p.sweepCount = static_cast<uint32_t>(rec.bevelMeta.z + 0.5f);
         }
         const uint32_t packed = static_cast<uint32_t>(rec.bevelMeta.w + 0.5f);
-        p.style = packed % 32u;
-        p.layer = packed / 32u;
+        p.style = packed % 64u;
+        p.layer = packed / 64u;
         p.surfaceGroup =
             static_cast<uint32_t>(rec.boundsMinGroup.z + 0.5f);
         p.surfaceSubId =

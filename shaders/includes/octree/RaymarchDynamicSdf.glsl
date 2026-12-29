@@ -83,16 +83,6 @@ const uint RM_CHAR_STYLE_MUCOSA = 21u;
 const uint RM_CHAR_STYLE_TONGUE = 22u;
 const uint RM_CHAR_STYLE_LIGAMENT = 23u;
 const uint RM_CHAR_STYLE_EYE_CORNEA = 24u;
-const uint RM_CHAR_STYLE_EYELASH = 25u;
-const uint RM_CHAR_STYLE_LIP_VERMILION = 26u;
-const uint RM_CHAR_STYLE_BRAIN = 27u;
-const uint RM_CHAR_STYLE_DENTAL_ENAMEL = 28u;
-const uint RM_CHAR_STYLE_DENTAL_DENTIN = 29u;
-const uint RM_CHAR_STYLE_DENTAL_PULP = 30u;
-const uint RM_CHAR_STYLE_DENTAL_CEMENTUM = 31u;
-const uint RM_CHAR_STYLE_PERIODONTAL_LIGAMENT = 32u;
-const uint RM_CHAR_STYLE_ALVEOLAR_BONE = 33u;
-const uint RM_CHAR_STYLE_NUCLEUS_PULPOSUS = 34u;
 
 bool rmDynIsCharacterType(uint type) {
     return type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID ||
@@ -504,14 +494,6 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
         if (style == RM_CHAR_STYLE_TONGUE) return vec3(0.66, 0.22, 0.24);
         if (style == RM_CHAR_STYLE_LIGAMENT) return vec3(0.72, 0.68, 0.58);
         if (style == RM_CHAR_STYLE_EYE_CORNEA) return vec3(0.78, 0.86, 0.90);
-        if (style == RM_CHAR_STYLE_BRAIN) return vec3(0.76, 0.64, 0.60);
-        if (style == RM_CHAR_STYLE_DENTAL_ENAMEL) return vec3(0.90, 0.88, 0.80);
-        if (style == RM_CHAR_STYLE_DENTAL_DENTIN) return vec3(0.78, 0.66, 0.46);
-        if (style == RM_CHAR_STYLE_DENTAL_PULP) return vec3(0.62, 0.16, 0.18);
-        if (style == RM_CHAR_STYLE_DENTAL_CEMENTUM) return vec3(0.72, 0.64, 0.48);
-        if (style == RM_CHAR_STYLE_PERIODONTAL_LIGAMENT) return vec3(0.72, 0.58, 0.50);
-        if (style == RM_CHAR_STYLE_ALVEOLAR_BONE) return vec3(0.76, 0.70, 0.58);
-        if (style == RM_CHAR_STYLE_NUCLEUS_PULPOSUS) return vec3(0.72, 0.80, 0.84);
         return vec3(0.66, 0.46, 0.35);
     }
     if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
@@ -658,13 +640,6 @@ void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, out float ao, out float wea
                 int(floor(local.y * 160.0 + local.z * 100.0)),
                 b.meta.x ^ 0x27d4eb2fu));
             ao = 0.9 + 0.1 * lobule;
-        } else if (style == RM_CHAR_STYLE_BRAIN) {
-            const float gyri = 0.5 + 0.5 * sin(local.x * 180.0 + local.y * 140.0 +
-                                                local.z * 120.0);
-            ao = 0.88 + 0.12 * gyri;
-        } else if (style == RM_CHAR_STYLE_DENTAL_ENAMEL ||
-                   style == RM_CHAR_STYLE_ALVEOLAR_BONE) {
-            ao = 0.96;
         }
     }
 }
@@ -1640,12 +1615,15 @@ vec3 rmCharacterStyleAlbedo(uint style) {
     if (style == RM_CHAR_STYLE_FASCIA) return vec3(0.75, 0.73, 0.65);
     if (style == RM_CHAR_STYLE_FAT) return vec3(0.86, 0.70, 0.36);
     if (style == RM_CHAR_STYLE_VISCERAL_FAT) return vec3(0.78, 0.56, 0.30);
-    if (style == RM_CHAR_STYLE_TEETH) return vec3(0.86, 0.84, 0.76);
-    if (style == RM_CHAR_STYLE_GUMS) return vec3(0.62, 0.18, 0.20);
+    if (style == RM_CHAR_STYLE_TEETH || style == RM_CHAR_STYLE_DENTAL_ENAMEL)
+            return vec3(0.86, 0.84, 0.76);
+    if (style == RM_CHAR_STYLE_GUMS || style == RM_CHAR_STYLE_DENTAL_PULP)
+            return vec3(0.62, 0.18, 0.20);
     if (style == RM_CHAR_STYLE_NAIL) return vec3(0.56, 0.40, 0.34);
     if (style == RM_CHAR_STYLE_EYELASH) return vec3(0.038, 0.026, 0.017);
     if (style == RM_CHAR_STYLE_LIP_VERMILION) return vec3(0.48, 0.20, 0.19);
-    if (style == RM_CHAR_STYLE_CARTILAGE) return vec3(0.72, 0.80, 0.82);
+    if (style == RM_CHAR_STYLE_CARTILAGE || style == RM_CHAR_STYLE_NUCLEUS_PULPOSUS)
+            return vec3(0.72, 0.80, 0.82);
     if (style == RM_CHAR_STYLE_EYE_SCLERA) return vec3(0.64, 0.61, 0.56);
     if (style == RM_CHAR_STYLE_EYE_IRIS) return vec3(0.12, 0.20, 0.22);
     if (style == RM_CHAR_STYLE_EYE_PUPIL) return vec3(0.012, 0.012, 0.016);
@@ -1654,16 +1632,14 @@ vec3 rmCharacterStyleAlbedo(uint style) {
     if (style == RM_CHAR_STYLE_SKIN_DERMIS) return vec3(0.54, 0.27, 0.23);
     if (style == RM_CHAR_STYLE_MUCOSA) return vec3(0.30, 0.12, 0.11);
     if (style == RM_CHAR_STYLE_TONGUE) return vec3(0.66, 0.22, 0.24);
-    if (style == RM_CHAR_STYLE_LIGAMENT) return vec3(0.72, 0.68, 0.58);
+    if (style == RM_CHAR_STYLE_LIGAMENT || style == RM_CHAR_STYLE_PERIODONTAL_LIGAMENT)
+            return vec3(0.72, 0.68, 0.58);
     if (style == RM_CHAR_STYLE_EYE_CORNEA) return vec3(0.62, 0.72, 0.78);
     if (style == RM_CHAR_STYLE_BRAIN) return vec3(0.62, 0.50, 0.46);
-    if (style == RM_CHAR_STYLE_DENTAL_ENAMEL) return vec3(0.86, 0.84, 0.76);
-    if (style == RM_CHAR_STYLE_DENTAL_DENTIN) return vec3(0.68, 0.55, 0.38);
-    if (style == RM_CHAR_STYLE_DENTAL_PULP) return vec3(0.52, 0.12, 0.14);
-    if (style == RM_CHAR_STYLE_DENTAL_CEMENTUM) return vec3(0.62, 0.54, 0.40);
-    if (style == RM_CHAR_STYLE_PERIODONTAL_LIGAMENT) return vec3(0.62, 0.48, 0.40);
-    if (style == RM_CHAR_STYLE_ALVEOLAR_BONE) return vec3(0.64, 0.58, 0.46);
-    if (style == RM_CHAR_STYLE_NUCLEUS_PULPOSUS) return vec3(0.62, 0.70, 0.74);
+    if (style == RM_CHAR_STYLE_DENTAL_DENTIN ||
+        style == RM_CHAR_STYLE_DENTAL_CEMENTUM ||
+        style == RM_CHAR_STYLE_ALVEOLAR_BONE)
+        return vec3(0.66, 0.54, 0.38);
     return vec3(0.44, 0.30, 0.245);
 }
 
@@ -1827,13 +1803,6 @@ void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, uint material,
                 int(floor(local.y * 160.0 + local.z * 100.0)),
                 b.meta.x ^ 0x27d4eb2fu));
             ao = 0.9 + 0.1 * lobule;
-        } else if (style == RM_CHAR_STYLE_BRAIN) {
-            const float gyri = 0.5 + 0.5 * sin(local.x * 180.0 + local.y * 140.0 +
-                                                local.z * 120.0);
-            ao = 0.88 + 0.12 * gyri;
-        } else if (style == RM_CHAR_STYLE_DENTAL_ENAMEL ||
-                   style == RM_CHAR_STYLE_ALVEOLAR_BONE) {
-            ao = 0.96;
         }
     }
 }

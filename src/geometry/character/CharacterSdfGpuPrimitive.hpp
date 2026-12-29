@@ -10,7 +10,7 @@
 //   rotation:   xyzw = world rotation quaternion (world <- local)
 //   radiiBlend: xyz = primitive radii, w = smooth blend radius (metres)
 //   bevelMeta:  x = rounded-box bevel, y = sweep station start index,
-//               z = sweep station count, w = packed style + 32 * layer
+//               z = sweep station count, w = packed style + 64 * layer
 //   boundsMinGroup: x = SweptTube cap scale, y = profilePower,
 //                   z = surfaceGroup id, w = surfaceSubId
 //                   (0..19 posed nail digit frame for nail plates/cuticles; 0 otherwise)

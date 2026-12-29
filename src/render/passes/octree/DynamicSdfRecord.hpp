@@ -26,7 +26,7 @@ struct DynamicSdfBodyGpu {
     // -Y end, shape.y = radius at +Y end, shape.z = half length along local Y.
     // kEllipsoid: shape.xyz = semi-axis radii. All character primitives use
     // meta.y = anatomical region index and meta.z = CharacterMaterialStyle
-    // (0..23, preserved legacy 0..5 plus tissue styles); meta.x carries a
+    // (0..34, preserved legacy 0..5 plus tissue/dental/brain styles); meta.x carries a
     // stable seed.
     static constexpr uint32_t kCapsule = 8u;
     static constexpr uint32_t kEllipsoid = 9u;
