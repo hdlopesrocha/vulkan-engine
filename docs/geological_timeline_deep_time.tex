@@ -48,7 +48,7 @@ Scope & Temporal architecture / deterministic reconstruction / history managemen
 Module & \fpath{src/world/geotime/} (extends Task 28 / Phase 12 time machine) \\
 Acceptance suite & \fpath{tests/geological_history_timeline_test.cpp} \\
 CPU test status & \textbf{Passed}: 50 checks, 0 failures (standalone CPU suite) \\
-Build/GPU status & Debug build passed (unrelated warning only); Maximum GPU smoke blocked by shared pipeline segfault \\
+Build/GPU status & Debug build passed (unrelated warning only); Maximum GPU validation pending shared lock window \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -251,10 +251,13 @@ blocker and are not invented.
 
 \textbf{Build/GPU status.} The locked batch's \code{make -j8 debug} completed
 with exit 0 (no warnings from Task 29 files; one unrelated ArchitectureValidator
-shadow warning). A headless Maximum smoke run was blocked by the shared
-\code{OctreeRaymarchRenderer} split-shading-pipeline SIGSEGV under
-investigation for uncommitted Garment Fabric shader edits; no Task 29 GPU pass
-is claimed and full 32~GB stress remains pending that shared blocker.
+shadow warning). The existing Phase 12 geological time-machine regression test
+was rebuilt with updated scripts and passed (235 checks, 0 failures). A headless Maximum attempt hit the shared
+\code{OctreeRaymarchRenderer} split-shading-pipeline SIGSEGV (subsequently
+resolved by the shared safe shader baseline); after that resolution our
+Maximum retry could not acquire the heavily contended shared build/GPU lock in
+the validation window, so no Task 29 GPU pass is claimed and full 32~GB stress
+remains pending.
 
 Precision guarantees: integer tick sampling avoids float drift for absolute
 timestamps across geological timescales; event times/config still convert

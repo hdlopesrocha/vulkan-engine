@@ -383,17 +383,22 @@ another concurrent task. All four Task 27--29 CPU acceptance/stress suites
 passed in the same batch (85/0 memory budget, stress harness ok, 112/0
 geological structure/evolution, 50/0 geological history/timeline).
 
-\textbf{Headless Maximum GPU smoke run (blocked).} A headless Maximum run
+\textbf{Headless Maximum GPU smoke run (blocked by shared lock queue).} An
+initial headless Maximum attempt
 (\code{VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 VULKAN_GRAPHICS_QUALITY=maximum
-VULKAN_GENERATE_SCENE=main VULKAN_BENCH_EXIT_AFTER=3}) was attempted under the
-lock and exited with SIGSEGV (139) at the shared
+VULKAN_GENERATE_SCENE=main VULKAN_BENCH_EXIT_AFTER=3}) exited with SIGSEGV
+(139) at the shared
 \code{[OctreeRaymarchRenderer] compiling split shading pipeline (flat)...}
-stage, before any scene content was rendered and with no validation errors
-logged. The same failure was concurrently reported on main/garden-lab/weather
-scenes as a shared blocker tied to uncommitted Garment Fabric shader edits
-(Clothes subagent investigating under the build lock). It is not counted as a
-Task 27 validation pass; Maximum GPU validation/captures remain pending parent
-confirmation and a clean smoke run.
+stage before scene content, with no validation errors; this was reported as a
+shared blocker tied to concurrent uncommitted Garment Fabric shader edits and
+was subsequently resolved by the parent/Clothes work (safe shader baseline
+committed, parent-reported locked Maximum smoke passing with zero validation
+errors). After that resolution, a subsequent locked Maximum attempt on this
+task could not acquire the shared build/GPU lock during the validation window
+because other agents' queued GPU/build jobs held it continuously (non-blocking
+retry loop found no free slot); no Task 27 Maximum run was executed after the
+fix and none is claimed. Maximum GPU validation/captures for this task remain
+pending an uncontended lock window.
 
 \subsection{Deferred measurements}
 
@@ -404,7 +409,7 @@ confirmation and a clean smoke run.
 \item Before/after performance benchmarks for accounting/admission overhead
   and SDF dedup lookup overhead.
 \item GPU-assisted validation / captures under Maximum graphics quality (see
-  shared blocker above).
+  shared lock queue note above) and full 32~GB engine stress.
 \end{itemize}
 No invented performance or memory numbers are included.
 

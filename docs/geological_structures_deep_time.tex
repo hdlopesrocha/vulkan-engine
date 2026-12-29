@@ -48,7 +48,7 @@ Scope & Geological data model / bounded deep-time evolution (no plate-tectonics 
 Module & \fpath{src/world/geotime/} (existing Phase 12 engine extended, not duplicated) \\
 Acceptance suite & \fpath{tests/geological_structure_evolution_test.cpp} \\
 CPU test status & \textbf{Passed}: 112 checks, 0 failures (standalone CPU suite) \\
-Build/GPU status & Debug build passed (unrelated warning only); Maximum GPU smoke blocked by shared pipeline segfault \\
+Build/GPU status & Debug build passed (unrelated warning only); Maximum GPU validation pending shared lock window \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -205,11 +205,15 @@ maximum state footprint of 6\,345 bytes in this acceptance configuration
 
 \textbf{Build/GPU status.} The locked batch's \code{make -j8 debug} completed
 with exit 0 (no warnings from Task 28 files; one unrelated ArchitectureValidator
-shadow warning). A headless Maximum smoke run was blocked by the shared
+shadow warning). The existing Phase 12 geological time-machine regression test
+was separately rebuilt with the new source list and passed (235 checks, 0
+failures), and all standalone geotime scripts were updated to link the new
+rock/weathering/memory sources. A headless Maximum attempt hit the shared
 \code{OctreeRaymarchRenderer} split-shading-pipeline SIGSEGV reported across
-scenes and being investigated with uncommitted Garment Fabric shader edits by
-the Clothes subagent; no Task 28 GPU/visual pass is claimed. Full 32~GB stress
-remains pending that shared blocker.
+scenes (subsequently resolved by the shared safe shader baseline); after that
+resolution our Maximum retry could not acquire the heavily contended shared
+build/GPU lock during the validation window, so no Task 28 GPU/visual pass is
+claimed. Full 32~GB stress remains pending an uncontended lock window.
 
 \section{Benchmarks, measurements and limitations}
 
