@@ -283,31 +283,80 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 
 ### `Clouds.glsl`
 
-- Moonlight terms: cloud lighting adds the derived physical Moonlight (`sky.moonLightColor`/`moonPhaseParams`) with a lunar cloud-reflection approximation, and `cloudLightTransmittance()` aliases the existing cloud-shadow transmittance used by Moonlight cloud shadows. No extra descriptors.
-
-- `vec2 cloudWindDir()` / `vec2 cloudWindVec(float speedMul)` — prevailing drift direction/vector from `sky.cloudWindDrift`.
-- `vec2 cloudWindShear(vec3 p, float tierScale, float speedMul)` — bounded gust/tornado shear in cloud-domain units.
-- `void cloudTierParams(int tier, out vec4 t, out vec2 geom, out bool enabled)` — tier parameter block.
-- `vec2 cloudTierDomain(vec2 xz, int tier, vec4 t)` — tier wind/time domain offset.
-- `float cloudPuffLayer(vec3 p, vec2 sp, vec2 wind, float scaleEff, int tier, vec4 t, vec2 geom, float seedOff, float rMul, float region)` — one puff layer's SDF contribution.
-- `float cloudPuffSDF(vec3 p, int tier)` — smooth-unioned puff SDF for a tier.
-- `vec2 cloudWarpOffset(vec2 sp, int tier)` — animated domain warp.
+- Moonlight terms: cloud lighting adds the derived physical Moonlight
+  (`sky.moonLightColor`/`moonPhaseParams`) with a lunar cloud-reflection
+  approximation, and `cloudLightTransmittance()` aliases the existing
+  cloud-shadow transmittance used by Moonlight cloud shadows. No extra
+  descriptors.
+- Morphology constants/enums: `CLOUD_PROFILE_CUMULUS = 0`,
+  `CLOUD_PROFILE_TOWERING_CUMULUS = 1`, `CLOUD_PROFILE_CUMULONIMBUS = 2`,
+  `CLOUD_PROFILE_STRATOCUMULUS = 3`, `CLOUD_PROFILE_STRATUS = 4`,
+  `CLOUD_PROFILE_CIRRUS = 5`, `CLOUD_PROFILE_COUNT = 6`.
+- `struct CloudMorphParams` — unpacked per-tier morphology
+  (`profile`, `formationScale`, `verticalDevelopment`, `lobeScale`,
+  `complexity`, `anvil`, `edgeErosion`, `internalVar`).
+- `vec2 cloudWindDir()` / `vec2 cloudWindVec(float speedMul)` — prevailing
+  drift direction/vector from `sky.cloudWindDrift`.
+- `vec2 cloudWindShear(vec3 p, float tierScale, float speedMul)` — bounded
+  gust/tornado shear in cloud-domain units (noise domain only).
+- `void cloudTierParams(int tier, out vec4 t, out vec2 geom, out bool enabled)`
+  — tier parameter block.
+- `CloudMorphParams cloudTierMorphology(int tier)` — sanitised morphology
+  parameters from `sky.lowMorphology`/`lowMorphologyDetail` (and mid/high).
+- `vec2 cloudTierDomain(vec2 xz, int tier, vec4 t)` — tier wind/time domain.
+- `float cloudSmoothUnion(float a, float b, float k)` — cloud-local
+  polynomial smooth union in world metres (k not clamped to 2), always
+  `<= min(a,b)` and exact outside `|a-b| < k`.
+- `vec2 cloudRotateXZ(vec2 q, vec2 cs)` — yaw transform.
+- `float cloudEllipsoidBound(vec3 p, vec3 center, vec3 radii, vec2 cs)` —
+  conservative anisotropic ellipsoid lower bound
+  `(length(q/r) - 1) * min(r)` (1-Lipschitz in world metres).
+- `float cloudVerticalProfileForProfile(float h01, int profile)` and
+  `float cloudVerticalProfile(float h01, int tier)` — profile-aware slab
+  density profiles (fast flat convective base, higher top for towers).
+- `float cloudShadowProbeHeight(float thickness, int profile)` — projected
+  shadow probe height.
+- `float cloudCoreBand(float thickness, float verticalDevelopment, float scaleEff)`
+  — core-depth band used by the density hierarchy and shadow field.
+- `float cloudCellCluster(vec3 p, vec2 cid, float sb, vec2 windDom, float invScaleEff, float scaleEff, float thickness, float slabBase, vec2 geom, vec4 t, CloudMorphParams m, float region, float structMod, vec2 warp, bool debugComp, out vec3 comp)`
+  — one formation cell's hierarchical cluster (base mass, up to three growth
+  lobes/towers, two anchored protrusions, cumulonimbus anvil).
+- `float cloudPuffSDFCore(vec3 p, int tier, bool debugComp, out vec3 comp)` —
+  conservative cluster SDF with centre-first squared-distance cell culling.
+- `float cloudPuffSDF(vec3 p, int tier)` — tier SDF wrapper.
+- `vec2 cloudWarpOffset(vec2 sp, int tier)` — animated density-domain warp.
 - `float cloudShapeCoverage(float n, float coverage)` — coverage remap.
-- `float cloudVerticalProfile(float h01, int tier)` — slab height profile.
-- `float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW)` — base/detail/fine density for a tier using an already-evaluated puff SDF (used by `raymarchClouds()`, which computed the same `cloudPuffSDF(pos, tier)` for its empty-space skip, removing one duplicate puff evaluation per density sample).
-- `float cloudSlabDensity(vec3 pos, int tier, bool cheap)` — standalone base/detail/fine density for a tier; evaluates `cloudPuffSDF(pos, tier)` then delegates to `cloudSlabDensityFromSdf()` (kept for light/shadow/reflection callers).
-- `float cloudDensityCheapAt(vec3 pos)` — cheap density sample (shadow field).
+- `float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW)`
+  — hierarchical density (base noise, core/periphery variation, inward-only
+  erosion, profile vertical profile); returns 0 whenever `sdfW >= 0` so density
+  support is strictly inside the SDF envelope. Cheap path removes warp/detail/
+  erosion for the light march.
+- `float cloudSlabDensity(vec3 pos, int tier, bool cheap)` — standalone
+  density wrapper computing `cloudPuffSDF`.
+- `float cloudDensityCheapAt(vec3 pos)` — sum of cheap tier densities times
+  `densityScale`.
 - `float cloudPhaseHG(float cosTheta, float g)` — Henyey-Greenstein phase.
-- `bool cloudSlabIntersect(vec3 origin, vec3 dir, float base, float thickness, out float t0, out float t1)` — slab interval.
-- `vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor, vec3 skyBackground, float dayFactor, int maxSteps)` — full volumetric march; returns premultiplied colour/alpha. The result is scaled by `sky.exposure` and `sky.cloudTint`.
-- `float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap)` — per-tier shadow field.
-- `float cloudShadowField(vec2 xz, int tier)` — default-softness shadow field.
-- `float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap)` — sun transmittance from a point.
-- `float cloudSunTransmittance(vec3 worldPos, vec3 sunDirTo)` — full-quality sun transmittance.
-- `float cloudSunTransmittanceLite(vec3 worldPos, vec3 sunDirTo)` — cheap sun transmittance; Phase 9 `cloudSunTransmittanceEx(..., cheap=true)` includes the mid/high tiers when `sky.atmosphereQuality >= 1` (Medium/High/Ultra) and only the low tier on Low.
-- `float cloudShadowAt(vec3 worldPos)` — combined cloud shadow used by terrain/vegetation/water.
-- `vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor)` — single-sample cloud colour for the sky reflection term.
-- `vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode)` — debug visualisation.
+- `bool cloudSlabIntersect(vec3 origin, vec3 dir, float base, float thickness, out float t0, out float t1)`
+  — slab interval.
+- `vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor, vec3 skyBackground, float dayFactor, int maxSteps)`
+  — full volumetric march; conservative skip advances by
+  `sdfW * 0.9 + 1e-3` (no forced `dtSmall` floor), adaptive steps inside,
+  returns premultiplied colour/alpha scaled by `sky.exposure`/`sky.cloudTint`.
+- `float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap)`
+  — per-tier shadow field gated by SDF occupancy, profile probe height and
+  vertical profile; detail mix preserved.
+- `float cloudShadowField(vec2 xz, int tier)` — default-softness wrapper.
+- `float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap)` /
+  `cloudSunTransmittance()` / `cloudSunTransmittanceLite()` /
+  `cloudLightTransmittance()` — shared sun/lunar cloud-shadow transmittance.
+- `float cloudShadowAt(vec3 worldPos)` — combined cloud shadow.
+- `vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor)`
+  — single-sample cloud colour for reflections.
+- `vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode)` —
+  modes 1–10 preserved; 11 morphology components (R base, G lobes/protrusions,
+  B anvil), 12 profile identity, 13 continuous SDF distance/contours,
+  14 core/shell density structure, 15 SDF/density consistency (red must stay
+  absent; green full density, blue cheap density).
 
 ### `AuroraIfs.glsl`
 
@@ -601,7 +650,7 @@ Shared constants:
 - `MoonAtmosphere.glsl` itself declares no bindings and is included by `CelestialSphere.glsl` and `Atmosphere.glsl`; it reads only `sky`.
 - `Atmosphere.glsl` deliberately does not depend on `ubo`; it takes the sun direction and ray origin explicitly. It clamps optical depth so transmittance stays finite in [0,1].
 - `AtmosphereLut.glsl` returns the legacy/unit path whenever the atmosphere is disabled or `sky.atmosphereModel.x < 0.5`, so `AtmosphereSettings::model = ArtisticGradient` preserves the pre-Phase 9 look; `AtmosphereCheap.glsl` is included only by `OCTREE_WATER_ONLY_SHADE` water paths and exposes the same names so shared water call sites compile unchanged. `TerrainFog.glsl` is a no-op unless `sky.atmosphereEnabled != 0u`, `sky.atmosphereFogMap.x > 0.5` and `sky.atmosphereFog.x > 0.0`; host fog-map packing supplies origin/inv size and climate coverage/mean temperature in `SkyUniform`.
-- Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
+- Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the hierarchical conservative puff SDF. Morphology parameters are packed as `sky.low/mid/highMorphology` (profile id, formationScale, verticalDevelopment, lobeScale) and `*MorphologyDetail` (complexity, anvil, edgeErosion, internalDensityVariation).
 - Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. Stars, constellations and the Milky Way use the physical view direction only and are unaffected by Moon Illusion; only the Moon disc and halo use `sky.moonApparentDirection`/`moonApparentMagnification`/`moonAtmosphereParams`. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
 - `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields and the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`); type 0 additionally reads the frame's layer of `skyAuroraTex` (binding 33, layer `sky.auroraFrame`). The texture is produced before the sky pass by [`computation/weather/`](../../computation/weather/API.md); the 3-layer array is a frame-in-flight ring, not temporal accumulation, and each frame replays deterministic per-thread orbits, so the density is stable and only the twist phase animates it. Both sky shaders call `auroraRadiance(dir, 1 - dayFactor)` and add it before the cloud march. Shared early-outs return zero when `auroraEnabled == 0u`, by day (`nightMask <= 0.001`), below the horizon (`dir.y <= 0`) or with `auroraIntensity <= 0`, so an aurora-free sky is unchanged; the type 0 sampler also returns zero outside the texture patch or when the sampled density is 0. Types 1..4 (`AuroraVariants.glsl`) are procedural sky-fragment functions with no extra bindings or textures and consume all shared controls directly in the sampler (`auroraCoverage`, `auroraTwist`, `auroraGlow`, `auroraHeight`, colours, intensity, speed/time), while `auroraIterations` remains IFS-only. Type dispatch is numeric `int(sky.auroraType + 0.5)` with 0 Ifs, 1 RidgedNoise, 2 Plasma, 3 PlasmaVortex, 4 VerticalVolumetric; invalid/out-of-range/non-finite values fall back to 0. All variants produce additive linear RGB radiance with the shared horizon fade `smoothstep(0, 0.08, dir.y)` and top fade `1 - smoothstep(top*0.72, top, dir.y)` (`top = max(sky.auroraHeight, 0.05)`) multiplied by `nightMask`; procedural direction domains avoid the equirect azimuth seam (the vortex uses a world-space tangent projection rather than an azimuth angle). Values are sanitised by `SkySphere::fillSkyUniform` (`src/world/weather/AuroraSettings.hpp`); the IFS domain constants are duplicated in `SkyRenderer.cpp` and must match `AuroraIfs.glsl`. Type 0 limitations: fixed 256x256 single azimuth/elevation patch, 8-bit quantised per-bin mean address (colour bands are per cell), and compute cost scales with `iterations` per thread (262144 accumulate threads at 256x256). Procedural limitations/costs: RidgedNoise evaluates two domain-warp Perlin taps plus 4- and 2-octave ridged fBm; Plasma and PlasmaVortex are sine-only; VerticalVolumetric evaluates 12 constant-bound `perlinNoise3D` samples per pixel (one per step) plus per-step coverage/glow gates. Types 1..4 have no texture-patch restriction and are plain direction/time functions safe in both the on-screen sky and equirect shaders.
 - `Dust.glsl` is a pure procedural volume (no particle simulation, no

@@ -3,7 +3,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/rain/surface-water UBO
-// (std140, 1104 B), set=0 binding=6.
+// (std140, 1376 B), set=0 binding=6.
 // Single definition shared with the CPU: src/render/gpu/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -52,7 +52,10 @@
 //   moonIllusionParams 864, moonAtmosphereParams 880, moonHaloParams 896,
 //   moonLightColor 912, moonPhaseParams 928, moonShadowParams 944,
 //   moonTransmittance 960.
-// 1104 is the std140 block size (multiple of 16, 69 x vec4).
+// Phase 1 cloud morphology appended after the precipitation block:
+//   lowMorphology 1280, lowMorphologyDetail 1296, midMorphology 1312,
+//   midMorphologyDetail 1328, highMorphology 1344, highMorphologyDetail 1360
+//   (1376 B = 86 x vec4, std140 block size).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -301,6 +304,17 @@ struct SkyUniform {
     // precipitationParams: x drop size scale, y wind strength,
     // z visibility scale, w manual wind direction radians.
     vec4 precipitationParams;      // offset 1264
+
+    // ── Phase 1 cloud morphology (src/world/weather/CloudMorphologySettings) ──
+    // Per tier: A = (profile id, formationScale, verticalDevelopment,
+    // lobeScale); B = (structuralComplexity, anvilDevelopment, edgeErosion,
+    // internalDensityVariation). Consumed by includes/weather/Clouds.glsl.
+    vec4 lowMorphology;            // offset 1280
+    vec4 lowMorphologyDetail;      // offset 1296
+    vec4 midMorphology;            // offset 1312
+    vec4 midMorphologyDetail;      // offset 1328
+    vec4 highMorphology;           // offset 1344
+    vec4 highMorphologyDetail;     // offset 1360
 };
 
 #endif // SKY_UNIFORM_GLSL

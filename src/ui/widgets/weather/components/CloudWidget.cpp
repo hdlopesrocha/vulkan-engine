@@ -1,6 +1,7 @@
 #include "src/ui/widgets/weather/components/CloudWidget.hpp"
 #include "src/ui/widgets/components/ColumnLayout.hpp"
 #include "src/ui/widgets/components/ColumnSection.hpp"
+#include <algorithm>
 #include <vector>
 
 CloudWidget::CloudWidget(CloudSettings& settingsRef)
@@ -24,6 +25,60 @@ void CloudWidget::renderContent() {
     // ---- be moved as a whole into another column when the current one fills up.
     std::vector<ColumnSection> sections;
     sections.reserve(6);
+
+    auto drawMorphology = [this](const char* tableId,
+                                 CloudMorphologySettings& morphology) {
+        ImGui::PushID(tableId);
+        ImGuiComponents::FieldLabel(
+            "Profile",
+            "Morphology archetype: Cumulus, Towering Cumulus, Cumulonimbus,\n"
+            "Stratocumulus, Stratus or Cirrus. Shapes the hierarchical SDF.");
+        int profileIndex = std::clamp(
+            static_cast<int>(morphology.profile), 0,
+            kCloudMorphologyProfileCount - 1);
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::Combo("##Morphology Profile", &profileIndex,
+                         kCloudMorphologyProfileNames,
+                         kCloudMorphologyProfileCount)) {
+            morphology.profile =
+                static_cast<CloudMorphologyProfile>(profileIndex);
+        }
+        ImGuiComponents::SliderFloatField(
+            "Formation Scale", &morphology.formationScale, 0.35f, 2.0f, "%.2f",
+            "Overall formation footprint/spacing multiplier\n"
+            "(0.35..2.0). Larger = broader, more connected formations.");
+        ImGuiComponents::SliderFloatField(
+            "Vertical Dev", &morphology.verticalDevelopment, 0.0f, 1.5f, "%.2f",
+            "Vertical growth multiplier (0..1.5). Drives tower height and\n"
+            "upper-level structure on top of the profile archetype.");
+        ImGuiComponents::SliderFloatField(
+            "Lobe Scale", &morphology.lobeScale, 0.4f, 1.8f, "%.2f",
+            "Size of medium growth lobes and protrusions.");
+        ImGuiComponents::SliderFloatField(
+            "Complexity", &morphology.structuralComplexity, 0.0f, 1.0f, "%.2f",
+            "Structural complexity (0..1): more growth lobes and secondary\n"
+            "protrusions; 0 approaches a single smooth volume.");
+        ImGuiComponents::SliderFloatField(
+            "Anvil Dev", &morphology.anvilDevelopment, 0.0f, 1.0f, "%.2f",
+            "High-altitude anvil spread (0..1). Applied by the Cumulonimbus\n"
+            "profile; other profiles ignore it.");
+        ImGuiComponents::SliderFloatField(
+            "Edge Erosion", &morphology.edgeErosion, 0.0f, 1.0f, "%.2f",
+            "Fine inward-only boundary erosion (0 = crisp, 1 = wispy).\n"
+            "Density remains inside the conservative SDF envelope.");
+        ImGuiComponents::SliderFloatField(
+            "Internal Density", &morphology.internalDensityVariation,
+            0.0f, 1.0f, "%.2f",
+            "Core/periphery density contrast and internal variation\n"
+            "(0 = uniform, 1 = strong dense cores and soft edges).");
+        if (ImGui::SmallButton("Reset Profile Defaults")) {
+            morphology = CloudMorphologySettings::forProfile(morphology.profile);
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Reset this tier's morphology parameters to the selected\n"
+            "profile's sensible defaults.");
+        ImGui::PopID();
+    };
 
     // 0: Master
     sections.emplace_back([this]() {
@@ -52,7 +107,7 @@ void CloudWidget::renderContent() {
     });
 
     // 1: Low clouds (~2 km)
-    sections.emplace_back([this]() {
+    sections.emplace_back([this, &drawMorphology]() {
         ImGui::Text("Low Clouds (~2 km)");
         ImGuiComponents::ColSeparator();
         ImGui::TextWrapped("Stratus, stratocumulus, cumulus. Fog = low cloud at ground.");
@@ -76,10 +131,11 @@ void CloudWidget::renderContent() {
         ImGuiComponents::FieldLabel("Low Wind Mul", "Multiplier on global wind for this tier.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
         ImGui::SliderFloat("##Low Wind Mul", &settings.lowWindSpeedMul, 0.0f, 4.0f, "%.2f");
+        drawMorphology("low", settings.lowMorphology);
     });
 
     // 2: Mid clouds (2-7 km)
-    sections.emplace_back([this]() {
+    sections.emplace_back([this, &drawMorphology]() {
         ImGui::Text("Mid Clouds (2-7 km)");
         ImGuiComponents::ColSeparator();
         ImGui::TextWrapped("Altocumulus, altostratus (water/ice mix).");
@@ -102,10 +158,11 @@ void CloudWidget::renderContent() {
         ImGuiComponents::FieldLabel("Mid Wind Mul", "Multiplier on global wind for this tier.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
         ImGui::SliderFloat("##Mid Wind Mul", &settings.midWindSpeedMul, 0.0f, 5.0f, "%.2f");
+        drawMorphology("mid", settings.midMorphology);
     });
 
     // 3: High clouds (5-13 km)
-    sections.emplace_back([this]() {
+    sections.emplace_back([this, &drawMorphology]() {
         ImGui::Text("High Clouds (5-13 km)");
         ImGuiComponents::ColSeparator();
         ImGui::TextWrapped("Cirrus, cirrocumulus, cirrostratus (ice crystals, streaky).");
@@ -128,6 +185,7 @@ void CloudWidget::renderContent() {
         ImGuiComponents::FieldLabel("High Wind Mul", "Multiplier on global wind for this tier.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
         ImGui::SliderFloat("##High Wind Mul", &settings.highWindSpeedMul, 0.0f, 6.0f, "%.2f");
+        drawMorphology("high", settings.highMorphology);
     });
 
     // 4: Wind / Animation
@@ -170,7 +228,7 @@ void CloudWidget::renderContent() {
 
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
-    static const std::vector<float> estimates = {260.0f, 340.0f, 340.0f,
-                                                 340.0f, 220.0f, 250.0f};
+    static const std::vector<float> estimates = {260.0f, 700.0f, 700.0f,
+                                                 700.0f, 220.0f, 250.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

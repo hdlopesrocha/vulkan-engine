@@ -88,6 +88,28 @@ void applySky(SkySettings& sky, const geojson::Value& block) {
     readBool(block, "auroraEnabled", sky.aurora.enabled);
 }
 
+void applyMorphology(const geojson::Value& block, const char* key,
+                     CloudMorphologySettings& morphology) {
+    const geojson::Value* node = documentJsonMember(block, key);
+    if (!node || !node->isObject()) return;
+    std::string profileText;
+    if (documentJsonReadString(*node, "profile", profileText)) {
+        CloudMorphologyProfile profile;
+        if (cloudMorphologyProfileFromString(profileText, profile)) {
+            morphology.profile = profile;
+        }
+    }
+    readNumber(*node, "formationScale", morphology.formationScale);
+    readNumber(*node, "verticalDevelopment", morphology.verticalDevelopment);
+    readNumber(*node, "lobeScale", morphology.lobeScale);
+    readNumber(*node, "structuralComplexity", morphology.structuralComplexity);
+    readNumber(*node, "anvilDevelopment", morphology.anvilDevelopment);
+    readNumber(*node, "edgeErosion", morphology.edgeErosion);
+    readNumber(*node, "internalDensityVariation",
+               morphology.internalDensityVariation);
+    morphology.sanitize();
+}
+
 void applyClouds(CloudSettings& clouds, const geojson::Value& block) {
     readBool(block, "enabled", clouds.enabled);
     float value = 0.0f;
@@ -124,6 +146,9 @@ void applyClouds(CloudSettings& clouds, const geojson::Value& block) {
     if (readVec3(documentJsonMember(block, "cloudTint"), tint) ||
         readVec3(documentJsonMember(block, "tint"), tint))
         clouds.cloudTint = tint;
+    applyMorphology(block, "lowMorphology", clouds.lowMorphology);
+    applyMorphology(block, "midMorphology", clouds.midMorphology);
+    applyMorphology(block, "highMorphology", clouds.highMorphology);
 }
 
 void applyAtmosphere(AtmosphereSettings& atmosphere,

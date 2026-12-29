@@ -202,6 +202,24 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.cloudTint = glm::max(cloudSettings->cloudTint, glm::vec3(0.0f)) *
                         (1.0f - 0.45f * precipDarkness);
         out.timeScale = cloudSettings->timeScale;
+        auto packMorphology = [](CloudMorphologySettings morphology,
+                                 glm::vec4& packed, glm::vec4& detail) {
+            morphology.sanitize();
+            packed = glm::vec4(
+                static_cast<float>(static_cast<int>(morphology.profile)),
+                morphology.formationScale, morphology.verticalDevelopment,
+                morphology.lobeScale);
+            detail = glm::vec4(morphology.structuralComplexity,
+                               morphology.anvilDevelopment,
+                               morphology.edgeErosion,
+                               morphology.internalDensityVariation);
+        };
+        packMorphology(cloudSettings->lowMorphology, out.lowMorphology,
+                       out.lowMorphologyDetail);
+        packMorphology(cloudSettings->midMorphology, out.midMorphology,
+                       out.midMorphologyDetail);
+        packMorphology(cloudSettings->highMorphology, out.highMorphology,
+                       out.highMorphologyDetail);
     } else {
         out.cloudsEnabled = 0u;
     }

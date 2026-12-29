@@ -6,7 +6,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
-// (std140, 1104 B), set=0 binding=6.
+// (std140, 1376 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -268,8 +268,21 @@ struct alignas(16) SkyUniform {
     // precipitationParams: x drop size scale, y wind strength,
     // z visibility scale, w manual wind direction radians.
     alignas(16) glm::vec4 precipitationParams{0.0f};               // offset 1264
+
+    // ── Phase 1 cloud morphology (src/world/weather/CloudMorphologySettings) ──
+    // Appended after the Phase 9 tail. Per tier: A = (profile, formationScale,
+    // verticalDevelopment, lobeScale); B = (structuralComplexity,
+    // anvilDevelopment, edgeErosion, internalDensityVariation). Profile is
+    // stored as a float enum id (CloudMorphologyProfile). Consumed by
+    // shaders/includes/weather/Clouds.glsl.
+    alignas(16) glm::vec4 lowMorphology{0.0f};                     // offset 1280
+    alignas(16) glm::vec4 lowMorphologyDetail{0.0f};               // offset 1296
+    alignas(16) glm::vec4 midMorphology{0.0f};                     // offset 1312
+    alignas(16) glm::vec4 midMorphologyDetail{0.0f};               // offset 1328
+    alignas(16) glm::vec4 highMorphology{0.0f};                    // offset 1344
+    alignas(16) glm::vec4 highMorphologyDetail{0.0f};              // offset 1360
 };
-static_assert(sizeof(SkyUniform) == 1280, "SkyUniform must be 1280 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1376, "SkyUniform must be 1376 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -422,3 +435,9 @@ static_assert(offsetof(SkyUniform, atmosphereFog) == 1216, "atmosphereFog offset
 static_assert(offsetof(SkyUniform, atmosphereFogMap) == 1232, "atmosphereFogMap offset");
 static_assert(offsetof(SkyUniform, atmosphereFogMapRect) == 1248, "atmosphereFogMapRect offset");
 static_assert(offsetof(SkyUniform, precipitationParams) == 1264, "precipitationParams offset");
+static_assert(offsetof(SkyUniform, lowMorphology) == 1280, "lowMorphology offset");
+static_assert(offsetof(SkyUniform, lowMorphologyDetail) == 1296, "lowMorphologyDetail offset");
+static_assert(offsetof(SkyUniform, midMorphology) == 1312, "midMorphology offset");
+static_assert(offsetof(SkyUniform, midMorphologyDetail) == 1328, "midMorphologyDetail offset");
+static_assert(offsetof(SkyUniform, highMorphology) == 1344, "highMorphology offset");
+static_assert(offsetof(SkyUniform, highMorphologyDetail) == 1360, "highMorphologyDetail offset");

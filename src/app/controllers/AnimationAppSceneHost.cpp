@@ -108,6 +108,28 @@ void applySkyJson(SkySettings& sky, const geojson::Value& p) {
     readFloat(p, "auroraIntensity", sky.aurora.intensity);
     readBool(p, "auroraEnabled", sky.aurora.enabled);
 }
+void applyMorphologyJson(const geojson::Value& parent, const char* key,
+                         CloudMorphologySettings& morphology) {
+    const geojson::Value* node = animationJsonMember(parent, key);
+    if (!node || !node->isObject()) return;
+    std::string profileText;
+    if (animationJsonReadString(*node, "profile", profileText)) {
+        CloudMorphologyProfile profile;
+        if (cloudMorphologyProfileFromString(profileText, profile)) {
+            morphology.profile = profile;
+        }
+    }
+    readFloat(*node, "formationScale", morphology.formationScale);
+    readFloat(*node, "verticalDevelopment", morphology.verticalDevelopment);
+    readFloat(*node, "lobeScale", morphology.lobeScale);
+    readFloat(*node, "structuralComplexity", morphology.structuralComplexity);
+    readFloat(*node, "anvilDevelopment", morphology.anvilDevelopment);
+    readFloat(*node, "edgeErosion", morphology.edgeErosion);
+    readFloat(*node, "internalDensityVariation",
+              morphology.internalDensityVariation);
+    morphology.sanitize();
+}
+
 void applyCloudJson(CloudSettings& c, const geojson::Value& p) {
     readBool(p, "enabled", c.enabled);
     float low = c.lowCoverage, mid = c.midCoverage, high = c.highCoverage;
@@ -140,6 +162,9 @@ void applyCloudJson(CloudSettings& c, const geojson::Value& p) {
     glm::vec3 tint;
     if (readVec3(animationJsonMember(p, "cloudTint"), tint)) c.cloudTint = tint;
     if (readVec3(animationJsonMember(p, "tint"), tint)) c.cloudTint = tint;
+    applyMorphologyJson(p, "lowMorphology", c.lowMorphology);
+    applyMorphologyJson(p, "midMorphology", c.midMorphology);
+    applyMorphologyJson(p, "highMorphology", c.highMorphology);
 }
 void applyAtmosphereJson(AtmosphereSettings& a, const geojson::Value& p) {
     readBool(p, "enabled", a.enabled);

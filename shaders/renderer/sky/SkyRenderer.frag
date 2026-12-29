@@ -141,5 +141,13 @@ void main() {
         outColor = vec4(dbgCol, 1.0);
         return;
     }
+    if (dbgMode >= DEBUG_MODE_CLOUD_MORPH_COMPONENTS &&
+        dbgMode <= DEBUG_MODE_CLOUD_SDF_CONSISTENCY) {
+        int morphMode = 11 + (dbgMode - DEBUG_MODE_CLOUD_MORPH_COMPONENTS);
+        vec3 dbgCol = cloudDebugView(ubo.viewPosition, cloudViewDir,
+                                     normalize(sunDir), morphMode);
+        outColor = vec4(dbgCol, 1.0);
+        return;
+    }
     outColor = vec4(color, 1.0);
 }

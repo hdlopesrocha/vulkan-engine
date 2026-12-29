@@ -92,6 +92,32 @@ model and the Lights tab both use the intuitive "elevation above the horizon"
 and negate at the boundary; the headless `VULKAN_SUN` override keeps the
 direction-space convention used by the test scripts.
 
+## Cloud morphology (Phase 1)
+
+Each cloud tier carries a `CloudMorphologySettings` block (`src/world/weather/CloudMorphologySettings.hpp`)
+appended to `CloudSettings` and packed into `SkyUniform` (`low/mid/highMorphology`,
+`*MorphologyDetail`). `CloudMorphologyProfile` selects Cumulus, Towering Cumulus,
+Cumulonimbus, Stratocumulus, Stratus or Cirrus; the scalar controls adjust formation
+scale, vertical development, lobe scale, structural complexity, anvil development,
+edge erosion and internal density variation. `CloudWidget` edits all three tiers and
+offers per-profile default reset; scene JSON accepts nested `lowMorphology` /
+`midMorphology` / `highMorphology` objects; `SceneEnvironment` format 11 appends the
+blocks and loads older prefixes onto default-initialised values.
+
+`Clouds.glsl` forms each occupied formation cell as a hierarchical conservative SDF
+cluster: base ellipsoid clipped by the slab, profile growth lobes/towers, anchored
+secondary protrusions and (cumulonimbus) wind-aligned overlapping anvil volumes.
+Lobes use a cloud-local world-metre smooth union (not the generic 0..2 clamped
+`opSmoothUnion`) and a conservative anisotropic ellipsoid bound
+`(length(q/r) - 1) * min(r)`. Cells are culled by squared distance plus the blend
+width with a conservative proof; density is supported strictly inside the SDF
+envelope (inward-only erosion, returns 0 when `sdfW >= 0`) and combines profile
+vertical profiles with core/periphery density variation. Empty-space skipping advances
+only by the conservative bound (`sdfW * 0.9 + 1e-3`, no forced `dtSmall` floor).
+Debug modes 11–15 expose morphology components, profile identity, continuous SDF
+distance, density structure and SDF/density consistency. Full design and proof are in
+[`../../cloud_morphology_upgrade.tex`](../../cloud_morphology_upgrade.tex).
+
 ## Cloud colour
 
 `CloudSettings::cloudTint` multiplies the final cloud radiance (sun-lit plus
@@ -296,7 +322,7 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
 is false. `SkySphere::fillSkyUniform` packs the twelve `atmSdf*` `vec4` fields
-into the 1280-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+into the 1376-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
@@ -484,7 +510,7 @@ adds ozone/Chappuis absorption to sun transmittance and view optical depth;
 `SkyUniform` appends `atmosphereModel` @1168, `atmosphereLighting` @1184,
 `atmosphereQualityParams` @1200, `atmosphereFog` @1216, `atmosphereFogMap`
 @1232, `atmosphereFogMapRect` @1248 and `precipitationParams` @1264 (1168 →
-1280 B). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
+1376 B after the Phase 1 morphology tail). `SkySphere::fillSkyUniform` scales cloud raymarch/light steps by the
 quality profile, multiplies cloud-tier coverages by
 `PrecipitationSettings::cloudCoverage` and darkens `cloudTint` by
 `cloudDarkness`.
@@ -611,7 +637,7 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved). Total `SkyUniform` size is 1280 bytes (80 × `vec4`; the atmospheric
+  reserved), plus the Phase 1 morphology tail `lowMorphology` 1280, `lowMorphologyDetail` 1296, `midMorphology` 1312, `midMorphologyDetail` 1328, `highMorphology` 1344, `highMorphologyDetail` 1360 (per tier: profile id, formationScale, verticalDevelopment, lobeScale / complexity, anvilDevelopment, edgeErosion, internalDensityVariation). Total `SkyUniform` size is 1376 bytes (86 × `vec4`; the atmospheric
   SDF `atmSdfMotion` @800, `atmSdfMask` @816 and `atmSdfMaskParams` @832
   fields follow the dust block, then the Moon appearance block 848..960,
   thunderstorm/surface-water tail 976..1088, spatial-climate tail 1104..1152

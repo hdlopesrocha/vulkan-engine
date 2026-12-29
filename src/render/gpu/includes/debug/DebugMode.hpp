@@ -223,6 +223,12 @@ enum class DebugMode : int {
     AtmosphereFogDensity,      // global vs terrain-aware local fog density
     AtmosphereExtinction,      // 1 - atmospheric transmittance along the view ray
     PrecipitationDensity,      // rain/snow/particle density channel view
+    // Phase 1 cloud morphology diagnostics (sky pass).
+    CloudMorphComponents,      // R=base mass, G=growth lobes/protrusions, B=anvil
+    CloudMorphProfile,         // morphology profile identity palette
+    CloudSdfDistance,          // continuous conservative SDF distance + contours
+    CloudDensityStructure,     // R=edge, G=core depth, B=core/periphery density factor
+    CloudSdfConsistency,       // R=violation outside SDF, G=full density, B=cheap density
     Count
 };
 
@@ -399,6 +405,11 @@ inline constexpr const char* kDebugModeNames[] = {
     "Fog Density (global + terrain)",
     "Atmospheric Extinction",
     "Precipitation Density",
+    "Cloud Morphology Components",
+    "Cloud Morphology Profile",
+    "Cloud SDF Distance Estimate",
+    "Cloud Density Structure",
+    "Cloud SDF/Density Consistency",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

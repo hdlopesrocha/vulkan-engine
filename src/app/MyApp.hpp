@@ -2417,12 +2417,58 @@ public:
                 cloudDriftValue_ = glm::vec2(dx, dz);
             }
         }
+        // Phase 1 morphology overrides: profiles by slug or numeric id.
+        auto parseMorph = [](const char* env, CloudMorphologySettings& m) {
+            CloudMorphologyProfile profile;
+            if (cloudMorphologyProfileFromString(env, profile)) {
+                m.profile = profile;
+            }
+        };
+        if (const char* env = std::getenv("VULKAN_CLOUD_MORPHOLOGY")) {
+            parseMorph(env, c.lowMorphology);
+            parseMorph(env, c.midMorphology);
+            parseMorph(env, c.highMorphology);
+        }
+        if (const char* env = std::getenv("VULKAN_CLOUD_MORPHOLOGY_LOW"))
+            parseMorph(env, c.lowMorphology);
+        if (const char* env = std::getenv("VULKAN_CLOUD_MORPHOLOGY_MID"))
+            parseMorph(env, c.midMorphology);
+        if (const char* env = std::getenv("VULKAN_CLOUD_MORPHOLOGY_HIGH"))
+            parseMorph(env, c.highMorphology);
+        auto morphValue = [&](const char* name, float& field, float lo,
+                              float hi) {
+            if (const char* env = std::getenv(name)) {
+                field = std::clamp(static_cast<float>(std::atof(env)), lo, hi);
+            }
+        };
+        morphValue("VULKAN_CLOUD_MORPH_SCALE", c.lowMorphology.formationScale,
+                   0.35f, 2.0f);
+        morphValue("VULKAN_CLOUD_MORPH_VERTICAL",
+                   c.lowMorphology.verticalDevelopment, 0.0f, 1.5f);
+        morphValue("VULKAN_CLOUD_MORPH_LOBE", c.lowMorphology.lobeScale,
+                   0.4f, 1.8f);
+        morphValue("VULKAN_CLOUD_MORPH_COMPLEXITY",
+                   c.lowMorphology.structuralComplexity, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_MORPH_ANVIL",
+                   c.lowMorphology.anvilDevelopment, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_MORPH_EROSION",
+                   c.lowMorphology.edgeErosion, 0.0f, 1.0f);
+        morphValue("VULKAN_CLOUD_MORPH_VARIATION",
+                   c.lowMorphology.internalDensityVariation, 0.0f, 1.0f);
+        c.lowMorphology.sanitize();
+        c.midMorphology.sanitize();
+        c.highMorphology.sanitize();
         std::cout << "[MyApp] clouds: coverage=" << c.lowCoverage << "/"
                   << c.midCoverage << "/" << c.highCoverage
                   << " shadow=" << c.shadowStrength
                   << " freezeTime=" << cloudTimeFreeze_
                   << " driftOverride=" << (cloudDriftOverride_ ? 1 : 0)
                   << " drift=" << cloudDriftValue_.x << "," << cloudDriftValue_.y
+                  << " lowMorph="
+                  << cloudMorphologyProfileSlug(c.lowMorphology.profile)
+                  << " scale=" << c.lowMorphology.formationScale
+                  << " vertical=" << c.lowMorphology.verticalDevelopment
+                  << " anvil=" << c.lowMorphology.anvilDevelopment
                   << std::endl;
     }
 

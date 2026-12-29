@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include "src/world/weather/CloudMorphologySettings.hpp"
+
 // Volumetric cloud settings: three altitude tiers + global wind/lighting.
 // Altitudes follow the standard classification:
 //   Low  ~2 km        (stratus, stratocumulus, cumulus; fog = ground-touching stratus)
@@ -65,4 +67,18 @@ struct CloudSettings {
     int raymarchSteps = 8;
     // Light-march steps toward the sun per raymarch sample (2..6).
     int lightSteps = 3;
+
+    // --- Per-tier morphology (Phase 1) ---
+    // Appended after the legacy fields so older scene bundles remain
+    // prefix-compatible. Defaults keep each altitude tier's historical
+    // character: cumulus low clouds, stratocumulus mid deck, cirrus high.
+    CloudMorphologySettings lowMorphology{
+        CloudMorphologyProfile::Cumulus, 1.00f, 0.45f, 1.00f, 0.60f,
+        0.00f, 0.45f, 0.55f};
+    CloudMorphologySettings midMorphology{
+        CloudMorphologyProfile::Stratocumulus, 1.15f, 0.25f, 1.15f, 0.50f,
+        0.00f, 0.45f, 0.45f};
+    CloudMorphologySettings highMorphology{
+        CloudMorphologyProfile::Cirrus, 1.00f, 0.10f, 1.10f, 0.40f,
+        0.00f, 0.65f, 0.40f};
 };

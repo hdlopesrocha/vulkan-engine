@@ -24,10 +24,13 @@ namespace {
 // version 6). Older documents decode with prefix-compatible block reads;
 // missing climate fields default to Mediterranean climate and a 24-minute day.
 // version 10 appends the water environment profile fields to WaterSettings.
-// Pre-v10 documents use the prefix-compatible block reader for every block, so
-// an old shorter WaterSettings block loads into a default-initialized
-// Custom/legacy layer; current bundles require an exact size match.
-constexpr uint32_t kSceneEnvironmentSaveVersion = 10;
+// version 11 appends the per-tier CloudSettings morphology blocks
+// (lowMorphology/midMorphology/highMorphology). Pre-v11 documents use the
+// prefix-compatible block reader for every block; it overlays the stored prefix
+// onto the default-initialised value so newly appended fields keep their
+// sensible defaults instead of zeroing. Current bundles require an exact size
+// match so a mismatched build is rejected rather than misread.
+constexpr uint32_t kSceneEnvironmentSaveVersion = 11;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 template <typename T>
@@ -38,7 +41,7 @@ bool readCompatBlock(std::istream& in, T& value) {
     uint32_t size = 0;
     if (!readValue(in, size)) return false;
     if (size > 16u * 1024u * 1024u) return false;
-    T loaded{};
+    T loaded = value;
     const size_t copy = std::min<size_t>(size, sizeof(T));
     if (copy > 0)
         in.read(reinterpret_cast<char*>(&loaded),
