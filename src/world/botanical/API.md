@@ -397,6 +397,29 @@
   (`botanicalCanopyShade`, `botanicalCanopyOpacity`,
   `botanicalCanopyCrossFade`, `botanicalForestPatchColor`).
 
+## Leaf optics and canopy lighting (Task 23)
+
+- `struct BotanicalLeafOptics` — identity/legacy, thickness, translucency,
+  backlightStrength, diffuseTransmission, roughness, specular, waxiness,
+  wetDarkening, wetTransmissionLoss, seasonalDrop, needleOrScale, front/back/
+  transmission/autumn colours; `validate`, `toJson`, `fromJson`.
+- `struct BotanicalLeafOpticsSample` — frontRadiance, transmittedRadiance,
+  transmittance, thicknessAttenuation, backlight, specular, seasonalDrop,
+  wetFactor.
+- `class BotanicalLeafOpticsCatalog` — `profiles`, `find`, `profileFor`,
+  `validateAll`, `evaluate(optics, lightDirection, viewDirection, lightColor,
+  sunElevation01, wetness, seasonalProgress)`.
+- `struct BotanicalCanopyLightResult` — interception, understoryLight,
+  groundLight, shadowFactor, gapVariation, directFraction, diffuseFraction,
+  ambientTint, transmittedTint.
+- `class BotanicalCanopyLight` — `evaluate(canopyCoverage, canopyDensity,
+  leafThickness, shadeTolerance, sunElevationDeg, cloudCover,
+  seasonalDensity, windTime, windStrength = 0.3)`,
+  `leafTransmissionFactor(leafThickness, translucency, wetness)`.
+- GLSL: `shaders/includes/botanical/BotanicalLeafOptics.glsl`
+  (`botanicalLeafTransmission`, `botanicalLeafTransmissionColor`,
+  `botanicalLeafShade`, `botanicalCanopyLight`); integrated in `Foliage.frag`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

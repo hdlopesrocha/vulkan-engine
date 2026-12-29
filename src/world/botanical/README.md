@@ -297,6 +297,24 @@ variation data instead of duplicating it.
   canopy shading, opacity conservation, cross-fade and aggregated patch
   helpers (isolated `glslc` compile verified).
 
+## Leaf optics and canopy lighting (Task 23)
+
+- `BotanicalLeafOptics.hpp/.cpp`, `BotanicalLeafOpticsCatalog.hpp/.cpp` and
+  `BotanicalLeafOpticsSample.hpp` define species-aware thickness,
+  translucency, backlight/diffuse transmission, transmission colour,
+  roughness/specular/wax, wet darkening/loss, seasonal senescence and
+  needle/scale flag for all 15 leaf profiles, with JSON serialization and
+  bounded evaluation (`evaluate(optics, lightDir, viewDir, lightColor,
+  sunElevation01, wetness, seasonalProgress)`).
+- `BotanicalCanopyLight.hpp/.cpp` and `BotanicalCanopyLightResult.hpp`
+  implement layered interception/understory/ground light, shadow factor,
+  canopy gaps, direct/diffuse split, wind-driven light variation and
+  seasonal/LOD response.
+- `shaders/includes/botanical/BotanicalLeafOptics.glsl` provides matching
+  GLSL transmission/leaf shading/canopy light functions. `Foliage.frag`
+  includes it and applies the transmission helper without replacing the
+  existing lighting architecture (compiled with `glslc`).
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -372,3 +390,9 @@ LOD thresholds/screen-size projection/hysteresis/culling, species canopy
 descriptors, seasonal colour, community patch aggregation, deterministic
 streaming/residency/memory/content stability and CPU streaming performance.
 GPU cost and visual LOD transition captures remain deferred.
+
+`scripts/test_botanical_lighting.sh` runs `tests/botanical_lighting_test.cpp`
+covering 15 species optical profiles, thickness/translucency ordering, wet and
+seasonal response, dense vs open canopy light distribution, sun/cloud/wind
+response, LOD density coherence, boundedness and a CPU benchmark. GPU visual
+lighting/shadow captures and frame-time measurements remain deferred.

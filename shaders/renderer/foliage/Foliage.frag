@@ -6,6 +6,7 @@
 // with terrain exactly like the SDF tree it replaces.
 #include "../../ubo/UniformObject.glsl"
 #include "../../includes/foliage/LeafAtlas.glsl"
+#include "../../includes/botanical/BotanicalLeafOptics.glsl"
 #include "../../includes/foliage/Wind.glsl"
 #include "../../includes/foliage/FoliageParams.glsl"
 #include "../../includes/lighting/SceneLighting.glsl"
@@ -99,8 +100,14 @@ void main() {
                                     0.0, 1.0);
     const float leafThroughView =
         pow(clamp(dot(-viewDirection, sunDirection), 0.0, 1.0), 3.0);
+    // Species-aware thickness attenuation factor from the shared botanical
+    // optics helper; preserves the existing fast backlight/through-view lobe.
+    const float leafThickness = clamp(0.25 + 0.5 * roughness, 0.1, 1.0);
+    const float leafOpticsTransmission =
+        botanicalLeafTransmission(leafThickness, 0.45, 0.0, 1.0);
     const float leafTransmission =
-        backLight * 0.16 + leafThroughView * leafBacklit * 0.20;
+        (backLight * 0.16 + leafThroughView * leafBacklit * 0.20) *
+        (0.6 + 0.8 * leafOpticsTransmission);
 
     vec3 tint = max(inTint, vec3(0.0));
     vec3 albedo = max(colorSample.rgb, vec3(0.0)) * tint;
