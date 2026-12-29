@@ -1,0 +1,402 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine --- Vehicle Lab Phase 1: Repository Analysis and Architecture Design}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and method}
+
+This report is the Phase 1 deliverable for the planned Vehicle Lab: a
+repository investigation and an architecture proposal for a scene dedicated to
+creating, assembling, inspecting and interacting with complete vehicles,
+especially cars. It is based on direct inspection of the current source tree,
+documents and built-in assets in \fpath{src/}, \fpath{assets/} and
+\fpath{docs/}; it introduces no code changes and modifies no existing scene,
+shader, model, test or script.
+
+The guiding constraint is that the engine already contains a mature,
+data-driven SDF scene stack. A Vehicle Lab should therefore be a \emph{new
+consumer} of existing scene registration, document, SDF composition,
+material, octree raymarch, lighting, camera and widget infrastructure rather
+than a parallel renderer or geometry engine. Internal mechanisms that a user
+never sees (pistons, crankshafts, combustion, gear teeth, brake hydraulics)
+are explicitly out of scope. Major parts are represented as recognizable
+external components.
+
+\section{Existing scene and laboratory organisation}
+
+\subsection{Registry and built-in scene library}
+
+Every built-in scene is a JSON document in \fpath{assets/scenes/}
+(\code{.vkscene}, format \code{vulkan-scene} version~1). There is no
+per-scene C++ loader class. \code{SceneDocumentLibrary::loadBuiltins()}
+(\fpath{src/world/scenes/document/SceneDocumentLibrary.cpp}) enumerates and
+loads every \code{*.vkscene} document from the active scene directory, and
+\code{SceneTypeRegistry::builtins()}
+(\fpath{src/app/scenes/SceneTypeRegistry.cpp}) derives one \code{SceneType}
+record per document. A \code{SceneType}
+(\fpath{src/world/scenes/SceneType.hpp}) is a factory plus presentation
+metadata (\code{id}, \code{displayName}, \code{category}, \code{editable},
+\code{globalForest}, \code{sceneForest}, picker flags and the authoritative
+\code{SceneDocument}). For every type other than \code{empty}, the factory
+creates the single generic \code{SceneDocumentScene} builder
+(\fpath{src/world/scenes/document/SceneDocumentScene.hpp/.cpp}).
+
+Consequently, adding an independent built-in scene requires only a new
+\code{.vkscene} document: scene selection, presentation metadata, camera
+pose, lights, initial environment and dynamic layer declarations are read from
+it. The build stages \fpath{assets/} into \fpath{bin/assets/}, so the document
+is picked up without touching the registry. Scene icons/categories in the
+scene-window UI are derived from the document presentation block.
+
+\subsection{Document interpretation and runtime views}
+
+\code{SceneDocumentScene} dispatches document components in a deterministic
+order. Geometry can be expressed in three ways:
+\begin{itemize}
+\item \code{sceneConfiguration.program}: a full \code{SceneProgram} block
+  parsed by \code{SceneProgram} and executed by \code{SceneProgramScene}
+  (\fpath{src/world/scenes/program/}); it supports expressions, functions,
+  loops, materials, generic \code{BrushEntry} composites, shape stamping,
+  finite repetition, impostor baking and graphics policy. The Football
+  Stadium is authored entirely this way through nine \code{.vkmodel} programs.
+\item \code{objects} (top-level or \code{sceneConfiguration.objects}): an
+  authored list of SDF object records interpreted by
+  \code{SceneDocumentScene::Impl::stampObject()} (boxes, ellipsoids, capsules,
+  tapered capsules, cylinders, tori, rounded boxes, rocks, CSG composites,
+  text) with brush/material, layer, rotation, tile size and optional effects.
+\item \code{sceneKind} runtime views: \code{test-shape} and
+  \code{procedural-texture-lab} select geometry from tab/viewer options; other
+  named scene kinds select terrain or specialised components
+  (\code{OpenWorldTerrain}, \code{LisbonTerrain}, \code{DesertBiome},
+  \code{WaterEnvironmentsScene}, \code{TreeLabValidationScene}).
+\end{itemize}
+The Human Character Studio (\fpath{assets/scenes/human-character.vkscene})
+is the most relevant recent laboratory precedent: its document carries a
+\code{sceneConfiguration.character} recipe and a normal authored ground object,
+while \code{HumanCharacterStudioController}
+(\fpath{src/app/controllers/}) publishes analytic geometry through the existing
+dynamic SDF body path and a dedicated
+\code{HumanCharacterStudioWidget} edits the live runtime state. The
+Procedural Texture Lab and Tree Lab follow the same pattern of a
+\code{.vkscene} plus an application-side controller and widget.
+
+\subsection{Documents and models}
+
+\code{SceneDocument} (\fpath{src/world/scenes/document/SceneDocument.cpp})
+validates and round-trips the recipe, rejecting cached geometry keys
+(\code{octree}, \code{topology}, \code{sdf}, \code{buffers}, \ldots). It owns
+dynamic layer declarations, authored objects, camera and lights, environment
+blocks and an asset manifest. Landmark and stadium geometry is packaged as
+\code{.vkmodel} documents (\code{ModelDocument}, format \code{vulkan-model},
+v1) under \fpath{assets/models/}, with ordered SDF operations or an embedded
+\code{SceneProgram}, procedural-only materials, comments and impostor solids.
+\code{ModelDocument::stamp()} and \code{ModelDocumentLibrary} are generic
+interpreters; there are no C++ model classes per landmark.
+
+\section{Geometry representation and generation}
+
+\subsection{SDF primitives and CSG composition}
+
+CPU signed distance functions live in \fpath{src/geometry/sdf/}. Primitives
+include sphere/ellipsoid, box, rounded box, capsule, tapered capsule,
+cylinder, tapered cylinder, cone, torus, prism, convex polyhedron, SVG
+polygon, text, height map, stadium-specific bowls/stands/roofs/goal nets and
+road splines. \code{Octree::apply()} stamps a \code{SignedDistanceFunction}
+with an add/delete/paint \code{SignedDistanceOperation}, a \code{BrushPainter}
+and a \code{TextureCoordPainter} onto an adaptive octree at a per-apply
+\code{minSize}. Boolean wrappers
+(\code{UnitedDistanceFunction}, \code{IntersectedDistanceFunction},
+\code{SubtractedDistanceFunction}, \code{MultiUnionDistanceFunction}) and
+effects (Perlin/sine/ridged/Voronoi distort and carve, rock chop) compose
+fields.
+
+Recursive composite brushes (\fpath{src/geometry/sdf/composition/}) provide
+an editable, index-addressed graph of \code{CompositePrimitive} records and
+\code{OperationNode}s with Union, Intersection, Subtraction, Smooth variants
+and Blend. \code{CompositeBrushSdf} adapts the graph to
+\code{SignedDistanceFunction}; \code{CompositeBrushCompiler} flattens it for
+the GPU preview; \code{CompositeBrushSerializer} and \code{BrushEntryJson}
+round-trip it. The CPU evaluator supports twelve primitive ids (sphere, box,
+capsule, octahedron, pyramid, torus, cone, cylinder, tapered cylinder, tapered
+capsule, SVG, tetrahedron, prism). This is a strong candidate for reusable
+vehicle component recipes, although it lacks a native rounded box primitive.
+
+\subsection{Octree, raymarch tables, LOD and compression}
+
+\code{LocalScene} owns layers (\fpath{src/world/layers/Layer.hpp}); each layer
+holds an \code{Octree} and a renderer kind (Solid, Water, Video). Dynamic layers
+declared in a \code{.vkscene} are created by \code{MyApp::ensureDocumentLayers()}
+using stable IDs and names. Layer octrees are adaptively subdivided around
+surfaces down to the per-apply tile size. \code{Scene::buildRaymarchTable()}
+flattens enabled solid layers into \code{OctreeRaymarchTable} nodes consumed by
+\code{OctreeRaymarchRenderer}; the table is built off-thread on a debounce and
+published as a new revision. Live SDF edits mark dirty regions or whole layers
+and trigger a rebuild (\code{markRaymarchWholeLayerDirty()},
+\code{refreshRaymarchTable()}).
+
+Far-distance LOD uses baked impostor atlases per layer
+(\code{LayerImpostor}, \code{LayerImpostorAtlas},
+\code{SdfModelImpostor}) for repeated small objects such as stadium seats.
+Adaptive SDF compression (\fpath{src/geometry/octree/compression/}) is an
+optional per-scene GPU table (structural DAG, Fourier, wavelet, low-rank,
+quantization, \ldots) that overrides field evaluation while retaining the
+original octree as exact fallback. Neither is mandatory for an interactive
+vehicle at metre scale, but the octree naturally provides coarse-to-fine
+detail by tile size.
+
+\subsection{Procedural geometry capabilities and assets}
+
+The scene program (\code{SceneProgramScene} + \code{SceneProgram}) supports
+data-driven shapes (box, sphere, capsule, torus, cylinder, tapered capsule,
+rounded box, stadium shapes, goal net, composite, finite repetition,
+multi-union, text), transforms with quaternion placement, expressions, loops,
+conditionals, functions and finite repetition. \code{ModelDocument} supports
+box, ellipsoid, capsule, tapered capsule, cylinder, torus, pyramid, prism,
+robe, crenellated wall, convex hull and intersection for ordered operations or
+delegates to a full scene program. Text is generated from font outlines via
+\code{TextObject}/\code{TextDistanceFunction}; SVG extrusions are available in
+brushes. Built-in reusable assets include stadium model programs, five Lisbon
+landmark models, tree models, procedural grass/leaf-cluster primitives and the
+113-entry procedural material catalogue.
+
+\section{Materials, brushes and rendering}
+
+The octree stores one 32-bit brush index and an HSV tint per node.
+\code{SimpleBrush(index, hsv)} paints a loaded texture/material slot;
+\code{SimpleBrush(makeProceduralBrush(base), hsv)} selects one of the 113
+procedural materials (\fpath{assets/materials/scene.vkprocedural}) whose true
+3D SDF composition, PBR parameters and displacement are evaluated in the
+shaders. Material mixers/groups, surface effects, secondary SDF patterns and
+the Procedural SDF Graph/Texture Studio extend the same lookup path; the
+football stadium material map demonstrates practical procedural paint roles
+(metal, glass tint, concrete, white, LED, grass). \code{TriplanarMappingPainter}
+supplies world-space texture coordinates with a configurable
+\code{painterScale} (one cycle per metre in modern built-in scenes).
+\code{Repeated objects can often use baked impostors.}
+
+Rendering is exclusively the split octree raymarch path
+(\fpath{src/render/passes/octree/}): a trace pass marches the node table and
+dynamic SDF bodies and writes hit records; separate solid-shade and
+water-shade passes sample the shared shading libraries
+(\code{SolidSurface.glsl}, \code{RaymarchShadeBody.glsl}) and render
+directional/point lights, SDF shadows, reflections/refractions, one-bounce
+diffuse GI, procedural/material shading, displacement, weather/atmosphere and
+post-processing/tone mapping. Dynamic SDF bodies (set~2 bindings 3/4/5/7) are
+an additional analytic primitive path used by brick destruction, the human
+character field and interaction props; they support sphere, box, capsule,
+ellipsoid, rounded box and combined character fields, with type-specific
+shading. They do not provide general CSG or arbitrary material colours, so
+they are better suited to a later wireframe/manipulator preview than to the
+detailed static vehicle mesh.
+
+\section{Hierarchy, transforms, animation and UI}
+
+Scene layers, SDF objects and model operations are authored in world or
+local model frames; \code{ModelDocument::stamp()} applies a base translation
+and yaw, and \code{SceneProgramScene} composes transforms through quaternion
+placement. There is no generic pre-existing vehicle component hierarchy,
+pivot or attachment system; this is the main new data-model responsibility of
+the Vehicle Lab. Animation Studio (\fpath{src/core/animation/}) already
+provides command logs, property tracks with interpolation/constraints,
+deterministic simulation timelines and offline rendering; its property
+registry can drive camera/environment/brush values and could later drive
+vehicle pivots/visibility through new registered properties or commands.
+Existing widgets (\fpath{src/ui/widgets/}) are ImGui panels registered in
+\code{WidgetManager} by category, gated per active scene; recent lab widgets
+(\code{HumanCharacterStudioWidget}, \code{ProceduralTextureLabWidget},
+\code{OpenWorldTerrainWidget}) demonstrate section selectors, hierarchical
+selection, visibility/toggle controls and live controller edits without
+modifying the renderer.
+
+\section{Proposed Vehicle Lab architecture}
+
+\subsection{Core decision: data-driven vehicle document and octree stamping}
+
+The Vehicle Lab should be a new built-in \code{.vkscene} document
+(\code{vehicle-lab}) containing the studio environment (neutral ground,
+lights, camera, clear sky) and a \code{sceneConfiguration.vehicle} recipe.
+The recipe is a deterministic \code{.vkvehicle}-style schema embedded in the
+scene document (analogous to \code{sceneConfiguration.character}). A
+Vulkan-free C++ library under \fpath{src/world/vehicles/} owns:
+\begin{itemize}
+\item \code{VehicleComponent} records (stable id, display name, category,
+  parent id, local position/rotation/scale, visibility, enabled flag, material
+  role, procedural SDF geometry recipe, optional pivot and anchors);
+\item \code{VehicleGeometry}, a validated recursive primitive/CSG tree
+  compiled to existing engine \code{SignedDistanceFunction}s (rounded box, box,
+  ellipsoid, sphere, cylinder, capsule, torus, cone, prism; hard and smooth
+  union/subtraction/intersection; transform wrapper);
+\item \code{VehicleAssembly}, owning the component arena, id lookup,
+  hierarchy validation, world-transform evaluation, effective visibility and
+  viewer-only selection/material overrides;
+\item \code{VehicleDocument} (parse, validate, serialize, FNV hash), and a
+  \code{VehicleOctreeStamper} that resets a dedicated \code{Vehicle} layer's
+  octree and stamps all effectively visible components with their material
+  brushes through \code{Octree::apply()}.
+\end{itemize}
+The controller \code{VehicleLabController} (application side) owns the active
+document/assembly, selection and edit state; the widget
+\code{VehicleLabWidget} renders the hierarchy, properties, visibility,
+transform and material controls. The scene uses the existing camera, lights,
+ground object, octree raymarch renderer, materials and post stack. No new
+renderer, shader or pipeline is introduced. Live edits mark the vehicle
+controller dirty; the application hook waits for any in-flight raymarch build,
+re-stamps the dedicated vehicle layer octree and calls the existing whole-layer
+dirty path so the next raymarch revision reflects the change.
+
+\subsection{Component hierarchy}
+
+A tree of components under the implicit vehicle root supports both logical
+grouping and leaf parts. Categories are organisational labels (Exterior,
+Chassis, Wheels, Braking, Suspension, Steering, Drivetrain, Engine,
+Transmission, Cooling, FuelAir, Exhaust, Interior, Safety, Other); parent
+links define transforms. Representative hierarchy:
+\begin{lstlisting}
+Vehicle
+  Chassis      (group)
+    chassis-floor, front-crash-structure, rear-structure, wheel-houses...
+  Exterior     (group)
+    Body (group) -> bonnet, boot-lid, roof, left/right side panels, quarter panels
+    Doors (group) -> front-left-door -> door-skin, window-frame, handle, mirror...
+    Bumpers, Grille, Lights, Glazing (windshield, rear glass, side windows)
+  Wheels       (group)
+    front-left (group) -> tyre, rim, hub, brake-disc, caliper, pads...
+  Suspension / Steering / Drivetrain / Engine / Transmission / Cooling /
+  FuelAir / Exhaust
+  Interior     (group)
+    Dashboard, Steering, Seats, CentreConsole, Pedals, DoorCards, Headliner...
+\end{lstlisting}
+
+\subsection{Transforms, pivots and anchors}
+
+Every component stores local translation, Euler rotation (degrees,
+\code{yaw/pitch/roll} matching \code{Transformation::getRotation()}) and
+scale relative to its parent. World transforms are composed top-down as
+$M_w = M_{w,parent} \cdot T \cdot R \cdot S$. Visibility is effective:
+a component renders only when its own \code{visible} and \code{enabled} flags
+and all ancestors' flags are set. Optional local \code{pivot}, pivot axis and
+named \code{anchors} provide attachment points for opening panels (door,
+bonnet, boot), steering (knuckles, steering-wheel rim), brakes (stationary
+caliper vs rotating hub) and suspension links without implementing physics.
+
+\subsection{Materials and geometry mapping}
+
+Material roles map to existing engine materials via
+\code{proceduralBase} (0--112 procedural catalogue), HSV tint, optional loaded
+simple index and painter scale. Body paint is a named material role that the
+UI can recolour by changing its HSV tint and re-stamping the vehicle layer.
+Geometry stays independent from hierarchy transforms: each leaf component's
+recipe is compiled in its local frame and placed through the component world
+transform when stamped. Heavy/repeated parts can later move to impostors or
+program/model references; the schema keeps room for optional \code{model} or
+\code{composite} references while Phase 2 uses only engine primitives.
+
+\subsection{Performance and scope}
+
+The vehicle layer has a compact root cube (a few metres) and per-component
+tile sizes (coarse for large panels, fine for trim), so octree cost scales
+with surface area rather than world volume. The raymarch node table covers one
+small layer, well within the 32-root and 7.34M-node limits. Only one layer is
+re-stamped per edit and only when the assembly revision changes; selection and
+UI inspection do not restamp. Physics, deformation, internal engines and
+procedural generation of arbitrary vehicle makes are out of scope.
+
+\section{Implementation roadmap}
+
+\begin{enumerate}
+\item \textbf{Foundation and component architecture.} Core vehicle library
+  (component, hierarchy, geometry compiler, materials, document, assembly,
+  octree stamper), Vehicle Lab scene document with studio ground/lights/camera,
+  controller and widget, simple test assembly, CPU tests and standalone
+  compilation.
+\item \textbf{Chassis and exterior bodywork.} Establish realistic passenger
+  car dimensions and coherent SDF CSG panels (floor, structures, body panels,
+  doors, bonnet, boot, bumpers, roof, wheel arches, glazing, lights, mirrors,
+  grille, trim) with pivots and material roles.
+\item \textbf{Wheels, tyres, rims and braking.} Four wheel assemblies with
+  rounded tyre profiles/tread, detailed rims/spokes, hubs/fasteners and
+  complete brake discs/calipers/pads with correct stationary/rotating frames.
+\item \textbf{Suspension, steering and drivetrain.} Coherent MacPherson-style
+  front and rear suspension, steering rack/column/tie rods, stiffening bars
+  and selected drivetrain (e.g.\ front-engine front-wheel drive) with
+  half-shafts, CV joints and mounts; attachment anchors and pivots.
+\item \textbf{Engine and external mechanical systems.} External engine block,
+  head, covers, intake, accessories, cooling, fuel/air and full exhaust route
+  plus transmission integration; no internal mechanisms.
+\item \textbf{Complete interior.} Dashboard, instruments/emissive displays,
+  steering wheel, seats, console, pedals/footwells, door cards, headliner,
+  pillars, mirrors, safety restraints and materials, inspectable by hiding
+  exterior groups through the existing visibility model.
+\item \textbf{Assembly, materials and visual refinement.} Validate
+  proportions/clearances, material palette, selection/visibility/isolation
+  workflow, camera presets and performance; refine panel gaps and details.
+\item \textbf{Inspection, interaction, animation and final validation.}
+  Optional opening animations/pivots via existing animation or controller
+  hooks, final Maximum-mode validation, documentation, screenshots and
+  regression checks across existing scenes.
+\end{enumerate}
+
+\section{Key repository references}
+
+\begin{itemize}
+\item \fpath{src/app/scenes/SceneTypeRegistry.cpp},
+  \fpath{src/world/scenes/SceneType.hpp},
+  \fpath{src/world/scenes/document/SceneDocument.cpp},
+  \fpath{src/world/scenes/document/SceneDocumentScene.cpp}.
+\item \fpath{src/world/scenes/program/SceneProgramScene.hpp},
+  \fpath{src/world/scenes/program/README.md},
+  \fpath{src/world/landmarks/document/ModelDocument.cpp},
+  \fpath{assets/models/stadium/*.vkmodel}.
+\item \fpath{src/geometry/sdf/primitives/},
+  \fpath{src/geometry/sdf/operations/},
+  \fpath{src/geometry/sdf/composition/},
+  \fpath{src/world/layers/Layer.hpp}.
+\item \fpath{src/render/passes/octree/README.md},
+  \fpath{src/geometry/octree/Octree.cpp},
+  \fpath{src/app/MyApp.cpp} (\code{applyBrushEventToLayer},
+  \code{refreshRaymarchTable}, \code{ensureDocumentLayers}).
+\item \fpath{src/geometry/materials/SceneMaterialTable.cpp},
+  \fpath{assets/materials/scene.vkprocedural},
+  \fpath{docs/specs/procedural_materials.md}.
+\item \fpath{src/app/controllers/HumanCharacterStudioController.hpp},
+  \fpath{src/ui/widgets/HumanCharacterStudioWidget.hpp},
+  \fpath{assets/scenes/human-character.vkscene}.
+\item \fpath{docs/specs/scene-document.md},
+  \fpath{docs/specs/model-document.md},
+  \fpath{docs/specs/composite_brush.md},
+  \fpath{docs/specs/animation-project.md}.
+\end{itemize}
+
+\end{document}
