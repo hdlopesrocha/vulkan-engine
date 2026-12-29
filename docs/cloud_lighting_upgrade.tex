@@ -1,0 +1,175 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Advanced Volumetric Cloud Lighting\\\large Phase 2: Physically Inspired Lighting and Light Transport}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Advanced Volumetric Cloud Lighting: Phase 2 Physically Inspired Lighting and Light Transport},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} lighting and light-transport upgrade of the existing three-tier SDF volumetric cloud renderer built on Phase~1 morphology. The renderer architecture, conservative SDF/density evaluation, cloud shadows, reflection approximation, weather/wind integration and public shader entry points are preserved.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced now; build, Maximum-quality GPU captures and measurements await release of the shared render-worktree lock. No performance or visual-improvement number is claimed without measurement.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing lighting pipeline and limitations}
+
+\fpath{shaders/includes/weather/Clouds.glsl} marches each camera ray front-to-back through enabled slabs. At a sample with density $\rho$, it currently computes
+\begin{align}
+  \mathrm{beers} &= \exp(-0.012\,\rho\,\Delta t), &
+  \mathrm{powder} &= 1 - \exp(-0.05\,\rho\,\Delta t),\\
+  T_\mathrm{sun} &= \prod_{j} \exp(-0.012\,\rho_\mathrm{cheap}(p_j)\,\Delta t_L),&
+  L_\mathrm{direct} &= c_\mathrm{sun}\left(2.2\,\mathrm{HG}(\cos\theta,g) + s_\mathrm{silver}\,\mathrm{powder}\right) T_\mathrm{sun},
+\end{align}
+adds Moon light with a separate light march when active, adds a global lightning term, adds
+\begin{equation}
+  L_\mathrm{ambient} = \left(0.7\,c_\mathrm{sky} + 0.3\,(0.35,0.38,0.42)\right)(0.25 + 0.75\,d)\,(0.6 + 0.4\,\min(2\,b,2)),
+\end{equation}
+and integrates $L\,(1-\mathrm{beers})\,T_\mathrm{camera}$ with $T_\mathrm{camera}\leftarrow T_\mathrm{camera}\,\mathrm{beers}$. The Moon term uses the derived physical Moonlight colour and HG phase; cloud shadows use a separate projected coverage field; reflections use a single-sample coverage approximation.
+
+\subsection{Concrete limitations}
+\begin{itemize}
+\item \textbf{Step-size dependence in the scattering source.} The ``powder'' factor and silver-lining term depend on $\Delta t$ rather than on optical depth. Changing raymarch step count or adaptive step size changes the brightness and colour of the same cloud, not only its sampling error.
+\item \textbf{Light march ignores slab geometry and wastes samples.} The light march advances by $\Delta t_L = \text{thickness}/\text{lightSteps}$ along the sun direction regardless of sun elevation: at grazing sun angles the path through the slab is much longer than the thickness, so directional self-shadowing is inconsistent. There is no early termination, no SDF empty-space acceleration and no reuse of structural information; every light step evaluates cheap density (and therefore the SDF) for every tier.
+\item \textbf{Direct light alone cannot represent dense clouds.} Single-scatter transmittance decays exponentially with optical depth. Dense cumulus and cumulonimbus interiors become unrealistically dark or require raising ambient uniformly, which flattens shape contrast. There is no multiple-scattering term depending on optical depth and sun direction.
+\item \textbf{Silver lining is a manual uniform rim.} The term $\mathrm{pow}(\max(\cos\theta,0),6)\,\text{silverLining}\,\mathrm{powder}$ is added to every sample regardless of local thinness, optical depth or structure. It behaves like a view-angle halo rather than light escaping through thin boundaries and irregular lobes.
+\item \textbf{Ambient is a constant colour.} Ambient light uses one sky colour per pixel for the whole cloud volume and does not respond to upper/lower altitude, surrounding sky radiance, physical atmosphere ambient tint or density. Cloud tops and bases see the same illumination.
+\item \textbf{Lightning is a global/observer-space glow.} The flash term uses the view direction toward a sky direction and adds a uniform ambient lift to all samples, revealing no local internal structure and glowing everywhere during a strike.
+\item \textbf{Sun colour and atmospheric transport are only partially coupled.} Authored sun colour and day factor reach the march, and the physical-sky LUT path exists in the sky shader, but cloud direct light does not apply the shared atmospheric sun transmittance at cloud altitude. Sunrise/sunset warmth therefore relies mostly on authored light colour.
+\item \textbf{No lighting controls beyond global exposure, silver lining, ambient boost and HG $g$.} There is no separate direct-light intensity, multiple-scattering contribution, internal attenuation, density-dependent response, ambient sky contribution, Moon contribution or lightning illumination. Debug modes expose coverage and transmittance but not individual lighting contributions.
+\end{itemize}
+
+\section{Proposed coherent transport model}
+
+\subsection{Extinction, optical depth and integration}
+Define one density-to-extinction constant $\sigma_0 = 0.012\,\mathrm{m}^{-1}$ per unit cloud density and optical depth
+\begin{equation}
+  \tau(a,b) = \int_a^b \sigma_0\,\rho(x)\,dx,\qquad T = e^{-\tau}.
+\end{equation}
+The camera march accumulates $\Delta\tau = \sigma_0\,\rho\,\Delta t$, clamps it for numerical stability and uses energy-conserving front-to-back integration:
+\begin{equation}
+  T_\mathrm{step}=e^{-\Delta\tau},\quad
+  A=(1-T_\mathrm{step})\,T,\quad
+  L_\mathrm{scattered} \mathrel{+}= L_\mathrm{source}\,A,\quad
+  T\leftarrow T\,T_\mathrm{step}.
+\end{equation}
+The scattering source is independent of the camera step size; $\Delta t$ enters only through the optical-depth weight $A$. Density fluctuations therefore attenuate consistently for small or large steps and across quality presets. The same $\sigma_0$ is used by the directional light march, the cheap light-march density, Moonlight, lightning attenuation estimate and the debug probes.
+
+\subsection{Directional light march}
+For each density sample at $p$ inside a slab, the light path toward a light direction $\hat l$ is bounded by the slab exit distance
+\begin{equation}
+  L_\mathrm{exit} = \min\!\left(\frac{y_\mathrm{top}-p_y}{\hat l_y},\; 4\,H\right)
+\end{equation}
+(when $\hat l_y>10^{-4}$; symmetric for downward or horizontal rays, capped at $4H$ with $H$ the slab thickness so grazing rays stay bounded). The number of density evaluations is the existing \code{lightSteps} budget (1--6); lower quality tiers reduce it through the existing quality profile. Within the path:
+\begin{itemize}
+\item a cheap-density helper computes reduced-octave density at a sample and returns the minimum conservative SDF distance over enabled tiers containing the sample;
+\item if cheap density is negligible, the march advances by the conservative SDF distance (scaled $0.9$) limited by the nearest enabled slab boundary along the ray and the remaining path, so it cannot jump into another layer or across cloud;
+\item otherwise it integrates $\Delta\tau_L = \sigma_0\,\rho_\mathrm{cheap}\,\Delta t_L$ at the segment midpoint;
+\item the march stops early when transmittance falls below a small threshold or accumulated optical depth reaches the clamp, avoiding wasted samples behind dense cores;
+\item empty-space skips do not consume one of the \code{lightSteps} density samples (bounded by a small iteration cap), so the light budget is spent on cloud rather than air.
+\end{itemize}
+Direct sun and Moon use the same routine with their own direction, colour and control scale. The result is $T_\mathrm{sun}=\exp(-\tau_\mathrm{sun})$ and $T_\mathrm{moon}=\exp(-\tau_\mathrm{moon})$. The internal light attenuation control scales $\tau$ in this directional march (default 1), and is documented as an artist bias on self-shadowing; camera optical depth and shadow-projection density remain tied to the same density scale and $\sigma_0$.
+
+\subsection{Direct scattering and phase function}
+Direct single scattering at a sample is
+\begin{equation}
+  L_\mathrm{direct} = c_\mathrm{sun,cloud}\,I_\mathrm{direct}\,\Phi(\cos\theta,g_\mathrm{eff})\,T_\mathrm{sun}\,f_\rho(\rho),
+\end{equation}
+where $c_\mathrm{sun,cloud}$ is the authored sun colour multiplied by the shared atmospheric sun transmittance at cloud altitude (from the existing LUT path when available, otherwise unchanged), $I_\mathrm{direct}$ is the new direct-light control, and $\Phi$ is the existing normalised HG phase (isotropic value $0.25$). $g_\mathrm{eff}=\mathrm{clamp}(g\,s_\mathrm{profile},-0.9,0.9)$ uses the existing \code{sunForwardG} control with profile-dependent characteristics: high cirrus is slightly more forward-scattering, stratocumulus/stratus more isotropic, convective profiles near the authored value. Phase values are evaluated once per pixel and tier, not per sample. $f_\rho$ is the density-dependent direct response, blending from $1$ to $1-0.30\,\mathrm{smoothstep}(0.02,0.85,\rho)$ by the density-response control. Sun colour passed by the sky shader already includes the day factor, so no second day-factor multiplication is applied.
+
+\subsection{Multiple-scattering approximation}
+Dense clouds are not black: light scattered multiple times diffuses through cloud and softens internal shadows. We use a bounded two-exponential diffusion approximation driven by the directional optical depth:
+\begin{equation}
+  M(\tau) = 0.65\,e^{-0.35\tau}\left(1-e^{-0.8\tau}\right) + 0.35\,e^{-0.12\tau}\left(1-e^{-0.4\tau}\right),
+\end{equation}
+\begin{equation}
+  L_\mathrm{multi} = c_\mathrm{sun,cloud}\,I_\mathrm{direct}\,w_\mathrm{ms}\,M(\tau_\mathrm{sun})\,\Phi(\cos\theta,g_\mathrm{eff}/3)\,2.2\,f_\mathrm{ms}(\rho),
+\end{equation}
+where $w_\mathrm{ms}$ is the multiple-scattering control (0..1) and $f_\mathrm{ms}$ blends from 1 to $0.72+0.58\rho$ with the density-response control. $M(0)=0$ (no energy creation in clear air), rises to a soft maximum around moderate optical depth, then decays slowly so even optically thick cores receive a small diffuse fill rather than near-black; it is not an unconditional ambient lift and reacts to sun direction through $\tau_\mathrm{sun}$. The broadened phase ($g/3$) represents direction diffusion. The approximation is intentionally low-order, bounded and evaluated inline; it is not a full multi-order radiative transfer solution and does not conserve total energy exactly.
+
+\subsection{Silver lining from structure and transmission}
+Silver lining is no longer a uniform halo. At each sample define the normalised SDF core depth
+\begin{equation}
+  u=\mathrm{clamp}(-\mathrm{SDF}/B_\mathrm{core},0,1),\qquad \eta_\mathrm{thin}=1-\mathrm{smoothstep}(0,1,u),
+\end{equation}
+so $\eta_\mathrm{thin}=1$ at the cloud boundary and 0 in the dense core. The forwards lobe is
+\begin{equation}
+  S = \max(\cos\theta,0)^6\,s_\mathrm{silver}\,\eta_\mathrm{thin}\,(0.3+0.7\,T_\mathrm{sun}),
+\end{equation}
+and adds $c_\mathrm{sun,cloud}\,I_\mathrm{direct}\,S$ to the source. Only thin, sun-transmitting boundaries near the sun direction brighten; dense interiors, shadowed silhouettes and irregular lobe contours vary naturally with view angle and geometry. The Moon receives the same structural term at reduced weight. The existing \code{silverLining} slider becomes the intensity of this physically motivated term.
+
+\subsection{Ambient sky illumination}
+Ambient separates authored night colours, daytime horizon/zenith colours and the sky radiance passed into the march:
+\begin{equation}
+  \mathbf c_\mathrm{amb}(h)=
+  \mathrm{mix}\!\left(\mathrm{mix}(n_\mathrm{hor},s_\mathrm{hor},d),
+                    \mathrm{mix}(n_\mathrm{zen},s_\mathrm{zen},d),
+                    \mathrm{smoothstep}(0,0.85,h)\right),
+\end{equation}
+blended with the sampled sky background and, when the LUT path is compiled in, multiplied by the existing \code{atmosphereAmbientTint} (cool high-sun, warm low-sun, dark blue night). The per-sample ambient source applies the new ambient-sky control, existing ambient boost, height fraction and a small density/core attenuation. Upper cloud sees more zenith sky; bases and dense cores see less, without per-step sky integration or extra bindings. At night the night-sky colours scale ambient down and Moonlight supplies directional illumination.
+
+\subsection{Moonlight, night and lightning}
+Moonlight reuses the same extinction/light-march framework and HG phase with the derived \code{sky.moonLightColor} and a dedicated contribution control. Solar direct light is gated off below the day threshold, while the Moon march remains active when the physical Moon is enabled and bright, giving directional highlights and internal attenuation consistent with sunlight.
+
+Lightning is evaluated only while \code{sky.lightningParams.w > 0.5} and the flash is nonzero, with a single world-space strike position reconstructed from the camera and the existing \code{sky.lightningDirectionDistance} ray. The per-sample contribution uses distance falloff around that position, an optical-depth transmission estimate based on local density, the same $g\approx0.3$ HG phase for directional structure, and the new lightning-illumination control. It is added to the scattering source so the density-weighted camera integral reveals internal structure near the strike; there is no global ambient flash, and no cost when lightning is inactive.
+
+\subsection{Atmospheric colour and time of day}
+Sky direct light uses the existing atmospheric transmittance LUT (\code{atmosphereSunAttenuation}) at cloud slab altitude when compiling inside the sky shaders, and the existing authored light colour otherwise. The physical Rayleigh/Mie/ozone path therefore reddens and dims sunlight at sunrise/sunset and lower altitudes without introducing a second colour model; ambient uses the atmosphere ambient tint. Output radiance still passes through \code{exposure} and \code{cloudTint} as before, preserving seasonal/weather colour identity. Cloud shadows continue to use the shared projected transmittance; their improvement to optical-depth-aware shadows is scheduled with the environmental-interaction phase.
+
+\section{Settings, UI, serialization and debug}
+
+New user-owned fields appended to \code{CloudSettings}: \code{directLightIntensity} (0..3, default 1), \code{multipleScattering} (0..1, default 0.55), \code{internalLightAttenuation} (0..2.5, default 1), \code{densityLightingResponse} (0..1, default 0.5), \code{ambientSkyContribution} (0..2, default 0.65), \code{moonlightContribution} (0..2, default 1), \code{lightningIllumination} (0..3, default 1). Existing \code{sunForwardG}, \code{silverLining}, \code{ambientBoost}, \code{exposure} and \code{lightSteps} keep their names and semantics. They do not enter \code{WeatherSystem::State}, so weather transitions never overwrite user lighting choices; existing weather-authored fields remain unchanged.
+
+\code{SkyUniform} appends two \code{vec4}s: \code{cloudLightingA} @1376 (direct, multipleScattering, internalAttenuation, densityResponse) and \code{cloudLightingB} @1392 (ambientSky, moonlight, lightning, reserved), growing the block from 1376 to 1408 bytes; all earlier offsets are untouched. \code{SkySphere::fillSkyUniform} sanitises and packs them. \code{SceneEnvironment} increments to format 12; older prefix blocks load onto default-initialised values, preserving compatibility. Scene/animation JSON parsers accept the new optional cloud keys, and headless environment overrides (\code{VULKAN_CLOUD_DIRECT_LIGHT}, \code{VULKAN_CLOUD_MULTI_SCATTER}, \code{VULKAN_CLOUD_INTERNAL_ATTEN}, \code{VULKAN_CLOUD_DENSITY_LIGHT}, \code{VULKAN_CLOUD_AMBIENT_SKY}, \code{VULKAN_CLOUD_MOON_LIGHT}, \code{VULKAN_CLOUD_LIGHTNING_LIGHT}) provide deterministic comparison captures.
+
+\code{CloudWidget}'s Lighting section gains controls for direct light intensity, scattering anisotropy (relabelled existing \code{sunForwardG} with a clear tooltip), multiple scattering, internal light attenuation, silver lining, ambient sky contribution, density lighting response, Moonlight contribution and lightning illumination, with concise tooltips and reset-to-defaults where useful.
+
+Debug views 1--15 are preserved. Eight new sky debug modes (IDs appended after the Phase~1 cloud diagnostics) expose direct sunlight optical depth, direct light, multiple scattering, ambient sky, phase contribution, silver-lining term, Moonlight/lightning and the combined sample light source. They call the same lighting evaluation helper as the main march.
+
+\section{Performance risks and mitigations}
+\begin{itemize}
+\item \textbf{Additional terms.} Multiple scattering, ambient height mixing, thinness and individual controls are a handful of ALU operations per active density sample; no extra march is added for multiple scattering.
+\item \textbf{Light march cost.} The number of density samples remains bounded by the existing \code{lightSteps} budget and quality scaling. Slab-exit path bounds, early transmittance termination and conservative SDF skips reduce wasted samples, especially at grazing sun angles and in voids; skip iterations are bounded. Cheap density reuses the Phase~1 reduced-octave path and per-tier slab gating.
+\item \textbf{Phase and per-pixel reuse.} All light/view phase terms, atmospheric sun attenuation, ambient tint, horizon/zenith colours and lightning strike position are computed once per pixel or per tier, not per sample. No extra textures or descriptors are introduced; the LUT calls are compile-time guarded to consumers where the LUT is already bound.
+\item \textbf{Quality degradation.} Low/Medium/High/Ultra continue to scale raymarch/light steps and light-step caps; lower tiers perform fewer light samples and camera samples with the same model, rather than switching off features.
+\end{itemize}
+
+\section{Validation strategy}
+\begin{enumerate}
+\item \textbf{CPU/static contracts:} profile/lighting sanitisation and defaults, SkyUniform 1408-byte layout/offsets, appended-field prefix compatibility, shader source contracts (shared extinction constant, step-size-independent source, slab-exit light path, SDF skip, multiple-scattering formula, structural silver lining, localized lightning, LUT-guarded sun attenuation), CPU reference checks of Beer--Lambert additivity/energy conservation and multiple-scattering bounds/non-negativity, plus GLSL compilation of every affected shader.
+\item \textbf{GPU scenarios after lock release:} Sunny Cumulus (bright sun-facing, soft internal, darker shadows, natural silver lining), Towering Cumulus (vertical gradients/internal shadows/penetration), Cumulonimbus (dark storm base, dense interior, bright sun-facing top/anvil), Sunset (warm direct, cool ambient, orange/red transitions), Night (Moonlight penetration, low ambient, restrained structure), Thunderstorm (localized lightning, internal visibility, no unrelated flicker), at close/medium/long distances.
+\item \textbf{Performance:} identical scene/camera/weather/quality old vs new; report GPU frame/cloud time, light-march iterations, SDF/cheap-density evaluation counts, and quality-preset scaling. Measurements will be recorded in \fpath{logs/cloud-lighting/}; no numbers are assumed here.
+\end{enumerate}
+
+\section{Known limitations and report boundary}
+The model remains a bounded real-time approximation: single scattering with an analytic two-exponential diffusion fill rather than full radiative transfer; light marching includes the local tier slab and cheap density of overlapping tiers within that path; ambient sky is a height-blended analytic approximation, not a per-sample sky integral; lightning transmission uses a local optical-depth estimate rather than a second light march. All GPU visual/performance evidence is pending release of the shared render lock and will be reported only from actual measurements.
+\end{document}
