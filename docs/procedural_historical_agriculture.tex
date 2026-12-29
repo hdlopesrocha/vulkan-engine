@@ -231,7 +231,21 @@ layout generation is CPU-side and deterministic. Limitations: crops, foliage
 and livestock are placement/SDF records intended for existing vegetation and
 animal systems rather than bespoke crop/animal meshes; mill/building forms are
 simplified SDF masses; hydrology is static geometry without fluid simulation;
-exact historical yields and multi-year rotation histories are not simulated;
-interactive ImGui Agriculture Lab controls and Maximum-mode GPU screenshots
-require the shared build and are validated separately.
+exact historical yields and multi-year rotation histories are not simulated.
+
+\paragraph{Build and GPU validation status.}
+\code{make -j8 debug} was run under the exclusive shared build/GPU lock and
+linked successfully with no warnings in the agriculture, garden or history
+sources (the shared build log contains only unrelated warnings from other
+agents' in-progress files). The headless Maximum-preset smoke run
+(\code{VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1
+VULKAN_BENCH_EXIT_AFTER=8 bin/app --scene ../assets/scenes/agriculture-lab.vkscene
+--headless --local}) reached renderer initialization but crashed with SIGSEGV
+while the shared \code{OctreeRaymarchRenderer} compiled its split shading
+pipeline, before scene loading. The same crash reproduced on
+\code{garden-lab} and the pre-existing \code{religious-architecture-lab}
+scene, confirming a shared in-progress shader/octree blocker outside this
+module. Logs are preserved under \fpath{logs/civilization-validation/}; no GPU
+captures were fabricated. Interactive ImGui Agriculture Lab controls remain
+deferred because the shared \code{MyApp} files are under concurrent edit.
 \end{document}

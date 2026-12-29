@@ -224,7 +224,22 @@ CPU-side and deterministic with no GPU work beyond the existing
 statuary, foliage and rockwork are abstracted as SDF primitives; exact
 historic planting plans/yields and real-time water animation are not
 simulated; plant records are consumed by the existing vegetation path rather
-than a bespoke tree-mesh generator; the interactive ImGui Garden Lab widget
-controls and Maximum-mode GPU screenshots require the shared build and were
-validated separately (see build/GPU status below).
+than a bespoke tree-mesh generator.
+
+\paragraph{Build and GPU validation status.}
+\code{make -j8 debug} was run under the exclusive shared build/GPU lock and
+linked successfully with no warnings in the garden, agriculture or history
+sources (the shared build log contains only unrelated warnings from other
+agents' in-progress files). The headless Maximum-preset smoke run
+(\code{VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1
+VULKAN_BENCH_EXIT_AFTER=8 bin/app --scene ../assets/scenes/garden-lab.vkscene
+--headless --local}) reached renderer initialization but crashed with SIGSEGV
+while the shared \code{OctreeRaymarchRenderer} compiled its split shading
+pipeline, before the scene was loaded. The same crash reproduced on
+\code{agriculture-lab} and on the pre-existing
+\code{religious-architecture-lab} scene, confirming a shared in-progress
+shader/octree blocker outside this module. Logs are preserved under
+\fpath{logs/civilization-validation/}; no GPU captures were fabricated.
+Interactive ImGui Garden Lab controls remain deferred because the shared
+\code{MyApp} files are under concurrent edit.
 \end{document}

@@ -167,3 +167,17 @@ plant geometry is emitted as records/plan operations consumed by the existing
 vegetation path rather than a bespoke tree mesh generator; interactive ImGui
 lab widgets and Maximum-mode GPU captures require the shared build/GPU window
 and are recorded separately.
+
+
+## Build/GPU status
+
+CPU tests pass (gardens 162 checks, agriculture 276 checks; 0 failures) and
+`make -j8 debug` linked successfully under the shared build/GPU lock with no
+warnings in this module's sources. Headless Maximum-preset smoke runs of the
+lab scenes were attempted but hit a shared crash in
+`[OctreeRaymarchRenderer] compiling split shading pipeline (flat)...` before
+scene load; the pre-existing `religious-architecture-lab` scene reproduces the
+same crash, so it is tracked as a shared shader/octree blocker rather than a
+garden/agriculture regression. Logs are under `logs/civilization-validation/`;
+no captures were fabricated. Interactive ImGui lab controls remain deferred
+because `MyApp.cpp` is concurrently edited by other agents.
