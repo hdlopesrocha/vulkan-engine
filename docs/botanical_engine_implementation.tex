@@ -420,7 +420,7 @@ Vegetation streaming (200 updates) & 3.686 ms \\
 Canopy light (200{,}000 evaluations) & 11.666 ms (58 ns/eval) \\
 Forest atmosphere (2{,}000 sample + 8-step depth) & 1.078 ms \\
 Planetary tile descriptors (300 tiles) & 1.319 ms \\
-Environmental field (4{,}000 samples) & 2.570 ms (0.6 $\mu$s/sample) \\
+Environmental field (4{,}000 samples) & 2.619 ms (0.7 $\mu$s/sample) \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -461,9 +461,26 @@ Environmental field (4{,}000 samples) & 2.570 ms (0.6 $\mu$s/sample) \\
 
 \section{Build and GPU verification status}
 
-This section records the final locked-batch verification status separately
-from the CPU contract tests.  Debug build (Maximum graphics validation) status
-and GPU run details are appended after the shared build/GPU lock batch is
-executed.
+\paragraph{CPU tests.}
+All 15 standalone botanical CPU suites were executed under the shared
+build/GPU lock and passed with zero warnings and zero failures
+(33{,}522 checks total). Logs are under \fpath{logs/botanical-environment/}.
+
+\paragraph{Debug build.}
+\code{make -j8 debug} succeeded with zero warnings/errors in
+\fpath{logs/build.log} (Task 26 objects and \code{bin/app} built and linked).
+A copy is retained at \fpath{logs/botanical-environment/build.log}.
+
+\paragraph{Maximum-mode GPU captures.}
+Three real GPU headless runs with \code{VULKAN_GRAPHICS_QUALITY=maximum} on
+\code{tree-lab-validation.vkscene} (cork-oak mature three-quarter, cork-oak
+mature close-up-foliage, eucalyptus mature close-up-foliage) completed
+cleanly, logged the Maximum preset and Vulkan 1.4 device, produced
+$1280\times720$ PNG captures, and showed no validation/device-loss errors.
+Logs and captures are under \fpath{logs/botanical-environment/}. These runs
+exercise the existing SDF tree validation scene and Maximum pipeline with the
+botanical shader hooks loaded; dedicated GPU environmental fields, a froxel
+forest-atmosphere pass, full ecological scene placement and GPU performance
+benchmarks remain deferred as listed in the limitations section.
 
 \end{document}

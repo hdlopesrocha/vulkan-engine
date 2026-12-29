@@ -362,16 +362,16 @@ timings; values are representative single-run measurements):
 \toprule
 Measurement & Result \\
 \midrule
-Environmental field, 4000 samples & 2.57 ms (0.6 $\mu$s/sample) \\
-Seasonal field, 4000 samples & 2.61 ms (0.7 $\mu$s/sample) \\
-Regional summary, 289 samples (17$\times$17) & 0.21 ms \\
-Tile cache, 64 tiles of $9\times9$, capacity 16 & 3.52 ms, 248{,}832 B resident \\
-World size 2048 m, 2000 samples & 1.31 ms \\
-World size 4096 m, 2000 samples & 1.33 ms \\
-World size 8192 m, 2000 samples & 1.28 ms \\
-World size 16384 m, 2000 samples & 1.27 ms \\
-World size 32768 m, 2000 samples & 1.26 ms \\
-Tile incremental invalidate+reload (2 tiles) & 0.10 ms \\
+Environmental field, 4000 samples & 2.62 ms (0.7 $\mu$s/sample) \\
+Seasonal field, 4000 samples & 2.76 ms (0.7 $\mu$s/sample) \\
+Regional summary, 289 samples (17$\times$17) & 0.31 ms \\
+Tile cache, 64 tiles of $9\times9$, capacity 16 & 4.18 ms, 248{,}832 B resident \\
+World size 2048 m, 2000 samples & 1.42 ms \\
+World size 4096 m, 2000 samples & 1.41 ms \\
+World size 8192 m, 2000 samples & 1.48 ms \\
+World size 16384 m, 2000 samples & 1.56 ms \\
+World size 32768 m, 2000 samples & 1.39 ms \\
+Tile incremental invalidate+reload (2 tiles) & 0.11 ms \\
 Unified sample size on host & 192 bytes \\
 \bottomrule
 \end{tabular}
@@ -405,8 +405,28 @@ recompute; tile/region reuse and invalidation bound update work.
 
 \section{Verification status}
 
-CPU contract suite: executed, 1036 checks passed, zero failures.
-Debug project build and Maximum-mode verification status are appended after
-the shared build/GPU lock batch completes.
+\paragraph{CPU suites.}
+Executed under the shared build/GPU lock: all 15 standalone botanical CPU
+suites passed with zero compiler warnings and zero failures (33{,}522 checks
+total; Task 26 suite 1036 checks). The combined summary and logs are under
+\fpath{logs/botanical-environment/}.
+
+\paragraph{Debug build.}
+\code{make -j8 debug} succeeded (compiled Task 26 objects and linked
+\code{bin/app}); \fpath{logs/build.log} contains zero warnings and zero
+errors. A copy is preserved at \fpath{logs/botanical-environment/build.log}.
+
+\paragraph{Maximum-mode GPU verification.}
+Three headless captures were run with
+\code{VULKAN_GRAPHICS_QUALITY=maximum} on the
+\code{tree-lab-validation.vkscene} scene (cork oak mature three-quarter, cork
+oak mature foliage close-up and eucalyptus mature foliage close-up). All
+exited cleanly, logged the Maximum preset and Vulkan 1.4 device, produced
+$1280\times720$ screenshots and contained no validation/device-loss errors.
+Logs and captures are under \fpath{logs/botanical-environment/}. These runs
+verify the existing SDF tree validation scene and Maximum rendering pipeline
+with the Task 12--26 shader hooks loaded; they do not measure or visually
+validate GPU environmental field textures, which are not implemented in this
+CPU foundation batch and remain deferred.
 
 \end{document}
