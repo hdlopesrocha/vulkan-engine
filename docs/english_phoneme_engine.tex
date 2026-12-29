@@ -1,0 +1,475 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{hyperref}
+\hypersetup{
+  pdftitle={Vulkan Engine -- English Phoneme Engine},
+  pdfauthor={Henrique Lopes Rocha},
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  urlcolor=blue!50!black,
+  citecolor=blue!50!black
+}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+
+\title{\textbf{Vulkan Engine --- English Phoneme Engine}\\[3pt]
+\large Original Deterministic General American Text-to-Phoneme Frontend}
+\author{Henrique Lopes Rocha\\[2pt]
+\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope and summary}
+This report documents the implementation of the first functional subsystem of
+the original local speech engine: a deterministic, CPU-only General American
+English text-to-phoneme frontend that converts normalized English text into a
+structured pronunciation plan. It does \textbf{not} synthesize audio, operate
+an audio device, call a cloud service, use a pretrained model or include an
+external pronunciation dataset. The design baseline is
+\fpath{docs/real_time_speech_engine_english.tex}; the implementation was
+adapted to the actual repository conventions after inspecting the source.
+
+Delivered components:
+\begin{itemize}
+  \item A stable 39-symbol English phoneme inventory with numeric IDs (15
+  vowels, 24 consonants), ARPAbet keys, manner classes and articulatory
+  feature lookup.
+  \item A UTF-8-safe normalizer/tokenizer that preserves punctuation tokens and
+  emits word/sentence/prosodic boundaries, expands contractions, possessives,
+  numbers, currency, percentages and unambiguous abbreviations, and reports
+  diagnostics instead of silently mispronouncing unsupported input.
+  \item A deterministic rule-based grapheme-to-phoneme (G2P) engine with
+  ordered context rules, inflection/allomorph handling, lexical-stress
+  heuristics, unstressed vowel reduction, syllabification and a small
+  project-authored exception lexicon (231 entries).
+  \item A plan representation separating phonemes, stress, syllables, tokens,
+  boundaries and diagnostics.
+  \item Automated tests (181 checks, 0 failures) and a small example/diagnostic
+  path exercised through the test program and command-line extraction during
+  development.
+\end{itemize}
+All source files are under \fpath{src/core/voice/phoneme/}; tests are in
+\fpath{tests/english_phoneme_engine_test.cpp} with runner
+\fpath{scripts/test_english_phoneme.sh}. Existing audio playback, synthesis
+providers, playback pipeline and unrelated systems were not modified.
+
+\section{Architecture and public interfaces}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=blue!4},
+  data/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=3pt,fill=orange!8},
+  arr/.style={-{Latex[length=2mm]},thick}
+]
+\node[box] (text) {UTF-8 text\\+ SpeechDialect};
+\node[box,right=6mm of text] (norm) {\code{EnglishNormalizer}\\validate/tokenize\\expand/boundaries};
+\node[data,right=6mm of norm] (nt) {\code{EnglishNormalizedText}\\tokens + boundaries\\diagnostics};
+\node[box,below=8mm of norm] (g2p) {\code{EnglishG2p}\\exception lexicon\\$\,\rightarrow\,$ rule G2P + stress};
+\node[box,right=6mm of g2p] (syl) {\code{EnglishSyllabifier}\\maximal-onset syllables};
+\node[data,below=8mm of g2p] (plan) {\code{EnglishPronunciationPlan}\\tokens, words, phonemes,\\stress, syllables, boundaries};
+\node[box,left=6mm of plan] (api) {\code{EnglishPhonemeEngine::analyze}\\default or explicit dialect};
+\draw[arr] (text)--(norm);
+\draw[arr] (norm)--(nt);
+\draw[arr] (nt.south) |- (g2p.west);
+\draw[arr] (g2p)--(syl);
+\draw[arr] (g2p)--(plan);
+\draw[arr] (syl.south) |- (plan.east);
+\draw[arr] (api)--(plan);
+\end{tikzpicture}
+\caption{Implemented frontend pipeline. It ends at a
+deterministic pronunciation plan; no waveform synthesis exists in this phase.}
+\end{figure}
+
+\subsection{File organisation}
+Following the repository one-public-type-per-header rule and no-project-namespace
+convention, each public type has its own header/source pair:
+\begin{itemize}
+  \item \fpath{SpeechDialect.hpp/.cpp}: \code{SpeechDialect} enum
+  (\code{GeneralAmericanEnglish} = 0, key \code{en-GA}, alias \code{en-US}).
+  \item \fpath{EnglishPhoneme.hpp/.cpp}, \fpath{PhonemeManner.hpp/.cpp},
+  \fpath{EnglishPhonemeFeatures.hpp}, \fpath{EnglishPhonemeTraits.hpp/.cpp},
+  \fpath{PhonemeStress.hpp/.cpp}: inventory, IDs, stress and features.
+  \item \fpath{SpeechTokenKind.hpp/.cpp}, \fpath{EnglishToken.hpp},
+  \fpath{EnglishBoundaryKind.hpp/.cpp}, \fpath{EnglishBoundaryMarker.hpp},
+  \fpath{EnglishDiagnostic.hpp}, \fpath{EnglishNormalizedText.hpp/.cpp}:
+  token/boundary/diagnostic model.
+  \item \fpath{EnglishNormalizer.hpp/.cpp}: normalization and tokenization.
+  \item \fpath{EnglishExceptionLexicon.hpp/.cpp}: hand-authored exception table
+  and ARPAbet+stress parser.
+  \item \fpath{EnglishSyllable.hpp}, \fpath{EnglishWordPronunciation.hpp/.cpp},
+  \fpath{EnglishPronunciationSource.hpp/.cpp},
+  \fpath{EnglishSyllabifier.hpp/.cpp}, \fpath{EnglishG2p.hpp/.cpp},
+  \fpath{EnglishPronunciationPlan.hpp/.cpp},
+  \fpath{EnglishPhonemeEngine.hpp/.cpp}: pronunciation, syllables, plan and
+  facade.
+  \item \fpath{src/core/voice/phoneme/README.md} and \fpath{API.md}: module
+  documentation and signature reference.
+\end{itemize}
+Headers compile on their own; non-trivial behaviour is in matching \code{.cpp}
+files with private helpers in anonymous namespaces; there is no global mutable
+state and no project namespace.
+
+\subsection{Primary API}
+\begin{lstlisting}[language=C++]
+struct EnglishPronunciationPlan {
+  SpeechDialect dialect;
+  std::string originalText, spokenText;
+  std::vector<EnglishToken> tokens;
+  std::vector<EnglishWordPronunciation> words;
+  std::vector<EnglishPhoneme> phonemes;
+  std::vector<PhonemeStress> stress;
+  std::vector<EnglishBoundaryMarker> boundaries;
+  std::vector<EnglishDiagnostic> diagnostics;
+  bool hasWords() const;
+  bool hasDiagnostic(const char* code) const;
+  std::size_t diagnosticCount(const char* code) const;
+  std::string phonemeKey(int index) const; // e.g. "K0"
+};
+bool EnglishPhonemeEngine::analyze(const std::string& text,
+                                   EnglishPronunciationPlan& out,
+                                   std::string* error = nullptr);
+bool EnglishPhonemeEngine::analyze(const std::string& text,
+                                   SpeechDialect dialect,
+                                   EnglishPronunciationPlan& out,
+                                   std::string* error = nullptr);
+\end{lstlisting}
+Additional direct APIs: \code{EnglishNormalizer::normalize},
+\code{EnglishG2p::phonemizeToken/phonemizeWord},
+\code{EnglishSyllabifier::syllabify},
+\code{EnglishExceptionLexicon::lookup/contains/size/parseKeys} and
+\code{EnglishPhonemeTraits::features}. All runtime representation uses numeric
+\code{EnglishPhoneme} IDs and separate \code{PhonemeStress}; strings are only
+debug/lexicon keys, not the primary runtime phoneme representation.
+
+\section{General American English phoneme inventory}
+The stable inventory contains 39 symbols: 15 vowels and 24 consonants.
+Numeric IDs are assigned in enum order and documented as stable; future
+languages should append/new modules rather than renumber. Stress is not part of
+the phoneme ID: \code{PhonemeStress} is parallel to phonemes (only vowels carry
+stress). \code{EnglishPhonemeFeatures} exposes language-neutral features
+(manner, vowel/consonant, voiced, continuant, sonorant, nasal, lateral, rhotic,
+strident, labial/coronal/dorsal, rounded, front/back/high/low, tense,
+diphthong).
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.22\linewidth}>{\raggedright\arraybackslash}p{0.53\linewidth}}
+\toprule
+\textbf{ID} & \textbf{Key} & \textbf{Example} & \textbf{Feature notes} \\
+\midrule
+\endhead
+0--14 & \code{AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW} & father, cat, cup, thought, cow, eye, bed, bird, say, sit, see, go, boy, book, boot & Vowels; \code{AW/AY/EY/OW/OY} marked diphthong; \code{ER} rhotic; \code{UW/UH/AO/OW/OY/AW} rounded; tense/lax, high/low/front/back flags. \\
+15--20 & \code{P B T D K G} & pat, bat, top, dog, cat, go & Plosives; bilabial/coronal/dorsal; \code{P/T/K} voiceless, \code{B/D/G} voiced. \\
+21--22 & \code{CH JH} & chair, jump & Affricates; coronal, strident. \\
+23--25 & \code{F V TH} & fan, van, think & Fricatives; \code{F/V} labial, \code{TH} coronal; continuant. \\
+26--31 & \code{DH S Z SH ZH HH} & this, see, zoo, she, measure, hat & Fricatives; \code{S/Z/SH/ZH} strident coronal; \code{HH} voiceless glottal aspiration class. \\
+32--34 & \code{M N NG} & man, no, sing & Nasals; sonorant, nasal; bilabial/coronal/dorsal. \\
+35--36 & \code{L R} & let, red & Liquids; sonorant; \code{L} lateral, \code{R} rhotic. \\
+37--38 & \code{W Y} & we, yes & Glides; sonorant; \code{W} labial/rounded, \code{Y} front. \\
+\bottomrule
+\end{longtable}
+Readable debug notation is \code{KEY+digit} with display digits 0 (none),
+1 (primary), 2 (secondary)---for example \code{K0 AE1 T0}---via
+\code{phonemeStressToDigit}; the enum's underlying values are None=0,
+Secondary=1, Primary=2, and \code{phonemeStressFromDigit}/\code{parseKeys}
+use the same display convention (1=primary, 2=secondary).
+
+\section{Normalization and tokenization}
+\code{EnglishNormalizer} decodes UTF-8 with validation (rejecting overlong,
+surrogate and out-of-range sequences), maps curly apostrophes/dashes/quotes and
+NBSP/figure spaces, and never crashes on malformed bytes. Invalid bytes and
+unsupported characters produce \code{invalid_utf8},
+\code{unsupported_character} or \code{unsupported_symbol} diagnostics; valid
+tokens around them are still processed. Every token records the original
+source slice, byte span, normalized text, sentence index and kind; punctuation
+remains in the token stream and is mirrored into boundary records rather than
+discarded.
+
+\paragraph{Case and segmentation.}
+ASCII letters are lowercased for pronunciation while original case and spans
+are retained. Words split on whitespace and punctuation. Hyphens are
+punctuation tokens and separate words (\code{well-known} $\rightarrow$ two
+words plus preserved hyphen token); an attached leading minus before digits is
+a number sign. Newlines are treated as whitespace and sentence boundaries come
+from terminal punctuation.
+
+\paragraph{Contractions and possessives.}
+A project-authored deterministic contraction table expands common forms into
+individual word tokens sharing the original span: \code{don't} $\rightarrow$
+\code{do}+\code{not}, \code{I'm} $\rightarrow$ \code{i}+\code{am},
+\code{we're} $\rightarrow$ \code{we}+\code{are}, \code{they've} $\rightarrow$
+\code{they}+\code{have}, \code{can't} $\rightarrow$ \code{can}+\code{not},
+\code{won't} $\rightarrow$ \code{will}+\code{not}, and similar pronoun/be/have/
+will/would forms. Possessives \code{word's} emit the base word token (kind
+\code{Possessive}) plus a \code{Clitic} token \code{'s}, whose pronunciation is
+resolved by \code{EnglishG2p} from the previous word's final phoneme
+(\code{IH Z} after sibilants, \code{S} after voiceless non-sibilants, \code{Z}
+otherwise). Trailing plural possessive apostrophe (\code{dogs'}) folds into the
+base token because it adds no sound. The contraction table defaults
+\code{he's}/\code{she's}/\code{it's}/\code{that's} to \code{is}; \code{'s}
+could also mean \code{has} in context, which is a documented ambiguity
+(not resolved statistically).
+
+\paragraph{Numbers, currency, percentage and ordinals.}
+Deterministic English expansion handles signed integers, comma-grouped
+thousands, dotted decimals (integer words + \code{point} + digit words),
+ordinals (\code{1st}--\code{21st} and malformed suffix diagnostics), percent
+suffix, and a basic dollar currency prefix (\code{\$5.50} $\rightarrow$ five
+dollars and fifty cents). Leading-zero tokens, numbers exceeding the supported
+integer range, four-digit numbers in the year range (1100--2099, read as
+cardinal without context) and malformed ordinals produce explicit diagnostics
+(\code{numeric_leading_zero}, \code{numeric_overflow},
+\code{numeric_year_default_cardinal}, \code{malformed_ordinal}) instead of
+silent guessing. Negative, decimal and number words use the same lexicon/rules
+as ordinary words; no external number grammar is used.
+
+\paragraph{Abbreviations.}
+Conservative case-insensitive matching expands \code{Mr.}, \code{Mrs.},
+\code{Ms.}, \code{Dr.}, \code{Prof.}, \code{vs.}, \code{etc.}, \code{e.g.},
+\code{i.e.}. Ambiguous abbreviations \code{St.} and \code{No.} are preserved as
+pronunciation tokens with an \code{ambiguous_abbreviation} diagnostic rather
+than guessed. Unsupported dotted forms (for example \code{U.S.}) are handled as
+separate letters/period punctuation and are a known coverage limitation.
+
+\paragraph{Boundaries.}
+Each word token gets a \code{Word} boundary marker. Punctuation creates nominal
+prosodic markers: comma $\rightarrow$ \code{Comma} (0.12\,s hint), semicolon/
+colon $\rightarrow$ \code{Clause} (0.20\,s), hyphen/dash $\rightarrow$
+\code{Clause} (0.15\,s), period $\rightarrow$ \code{Sentence} (0.30\,s),
+\code{?} $\rightarrow$ \code{Question}, \code{!} $\rightarrow$ \code{Exclamation}
+(0.30\,s each), ellipsis $\rightarrow$ \code{Sentence} (0.35\,s). Sentence-end
+markers set \code{sentenceEnd=true} and advance the sentence index; question
+and exclamation kinds remain distinct for a later prosody engine. Each marker
+carries token, word and phoneme indices; indices are monotonic and mapped to
+the flat phoneme stream by \code{EnglishPhonemeEngine}. Pause values are
+nominal hints only (later prosody stages may rescale them).
+
+\section{Grapheme-to-phoneme conversion}
+\subsection{Lookup order and project-authored exception lexicon}
+Lookup order is: (1) case-insensitive exception lexicon; (2) suffix/
+inflection handling; (3) ordered letter/context rules; (4) stress and
+syllabification. The exception lexicon contains 231 project-authored entries
+in \fpath{EnglishExceptionLexicon.cpp}: high-frequency function words
+(\code{the}, \code{of}, \code{to}, \code{with}, \code{is}, \code{was},
+\code{women}, \code{one}, \code{two}, \code{said}, \code{says}), common
+irregular/less-phonetic words (\code{enough}, \code{laugh}, \code{through},
+\code{thought}, \code{though}, \code{love}, \code{move}, \code{come},
+\code{some}, \code{could}, \code{would}, \code{should}, \code{blood},
+\code{flood}, \code{door}, \code{floor}, \code{poor}, \code{sure},
+\code{great}, \code{break}, \code{steak}, \code{read}, \code{one},
+\code{two}, \code{three}--\code{ten}), common multisyllabic words with explicit
+primary/secondary stress (\code{banana}, \code{computer}, \code{education},
+\code{information}, \code{telephone}, \code{animal}, \code{beautiful},
+\code{family}, \code{important}, \code{different}, \code{because},
+\code{before}, \code{again}, \code{people}, \code{question}, \code{nation},
+\code{action}, \code{vision}, \code{picture}, \code{nature}, \code{water},
+\code{father}, \code{mother}, \code{brother}, \code{sister}, \code{friend}),
+and common test/support words (\code{hello}, \code{world}, \code{please},
+\code{thanks}, \code{sorry}, \code{peter}, \code{john}, \code{table},
+\code{little}, \code{running}, \code{talking}, \code{testing},
+\code{listening}, \code{working}, \code{reading}, \code{playing},
+\code{speaking}, \code{sentence}, \code{voice}, \code{speech},
+\code{engine}, \code{phoneme}, \code{english}, \code{language},
+\code{natural}, \code{doctor}, \code{percent}, \code{place}, \code{twelve},
+\code{thirty}, \code{forty}, \code{thousand}, \code{million}, \code{point},
+\code{minus}, \code{happening}, and inflected forms needed for the tests).
+The table is hand-maintained from general English knowledge; it is not copied
+from CMUdict or another pronunciation dataset, and each entry uses the
+project's own ARPAbet-key/stress syntax. \code{parseKeys} validates vowel
+stress digits and rejects consonants with stress or unknown symbols. This is a
+small bootstrap lexicon, not an English dictionary; rule G2P covers the rest
+and marks it uncertain.
+
+\subsection{Ordered rule G2P}
+\code{EnglishG2p} normalizes to lowercase ASCII letters, applies exception
+lookup, then tries inflection handling (longest suffix first):
+\begin{enumerate}
+  \item \code{-ing} (length $>4$): render stem, append \code{IH NG}; \code{-ed}
+  (length $>3$): render stem, append \code{IH D} after \code{T/D}, \code{T}
+  after voiceless \code{P K F S SH CH TH}, else \code{D}; \code{-es} after
+  sibilant spellings renders stem + \code{IH Z}; \code{-s} (not \code{-ss})
+  renders stem + \code{IH Z}/\code{S}/\code{Z} by final phoneme voicing.
+  \item Stem scanning left-to-right with explicit ordering: silent final
+  \code{e} (marks preceding single vowel long, except \code{-le}); syllabic
+  \code{-le} $\rightarrow$ \code{AH L}; vowel patterns
+  \code{eigh/igh/eau/ough/ai/ay/au/aw/ea/ee/ei/ey/ie/oa/oe/oi/oy/oo/ou/ow/ue/ui};
+  r-coloured vowels (\code{ar}, \code{er/ir/ur}, \code{or}, with \code{wor}
+  $\rightarrow$ \code{ER}); single vowels with short defaults and magic-e
+  lengthening; \code{y} as consonant before a vowel, \code{AY} when alone in a
+  short word, \code{IY} word-final after another vowel, \code{IH} otherwise;
+  consonant patterns/order (\code{tch}, \code{dge}, \code{sch}, \code{ph},
+  \code{sh}, \code{ch}, \code{th}, \code{wh}, \code{ck}, \code{qu}, \code{ng},
+  \code{nk}, \code{gh}, silent initial \code{kn/gn/wr/rh/ps/pn}, final
+  \code{mb/mn/gn}, doubled-consonant collapse); then single consonant mapping
+  (\code{c/g} soft before \code{e/i/y}, \code{s} voiced between vowels or
+  before final silent \code{e}, \code{x} $\rightarrow$ \code{K S}).
+\end{enumerate}
+Rule output is deterministic and explicit; known limitations include loss of
+magic-e in some inflection stems (e.g.\ \code{liked} is covered by the
+exception lexicon), simplified \code{th} voicing (default \code{TH}; function
+words with \code{DH} are in the lexicon), limited \code{ough}/\code{ch}
+variation, and heuristic stress.
+
+\subsection{Syllables and lexical stress}
+\code{EnglishSyllabifier} finds vowel nuclei (diphthongs are one nucleus) and
+assigns intervocalic consonant clusters by maximal legal onset: word-initial
+consonants belong to the first onset; between vowels, the longest suffix of
+the cluster (up to three phonemes) matching a documented English onset table
+(stop+liquid, \code{S}+stop/nasal/liquid/glide, three-consonant \code{S}+stop+
+liquid/glide, etc.) becomes the next onset; remaining consonants close the
+previous syllable; final consonants close the last syllable. The syllable
+stress comes from its vowel; \code{EnglishSyllable} stores start phoneme,
+phoneme count and stress.
+
+Lexicon entries carry explicit stress (including secondary stress, e.g.\
+\code{education} \code{EH2 JH0 AH0 K0 EY1 SH0 AH0 N0}). Rule words use
+documented heuristics: one vowel $\rightarrow$ primary; words ending
+\code{-tion}/\code{-sion}/\code{-ic} $\rightarrow$ penultimate vowel;
+\code{-ical}/\code{-ity}/\code{-ify} $\rightarrow$ antepenultimate;
+\code{-ee}/\code{-eer}/\code{-ese}/\code{-ique}/\code{-oon} $\rightarrow$ final;
+otherwise multisyllabic words receive initial primary stress; words with
+$\ge4$ vowels get a secondary stress two positions before primary (or on vowel
+2 when primary is initial). Rule words then reduce unstressed lax
+\code{AE/EH/IH/AA/UH} to \code{AH}, except \code{IH} before \code{NG/Z}
+(preserving \code{-ing}/\code{-es} suffixes). Every rule-derived word sets
+\code{uncertain=true} and emits a \code{rule_g2p_fallback} diagnostic; lexicon
+words are certain. This exposes rather than hides rule uncertainty.
+
+\section{Diagnostics, unsupported input and examples}
+Stable diagnostic codes currently emitted: \code{rule_g2p_fallback},
+\code{unsupported_token}, \code{unsupported_symbol},
+\code{unsupported_character}, \code{invalid_utf8}, \code{numeric_leading_zero},
+\code{numeric_overflow}, \code{numeric_year_default_cardinal},
+\code{malformed_ordinal}, \code{ambiguous_abbreviation},
+\code{apostrophe_stripped}. \code{EnglishPhonemeEngine::analyze} returns false
+with an error when the input is empty, has no pronounceable word (for example
+only \code{@@@}, with diagnostics retained) or requests an unsupported
+dialect. Unsupported tokens embedded in otherwise valid text remain in the
+token stream and are reported while valid words still produce a plan.
+
+\begin{lstlisting}
+Hello, world!
+  hello [exception-lexicon] HH AH L OW   world [exception-lexicon] W ER L D
+Peter bought five very fine figs.
+  peter P IY T ER | bought B AO T | five F AY V | very V EH R IY |
+  fine F AY N [rule-g2p?] | figs F IH G Z [rule-g2p?]
+The quick brown fox jumps over the lazy dog.
+  the DH AH | quick K W IH K? | brown B R AW N? | fox F AA K S? |
+  jumps JH AH M P S? | over AA V ER? | the DH AH | lazy L AE Z IY? |
+  dog D AO G
+I don't think they've seen John's dogs.
+  i AY | do D UW | not N AA T | think TH IH NG K? | they DH EY |
+  have HH AE V | seen S IY N? | john JH AA N | 's Z [clitic-rule] |
+  dogs D AO G Z
+Dr. Smith has 21 cats, e.g. 3 black ones? Really!
+  doctor D AA K T ER | smith S M IH TH? | has HH AE Z | twenty T W EH N T IY? |
+  one W AH N | cats K AE T S? | for F AO R | example IH G Z AE M P AH L |
+  three TH R IY | black B L AE K? | ones W AH N Z? |
+  really R IY L IY?
+\end{lstlisting}
+(Spaces between phonemes are omitted compactly here; stress digits are in the
+test plan and the actual \code{phonemeKey} helper. \code{?} marks rule-derived
+uncertain words; \code{example} now has an exception entry.)
+
+\section{Tests and actual results}
+Runner: \code{scripts/test_english_phoneme.sh} compiles the frontend and
+\fpath{tests/english_phoneme_engine_test.cpp} with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror}, then runs the executable;
+output is logged to \fpath{logs/english-phoneme-engine/tests/english_phoneme_engine_test.log}.
+Actual result at audit/implementation time:
+\begin{lstlisting}
+PASS checks=181 failures=0
+\end{lstlisting}
+Coverage includes:
+\begin{itemize}
+  \item inventory IDs/keys/features, parser validation and dialect helpers;
+  \item individual vowel/consonant words, one-syllable words, silent-e/silent-k/
+  silent-w/silent-b, digraphs, clusters, multisyllabic stress and syllables;
+  \item exception words, rule-uncertainty diagnostics, contractions,
+  possessives/clitics, mixed-case and curly apostrophe, hyphenation;
+  \item punctuation tokens, sentence/question/exclamation/comma/clause
+  boundaries, monotonic word/phoneme indices and sentence-index advancement;
+  \item numeric expansion (21, 3.14, 1st, 120\%, 1,000, \$5.50), ambiguous
+  leading-zero/year/malformed-ordinal diagnostics, abbreviations and ambiguous
+  abbreviations;
+  \item unknown rule words, unsupported characters/symbols, malformed UTF-8,
+  unsupported-only and empty input;
+  \item repeatability of phonemes/stress/words/boundaries/diagnostics,
+  default-vs-explicit GA dialect equivalence and direct normalizer token
+  spans.
+\end{itemize}
+
+\subsection{Measured performance (frontend only, host-specific)}
+Measured on the available host CPU (AMD Ryzen 9 6900HX with Radeon Graphics,
+16 logical CPUs) with \code{-O2}, single-threaded, compiling the frontend
+sources and a small standalone loop that analyzed the 18-word, 64-phoneme
+sentence \code{Hello, world! Dr. Smith has 21 cats and 3.14 dollars. How are
+you today?} 2,000 times: total 634.765\,ms, mean 0.317\,ms per full analysis
+(approximately 3,150 analyses/s per core for this sentence). This is a
+frontend-only microbenchmark, not a real-time audio claim; it excludes audio
+synthesis and playback. The unit test executable itself runs in under
+0.01\,s beyond process startup on this host.
+
+\section{Limitations and known errors}
+\begin{itemize}
+  \item Exception lexicon is deliberately small (231 entries); most words use
+  rule G2P and are marked uncertain. Many English irregular spellings,
+  loanwords, names and heteronyms are not correct yet (e.g.\ \code{read}
+  defaults to present tense, \code{live} to verb, \code{wind} to noun;
+  context-sensitive heteronym disambiguation is not implemented).
+  \item Rule G2P lacks full morphology: \code{-ing}/\code{-ed} on magic-e or
+  consonant-doubling stems can lose vowel length; only common forms are in the
+  exception lexicon. \code{th} voicing and \code{ch}/\code{ough} variants are
+  simplified. Abbreviations such as \code{U.S.}, decimal time/date idioms and
+  non-dollar currencies are not expanded.
+  \item Stress heuristics are intentionally simple and documented; they are not
+  a linguistic stress model. Secondary stress is only produced for explicit
+  lexicon entries or a narrow $\ge4$-syllable rule. Syllabification is
+  maximal-onset with a finite onset table and does not model ambisyllabicity or
+  all possible clusters/compounds.
+  \item No allophonic layer (flap, glottal stop, nasalization, dark L, vowel
+  nasalization) exists yet; stress and phoneme IDs are preserved for a later
+  acoustic/prosody stage. Features are exposed but not yet consumed by a
+  synthesizer.
+  \item Unsupported non-ASCII letters (including accented names) are
+  diagnosed and skipped rather than transliterated; UTF-8 malformed bytes are
+  safely skipped with diagnostics.
+  \item The implementation uses dynamic vectors and strings in the frontend;
+  it is not designed for hard real-time audio-callback execution (it is
+  intended to run on synthesis/worker threads before audio streaming).
+\end{itemize}
+
+\section{Recommended next step (Phase 3)}
+Implement the acoustic synthesizer against \code{EnglishPronunciationPlan}:
+consume \code{EnglishPhoneme}/\code{EnglishPhonemeFeatures},
+\code{PhonemeStress}, words/syllables and boundary markers; keep language
+pronunciation decisions in this frontend and make the acoustic model consume
+language-neutral features/control data. Add a rule prosody/duration layer from
+boundaries/stress, generate 48\,kHz mono PCM in streaming blocks with persistent
+filter/phase state and bounded queues, and integrate with the existing audio
+output path without changing this frontend's stable IDs or breaking existing
+speech scenes. The present phase deliberately adds no synthesis or playback
+code.
+
+\end{document}

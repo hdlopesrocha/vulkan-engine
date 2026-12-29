@@ -37,3 +37,6 @@ Related: [character profiles](../character/README.md),
 [character speech runtime](../../world/characters/README.md),
 [miniaudio backends](../../app/controllers/README.md).
 | `ExternalCommandSpeechRecognitionProvider.hpp/.cpp` | Optional command-template STT adapter (`VULKAN_STT_COMMAND`, `{audio}`/`{output}`/`{language}`); buffers audio, runs local external recognizer and parses `confidence|speaker|text` or plain transcript; no partial claims. |
+
+New original speech frontend: [phoneme/README.md](phoneme/README.md) (reviewed in [docs/english_phoneme_engine.tex](../../../docs/english_phoneme_engine.tex)).
+
