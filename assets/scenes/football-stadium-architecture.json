@@ -1,0 +1,8726 @@
+{
+  "format": "architecture-connectivity",
+  "version": 1,
+  "designTargets": {
+    "minCorridorWidth": 1.2,
+    "minAccessibleCorridorWidth": 1.8,
+    "minDoorClearWidth": 0.9,
+    "minAccessibleDoorClearWidth": 1.0,
+    "minRampLandingLength": 1.5,
+    "maxRampSlope": 0.05,
+    "minStairClearWidth": 1.0,
+    "minStairRise": 0.1,
+    "maxStairRise": 0.22,
+    "minStairRun": 0.22,
+    "maxStairRun": 0.4,
+    "minHandrailHeight": 0.9,
+    "maxHandrailHeight": 1.05,
+    "minGuardrailHeight": 1.1,
+    "accessibleWcTurningDiameter": 1.5,
+    "sampleClearance": 0.02
+  },
+  "spaces": [
+    {
+      "id": "exterior_plaza",
+      "type": "exterior-plaza",
+      "zone": "exterior",
+      "access": "public",
+      "boundsMin": [
+        -140.0,
+        0.0,
+        -130.0
+      ],
+      "boundsMax": [
+        140.0,
+        5.0,
+        210.0
+      ],
+      "floorY": 0.0,
+      "height": 5.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": true,
+      "probePoints": [
+        [
+          -60.0,
+          1.2,
+          70.2
+        ],
+        [
+          40.0,
+          1.2,
+          95.0
+        ],
+        [
+          0.0,
+          1.2,
+          -100.0
+        ],
+        [
+          -90.0,
+          1.2,
+          50.0
+        ],
+        [
+          100.0,
+          1.2,
+          0.0
+        ],
+        [
+          75.0,
+          1.2,
+          130.0
+        ]
+      ]
+    },
+    {
+      "id": "exterior_parking_promenade",
+      "type": "exterior-pedestrian",
+      "zone": "exterior",
+      "access": "public",
+      "boundsMin": [
+        133.0,
+        0.02,
+        -130.0
+      ],
+      "boundsMax": [
+        152.0,
+        4.02,
+        130.0
+      ],
+      "floorY": 0.02,
+      "height": 4.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          143.5,
+          1.2,
+          0.0
+        ],
+        [
+          143.5,
+          1.2,
+          80.0
+        ],
+        [
+          143.5,
+          1.2,
+          -80.0
+        ]
+      ]
+    },
+    {
+      "id": "exterior_accessible_parking",
+      "type": "exterior-accessible-parking",
+      "zone": "exterior",
+      "access": "public",
+      "boundsMin": [
+        152.0,
+        0.02,
+        -34.0
+      ],
+      "boundsMax": [
+        157.0,
+        4.02,
+        19.0
+      ],
+      "floorY": 0.02,
+      "height": 4.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          154.5,
+          1.2,
+          -31.25
+        ],
+        [
+          154.5,
+          1.2,
+          1.25
+        ]
+      ]
+    },
+    {
+      "id": "exterior_parking_lot",
+      "type": "exterior-parking",
+      "zone": "exterior",
+      "access": "public",
+      "boundsMin": [
+        150.0,
+        0.02,
+        -124.0
+      ],
+      "boundsMax": [
+        240.0,
+        4.52,
+        124.0
+      ],
+      "floorY": 0.02,
+      "height": 4.5,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          160.5,
+          1.5,
+          20.0
+        ],
+        [
+          180.5,
+          1.5,
+          -60.0
+        ],
+        [
+          200.5,
+          1.5,
+          80.0
+        ],
+        [
+          220.5,
+          1.5,
+          -10.0
+        ]
+      ]
+    },
+    {
+      "id": "exterior_forest_trail",
+      "type": "exterior-trail",
+      "zone": "exterior",
+      "access": "public",
+      "boundsMin": [
+        -270.0,
+        0.04,
+        -115.0
+      ],
+      "boundsMax": [
+        -130.0,
+        12.04,
+        -30.0
+      ],
+      "floorY": 0.04,
+      "height": 12.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -150.0,
+          1.2,
+          -105.0
+        ],
+        [
+          -230.0,
+          1.2,
+          -87.5
+        ],
+        [
+          -252.0,
+          1.2,
+          -43.0
+        ]
+      ]
+    },
+    {
+      "id": "exterior_assembly",
+      "type": "exterior-assembly",
+      "zone": "exterior",
+      "access": "public",
+      "boundsMin": [
+        -24.0,
+        0.02,
+        197.0
+      ],
+      "boundsMax": [
+        24.0,
+        4.02,
+        220.0
+      ],
+      "floorY": 0.02,
+      "height": 4.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": true,
+      "probePoints": [
+        [
+          0.0,
+          1.2,
+          208.5
+        ],
+        [
+          10.0,
+          1.2,
+          210.0
+        ]
+      ]
+    },
+    {
+      "id": "upper_lift_ground",
+      "type": "lift-lobby",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        0.75,
+        0.15,
+        -75.25
+      ],
+      "boundsMax": [
+        6.75,
+        5.7,
+        -69.75
+      ],
+      "floorY": 0.15,
+      "height": 5.55,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          1.8,
+          1.2,
+          -72.2
+        ],
+        [
+          1.8,
+          1.2,
+          -70.3
+        ]
+      ]
+    },
+    {
+      "id": "upper_lift_top",
+      "type": "lift-lobby",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        0.75,
+        5.94,
+        -75.25
+      ],
+      "boundsMax": [
+        6.75,
+        9.8,
+        -69.75
+      ],
+      "floorY": 5.94,
+      "height": 3.86,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          1.8,
+          7.0,
+          -72.2
+        ],
+        [
+          1.8,
+          7.0,
+          -74.0
+        ]
+      ]
+    },
+    {
+      "id": "upper_lift_platform",
+      "type": "exterior-platform",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -2.6,
+        5.94,
+        -69.5
+      ],
+      "boundsMax": [
+        11.8,
+        8.94,
+        -67.0
+      ],
+      "floorY": 5.94,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          5.5,
+          7.0,
+          -68.2
+        ],
+        [
+          0.0,
+          7.0,
+          -68.2
+        ]
+      ]
+    },
+    {
+      "id": "upper_portal_tunnel",
+      "type": "portal-tunnel",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -2.6,
+        5.94,
+        -67.4
+      ],
+      "boundsMax": [
+        2.6,
+        8.94,
+        -52.5
+      ],
+      "floorY": 5.94,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          0.0,
+          7.0,
+          -60.0
+        ],
+        [
+          0.0,
+          7.0,
+          -65.0
+        ]
+      ]
+    },
+    {
+      "id": "upper_concourse",
+      "type": "concourse",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -71.95,
+        6.04,
+        -53.45
+      ],
+      "boundsMax": [
+        71.95,
+        8.64,
+        53.45
+      ],
+      "floorY": 6.04,
+      "height": 2.6,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          0.0,
+          7.0,
+          -52.2
+        ],
+        [
+          0.0,
+          7.0,
+          52.2
+        ],
+        [
+          70.7,
+          7.0,
+          0.0
+        ],
+        [
+          -70.7,
+          7.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "id": "upper_east_portal",
+      "type": "portal-tunnel",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        71.5,
+        5.94,
+        -2.6
+      ],
+      "boundsMax": [
+        85.45,
+        8.84,
+        2.6
+      ],
+      "floorY": 5.94,
+      "height": 2.9,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          78.0,
+          7.0,
+          0.0
+        ],
+        [
+          83.0,
+          7.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "id": "upper_west_portal",
+      "type": "portal-tunnel",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -85.45,
+        5.94,
+        -2.6
+      ],
+      "boundsMax": [
+        -71.5,
+        8.84,
+        2.6
+      ],
+      "floorY": 5.94,
+      "height": 2.9,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -78.0,
+          7.0,
+          0.0
+        ],
+        [
+          -83.0,
+          7.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "id": "concourse_ring",
+      "type": "concourse",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -76.2,
+        0.15,
+        -57.7
+      ],
+      "boundsMax": [
+        76.2,
+        4.9,
+        57.7
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          10.0,
+          1.5,
+          56.1
+        ],
+        [
+          -10.0,
+          1.5,
+          -56.1
+        ],
+        [
+          74.6,
+          1.5,
+          -2.0
+        ],
+        [
+          -74.6,
+          1.5,
+          2.0
+        ]
+      ]
+    },
+    {
+      "id": "main_tunnel",
+      "type": "entrance-tunnel",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -2.6,
+        0.1,
+        40.2
+      ],
+      "boundsMax": [
+        2.6,
+        4.9,
+        76.5
+      ],
+      "floorY": 0.1,
+      "height": 4.8,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          0.0,
+          1.5,
+          50.0
+        ],
+        [
+          0.0,
+          1.5,
+          64.0
+        ]
+      ]
+    },
+    {
+      "id": "main_access_hall",
+      "type": "entrance-hall",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -2.72,
+        0.1,
+        76.5
+      ],
+      "boundsMax": [
+        2.72,
+        4.7,
+        84.9
+      ],
+      "floorY": 0.1,
+      "height": 4.6,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          0.0,
+          1.5,
+          80.0
+        ],
+        [
+          0.0,
+          1.5,
+          82.5
+        ]
+      ]
+    },
+    {
+      "id": "wing_east_lower",
+      "type": "stair-landing",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        2.7,
+        0.15,
+        58.0
+      ],
+      "boundsMax": [
+        4.2,
+        4.15,
+        64.0
+      ],
+      "floorY": 0.15,
+      "height": 4.0,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          3.5,
+          1.2,
+          60.0
+        ]
+      ]
+    },
+    {
+      "id": "wing_east_upper",
+      "type": "elevated-walkway",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        17.8,
+        3.12,
+        58.0
+      ],
+      "boundsMax": [
+        54.4,
+        6.42,
+        94.0
+      ],
+      "floorY": 3.12,
+      "height": 3.3,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          30.0,
+          4.0,
+          61.0
+        ],
+        [
+          52.0,
+          4.0,
+          79.0
+        ]
+      ]
+    },
+    {
+      "id": "wing_west_lower",
+      "type": "stair-landing",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -4.2,
+        0.15,
+        58.0
+      ],
+      "boundsMax": [
+        -2.7,
+        4.15,
+        64.0
+      ],
+      "floorY": 0.15,
+      "height": 4.0,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -3.5,
+          1.2,
+          60.0
+        ]
+      ]
+    },
+    {
+      "id": "wing_west_upper",
+      "type": "elevated-walkway",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -54.4,
+        3.12,
+        58.0
+      ],
+      "boundsMax": [
+        -17.8,
+        6.42,
+        94.0
+      ],
+      "floorY": 3.12,
+      "height": 3.3,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -30.0,
+          4.0,
+          61.0
+        ],
+        [
+          -52.0,
+          4.0,
+          79.0
+        ]
+      ]
+    },
+    {
+      "id": "gate2_link_corridor",
+      "type": "corridor",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -24.0,
+        0.15,
+        43.2
+      ],
+      "boundsMax": [
+        -20.0,
+        3.15,
+        75.16
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -22.0,
+          1.5,
+          50.0
+        ],
+        [
+          -22.0,
+          1.5,
+          60.0
+        ],
+        [
+          -22.0,
+          1.5,
+          72.0
+        ]
+      ]
+    },
+    {
+      "id": "gate3_vip_tunnel",
+      "type": "corridor",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        20.0,
+        0.15,
+        43.2
+      ],
+      "boundsMax": [
+        24.0,
+        3.15,
+        67.9
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          22.0,
+          1.5,
+          50.0
+        ],
+        [
+          22.0,
+          1.5,
+          60.0
+        ],
+        [
+          22.0,
+          1.3,
+          66.0
+        ]
+      ]
+    },
+    {
+      "id": "gate4_tunnel",
+      "type": "corridor",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        20.0,
+        0.15,
+        -68.0
+      ],
+      "boundsMax": [
+        24.0,
+        3.15,
+        -43.2
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          22.0,
+          1.5,
+          -50.0
+        ],
+        [
+          22.0,
+          1.5,
+          -62.0
+        ]
+      ]
+    },
+    {
+      "id": "gate5_tunnel",
+      "type": "corridor",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -24.0,
+        0.15,
+        -75.0
+      ],
+      "boundsMax": [
+        -20.0,
+        3.15,
+        -43.2
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -22.0,
+          1.5,
+          -50.0
+        ],
+        [
+          -22.0,
+          1.5,
+          -62.0
+        ],
+        [
+          -22.0,
+          1.5,
+          -71.0
+        ]
+      ]
+    },
+    {
+      "id": "gate6_tunnel",
+      "type": "corridor",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        73.0,
+        0.15,
+        10.0
+      ],
+      "boundsMax": [
+        85.5,
+        3.15,
+        14.0
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          79.0,
+          1.5,
+          12.0
+        ],
+        [
+          76.75,
+          1.5,
+          12.0
+        ]
+      ]
+    },
+    {
+      "id": "gate8_tunnel",
+      "type": "corridor",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        73.0,
+        0.15,
+        -14.0
+      ],
+      "boundsMax": [
+        85.5,
+        3.15,
+        -10.0
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          79.0,
+          1.5,
+          -12.0
+        ],
+        [
+          76.75,
+          1.5,
+          -12.0
+        ]
+      ]
+    },
+    {
+      "id": "gate9_tunnel",
+      "type": "corridor",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -85.5,
+        0.15,
+        -14.0
+      ],
+      "boundsMax": [
+        -73.0,
+        3.15,
+        -10.0
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -79.0,
+          1.5,
+          -12.0
+        ],
+        [
+          -76.75,
+          1.5,
+          -12.0
+        ]
+      ]
+    },
+    {
+      "id": "gate7_link_tunnel",
+      "type": "corridor",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -85.25,
+        0.15,
+        10.0
+      ],
+      "boundsMax": [
+        -73.0,
+        3.15,
+        14.0
+      ],
+      "floorY": 0.15,
+      "height": 3.0,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -79.0,
+          1.5,
+          12.0
+        ],
+        [
+          -83.0,
+          1.5,
+          12.0
+        ]
+      ]
+    },
+    {
+      "id": "boh_link_corridor",
+      "type": "corridor",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -104.1,
+        0.15,
+        10.5
+      ],
+      "boundsMax": [
+        -85.25,
+        3.35,
+        13.5
+      ],
+      "floorY": 0.15,
+      "height": 3.2,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -88.7,
+          1.5,
+          12.0
+        ],
+        [
+          -98.0,
+          1.5,
+          12.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_men_w1",
+      "type": "toilet",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -42.0,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        -34.0,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -38.0,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_women_w1",
+      "type": "toilet",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -33.4,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        -24.6,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -29.0,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_men_w2",
+      "type": "toilet",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -19.2,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        -13.4,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -16.3,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_women_w2",
+      "type": "toilet",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -12.8,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        -7.6,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -10.2,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_acc_w2",
+      "type": "toilet-accessible",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -7.0,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        -3.4,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -5.2,
+          1.3,
+          -61.2
+        ]
+      ]
+    },
+    {
+      "id": "wc_men_e1",
+      "type": "toilet",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        3.4,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        9.6,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          6.5,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_women_e1",
+      "type": "toilet",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        10.2,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        19.2,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          14.7,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "medical_e",
+      "type": "medical",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        24.8,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        35.8,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          30.0,
+          1.3,
+          -61.0
+        ]
+      ]
+    },
+    {
+      "id": "wc_acc_e2",
+      "type": "toilet-accessible",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        36.4,
+        0.15,
+        -64.4
+      ],
+      "boundsMax": [
+        42.0,
+        4.9,
+        -58.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          39.2,
+          1.3,
+          -61.2
+        ]
+      ]
+    },
+    {
+      "id": "info_room",
+      "type": "information",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        77.0,
+        0.15,
+        -24.5
+      ],
+      "boundsMax": [
+        82.9,
+        4.9,
+        -16.0
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          80.5,
+          1.3,
+          -20.3
+        ]
+      ]
+    },
+    {
+      "id": "wc_acc_e",
+      "type": "toilet-accessible",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        77.0,
+        0.15,
+        -9.0
+      ],
+      "boundsMax": [
+        82.9,
+        4.9,
+        -3.0
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          80.0,
+          1.3,
+          -6.0
+        ]
+      ]
+    },
+    {
+      "id": "kiosk_c",
+      "type": "kiosk",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        77.0,
+        0.15,
+        -2.0
+      ],
+      "boundsMax": [
+        82.9,
+        4.9,
+        9.0
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          80.5,
+          1.3,
+          4.0
+        ]
+      ]
+    },
+    {
+      "id": "media_room",
+      "type": "media",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        77.0,
+        0.15,
+        16.0
+      ],
+      "boundsMax": [
+        82.9,
+        4.9,
+        24.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          80.0,
+          1.3,
+          20.2
+        ]
+      ]
+    },
+    {
+      "id": "med_w",
+      "type": "medical",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -82.9,
+        0.15,
+        -24.5
+      ],
+      "boundsMax": [
+        -77.0,
+        4.9,
+        -16.0
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -79.8,
+          1.3,
+          -20.3
+        ]
+      ]
+    },
+    {
+      "id": "wc_fam_w",
+      "type": "toilet-accessible",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -82.9,
+        0.15,
+        -9.0
+      ],
+      "boundsMax": [
+        -77.0,
+        4.9,
+        -3.0
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -80.0,
+          1.3,
+          -6.0
+        ]
+      ]
+    },
+    {
+      "id": "kiosk_d",
+      "type": "kiosk",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -82.9,
+        0.15,
+        -2.0
+      ],
+      "boundsMax": [
+        -77.0,
+        4.9,
+        9.0
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -80.0,
+          1.3,
+          4.0
+        ]
+      ]
+    },
+    {
+      "id": "chg_w",
+      "type": "changing-place",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -82.9,
+        0.15,
+        16.0
+      ],
+      "boundsMax": [
+        -77.0,
+        4.9,
+        24.5
+      ],
+      "floorY": 0.15,
+      "height": 4.75,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -79.8,
+          1.3,
+          20.2
+        ]
+      ]
+    },
+    {
+      "id": "boh_corridor",
+      "type": "corridor",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -120.4,
+        0.15,
+        -37.8
+      ],
+      "boundsMax": [
+        -117.6,
+        4.7,
+        37.8
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -119.0,
+          1.4,
+          -20.0
+        ],
+        [
+          -119.0,
+          1.4,
+          0.0
+        ],
+        [
+          -119.0,
+          1.4,
+          20.0
+        ]
+      ]
+    },
+    {
+      "id": "boh_west_electrical",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -133.9,
+        0.15,
+        -37.3
+      ],
+      "boundsMax": [
+        -120.8,
+        4.7,
+        -25.0867
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -122.5,
+          1.5,
+          -31.1933
+        ],
+        [
+          -125.0,
+          1.5,
+          -31.1933
+        ]
+      ]
+    },
+    {
+      "id": "boh_west_plant",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -133.9,
+        0.15,
+        -24.6467
+      ],
+      "boundsMax": [
+        -120.8,
+        4.7,
+        -12.6533
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -122.5,
+          1.5,
+          -18.65
+        ],
+        [
+          -125.0,
+          1.5,
+          -18.65
+        ]
+      ]
+    },
+    {
+      "id": "boh_west_maintenance",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -133.9,
+        0.15,
+        -12.2133
+      ],
+      "boundsMax": [
+        -120.8,
+        4.7,
+        -0.22
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -122.5,
+          1.5,
+          -6.2167
+        ],
+        [
+          -125.0,
+          1.5,
+          -6.2167
+        ]
+      ]
+    },
+    {
+      "id": "boh_west_equipment",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -133.9,
+        0.15,
+        0.22
+      ],
+      "boundsMax": [
+        -120.8,
+        4.7,
+        12.2133
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -122.5,
+          1.5,
+          6.2167
+        ],
+        [
+          -125.0,
+          1.5,
+          6.2167
+        ]
+      ]
+    },
+    {
+      "id": "boh_west_cleaning",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -133.9,
+        0.15,
+        12.6533
+      ],
+      "boundsMax": [
+        -120.8,
+        4.7,
+        24.6467
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -122.5,
+          1.5,
+          18.65
+        ],
+        [
+          -125.0,
+          1.5,
+          18.65
+        ]
+      ]
+    },
+    {
+      "id": "boh_west_waste",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -133.9,
+        0.15,
+        25.0867
+      ],
+      "boundsMax": [
+        -120.8,
+        4.7,
+        37.3
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -122.5,
+          1.5,
+          31.1933
+        ],
+        [
+          -125.0,
+          1.5,
+          31.1933
+        ]
+      ]
+    },
+    {
+      "id": "boh_east_security",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -117.2,
+        0.15,
+        -37.3
+      ],
+      "boundsMax": [
+        -104.1,
+        4.7,
+        -25.0867
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -114.5,
+          1.5,
+          -31.1933
+        ],
+        [
+          -111.0,
+          1.5,
+          -31.1933
+        ]
+      ]
+    },
+    {
+      "id": "boh_east_operations",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -117.2,
+        0.15,
+        -24.6467
+      ],
+      "boundsMax": [
+        -104.1,
+        4.7,
+        -12.6533
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -114.5,
+          1.5,
+          -18.65
+        ],
+        [
+          -111.0,
+          1.5,
+          -18.65
+        ]
+      ]
+    },
+    {
+      "id": "boh_east_media",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -117.2,
+        0.15,
+        -12.2133
+      ],
+      "boundsMax": [
+        -104.1,
+        4.7,
+        -0.22
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -114.5,
+          1.5,
+          -6.2167
+        ],
+        [
+          -111.0,
+          1.5,
+          -6.2167
+        ]
+      ]
+    },
+    {
+      "id": "boh_east_staff",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -117.2,
+        0.15,
+        0.22
+      ],
+      "boundsMax": [
+        -104.1,
+        4.7,
+        12.2133
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -114.5,
+          1.5,
+          6.2167
+        ],
+        [
+          -111.0,
+          1.5,
+          6.2167
+        ]
+      ]
+    },
+    {
+      "id": "boh_east_it",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -117.2,
+        0.15,
+        12.6533
+      ],
+      "boundsMax": [
+        -104.1,
+        4.7,
+        24.6467
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -114.5,
+          1.5,
+          18.65
+        ],
+        [
+          -111.0,
+          1.5,
+          18.65
+        ]
+      ]
+    },
+    {
+      "id": "boh_east_emergency",
+      "type": "service-room",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -117.2,
+        0.15,
+        25.0867
+      ],
+      "boundsMax": [
+        -104.1,
+        4.7,
+        37.3
+      ],
+      "floorY": 0.15,
+      "height": 4.55,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -114.5,
+          1.5,
+          31.1933
+        ],
+        [
+          -111.0,
+          1.5,
+          31.1933
+        ]
+      ]
+    },
+    {
+      "id": "ticket_hall",
+      "type": "ticket-office",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -78.5,
+        0.15,
+        68.5
+      ],
+      "boundsMax": [
+        -70.0,
+        4.35,
+        84.5
+      ],
+      "floorY": 0.15,
+      "height": 4.2,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -73.0,
+          1.5,
+          80.5
+        ],
+        [
+          -75.5,
+          1.5,
+          82.0
+        ]
+      ]
+    },
+    {
+      "id": "ticket_staff",
+      "type": "staff-office",
+      "zone": "staff",
+      "access": "staff",
+      "boundsMin": [
+        -88.0,
+        0.15,
+        68.5
+      ],
+      "boundsMax": [
+        -78.2,
+        4.35,
+        84.5
+      ],
+      "floorY": 0.15,
+      "height": 4.2,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -84.5,
+          1.5,
+          73.0
+        ],
+        [
+          -84.5,
+          1.5,
+          79.0
+        ]
+      ]
+    },
+    {
+      "id": "cafeteria_dining",
+      "type": "cafeteria",
+      "zone": "public",
+      "access": "public",
+      "boundsMin": [
+        -50.0,
+        0.15,
+        75.0
+      ],
+      "boundsMax": [
+        -10.0,
+        4.85,
+        90.5
+      ],
+      "floorY": 0.15,
+      "height": 4.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -37.0,
+          1.5,
+          81.5
+        ],
+        [
+          -17.0,
+          1.5,
+          81.5
+        ]
+      ]
+    },
+    {
+      "id": "cafeteria_kitchen",
+      "type": "kitchen",
+      "zone": "service",
+      "access": "service",
+      "boundsMin": [
+        -50.0,
+        0.15,
+        90.5
+      ],
+      "boundsMax": [
+        -27.75,
+        4.85,
+        105.0
+      ],
+      "floorY": 0.15,
+      "height": 4.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -33.0,
+          1.5,
+          93.0
+        ],
+        [
+          -33.0,
+          1.5,
+          100.5
+        ]
+      ]
+    },
+    {
+      "id": "cafeteria_storage",
+      "type": "storage",
+      "zone": "service",
+      "access": "service",
+      "boundsMin": [
+        -27.55,
+        0.15,
+        90.5
+      ],
+      "boundsMax": [
+        -10.0,
+        4.85,
+        105.0
+      ],
+      "floorY": 0.15,
+      "height": 4.7,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          -21.0,
+          1.5,
+          92.0
+        ],
+        [
+          -22.0,
+          1.5,
+          99.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_reception",
+      "type": "vip-lobby",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        14.9,
+        0.15,
+        67.2
+      ],
+      "boundsMax": [
+        45.45,
+        6.85,
+        74.0
+      ],
+      "floorY": 0.15,
+      "height": 6.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          25.0,
+          1.5,
+          69.5
+        ],
+        [
+          38.0,
+          1.5,
+          69.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_service_lobby",
+      "type": "service-lobby",
+      "zone": "vip",
+      "access": "service",
+      "boundsMin": [
+        10.55,
+        0.15,
+        67.75
+      ],
+      "boundsMax": [
+        14.6,
+        6.85,
+        73.45
+      ],
+      "floorY": 0.15,
+      "height": 6.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          12.8,
+          1.5,
+          70.8
+        ]
+      ]
+    },
+    {
+      "id": "vip_accessible_wc",
+      "type": "toilet-accessible",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        14.95,
+        0.15,
+        70.75
+      ],
+      "boundsMax": [
+        18.15,
+        2.75,
+        73.45
+      ],
+      "floorY": 0.15,
+      "height": 2.6,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          16.8,
+          1.4,
+          71.3
+        ]
+      ]
+    },
+    {
+      "id": "vip_l1_kitchen",
+      "type": "kitchen",
+      "zone": "vip",
+      "access": "service",
+      "boundsMin": [
+        10.55,
+        7.2,
+        67.75
+      ],
+      "boundsMax": [
+        16.8,
+        13.9,
+        73.45
+      ],
+      "floorY": 7.2,
+      "height": 6.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          15.8,
+          8.6,
+          69.5
+        ],
+        [
+          11.8,
+          8.6,
+          72.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_l1_restaurant",
+      "type": "restaurant",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        17.1,
+        7.2,
+        67.75
+      ],
+      "boundsMax": [
+        45.45,
+        13.9,
+        73.45
+      ],
+      "floorY": 7.2,
+      "height": 6.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          25.0,
+          8.6,
+          70.5
+        ],
+        [
+          40.5,
+          8.6,
+          70.0
+        ]
+      ]
+    },
+    {
+      "id": "vip_l2_lounge",
+      "type": "vip-lounge",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        10.35,
+        15.05,
+        66.3
+      ],
+      "boundsMax": [
+        45.65,
+        20.85,
+        75.5
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          30.0,
+          16.5,
+          68.5
+        ],
+        [
+          24.0,
+          16.5,
+          70.0
+        ],
+        [
+          40.0,
+          16.5,
+          70.0
+        ]
+      ]
+    },
+    {
+      "id": "vip_l2_pantry",
+      "type": "pantry",
+      "zone": "vip",
+      "access": "service",
+      "boundsMin": [
+        10.35,
+        15.05,
+        75.5
+      ],
+      "boundsMax": [
+        22.0,
+        20.85,
+        81.65
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          16.0,
+          16.5,
+          77.3
+        ],
+        [
+          16.2,
+          16.5,
+          80.2
+        ]
+      ]
+    },
+    {
+      "id": "vip_l2_coat",
+      "type": "coat-room",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        22.4,
+        15.05,
+        75.8
+      ],
+      "boundsMax": [
+        26.2,
+        20.85,
+        81.65
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          24.8,
+          16.5,
+          77.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_l2_dining1",
+      "type": "private-dining",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        26.6,
+        15.05,
+        75.8
+      ],
+      "boundsMax": [
+        32.6,
+        20.85,
+        81.65
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          27.5,
+          16.5,
+          76.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_l2_dining2",
+      "type": "private-dining",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        33.0,
+        15.05,
+        75.8
+      ],
+      "boundsMax": [
+        39.0,
+        20.85,
+        81.65
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          34.0,
+          16.5,
+          76.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_l2_wc",
+      "type": "toilet-accessible",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        39.4,
+        15.05,
+        75.8
+      ],
+      "boundsMax": [
+        45.65,
+        20.85,
+        81.64
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          43.5,
+          16.5,
+          78.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_stair_ground",
+      "type": "stair-landing",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        46.3,
+        0.15,
+        68.05
+      ],
+      "boundsMax": [
+        50.2,
+        2.75,
+        69.4
+      ],
+      "floorY": 0.15,
+      "height": 2.6,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          49.6,
+          1.2,
+          68.7
+        ]
+      ]
+    },
+    {
+      "id": "vip_stair_l1",
+      "type": "stair-landing",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        46.3,
+        7.2,
+        68.05
+      ],
+      "boundsMax": [
+        50.2,
+        9.8,
+        69.4
+      ],
+      "floorY": 7.2,
+      "height": 2.6,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          49.6,
+          8.2,
+          68.7
+        ]
+      ]
+    },
+    {
+      "id": "vip_stair_l2",
+      "type": "stair-landing",
+      "zone": "vip",
+      "access": "vip",
+      "boundsMin": [
+        46.3,
+        15.05,
+        68.05
+      ],
+      "boundsMax": [
+        50.2,
+        17.65,
+        69.4
+      ],
+      "floorY": 15.05,
+      "height": 2.6,
+      "accessible": false,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          49.6,
+          16.0,
+          68.7
+        ]
+      ]
+    },
+    {
+      "id": "vip_service_ground",
+      "type": "service-core",
+      "zone": "vip",
+      "access": "service",
+      "boundsMin": [
+        6.25,
+        0.15,
+        68.25
+      ],
+      "boundsMax": [
+        9.75,
+        6.85,
+        77.75
+      ],
+      "floorY": 0.15,
+      "height": 6.7,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          9.2,
+          1.2,
+          75.5
+        ],
+        [
+          7.5,
+          1.2,
+          74.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_service_l1",
+      "type": "service-core",
+      "zone": "vip",
+      "access": "service",
+      "boundsMin": [
+        6.25,
+        7.2,
+        68.25
+      ],
+      "boundsMax": [
+        9.75,
+        14.55,
+        77.75
+      ],
+      "floorY": 7.2,
+      "height": 7.35,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          9.2,
+          8.2,
+          75.5
+        ],
+        [
+          7.5,
+          8.2,
+          74.5
+        ]
+      ]
+    },
+    {
+      "id": "vip_service_l2",
+      "type": "service-core",
+      "zone": "vip",
+      "access": "service",
+      "boundsMin": [
+        6.25,
+        15.05,
+        68.25
+      ],
+      "boundsMax": [
+        9.75,
+        20.85,
+        77.75
+      ],
+      "floorY": 15.05,
+      "height": 5.8,
+      "accessible": true,
+      "required": true,
+      "exteriorSafe": false,
+      "probePoints": [
+        [
+          9.2,
+          16.0,
+          75.5
+        ],
+        [
+          7.5,
+          16.0,
+          74.5
+        ]
+      ]
+    }
+  ],
+  "portals": [
+    {
+      "id": "portal_main_approach",
+      "type": "opening",
+      "spaceA": "main_access_hall",
+      "spaceB": "exterior_plaza",
+      "center": [
+        0.0,
+        0.1,
+        84.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.2,
+      "floorY": 0.1,
+      "accessible": true
+    },
+    {
+      "id": "portal_main_access_control",
+      "type": "turnstile",
+      "spaceA": "main_access_hall",
+      "spaceB": "main_tunnel",
+      "center": [
+        0.0,
+        0.1,
+        76.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.1,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate2_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate2_link_corridor",
+      "center": [
+        -22.0,
+        0.15,
+        56.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate3_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate3_vip_tunnel",
+      "center": [
+        22.0,
+        0.15,
+        56.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate3_vip",
+      "type": "door",
+      "spaceA": "gate3_vip_tunnel",
+      "spaceB": "vip_reception",
+      "center": [
+        22.0,
+        0.15,
+        67.475
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.6,
+      "clearWidth": 2.6,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate4_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate4_tunnel",
+      "center": [
+        22.0,
+        0.15,
+        -56.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate5_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate5_tunnel",
+      "center": [
+        -22.0,
+        0.15,
+        -56.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate6_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate6_tunnel",
+      "center": [
+        74.6,
+        0.15,
+        12.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate8_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate8_tunnel",
+      "center": [
+        74.6,
+        0.15,
+        -12.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate9_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate9_tunnel",
+      "center": [
+        -74.6,
+        0.15,
+        -12.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_gate7_ring",
+      "type": "opening",
+      "spaceA": "concourse_ring",
+      "spaceB": "gate7_link_tunnel",
+      "center": [
+        -74.6,
+        0.15,
+        12.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.4,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_wing_east_ring",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wing_east_lower",
+      "center": [
+        3.45,
+        0.15,
+        57.9
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wing_west_ring",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wing_west_lower",
+      "center": [
+        -3.45,
+        0.15,
+        57.9
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wc_men_w1",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_men_w1",
+      "center": [
+        -38.0,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wc_women_w1",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_women_w1",
+      "center": [
+        -29.0,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wc_men_w2",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_men_w2",
+      "center": [
+        -16.3,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wc_women_w2",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_women_w2",
+      "center": [
+        -10.2,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wc_acc_w2",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_acc_w2",
+      "center": [
+        -5.2,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_wc_men_e1",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_men_e1",
+      "center": [
+        6.5,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_wc_women_e1",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_women_e1",
+      "center": [
+        14.7,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_medical_e",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "medical_e",
+      "center": [
+        28.0,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.3,
+      "clearWidth": 1.3,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_wc_acc_e2",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_acc_e2",
+      "center": [
+        39.2,
+        0.15,
+        -58.1
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_info_room",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "info_room",
+      "center": [
+        76.6,
+        0.15,
+        -20.3
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_wc_acc_e",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_acc_e",
+      "center": [
+        76.6,
+        0.15,
+        -6.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_kiosk_c",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "kiosk_c",
+      "center": [
+        76.6,
+        0.15,
+        7.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.0,
+      "clearWidth": 1.0,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_media_room",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "media_room",
+      "center": [
+        76.6,
+        0.15,
+        20.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_med_w",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "med_w",
+      "center": [
+        -76.6,
+        0.15,
+        -20.3
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_wc_fam_w",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "wc_fam_w",
+      "center": [
+        -76.6,
+        0.15,
+        -6.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_kiosk_d",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "kiosk_d",
+      "center": [
+        -76.6,
+        0.15,
+        7.2
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.0,
+      "clearWidth": 1.0,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_chg_w",
+      "type": "door",
+      "spaceA": "concourse_ring",
+      "spaceB": "chg_w",
+      "center": [
+        -76.6,
+        0.15,
+        20.2
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.3,
+      "clearWidth": 1.3,
+      "height": 2.2,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_link_tunnel",
+      "type": "opening",
+      "spaceA": "gate7_link_tunnel",
+      "spaceB": "boh_link_corridor",
+      "center": [
+        -85.25,
+        0.15,
+        12.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.0,
+      "clearWidth": 2.0,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_link_staff",
+      "type": "door",
+      "spaceA": "boh_link_corridor",
+      "spaceB": "boh_east_staff",
+      "center": [
+        -104.0,
+        0.15,
+        11.5
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_service_door",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "boh_west_waste",
+      "center": [
+        -134.0,
+        0.15,
+        30.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.6,
+      "clearWidth": 1.6,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_north_exit",
+      "type": "emergency-exit",
+      "spaceA": "boh_corridor",
+      "spaceB": "exterior_plaza",
+      "center": [
+        -119.0,
+        0.15,
+        -38.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 2.0,
+      "clearWidth": 2.0,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_south_exit",
+      "type": "emergency-exit",
+      "spaceA": "boh_corridor",
+      "spaceB": "exterior_plaza",
+      "center": [
+        -119.0,
+        0.15,
+        38.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.0,
+      "clearWidth": 2.0,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_electrical",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_west_electrical",
+      "center": [
+        -120.6,
+        0.15,
+        -31.0833
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_plant",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_west_plant",
+      "center": [
+        -120.6,
+        0.15,
+        -18.65
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_maintenance",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_west_maintenance",
+      "center": [
+        -120.6,
+        0.15,
+        -6.2167
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_equipment",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_west_equipment",
+      "center": [
+        -120.6,
+        0.15,
+        6.2167
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_cleaning",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_west_cleaning",
+      "center": [
+        -120.6,
+        0.15,
+        18.65
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_west_waste",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_west_waste",
+      "center": [
+        -120.6,
+        0.15,
+        31.0833
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_east_security",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_east_security",
+      "center": [
+        -117.4,
+        0.15,
+        -31.0833
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_east_operations",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_east_operations",
+      "center": [
+        -117.4,
+        0.15,
+        -18.65
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_east_media",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_east_media",
+      "center": [
+        -117.4,
+        0.15,
+        -6.2167
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_east_staff",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_east_staff",
+      "center": [
+        -117.4,
+        0.15,
+        6.2167
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_east_it",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_east_it",
+      "center": [
+        -117.4,
+        0.15,
+        18.65
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_boh_east_emergency",
+      "type": "door",
+      "spaceA": "boh_corridor",
+      "spaceB": "boh_east_emergency",
+      "center": [
+        -117.4,
+        0.15,
+        31.0833
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_ticket_south",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "ticket_hall",
+      "center": [
+        -75.0,
+        0.15,
+        84.325
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_ticket_east",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "ticket_hall",
+      "center": [
+        -70.175,
+        0.15,
+        77.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.2,
+      "clearWidth": 2.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_ticket_staff_internal",
+      "type": "door",
+      "spaceA": "ticket_hall",
+      "spaceB": "ticket_staff",
+      "center": [
+        -78.35,
+        0.15,
+        83.1
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.0,
+      "clearWidth": 1.0,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_ticket_staff_west",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "ticket_staff",
+      "center": [
+        -87.825,
+        0.15,
+        71.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.4,
+      "clearWidth": 1.4,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_link",
+      "type": "door",
+      "spaceA": "gate2_link_corridor",
+      "spaceB": "cafeteria_dining",
+      "center": [
+        -22.0,
+        0.15,
+        75.175
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_west",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "cafeteria_dining",
+      "center": [
+        -49.825,
+        0.15,
+        81.2
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_east",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "cafeteria_dining",
+      "center": [
+        -10.175,
+        0.15,
+        81.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_kitchen_door",
+      "type": "door",
+      "spaceA": "cafeteria_dining",
+      "spaceB": "cafeteria_kitchen",
+      "center": [
+        -44.0,
+        0.15,
+        90.25
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_storage_door",
+      "type": "door",
+      "spaceA": "cafeteria_dining",
+      "spaceB": "cafeteria_storage",
+      "center": [
+        -13.4,
+        0.15,
+        90.25
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_kitchen_storage",
+      "type": "door",
+      "spaceA": "cafeteria_kitchen",
+      "spaceB": "cafeteria_storage",
+      "center": [
+        -27.75,
+        0.15,
+        97.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_kitchen_service",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "cafeteria_kitchen",
+      "center": [
+        -49.825,
+        0.15,
+        95.5
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.3,
+      "clearWidth": 1.3,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_cafeteria_storage_service",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "cafeteria_storage",
+      "center": [
+        -22.4,
+        0.15,
+        104.825
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.3,
+      "clearWidth": 1.3,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_main",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "vip_reception",
+      "center": [
+        28.0,
+        0.15,
+        73.725
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.6,
+      "clearWidth": 2.6,
+      "height": 2.6,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_ground_wc",
+      "type": "door",
+      "spaceA": "vip_reception",
+      "spaceB": "vip_accessible_wc",
+      "center": [
+        18.3,
+        0.15,
+        71.9
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.0,
+      "clearWidth": 1.0,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_lobby_wc",
+      "type": "door",
+      "spaceA": "vip_service_lobby",
+      "spaceB": "vip_accessible_wc",
+      "center": [
+        14.75,
+        0.15,
+        71.9
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_lobby_reception",
+      "type": "door",
+      "spaceA": "vip_service_lobby",
+      "spaceB": "vip_reception",
+      "center": [
+        14.75,
+        0.15,
+        69.3
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_ground_service",
+      "type": "door",
+      "spaceA": "vip_service_ground",
+      "spaceB": "vip_service_lobby",
+      "center": [
+        10.15,
+        0.15,
+        71.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_service_exterior",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "vip_service_ground",
+      "center": [
+        8.0,
+        0.15,
+        77.875
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_l1_kitchen_service",
+      "type": "door",
+      "spaceA": "vip_service_l1",
+      "spaceB": "vip_l1_kitchen",
+      "center": [
+        10.15,
+        7.2,
+        71.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 7.2,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_l1_staff",
+      "type": "door",
+      "spaceA": "vip_l1_kitchen",
+      "spaceB": "vip_l1_restaurant",
+      "center": [
+        16.95,
+        7.2,
+        72.45
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.0,
+      "clearWidth": 1.0,
+      "height": 2.3,
+      "floorY": 7.2,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_l1_stair",
+      "type": "door",
+      "spaceA": "vip_l1_restaurant",
+      "spaceB": "vip_stair_l1",
+      "center": [
+        45.85,
+        7.2,
+        68.6
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 7.2,
+      "accessible": false
+    },
+    {
+      "id": "portal_vip_l2_stair",
+      "type": "door",
+      "spaceA": "vip_l2_lounge",
+      "spaceB": "vip_stair_l2",
+      "center": [
+        45.85,
+        15.05,
+        68.6
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": false
+    },
+    {
+      "id": "portal_vip_l2_service",
+      "type": "door",
+      "spaceA": "vip_service_l2",
+      "spaceB": "vip_l2_pantry",
+      "center": [
+        10.05,
+        15.05,
+        76.8
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": false
+    },
+    {
+      "id": "portal_vip_l2_pantry",
+      "type": "door",
+      "spaceA": "vip_l2_lounge",
+      "spaceB": "vip_l2_pantry",
+      "center": [
+        17.0,
+        15.05,
+        75.65
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": false
+    },
+    {
+      "id": "portal_vip_l2_coat",
+      "type": "door",
+      "spaceA": "vip_l2_lounge",
+      "spaceB": "vip_l2_coat",
+      "center": [
+        24.3,
+        15.05,
+        75.65
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.0,
+      "clearWidth": 1.0,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_l2_dining1",
+      "type": "door",
+      "spaceA": "vip_l2_lounge",
+      "spaceB": "vip_l2_dining1",
+      "center": [
+        29.6,
+        15.05,
+        75.65
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.1,
+      "clearWidth": 1.1,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_l2_dining2",
+      "type": "door",
+      "spaceA": "vip_l2_lounge",
+      "spaceB": "vip_l2_dining2",
+      "center": [
+        36.0,
+        15.05,
+        75.65
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.1,
+      "clearWidth": 1.1,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_l2_wc",
+      "type": "door",
+      "spaceA": "vip_l2_lounge",
+      "spaceB": "vip_l2_wc",
+      "center": [
+        42.5,
+        15.05,
+        75.65
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 15.05,
+      "accessible": true
+    },
+    {
+      "id": "portal_vip_stair_ground_lobby",
+      "type": "door",
+      "spaceA": "vip_reception",
+      "spaceB": "vip_stair_ground",
+      "center": [
+        45.85,
+        0.15,
+        68.6
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": false
+    },
+    {
+      "id": "portal_upper_lift_ground_ext",
+      "type": "door",
+      "spaceA": "exterior_plaza",
+      "spaceB": "upper_lift_ground",
+      "center": [
+        2.0,
+        0.15,
+        -75.375
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.8,
+      "clearWidth": 1.8,
+      "height": 2.3,
+      "floorY": 0.15,
+      "accessible": true
+    },
+    {
+      "id": "portal_upper_lift_top_door",
+      "type": "door",
+      "spaceA": "upper_lift_top",
+      "spaceB": "upper_lift_platform",
+      "center": [
+        2.0,
+        5.94,
+        -69.625
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "height": 2.3,
+      "floorY": 5.94,
+      "accessible": true
+    }
+  ],
+  "corridors": [
+    {
+      "id": "corridor_upper_platform_tunnel",
+      "spaceA": "upper_lift_platform",
+      "spaceB": "upper_portal_tunnel",
+      "points": [
+        [
+          0.0,
+          5.94,
+          -68.2
+        ],
+        [
+          0.0,
+          5.94,
+          -66.5
+        ]
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "accessible": true
+    },
+    {
+      "id": "corridor_main_tunnel_concourse",
+      "spaceA": "main_tunnel",
+      "spaceB": "concourse_ring",
+      "points": [
+        [
+          0.0,
+          0.1,
+          60.0
+        ],
+        [
+          0.0,
+          0.1,
+          56.1
+        ],
+        [
+          0.0,
+          0.1,
+          54.0
+        ]
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "accessible": true
+    }
+  ],
+  "stairs": [
+    {
+      "id": "stair_vip_storey1",
+      "lowerSpace": "vip_stair_ground",
+      "upperSpace": "vip_stair_l1",
+      "lower": [
+        47.225,
+        0.15,
+        69.4
+      ],
+      "upper": [
+        49.275,
+        7.2,
+        69.4
+      ],
+      "path": [
+        [
+          47.225,
+          0.15,
+          69.4
+        ],
+        [
+          47.225,
+          3.675,
+          75.2
+        ],
+        [
+          47.225,
+          3.675,
+          76.0
+        ],
+        [
+          49.275,
+          3.675,
+          76.0
+        ],
+        [
+          49.275,
+          3.675,
+          75.2
+        ],
+        [
+          49.275,
+          7.2,
+          69.4
+        ]
+      ],
+      "width": 1.68,
+      "rise": 7.05,
+      "run": 15.25,
+      "handrailHeight": 0.98,
+      "steps": 40,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "standard"
+    },
+    {
+      "id": "stair_vip_storey2",
+      "lowerSpace": "vip_stair_l1",
+      "upperSpace": "vip_stair_l2",
+      "lower": [
+        47.225,
+        7.2,
+        69.4
+      ],
+      "upper": [
+        49.275,
+        15.05,
+        69.4
+      ],
+      "path": [
+        [
+          47.225,
+          7.2,
+          69.4
+        ],
+        [
+          47.225,
+          11.125,
+          75.78
+        ],
+        [
+          47.225,
+          11.125,
+          77.0
+        ],
+        [
+          49.275,
+          11.125,
+          77.0
+        ],
+        [
+          49.275,
+          11.125,
+          75.78
+        ],
+        [
+          49.275,
+          15.05,
+          69.4
+        ]
+      ],
+      "width": 1.68,
+      "rise": 7.85,
+      "run": 17.21,
+      "handrailHeight": 0.98,
+      "steps": 44,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "standard"
+    },
+    {
+      "id": "stair_wing_east",
+      "lowerSpace": "wing_east_lower",
+      "upperSpace": "wing_east_upper",
+      "lower": [
+        4.0,
+        0.15,
+        61.0
+      ],
+      "upper": [
+        17.8,
+        3.12,
+        61.0
+      ],
+      "path": [
+        [
+          4.0,
+          0.15,
+          61.0
+        ],
+        [
+          17.8,
+          3.12,
+          61.0
+        ]
+      ],
+      "width": 4.4,
+      "rise": 2.97,
+      "run": 13.8,
+      "handrailHeight": 0.95,
+      "steps": 12,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "existing-terrace"
+    },
+    {
+      "id": "stair_wing_west",
+      "lowerSpace": "wing_west_lower",
+      "upperSpace": "wing_west_upper",
+      "lower": [
+        -4.0,
+        0.15,
+        61.0
+      ],
+      "upper": [
+        -17.8,
+        3.12,
+        61.0
+      ],
+      "path": [
+        [
+          -4.0,
+          0.15,
+          61.0
+        ],
+        [
+          -17.8,
+          3.12,
+          61.0
+        ]
+      ],
+      "width": 4.4,
+      "rise": 2.97,
+      "run": 13.8,
+      "handrailHeight": 0.95,
+      "steps": 12,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "existing-terrace"
+    },
+    {
+      "id": "stair_exit_east",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "wing_east_upper",
+      "lower": [
+        52.0,
+        0.02,
+        91.0
+      ],
+      "upper": [
+        52.0,
+        3.12,
+        85.6
+      ],
+      "path": [
+        [
+          52.0,
+          2.965,
+          85.7425
+        ],
+        [
+          52.0,
+          2.81,
+          86.0275
+        ],
+        [
+          52.0,
+          2.655,
+          86.3125
+        ],
+        [
+          52.0,
+          2.5,
+          86.5975
+        ],
+        [
+          52.0,
+          2.345,
+          86.8825
+        ],
+        [
+          52.0,
+          2.19,
+          87.1675
+        ],
+        [
+          52.0,
+          2.035,
+          87.4525
+        ],
+        [
+          52.0,
+          1.88,
+          87.7375
+        ],
+        [
+          52.0,
+          1.725,
+          88.0225
+        ],
+        [
+          52.0,
+          1.57,
+          88.3075
+        ],
+        [
+          52.0,
+          1.415,
+          88.5925
+        ],
+        [
+          52.0,
+          1.26,
+          88.8775
+        ],
+        [
+          52.0,
+          1.105,
+          89.1625
+        ],
+        [
+          52.0,
+          0.95,
+          89.4475
+        ],
+        [
+          52.0,
+          0.795,
+          89.7325
+        ],
+        [
+          52.0,
+          0.64,
+          90.0175
+        ],
+        [
+          52.0,
+          0.485,
+          90.3025
+        ],
+        [
+          52.0,
+          0.33,
+          90.5875
+        ],
+        [
+          52.0,
+          0.175,
+          90.8725
+        ]
+      ],
+      "width": 3.2,
+      "rise": 3.1,
+      "run": 5.4,
+      "handrailHeight": 0.95,
+      "steps": 19,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "standard"
+    },
+    {
+      "id": "stair_exit_west",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "wing_west_upper",
+      "lower": [
+        -52.0,
+        0.02,
+        91.0
+      ],
+      "upper": [
+        -52.0,
+        3.12,
+        85.6
+      ],
+      "path": [
+        [
+          -52.0,
+          2.965,
+          85.7425
+        ],
+        [
+          -52.0,
+          2.81,
+          86.0275
+        ],
+        [
+          -52.0,
+          2.655,
+          86.3125
+        ],
+        [
+          -52.0,
+          2.5,
+          86.5975
+        ],
+        [
+          -52.0,
+          2.345,
+          86.8825
+        ],
+        [
+          -52.0,
+          2.19,
+          87.1675
+        ],
+        [
+          -52.0,
+          2.035,
+          87.4525
+        ],
+        [
+          -52.0,
+          1.88,
+          87.7375
+        ],
+        [
+          -52.0,
+          1.725,
+          88.0225
+        ],
+        [
+          -52.0,
+          1.57,
+          88.3075
+        ],
+        [
+          -52.0,
+          1.415,
+          88.5925
+        ],
+        [
+          -52.0,
+          1.26,
+          88.8775
+        ],
+        [
+          -52.0,
+          1.105,
+          89.1625
+        ],
+        [
+          -52.0,
+          0.95,
+          89.4475
+        ],
+        [
+          -52.0,
+          0.795,
+          89.7325
+        ],
+        [
+          -52.0,
+          0.64,
+          90.0175
+        ],
+        [
+          -52.0,
+          0.485,
+          90.3025
+        ],
+        [
+          -52.0,
+          0.33,
+          90.5875
+        ],
+        [
+          -52.0,
+          0.175,
+          90.8725
+        ]
+      ],
+      "width": 3.2,
+      "rise": 3.1,
+      "run": 5.4,
+      "handrailHeight": 0.95,
+      "steps": 19,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "standard"
+    },
+    {
+      "id": "stair_gate_east",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "upper_east_portal",
+      "lower": [
+        100.925,
+        0.02,
+        0.0
+      ],
+      "upper": [
+        85.3,
+        5.94,
+        0.0
+      ],
+      "path": [
+        [
+          100.925,
+          0.4875,
+          0.0
+        ],
+        [
+          99.575,
+          0.975,
+          0.0
+        ],
+        [
+          98.225,
+          1.4625,
+          0.0
+        ],
+        [
+          96.875,
+          1.95,
+          0.0
+        ],
+        [
+          95.525,
+          2.4375,
+          0.0
+        ],
+        [
+          94.175,
+          2.925,
+          0.0
+        ],
+        [
+          92.825,
+          3.4125,
+          0.0
+        ],
+        [
+          91.475,
+          3.9,
+          0.0
+        ],
+        [
+          90.125,
+          4.3875,
+          0.0
+        ],
+        [
+          88.775,
+          4.875,
+          0.0
+        ],
+        [
+          87.425,
+          5.3625,
+          0.0
+        ],
+        [
+          86.075,
+          5.85,
+          0.0
+        ]
+      ],
+      "width": 9.0,
+      "rise": 5.92,
+      "run": 16.2,
+      "handrailHeight": 1.0,
+      "steps": 12,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "existing-terrace"
+    },
+    {
+      "id": "stair_gate_west",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "upper_west_portal",
+      "lower": [
+        -100.925,
+        0.02,
+        0.0
+      ],
+      "upper": [
+        -85.3,
+        5.94,
+        0.0
+      ],
+      "path": [
+        [
+          -100.925,
+          0.4875,
+          0.0
+        ],
+        [
+          -99.575,
+          0.975,
+          0.0
+        ],
+        [
+          -98.225,
+          1.4625,
+          0.0
+        ],
+        [
+          -96.875,
+          1.95,
+          0.0
+        ],
+        [
+          -95.525,
+          2.4375,
+          0.0
+        ],
+        [
+          -94.175,
+          2.925,
+          0.0
+        ],
+        [
+          -92.825,
+          3.4125,
+          0.0
+        ],
+        [
+          -91.475,
+          3.9,
+          0.0
+        ],
+        [
+          -90.125,
+          4.3875,
+          0.0
+        ],
+        [
+          -88.775,
+          4.875,
+          0.0
+        ],
+        [
+          -87.425,
+          5.3625,
+          0.0
+        ],
+        [
+          -86.075,
+          5.85,
+          0.0
+        ]
+      ],
+      "width": 9.0,
+      "rise": 5.92,
+      "run": 16.2,
+      "handrailHeight": 1.0,
+      "steps": 12,
+      "handrails": 2,
+      "handrailContinuous": true,
+      "profile": "existing-terrace"
+    }
+  ],
+  "ramps": [
+    {
+      "id": "ramp_main_entrance",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "main_access_hall",
+      "lower": [
+        0.0,
+        0.0,
+        86.0
+      ],
+      "upper": [
+        0.0,
+        0.1,
+        83.4
+      ],
+      "width": 3.8,
+      "clearWidth": 3.8,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_gate4_exterior",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "gate4_tunnel",
+      "lower": [
+        22.0,
+        0.0,
+        -70.8
+      ],
+      "upper": [
+        22.0,
+        0.15,
+        -67.8
+      ],
+      "width": 3.2,
+      "clearWidth": 3.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_gate5_exterior",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "gate5_tunnel",
+      "lower": [
+        -22.0,
+        0.0,
+        -78.0
+      ],
+      "upper": [
+        -22.0,
+        0.15,
+        -75.0
+      ],
+      "width": 3.2,
+      "clearWidth": 3.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_gate6_exterior",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "gate6_tunnel",
+      "lower": [
+        88.25,
+        0.0,
+        12.0
+      ],
+      "upper": [
+        85.25,
+        0.15,
+        12.0
+      ],
+      "width": 3.2,
+      "clearWidth": 3.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_gate8_exterior",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "gate8_tunnel",
+      "lower": [
+        88.25,
+        0.0,
+        -12.0
+      ],
+      "upper": [
+        85.25,
+        0.15,
+        -12.0
+      ],
+      "width": 3.2,
+      "clearWidth": 3.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_gate9_exterior",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "gate9_tunnel",
+      "lower": [
+        -88.25,
+        0.0,
+        -12.0
+      ],
+      "upper": [
+        -85.25,
+        0.15,
+        -12.0
+      ],
+      "width": 3.2,
+      "clearWidth": 3.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_boh_west_service",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "boh_west_waste",
+      "lower": [
+        -137.0,
+        0.0,
+        30.0
+      ],
+      "upper": [
+        -134.0,
+        0.15,
+        30.0
+      ],
+      "width": 1.6,
+      "clearWidth": 1.6,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": false
+    },
+    {
+      "id": "ramp_boh_north_exit",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "boh_corridor",
+      "lower": [
+        -119.0,
+        0.0,
+        -41.0
+      ],
+      "upper": [
+        -119.0,
+        0.15,
+        -38.0
+      ],
+      "width": 2.0,
+      "clearWidth": 2.0,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_boh_south_exit",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "boh_corridor",
+      "lower": [
+        -119.0,
+        0.0,
+        41.0
+      ],
+      "upper": [
+        -119.0,
+        0.15,
+        38.0
+      ],
+      "width": 2.0,
+      "clearWidth": 2.0,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_ticket_south",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "ticket_hall",
+      "lower": [
+        -75.0,
+        0.0,
+        87.5
+      ],
+      "upper": [
+        -75.0,
+        0.15,
+        84.5
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_ticket_east",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "ticket_hall",
+      "lower": [
+        -67.0,
+        0.0,
+        77.0
+      ],
+      "upper": [
+        -70.0,
+        0.15,
+        77.0
+      ],
+      "width": 2.2,
+      "clearWidth": 2.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_ticket_staff_west",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "ticket_staff",
+      "lower": [
+        -91.0,
+        0.0,
+        71.0
+      ],
+      "upper": [
+        -88.0,
+        0.15,
+        71.0
+      ],
+      "width": 1.4,
+      "clearWidth": 1.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": false
+    },
+    {
+      "id": "ramp_cafeteria_west",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "cafeteria_dining",
+      "lower": [
+        -53.0,
+        0.0,
+        81.2
+      ],
+      "upper": [
+        -50.0,
+        0.15,
+        81.2
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_cafeteria_east",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "cafeteria_dining",
+      "lower": [
+        -7.0,
+        0.0,
+        81.2
+      ],
+      "upper": [
+        -10.0,
+        0.15,
+        81.2
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_cafeteria_kitchen_service",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "cafeteria_kitchen",
+      "lower": [
+        -53.0,
+        0.0,
+        95.5
+      ],
+      "upper": [
+        -50.0,
+        0.15,
+        95.5
+      ],
+      "width": 1.3,
+      "clearWidth": 1.3,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": false
+    },
+    {
+      "id": "ramp_cafeteria_storage_service",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "cafeteria_storage",
+      "lower": [
+        -22.4,
+        0.0,
+        108.0
+      ],
+      "upper": [
+        -22.4,
+        0.15,
+        105.0
+      ],
+      "width": 1.3,
+      "clearWidth": 1.3,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": false
+    },
+    {
+      "id": "ramp_vip_main",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "vip_reception",
+      "lower": [
+        28.0,
+        0.0,
+        77.2
+      ],
+      "upper": [
+        28.0,
+        0.15,
+        74.2
+      ],
+      "width": 2.6,
+      "clearWidth": 2.6,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_vip_service",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "vip_service_ground",
+      "lower": [
+        8.0,
+        0.0,
+        80.9
+      ],
+      "upper": [
+        8.0,
+        0.15,
+        77.9
+      ],
+      "width": 1.2,
+      "clearWidth": 1.2,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": false
+    },
+    {
+      "id": "ramp_upper_lift_ground",
+      "lowerSpace": "exterior_plaza",
+      "upperSpace": "upper_lift_ground",
+      "lower": [
+        2.0,
+        0.0,
+        -78.5
+      ],
+      "upper": [
+        2.0,
+        0.15,
+        -75.5
+      ],
+      "width": 1.8,
+      "clearWidth": 1.8,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_upper_portal_concourse",
+      "lowerSpace": "upper_portal_tunnel",
+      "upperSpace": "upper_concourse",
+      "lower": [
+        0.0,
+        5.94,
+        -55.2
+      ],
+      "upper": [
+        0.0,
+        6.04,
+        -52.4
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_upper_east",
+      "lowerSpace": "upper_east_portal",
+      "upperSpace": "upper_concourse",
+      "lower": [
+        73.9,
+        5.94,
+        0.0
+      ],
+      "upper": [
+        71.5,
+        6.04,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    },
+    {
+      "id": "ramp_upper_west",
+      "lowerSpace": "upper_west_portal",
+      "upperSpace": "upper_concourse",
+      "lower": [
+        -73.9,
+        5.94,
+        0.0
+      ],
+      "upper": [
+        -71.5,
+        6.04,
+        0.0
+      ],
+      "width": 2.4,
+      "clearWidth": 2.4,
+      "landingLower": 1.5,
+      "landingUpper": 1.5,
+      "accessible": true
+    }
+  ],
+  "lifts": [
+    {
+      "id": "vip_passenger_lift",
+      "shaftMin": [
+        42.3,
+        0.15,
+        69.8
+      ],
+      "shaftMax": [
+        44.7,
+        20.85,
+        72.2
+      ],
+      "cabinMin": [
+        42.35,
+        0.16,
+        69.85
+      ],
+      "cabinMax": [
+        44.6,
+        2.2,
+        72.15
+      ],
+      "serves": [
+        {
+          "space": "vip_reception",
+          "level": 0.15,
+          "doorCenter": [
+            42.1,
+            1.3,
+            71.0
+          ],
+          "doorNormal": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "landingPoint": [
+            41.4,
+            1.35,
+            71.0
+          ],
+          "insidePoint": [
+            43.5,
+            1.35,
+            71.0
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        },
+        {
+          "space": "vip_l1_restaurant",
+          "level": 7.2,
+          "doorCenter": [
+            42.1,
+            8.35,
+            71.0
+          ],
+          "doorNormal": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "landingPoint": [
+            41.4,
+            8.4,
+            71.0
+          ],
+          "insidePoint": [
+            43.5,
+            8.4,
+            71.0
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        },
+        {
+          "space": "vip_l2_lounge",
+          "level": 15.05,
+          "doorCenter": [
+            42.1,
+            16.2,
+            71.0
+          ],
+          "doorNormal": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "landingPoint": [
+            41.4,
+            16.25,
+            71.0
+          ],
+          "insidePoint": [
+            43.5,
+            16.25,
+            71.0
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        }
+      ]
+    },
+    {
+      "id": "vip_service_lift",
+      "shaftMin": [
+        6.66,
+        0.15,
+        69.16
+      ],
+      "shaftMax": [
+        7.84,
+        20.85,
+        71.64
+      ],
+      "cabinMin": [
+        6.7,
+        0.16,
+        69.25
+      ],
+      "cabinMax": [
+        7.8,
+        2.2,
+        71.55
+      ],
+      "serves": [
+        {
+          "space": "vip_service_ground",
+          "level": 0.15,
+          "doorCenter": [
+            7.25,
+            1.3,
+            71.84
+          ],
+          "doorNormal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "landingPoint": [
+            7.25,
+            1.35,
+            72.6
+          ],
+          "insidePoint": [
+            7.25,
+            1.35,
+            70.8
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        },
+        {
+          "space": "vip_service_l1",
+          "level": 7.2,
+          "doorCenter": [
+            7.25,
+            8.35,
+            71.84
+          ],
+          "doorNormal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "landingPoint": [
+            7.25,
+            8.4,
+            72.6
+          ],
+          "insidePoint": [
+            7.25,
+            8.4,
+            70.8
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        },
+        {
+          "space": "vip_service_l2",
+          "level": 15.05,
+          "doorCenter": [
+            7.25,
+            16.2,
+            71.84
+          ],
+          "doorNormal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "landingPoint": [
+            7.25,
+            16.25,
+            72.6
+          ],
+          "insidePoint": [
+            7.25,
+            16.25,
+            70.8
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        }
+      ]
+    },
+    {
+      "id": "public_upper_lift",
+      "shaftMin": [
+        3.475,
+        0.15,
+        -73.325
+      ],
+      "shaftMax": [
+        5.325,
+        9.8,
+        -71.075
+      ],
+      "cabinMin": [
+        3.5,
+        0.16,
+        -73.3
+      ],
+      "cabinMax": [
+        5.3,
+        2.26,
+        -71.1
+      ],
+      "serves": [
+        {
+          "space": "upper_lift_ground",
+          "level": 0.15,
+          "doorCenter": [
+            3.2,
+            1.3,
+            -72.2
+          ],
+          "doorNormal": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "landingPoint": [
+            2.2,
+            1.35,
+            -72.2
+          ],
+          "insidePoint": [
+            4.4,
+            1.35,
+            -72.2
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        },
+        {
+          "space": "upper_lift_top",
+          "level": 5.94,
+          "doorCenter": [
+            3.2,
+            7.09,
+            -72.2
+          ],
+          "doorNormal": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "landingPoint": [
+            2.2,
+            7.14,
+            -72.2
+          ],
+          "insidePoint": [
+            4.4,
+            7.14,
+            -72.2
+          ],
+          "clearWidth": 1.0,
+          "accessible": true
+        }
+      ]
+    }
+  ],
+  "signs": [
+    {
+      "id": "sign_ring_tickets",
+      "text": "TICKETS / TOILETS / CAFETERIA",
+      "space": "concourse_ring",
+      "targetSpace": "ticket_hall",
+      "position": [
+        0.0,
+        4.25,
+        56.1
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.8,
+      "height": 0.64,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_ring_first_aid",
+      "text": "TOILETS / FIRST AID / VIP",
+      "space": "concourse_ring",
+      "targetSpace": "medical_e",
+      "position": [
+        0.0,
+        4.25,
+        -56.1
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.8,
+      "height": 0.64,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_ring_upper_lift",
+      "text": "CONCOURSE / ACCESSIBLE LIFT",
+      "space": "concourse_ring",
+      "targetSpace": "upper_lift_ground",
+      "position": [
+        74.6,
+        4.25,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.8,
+      "height": 0.6,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_ring_service",
+      "text": "GATES / SERVICE / STAFF ONLY",
+      "space": "concourse_ring",
+      "targetSpace": "boh_corridor",
+      "position": [
+        -74.6,
+        4.25,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.8,
+      "height": 0.6,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_section_1",
+      "text": "SECTION 1",
+      "space": "concourse_ring",
+      "targetSpace": "concourse_ring",
+      "position": [
+        -28.0,
+        3.35,
+        57.63
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 2.2,
+      "height": 0.34,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_section_2",
+      "text": "SECTION 2",
+      "space": "concourse_ring",
+      "targetSpace": "concourse_ring",
+      "position": [
+        -28.0,
+        3.35,
+        -57.63
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.2,
+      "height": 0.34,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_section_3",
+      "text": "SECTION 3",
+      "space": "concourse_ring",
+      "targetSpace": "concourse_ring",
+      "position": [
+        76.13,
+        3.35,
+        4.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.2,
+      "height": 0.34,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_section_4",
+      "text": "SECTION 4",
+      "space": "concourse_ring",
+      "targetSpace": "concourse_ring",
+      "position": [
+        -76.13,
+        3.35,
+        -4.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.2,
+      "height": 0.34,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_toilets_men_w1",
+      "text": "MEN WEST A",
+      "space": "concourse_ring",
+      "targetSpace": "wc_men_w1",
+      "position": [
+        -38.0,
+        2.72,
+        -57.61
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.116,
+      "height": 0.38,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_toilets_women_w1",
+      "text": "WOMEN WEST A",
+      "space": "concourse_ring",
+      "targetSpace": "wc_women_w1",
+      "position": [
+        -29.0,
+        2.72,
+        -57.61
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.488,
+      "height": 0.38,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_toilets_acc_w2",
+      "text": "ACCESSIBLE WC WEST B",
+      "space": "concourse_ring",
+      "targetSpace": "wc_acc_w2",
+      "position": [
+        -5.2,
+        2.72,
+        -57.61
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.356,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_first_aid_e",
+      "text": "FIRST AID EAST",
+      "space": "concourse_ring",
+      "targetSpace": "medical_e",
+      "position": [
+        28.0,
+        2.72,
+        -57.61
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 1.86,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_accessible_wc_e2",
+      "text": "ACCESSIBLE WC EAST B",
+      "space": "concourse_ring",
+      "targetSpace": "wc_acc_e2",
+      "position": [
+        39.2,
+        2.72,
+        -57.61
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.356,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_info",
+      "text": "INFORMATION",
+      "space": "concourse_ring",
+      "targetSpace": "info_room",
+      "position": [
+        76.13,
+        2.72,
+        -20.3
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.2,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_accessible_wc_e",
+      "text": "ACCESSIBLE WC EAST A",
+      "space": "concourse_ring",
+      "targetSpace": "wc_acc_e",
+      "position": [
+        76.13,
+        2.72,
+        -6.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.356,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_media",
+      "text": "MEDIA",
+      "space": "concourse_ring",
+      "targetSpace": "media_room",
+      "position": [
+        76.13,
+        2.72,
+        20.2
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.2,
+      "height": 0.38,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_changing",
+      "text": "ACCESSIBLE CHANGING",
+      "space": "concourse_ring",
+      "targetSpace": "chg_w",
+      "position": [
+        -76.13,
+        2.72,
+        20.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.5,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_first_aid_w",
+      "text": "FIRST AID WEST",
+      "space": "concourse_ring",
+      "targetSpace": "med_w",
+      "position": [
+        -76.13,
+        2.72,
+        -20.3
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.86,
+      "height": 0.38,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_kiosk_c",
+      "text": "SNACKS & DRINKS",
+      "space": "concourse_ring",
+      "targetSpace": "kiosk_c",
+      "position": [
+        76.12,
+        2.55,
+        3.2
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 3.1,
+      "height": 0.52,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_kiosk_d",
+      "text": "COFFEE & BAKERY",
+      "space": "concourse_ring",
+      "targetSpace": "kiosk_d",
+      "position": [
+        -76.12,
+        2.55,
+        3.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 3.1,
+      "height": 0.52,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_ticket_facade",
+      "text": "TICKETS",
+      "space": "exterior_plaza",
+      "targetSpace": "ticket_hall",
+      "position": [
+        -82.0,
+        3.72,
+        84.59
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 6.0,
+      "height": 0.8,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_ticket_east",
+      "text": "TICKET OFFICE",
+      "space": "exterior_plaza",
+      "targetSpace": "ticket_hall",
+      "position": [
+        -69.91,
+        3.65,
+        77.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 4.7,
+      "height": 0.68,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_ticket_info",
+      "text": "TICKETS / INFORMATION",
+      "space": "ticket_hall",
+      "targetSpace": "ticket_hall",
+      "position": [
+        -70.3,
+        3.25,
+        72.4
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 4.6,
+      "height": 0.64,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_cafeteria_link",
+      "text": "CAFETERIA",
+      "space": "gate2_link_corridor",
+      "targetSpace": "cafeteria_dining",
+      "position": [
+        -22.0,
+        2.72,
+        70.6
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 3.5,
+      "height": 0.56,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_cafeteria_west",
+      "text": "CAFETERIA",
+      "space": "exterior_plaza",
+      "targetSpace": "cafeteria_dining",
+      "position": [
+        -50.09,
+        3.95,
+        81.2
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 5.8,
+      "height": 0.8,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_cafeteria_east",
+      "text": "CAFETERIA",
+      "space": "exterior_plaza",
+      "targetSpace": "cafeteria_dining",
+      "position": [
+        -9.91,
+        3.95,
+        81.2
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 5.8,
+      "height": 0.8,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_facade",
+      "text": "VIP / HOSPITALITY",
+      "space": "exterior_plaza",
+      "targetSpace": "vip_reception",
+      "position": [
+        28.0,
+        4.25,
+        80.16
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 6.4,
+      "height": 0.84,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_entrance",
+      "text": "VIP",
+      "space": "exterior_plaza",
+      "targetSpace": "vip_reception",
+      "position": [
+        28.0,
+        3.3,
+        74.09
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 4.8,
+      "height": 0.56,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_reception",
+      "text": "VIP RECEPTION",
+      "space": "vip_reception",
+      "targetSpace": "vip_reception",
+      "position": [
+        33.0,
+        3.35,
+        67.84
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 4.8,
+      "height": 0.7,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_restaurant",
+      "text": "RESTAURANT & BAR",
+      "space": "vip_l1_restaurant",
+      "targetSpace": "vip_l1_restaurant",
+      "position": [
+        31.0,
+        10.7,
+        67.84
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 6.0,
+      "height": 0.76,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_kitchen",
+      "text": "KITCHEN",
+      "space": "vip_l1_kitchen",
+      "targetSpace": "vip_l1_kitchen",
+      "position": [
+        16.86,
+        10.5,
+        70.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.8,
+      "height": 0.44,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_l2_coat",
+      "text": "COAT ROOM",
+      "space": "vip_l2_lounge",
+      "targetSpace": "vip_l2_coat",
+      "position": [
+        24.3,
+        18.05,
+        75.42
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 1.7,
+      "height": 0.36,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_l2_dining1",
+      "text": "PRIVATE DINING",
+      "space": "vip_l2_lounge",
+      "targetSpace": "vip_l2_dining1",
+      "position": [
+        29.6,
+        18.05,
+        75.42
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 2.3,
+      "height": 0.36,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_l2_dining2",
+      "text": "MEETING ROOM",
+      "space": "vip_l2_lounge",
+      "targetSpace": "vip_l2_dining2",
+      "position": [
+        36.0,
+        18.05,
+        75.42
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 2.3,
+      "height": 0.36,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_l2_wc",
+      "text": "ACCESSIBLE WC LOUNGE",
+      "space": "vip_l2_lounge",
+      "targetSpace": "vip_l2_wc",
+      "position": [
+        42.5,
+        18.05,
+        75.42
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 2.7,
+      "height": 0.36,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_accessible_wc",
+      "text": "ACCESSIBLE WC",
+      "space": "vip_reception",
+      "targetSpace": "vip_accessible_wc",
+      "position": [
+        18.48,
+        2.15,
+        71.9
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.7,
+      "height": 0.34,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_vip_service_ext",
+      "text": "STAFF / SERVICE",
+      "space": "exterior_plaza",
+      "targetSpace": "vip_service_ground",
+      "position": [
+        8.0,
+        2.3,
+        78.09
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.5,
+      "height": 0.48,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_upper_lift",
+      "text": "LIFT / UPPER CONCOURSE",
+      "space": "exterior_plaza",
+      "targetSpace": "upper_lift_ground",
+      "position": [
+        2.0,
+        3.05,
+        -75.62
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "width": 2.7,
+      "height": 0.6,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_upper_viewing",
+      "text": "ACCESSIBLE VIEWING",
+      "space": "upper_portal_tunnel",
+      "targetSpace": "upper_concourse",
+      "position": [
+        2.72,
+        7.35,
+        -60.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 3.2,
+      "height": 0.5,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_upper_lift_pointer",
+      "text": "LIFT",
+      "space": "upper_portal_tunnel",
+      "targetSpace": "upper_lift_top",
+      "position": [
+        2.72,
+        7.35,
+        -65.7
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.0,
+      "height": 0.4,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_trail",
+      "text": "FOREST TRAIL & VIEWPOINT",
+      "space": "exterior_forest_trail",
+      "targetSpace": "exterior_forest_trail",
+      "position": [
+        -248.0,
+        2.15,
+        -50.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.5,
+      "height": 0.84,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_parking_acc",
+      "text": "ACCESSIBLE PARKING",
+      "space": "exterior_parking_promenade",
+      "targetSpace": "exterior_accessible_parking",
+      "position": [
+        148.5,
+        3.15,
+        -26.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 3.1,
+      "height": 0.76,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_parking_acc_w",
+      "text": "ACCESSIBLE PARKING WEST",
+      "space": "exterior_parking_promenade",
+      "targetSpace": "exterior_accessible_parking",
+      "position": [
+        137.0,
+        3.0,
+        0.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.7,
+      "height": 0.64,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_parking_section_a",
+      "text": "SECTION A",
+      "space": "exterior_parking_lot",
+      "targetSpace": "exterior_parking_lot",
+      "position": [
+        170.5,
+        3.55,
+        -106.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.5,
+      "height": 0.68,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_parking_section_b",
+      "text": "SECTION B",
+      "space": "exterior_parking_lot",
+      "targetSpace": "exterior_parking_lot",
+      "position": [
+        190.5,
+        3.55,
+        106.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 2.5,
+      "height": 0.68,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_parking_section_c",
+      "text": "SECTION C STAFF",
+      "space": "exterior_parking_lot",
+      "targetSpace": "exterior_parking_lot",
+      "position": [
+        234.5,
+        3.55,
+        -66.0
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 3.1,
+      "height": 0.68,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_parking_section_d",
+      "text": "SECTION D",
+      "space": "exterior_parking_promenade",
+      "targetSpace": "exterior_parking_lot",
+      "position": [
+        144.5,
+        3.35,
+        -37.0
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 2.5,
+      "height": 0.68,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_assembly",
+      "text": "ASSEMBLY POINT",
+      "space": "exterior_assembly",
+      "targetSpace": "exterior_assembly",
+      "position": [
+        20.0,
+        4.15,
+        214.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 4.2,
+      "height": 0.84,
+      "accessible": true,
+      "emergency": false
+    },
+    {
+      "id": "sign_station_service",
+      "text": "SERVICE & EMERGENCY",
+      "space": "exterior_plaza",
+      "targetSpace": "boh_west_waste",
+      "position": [
+        -133.6,
+        3.95,
+        160.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "width": 4.0,
+      "height": 0.76,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_boh_electrical",
+      "text": "ELECTRICAL",
+      "space": "boh_corridor",
+      "targetSpace": "boh_west_electrical",
+      "position": [
+        -120.38,
+        2.55,
+        -31.1933
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.9,
+      "height": 0.4,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_boh_plant",
+      "text": "PLANT",
+      "space": "boh_corridor",
+      "targetSpace": "boh_west_plant",
+      "position": [
+        -120.38,
+        2.55,
+        -18.65
+      ],
+      "normal": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.9,
+      "height": 0.4,
+      "accessible": false,
+      "emergency": false
+    },
+    {
+      "id": "sign_boh_security",
+      "text": "SECURITY",
+      "space": "boh_corridor",
+      "targetSpace": "boh_east_security",
+      "position": [
+        -117.62,
+        2.55,
+        -31.1933
+      ],
+      "normal": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "width": 1.9,
+      "height": 0.4,
+      "accessible": false,
+      "emergency": false
+    }
+  ],
+  "routes": [
+    {
+      "id": "route_main_entrance_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "main_access_hall",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_concourse_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "concourse_ring",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_ticket_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "ticket_hall",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_ticket_staff",
+      "category": "staff",
+      "from": "exterior_plaza",
+      "to": "ticket_staff",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_cafeteria_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "cafeteria_dining",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_cafeteria_link_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "cafeteria_dining",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_cafeteria_kitchen_service",
+      "category": "service",
+      "from": "cafeteria_dining",
+      "to": "cafeteria_kitchen",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_cafeteria_storage_service",
+      "category": "service",
+      "from": "cafeteria_dining",
+      "to": "cafeteria_storage",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_vip_accessible",
+      "category": "vip",
+      "from": "exterior_plaza",
+      "to": "vip_reception",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_from_concourse_accessible",
+      "category": "vip",
+      "from": "concourse_ring",
+      "to": "vip_reception",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_restaurant_accessible",
+      "category": "vip",
+      "from": "vip_reception",
+      "to": "vip_l1_restaurant",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_lounge_accessible",
+      "category": "vip",
+      "from": "vip_reception",
+      "to": "vip_l2_lounge",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_l2_wc_accessible",
+      "category": "vip",
+      "from": "vip_l2_lounge",
+      "to": "vip_l2_wc",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_vip_stairs",
+      "category": "vip",
+      "from": "vip_reception",
+      "to": "vip_l2_lounge",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_medical_e_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "medical_e",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_medical_w_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "med_w",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_wc_acc_w2_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_acc_w2",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_wc_acc_e2_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_acc_e2",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_wc_acc_e_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_acc_e",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_wc_fam_w_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "wc_fam_w",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_changing_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "chg_w",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_info_accessible",
+      "category": "public",
+      "from": "concourse_ring",
+      "to": "info_room",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_upper_concourse_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "upper_concourse",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_upper_portal_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "upper_portal_tunnel",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_east_upper_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "upper_east_portal",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_west_upper_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "upper_west_portal",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_secondary_east",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "wing_east_upper",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_secondary_west",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "wing_west_upper",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_boh_staff",
+      "category": "staff",
+      "from": "exterior_plaza",
+      "to": "boh_corridor",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_boh_link_staff",
+      "category": "staff",
+      "from": "concourse_ring",
+      "to": "boh_corridor",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_parking_accessible",
+      "category": "public",
+      "from": "exterior_accessible_parking",
+      "to": "main_access_hall",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_parking_lot",
+      "category": "public",
+      "from": "exterior_parking_lot",
+      "to": "main_access_hall",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_assembly_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "exterior_assembly",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_forest_trail_accessible",
+      "category": "public",
+      "from": "exterior_plaza",
+      "to": "exterior_forest_trail",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_emergency_boh_north",
+      "category": "emergency",
+      "from": "boh_corridor",
+      "to": "exterior_plaza",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_emergency_boh_south",
+      "category": "emergency",
+      "from": "boh_corridor",
+      "to": "exterior_plaza",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_emergency_main",
+      "category": "emergency",
+      "from": "concourse_ring",
+      "to": "exterior_plaza",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_emergency_ticket",
+      "category": "emergency",
+      "from": "ticket_hall",
+      "to": "exterior_plaza",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_emergency_cafeteria",
+      "category": "emergency",
+      "from": "cafeteria_dining",
+      "to": "exterior_assembly",
+      "accessible": true,
+      "required": true
+    },
+    {
+      "id": "route_emergency_wing_east",
+      "category": "emergency",
+      "from": "wing_east_upper",
+      "to": "exterior_plaza",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_emergency_wing_west",
+      "category": "emergency",
+      "from": "wing_west_upper",
+      "to": "exterior_plaza",
+      "accessible": false,
+      "required": true
+    },
+    {
+      "id": "route_emergency_vip_lounge",
+      "category": "emergency",
+      "from": "vip_l2_lounge",
+      "to": "exterior_plaza",
+      "accessible": true,
+      "required": true
+    }
+  ],
+  "site": {
+    "forestMin": [
+      -310.0,
+      -0.05,
+      -310.0
+    ],
+    "forestMax": [
+      310.0,
+      15.0,
+      310.0
+    ],
+    "rootMin": [
+      -760.0,
+      -760.0,
+      -760.0
+    ],
+    "rootLength": 1520.0,
+    "roads": [
+      {
+        "id": "road_south_boulevard",
+        "points": [
+          [
+            -300.0,
+            0.02,
+            190.0
+          ],
+          [
+            300.0,
+            0.02,
+            190.0
+          ]
+        ],
+        "width": 10.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_north_boulevard",
+        "points": [
+          [
+            -300.0,
+            0.02,
+            -190.0
+          ],
+          [
+            300.0,
+            0.02,
+            -190.0
+          ]
+        ],
+        "width": 10.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_east_ring",
+        "points": [
+          [
+            298.0,
+            0.02,
+            -196.0
+          ],
+          [
+            298.0,
+            0.02,
+            196.0
+          ]
+        ],
+        "width": 10.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_west_ring",
+        "points": [
+          [
+            -298.0,
+            0.02,
+            -196.0
+          ],
+          [
+            -298.0,
+            0.02,
+            196.0
+          ]
+        ],
+        "width": 10.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_arrival_loop_north",
+        "points": [
+          [
+            -111.0,
+            0.02,
+            134.0
+          ],
+          [
+            111.0,
+            0.02,
+            134.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_arrival_loop_south",
+        "points": [
+          [
+            -111.0,
+            0.02,
+            150.0
+          ],
+          [
+            111.0,
+            0.02,
+            150.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_arrival_loop_west",
+        "points": [
+          [
+            -108.0,
+            0.02,
+            139.0
+          ],
+          [
+            -108.0,
+            0.02,
+            145.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_arrival_loop_east",
+        "points": [
+          [
+            108.0,
+            0.02,
+            139.0
+          ],
+          [
+            108.0,
+            0.02,
+            145.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_arrival_connector_west",
+        "points": [
+          [
+            -100.0,
+            0.02,
+            155.0
+          ],
+          [
+            -100.0,
+            0.02,
+            182.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_arrival_connector_east",
+        "points": [
+          [
+            100.0,
+            0.02,
+            155.0
+          ],
+          [
+            100.0,
+            0.02,
+            182.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_west_service",
+        "points": [
+          [
+            -140.0,
+            0.02,
+            -132.0
+          ],
+          [
+            -140.0,
+            0.02,
+            182.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_north_service",
+        "points": [
+          [
+            -130.0,
+            0.02,
+            -138.0
+          ],
+          [
+            296.0,
+            0.02,
+            -138.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_parking_entry",
+        "points": [
+          [
+            162.0,
+            0.02,
+            119.0
+          ],
+          [
+            162.0,
+            0.02,
+            188.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      },
+      {
+        "id": "road_parking_exit",
+        "points": [
+          [
+            226.0,
+            0.02,
+            119.0
+          ],
+          [
+            226.0,
+            0.02,
+            188.0
+          ]
+        ],
+        "width": 8.0,
+        "clearHeight": 4.5
+      }
+    ],
+    "parkingSections": [
+      {
+        "id": "parking_accessible_row1",
+        "space": "exterior_accessible_parking",
+        "accessible": true,
+        "baySamples": [
+          [
+            154.5,
+            0.02,
+            -31.25
+          ],
+          [
+            154.5,
+            0.02,
+            -27.25
+          ],
+          [
+            154.5,
+            0.02,
+            -18.75
+          ],
+          [
+            154.5,
+            0.02,
+            -14.75
+          ],
+          [
+            154.5,
+            0.02,
+            -3.75
+          ],
+          [
+            154.5,
+            0.02,
+            1.25
+          ],
+          [
+            154.5,
+            0.02,
+            11.25
+          ],
+          [
+            154.5,
+            0.02,
+            16.25
+          ]
+        ],
+        "aisleSamples": [
+          [
+            160.5,
+            0.02,
+            -31.25
+          ],
+          [
+            160.5,
+            0.02,
+            -27.25
+          ],
+          [
+            160.5,
+            0.02,
+            -18.75
+          ],
+          [
+            160.5,
+            0.02,
+            -14.75
+          ],
+          [
+            160.5,
+            0.02,
+            -3.75
+          ],
+          [
+            160.5,
+            0.02,
+            1.25
+          ],
+          [
+            160.5,
+            0.02,
+            11.25
+          ],
+          [
+            160.5,
+            0.02,
+            16.25
+          ]
+        ]
+      },
+      {
+        "id": "parking_rows_1_2",
+        "space": "exterior_parking_lot",
+        "accessible": false,
+        "baySamples": [
+          [
+            154.5,
+            0.02,
+            -98.75
+          ],
+          [
+            154.5,
+            0.02,
+            -48.75
+          ],
+          [
+            154.5,
+            0.02,
+            48.75
+          ],
+          [
+            154.5,
+            0.02,
+            98.75
+          ],
+          [
+            166.5,
+            0.02,
+            -98.75
+          ],
+          [
+            166.5,
+            0.02,
+            -48.75
+          ],
+          [
+            166.5,
+            0.02,
+            48.75
+          ],
+          [
+            166.5,
+            0.02,
+            98.75
+          ]
+        ],
+        "aisleSamples": [
+          [
+            160.5,
+            0.02,
+            -100.0
+          ],
+          [
+            160.5,
+            0.02,
+            -50.0
+          ],
+          [
+            160.5,
+            0.02,
+            0.0
+          ],
+          [
+            160.5,
+            0.02,
+            50.0
+          ],
+          [
+            160.5,
+            0.02,
+            100.0
+          ]
+        ]
+      },
+      {
+        "id": "parking_rows_3_4",
+        "space": "exterior_parking_lot",
+        "accessible": false,
+        "baySamples": [
+          [
+            174.5,
+            0.02,
+            -98.75
+          ],
+          [
+            174.5,
+            0.02,
+            -48.75
+          ],
+          [
+            174.5,
+            0.02,
+            48.75
+          ],
+          [
+            174.5,
+            0.02,
+            98.75
+          ],
+          [
+            186.5,
+            0.02,
+            -98.75
+          ],
+          [
+            186.5,
+            0.02,
+            -48.75
+          ],
+          [
+            186.5,
+            0.02,
+            48.75
+          ],
+          [
+            186.5,
+            0.02,
+            98.75
+          ]
+        ],
+        "aisleSamples": [
+          [
+            180.5,
+            0.02,
+            -100.0
+          ],
+          [
+            180.5,
+            0.02,
+            -50.0
+          ],
+          [
+            180.5,
+            0.02,
+            0.0
+          ],
+          [
+            180.5,
+            0.02,
+            50.0
+          ],
+          [
+            180.5,
+            0.02,
+            100.0
+          ]
+        ]
+      },
+      {
+        "id": "parking_rows_5_6",
+        "space": "exterior_parking_lot",
+        "accessible": false,
+        "baySamples": [
+          [
+            194.5,
+            0.02,
+            -98.75
+          ],
+          [
+            194.5,
+            0.02,
+            -48.75
+          ],
+          [
+            194.5,
+            0.02,
+            48.75
+          ],
+          [
+            194.5,
+            0.02,
+            98.75
+          ],
+          [
+            206.5,
+            0.02,
+            -98.75
+          ],
+          [
+            206.5,
+            0.02,
+            -48.75
+          ],
+          [
+            206.5,
+            0.02,
+            48.75
+          ],
+          [
+            206.5,
+            0.02,
+            98.75
+          ]
+        ],
+        "aisleSamples": [
+          [
+            200.5,
+            0.02,
+            -100.0
+          ],
+          [
+            200.5,
+            0.02,
+            -50.0
+          ],
+          [
+            200.5,
+            0.02,
+            0.0
+          ],
+          [
+            200.5,
+            0.02,
+            50.0
+          ],
+          [
+            200.5,
+            0.02,
+            100.0
+          ]
+        ]
+      },
+      {
+        "id": "parking_rows_7_8_staff",
+        "space": "exterior_parking_lot",
+        "accessible": false,
+        "baySamples": [
+          [
+            214.5,
+            0.02,
+            -98.75
+          ],
+          [
+            214.5,
+            0.02,
+            -48.75
+          ],
+          [
+            214.5,
+            0.02,
+            48.75
+          ],
+          [
+            214.5,
+            0.02,
+            98.75
+          ],
+          [
+            226.5,
+            0.02,
+            -98.75
+          ],
+          [
+            226.5,
+            0.02,
+            -48.75
+          ],
+          [
+            226.5,
+            0.02,
+            48.75
+          ],
+          [
+            226.5,
+            0.02,
+            98.75
+          ]
+        ],
+        "aisleSamples": [
+          [
+            220.5,
+            0.02,
+            -100.0
+          ],
+          [
+            220.5,
+            0.02,
+            -50.0
+          ],
+          [
+            220.5,
+            0.02,
+            0.0
+          ],
+          [
+            220.5,
+            0.02,
+            50.0
+          ],
+          [
+            220.5,
+            0.02,
+            100.0
+          ]
+        ]
+      }
+    ],
+    "pedestrianPaths": [
+      {
+        "id": "path_promenade_plaza",
+        "spaceA": "exterior_parking_promenade",
+        "spaceB": "exterior_plaza",
+        "points": [
+          [
+            143.5,
+            0.02,
+            100.0
+          ],
+          [
+            135.0,
+            0.02,
+            100.0
+          ],
+          [
+            100.0,
+            0.02,
+            100.0
+          ]
+        ],
+        "width": 2.0,
+        "accessible": true
+      },
+      {
+        "id": "path_accessible_parking_promenade",
+        "spaceA": "exterior_accessible_parking",
+        "spaceB": "exterior_parking_promenade",
+        "points": [
+          [
+            152.0,
+            0.06,
+            -29.5
+          ],
+          [
+            143.5,
+            0.06,
+            -29.5
+          ]
+        ],
+        "width": 2.0,
+        "accessible": true
+      },
+      {
+        "id": "path_parking_lot_promenade",
+        "spaceA": "exterior_parking_lot",
+        "spaceB": "exterior_parking_promenade",
+        "points": [
+          [
+            160.5,
+            0.06,
+            0.0
+          ],
+          [
+            143.5,
+            0.06,
+            0.0
+          ]
+        ],
+        "width": 2.0,
+        "accessible": true
+      },
+      {
+        "id": "path_plaza_forecourt",
+        "spaceA": "exterior_plaza",
+        "spaceB": "exterior_assembly",
+        "points": [
+          [
+            0.0,
+            0.05,
+            120.0
+          ],
+          [
+            0.0,
+            0.05,
+            140.0
+          ],
+          [
+            0.0,
+            0.05,
+            160.0
+          ],
+          [
+            0.0,
+            0.05,
+            190.0
+          ],
+          [
+            0.0,
+            0.05,
+            208.5
+          ]
+        ],
+        "width": 2.2,
+        "accessible": true
+      },
+      {
+        "id": "path_plaza_forest_trail",
+        "spaceA": "exterior_plaza",
+        "spaceB": "exterior_forest_trail",
+        "points": [
+          [
+            -125.0,
+            0.04,
+            -108.0
+          ],
+          [
+            -150.0,
+            0.04,
+            -105.0
+          ]
+        ],
+        "width": 2.0,
+        "accessible": true
+      }
+    ]
+  },
+  "lighting": [
+    {
+      "id": "light_exterior_roads",
+      "space": "exterior_plaza",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -250.0,
+            7.8,
+            179.85
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -170.0,
+            7.8,
+            179.85
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -60.0,
+            7.8,
+            179.85
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -20.0,
+            7.8,
+            179.85
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            60.0,
+            7.8,
+            200.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            180.0,
+            7.8,
+            200.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -220.0,
+            7.8,
+            -182.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -40.0,
+            7.8,
+            -182.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            60.0,
+            7.8,
+            -182.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            200.0,
+            7.8,
+            -182.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -112.85,
+            6.8,
+            128.2
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            112.85,
+            6.8,
+            128.2
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -40.0,
+            6.8,
+            139.95
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            40.0,
+            6.8,
+            139.95
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -40.0,
+            6.8,
+            144.05
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            40.0,
+            6.8,
+            144.05
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -8.0,
+            6.8,
+            143.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            8.0,
+            6.8,
+            143.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -145.45,
+            7.8,
+            120.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -145.45,
+            7.8,
+            40.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -145.45,
+            7.8,
+            -40.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -145.45,
+            7.8,
+            -110.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -40.0,
+            7.8,
+            -144.55
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            80.0,
+            7.8,
+            -144.55
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            210.0,
+            7.8,
+            -144.55
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            -86.85
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            -32.85
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            23.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            79.15
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            171.65,
+            6.8,
+            -82.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            171.65,
+            6.8,
+            72.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            191.65,
+            6.8,
+            -78.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            191.65,
+            6.8,
+            72.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            211.65,
+            6.8,
+            -82.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            211.65,
+            6.8,
+            72.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            233.35,
+            6.8,
+            -86.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            233.35,
+            6.8,
+            -24.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            233.35,
+            6.8,
+            28.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            233.35,
+            6.8,
+            88.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            291.55,
+            7.8,
+            120.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            291.55,
+            7.8,
+            -120.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -291.55,
+            7.8,
+            100.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -291.55,
+            7.8,
+            -100.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            20.85,
+            6.3,
+            204.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -20.85,
+            6.3,
+            204.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            0.0,
+            8.0,
+            136.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            -140.0,
+            8.0,
+            60.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_parking",
+      "space": "exterior_parking_lot",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            170.0,
+            9.0,
+            0.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            215.0,
+            9.0,
+            0.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            -88.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            -34.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            22.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            148.0,
+            6.8,
+            78.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_forest_trail",
+      "space": "exterior_forest_trail",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -154.0,
+            0.86,
+            -103.4
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -166.0,
+            0.86,
+            -106.6
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -190.0,
+            0.86,
+            -103.4
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -214.0,
+            0.86,
+            -95.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -242.0,
+            0.86,
+            -84.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -257.8,
+            0.86,
+            -60.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -248.0,
+            0.86,
+            -37.0
+          ],
+          "type": "fixture",
+          "solidGeometry": true
+        },
+        {
+          "position": [
+            -230.0,
+            3.0,
+            -95.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_assembly",
+      "space": "exterior_assembly",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            20.0,
+            4.15,
+            214.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_main_entrance",
+      "space": "main_access_hall",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            0.0,
+            5.2,
+            56.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            0.0,
+            5.2,
+            72.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_concourse",
+      "space": "concourse_ring",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            0.0,
+            4.3,
+            56.1
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            0.0,
+            4.3,
+            -56.1
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            74.6,
+            4.3,
+            0.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            -74.6,
+            4.3,
+            0.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_ticket",
+      "space": "ticket_hall",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -73.0,
+            3.5,
+            78.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_cafeteria",
+      "space": "cafeteria_dining",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -30.0,
+            4.0,
+            82.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_cafeteria_kitchen",
+      "space": "cafeteria_kitchen",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -35.0,
+            4.0,
+            96.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_boh",
+      "space": "boh_corridor",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -119.0,
+            3.8,
+            0.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_medical",
+      "space": "medical_e",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            30.0,
+            3.6,
+            -61.5
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_toilets",
+      "space": "wc_women_w1",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            -33.0,
+            3.6,
+            -61.5
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_vip_reception",
+      "space": "vip_reception",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            27.0,
+            4.5,
+            70.5
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_vip_restaurant",
+      "space": "vip_l1_restaurant",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            30.0,
+            10.5,
+            70.6
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_vip_lounge",
+      "space": "vip_l2_lounge",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            27.0,
+            18.0,
+            70.5
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_vip_service_core",
+      "space": "vip_service_l1",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            8.0,
+            14.0,
+            72.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_vip_stair_core",
+      "space": "vip_stair_l1",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            48.2,
+            12.0,
+            72.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_vip_plaza",
+      "space": "exterior_plaza",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            28.0,
+            4.2,
+            76.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_upper_tower",
+      "space": "upper_lift_ground",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            1.6,
+            5.4,
+            -73.0
+          ],
+          "type": "fixture",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            4.4,
+            9.4,
+            -70.2
+          ],
+          "type": "fixture",
+          "solidGeometry": false
+        }
+      ]
+    },
+    {
+      "id": "light_upper_concourse",
+      "space": "upper_concourse",
+      "required": true,
+      "nightReadable": true,
+      "fixtures": [
+        {
+          "position": [
+            0.0,
+            9.0,
+            -60.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            0.0,
+            9.0,
+            60.0
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            -30.0,
+            21.6,
+            42.5
+          ],
+          "type": "point",
+          "solidGeometry": false
+        },
+        {
+          "position": [
+            30.0,
+            21.6,
+            42.5
+          ],
+          "type": "point",
+          "solidGeometry": false
+        }
+      ]
+    }
+  ]
+}
