@@ -104,6 +104,27 @@ variation data instead of duplicating it.
   shape in `LEAF_CLUSTER` `params1.w` (`100*shapeCode + crownShape`) for tree
   layers; legacy callers with shape 0 keep the ellipsoid fallback.
 
+## Branch architecture and growth (Task 15)
+
+- `BotanicalBranchModel.hpp/.cpp` selects distinct species structural rules
+  (cork-oak broad irregular, holm-oak dense compact, olive twisted, stone-pine
+  umbrella, maritime-pine whorled apical, silver-birch drooping fine,
+  white-willow weeping, sweet-chestnut strong broad).
+- `BotanicalBranchLevel.hpp` (trunk/primary/secondary/tertiary/fine),
+  `BotanicalBranchLevelParameters.hpp`, `BotanicalBranchProfile.hpp/.cpp`
+  (species parameters, biological rule flags, life-stage scaling, JSON and
+  `applyToTreeParameters` mapping into existing branching/crown/trunk/growth
+  blocks only) and `BotanicalBranchCatalog.hpp/.cpp` (eight species).
+- `BotanicalBranchNode.hpp` compact hierarchy record; `BotanicalBranchEnvironment.hpp`
+  bounded light/wind/competition/slope/space/water/damage/pruning inputs;
+  `BotanicalBranchLod.hpp` close/medium/far detail levels.
+- `BotanicalBranchHierarchy.hpp/.cpp` deterministically builds the hierarchy
+  with stable path-derived node identities, parent-attached start points,
+  tapered radii, curved bends, health/dead/broken states, species-specific
+  branching/crown rules and environment response. It exposes
+  `toSegments()` (existing SDF `TreeSegment` contract), foliage attachment
+  ids/capacities and `prunedForLod()` preserving ids and positions.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -125,3 +146,10 @@ deferred until the shared app lock is released.
 deterministic distribution, stable IDs under LOD/caps and a CPU benchmark. The
 leaf SDF shader was also compiled in isolation with `glslc`; GPU visual/perf
 capture remains deferred.
+
+`scripts/test_botanical_branches.sh` runs `tests/botanical_branch_test.cpp`
+covering the eight species architectures, hierarchy validity, deterministic
+generation, identity continuity across life stages, environment/damage
+response, foliage attachment, LOD subsets, SDF segment compatibility, profile
+serialization and a CPU benchmark. Visual silhouette/GPU validation is
+deferred until the app lock is released.

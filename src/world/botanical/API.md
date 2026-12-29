@@ -144,6 +144,36 @@
   (`botanicalLeafWidth`, `botanicalLeafMargin`, `botanicalLeafSdf`,
   `botanicalLeafVeinColor`, `botanicalLeafSurfaceColor`).
 
+## Branch architecture (Task 15)
+
+- `enum class BotanicalBranchModel` — `Generic`, `CorkOakBroadIrregular`,
+  `HolmOakDenseCompact`, `OliveTwistedIndividual`, `StonePineUmbrella`,
+  `MaritimePineWhorledApical`, `SilverBirchDroopingFine`,
+  `WhiteWillowWeeping`, `SweetChestnutStrongBroad`, `Count`.
+- `enum class BotanicalBranchLevel` — `Trunk`, `Primary`, `Secondary`,
+  `Tertiary`, `Fine`, `Count`; `botanicalBranchLevelName/Key/FromKey`.
+- `enum class BotanicalBranchLod` — `Close`, `Medium`, `Far`, `Count`.
+- `struct BotanicalBranchLevelParameters` — `length`, `radiusRatio`, `taper`,
+  `curvature`, `angleDeg`, `angleVariationDeg`, `azimuthJitterDeg`, `droop`,
+  `attachmentMin`, `attachmentMax`, `upwardBias`, `children`, `emergenceAge`.
+- `struct BotanicalBranchProfile` — identity/legacy/model, trunk/crown dims,
+  apicalDominance, axillaryBranching, whorled, whorlSize, whorlSpacing,
+  plagiotropic, acrotony, basitony, suppression, lightResponse,
+  waterResponse, droopResponse, twist, knots, maxTotalNodes,
+  stageOverallScale[5], levels[5]; `validate`, `applyToTreeParameters`,
+  `toJson`, `fromJson`.
+- `class BotanicalBranchCatalog` — `profiles()`, `find(id)`, `profileFor(id)`,
+  `validateAll`.
+- `struct BotanicalBranchNode` — stable `id`, `parentId`, `level`, start/end/
+  bend, baseRadius/tipRadius, length, attachment, health, foliageCapacity,
+  dead/broken/foliageAttachment flags.
+- `struct BotanicalBranchEnvironment` — lightExposure, windExposure,
+  competition, slope, availableSpace, waterAvailability, damage, pruning.
+- `class BotanicalBranchHierarchy` — `nodes`,
+  `static generate(profile, seed, ageStage, environment = {})`,
+  `toSegments()`, `foliageAttachmentNodeIds()`, `prunedForLod(lod)`,
+  `validate(error)`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:
