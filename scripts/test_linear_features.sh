@@ -58,6 +58,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
     src/world/worldgen/WorldGenesisConfig.cpp \
     src/world/worldgen/WorldGenerationQuality.cpp \
     src/world/worldgen/WorldGenerationConfig.cpp \
+    src/world/insects/InsectEcologyConfig.cpp \
     src/world/ecology/EcologicalEvolutionConfig.cpp \
     src/world/hydrology/HydrologyEvolutionConfig.cpp \
     src/world/hydrology/HydrologyLandscapePreset.cpp \

@@ -71,6 +71,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/wildlife/WildlifeWorld.cpp \
     src/world/wildlife/WildlifeRenderSnapshot.cpp \
     src/world/wildlife/WildlifeDebugMap.cpp \
+    src/world/insects/InsectEcologyConfig.cpp \
+    src/world/insects/InvertebrateSpeciesProfile.cpp \
+    src/world/insects/InvertebrateSpeciesCatalog.cpp \
+    src/world/insects/InsectEcologyWorld.cpp \
+    src/world/insects/InsectRenderSnapshot.cpp \
+    src/world/insects/InsectDebugMap.cpp \
     src/world/environment/SurfaceFormationConfig.cpp \
     src/world/environment/SurfaceFormationField.cpp \
     src/world/erosion/ErosionConfig.cpp \
