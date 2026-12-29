@@ -110,3 +110,15 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
   previews use `refreshEcologicalDebugMap()` (12 `EcologicalDebugChannel`
   values). Buttons include pause/resume/step/reset/focus-at-sample; Apply /
   Regenerate publishes a new renderer snapshot.
+
+
+## Phase 15 wildlife additions
+
+- `void setWildlifeWorld(std::shared_ptr<WildlifeWorld>)` /
+  `wildlifeWorld()` — active Phase 15 persistent wildlife simulation owner for
+  inspection/runtime controls/accelerated observation (renderer consumes the
+  immutable snapshot).
+- Phase 15 controls are drawn by `drawWildlifeControls(bool&)`; cached
+  previews use `refreshWildlifeDebugMap()` (12 `WildlifeDebugChannel` values).
+  Buttons include focus/reset/pause/resume/step/advance 1 or 5 years; Apply /
+  Regenerate publishes a new renderer snapshot.

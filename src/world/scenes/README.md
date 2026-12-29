@@ -95,6 +95,15 @@ Phase 6 erosion, applies dynamic surface deltas to geotime strata, exposes
 `hydrologicalEvolvedSurface()` and passes the provider into environment/
 surface formation fields.
 
+Phase 15: `OpenWorldTerrainSettings::wildlife` (`WildlifeConfig`, default
+disabled, `terrainConfiguration.wildlife` JSON codec and
+`toWorldGenerationConfig()` forwarding); `OpenWorldTerrain` builds the
+persistent wildlife world via World Genesis Stage G or the legacy loader after
+the optional ecological world and before placement, exposes `wildlifeWorld()`
+and `wildlifeRenderSnapshot()`, and `SceneContentBuilder`/
+`SceneDocumentScene` forward both getters to `MyApp`/widget. See
+`docs/specs/wildlife-ecosystem-simulation.md`.
+
 Phase 14: `OpenWorldTerrainSettings::ecologicalEvolution`
 (`EcologicalEvolutionConfig`, default disabled, `terrainConfiguration.
 ecologicalEvolution` JSON codec and `toWorldGenerationConfig()` forwarding);

@@ -223,3 +223,13 @@ on other scenes) and carries `SceneContentBuilder::ecologicalRenderSnapshot()`
 through `PendingRaymarchSamples` into `buildVegetationSamples` for the
 background grass/SDF placement job. No per-frame ecological simulation or GPU
 allocation is added.
+
+
+Phase 15: `MyApp` forwards the active Open World builder's `wildlifeWorld()`
+to `OpenWorldTerrainWidget::setWildlifeWorld()` (cleared for other scenes),
+steps the persistent wildlife world from a bounded runtime accumulator
+(`deltaTime * simulationSpeed * runtimeTimeScale`, max 2 steps/frame), rebuilds
+an immutable snapshot when `stateRevision()` changes, and calls
+`WildlifeRenderer::build()` into a reusable shared `DynamicSdfBodyGpu` vector.
+The existing dynamic-SDF override selects wildlife bodies only when no brick
+text/human character override is active; no new GPU pass/allocation is added.

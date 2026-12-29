@@ -199,3 +199,18 @@ regeneration/mortality/structural readout, pause/resume/step/reset/focus
 controls, world X/Z sample and nearest-organism inspection and a 12-channel
 cached CPU debug map. Driven by `OpenWorldTerrainWidget::setEcologicalWorld()`;
 no new GPU preview/texture.
+
+
+Phase 15 **Persistent Wildlife and Animal Ecosystem** section (additive to the
+Open World panel): enable, initial simulation warm-up years, runtime time
+scale/speed, population density and individual/cohort/group caps, movement/
+reproduction/predator-prey/migration toggles, perception quality, render
+quality, near/far LOD distances, body cap, climate response/forcing/drought,
+hierarchical radii/focus center, species mask and per-species population
+scales; applied world ID/region/time/count/group/carcass/health/energy/hunger/
+hydration/births/deaths/predation/starvation/dehydration/age/disease/matings/
+migrations/region metrics, focus/reset/pause/resume/step/advance 1/5 years
+controls, world X/Z sample and nearest-animal inspection (species/age/health/
+energy/hunger/hydration/behaviour/group/environment), and a 12-channel cached
+CPU debug map. Driven by `OpenWorldTerrainWidget::setWildlifeWorld()`; no new
+GPU preview/texture.

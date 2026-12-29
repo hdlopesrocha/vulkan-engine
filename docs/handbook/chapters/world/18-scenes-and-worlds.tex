@@ -1975,6 +1975,126 @@ snapshot forest instances; disabled-parity Classic reproduces the previous 78
 instances with zero validation errors. Full details and limitations are in
 \fpath{docs/reports/persistent_living_worlds.tex}.
 
+\subsection{Persistent wildlife and animal ecosystem (Phase 15)}
+\input{figures/tikz/wildlife-ecosystem.tex}
+The Phase 15 Vulkan-free extension in \fpath{src/world/wildlife/} adds a
+persistent animal ecosystem independent of rendering, visibility, unloaded
+regions and GPU lifetime. \code{WildlifeSpeciesProfile} (13 sanitized
+representative profiles covering herbivore/carnivore/omnivore/insectivore/
+bird/small-mammal/large-mammal/reptile-amphibian categories) is data-driven
+and sanitized: body/lifespan/growth/maturity/gestation/offspring/cooldown,
+normalized diet fractions and food/water/energy requirements, climate/moisture/
+elevation/slope/cover/water tolerances, swim/climb/fly and locomotion traits,
+vision/hearing/smell/threat/food/group perception ranges and update interval,
+social sizes/cohesion/separation/alignment/alarm/defence, predator/prey ids and
+hunt success/energy/timeout/escape/injury traits, home range/territory/
+dispersal/migration season/distance/stress trigger, seed dispersal/pollination/
+rooting/nutrient/aquatic forage/density traits and procedural visual styles.
+\code{WildlifeConfig} (default disabled, \code{terrainConfiguration.wildlife})
+owns seed, resolution/region size, time step/warm-up/runtime scale/speed,
+population density/caps, hierarchy radii/focus, movement/reproduction/
+predator-prey/migration toggles, perception/render quality, LOD distances/body
+cap, climate forcing/drought, species mask and per-species population scales.
+
+\paragraph{Persistent state and deterministic behavior.}
+\code{WildlifeWorld} owns stable-ID \code{WildlifeAnimal} individuals
+(detailed regions), \code{WildlifeCohort} aggregates (cohort/statistical
+regions), persistent \code{WildlifeGroup} herds/flocks/packs/colonies,
+\code{WildlifeCarcass} records, \code{WildlifeMigrationRoute} waypoints,
+disturbance history, region representation/loaded flags and checkpoints.
+Needs (health/energy/hydration/hunger/stress/fear/reproductive maturity/
+cooldown/gestation) evolve with activity, life stage and species metabolic
+scaling; deterministic hash hazards model disease/injury/age mortality and
+starvation/dehydration create persistent carcasses. A deterministic
+hierarchical utility policy with hysteresis selects among 22 behaviors (idle,
+walk, run, graze, browse, hunt, stalk, drink, rest, sleep, feed offspring,
+search food, seek shelter, escape, follow group, defend territory, court, mate,
+migrate, explore, investigate, scavenge). Threat/defence/escape and active-hunt
+continuation precede needs/foraging/shelter/migration/social/idle decisions;
+stationary behaviors normalize velocity to zero. No mutable global RNG exists:
+all choices hash world seed, animal/cohort id, region, species, subsystem and
+step.
+
+\paragraph{Terrain-aware navigation and social/predator interactions.}
+Movement uses continuous position/heading/speed/acceleration/turn limits with
+documented coarse-step motion compression (\code{kMotionSecondsPerYear = 250})
+and bounded per-step displacement/substeps. Each substep samples the existing
+\code{EnvironmentalField} and rejects candidates exceeding species
+\code{maxSlope} (1.8$\times$ for climbing), non-climber normal limits,
+non-swimmer water bodies, deep/flooded water; flyers ignore ground slope;
+climbers/swimmers traverse where flags allow; positions clamp to bounds and
+elevation/normal track sampled terrain. Social groups form and maintain
+cohesion/separation/alignment/leader/alarm through local \code{WildlifeSpatialGrid}
+neighbourhood queries only; parent-offspring identity persists with juvenile
+following. Predators detect prey within species vision/food ranges scaled by
+\code{perceptionQuality}, stalk/hunt/abandon deterministically from capability,
+distance, energy, prey condition/age/cover, group defence/defending behavior
+and speed edge; outcomes include kills with persistent carcasses, prey escape/
+group alarm, predator injury and scavenging/consumption of carcasses.
+
+\paragraph{Ecological feedback, reproduction, migration and hierarchy.}
+Forage is derived from actual \code{EcologicalSample} per-layer living biomass
+(extended in Phase 15 with grass/ground/shrub/canopy biomass and soil
+disturbance) with bounded environmental fallback. Feeding demands are
+converted to the coarse ecological biomass scale
+(\code{kForageScale = 0.01}), aggregated per ecological cell and applied once
+per step through \code{EcologicalWorld::applyAnimalImpact()}: bounded grazing/
+browsing removal, seed/pollination seed-bank deposits, nutrient/litter and
+rooting soil disturbance; no terrain SDF mutation or per-animal SDF update.
+Mature healthy fed animals mate/gestate/birth bounded by carrying room;
+offspring follow mothers and grow through Juvenile/Subadult/Adult/Senior;
+global species carrying capacity suppresses reproduction and cohort dynamics
+regulate births/deaths/predation/recovery. Migration routes move animals
+continuously across region boundaries preserving identity/state without
+teleporting. Detailed$\leftrightarrow$cohort/statistical conversions preserve
+counts/total biomass and age-bin mass; unloaded regions continue evolving
+without rendering; \code{setDetailFocus()}/\code{setRegionLoaded()} convert
+regions. Climate forcing/season/disturbance events (drought/mortality/
+windthrow/fire/generic) alter stress, hydration, shelter/migration activity and
+mortality deterministically.
+
+\paragraph{Renderer, Open World/World Genesis/UI and persistence.}
+\code{WildlifeWorld::createRenderSnapshot()} publishes immutable
+\code{WildlifeRenderSnapshot} (individuals + aggregate markers, stable IDs,
+pose/needs/LOD/render settings). \code{src/render/passes/wildlife/
+WildlifeRenderer} culls by frustum, selects near/mid/far LOD by distance and
+quality, orders/batches detailed then aggregate animals, builds procedural
+capsule/ellipsoid poses (torso/neck/head/ears/antlers/horns/tail/limbs with
+gait only while moving/wings/resting/grazing/alert/flying), caches poses by
+stable id/signature and enforces the shared body cap into the existing
+\code{DynamicSdfBodyGpu} override used by \code{OctreeRaymarchRenderer}; no new
+pass/binding/texture/per-animal GPU allocation. World Genesis Stage G builds
+wildlife after the optional ecological world with stage seed stream 2, hash/
+invalidation/cache/cancel/memory; legacy \code{OpenWorldTerrain} runs the same
+pass before placement; \code{OpenWorldTerrainSettings}/\code{SceneContentBuilder}/
+\code{SceneDocumentScene}/\code{OpenWorldTerrainWidget}/\code{MyApp} forward
+config/world/snapshot and provide controls, applied metrics, focus/reset/pause/
+resume/step/advance 1/5 years, sample/nearest-animal inspection and 12-channel
+CPU debug maps (positions, directions, home ranges, herd/flock boundaries,
+migration routes, perception, food/habitat/water, predator-prey, density,
+health/energy). \code{MyApp::updateWildlifeRuntime()} steps from a bounded
+accumulator (max 2 steps/frame), refreshes the snapshot on state-revision change
+and builds shared dynamic-SDF bodies. Versioned JSON serialization
+(\code{version: 1}) stores config/world-id/time/counters/climate forcing/region
+representation/all persistent entities; derived caches/metrics/snapshots are
+excluded; checkpoints/reset/replay/pause/cancel/progress are supported (the
+coupled ecological substrate is external and not rewound by a wildlife
+checkpoint).
+
+\paragraph{Limitations.}
+Biological rates/probabilities/habitat responses are deterministic
+approximations, not calibrated eco-physiology; the catalogue has 13
+representative profiles; navigation is local terrain sampling, not navmesh/
+flow-field pathfinding or volumetric cliff collision; feeding/soil impacts are
+bounded per-cell aggregates; cohort expansion reconstructs deterministic
+individuals; rendering is procedural dynamic-SDF primitives (no skinned meshes)
+with simplified far LOD/aggregate markers; Phase 7 geological material
+formation remains absent. See
+\fpath{docs/specs/wildlife-ecosystem-simulation.md},
+\fpath{docs/reports/wildlife_ecosystem_simulation.tex},
+\fpath{src/world/wildlife/README.md} and
+\fpath{src/render/passes/wildlife/README.md}.
+
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
 \code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM

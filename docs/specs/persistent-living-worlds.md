@@ -356,3 +356,15 @@ material formation remains absent. Natural extensions include per-cell organism
 lists for larger individual budgets, calibrated trait sets, spatially explicit
 seed/animal movement, full dead-tree render variants, and optional persistent
 project-level save bundles.
+
+## Phase 15 extensions
+
+Phase 15 adds `EcologicalAnimalImpact` and
+`EcologicalWorld::applyAnimalImpact(x, z, impact)` for bounded per-cell animal
+grazing/browsing removal from actual local biomass, seed/pollination seed-bank
+deposits, nutrient/litter additions and soil disturbance, plus per-layer living
+biomass (`grassBiomassKg`, `groundCoverBiomassKg`, `shrubBiomassKg`,
+`canopyBiomassKg`) and `soilDisturbance` in `EcologicalSample`. A regional
+derived-rebuild bug was fixed so an uninitialized-array reset recomputes the
+whole grid rather than leaving cells outside the local edit region zeroed.
+Wildlife consumes these fields through `docs/specs/wildlife-ecosystem-simulation.md`.

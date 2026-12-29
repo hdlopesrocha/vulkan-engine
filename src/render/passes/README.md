@@ -25,4 +25,5 @@ Per-subsystem render passes (water, solid, video, sdf, sky, tree, vegetation, oc
 | `volumetric/` | [Shadow-aware volumetric sunlight / crepuscular-ray pass](volumetric/README.md). |
 | `weather/` | Sparse world-space surface-water + GPU-rain compute service (`SurfaceWaterSim`: persistent SSBOs, four compute pipelines, Synchronization2 barriers). See [`weather/README.md`](weather/README.md). |
 | `water/` | Submodule. |
+| `wildlife/` | [CPU wildlife renderer/batcher](wildlife/README.md): procedural capsule/ellipsoid animal poses, species/representation batching, distance/quality LOD, frustum culling, stable-id pose cache and shared dynamic-SDF body cap; no new GPU pass/resources. |
 | `wind/` | Submodule. |

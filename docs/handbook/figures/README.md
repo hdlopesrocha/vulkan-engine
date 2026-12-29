@@ -38,6 +38,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `climate-weather-seasonal.tex` | Phase 8 spatial climate/weather/seasonal model: ClimateField bake + O(1) queries, existing weather mapping, hydrology/vegetation/field integration and SkyUniform snow/wetness reuse. | 18 |
 | `geological-time-machine.tex` | Phase 12 geological time machine: timeline/events/schedule, state/strata/folds/faults/glacial/coastal/volcanic + existing ErosionField delegation, conservative SDF surface/serialization/providers, World Genesis Stage E/legacy Open World/widget/debug/cross-section. | 18 |
 | `dynamic-hydrological-landscapes.tex` | Phase 13 dynamic hydrological landscapes: config/presets/existing inputs, river migration/cutoffs/oxbows, floods/levees/soil, conserved grain-sorted sediment/provenance, incision/waterfalls, lakes/groundwater/wetlands, deltas/coastal redistribution, conservative SDF wrapper, providers, World Genesis/legacy/UI/debug. | 18 |
+| `wildlife-ecosystem.tex` | Phase 15 persistent wildlife and animal ecosystem: data-driven species profiles + environmental/ecological inputs, persistent individual/cohort/group/carcass/route state, deterministic needs/behavior/navigation/social/predation/feeding/reproduction/migration, metrics/debug maps and immutable snapshot through CPU batcher to existing shared dynamic-SDF bodies. | 18 |
 | `persistent-living-worlds.tex` | Phase 14 persistent living worlds: config/inputs, persistent individual/cohort state, deterministic growth/competition/dispersal/regeneration/mortality/decomposition/disturbance/succession, metrics/IDs/checkpoints, immutable render snapshot and existing tree/grass/SDF placement. | 18 |
 | `landscape-evolution-erosion.tex` | Phase 6 landscape evolution: deterministic hydraulic/thermal/weathering/sediment/deposition flow, preserved original/evolved heights and ErodedTerrainSurface conservative SDF wrapper. | 18 |
 | `weather-pipeline.tex` | Scene-environment weather inputs and output blocks. | 19 |
@@ -64,6 +65,7 @@ outputs is kept next to its PDF/PNG.
 | `forest-scaling.png` | the archived forest-scaling measurement tables recorded in `generate_charts.py`. | 21 |
 | `hydrological-evolution.png` | the archived Phase 13 CPU benchmark tables recorded in `generate_charts.py` (six presets on 8,192 m at 128 m/8 steps and 128/64/32 m resolution sweep). | 25 |
 | `persistent-living-worlds.png` | the archived Phase 14 CPU benchmark tables recorded in `generate_charts.py` (512/1024/2048 m scaling at 64 m/120 yr/8 steps and detailed vs hierarchical representation). | 25 |
+| `wildlife-ecosystem.png` | the Phase 15 CPU benchmark values recorded in `generate_charts.py` (hierarchical/flat 2048 m, dense hierarchical 4096 m and ecology-coupled 512 m step/memory and renderer build/cached pose reuse). | 25 |
 
 ## `figures/generated/`
 

@@ -22,6 +22,7 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 | `climate/` | Optional Phase 8 deterministic spatial `ClimateField`, terrain orography/wind/moisture/snow/season queries, presets and config/codec. |
 | [`worldgen/`](worldgen/README.md) | Optional Phase 11 integrated world-generation coordinator: `WorldGenerationStage` dependency DAG, `WorldGenesisConfig`/`WorldGenerationConfig`, deterministic stage streams, `WorldIdentity`/`WorldGenerationManifest`, `WorldGenerationCache`, selective/regional regeneration, chunk sampler, debug channels and `WorldGenerationData` over existing terrain/environment/climate/hydrology/erosion/surface/ecosystem/linear/vegetation systems. |
 | [`ecosystem/`](ecosystem/README.md) | Optional Phase 10 deterministic CPU `EcosystemField`: species profiles/niches, competition, succession, disturbance/recovery, forest structure/floor, root/soil outputs, continuous biomes and placement-debug queries; Phase 14 adds life-history traits to the immutable species profiles. |
+| [`wildlife/`](wildlife/README.md) | Optional Phase 15 persistent wildlife/animal ecosystem: `WildlifeWorld` (data-driven species profiles/catalogue, needs-driven deterministic behaviors, terrain-aware navigation, social groups, predator-prey dynamics, bounded feeding/seed/nutrient ecological feedback, reproduction/regulation, migration/region transfers, hierarchical individuals/cohorts, checkpoints/serialization, metrics/snapshots, 12-channel CPU debug maps), default-disabled `WildlifeConfig` (`terrainConfiguration.wildlife`) and `WildlifeRenderSnapshot`; paired with `src/render/passes/wildlife/WildlifeRenderer` for shared dynamic-SDF body batching. |
 | [`ecology/`](ecology/README.md) | Optional Phase 14 persistent living worlds/long-term ecological evolution: `EcologicalWorld` (individual trees/shrubs + cohorts, growth/stress/competition, deterministic dispersal/regeneration, mortality/deadwood/litter/decomposition/recycling, climate/disturbance response, emergent succession, hierarchical representation, metrics/cache, incremental region refresh, versioned serialization/checkpoints/replay, stable world/region IDs), immutable `EcologicalRenderSnapshot`, configuration/codec and 12-channel CPU debug maps. |
 | `erosion/` | Optional Phase 6 `ErosionField` hydraulic/thermal/weathering/sediment solver and `ErodedTerrainSurface` conservative wrapper. |
 | [`hydrology/`](hydrology/README.md) | Optional Phase 5 terrain-aware hydrology routing/rivers/lakes/wetlands, water stamping and road interaction, extended with Phase 13 deterministic dynamic river/flood/sediment/lake/wetland/delta/waterfall evolution and conservative `HydrologyEvolvedTerrainSurface`. |
@@ -76,3 +77,16 @@ immutable snapshot; default-off preserves prior behavior. `ecosystem/` extends
 `worldgen/` Stage G and legacy Open World create/simulate the world and
 snapshot; `trees/`/`scenes/`/`app/`/`ui/` consume and expose it. See
 [`docs/specs/persistent-living-worlds.md`](../../docs/specs/persistent-living-worlds.md).
+
+
+## Phase 15 persistent wildlife and animal ecosystem
+
+[`wildlife/`](wildlife/README.md) adds the optional Vulkan-free persistent
+wildlife/animal ecosystem module (`WildlifeWorld`, `WildlifeConfig`,
+`WildlifeSpeciesCatalog`, `WildlifeRenderSnapshot`, `WildlifeDebugMap`).
+It reuses `EnvironmentalField`/`ClimateField`/`HydrologyField` and optional
+`EcologicalWorld` resources/`applyAnimalImpact()`, persists individuals/cohorts/
+groups/carcasses/routes/hierarchical regions with deterministic hashed streams,
+and is rendered through the existing shared dynamic-SDF body override without
+new GPU resources. Default disabled preserves exact legacy behaviour; see
+[`docs/specs/wildlife-ecosystem-simulation.md`](../../docs/specs/wildlife-ecosystem-simulation.md).

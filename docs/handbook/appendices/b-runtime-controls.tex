@@ -437,3 +437,17 @@ coverage, B ripple. Validation/benchmark scripts: \fpath{scripts/test_weather_wa
 \fpath{scripts/bench_weather_water.sh}. Thunder audio is enabled by
 \code{PrecipitationSettings::thunderAudioEnabled} and plays
 \fpath{assets/weather/thunder.wav}.
+
+
+\subsection*{Wildlife runtime and verification controls (Phase 15)}
+\code{OpenWorldTerrainWidget} exposes the Persistent Wildlife and Animal
+Ecosystem section (enable/warm-up/runtime scale/speed, density/caps,
+movement/reproduction/predator-prey/migration toggles, perception/render
+quality, LOD/body cap, climate response/forcing/drought, hierarchy radii/focus,
+species mask/per-species scales, applied metrics, focus/reset/pause/resume/
+step/advance 1/5 years, sample/nearest-animal inspection and 12-channel CPU
+debug map). Runtime stepping uses the configured \code{simulationSpeed} and
+\code{runtimeTimeScale} with a bounded two-step-per-frame accumulator; no new
+environment variable is introduced. Headless Maximum-quality verification uses
+the existing \code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_SCENE=...}
+and \code{VULKAN_BENCH_EXIT_AFTER=3} controls.

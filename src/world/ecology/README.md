@@ -30,7 +30,8 @@ existing Open World/World Genesis behavior remains unchanged.
 | `EcologicalCohort.hpp` | Aggregated cohort state for ground cover/distant cells: stable ID, species, cell, count/dead count, age/height spreads, mean canopy/biomass, health/stress/mortality/disturbance and deadwood pools. |
 | `EcologicalDisturbanceEvent.hpp` | Common deterministic disturbance event interface (type, center/radius, intensity, start/duration, seed, applied) over existing `EcosystemDisturbanceType` (mortality/windthrow/drought/optional fire). |
 | `EcologicalDisturbanceRecord.hpp` | Compact persistent history record (event ID/type/time/center/radius/intensity, affected organisms/cohorts, killed biomass). |
-| `EcologicalSample.hpp` | O(1) inspection sample: environment, biomass/carbon/canopy/height/mean age, health/stress, deadwood/litter/seed bank/regeneration/mortality/richness/biodiversity/structure/succession, counts, representation, species abundance and structural coverage. |
+| `EcologicalSample.hpp` | O(1) inspection sample: environment, biomass/carbon/canopy/height/mean age, health/stress, deadwood/litter/seed bank/regeneration/mortality/richness/biodiversity/structure/succession, counts, representation, species abundance, structural coverage, per-layer living biomass (`grassBiomassKg`, `groundCoverBiomassKg`, `shrubBiomassKg`, `canopyBiomassKg`; Phase 15 wildlife resource queries) and bounded `soilDisturbance`. |
+| `EcologicalAnimalImpact.hpp` | Phase 15 bounded animal-impact record (graze/browse demand, seed deposit/species, nutrient/litter deposit, soil disturbance, pollination boost) consumed by `EcologicalWorld::applyAnimalImpact()`. |
 | `EcologicalMetrics.hpp` | Spatial-scale metrics: species counts/relative abundance, richness/Shannon/evenness, biomass/carbon/canopy, age and biomass-age distributions, structural-layer biomass distribution, canopy/understory biomass fractions, deadwood/litter, regeneration/mortality/ratio, habitat diversity, structural complexity and stability. |
 | `EcologicalProgress.hpp` | Cooperative progress/cancellation/pause snapshot. |
 | `EcologicalCheckpoint.hpp` | Named bounded checkpoint record storing versioned serialized state, time and step. |
@@ -70,6 +71,15 @@ existing Open World/World Genesis behavior remains unchanged.
   snapshot ground-cover density/placement multiplier, tint, species and seed
   feed the existing bucket/SDF grass path; no new renderer or per-organism GPU
   allocation is introduced.
+- **Phase 15 wildlife coupling:** `EcologicalWorld::applyAnimalImpact(x, z,
+  impact)` applies bounded local grazing/browsing removal to actual living
+  ground/woody organisms and cohorts, seed/pollination seed-bank additions,
+  nutrient/litter deposits and soil disturbance in one ecological cell, then
+  refreshes only the affected 3x3 derived region. `EcologicalSample` exposes
+  per-layer living biomass and soil disturbance so `WildlifeWorld` samples
+  actual local resources. A regional derived-rebuild bug where an
+  uninitialized-array reset could zero cells outside the requested local region
+  was fixed so full resets always recompute the whole grid.
 - **Open World widget:** `OpenWorldTerrainWidget` exposes enable, preset,
   initial condition, time span/step/max steps, resolution, speed, growth,
   regeneration, environmental stress, population density, disturbance type/

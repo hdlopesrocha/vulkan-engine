@@ -104,7 +104,11 @@ cohorts `[64, 120000]`; invalid enums are repaired; fire requires
 - `EcologicalDisturbanceRecord`: `id`, `type`, `timeYears`, `center`,
   `radiusMeters`, `intensity`, `affectedOrganisms`, `affectedCohorts`,
   `killedBiomassKg`.
-- `EcologicalSample` (`EcologicalSample.hpp`): environment fields,
+- `EcologicalSample` (`EcologicalSample.hpp`): includes Phase 15
+  `grassBiomassKg`, `groundCoverBiomassKg`, `shrubBiomassKg`,
+  `canopyBiomassKg` (living per-layer biomass in the cell) and
+  `soilDisturbance` (bounded accumulated rooting/burrowing/disturbance value).
+  Original fields: environment fields,
   `totalBiomassKg`, `totalCarbonKg`, `canopyCoverage`,
   `canopyHeightMeters`, `meanAgeYears`, `understoryLight`, `meanHealth`,
   `meanStress`, `deadwoodKg`, `litterKg`, `soilNutrient`, `seedBank`,
@@ -157,6 +161,27 @@ Bilinear queries are clamped to bounds; tree family `0..2`; `sampleGroundCover`
 returns density/placement multiplier, foliage tint, dominant species and
 understory light. Snapshot arrays are immutable after publication and never
 own simulation state.
+
+## Phase 15 animal impact extension
+
+```cpp
+struct EcologicalAnimalImpact {
+    float grazeDemandKg = 0.0f;
+    float browseDemandKg = 0.0f;
+    float seedDepositAmount = 0.0f;
+    int seedSpeciesIndex = -1;
+    float nutrientDepositKg = 0.0f;
+    float soilDisturbance = 0.0f;
+    float pollinationBoost = 0.0f;
+    float litterDepositKg = 0.0f;
+};
+```
+
+- `float EcologicalWorld::applyAnimalImpact(float x, float z, const EcologicalAnimalImpact& impact);`
+  — bounded per-cell grazing/browsing removal from actual local biomass,
+  seed/pollination seed-bank deposits, nutrient/litter additions and soil
+  disturbance; refreshes only the affected derived region; returns consumed
+  biomass.
 
 ## `EcologicalWorld.hpp/.cpp`
 

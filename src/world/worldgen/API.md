@@ -256,3 +256,18 @@ Definitions live under `src/world/environment/`:
   environment/surface/ecosystem inputs, creates the immutable snapshot,
   forwards the cancellation token, maps cancelled/failed runs to failed stages,
   and restores both outputs on cached-stage reuse.
+
+
+## Phase 15 additions
+
+- `WorldGenerationConfig` adds `WildlifeConfig wildlife;` (JSON
+  `wildlife`, Stage G config hash, effective seed stream 2, quality-scaled
+  resolution 8--256 m, enabled only with Stage G).
+- `WorldGenerationData` adds `std::shared_ptr<WildlifeWorld> wildlifeWorld;`
+  and `std::shared_ptr<const WildlifeRenderSnapshot> wildlifeRenderSnapshot;`
+  plus memory accounting.
+- `WorldGenerationCoordinator` Stage G builds the Phase 10 ecosystem field and
+  optional `EcologicalWorld`, then initializes `WildlifeWorld` with
+  environment/surface/ecology inputs and runs optional warm-up years with the
+  cancellation token, creates the immutable snapshot, and reuses cached outputs
+  when the stage hash/config is unchanged.

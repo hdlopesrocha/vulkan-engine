@@ -358,3 +358,9 @@ Thank you Android Jones ;-)
 Thanks to you, that read this, if you have suggestions and new ideas, feel free to enter in contact with me.
 
 If you love what you do, you don't get tired.
+
+Phase 15 adds an optional persistent wildlife and animal ecosystem simulation
+(`src/world/wildlife/` + `src/render/passes/wildlife/`) integrated with Open
+World/World Genesis and existing ecological/environmental fields; see
+`docs/specs/wildlife-ecosystem-simulation.md` and
+`docs/reports/wildlife_ecosystem_simulation.tex`.

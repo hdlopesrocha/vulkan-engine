@@ -464,12 +464,50 @@ def chart_persistent_living_worlds() -> None:
     save(fig, "persistent-living-worlds.png")
 
 
+
+def chart_wildlife_ecosystem() -> None:
+    """Phase 15 CPU benchmark (persistent wildlife/animal ecosystem)."""
+    cases = ["Hier.\n2048 m", "Flat\n2048 m", "Dense\n4096 m", "Eco\n512 m"]
+    step_ms = [2.185, 10.344, 9.029, 0.767]
+    memory_mib = [232229 / 1048576.0, 773405 / 1048576.0,
+                  682845 / 1048576.0, 42407 / 1048576.0]
+    render_ms = [0.049, 0.024, 0.137, 0.009]
+    reuse_ms = [0.012, 0.012, 0.055, 0.001]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.7))
+    x = np.arange(len(cases))
+    ax1.bar(x - 0.18, step_ms, width=0.36, color=BLUE,
+            label="step (ms)")
+    ax1.set_xticks(x, cases)
+    ax1.set_ylabel("Simulation step (ms)")
+    ax1.set_ylim(0, 12.5)
+    ax1b = ax1.twinx()
+    ax1b.bar(x + 0.18, memory_mib, width=0.36, color=ORANGE,
+             label="state memory (MiB)")
+    ax1b.set_ylabel("Memory (MiB)")
+    ax1b.grid(False)
+    ax1.set_title("Wildlife CPU scaling (6/6/6/12 steps)")
+    ax2.bar(x - 0.18, render_ms, width=0.36, color=GREEN,
+            label="renderer build (ms)")
+    ax2.bar(x + 0.18, reuse_ms, width=0.36, color=CYAN,
+            label="cached pose reuse (ms)")
+    ax2.set_xticks(x, cases)
+    ax2.set_ylabel("Renderer CPU time (ms)")
+    ax2.set_title("Snapshot batching / pose cache")
+    l1, lb1 = ax1.get_legend_handles_labels()
+    l2, lb2 = ax1b.get_legend_handles_labels()
+    ax1.legend(l1 + l2, lb1 + lb2, fontsize=7, loc="upper right")
+    l3, lb3 = ax2.get_legend_handles_labels()
+    ax2.legend(l3, lb3, fontsize=7, loc="upper right")
+    save(fig, "wildlife-ecosystem.png")
+
+
 def main() -> None:
     chart_pipeline_startup()
     chart_forest_scaling()
     chart_svso_work()
     chart_hydrological_evolution()
     chart_persistent_living_worlds()
+    chart_wildlife_ecosystem()
     chart_source_inventory()
     architecture_graph()
     chart_frame_passes()

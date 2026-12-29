@@ -271,3 +271,12 @@ World builder's `ecologicalWorld()` via
 `PendingRaymarchSamples::ecologicalSnapshot`, which
 `startRaymarchSamples()` moves into the background job and passes to
 `buildVegetationSamples`.
+
+
+Phase 15: `MyApp::updateWildlifeRuntime(float deltaTime)` reads the active Open
+World builder's `wildlifeWorld()`/`wildlifeRenderSnapshot()`, accumulates
+bounded runtime simulation time, refreshes an immutable snapshot on state
+revision change, and builds shared dynamic-SDF bodies through
+`WildlifeRenderer::build()`. `MyApp::syncOpenWorldTerrainWidget()` publishes
+the active builder's `wildlifeWorld()` via
+`OpenWorldTerrainWidget::setWildlifeWorld()` (cleared when inactive).

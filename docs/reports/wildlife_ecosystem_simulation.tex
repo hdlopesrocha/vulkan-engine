@@ -1,0 +1,503 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\definecolor{flowcolor}{RGB}{70,110,160}
+\definecolor{ctxcolor}{RGB}{160,112,70}
+\definecolor{iocolor}{RGB}{80,130,90}
+\tikzset{
+  phase/.style={draw=flowcolor,fill=blue!4,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  ctx/.style={draw=ctxcolor,fill=orange!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  io/.style={draw=iocolor,fill=green!5,rounded corners=2pt,align=center,font=\scriptsize,inner sep=3pt},
+  flow/.style={-{Latex[length=2mm]},draw=flowcolor,thick},
+  note/.style={draw=black!30,fill=gray!5,rounded corners=2pt,font=\scriptsize,align=left,inner sep=3pt}
+}
+\title{Vulkan Engine --- Persistent Wildlife and Animal Ecosystem Simulation\\\large Phase 15 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Persistent Wildlife and Animal Ecosystem Simulation: Phase 15 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} deterministic CPU persistent wildlife and animal
+ecosystem simulation over the existing terrain, environmental, climate,
+hydrology, surface-formation, ecological-evolution, World Genesis, Open World
+and dynamic-SDF rendering architecture: data-driven species profiles,
+individual/cohort persistence, needs-driven deterministic behavior,
+terrain-aware navigation, social groups, predator-prey dynamics, bounded
+ecological feedback, reproduction/population regulation, migration/region
+transfers, hierarchical persistence, procedural animated rendering with
+LOD/batching, Open World controls/inspection/debug maps, automated verification,
+benchmark, report and handbook evidence.\par
+\noindent\textbf{Prerequisite audit and missing dependency:} the repository was
+audited in source before implementation. Reused systems are
+\code{EnvironmentalField} (+ attached \code{ClimateField}/\code{HydrologyField}/
+\code{SurfaceFormationField}), Phase 14 \code{EcologicalWorld}/
+\code{EcologicalSample}, Phase 10 species-catalogue concepts, the existing
+\code{DynamicSdfBodyGpu} character primitives and
+\code{OctreeRaymarchRenderer::setDynamicSdfBodiesOverride()}, and the
+\code{OpenWorldTerrainSettings}/World Genesis/Open World scene/widget/
+\code{MyApp} plumbing. No prior wildlife/animal subsystem existed. Phase 7
+geological material formation remains absent and is not fabricated.\par
+\noindent\textbf{New vs existing:} the new Vulkan-free simulation module lives
+under \fpath{src/world/wildlife/} (33 headers/sources: profile/catalogue/config,
+state PODs, spatial grid, \code{WildlifeWorld}, immutable
+\code{WildlifeRenderSnapshot}, 12-channel CPU debug maps). The renderer-side
+batcher lives under \fpath{src/render/passes/wildlife/} to preserve the
+world$\rightarrow$render layer boundary. Existing systems are extended narrowly:
+\code{EcologicalSample} exposes per-layer living biomass/soil disturbance and
+\code{EcologicalWorld::applyAnimalImpact()} accepts bounded per-cell animal
+impacts (plus a regional derived-rebuild reset bug fix); Open World settings,
+World Genesis Stage G, legacy \code{OpenWorldTerrain},
+\code{SceneContentBuilder}/\code{SceneDocumentScene},
+\code{OpenWorldTerrainWidget} and \code{MyApp} carry configuration, world,
+snapshot, runtime stepping and shared dynamic-SDF override selection. No new
+render pass, pipeline, binding, texture or per-animal GPU allocation is added;
+default-off preserves exact legacy behavior.\par
+\noindent\textbf{Evidence tags:} [M] measured benchmark/runtime/log data, [D]
+decoded diagnostic maps, [S] source/build inspection, [E] bounded estimate.
+Host wall times are host-dependent; runtime evidence is 1280$\times$720
+Maximum-quality debug-build smoke evidence only.
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture audit}
+
+\textbf{Environment and climate.} \code{EnvironmentalField} samples terrain
+height/normal/slope, geological/soil/formation classes, moisture, hydrology and
+optional climate properties through property masks and an exact-point cache;
+\code{ClimateField} supplies spatial temperature/precipitation/wind/solar/snow/
+season queries. \textbf{Ecology.} Phase 14 \code{EcologicalWorld} owns
+persistent trees/shrubs/cohorts, growth/competition/dispersal/mortality/
+decomposition/succession, hierarchical representation, metrics, snapshots and
+serialization; \code{EcologicalSample} previously exposed aggregate coverage
+and total biomass but not per-layer living biomass or a bounded animal-impact
+API. \textbf{Rendering.} \code{DynamicSdfBodyGpu} records
+(\code{kCapsule}, \code{kEllipsoid}, \code{kRoundedBox}, \code{kCharacterField})
+are uploaded through the shared dynamic-SDF body buffer and override pointer
+consumed by \code{OctreeRaymarchRenderer::uploadDynamicSdf()}; existing brick/
+human character overrides already share this path. \textbf{World construction.}
+\code{WorldGenerationCoordinator} orchestrates Stages A--I with deterministic
+stage seeds, dependency DAG, manifest/cache/cancel/memory; Stage G builds the
+ecosystem field and optional Phase 14 ecological world. Legacy
+\code{OpenWorldTerrain} builds fields/worlds before placement. \textbf{Audit
+conclusion.} No persistent wildlife species/animal/group/predation/needs/
+migration state, wildlife renderer or wildlife controls existed; the existing
+environment/ecology/renderer/worldgen plumbing is sufficient for Phase 15
+without replacing any subsystem.
+
+\section{Architecture and module separation}
+
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 7mm]
+\node[ctx] (env) {EnvironmentalField\\ClimateField/HydrologyField};
+\node[ctx, below=of env] (eco) {EcologicalWorld\\layer biomass + impact API};
+\node[phase, right=of env] (prof) {WildlifeSpeciesProfile/Catalog\\WildlifeConfig};
+\node[phase, below=of prof] (world) {WildlifeWorld\\individuals/cohorts/groups/carcasses/routes\\needs/behavior/movement/social/predation/reproduction};
+\node[io, below=of world] (snap) {Immutable\\WildlifeRenderSnapshot};
+\node[phase, right=of snap] (render) {WildlifeRenderer\\LOD/frustum/cache/batch};
+\node[ctx, right=of render] (sdf) {OctreeRaymarchRenderer\\shared DynamicSdfBodyGpu override};
+\node[io, above=of render] (ui) {OpenWorld widget/MyApp\\controls/inspection/maps/runtime};
+\draw[flow] (env) -- (world);
+\draw[flow] (eco) -- (world);
+\draw[flow] (prof) -- (world);
+\draw[flow] (world) -- (snap);
+\draw[flow] (snap) -- (render);
+\draw[flow] (render) -- (sdf);
+\draw[flow] (ui) -- (world);
+\draw[flow] (ui) -- (render);
+\end{tikzpicture}
+\end{center}
+
+The simulation core is separated into species definitions
+(\code{WildlifeSpeciesProfile}/catalogue), persistent state
+(\code{WildlifeAnimal}/\code{WildlifeCohort}/\code{WildlifeGroup}/
+\code{WildlifeCarcass}/\code{WildlifeMigrationRoute}), decision-making,
+movement/navigation, interactions, population dynamics, environmental
+integration and visual representation. Renderers read immutable snapshots and
+never own authoritative simulation state; the renderer runs with the simulation
+state independent of GPU lifetime/visibility/unloaded regions.
+
+\section{Species profiles and configuration}
+
+The default catalogue contains 13 sanitized representative profiles:
+\code{red_deer}, \code{roe_deer}, \code{wild_boar}, \code{european_hare},
+\code{gray_wolf}, \code{red_fox}, \code{pheasant}, \code{mallard_duck},
+\code{common_hawk}, \code{hedgehog}, \code{common_lizard}, \code{common_frog},
+\code{bumblebee}. All eight \code{WildlifeSpeciesCategory} values, all diet
+classes, activity patterns and social structures (solitary, pair, herd, flock,
+pack, colony) are represented. Profiles carry body/growth/lifespan/maturity/
+gestation/offspring/cooldown/juvenile-mortality traits, normalized diet
+fractions and food/water/energy requirements, climate/moisture/elevation/
+slope/cover/water tolerances, swim/climb/fly flags and locomotion speeds,
+perception ranges/interval, social/flee/defence/alarm traits, predator/prey
+species ids and hunt probability/timeout/escape/injury traits, home range/
+territory/dispersal/migration season/distance/stress trigger, seed dispersal/
+pollination/rooting/nutrient/aquatic forage/density traits, and visual
+flags/styles/colours. \code{sanitize()} repairs non-finite/out-of-range values,
+enums, maturity/lifespan ordering, diet normalization and unknown prey ids.
+
+\code{WildlifeConfig} (default disabled, serialized under
+\code{terrainConfiguration.wildlife}) exposes seed, resolution/region size,
+time step, initial warm-up years, runtime time scale/speed, population density,
+individual/cohort/group caps, hierarchy radii/focus, movement/reproduction/
+predator-prey/migration toggles, perception quality, render quality/LOD
+distances/body cap, climate response/forcing/drought stress, species mask and
+32 per-species population scales. JSON round-trip and Open World settings
+codec are verified [S/M].
+
+\section{Needs, behavior and survival}
+
+Individuals track health, energy, hydration, hunger, stress, fear,
+reproductive maturity/cooldown/gestation/pregnancy, age/body mass and stage.
+Need rates scale with species food requirement
+(\code{metabolicFactor = clamp(foodRequirementKgPerKgDay/0.06, 0.35, 2.5)}),
+activity and life stage. Feeding restores energy/hunger, drinking restores
+hydration, resting recovers energy; weather/temperature/snow/wind/flood and
+drought forcing raise stress and water scarcity. Deterministic hash hazards
+model disease, hunting injuries and age mortality; starvation/dehydration/
+disease/injury/age deaths create persistent carcasses. All rates are explicit
+bounded biological approximations.
+
+The 22 \code{WildlifeBehavior} values (idle, walking, running, grazing,
+browsing, hunting, stalking, drinking, resting, sleeping, feeding offspring,
+searching food, seeking shelter, escaping, following group, defending
+territory, courtship, mating, migrating, exploring, investigating, scavenging)
+are selected by a deterministic hierarchical utility policy with hysteresis
+and persistent behavior state. Threat/defence/escape has highest priority,
+followed by active-hunt continuation (bounded by hydration/energy), group
+alarm, hydration, predator/prey perception, hunger/foraging, route resumption,
+reproduction, weather shelter, migration, group cohesion/separation/alignment,
+sleep window, hysteresis, then deterministic idle/rest/investigate/run/explore/
+walk selection. Stationary behaviors normalize speed/velocity to zero; all
+22 behaviors are exercised across the scenario suite [S/M].
+
+\section{Terrain-aware navigation}
+
+Movement uses continuous position/heading/speed with acceleration/turn limits,
+a documented coarse-step motion compression (\code{kMotionSecondsPerYear = 250}),
+bounded per-step displacement (max 160\,m, substeps $\le 8$\,m, max 16) and
+local terrain sampling at every substep. Candidates exceeding species
+\code{maxSlope} (multiplied by 1.8 for climbing species), violating non-climber
+normal limits, entering water bodies without swimming ability, or entering
+deep/flooded water are rejected; flying species use flight speed/altitude;
+climbing/swimming species traverse where profile flags allow. Resource and
+habitat targets are chosen from sampled directions; migration routes use
+persistent waypoints; positions clamp to bounds and elevation/ground normal
+track sampled terrain; region index updates on boundary crossing. The suite
+verifies a 0.9-slope cliff ramp blocks walkers while climbers/flyers cross, and
+a lake blocks non-swimmers while swimmers cross, with no teleporting and
+terrain-consistent elevation [S/M].
+
+\section{Social groups, predation and scavenging}
+
+Social species form persistent groups (stable id, leader, members, center/
+velocity/home, cohesion, alarm, activity) through local spatial-grid
+neighbourhood queries only. Cohesion/separation/alignment, group alarm/
+collective escape, joining/leaving bounds, parent-offspring identity and
+following are simulated; groups preserve leader/member invariants and bounded
+cohesion [M].
+
+Predators detect prey locally within species vision/food ranges scaled by
+\code{perceptionQuality}; stalking approaches when prey is calm/near, hunting
+pursues at run/flight speed, and abandonment occurs on low hunger/energy/hunt
+timeout. Attacks resolve deterministically from base hunt success, distance,
+energy, prey condition/age/health, cover/slope, group defence/defending
+behavior, speed edge and escape bonus; outcomes include kills with persistent
+carcasses/meals, prey escape/group alarm, or predator injury. Prey accumulate
+fear, escape toward cover when not exhausted, and defend in groups/species with
+defence capability. Scavengers/omnivores locate and consume carcasses; carcasses
+decay and deposit nutrients/litter through bounded ecological impacts. The
+suite verifies deterministic kills/carcasses, hunting/stalking/escaping/defence
+behaviors, scavenging and carcass consumption, and a 12-year predator-prey
+coexistence scenario where both species persist with real predation [S/M].
+
+\section{Feeding, seed dispersal and ecological feedback}
+
+Local forage is derived from actual \code{EcologicalSample} layer biomass
+(grass/ground/shrub/canopy) and climate/water context, with a bounded
+environmental fallback when no ecological world is supplied. Diets combine
+plant grazing/browsing, fruit, seed, insect, meat, scavenging and aquatic
+forage fractions. Intake demand is converted to the coarse per-cell ecological
+biomass index by \code{kForageScale = 0.01} (hunger/energy ratios are
+scale-invariant) and aggregated per ecological cell in a per-step pending-impact
+map, then applied once through \code{EcologicalWorld::applyAnimalImpact()}.
+Impacts include bounded grazing/browsing removal, gut seed load/deposition,
+pollination seed-bank boosts, nutrient/litter deposition and rooting/burrowing
+soil disturbance. The suite verifies real biomass depletion, seed bank/
+pollination increase, nutrient enrichment and soil disturbance [M]; no terrain
+SDF mutation or per-animal SDF update occurs.
+
+\section{Reproduction, growth and population regulation}
+
+Mature healthy fed/hydrated animals seek opposite-sex mates locally; courtship
+and mating start female gestation and cooldowns deterministically. Births
+produce 1--12 offspring bounded by carrying room, inheriting species/mother/
+group/home as juveniles; offspring follow mothers, age, grow toward adult mass
+and transition Juvenile/Subadult/Adult/Senior. Reproduction is suppressed near
+global species carrying capacity
+(\code{max(2, baseDensity * areaKm2 * density * scale * 2 * habitat)}).
+Starvation/dehydration/disease/injury/age mortality and cohort density-
+dependent birth/death/predation equations regulate populations and allow
+recovery after disturbance. The suite verifies mating/births/mother identity/
+parental care, juvenile growth/age/stage progression, starvation/dehydration
+mortality/carcasses, bounded herbivore carrying-capacity regulation and sparse
+population recovery [M].
+
+\section{Migration, hierarchy and region persistence}
+
+\code{WildlifeMigrationRoute} stores persistent waypoints for seasonal/
+resource/climate migration; animals move continuously along waypoints across
+region boundaries preserving identity/state without teleporting [M]. Detailed
+regions simulate individuals; cohort/statistical regions simulate aggregate
+counts, total biomass, four-bin age distributions, mean needs/health and
+bounded dynamics. Conversions preserve counts/total biomass (and age-bin mass
+when merging); detailed$\rightarrow$cohort merges dissolve detailed groups;
+cohort$\rightarrow$individual expansion reconstructs deterministic individuals;
+\code{setDetailFocus()}/\code{setRegionLoaded()} convert regions; unloaded
+regions continue evolving without rendering. The suite verifies 4/8/4
+detailed/cohort/statistical region assignment, unload/reload/focus conversions
+with preserved counts/biomass, unloaded persistence, and serialized hierarchy
+round-trip [M].
+
+\section{Climate, hazards and accelerated observation}
+
+\code{sampleEnvironment()} queries attached climate/hydrology/ecology with
+seasonal temperature and runtime forcing (temperature offset, precipitation/
+moisture scale, extra drought stress). Drought/heat/cold/snow/water scarcity/
+flood stress alters hydration/stress, drinking/foraging, seeking shelter,
+migration and mortality. Common \code{EcologicalDisturbanceEvent} types
+(\code{Drought}, \code{Mortality}, \code{Windthrow}, \code{Fire}, generic)
+apply deterministic bounded stress/injury/mortality or climate stress, create
+persistent carcasses/history records and respond to invalid events safely [M].
+\code{simulateYears()} supports accelerated deterministic observation with
+progress/cancellation; pause/resume/step/reset/replay/checkpoints are verified
+[S/M].
+
+\section{Procedural rendering and integration}
+
+\code{WildlifeWorld::createRenderSnapshot()} publishes an immutable
+\code{WildlifeRenderSnapshot} with detailed individuals and aggregate markers
+(stable IDs, position/elevation/normal/heading/speed/altitude/locomotion phase,
+behavior/activity/stage/age/health/energy, scale, aggregate count) and LOD/
+render-quality/body-cap settings. \code{WildlifeRenderer::build()} culls by
+frustum, selects near/mid/far LOD by distance and quality, sorts detailed
+before aggregate then distance/id, builds procedural capsule/ellipsoid bodies
+(torso, neck/head, ears/antlers/horns, tail, limbs with gait only when moving,
+wings/flapping, grazing/alert/resting/flying poses), batches aggregate
+ellipsoid markers, reuses unchanged poses by stable-id signature and enforces
+the shared body cap. \code{MyApp} passes the reusable CPU body vector to
+\code{OctreeRaymarchRenderer::setDynamicSdfBodiesOverride()} only when no brick
+text/human override is active; \code{uploadDynamicSdf()} reuses the existing
+shared buffer. Tests verify valid bounded body records, near/mid/far LOD,
+reduced quality, frustum culling, body cap, aggregate markers, pose-cache
+reuse and snapshot independence [S/M].
+
+\section{Open World, World Genesis and UI integration}
+
+\begin{itemize}
+\item \code{OpenWorldTerrainSettings::wildlife} is serialized under
+  \code{terrainConfiguration.wildlife}, sanitized, forwarded to
+  \code{WorldGenerationConfig::wildlife}, and included in World Genesis Stage G
+  config hash/invalidation/cache/reuse with independent stage seed stream 2 and
+  quality-scaled resolution 8--256\,m.
+\item Stage G initializes \code{WildlifeWorld} after the optional ecological
+  world (environment/surface/ecology inputs), runs optional warm-up years with
+  cancellation, stores \code{WorldGenerationData::wildlifeWorld}/
+  \code{wildlifeRenderSnapshot} and reports memory. Legacy Open World runs the
+  same pass after the optional ecological world and before placement.
+\item \code{SceneContentBuilder}/\code{SceneDocumentScene} forward
+  \code{wildlifeWorld()}/\code{wildlifeRenderSnapshot()}.
+\item \code{OpenWorldTerrainWidget} provides enable/warm-up/runtime scale/
+  speed, density/caps, movement/reproduction/predator-prey/migration toggles,
+  perception/render quality, LOD/body cap, climate response/forcing/drought,
+  hierarchy radii/focus, species mask and per-species population scales,
+  applied metrics, focus/reset/pause/resume/step/advance 1/5 years, sample and
+  nearest-animal inspection and 12-channel CPU debug map.
+\item \code{MyApp::updateWildlifeRuntime()} advances the active world from a
+  bounded accumulator (max 2 steps/frame), refreshes the immutable snapshot on
+  state-revision change and rebuilds shared dynamic-SDF bodies;
+  \code{syncOpenWorldTerrainWidget()} publishes the active world and clears it
+  for non-Open-World scenes.
+\end{itemize}
+
+\section{Determinism, serialization and checkpoints}
+
+All stochastic decisions use splitmix/hash streams keyed by world seed, animal/
+cohort id, region, species, subsystem and step; no mutable RNG is shared.
+Serial and concurrent independent worlds produce bit-identical serialized state
+[M]. Versioned JSON serialization (\code{version: 1}) stores config, stable
+world id, time/step/counters, climate forcing, region representation/loaded
+flags, animals, cohorts, groups, carcasses, routes and disturbances; derived
+caches/metrics/snapshots are excluded and rebuilt. Deserialization validates
+version, environment and world id and rejects unsupported versions. Checkpoints
+are bounded named serialized states; reset/replay/pause/cancel/progress are
+verified. The coupled \code{EcologicalWorld} substrate is external and is not
+rewound by a wildlife checkpoint; regenerate ecology for exact coupled replay.
+
+\section{Verification, benchmark and runtime evidence}
+
+\paragraph{Dedicated suite and regressions.} \fpath{scripts/test_wildlife_ecosystem.sh}
+passes \textbf{197 checks, 0 failures} with \textbf{22/22 behaviors} observed
+(\fpath{logs/wildlife-ecosystem/tests/wildlife_ecosystem_test.log}) [M].
+Coverage includes config/profile sanitize/JSON/Open World/World Genesis
+integration; deterministic initialization and concurrent equality;
+serialization/checkpoint/replay; needs/growth/behavior transitions; cliff ramp
+and lake traversability (walk/climb/fly/swim); groups/cohesion/leader
+invariants; predator detection/hunting/escape/kills/defence/scavenging; feeding
+resource depletion/seed dispersal/nutrient/rooting; reproduction/offspring
+identity/parental care/carrying regulation; migration/routes/boundary identity/
+teleport checks; hierarchical conversions/unloaded persistence/focus; renderer
+snapshot/LOD/frustum/cache/cap/aggregate batching; all 12 debug maps; climate/
+drought/seasonal/disturbance response; herbivore carrying-capacity and
+predator-prey coexistence scenarios; runtime pause/reset/accelerated progress/
+cancel. Regressions pass: ecosystem field 312, world generation 229,
+hydrological landscapes 178, persistent living worlds 149, scene documents 426
+(logs under \fpath{logs/wildlife-ecosystem/regressions/}) [M].
+
+\paragraph{CPU benchmark.} \fpath{scripts/bench_wildlife_ecosystem.sh} writes
+\fpath{logs/wildlife-ecosystem/measurement/wildlife_ecosystem_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2}, 29 December
+2026; host-dependent; peak RSS 30,608\,KiB) [M]. Table~\ref{tab:bench} lists
+init, per-step, snapshot, renderer first/reuse, serialization and state memory
+for four fixtures: 2,048\,m hierarchical and flat worlds (64\,m resolution, 6
+steps), 4,096\,m dense hierarchical world (density 2, max 2,000 individuals/
+4,000 cohorts) and 512\,m ecology-coupled world (32\,m resolution, 12 steps).
+Hierarchical representation reduces detailed individuals to 321 (139 cohorts,
+1,813 total population) and state memory to 232,229\,B versus 1,440 individuals
+and 773,405\,B flat; per-step simulation is 2.185\,ms vs 10.344\,ms. The dense
+4,096\,m world carries 14,371 total population (634 individuals + 730 cohorts)
+in 682,845\,B and simulates in 9.029\,ms/step. Renderer pose reuse drops from
+0.049/0.137/0.009\,ms to 0.012/0.055/0.001\,ms.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{L{3.1cm}rrrrrr}
+\toprule
+Case & init & step & snapshot & render & reuse & ser./deser.\\
+ & ms & ms & ms & ms & ms & ms\\
+\midrule
+hierarchical 2048\,m & 2.650 & 2.185 & 0.017 & 0.049 & 0.012 & 6.802/3.806\\
+flat 2048\,m & 4.257 & 10.344 & 0.033 & 0.024 & 0.012 & 20.783/13.371\\
+hier.\ 4096\,m dense & 11.572 & 9.029 & 0.047 & 0.137 & 0.055 & 12.364/12.356\\
+ecology-coupled 512\,m & 0.654 & 0.767 & 0.003 & 0.009 & 0.001 & 0.501/0.523\\
+\midrule
+Case & population & individuals & cohorts & groups & snapshot & memory (B)\\
+\midrule
+hierarchical 2048\,m & 1,813 & 321 & 139 & 34 & 460 & 232,229\\
+flat 2048\,m & 1,440 & 1,440 & 0 & 168 & 1,440 & 773,405\\
+hier.\ 4096\,m dense & 14,371 & 634 & 730 & 76 & 1,364 & 682,845\\
+ecology-coupled 512\,m & 58 & 58 & 0 & 8 & 58 & 42,407\\
+\bottomrule
+\end{tabularx}
+\caption{Phase 15 CPU benchmark [M]. Host wall times are host-dependent;
+counts/memory are portable. Source:
+\fpath{logs/wildlife-ecosystem/measurement/wildlife_ecosystem_benchmark.json}.}
+\label{tab:bench}
+\end{table}
+
+\paragraph{Diagnostic maps.} \fpath{scripts/generate_wildlife_ecosystem_maps.sh}
+writes 12 PPM/PNG channels at 128$\times$128 and \code{summary.json} under
+\fpath{logs/wildlife-ecosystem/maps/} [D]: world ID
+\code{1a9425f83ddb1ab4}, 3 simulated years, 75 individuals, 10 groups, 16
+carcasses, 22 migration routes, 37 births, 33 deaths, 8 predation deaths, 0
+validation errors. Channels cover positions, movement directions, home ranges,
+herd/flock boundaries, migration routes, perception ranges, food availability,
+habitat suitability, predator-prey relationships, population density, health/
+energy and water availability.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{../../logs/wildlife-ecosystem/runtime/wildlife-classic.png}
+\caption{Maximum-quality 1280$\times$720 debug-build headless Classic fBM
+runtime smoke capture with Phase 15 wildlife enabled (1 simulated year:
+32 individuals, 1,548 cohorts, 8,145 population, 13 groups, 13 species;
+\fpath{logs/wildlife-ecosystem/runtime/wildlife-classic.png}) [M].}
+\label{fig:runtime}
+\end{figure}
+
+\paragraph{Maximum-quality runtime evidence.} 1280$\times$720 debug-build
+headless runs with \code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_BENCH_EXIT_AFTER=3}, validation enabled and fresh logs under
+\fpath{logs/wildlife-ecosystem/runtime/} [M]:
+\begin{itemize}
+\item \textbf{Classic fBM} (\fpath{wildlife-classic.log}): Stage G
+  7,477.37\,ms (ecology 120\,yr + wildlife 1\,yr warm-up); ecology 427
+  organisms/3,829 cohorts/7,311 population/3,574,427\,B; wildlife 32
+  individuals/1,548 cohorts/8,145 population/13 groups/2,039 carcasses/13
+  species/42,639\,kg/569,053\,B, world ID \code{458335f8ea42e196}; 0 validation
+  errors; screenshot saved.
+\item \textbf{Fibonacci Curves} (\fpath{wildlife-fibonacci.log}): Stage G
+  7,535.19\,ms; ecology 844/3,024/6,853/3,418,195\,B; wildlife 53/1,628/7,724/
+  14 groups/2,053 carcasses/12 species/45,335.1\,kg/601,757\,B; 0 validation
+  errors.
+\item \textbf{Legacy Open World} (\fpath{wildlife-legacy.log}): ecological
+  evolution 1,737.59\,ms; wildlife 92 individuals/1,712 cohorts/9,695
+  population/30 groups/2,035 carcasses/12 species/52,042\,kg/609,093\,B in
+  4,847.46\,ms; 0 validation errors.
+\item \textbf{Disabled parity} (\fpath{parity-disabled-classic.log}): same
+  Classic scene with wildlife disabled reproduces the Phase 14 ecological
+  output exactly (427 organisms, 3,829 cohorts, 7,311 population, 6.2994\,Mkg,
+  canopy 0.00404147, 7 species, 3,574,427\,B) with no wildlife pass; 0
+  validation errors.
+\end{itemize}
+All four scenes use 64\,m wildlife resolution, 512\,m regions, 1\,yr wildlife
+warm-up, 2,000 individuals/4,000 cohorts/256 groups caps, render quality 2,
+near/far LOD 120/600\,m and 1,200 shared body cap; Stage G includes both the
+120\,yr ecological simulation and wildlife warm-up. The high cohort/carcass
+counts reflect the 8,192\,m map and 1-year warm-up with 13 species across
+hierarchical regions; no validation messages were emitted.
+
+\section{Limitations and future work}
+
+Biological rates/probabilities/habitat responses are deterministic bounded
+approximations, not calibrated eco-physiology or a validated population model;
+the catalogue has 13 representative European temperate species and is
+extensible via data-driven profiles. Navigation samples local terrain/slope/
+normal/water with coarse-step motion compression, not navmesh/flow-field
+pathfinding or full volumetric cliff collision; swimming/climbing/flying use
+the same local movement model gated by profile flags. Feeding/seed/nutrient
+impacts are bounded per-cell aggregated approximations; soil disturbance is a
+cell disturbance value rather than terrain SDF deformation, and vegetation
+placement is updated by scene regeneration rather than directly by wildlife.
+Aggregate cohorts preserve counts/total biomass/age-distribution mass/mean
+needs but reconstruct individuals deterministically on expansion. Rendering is
+procedural dynamic-SDF primitive bodies (no skeletal skinned meshes, fur/
+feathers or exact anatomy), simplified far LOD and single-body aggregate
+markers. The coupled ecological substrate is not rewound by wildlife
+checkpoints/replay. Phase 7 geological material formation remains absent.
+Natural extensions include calibrated scenario presets, richer species editing,
+skeletal/instanced animals when a dedicated renderer budget exists, multi-region
+migration routing over roads/hydrology, and integrated save bundles spanning
+ecology+wildlife.
+
+\end{document}

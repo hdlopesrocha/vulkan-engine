@@ -1610,6 +1610,66 @@ Classic/Fibonacci/legacy runtime and disabled-parity evidence live under
 \fpath{scripts/bench_persistent_living_worlds.sh},
 \fpath{scripts/generate_persistent_living_worlds_maps.sh}.
 
+\paragraph{ADR-60 --- Optional Phase 15 persistent wildlife and animal ecosystem simulation (\statusCurrent).}
+\textbf{Context:} Phases 1--14 provided terrain/environment/climate/hydrology/
+erosion/surface/ecosystem fields, persistent ecological state and the shared
+dynamic-SDF body override, but no persistent wildlife species/animal/group/
+predation/needs/migration state, wildlife renderer or Open World wildlife
+controls; Phase 7 geological material formation remains absent. \textbf{Decision:}
+add a default-disabled Vulkan-free Phase 15 module under
+\fpath{src/world/wildlife/} with data-driven sanitized species profiles and a
+13-profile catalogue covering all ecological categories, \code{WildlifeConfig}
+(\code{terrainConfiguration.wildlife}), persistent stable-ID
+\code{WildlifeWorld} (individuals in detailed regions + aggregate cohorts in
+cohort/statistical regions, groups, carcasses, migration routes, disturbance
+history, needs/health/age/reproduction/migration state, deterministic hash
+streams, utility/hierarchical behaviors with hysteresis, terrain-aware local
+movement/traversability, social cohesion/separation/alignment/alarm/defence,
+predator-prey detection/stalking/pursuit/escape/kills/carcasses/scavenging,
+bounded per-cell ecological feeding/seed/pollination/nutrient/rooting impacts
+through \code{EcologicalWorld::applyAnimalImpact()}, maturity/gestation/birth/
+parental care/growth/starvation/dehydration/disease/injury/age mortality and
+density-dependent carrying regulation, migration/region-boundary transfers,
+property-preserving hierarchy conversions, cached metrics/samples/inspection,
+versioned serialization/checkpoints/replay/pause/cancel/progress and immutable
+\code{WildlifeRenderSnapshot}), and 12-channel CPU debug maps. Add
+\code{EcologicalAnimalImpact}/layer biomass/soil disturbance to the Phase 14
+ecology API and fix the regional derived-rebuild reset bug. Add
+\fpath{src/render/passes/wildlife/WildlifeRenderer} for frustum-culled
+distance/quality LOD procedural capsule/ellipsoid animal batching, aggregate
+markers, stable-id pose caching and shared body cap into the existing
+\code{DynamicSdfBodyGpu} override; reuse \code{OctreeRaymarchRenderer} upload
+with no new pass/pipeline/binding/texture/per-animal GPU allocation. Integrate
+Open World settings/codec, World Genesis Stage G (seed stream 2, hash/cache/
+invalidation/cancel/memory), legacy \code{OpenWorldTerrain},
+\code{SceneContentBuilder}/\code{SceneDocumentScene}, widget controls/
+inspection/debug map and \code{MyApp} bounded runtime stepping/snapshot/
+override selection. \textbf{Consequences:} deterministic bounded biological/
+movement/ecological approximations, not calibrated eco-physiology; 13
+representative profiles; local terrain sampling (no navmesh/volumetric cliff
+collision); coarse-step movement compression and forage-unit scaling
+documented; bounded per-cell ecological impacts (no terrain SDF mutation);
+cohort conversions preserve counts/biomass/age-bin mass but reconstruct
+individuals; procedural primitive visuals (no skinned meshes) with simplified
+far LOD/aggregate markers; coupled ecology is not rewound by wildlife
+checkpoints; Phase 7 formation remains absent. Dedicated suite passes 197
+checks/22 behaviors; regressions pass (ecosystem 312, hydrological landscapes
+178, World Genesis 229, persistent living worlds 149, scene documents 426);
+benchmark/debug maps/Maximum-quality Classic/Fibonacci/legacy runtime and
+disabled-parity evidence live under \fpath{logs/wildlife-ecosystem/};
+\code{make -j8 debug} is warning-free. \textbf{Evidence:}
+\fpath{docs/specs/wildlife-ecosystem-simulation.md},
+\fpath{docs/reports/wildlife_ecosystem_simulation.tex},
+\fpath{src/world/wildlife/}, \fpath{src/render/passes/wildlife/},
+\fpath{src/world/ecology/EcologicalAnimalImpact.hpp},
+\fpath{src/world/ecology/EcologicalWorld.*},
+\fpath{src/world/worldgen/WorldGenerationCoordinator.cpp},
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp},
+\fpath{src/ui/widgets/OpenWorldTerrainWidget.*},
+\fpath{src/app/MyApp.*}, \fpath{tests/wildlife_ecosystem_test.cpp},
+\fpath{tests/wildlife_ecosystem_benchmark.cpp},
+\fpath{tests/wildlife_ecosystem_debug_maps.cpp}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

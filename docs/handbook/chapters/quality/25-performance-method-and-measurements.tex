@@ -1220,6 +1220,46 @@ report tables.}
 \label{fig:persistent-living-worlds-benchmark}
 \end{figure}
 
+\section{Persistent wildlife ecosystem measurements (Phase 15)}
+
+\fpath{scripts/bench_wildlife_ecosystem.sh} writes
+\fpath{logs/wildlife-ecosystem/measurement/wildlife_ecosystem_benchmark.json}
+(host AMD Ryzen 9 6900HX with Radeon Graphics, g++ 13.3 \code{-O2}, 29
+December 2026; host-dependent; peak RSS 30,608\,KiB). Hierarchical 2,048\,m
+worlds (64\,m resolution, 6 steps) initialize in 2.650\,ms, step in 2.185\,ms,
+snapshot in 0.017\,ms, serialize/deserialize in 6.802/3.806\,ms, render in
+0.049\,ms (cached pose reuse 0.012\,ms) and hold 1,813 population (321
+individuals, 139 cohorts, 34 groups) in 232,229\,B; the flat equivalent steps
+in 10.344\,ms and holds 1,440 individuals/773,405\,B. A dense 4,096\,m
+hierarchical world (density 2, 2,000-individual/4,000-cohort caps) initializes
+in 11.572\,ms, steps in 9.029\,ms and holds 14,371 population (634 individuals,
+730 cohorts) in 682,845\,B; the 512\,m ecology-coupled fixture (32\,m
+resolution, 12 steps) initializes in 0.654\,ms, steps in 0.767\,ms and holds
+58 individuals in 42,407\,B. Diagnostic maps
+\fpath{scripts/generate_wildlife_ecosystem_maps.sh} write 12 channels at
+128$\times$128 for a 3-year ecology-coupled fixture under
+\fpath{logs/wildlife-ecosystem/maps/} (75 individuals, 10 groups, 16 carcasses,
+22 routes, 37 births, 33 deaths, 8 predation deaths). Maximum-quality
+1280$\times$720 debug-build runtime scenes are validation-clean: Classic Stage G
+7,477.37\,ms (wildlife 32 individuals/1,548 cohorts/8,145 population/13 groups/
+13 species/569,053\,B), Fibonacci 7,535.19\,ms (53/1,628/7,724/14 groups/12
+species/601,757\,B), legacy 4,847.46\,ms wildlife (92/1,712/9,695/30 groups/12
+species/609,093\,B); disabled-parity Classic reproduces Phase 14 ecological
+output exactly. Full tables/limitations are in
+\fpath{docs/reports/wildlife_ecosystem_simulation.tex}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/charts/wildlife-ecosystem.png}
+\caption{Phase 15 CPU benchmark (host AMD Ryzen 9 6900HX, g++ 13.3
+\code{-O2}): hierarchical 2,048\,m, flat 2,048\,m, dense hierarchical 4,096\,m
+and ecology-coupled 512\,m simulation step/memory and renderer build/cached
+pose reuse; values from
+\fpath{logs/wildlife-ecosystem/measurement/wildlife_ecosystem_benchmark.json}.
+Host wall times are host-dependent; counts/memory are in the report tables.}
+\label{fig:wildlife-ecosystem-benchmark}
+\end{figure}
+
 \section{Geological time evolution measurements (Phase 12)}
 
 \fpath{scripts/bench_geological_time_machine.sh} writes

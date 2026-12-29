@@ -174,3 +174,16 @@ resolution 8--256 m, enabled only with Stage G). Stage G creates and simulates
 their memory, propagates cancellation, and includes the config in Stage G hash/
 invalidation/cache reuse. Unchanged runs reuse the cached ecological state and
 snapshot. See `docs/specs/persistent-living-worlds.md`.
+
+
+## Phase 15 persistent wildlife Stage G integration
+
+`WorldGenerationConfig`/`OpenWorldTerrainSettings` add default-disabled
+`wildlife` (`WildlifeConfig`, serialized under `terrainConfiguration.wildlife`,
+stage seed stream 2, quality-scaled resolution 8--256 m, enabled only with
+Stage G). Stage G creates `WildlifeWorld` after the optional ecological world
+when configured (passing environment/surface/ecological inputs, optional
+`initialSimulationYears` warm-up with cancellation), stores
+`WorldGenerationData::wildlifeWorld` and `wildlifeRenderSnapshot`, reports
+their memory, and includes the config in Stage G hash/invalidation/cache
+reuse. See `docs/specs/wildlife-ecosystem-simulation.md`.

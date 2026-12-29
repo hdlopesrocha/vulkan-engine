@@ -1122,3 +1122,13 @@ tint/species/seed while keeping scoped/full equality and the existing
 \code{VegetationPlacement.comp}/SDF renderer/GPU allocations unchanged. Null
 snapshot preserves exact Phase 1--10 placement; see
 \fpath{docs/specs/persistent-living-worlds.md}.
+
+
+\paragraph{Phase 15 wildlife coupling.}
+Wildlife forages on actual ecological layer biomass exposed by
+\code{EcologicalSample} and applies bounded per-cell impacts through
+\code{EcologicalWorld::applyAnimalImpact()}; it does not mutate terrain SDF or
+run the vegetation placement pipeline directly. Wildlife rendering is
+independent of vegetation placement and reuses the existing shared dynamic-SDF
+body override through \code{WildlifeRenderer}; see chapter 18 and
+\fpath{src/world/wildlife/README.md}.
