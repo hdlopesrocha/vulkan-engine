@@ -236,6 +236,37 @@
   (`botanicalFlowerColor`, `botanicalFruitColor`, `botanicalFruitSpine`,
   `botanicalSeedColor`).
 
+## Growth animation (Task 18)
+
+- `enum class BotanicalLifeStage` — `Seedling`, `Sapling`, `Young`, `Mature`,
+  `Old`, `Ancient`, `Count`; helpers + `botanicalTreeAgeStageFor`.
+- `enum class BotanicalGrowthCurveType` — `Linear`, `Logistic`, `Piecewise`.
+- `struct BotanicalGrowthCurve` — `type`, `minValue`, `maxValue`, `rate`,
+  `midpoint`, `earlySlope`, `lateSlope`, `initialValue`; `evaluate(t)`,
+  `validate(error)`.
+- `struct BotanicalGrowthEnvironment` — waterAvailability, lightExposure,
+  soilQuality, slope, temperatureSuitability, seasonProgress, seasonStrength,
+  damage, pruning.
+- `struct BotanicalGrowthProfile` — identity/legacy, stageStart[6], seven
+  curves, seasonal/environment controls, previewDurationSeconds,
+  referenceYearsScale; `lifeStageAt`, `treeAgeStageAt`, `referenceYearsAt`,
+  `validate`, `toJson`, `fromJson`.
+- `class BotanicalGrowthCatalog` — `profiles`, `find`, `profileFor`,
+  `validateAll`.
+- `struct BotanicalGrowthState` — development, previewSeconds,
+  referenceYears, lifeStage, treeAgeStage, heightScale, diameterScale,
+  structureScale, rootScale, branchEmergence, foliageDensityScale,
+  foliageSizeScale, foliageSeasonScale, reproductiveMaturity, flowerScale,
+  fruitScale, rootSpreadScale, rootDepthScale, fineRootDensityScale,
+  environmentFactor, seasonalFactor, integrity.
+- `class BotanicalGrowthTimeline` — configure(profile, seed, environment),
+  `normalizeTime`, `evaluateAtDevelopment`, `evaluateAtTime`,
+  `changesBetween`, `makeTreeParameters`;
+  accessors `profile`, `seed`, `environment`, `setEnvironment`.
+- `class BotanicalGrowthPlayer` — `playing`, `timeSeconds`, `speed`, `loop`;
+  `play`, `pause`, `toggle`, `reset`, `seek`, `advance`, `evaluate`,
+  `serialize`, `deserialize`, `validate`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

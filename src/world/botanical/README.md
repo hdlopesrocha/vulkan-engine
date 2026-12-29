@@ -180,6 +180,29 @@ variation data instead of duplicating it.
   procedural flower/petal/pollen, fruit skin/ripening/spine, and seed shading
   helpers compiled in isolation with `glslc`.
 
+## Growth animation and life-cycle (Task 18)
+
+- `BotanicalLifeStage.hpp/.cpp` defines Seedling/Sapling/Young/Mature/Old/Ancient
+  and maps to existing tree age stages.
+- `BotanicalGrowthCurve.hpp/.cpp` provides reusable linear/logistic/piecewise
+  normalized curves; `BotanicalGrowthProfile.hpp/.cpp` and
+  `BotanicalGrowthCatalog.hpp/.cpp` define eight species life-cycle profiles
+  (stage boundaries, height/diameter/structure/root/foliage/reproductive/
+  seasonal curves, environment sensitivity, preview duration and reference
+  chronological year scale derived from existing species lifespan).
+- `BotanicalGrowthEnvironment.hpp` holds bounded water/light/soil/slope/
+  temperature/season/damage/pruning inputs; `BotanicalGrowthState.hpp` stores
+  evaluated continuous layer factors.
+- `BotanicalGrowthTimeline.hpp/.cpp` evaluates any timestamp directly
+  (deterministic, no sequential simulation), classifies layer changes through
+  the Task 12 invalidation matrix, preserves the individual seed, and maps
+  growth state continuously into `TreeParameters` through the existing bridge
+  (layer scale changes without changing unrelated bark configuration).
+- `BotanicalGrowthPlayer.hpp/.cpp` implements play/pause/reset/seek/speed/loop
+  with deterministic arbitrary-time evaluation and versioned JSON
+  serialization. Existing shared branch/root/reproductive generators provide
+  stable structure identities across life stages.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -222,3 +245,11 @@ morphologies/calendars, full developmental sequence, stable seasonal
 identities/positions, branch attachment, crown fallback, feature proxy
 conversion, mapping isolation, serialization and a CPU benchmark. GPU visual
 captures remain deferred.
+
+`scripts/test_botanical_growth.sh` runs `tests/botanical_growth_test.cpp`
+covering the eight species curves, arbitrary-time determinism/continuity,
+environment and seasonal response, invalidation classification, stable
+branch/root/reproductive identities, continuous seed-preserving
+`TreeParameters`, playback controls/serialization and a CPU benchmark. Visual
+growth sequence and octree/GPU update cost remain deferred until the app lock
+is released.
