@@ -353,6 +353,23 @@ variation data instead of duplicating it.
   spherical terrain/rendering engine; existing terrain/coordinate limits are
   documented in the implementation limitations.
 
+## Integrated environmental foundation (Task 26)
+
+- `BotanicalEnvironmentalSettings.hpp/.cpp` defines world size/seed/elevation,
+  relief, water level, climate base/gradients/lapse, precipitation/orographic
+  wind, weather intensity, soil/rock/moisture diffusion/river thresholds and
+  season controls with validation/JSON.
+- `BotanicalEnvironmentalSample.hpp` and `BotanicalEnvironmentalField.hpp/.cpp`
+  produce coherent elevation, temperature, precipitation, cloud/solar,
+  surface-water, water-proximity, runoff, soil depth/fertility/moisture,
+  drought-stress and vegetation-suitability samples. The field is pure and
+  chunk-/order-independent; adapters (`fromEnvironmentField`,
+  `fromClimateSample`, `fromWorldChunk`, `habitatFromEnvironmentField`,
+  `habitatFromWorldChunk`) consume the existing `EnvironmentFieldSample`,
+  `ClimateSample` and `WorldGenerationChunkSample` structures without
+  duplicating the engine's climate/hydrology/weather systems. Habitat output
+  feeds the Task 21 ecology/community layer.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -448,3 +465,12 @@ continuity, global biome variety, deterministic planetary tiles, season/LOD
 identity stability, visible-tile selection and CPU performance. Planetary GPU
 rendering, chunk streaming integration and real-world planetary terrain
 coordinates remain deferred/out of scope.
+
+`scripts/test_botanical_environment_field.sh` runs
+`tests/botanical_environment_field_test.cpp` covering settings/JSON,
+determinism, spatial coherence, landscape hydrology/climate/vegetation
+coherence, weather response, adapters to existing environment/climate/world
+chunk samples, ecology seam conversion and CPU performance. Integration into
+the existing world-generation coordinator and GPU environment fields remains
+additive/deferred to avoid duplicating or rewriting existing climate/hydrology
+systems.

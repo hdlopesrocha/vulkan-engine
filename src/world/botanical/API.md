@@ -471,6 +471,22 @@
   worldSeed = 1, climate = {}, seasonProgress = 0.4)`,
   `cameraRelativeFloatPosition(camera, point)`.
 
+## Integrated environmental foundation (Task 26)
+
+- `struct BotanicalEnvironmentalSample` — elevation, slope, temperature,
+  precipitation/annual/intensity/seasonality, cloud, solar, surface water,
+  water proximity, runoff, soil depth/fertility/moisture, rock coverage,
+  vegetation suitability, drought stress; `toHabitatSample()`.
+- `struct BotanicalEnvironmentalSettings` — size/seed/elevation/relief/water
+  level, climate/precipitation/wind/weather, soil/rock/moisture diffusion/
+  river/water range, season; `validate`, `toJson`, `fromJson`.
+- `class BotanicalEnvironmentalField` — constructor(settings); `settings`,
+  `sample(x, z)`, `habitatAt(x, z)`, `elevationAt(x, z)`;
+  `static fromEnvironmentField(EnvironmentFieldSample)`, `fromClimateSample(
+  ClimateSample, elevation, slope, rockCoverage)`, `fromWorldChunk(
+  WorldGenerationChunkSample)`, `habitatFromEnvironmentField`, 
+  `habitatFromWorldChunk`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:
