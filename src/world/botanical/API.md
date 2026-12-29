@@ -448,6 +448,29 @@
   `botanicalFogInScatter`, `botanicalFogTransmittance`,
   `botanicalShaftVisibility`).
 
+## Planetary-scale vegetation (Task 25)
+
+- `class BotanicalPlanetaryCoordinate` — latitudeDeg, longitudeDeg,
+  elevationMeters, planetRadiusMeters; `toEcef`, `fromEcef`,
+  `localOffsetFrom`, `tangentFrameX/Z`, `greatCircleDistanceMeters`,
+  `tileKey(level)`, `normalize`.
+- `class BotanicalPlanetaryClimate` — planetRadiusMeters, baseTemperatureC,
+  latitudeLapseC, elevationLapseCPerKm, seaLevelMeters, basePrecipitationMm,
+  precipitationLatitudeDrop, orographicStrength, rotationPhaseDeg;
+  `habitatAt(latitudeDeg, longitudeDeg, elevationMeters)` and
+  `habitatAt(coordinate)`.
+- `struct BotanicalPlanetaryTile` — tileX/tileY/level, center lat/lon,
+  elevation, biome, hasVegetation, dominant/secondarySpecies,
+  canopyCoverage, vegetationDensity, meanHeight, dominant/seasonalColor,
+  contentHash.
+- `class BotanicalPlanetaryVegetation` — `tileCenter(tileX, tileY, level)`,
+  `tileContentHash(tileX, tileY, level, worldSeed)`,
+  `describeTile(tileX, tileY, level, worldSeed = 1, climate = {},
+  seasonProgress = 0.4)`,
+  `selectVisibleTiles(camera, viewDirection, level, radiusTiles,
+  worldSeed = 1, climate = {}, seasonProgress = 0.4)`,
+  `cameraRelativeFloatPosition(camera, point)`.
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

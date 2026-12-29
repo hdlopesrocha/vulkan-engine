@@ -334,6 +334,25 @@ variation data instead of duplicating it.
   renderer/froxel pass (compiled in isolation with `glslc`). Existing shared
   cloud/weather shaders were deliberately not modified due concurrent work.
 
+## Planetary-scale vegetation (Task 25)
+
+- `BotanicalPlanetaryCoordinate.hpp/.cpp` provides double-precision spherical
+  coordinates, ECEF conversion, tangent frames, great-circle distance,
+  antimeridian-safe normalization, deterministic tile keys and local-origin
+  rebasing for camera-relative float rendering.
+- `BotanicalPlanetaryClimate.hpp/.cpp` samples seamless spherical
+  temperature/precipitation/moisture/soil/slope/elevation/water-proximity
+  habitat fields using 3D unit-sphere trig (no longitude seam or polar
+  discontinuity), feeding the shared `BotanicalHabitatSample`.
+- `BotanicalPlanetaryTile.hpp` and `BotanicalPlanetaryVegetation.hpp/.cpp`
+  deterministically describe planetary vegetation tiles (biome, dominant/
+  secondary species, canopy/density/height/colour/seasonal state, content
+  hash) from the ecology/canopy builders, wrap longitude tiles, select
+  deterministic view-visible tiles and return camera-relative float positions.
+  This is the planetary vegetation descriptor/streaming layer, not a complete
+  spherical terrain/rendering engine; existing terrain/coordinate limits are
+  documented in the implementation limitations.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -422,3 +441,10 @@ variation, spatial coherence, shafts, optical depth/transmittance,
 determinism/boundary independence and CPU performance. GPU froxel/ray-march
 integration performance and visual captures are deferred (shader helper
 compiled in isolation with `glslc`).
+
+`scripts/test_botanical_planetary.sh` runs `tests/botanical_planetary_test.cpp`
+covering double-precision/Ecef/origin rebasing, antimeridian and polar
+continuity, global biome variety, deterministic planetary tiles, season/LOD
+identity stability, visible-tile selection and CPU performance. Planetary GPU
+rendering, chunk streaming integration and real-world planetary terrain
+coordinates remain deferred/out of scope.
