@@ -1319,3 +1319,28 @@ presets $\times$ 18 channels at 384$\times$384 (all 147,456 pixels nonzero)
 plus cross-sections/actual-column JSON under
 \fpath{logs/geological-time-machine/geological-maps/}. Full tables and
 limitations are in \fpath{docs/reports/geological_time_machine.tex}.
+
+\section{Brush Showcase 1080p Maximum cinematic export}
+\label{sec:perf-brush-showcase}
+
+The final offline Brush Showcase render
+(\fpath{logs/brush-showcase/render/full_max_1080p.log}, Radeon 680M reference
+host, Maximum preset with \code{streamingEncode=true}, 1920$\times$1080,
+30\,FPS, 700 frames, SDF grass/flower cover and $2\times2$ Maximum raycast
+tier) completed all 700 frames with 0 skipped/failed and no validation
+errors. Total wall time was \textbf{5815.09\,s} (96.9\,min), or
+\textbf{8.31\,s/frame} including blocking GPU readback and H.264 pipe encode.
+Per-frame progress telemetry averages 5.32\,ms CPU render-submit, 8.30\,s
+blocking readback/wait and 11.55\,ms streaming encode after the two-frame
+pipeline fill. The 22 throttled \code{[gpu]} timestamp samples (properties are
+host-dependent) report total GPU work 6.74--10.26\,s (mean 8.20\,s), dominated
+by solid octree traversal 4.74--7.04\,s (mean 5.80\,s), with SDF/octree
+updates 0.455--2.336\,s (mean 1.44\,s), traversal bookkeeping 0.676--0.887\,s
+(mean 0.77\,s) and brush work 0.083--1.400\,s (mean 0.13\,s, concentrated in
+early section stamps). Streaming export held the delivered MP4 to
+313{,}866{,}617\,B (299.3\,MiB, 23.338\,s container, H.264 yuv420p
+1920$\times$1080 30/1\,FPS + AAC 48\,kHz stereo) instead of a multi-gigabyte
+PNG sequence; full decode and the 57-check export/audio/frame validator pass
+(seven narration offsets +0.0\,ms, minimum cross-correlation 0.994). Measured
+method and limitations are detailed in
+\fpath{docs/brush_showcase_animation.tex}.

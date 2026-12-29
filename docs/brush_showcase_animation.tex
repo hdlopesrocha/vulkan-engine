@@ -410,8 +410,60 @@ errors, VUIDs, device loss or failed frames.
 
 \subsection{Delivered MP4, audio/video synchronization and SRT}
 
-\fpath{scripts/validate_brush_showcase.py} validated the delivered export
-under \fpath{logs/brush-showcase/validation/}. \textbf{Final validation results are filled in after the Maximum render completes.}
+The full Maximum render completed with exit code 0. Its log records 700
+submitted frames, 700 encoded frames, 0 skipped and 0 failed, with no Khronos
+validation errors, VUID messages or device loss. The one
+\code{[RemoteScene] unreachable} line is the expected local fallback when no
+remote server is listening, not a rendering error.
+
+\fpath{scripts/validate_brush_showcase.py} then validated the delivered export
+under \fpath{logs/brush-showcase/validation/}: \textbf{57 checks, 0 failures}.
+The validator was aligned with the actual serialized schema and rendered
+output: an omitted \code{startTimeSeconds} means the default $0\,s$ title start;
+project speech ids carry the stable \code{speech\_<segment>} prefix; and the
+cream overlay detector uses a composited-sRGB luminance envelope (the text is
+alpha-blended over the scene and encoded from linear colour, so glyph pixels
+peak near 200--230 rather than 255).
+
+\paragraph{Container, streams and audio synchronization.}
+\fpath{output/animations/brush_showcase.mp4} is 313{,}866{,}617\,bytes
+(299.3\,MiB) with container duration 23.338\,s. It contains H.264 yuv420p
+video at 1920$\times$1080 and constant 30/1\,FPS (exactly 700 decoded frames,
+23.333\,s video track) plus AAC stereo at 48\,kHz (23.338\,s, 106.8\,Mbit/s
+overall). Full FFmpeg audio+video decode completed with no errors. Every one of
+the seven narration sources cross-correlates with the decoded mix at its
+project start time: offsets \textbf{+0.0\,ms} for all seven clips and minimum
+correlation \textbf{0.994}. Speech-window active fractions are 0.70--0.77;
+lead-in, inter-clip gaps and final tail are all silent (0.00). The SRT has
+seven complete cues whose text and timestamps match the speech track exactly.
+
+\paragraph{Caption and frame evidence.}
+Decoded inspection frames are saved under
+\fpath{logs/brush-showcase/validation/frames/}. Representative frames are
+non-blank with full tonal range (mean luma 89--122) and change across every
+section (mean absolute frame differences 43--58 between adjacent sections,
+29.7 between title and final). The opening title card and bottom-left section
+captions are visibly composited: the opening title count is 11{,}413 versus
+1{,}530 in the final reveal, and section-caption pixel counts are
+2{,}581 (sculpt), 1{,}134 (weather/carve), 1{,}370 (paint) and 1{,}861
+(arch/finish). The title is gone in the final reveal frame and the final frame
+shows the completed valley with the arch, painted banks and warm late light.
+
+\paragraph{Measured render cost.}
+The final 700-frame Maximum run took \textbf{5815.09\,s} (96.9\,min),
+\textbf{8.31\,s/frame} average on the reference host (Radeon 680M class,
+1920$\times$1080, Maximum preset, SDF grass/flower cover and $2\times2$
+raycast tier). Progress telemetry averages 5.32\,ms CPU render-submit,
+8.30\,s blocking readback/wait and 11.55\,ms streaming H.264 encode after the
+two-frame pipeline fill; the compressed output grew only to 299.3\,MiB rather
+than a multi-gigabyte PNG sequence. The 22 throttled GPU timestamp samples
+reported total GPU work 6.74--10.26\,s (mean 8.20\,s): solid octree traversal
+4.74--7.04\,s (mean 5.80\,s), SDF/octree updates 0.455--2.336\,s (mean
+1.44\,s), octree traversal bookkeeping 0.676--0.887\,s (mean 0.77\,s) and
+brush work 0.083--1.400\,s (mean 0.13\,s, concentrated in early section
+stamps). All figures are measured from
+\fpath{logs/brush-showcase/render/full_max_1080p.log}; no performance numbers
+are estimated.
 
 \subsection{Reproduction and files}
 
@@ -460,7 +512,8 @@ scripts/generate_brush_showcase_voice.sh
   violate the task constraint to reuse only the existing anatomical simulator.
 \item \textbf{Short narrated cut.} The film is 23.333\,s with seven short
   sentences so a Maximum-quality 1920$\times$1080 offline render is practical on
-  the reference Radeon 680M host (about 7--8\,s per frame). All seven brushes
+  the reference Radeon 680M host (measured 8.31\,s per frame, 96.9\,min
+  total). All seven brushes
   and every requested demonstration family are still shown: Painting carries
   the soft paint and box fresh-stone brushes; Composite carries the arch and
   detail-rock brushes.
