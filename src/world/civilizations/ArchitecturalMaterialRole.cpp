@@ -18,6 +18,10 @@ const char* architecturalMaterialRoleName(ArchitecturalMaterialRole role) {
         case ArchitecturalMaterialRole::Azulejo: return "azulejo";
         case ArchitecturalMaterialRole::DarkStone: return "dark-stone";
         case ArchitecturalMaterialRole::ModernConcrete: return "modern-concrete";
+        case ArchitecturalMaterialRole::Hedge: return "hedge";
+        case ArchitecturalMaterialRole::Lawn: return "lawn";
+        case ArchitecturalMaterialRole::Water: return "water";
+        case ArchitecturalMaterialRole::FlowerBed: return "flower-bed";
         default: return "unknown";
     }
 }
@@ -49,6 +53,10 @@ int architecturalMaterialBase(ArchitecturalMaterialRole role) {
         case ArchitecturalMaterialRole::Azulejo: return 107;      // Tiles_Azulejos_004
         case ArchitecturalMaterialRole::DarkStone: return 101;    // Wall_Stone_031
         case ArchitecturalMaterialRole::ModernConcrete: return 12;// Concrete_Blocks_013
+        case ArchitecturalMaterialRole::Hedge: return 3;          // Grass_001 (green hedge)
+        case ArchitecturalMaterialRole::Lawn: return 22;          // Ground_Grass_001
+        case ArchitecturalMaterialRole::Water: return 0;          // dark-blue tinted water
+        case ArchitecturalMaterialRole::FlowerBed: return 3;      // Grass_001 (planted bed)
         default: return 0;
     }
 }
@@ -73,6 +81,10 @@ void architecturalMaterialHsv(ArchitecturalMaterialRole role, float& h, float& s
         case ArchitecturalMaterialRole::Azulejo: h = 0.58f; s = 0.55f; v = 0.72f; break;
         case ArchitecturalMaterialRole::DarkStone: h = 0.08f; s = 0.14f; v = 0.34f; break;
         case ArchitecturalMaterialRole::ModernConcrete: h = 0.10f; s = 0.05f; v = 0.62f; break;
+        case ArchitecturalMaterialRole::Hedge: h = 0.30f; s = 0.55f; v = 0.28f; break;
+        case ArchitecturalMaterialRole::Lawn: h = 0.30f; s = 0.48f; v = 0.38f; break;
+        case ArchitecturalMaterialRole::Water: h = 0.57f; s = 0.65f; v = 0.42f; break;
+        case ArchitecturalMaterialRole::FlowerBed: h = 0.08f; s = 0.42f; v = 0.36f; break;
         default: break;
     }
 }

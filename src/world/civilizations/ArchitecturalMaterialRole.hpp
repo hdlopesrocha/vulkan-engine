@@ -23,6 +23,10 @@ enum class ArchitecturalMaterialRole {
     Azulejo,
     DarkStone,
     ModernConcrete,
+    Hedge,
+    Lawn,
+    Water,
+    FlowerBed,
     Count
 };
 

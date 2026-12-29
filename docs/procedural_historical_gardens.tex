@@ -1,0 +1,230 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{booktabs,longtable,array,tabularx,enumitem,listings,tikz,url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\title{Vulkan Engine --- Procedural Historical European Gardens, Parks and Landscapes}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and implementation}
+This report documents Prompt~5: a procedural historical garden and landscape
+system integrated with the historical database (Prompt~2), the shared
+architectural component kit and residential generator (Prompt~3) and the
+religious architecture system (Prompt~4). The Vulkan-free domain model lives
+in \fpath{src/world/civilizations/}. Gardens are generated as designed
+environments --- spatial composition, enclosure, paths, terraces, water
+architecture, historically filtered planting and garden structures --- rather
+than randomly scattered vegetation. Generated plans serialize to the existing
+\code{vulkan-model} v1 SDF operation schema and stamp through
+\code{ModelDocument::stamp()}; no new renderer, SDF primitive family,
+vegetation impostor system or water renderer was introduced.
+
+\section{Historical typologies and traditions}
+Garden typology, historical tradition, related architectural style, period,
+region, culture and year are independent inputs to \code{GardenConfig}.
+\code{GardenStyleCatalog::resolve()} queries
+\code{HistoricalDatabase::gardenTraditionsFor()} with the full
+\code{HistoricalQueryContext} and derives a \code{GardenLayoutProfile}
+carrying geometry, enclosure, axes, symmetry, terrain adaptation, water
+relationship, element types, planting systems, allowed plant ids, dimension
+ranges and feature flags. The supported typologies are:
+
+\begin{itemize}[nosep]
+\item \textbf{Ancient}: Greek courtyard garden and Roman peristyle/villa
+  garden (walled court, peristyle arcade, axial paths, pergola, orchard and
+  grove rows, central impluvium fountain).
+\item \textbf{Medieval}: monastic cloister garden (ambulatory, arcaded garth,
+  cross paths, central well/fountain, four herb quadrants, espalier fruit,
+  vine pergola, fishpond, orchard, kitchen garden, compost and tool shed).
+\item \textbf{Islamic/Iberian}: Islamic Iberian courtyard and Mud\'ejar
+  courtyard gardens (walled court, central reflecting pool and fountain,
+  cross rills, myrtle/clipped hedges, azulejo fountain walls and benches,
+  potted citrus, shade trees and shade arcades).
+\item \textbf{Renaissance and Baroque}: Italian Renaissance, Portuguese
+  Renaissance, Portuguese Baroque and Portuguese historic estate gardens
+  (axial geometry, parterres, terraces, balustrades, water chains/canals/
+  water stairs, grottoes, loggias, pavilions/orangeries, all\'ees, bosquets,
+  statues and urns).
+\item \textbf{Later traditions}: French formal, English landscape,
+  Portuguese romantic/picturesque, Victorian public park, botanical garden,
+  Mediterranean terraced garden and kitchen garden. Estate gardens after 1820
+  resolve to the Portuguese romantic profile.
+\end{itemize}
+
+The database supplies fifteen garden traditions, twenty-two garden plant
+records and introduction/availability windows; regional and period mismatch
+produces provenance warnings and explicit validation results rather than
+silently substituting another style.
+
+\section{Layout grammars and spatial composition}
+\code{GardenGenerator} dispatches each typology to a dedicated layout grammar
+implemented over the reusable \code{ArchitecturalComponents} kit:
+\begin{itemize}[nosep]
+\item \textbf{Enclosed courtyard grammar}: perimeter walls and gate, axial
+  cross paths, colonnade/peristyle rows and pergola, beds placed in quadrants,
+  focal water at the crossing, perimeter tree rows; Islamic/Mud\'ejar variants
+  replace grass/flowers with rills, myrtle hedges, azulejo features and potted
+  citrus.
+\item \textbf{Cloister grammar}: square garth with paved walkway and four
+  colonnades, cross paths meeting at a central well/fountain, four raised herb
+  quadrants, kitchen beds along the east range, orchard grid on the west,
+  espalier fruit on the north wall, pergola vines, fishpond, compost and tool
+  shed.
+\item \textbf{Formal axial/terraced grammar}: ordered entrance axis, cross
+  path, symmetrical box-hedge parterres with flower beds, terrace slabs with
+  whitewashed or stone retaining walls, balustrades and central stair flights,
+  all\'ees and grove rows, lower-terrace orchards/citrus, loggia/pavilion/
+  orangerie and garden ornaments. French formal uses flat lawn terrasses,
+  bosquet compartments, theatre of greenery, grand canal and cascades;
+  Italian Renaissance uses a chain of fountains/cascades and a grotto;
+  Portuguese profiles use whitewash, stone canals/water stairs, azulejo
+  fountains/walls/benches, loggia, tea pavilion, orange pots, clipped hedges
+  and a kitchen/orchard zone.
+\item \textbf{Organic landscape grammar}: meadow lawn, deterministic
+  serpentine circuit path, irregular lake/pond with stream and timber bridge,
+  ha-ha (English) or whitewashed boundary (Portuguese romantic), classical
+  temple or folly tower/ruin/grotto, tree clumps, belts and shrubbery, walled
+  kitchen garden. The romantic profile adds azulejo benches/walls and camellia
+  groves only when the plant is available in the region/year.
+\item \textbf{Public/botanical grammar}: perimeter and cross promenades,
+  central fountain, boating lake/aquatic pond, glasshouse/conservatory;
+  Victorian bandstand and carpet-bedding beds, or botanical systematic
+  quadrant beds with labels and arboretum/specimen rows.
+\item \textbf{Mediterranean terraced grammar}: contour terraces with dry-stone
+  retaining walls, central stairs and contour paths, terraced
+  olive/fig/almond rows, lavender/rosemary borders, cistern, irrigation
+  channel, well, pergola and bench; slope angle determines terrace drop and
+  raises the terrace count.
+\item \textbf{Kitchen grammar}: walled cross-path grid of raised beds,
+  espalier fruit rows, small orchard, well, tool shed, compost heap and
+  herb/flower borders.
+\end{itemize}
+
+Dimensions default from typology-specific ranges and vary deterministically
+with the seed; width, depth, slope, detail level and architecture inclusion
+are explicit overrides. Every layout emits a bounded plan with provenance
+(tradition id, typology id, culture ids and compatibility reason) and
+warnings.
+
+\section{Water architecture}
+\code{GardenWaterFeature} records type, position, size, terrace level,
+centrality, ornament flag and label, while the SDF plan emits geometric basins,
+pools, canals, rills, cascades, channels, ponds, cisterns, wells and
+irrigation channels using a semantic \code{Water} material role and the shared
+fountain-basin component. Supported types cover fountains, basins, reflecting
+pools, rills, channels, canals, ponds, cascades, water stairs, irrigation
+channels, wells, reservoirs and aqueducts. Tradition profiles determine
+relationships: focal central water in courtyards/cloisters, cross rills in
+Islamic gardens, axial stone canals and water stairs in Portuguese Baroque/
+estate gardens, a grand canal and terrace cascades in French formal gardens, a
+fountain/cascade chain and grotto in Italian villas, an organic lake/stream and
+bridge in landscape gardens, and reservoirs/channels/wells for irrigation in
+Mediterranean terraced gardens. Water can be disabled per config, and the
+validator enforces required focal water when enabled.
+
+\section{Planting systems and historical availability}
+Plant selection is resolved through \code{HistoricalDatabase::gardenPlantsFor()}
+using region, period, year and cultures. Each record's category (tree, shrub,
+flower, herb, climber) populates layer pools; the tradition's plant list forms
+the allowed palette and user-preferred trees, shrubs and flowers are merged
+only when historically/compatibly available. Unavailable preferred plants are
+recorded as warnings; hard-rejected plants are never emitted. Emitted
+\code{GardenPlanting} records store layer, position, radius, height,
+clipping/potting flags, pattern (row, grid, grove, orchard, terrace-row,
+espalier, parterre, hedge, bed, trellis, specimen, clump, shrubbery) and
+season. This reproduces controlled historical planting patterns --- clipped
+box parterres, myrtle hedges, terminal orange pots, espaliered fruit, vine
+pergolas, avenue/all\'ee rows, bosquets, herb quadrants, camellia groves ---
+and feeds the existing vegetation/impostor path through the serialized plan
+rather than duplicating it. Seasonal state is carried in the design for
+downstream playback/rendering.
+
+\section{Portuguese configurations}
+Portuguese gardens are first-class profiles rather than generic variants:
+\begin{itemize}[nosep]
+\item \textbf{Monastic gardens} (Minho/Beira): cloister garth with four herb
+  quadrants, espaliered fruit, vine pergola, fishpond, kitchen garden beds,
+  orchard grid, compost and tool shed.
+\item \textbf{Renaissance and Baroque gardens} (Estremadura, Alentejo,
+  Madeira; characteristics drawn from the documented traditions of Queluz,
+  Mafra, Fronteira, Regaleira, Bussaco and Madeira estates): whitewashed
+  terraced walls, clipped box hedges, stone canals and water stairs, azulejo
+  fountains/walls/benches, orange trees in pots, loggias, tea pavilions,
+  orchards and kitchen plots. The generator produces reusable
+  grammar-driven configurations, not fixed replicas.
+\item \textbf{Romantic phase}: after 1820 the estate profile becomes
+  picturesque with serpentine paths, follies/grottoes, azulejo benches,
+  lake/bridge and camellia groves where the historical database permits the
+  plant.
+\item \textbf{Historic Madeira estate}: terraced formal estate with
+  whitewashed retaining walls, azulejo features, citrus pots, loggia and
+  kitchen garden, plus Mediterranean terraced garden grammar with cistern and
+  irrigation channel.
+\end{itemize}
+Azulejo is exposed as a semantic material role and shared feature builder
+(fountain walls, benches, garden walls), matching the religious/residential
+azulejo usage without a separate material path.
+
+\section{Garden structures and reusable components}
+\code{GardenStructure} records walls, gates, clipped hedges, parterres,
+borders, paths, terraces, steps, retaining walls, balustrades, pergolas,
+trellises, gazebos, pavilions, arches, glasshouses, bandstands, benches,
+statues/sculptures, planters, pots, bridges, garden stairs, loggias, azulejo
+walls/benches, ha-has, compost heaps, tool sheds, beds, labels and ruins.
+All geometry reuses \code{ArchitecturalComponents} (\code{addBox},
+\code{addCylinder}, \code{addPrism}, \code{addPyramid}, \code{addColumnRow},
+\code{addFountainBasin}, \code{addPyramid}) and the existing material roles,
+extended with \code{Hedge}, \code{Lawn}, \code{Water} and \code{FlowerBed}.
+
+\section{Garden Laboratory and integration}
+\code{assets/scenes/garden-lab.vkscene} declares \code{sceneKind:
+"garden-lab"} and \code{sceneConfiguration.gardenLab} entries comparing Roman
+peristyle, medieval cloister, Islamic courtyard, Portuguese Renaissance,
+Portuguese Baroque, French formal, English landscape, Mediterranean terraced
+and historic Madeira estate layouts. \code{GardenLabRecipe} is the JSON
+recipe (\code{entries}, \code{spacingMeters}, \code{includeGround}) and
+\code{GardenLabScene} (a \code{SceneContentBuilder}) generates each garden,
+translates them side by side, merges plans with a lawn ground slab, exports
+one \code{vulkan-model} document and stamps it into the opaque layer via
+\code{ModelDocument::stamp()}. \code{SceneDocumentScene} dispatches the
+\code{garden-lab} kind. Determinism is guaranteed by SplitMix64
+\code{ArchitecturalVariation} seeded per garden; \code{GardenDesign} supports
+JSON and model serialization and content hashing.
+
+\section{Validation, performance and limitations}
+\code{scripts/test_historical_gardens.sh} compiles and runs
+\code{tests/historical_gardens_test.cpp} on CPU: \textbf{162 checks, 0
+failures}. It covers all nine required scenarios (Roman peristyle, medieval
+monastic cloister, Islamic Iberian courtyard, Portuguese Renaissance,
+Portuguese Baroque, French formal, English landscape, Mediterranean terraced,
+historic Portuguese estate) plus kitchen garden, Victorian public park,
+botanical garden, camellia availability filtering before/after 1820,
+deterministic reproducibility and seed variation, JSON and \code{.vkmodel}
+round-trips, dry/detail overrides, impossible-plant validation and lab recipe
+parsing. The validator enforces bounds, paths, enclosure, planting-layer and
+water requirements, terraces/retaining structures, historical tradition
+compatibility and per-plant availability.
+
+Performance is bounded by primitive count (typically tens to a few hundred
+SDF operations per garden; formal French/Portuguese and cloister layouts are
+the largest) and by generated planting records; layout generation is
+CPU-side and deterministic with no GPU work beyond the existing
+\code{ModelDocument} stamping of merged plans. Limitations: fountains,
+statuary, foliage and rockwork are abstracted as SDF primitives; exact
+historic planting plans/yields and real-time water animation are not
+simulated; plant records are consumed by the existing vegetation path rather
+than a bespoke tree-mesh generator; the interactive ImGui Garden Lab widget
+controls and Maximum-mode GPU screenshots require the shared build and were
+validated separately (see build/GPU status below).
+\end{document}

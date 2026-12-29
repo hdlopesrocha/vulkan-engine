@@ -1,0 +1,136 @@
+{
+  "format": "vulkan-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Historical Gardens Lab",
+    "description": "Procedural historical garden laboratory comparing Roman peristyle, medieval cloister, Islamic courtyard, Portuguese Renaissance/Baroque, French formal, English landscape and Mediterranean terraced gardens generated from the historical database.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-29T00:00:00Z"
+  },
+  "sceneType": "garden-lab",
+  "sceneName": "Historical Gardens Lab",
+  "worldSize": 2048,
+  "chunkSize": 32,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Historical Gardens Lab",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      300,
+      180,
+      520
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -22,
+    "rollDeg": 0,
+    "farPlane": 8192
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.96,
+        0.88
+      ],
+      "intensity": 1.1,
+      "direction": [
+        -0.4,
+        -0.65,
+        -0.65
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "garden-lab",
+    "painterScale": 1.0,
+    "gardenLab": {
+      "spacingMeters": 12.0,
+      "includeGround": true,
+      "entries": [
+        {
+          "typologyId": "roman-peristyle",
+          "regionId": "italy",
+          "periodId": "roman-empire",
+          "year": 100,
+          "seed": 501
+        },
+        {
+          "typologyId": "medieval-cloister",
+          "regionId": "portugal-minho",
+          "periodId": "high-middle-ages",
+          "year": 1200,
+          "seed": 502
+        },
+        {
+          "typologyId": "islamic-courtyard",
+          "regionId": "al-andalus",
+          "periodId": "al-andalus",
+          "year": 1100,
+          "seed": 503
+        },
+        {
+          "typologyId": "portuguese-renaissance",
+          "regionId": "portugal-estremadura",
+          "periodId": "portuguese-renaissance",
+          "year": 1550,
+          "seed": 504
+        },
+        {
+          "typologyId": "portuguese-baroque",
+          "regionId": "portugal-estremadura",
+          "periodId": "portuguese-baroque",
+          "year": 1740,
+          "seed": 505
+        },
+        {
+          "typologyId": "french-formal",
+          "regionId": "france",
+          "periodId": "european-baroque",
+          "year": 1680,
+          "seed": 506
+        },
+        {
+          "typologyId": "english-landscape",
+          "regionId": "england",
+          "periodId": "european-enlightenment",
+          "year": 1770,
+          "seed": 507
+        },
+        {
+          "typologyId": "mediterranean-terraced",
+          "regionId": "castile",
+          "periodId": "european-baroque",
+          "year": 1650,
+          "slopeDeg": 12.0,
+          "seed": 508
+        },
+        {
+          "typologyId": "portuguese-estate",
+          "regionId": "portugal-madeira",
+          "periodId": "portuguese-baroque",
+          "year": 1780,
+          "seed": 509
+        }
+      ]
+    }
+  },
+  "requiredFeatures": [
+    "scene-document-v1",
+    "garden-lab"
+  ],
+  "assets": [],
+  "objects": [],
+  "dynamicLayers": []
+}
