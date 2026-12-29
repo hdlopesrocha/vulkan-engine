@@ -1,0 +1,2783 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Procedural Botanical Material System:\\
+Architecture, Material Models, Shader Integration and Implementation Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+\section{Scope, status and evidence conventions}
+\label{sec:scope}
+
+This document is the implementation specification for a \textbf{procedural
+botanical material system} that gives bark, wood, leaves, needles, flowers,
+fruits, seeds, cones, moss and lichens physically motivated, species-specific
+surface appearance inside the existing Vulkan Engine SDF vegetation and
+procedural material architecture. It is a design and contract document, not an
+implementation report: no runtime behaviour, shader, asset, test or build script
+is modified by this task. Every statement about existing code below was checked
+against the repository at the baseline commit recorded in
+\cref{sec:baseline}; every proposed number is labelled as a design target or
+estimate and is never presented as a measurement.
+
+\paragraph{Evidence labels.}
+Throughout the document:
+\begin{itemize}
+  \item \textbf{[C]} verified in the current source tree (file and symbol
+        named).
+  \item \textbf{[D]} design decision made by this specification.
+  \item \textbf{[E]} engineering estimate or target, to be measured only after
+        implementation.
+\end{itemize}
+
+\paragraph{Hard constraints.}
+\begin{enumerate}
+  \item \textbf{Documentation and architecture only.} No source, shader,
+        asset, test, build script or runtime change is part of this task.
+  \item \textbf{Reuse the existing procedural material infrastructure.} The
+        system extends the existing \code{Proc3}/Graph/Surface-Effects
+        pipeline; it does not create a second material catalogue, a second
+        noise library, a second GPU profile table mechanism or a parallel
+        preview path.
+  \item \textbf{No photographic or scanned textures as material foundations.}
+        The legacy leaf-card atlas built from photographed leaf sheets remains a
+        compatibility path for the existing foliage card renderer, but no
+        botanical material model in this specification may derive albedo,
+        normal, roughness or masks from a photograph or scan. All botanical
+        channels are evaluated procedurally from coordinates, profiles and
+        deterministic hashes.
+  \item \textbf{Preserve the existing SDF rendering pipeline.} Branches remain
+        octree-stamped tapered-capsule SDF unions; foliage remains
+        \code{SDF_PRIM_LEAF_CLUSTER} / \code{SDF_PRIM_GRASS} instances (with the
+        legacy leaf-card path retained when \code{sdfLeaves} is disabled); no
+        triangle-mesh reconstruction, Marching Cubes, Surface Nets, Dual
+        Contouring or QEF is introduced.
+  \item \textbf{Determinism.} Every species, individual, organ, age, season,
+        moisture, sun-exposure and damage input must map deterministically and
+        reproducibly to the evaluated material through explicit integer seeds
+        and documented merge rules.
+  \item \textbf{No new texture storage or CPU-side image processing.} Materials
+        evaluate on the GPU; CPU work is limited to authoring, validation,
+        packing and scalar per-instance bookkeeping.
+\end{enumerate}
+
+\paragraph{Relationship to the prerequisite reports.}
+This specification assumes the audits produced by
+\code{docs/botanical_vegetation_architecture_audit.tex} (Task 01) and
+\code{docs/layered_botanical_architecture.tex} (Task 02). Their verified
+findings are integrated in \cref{sec:prerequisites}; where source code and any
+document disagree, the source files named in \cref{sec:existing} are
+authoritative.
+
+\section{Baseline and prerequisite integration}
+\label{sec:baseline}
+\label{sec:prerequisites}
+
+\paragraph{Baseline.}
+The worktree baseline for this specification is commit
+\code{8d2cf482} (\emph{docs: add Clothes Lab Phase 0 architecture and
+specification}); uncommitted parallel work from other agents in the shared
+worktree was present and was not touched, inspected for modification or
+included in this specification's scope. Later commits from unrelated concurrent
+tasks that appeared while this document was being written are not part of the
+audited baseline. The Task 01 audit records its own source snapshot at
+\code{8ffd6bc2}; the Task 02 layered architecture uses \code{8d2cf482} like
+this document. No build, application launch, GPU run or benchmark was
+performed for this specification.
+
+\subsection{Task 01 audit findings used by this specification}
+
+\code{docs/botanical_vegetation_architecture_audit.tex} (read in full before
+writing this document) audits the baseline vegetation and procedural material
+systems and proposes the Layered Botanical System. Its verified findings that
+directly constrain this material specification are:
+\begin{itemize}
+  \item The species registry is rich (30 entries; five age stages; bark, root,
+        foliage, feature and variation blocks) but much of it is disconnected
+        from the rendered image. All 150 library \code{.vktree} assets set
+        \code{trunkMaterial = 30} (the loaded \code{Bark_006_Grey} source
+        pack), forest stamping uses plain loaded image indices 28/30/31, and
+        the species \code{BarkProfile} fields and
+        \code{FoliageParameters::materialIndex} do not reach live shading.
+  \item Leaf morphology fields (serration, tip pointedness, midrib depth, vein
+        density, compound leaflets, bump, attach angle) are stored, validated,
+        serialized and previewed but do not change SDF leaves, cards, grass or
+        impostors. Leaf clusters in \code{SdfRenderer} are flat-coloured
+        hash-oriented ellipsoid clouds; the leaf-card and impostor paths depend
+        on photographic AmbientCG leaf atlases with no procedural fallback.
+  \item Flowers, fruits, seeds, catkins and cones are generated as
+        \code{BotanicalFeature} records and exported as ellipsoid proxies in
+        \code{.vkmodel}, but have no live runtime renderer at the audited
+        baseline.
+  \item Procedural material coverage exists for generic bark (three recipe
+        shapes), wood, grass and ground/rock families, but there is no
+        leaf/needle/petal/fruit/seed/cone organ family and no dedicated
+        moss/lichen organ family; \code{Proc3Sample} has no transmission,
+        subsurface/translucency, thickness, anisotropy, epidermis or wax
+        channels, and the only guaranteed coordinate frames are world or
+        rigid local origin/yaw (no branch/leaf-aligned frame).
+  \item The rendering stack is fragmented: octree branch solids, SDF
+        vegetation, leaf cards and impostors use separate lighting/shading
+        formulas, tint mappings and LOD hand-offs. One tree impostor model
+        costs roughly 19\,MiB (16\,MiB colour mip chain + 3\,MiB shading
+        atlas), and the 113 source image packs are loaded at startup.
+  \item The audit's proposed Layered Botanical System defines organ layers,
+        semantic botanical material profiles and a ten-point gap register
+        (M1--M17) with a recommended implementation order and acceptance
+        criteria (including AC-01 no vegetation image dependency and AC-04
+        procedural material coverage).
+\end{itemize}
+This material specification adopts the audit's gap IDs (notably M1, M3, M4,
+M8, M10, M11, M13, M16, M17) and the no-photographic-foundation requirement
+as hard constraints.
+
+\subsection{Task 02 layered architecture contracts used by this specification}
+
+\code{docs/layered_botanical_architecture.tex} (read in full before writing
+this document) specifies the six-layer botanical architecture: A root system,
+B structural stems/branches, C bark/surface system (bark, root bark, exposed
+wood, scars, moss/lichen epiphytes), D foliage system, E reproduction split
+into E1 flowers and E2 fruits/seeds/cones, and F scene-level secondary
+vegetation. It defines the dependency DAG, immutable content-addressed layer
+results, layer-local deterministic seeds, separated geometry/material/
+representation cache keys, the invalidation matrix, the no-reconstruction and
+no-photo invariants, the eight required example species (cork oak, holm oak,
+olive, maritime pine, stone pine, strawberry tree, eucalyptus and tree
+heather), eight implementation phases and acceptance tests.
+
+For materials specifically, Task 02 specifies (and this document consumes
+rather than redefines):
+\begin{itemize}
+  \item \code{BotanicalMaterialDomain} (Bark, RootBark, ExposedWood, Leaf,
+        FlowerPetal, Fruit, SeedCone, HerbaceousStem, Moss, Lichen) and
+        \code{BotanicalSurfaceDomain}, plus the general
+        \code{BotanicalSurfaceFrame} (normal/tangent/bitangent, \code{alongMeters},
+        \code{circumference01}, \code{localRadius}, \code{branchAge01},
+        \code{lightExposure01}, \code{wetness01}, \code{organId}, \code{seed}).
+  \item \code{BotanicalMaterialProfile}: id, domain, \code{recipeModule}, a
+        reused 24-node/6-material \code{ProceduralSdfGraph}, a reused
+        \code{ProceduralTextureSettings} base record (packed to the unchanged
+        288-byte \code{ProceduralTextureParamsGpu}), procedural-only
+        \code{SurfaceEffectLayer} overlays, \code{BotanicalPhenologyMaterial},
+        and organ sidecar scalars (\code{transmission}, \code{subsurface},
+        \code{thickness}, \code{anisotropy}, \code{wax},
+        \code{coneOpenMoisture}, \code{alphaCutout}, \code{reliefBoundMeters},
+        \code{transmissionColor}). The graphics sidecar is named
+        \code{BotanicalMaterialGpuRecord} and does not resize or renumber the
+        existing scene profile table.
+  \item A channel contract adding alpha/coverage, transmission, subsurface,
+        thickness, anisotropy, wax/bloom, epiphyte coverage and phenology mask
+        on top of the existing Proc3 channels, and reusing the existing
+        distance octave LOD.
+  \item A nearest-segment \code{BotanicalSurfaceBinding} per stamped SDF
+        region/template for branch-aligned frames (with an early cylindrical
+        fallback), per-region SDF material partitions, a new botanical SDF
+        leaf primitive and \code{BotanicalCardAux} procedural card buffer,
+        E1/E2 feature primitives, and one procedural \code{BotanicalMaterialCache}
+        following the dirty/coalesce/flush pattern of
+        \code{ProceduralMaterialGenerator}.
+  \item Invalidation rules: material palette/roughness/wax/transmission edits
+        rebuild no geometry and affect only the owning layer's material/render
+        cache; bark physical-morphology edits may refresh C patches/epiphyte
+        masks and C material but never D foliage; season/phenology updates
+        change masks/colours without regenerating geometry.
+\end{itemize}
+
+\subsection{How this specification integrates and extends the reports}
+
+This document is the \emph{material-system implementation specification}
+underneath those contracts. It does not replace Task 02's profile, layer,
+cache or representation model; it makes the material side concrete:
+\begin{enumerate}
+  \item \textbf{GPU data contracts.} It fixes the exact packed layouts of the
+        \code{BotanicalMaterialGpuRecord} sidecar table, the per-instance
+        environment/phenology record derived from \code{BotanicalBuildContext}
+        and \code{BotanicalEnvironmentSample}/\code{BotanicalPhenologyState},
+        the \code{BotanicalSurfaceBinding} record and grid, and their
+        suggested set~0 bindings (51--54). The existing 288-byte
+        \code{ProceduralTextureParamsGpu} record and 113-entry catalogue are
+        preserved unchanged.
+  \item \textbf{Evaluator implementation.} Task 02 names the recipe modules and
+        states their biological intent; this specification supplies the actual
+        math for every category (bark archetypes including cork/peeling/pine/
+        olive/fibrous, wood grain/rings/knots, leaf outline/midrib/veins/
+        cuticle/season, petals/pollen/fruit/cone phyllotaxis, moss/lichen
+        colonies), the shared primitive discipline (when to use warps, fBm,
+        Voronoi, anisotropic waves or analytic curves), and the normal/channel
+        composition formulas. Recipe module IDs and coefficients are defined
+        so they compile into the shared Proc3/ProcGraph runtime without a
+        second noise library or graph engine.
+  \item \textbf{Surface-frame resolution.} It details how the
+        \code{BotanicalSurfaceFrame} is actually obtained at a shaded hit from
+        the nearest-segment binding table/grid for bark/wood, deterministic
+        cell/leaf recovery for SDF leaf clusters and grass, and feature
+        transforms for E1/E2, including exact fallbacks.
+  \item \textbf{Species configurations.} It provides concrete coefficient
+        tables and parameter values for the eight required species, built on
+        their verified baseline trait values and Task 02's proposed layer
+        configurations.
+  \item \textbf{Performance, Lab and validation.} It adds labelled GPU cost/
+        memory estimates, the material-editing subset of the Botanical Lab
+        (independent inspection, age/season/moisture preview, comparison,
+        presets, no vegetation-scene rebuild), a seven-stage material
+        workstream mapped onto Task 02's eight phases, and detailed automated
+        material acceptance checks complementing Task 02's test plan.
+\end{enumerate}
+
+\paragraph{Reconciliation notes.} Both reports are design/analysis documents,
+not executed code; where any report and the source differ, the source named in
+\cref{sec:existing} wins. Two differences are handled explicitly:
+(i) Task 02 keeps \code{ProceduralSdfGraph} as the compiled program and adds a
+botanical sidecar; this specification keeps that model and defines the organ
+evaluators as recipe-module functions that call the shared graph/Proc3
+primitives and accept the frame/sidecar inputs (needed for analytic veins,
+rings, phyllotaxis and polar colony fields that a generic 3D repeating graph
+does not express directly), with compiled subgraphs still authored through
+the existing 24-node graph system where applicable; (ii) Task 01's audit
+snapshot predates Task 02 and this document by one unrelated commit, so
+class names added in unrelated concurrent work are not assumed. The baseline
+"Cork Bark" subtype dispatch gap and the loaded-index tree stamping verified
+by both reports are treated as baseline facts to be fixed by the Phase 1
+wiring requirement in \cref{sec:shader}, not as existing capabilities.
+
+\section{Existing material infrastructure assessment}
+\label{sec:existing}
+
+The repository already contains a large, GPU-only procedural material stack and
+an SDF vegetation stack. The assessment below names the actual files and
+symbols; the tables are deliberately fact-oriented because the botanical system
+must reuse these mechanisms instead of duplicating them.
+
+\subsection{Volumetric procedural material system (Proc3)}
+
+\paragraph{Profile data and packing [C].}
+\code{src/geometry/procedural/ProceduralTextureSettings.hpp} defines the
+editable CPU profile: four colour roles (primary, secondary, joint/crevice,
+accent/moss/rust), pattern scales, warp, erosion, micro-grain, porosity, crack
+and moss amounts, shading response (roughness, shininess, metallic, wetness,
+AO strength, micro detail, roughness variation, glaze), 3D composition
+percentages, composition technique (Union, Intersection, SurfaceShift),
+continuous coordinates (world or local origin/yaw with frequency) and true-SDF
+displacement controls. It packs into the 288-byte std430
+\code{ProceduralTextureParamsGpu} record
+(\code{src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp},
+mirrored by \code{shaders/types/ProceduralTextureParamsGpu.glsl}); the scene
+table is bound at set~0 binding~45
+(\code{shaders/ssbo/ProceduralMaterialTable.glsl}). The record is fixed at 288
+bytes by \code{static_assert}.
+
+\paragraph{Evaluator [C].}
+\code{shaders/includes/procedural/ProceduralMaterial3D.glsl} evaluates a pure,
+binding-free volumetric signed-distance composition on integer-periodic 3D
+lattices:
+\begin{itemize}
+  \item common helpers in \code{shaders/includes/procedural/common/}
+        (\code{Proc3Types}, \code{Proc3Math}, \code{Proc3Lattice},
+        \code{Proc3Components}, \code{Proc3Block}, \code{Proc3Composition},
+        \code{Proc3Appearance}, \code{Proc3Displacement},
+        \code{Proc3SubtypeDetail}, \code{ProceduralSdfNoise});
+  \item 14 category folders under
+        \code{shaders/includes/procedural/materials/} (ground, grass, rock,
+        sand, mud, gravel, masonry, tile, wood, bark, metal, coating, organic,
+        snow\_ice) with \code{Category.glsl} dispatch, \code{Recipe.glsl}
+        builders and 161 profile files;
+  \item \code{Proc3Sample} output fields: \code{height}, \code{relief},
+        \code{albedo}, \code{roughness}, \code{metallic}, \code{ao},
+        \code{primaryWeight}/\code{secondaryWeight}/\code{jointWeight}/
+        \code{accentWeight}, \code{water}, \code{wet}, \code{emissive}.
+\end{itemize}
+The same field is consumed during ray marching as true SDF
+union/intersection/surface-shift geometry (with conservative Lipschitz bounds
+from \code{src/geometry/procedural/ProceduralSdfBounds.cpp}) and during shading
+for albedo, roughness, AO, wetness and emission. Distance-filtered detail uses
+\code{procNoiseOctaveBudget}/\code{procEvaluateMaterial3DLod} with a pixel
+footprint in $q$ space; geometry paths pass \code{qPixel = 0} and never fade
+structure, so patterns do not swim with distance.
+
+\paragraph{Existing bark and wood coverage [C].}
+The bark category already has \code{Recipe.glsl} plus 12 profile files
+(\code{Bark_001}, \code{Bark_003}--\code{Bark_006},
+\code{Bark_006_Grey}, \code{Bark_Pine_001..003}, \code{Mossy_Bark},
+\code{Lichen_Bark}, \code{Root_Bark}). Its builder creates vertical capsule
+ridges or pine plates on a regular cell lattice in generic $q$ space, plus
+fissure cracks, macro wave erosion and accent growth (moss/lichen) biased into
+gaps. The wood category has \code{Recipe.glsl} and 12 files (raw grain,
+planks, hex tiles, roots, smooth/weathered/mossy/lichen wood). These recipes
+are \emph{generic surface archetypes}: they receive only $q$, seed, scale and
+the 288-byte profile. They have no knowledge of which tree, branch, branch
+order, leaf orientation or season produced the surface, and their integer tile
+lattice cannot align fissures to an arbitrary capsule axis or veins to a leaf.
+The Task 01 audit additionally verified two important wiring gaps: the Bark
+subtype table names ``Cork Bark'' (subtype 5), but
+\code{materials/bark/Category.glsl} has no dispatch arm for that subtype (it
+selects files by base profile index and expanded subtypes 7/8/9) --- the only
+cork-like profile is the base-30 \code{Bark_006_Grey} profile; and the species
+bark controls (\code{BarkProfile} colours, fissure depth/frequency, cork
+thickness, peeling, plate scale, twist, \code{materialBase}) are serialized and
+hashed but never feed live shader parameters.
+
+\paragraph{Species data versus live material wiring [C].}
+The Task 01 audit traced the live tree stamping path and established that the
+default stamping uses plain loaded material indices (MSB clear), not
+procedural ones: all 150 library \code{.vktree} assets set
+\code{trunkMaterial = 30} (the loaded \code{Bark_006_Grey} image pack), and
+forest stamping uses plain indices 28/30/31, so branch shading samples loaded
+source packs unless a caller explicitly sets the procedural MSB. The
+\code{TreeSpeciesRegistry} bone, bark, foliage and feature data is rich but
+mostly disconnected from the rendered image: leaf morphology hints
+(\code{marginSerration}, \code{tipPointedness}, \code{midribDepth},
+\code{veinDensity}, \code{compoundLeaflets}, \dots) are stored, validated and
+serialized but do not change SDF leaves, cards, grass or impostors; the SDF
+leaf builder averages only the primary/secondary foliage colours and ignores
+cluster age/sun colours; and flower/fruit feature records are generated,
+serialized and exported as ellipsoid proxies in \code{.vkmodel} but have no
+live runtime renderer at the audited baseline. These findings are critical
+for this specification: the botanical material system must both define the
+material models and be wired into the species/layer selection path (Task 02's
+layered architecture and material slots), otherwise it would repeat the
+current data/consumer disconnect.
+
+\paragraph{Graph studio and procedural Lab [C].}
+\code{src/geometry/procedural/ProceduralSdfNodeOp.hpp} defines 57 reusable GPU
+SDF graph operators, including periodic Perlin, fBm, ridged, turbulence,
+Worley, Voronoi, directional, anisotropic and wave noise, domain
+transform/repetition, CSG, material tint and 15 realism operators (moss,
+cracks, puddles, wet film, weathering, cavity dirt, \dots). The graph runtime
+is \code{shaders/includes/procedural/ProceduralSdfGraph.glsl} with per-effect
+modules under \code{effects/} (for example
+\code{ProcGraphEffectMoss.glsl}). \code{ProceduralTextureStudioCatalog}
+authors one graph per source material; \code{ProceduralTextureLabState}
+(\code{src/geometry/procedural/lab/}) owns the eight-entry composition with
+independent profile copies, mapping spaces, preview modes
+(\code{LabPreviewMode}: Final, Albedo, Normal, HeightRelief, Roughness,
+Metallic, AmbientOcclusion, MaterialDistribution, SdfGeometry,
+NoiseVisualization) and studio lighting. The fixed GPU composition table is
+bound at set~0 binding~46. The Lab scene already demonstrates
+\emph{material edits without octree rebuilds}: only shape/object transform
+changes request a rebuild, while profile edits re-upload the table.
+
+\subsection{Surface effects, channels and material mixing}
+
+\paragraph{Surface effects [C].}
+\code{src/geometry/materials/SurfaceEffectLayer.hpp} and
+\code{SurfaceEffectStack.hpp} model ordered post-hit layers on top of a base
+material. \code{SurfaceEffectType} includes \code{Moss} (9), \code{Lichen}
+(10), \code{WetFilm} (11), \code{Grain} (14), \code{Graph} (17),
+\code{MaterialLayer} (18) and \code{SmoothSdf} (19). Layers carry channel
+settings for albedo, normal, roughness, metallic, AO, height, emissive and
+wetness, a coordinate space (\code{World}, \code{Surface}, \code{Object},
+\code{Triplanar}), masks, seeds, blend modes and pixel-footprint LOD scale and
+bias. The GPU sidecar is packed in pages by \code{SurfaceEffectGpuPack} and
+bound at set~0 bindings~47 (stack directory) and~48 (flat layer pool). The
+shared composition lives in
+\code{shaders/includes/surfaceeffects/SurfaceEffectShading.glsl}; its sample
+struct (\code{SurfaceEffectMaterialSample}) contains albedo, normal,
+roughness, metallic, AO, height, wetness, water, opacity and emissive.
+
+\paragraph{Material mixing and material record [C].}
+\code{src/geometry/materials/} implements the two-level Material
+Group/Terrain Group Mixer, explicit texture mixers, the CPU evaluator twin of
+\code{shaders/includes/solid/MaterialMixCore.glsl}, and the per-brush
+resolution table. The octree stores one 32-bit \code{brushIndex} per vertex;
+bit~31 selects a procedural profile and the low bits remain the base index
+(\code{src/core/types/BrushIndex.hpp}). The GPU side samples up to four
+contributions in \code{MaterialMixSample.glsl::evaluateCornerMix()}. The
+per-material \code{Material} record (\code{shaders/ssbo/Material.glsl}) carries
+\code{specularParams} (specular strength, shininess), \code{normalParams}
+(mapping selector: 0 Triplanar, 1 SDF surface-following, 2 Smoothed Geodesic
+Splines), \code{roughnessAOParams} and displacement parameters. In the solid
+shading path, procedural contributions currently take albedo, roughness and AO
+from \code{Proc3Sample}; specular strength/exponent still come from the
+material record, blended by contribution weight. The procedural sample has no
+explicit dielectric-F0 or subsurface channel today.
+
+\paragraph{Surface coordinates [C].}
+Three mapping mechanisms exist: continuous triplanar projection
+(\code{surfTriplanarWeights}/\code{surfTriplanarCoord} in
+\code{shaders/includes/surface/SurfaceRuntime.glsl}), SDF surface-following
+implicit UVs, and smoothed geodesic splines
+(\code{src/geometry/mapping/}, set~0 bindings~42--44). Organic/natural source
+families, including Bark and Wood, default to SDF surface-following in
+\code{SceneMaterialTable.cpp}, falling back to triplanar when no chart exists.
+A \code{SurfaceMappingContext} exposes world position, local/object position,
+normal, tangent, bitangent and triplanar weights. These mappings are
+\emph{isotropic surface charts}; none of them supplies a botanical growth
+axis, branch arc length, leaf major axis or organ-local outward normal.
+
+\paragraph{Wetness, weather and season inputs [C].}
+\code{shaders/ubo/SkyUniform.glsl} already carries climate shading values:
+\code{climateSnowMelt} (\code{z} wetness, \code{w} humidity) and
+\code{climateSolar} (\code{w} moisture availability), besides
+\code{surfaceWaterVisual} and precipitation state.
+\code{shaders/ubo/UniformObject.glsl} carries \code{foliageTint} and
+\code{foliageTintStrength} produced by \code{WeatherSeason}/\code{WeatherSystem}
+(\code{src/world/weather/}). There is no continuous season phase scalar or
+botanical-environment block in the UBO today; the shaders see a seasonal tint
+colour rather than Spring/Summer/Autumn/Winter coordinates.
+
+\subsection{SDF vegetation and tree rendering}
+
+\paragraph{Species and botanical data [C].}
+\code{src/world/trees/species/TreeSpeciesRegistry.cpp} builds 30 species
+entries: 27 botanical profiles plus Generic Broadleaf, Generic Conifer and
+Generic Shrub. Each entry owns a \code{TreeSpeciesProfile} with trunk, crown,
+branching, growth, thickness, roots, foliage, feature and variation blocks plus
+five age stages (\code{TreeAgeProfile}: Sapling, Young, Mature, Old, Ancient).
+The bark block (\code{BarkProfile.hpp}) carries \code{BarkType} (Smooth,
+Fissured, Cork, Peeling, ScalyPlates, Twisted, Fibrous), primary/secondary
+colours, roughness, fissure depth/frequency, plate scale, cork thickness,
+peeling, twist, knot tendency and \code{materialBase} (an existing procedural
+bark catalogue index, typically 28--31). The foliage block
+(\code{FoliageParameters.hpp}, \code{FoliageCluster.hpp}) carries architecture,
+distribution, shape, surface bump, multiple palettes (young/old/sun/shadow/
+spring/winter, autumn mix/colour), morphology hints (serration, tip
+pointedness, curvature, midrib depth, vein density, compound leaflets),
+evergreen flag and seasonal density scales. \code{BotanicalFeatureProfile}
+and the generator place flower/fruit proxy records (\code{BotanicalFeature}),
+including season, maturity, size, density and type (acorn, cone, capsule,
+olive, almond, fig, pod, berry, blossom, catkin, samara, husk, \dots).
+\code{TreeParameters} carries \code{barkType}, \code{barkRoughness},
+\code{barkFissureDepth}/\code{Frequency}, \code{barkCorkThickness},
+\code{barkPeeling}, \code{barkPlateScale}, colours and \code{barkMaterialBase},
+\code{TreeSeason}, age stage and variation controls.
+
+\paragraph{Tree geometry and render representation [C].}
+\code{TreeGenerator} produces a parent-indexed skeleton of trunk clusters,
+branches, roots, stubs, cavities and trunk details. \code{TreeGeometry} wraps
+every segment in one \code{TaperedCapsuleDistanceFunction} and one
+\code{MultiUnionDistanceFunction} with an AABB/BVH. \code{TreeHandler::
+applyToOctree()} stamps one union into the octree with
+\code{SimpleBrush(materialIndex)} and \code{TriplanarMappingPainter(uvScale)}.
+That is the only material identity a tree branch carries in the octree: one
+32-bit brush index per vertex, no capsule id, branch frame, order, age or
+tree seed. Foliage clusters are not stamped into the tree octree. They feed:
+\begin{itemize}
+  \item \code{SDF_PRIM_LEAF_CLUSTER} instances built by
+        \code{app::SdfVegetationSceneBuilder} (default when
+        \code{sdfLeaves} is true): one shared definition and flat material per
+        tree model, one instance per cluster, \code{SdfInstance.seed}
+        deterministic, cell size near $0.62$\,m world, leaf ellipsoids sized
+        from \code{params1.z}, shape id 0 (ellipsoid) or 1 (cone);
+  \item the legacy instanced leaf-card renderer
+        (\code{FoliageRenderer}, \code{Foliage.frag}) that samples the
+        photographic CC0 atlas (colour, normal, AO/roughness/opacity) —
+        retained unchanged but excluded as a foundation for the new botanical
+        materials;
+  \item the far tree impostor atlas (\code{TreeImpostorRenderer},
+        \code{TreeImpostor.frag}) with colour atlas plus normal/foliage-mask/AO
+        shading atlas, re-lit at runtime with separate bark/leaf roughness and
+        leaf backlight transmission.
+\end{itemize}
+Grass uses \code{SDF_PRIM_GRASS} patches built from biome samples with
+deterministic cell hashing; each cell is empty, one of four grass clump
+variants, a five-petal flower or a five-leaf rosette.
+
+\paragraph{Photographic dependency of the legacy leaf path [C].}
+The Task 01 audit verified that the leaf-card renderer and every tree impostor
+bake require three atlas PNGs (\code{leaf_atlas_color/normal/params.png}) built
+by \code{scripts/build_leaf_atlas.sh} from AmbientCG \code{Leaf001}--\code{Leaf003}
+source sheets; \code{FoliageRenderer::init} loads them at startup and
+\code{TreeImpostor.cpp} loads them for every bake. There is no procedural leaf
+fallback. This specification keeps those assets untouched as a legacy
+compatibility path but forbids the new botanical materials from depending on
+them; the validation section includes an asset-missing check for the botanical
+path.
+
+\paragraph{SDF vegetation shading today [C].}
+\code{shaders/includes/sdf/SdfVegetation.glsl} builds deterministic SDF
+geometry and provides:
+\begin{itemize}
+  \item \code{sdfVegHash1/2/3}: bit-mixing hashes from a float seed;
+  \item leaf cluster cells: up to 16 hash-oriented ellipsoid leaves per cell,
+        each with deterministic centre, axes and half extents;
+  \item \code{sdfVegGrassColor}/\code{sdfVegLeafColor}: per-cell variant
+        colour, a dark-root to sunlit-tip gradient for grass, height shading for
+        leaves and a multiplicative seasonal tint; flowers get flat petal
+        colours;
+  \item shading in \code{SdfRenderer.frag}: \code{sdfSurfaceNormal} (4-tap
+        tetrahedral) near and a 3-tap forward difference far, then a simplified
+        lighting model: albedo $\times (0.24 + 0.86 N\cdot L + 0.16
+        \text{back}) \times$ light + ambient, with only pitch grass using a
+        roughness-driven specular lobe. There is no leaf vein structure,
+        micro-roughness, AO, specular or parameterized subsurface term for
+        general SDF leaf clusters, grass or flowers today.
+\end{itemize}
+The foliage material is a flat \code{SdfMaterial} (base colour, roughness,
+metallic, emission, opacity; 96 bytes); definitions are 48 bytes and instances
+96 bytes. These layouts are fixed ABI shared between CPU and GPU.
+
+\paragraph{Geometry/normal pipeline facts relevant to materials [C].}
+For octree SDF surfaces, the final-field normal is reconstructed from central
+differences of the displaced field in the shading pass. For SDF primitives,
+\code{sdfSurfaceNormal} / \code{sdfSurfaceNormalFD} sample the same primitive
+field. Both are geometric normals; material detail is expected to perturb the
+shading/BSDF response and, where true displacement is authored, the field
+itself through the existing bounded displacement mechanisms. There are no
+vertex tangents; tangent frames are built deterministically from the normal
+(\code{surfBuildFrame}) when needed.
+
+\subsection{What is missing for botanical materials}
+
+The audit identifies concrete gaps relative to the requested system:
+\begin{enumerate}
+  \item \textbf{No botanical frame.} Generic $q$ coordinate space has no trunk
+        axis, branch arc length, radial coordinate, leaf major/minor axis,
+        needle orientation or organ identity. Bark fissures cannot follow a
+        real branch axis, and leaf veins cannot follow the actual leaf shape.
+  \item \textbf{No species material model or species-to-material wiring.}
+        \code{BarkProfile} is a set of numeric authoring hints feeding one of a
+        few generic bark catalogue profiles (and the live stamping uses loaded
+        image indices, not procedural MSB profiles). Cork oak, holm oak, olive,
+        pines and eucalyptus do not have distinct mathematical surface models;
+        the profile fields (cork thickness, peeling, twist, plate scale) mostly
+        do not reach the shader, and the bark subtype ``Cork Bark'' has no
+        dedicated dispatch arm.
+  \item \textbf{No per-individual/age/season/environment state in material
+        evaluation.} Seeds exist for geometry placement and wind phase; age,
+        season phase, moisture, sun exposure and damage are not available to
+        the material evaluator. \code{treeGenerationConfig()} also folds bark
+        and foliage material settings into the single tree cache hash, so a
+        material-only edit currently invalidates the whole tree model
+        (Task 02 addresses the layer key separation).
+  \item \textbf{No leaf/needle/flower/fruit/cone material or live feature
+        representation.} Leaf clusters, flowers and fruit proxies receive flat
+        colours; there are no veins, midribs, cuticle/wax response, petal
+        translucency, pollen, cone scale phyllotaxis, fruit bloom or maturity
+        gradients. Needles are not distinguished from broad leaves at shading
+        time. At the audited baseline, runtime flower/fruit records are
+        document/export metadata only, so the layered architecture's E1/E2
+        live representation is a prerequisite for exhibiting their materials.
+  \item \textbf{Moss and lichen are generic overlays.} Existing
+        \code{Proc3} accent and \code{SurfaceEffectType::Moss/Lichen} produce
+        plausible generic growth but do not know substrate suitability,
+        moisture, exposure or attachment behaviour as a botanical colony model.
+  \item \textbf{Specular and subsurface channels are partial.} The solid
+        procedural sample lacks explicit specular/F0 and subsurface fields;
+        SDF leaf clusters lack roughness/specular/transmission parameterization;
+        only foliage cards and impostors implement a fixed back-lit
+        transmission heuristic, and the human skin path implements subsurface
+        scattering for its own acyclic dynamic layer.
+  \item \textbf{Fragmented shading/LOD paths and fixed image foundation.} The
+        Task 01 audit verified that octree branches, SDF leaf clusters/grass,
+        leaf cards and impostors use different lighting formulas, tint
+        mappings and shadow rules, and that leaf cards/impostors are tied to
+        photographic atlases while all 113 source image packs are loaded at
+        startup. A single botanical material contract is needed to keep
+        near/far hand-offs and representations coherent; no new photographic
+        dependency may be added.
+  \item \textbf{No Botanical Lab.} The Procedural Texture Lab and Tree Lab
+        exist but no workspace lets a user select a species and botanical
+        layer, inspect the material independently and vary age/season/moisture
+        without rebuilding the vegetation scene. The Task 01/02 audits confirm
+        many Tree Lab controls edit metadata the live renderer ignores and do
+        not indicate which fields are metadata-only.
+\end{enumerate}
+
+\section{Proposed architecture}
+\label{sec:architecture}
+
+\subsection{Design principles}
+
+\begin{enumerate}
+  \item \textbf{One material architecture.} Botanical materials are a new
+        category/provider inside the existing procedural material system. They
+        emit the same PBR channel record used by \code{evaluateCornerMix()} and
+        \code{SurfaceEffectShading.glsl}, reuse the existing bounded periodic
+        noise library (\code{ProceduralSdf.glsl}, \code{ProcGraphNoise.glsl}),
+        the pixel-footprint octave budget (\code{procNoiseOctaveBudget}), the
+        host-coherent profile-table update pattern (bindings~45/46), the
+        deterministic CPU authoring/packing pattern and the existing shader
+        debug-view conventions. No second noise library, texture generator or
+        material mixer is introduced. The material blocks are the shading
+        companions of the layered architecture's profile blocks
+        (\code{BarkMorphologyProfile}, \code{LeafMorphologyProfile},
+        \code{VenationProfile}, \code{FloralStructureProfile},
+        \code{FruitStructureProfile}, \code{EpiphyteProfile}); the layered
+        architecture owns biology/geometry and the material system consumes
+        those fields plus the shading-only coefficients listed below.
+  \item \textbf{Botanical coordinates are explicit inputs, not implicit UVs.}
+        Generic tile-periodic $q$ space cannot represent a branch-aligned or
+        leaf-shaped domain. A small, deterministic \emph{botanical surface
+        frame} is resolved once per shaded hit from scene-side data that
+        already exists (tree skeleton capsules, foliage clusters, feature
+        records), with a well-defined fallback. The frame is data, not a new
+        renderer.
+  \item \textbf{Species profiles are immutable; specimens are small runtime
+        records.} Expensive/bulky authoring data (archetype, coefficients,
+        palettes, ranges) is authored once per species and category. Per-tree
+        or per-organ state is a compact dynamic record (seed, age, season,
+        moisture, sun, damage). Authoring overrides are resolved on the CPU into
+        content-hashed derived profiles, never walked per pixel.
+  \item \textbf{No indiscriminate noise.} Each mathematical tool has a stated
+        biological/physical role: anisotropic periodic waves for directional
+        fibre, cellular Voronoi fields for plate/crack/areole tessellation,
+        low-frequency warped noise only where growth meanders, analytic
+        parametric curves for veins/midribs/outlines/leaf gradients and
+        deterministic cell hashing for individual variation.
+  \item \textbf{Patterns are static in world/organ space.} Frequency,
+        coordinates and seeds never depend on camera distance or frame time.
+        Distance only attenuates detail amplitudes per octave (existing LOD
+        contract). Wind/flutter remains in the existing animation paths and does
+        not change material identity.
+\end{enumerate}
+
+\subsection{Architecture overview}
+
+The system is organised as four layers that map onto existing modules:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{3.1cm}L{4.3cm}Y@{}}
+\toprule
+Layer & Owning module & Responsibility \\
+\midrule
+Surface frame & Existing scene builders + new botanical sidecar tables
+  & Resolve branch/leaf/needle/flower/fruit/colony local coordinates and
+    organ identity from existing geometry data. \\
+Botanical profile & \fpath{src/geometry/procedural/botanical/} (new, Vulkan-free)
+  & Immutable species/category profiles, deterministic seed derivation,
+    validation, age/season/environment merge rules, JSON and GPU packing. \\
+Botanical evaluator & \fpath{shaders/includes/procedural/botanical/} (new)
+  & Pure GLSL functions: frame transform, shared fields and one evaluator per
+    category returning the existing channel sample plus optional specular/
+    subsurface response. \\
+Channel composition & Existing \fpath{shaders/includes/solid/},
+  \fpath{shaders/includes/surfaceeffects/}, \fpath{shaders/renderer/sdf/}
+  & Blend botanical albedo/normal/roughness/AO/specular/subsurface/wetness into
+    the existing PBR shading for octree solids, SDF vegetation and Lab
+    previews; reuse existing wetness and weather terms. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Reuse and extension map}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{4.5cm}L{4.2cm}Y@{}}
+\toprule
+Existing mechanism & Reuse & Extension required by this specification \\
+\midrule
+\fpath{ProceduralTextureFamily} / category folders &
+  Category dispatch + per-material GLSL file pattern &
+  New \code{Botanical} family/category with per-category evaluator files
+  (\code{bark}, \code{wood}, \code{leaf}, \code{flower}, \code{colony}).
+  Existing 113 bases and 161 files stay unchanged. \\
+\fpath{ProceduralSdfNoise.glsl}, \fpath{Proc3Math.glsl},
+  \fpath{ProcGraphNoise.glsl} & Periodic waves, gradient/Worley/Voronoi noise,
+  LOD octave budget & New shared botanical field helpers call these; only
+  botanical-specific curves (iso-curve distance, polar phyllotaxis,
+  cylindrical frame) are added. \\
+\fpath{Proc3Sample} / \fpath{SurfaceEffectMaterialSample} &
+  Channel record and composition & Add an optional botanical response tail
+  (dielectric specular scale, subsurface transmission/wrap, thickness) handled
+  by the shading paths; existing channels keep their meaning. \\
+Binding 45 profile table & Host-coherent packed array, dirty update pattern &
+  New botanical material table at the next free set~0 binding (51 proposed):
+  unchanged 288-byte base records plus 256-byte \code{BotanicalMaterialGpuRecord}
+  sidecars; existing table untouched. \\
+Binding 46 Lab table & Studio composition/preview table &
+  Botanical Lab reuses the studio viewer and preview modes; a small botanical
+  preview table uses the same upload pattern for the independent preview. \\
+\fpath{SurfaceEffectLayer/Stack} & Per-channel overlay, masks, LOD, JSON &
+  Moss/lichen colony core is shared with existing \code{Moss}/\code{Lichen}
+  operators instead of duplicating them; overlay stacks remain available on
+  non-botanical materials. \\
+\fpath{Material} record & Specular strength/shininess, roughness/AO factors &
+  Botanical sample overrides/weights specular via the existing channel blend;
+  no layout change is required for explicit specular if the shading path uses
+  the botanical response record directly. \\
+\fpath{TreeGeometry} capsules & Branch geometry, bounds, BVH &
+  Emit a \code{BotanicalCapsule} sidecar record per segment with axis, radii,
+  order, tree id, seed and flags during tree stamping. No octree layout change. \\
+\fpath{SdfVegetationSceneBuilder} & Deterministic leaf cluster/grass scenes,
+  shared per-model definitions & Attach profile/instance ids and leaf/grass
+  frame metadata; no change to primitive geometry or ABI layouts. \\
+\fpath{WeatherSystem}, \fpath{SkyUniform} & Wetness, humidity, moisture
+  availability, foliage tint & Append one 16-byte \code{botanicalEnv} block to
+  the scene UBO (season phase, global wetness, moisture, exposure scale) fed
+  from existing weather state. \\
+\fpath{ProceduralTextureLabState} & Preview modes, studio lighting, dirty
+  table upload, no scene rebuild on edit & Botanical Lab reuses the viewer and
+  adds species/layer/age/season/environment controls and comparison. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Data model}
+
+\subsubsection{Botanical surface frame (GPU-local per hit)}
+
+This specification adopts Task 02's \code{BotanicalSurfaceFrame} and
+\code{BotanicalSurfaceDomain} (Bark, RootBark, ExposedWood, LeafLamina, Petal,
+FruitCone, Herbaceous, Moss, Lichen) as the single coordinate contract. The
+GPU frame mirrors those fields plus the resolved material/instance identity:
+\begin{lstlisting}[language=C++,caption={Botanical surface frame: Task 02 fields plus GPU material binding (runtime-local, never stored).}]
+struct BotanicalSurfaceFrame {
+    BotanicalSurfaceDomain domain; // Task 02 surface domain
+    vec3  position;      // world-space hit position
+    vec3  normal;        // geometric outward SDF normal
+    vec3  tangent;       // along trunk/branch/midrib/petal radial axis
+    vec3  bitangent;     // circumferential / across lamina
+    float alongMeters;   // axial distance from collar/root tip / leaf midrib
+    float circumference01; // 0..1 around branch or across lamina
+    float localRadius;   // branch/root radius (m) or leaf half-width (m)
+    float branchAge01;   // young twig .. old trunk/root
+    float lightExposure01;
+    float wetness01;
+    uint  organId;       // region/segment/leaf/feature partition id
+    uint  seed;          // stable per-organ/profile salt
+    uint  profileId;     // botanical material profile index
+    uint  instanceId;    // botanical instance record index
+    uint  flags;         // end-grain/side/dead/broken/branch order bits
+};
+\end{lstlisting}
+
+The coordinate mapping per category is fixed so evaluators are composable:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{2.4cm}L{4.5cm}Y@{}}
+\toprule
+Category & Frame axes & Coordinates \\
+\midrule
+Bark / root bark / wood & \code{tangent} = branch axis (start to tip),
+  \code{bitangent} = circumferential tangent, \code{normal} = surface normal &
+  axial $s = \code{alongMeters}$ (m); azimuth
+  $\theta = 2\pi\,\code{circumference01}$ (periodic, seam-free);
+  radius $\code{localRadius}$; age $\code{branchAge01}$.
+  For end-grain surfaces (\code{flags} end-grain bit) the evaluator switches
+  to polar radial/growth-ring coordinates around the branch axis. \\
+Leaves / needles & \code{tangent} = major axis base$\to$tip,
+  \code{bitangent} = minor axis, \code{normal} = leaf face normal &
+  $u = \code{alongMeters}/L \in [0,1]$ base to tip,
+  $v = 2\,\code{circumference01}-1 \in [-1,1]$ across (normalised by shape
+  half-width), $w$ from face side ($\code{flags}$). \\
+Petals & \code{tangent} = petal radial axis, \code{bitangent} = petal across,
+  \code{normal} = petal face &
+  $u$ petal base to margin from \code{alongMeters}/\code{localRadius},
+  across coordinate from \code{circumference01}; whorl layer in \code{flags}. \\
+Fruits / seeds / cones & \code{tangent} = organ axis (attachment to apex),
+  \code{bitangent} = circumferential, \code{normal} outward &
+  axial $u = \code{alongMeters}/L$, azimuth or phyllotaxis angle
+  $2\pi\,\code{circumference01}$; scale/seed index from \code{organId}. \\
+Moss / lichens & \code{tangent}/\code{bitangent} = orthonormal surface basis
+  (\code{surfBuildFrame}), \code{normal} = geometric normal &
+  world-space colony cell coordinates derived from \code{position};
+  \code{circumference01}/\code{localRadius} may carry cavity/exposure
+  heuristics on branches. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection{Immutable botanical material profile (Task 02 record and recipe modules)}
+
+\code{BotanicalMaterialProfile} is Task 02's authoring record: \code{id},
+\code{BotanicalMaterialDomain domain}, \code{recipeModule}, a reused
+\code{ProceduralSdfGraph graph} compiled by the existing graph compiler, a
+reused \code{ProceduralTextureSettings base} (packed unchanged to the 288-byte
+\code{ProceduralTextureParamsGpu}), procedural-only
+\code{std::vector<SurfaceEffectLayer> overlays}, \code{BotanicalPhenologyMaterial
+phenology}, organ sidecar scalars (\code{transmission}, \code{subsurface},
+\code{thickness}, \code{anisotropy}, \code{wax}, \code{coneOpenMoisture},
+\code{alphaCutout}, \code{reliefBoundMeters}, \code{transmissionColor}) and
+compiled identity (\code{graphVersion}, \code{seed}). Material slots (Task 02:
+root bark, trunk bark, branch bark, exposed wood, deadwood, leaf juvenile/
+adult, needle, petal, fruit, seed/cone, epiphyte moss, epiphyte lichen; plus
+ground moss/lichen for layer F) resolve through \code{BotanicalMaterialRef}
+to one profile. The profiles live in the Vulkan-free material library under
+\code{src/geometry/procedural/botanical/} and consume Task 02's organ blocks
+(\code{BarkMorphologyProfile}, \code{LeafMorphologyProfile},
+\code{VenationProfile}, \code{FloralStructureProfile},
+\code{FruitStructureProfile}, \code{EpiphyteProfile}) directly; only
+shading-only recipe coefficients not present there are added.
+
+The \code{recipeModule} is a stable enum/id inside this system (not a
+free-form filename) that selects one of the evaluators below. Each recipe
+module consumes the frame, the 288-byte base profile, the sidecar record, the
+instance context, and the optional compiled graph samples; it may call the
+shared Proc3/ProcGraph primitives and the analytic organ functions of
+\cref{sec:models}. A profile with no compiled graph still evaluates from its
+sidecar/base coefficients; a profile with subgraphs uses them where a graph
+expresses the field (e.g.\ layered plate noise) through the existing
+interpreter, never a parallel graph engine.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{2.55cm}L{3.7cm}Y@{}}
+\toprule
+Domain (Task 02) & Recipe module / archetype & Principal parameters \\
+\midrule
+\code{Bark}, \code{RootBark} & \code{Fissured}, \code{Cork},
+  \code{TwistedFluted}, \code{ScalyPlates}, \code{PeelingStrips},
+  \code{FibrousStrands}, \code{Smooth} &
+  \code{BarkMorphologyProfile} fields (type, fissure depth/frequency, plate
+  scale/aspect, cork thickness/harvest bands, peeling/curl, twist, lenticels,
+  knots/scars, aging rugosity) plus ridge sharpness, anisotropy, shading
+  colours (periderm, inner/cork, fissure, wet), roughness/specular/AO,
+  micro-fibre. Root bark overrides the same block with root-specific
+  roughness/lenticels and no trunk cork. \\
+\code{ExposedWood} (plus root wood) & \code{LongitudinalGrain} &
+  grain density/anisotropy, ring spacing/contrast, spiral grain angle, knot
+  density, heartwood/sapwood/weathered/deadwood colours, check cracks,
+  roughness; uses end-grain/side flag from the frame. \\
+\code{Leaf} & \code{Broadleaf}, \code{Needle}, \code{ScaleLeaf},
+  \code{CompoundLeaf}, \code{Palmate} &
+  \code{LeafMorphologyProfile} + \code{VenationProfile} fields (shape, length/
+  width/thickness, tip/serration, midrib/secondary/areole densities, wax,
+  transmission/subsurface, palette) plus shading coefficients (cuticle,
+  trichome, stomatal detail, roughness/specular, vein/areole relief). \\
+\code{FlowerPetal} & \code{PetalWhorl} &
+  \code{FloralStructureProfile} fields (petal count, colours, nectar-guide
+  contrast, season/window, maturity) plus cell size, papillae strength,
+  translucency override, bloom, pollen colour/amount. \\
+\code{Fruit}, \code{SeedCone} & \code{SmoothWaxy}, \code{FuzzySkin},
+  \code{BerryGloss}, \code{Husk}, \code{Pod}, \code{ConeScales}, \code{Nut} &
+  \code{FruitStructureProfile} fields (form, size, colours immature/mature,
+  wax, cone scale count/open moisture/openWhenDry, persistence) plus skin
+  type, lenticels, wrinkle/desiccation, roughness/specular, phyllotaxis angle,
+  scale overlap/opening. \\
+\code{Moss}, \code{Lichen} (C epiphytes / F ground) &
+  \code{CushionMoss}, \code{Filamentous}, \code{CrustoseLichen},
+  \code{FolioseLichen} &
+  \code{EpiphyteProfile} fields (coverage, moisture/shade/roughness/crevice/
+  up-facing/age affinities, patch scale, speciesProfileId) plus wet/dry
+  colours, height, colony scale, dry roughness, attachment mode. \\
+\code{HerbaceousStem} & \code{LongitudinalGrain}/\code{GreenStem} &
+  shared wood/leaf stem grain parameters, chlorophyll/stem colour, wax,
+  nodes/internodes via \code{StemMorphologyProfile}; secondary vegetation
+  use. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Compiled GPU tables [D].}
+Task 02 names the sidecar \code{BotanicalMaterialGpuRecord}; this specification
+fixes its layout and the upload structure. The botanical material table is a
+separate buffer (binding 51) with two arrays referenced by the same profile
+index, leaving the scene 288-byte profile table untouched:
+\begin{itemize}
+  \item \code{base[]}: the unchanged 288-byte \code{ProceduralTextureParamsGpu}
+        record per material profile (the compiled base fields of
+        \code{BotanicalMaterialProfile::base});
+  \item \code{sidecar[]}: a 256-byte std430 \code{BotanicalMaterialGpuRecord}
+        with a 16-byte header and role-based \code{vec4} banks addressed by
+        named-view helpers (same technique as \code{materialSurfaceNamed()}):
+        \begin{itemize}
+          \item \code{header} = (recipeModule, domain, speciesId, contentHashLow);
+          \item \code{colourA..D}: four linear-RGB role colours plus a scalar
+                weight per word (primary/periderm, secondary/inner, joint/
+                fissure, accent/wet/bloom); category intermediate tones are
+                derived analytically;
+          \item \code{shapeA..D}: category-shaped numeric coefficients
+                (fissure/plate/cork/peel, vein/midrib/areole, ring/knot,
+                petal/fruit/cone/phyllotaxis, colony/height) with documented
+                per-recipe role names;
+          \item \code{surfaceA} = \code{(roughnessBase, roughnessVariation,
+                specularScaleF0, aoStrength)};
+          \item \code{surfaceB} = \code{(transmission, subsurface, thickness,
+                waxBloom)};
+          \item \code{seasonA/B}: seasonal colour targets (spring/summer/
+                autumn/winter and young/old/sun/shadow) and age-response
+                scaling;
+          \item \code{lodA} = \code{(lodScale, maxOctaves,
+                reliefBoundMeters, flags)}.
+        \end{itemize}
+\end{itemize}
+256 profiles $\times$ (288 + 256) bytes $= 136$\,KiB [E]. Only profiles with
+sidecar entries are uploaded; unused slots hold the neutral fallback profile
+(no photo source). The material-slot-to-profile mapping is validated at
+compile/upload time; an unknown slot falls back deterministically to the
+neutral procedural profile with a validation error (Task 02 contract).
+
+\subsubsection{Instance state and deterministic environment inputs}
+
+\code{BotanicalInstanceGpu} is an 80-byte std430 record (five \code{vec4}
+words) [D] mirroring the layered architecture's
+\code{BotanicalEnvironmentSample} and \code{BotanicalPhenologyState}:
+\begin{lstlisting}[language=C++,caption={Per-instance botanical runtime record (80 B, proposed).}]
+struct BotanicalInstanceGpu {
+    uvec4 ids;          // x profileId, y assemblySeed, z speciesId, w flags
+    vec4  phenology;    // x ageYears, y seasonPhase[0..1), z leafFlush, w senescence
+    vec4  phenology2;   // x floweringProgress, y fruitingProgress, z female01, w reserved
+    vec4  environment;  // x soilMoisture, y relativeHumidity, z wetness, w lightExposure
+    vec4  environment2; // x temperatureC, y substrateStability, z windExposure, w disturbance
+};
+\end{lstlisting}
+Tree assemblies, foliage clusters, feature instances and ground-colony cells
+reference a record. Values come from \code{BotanicalBuildContext} at scene
+build time for each assembly; dynamic global season/wetness changes can ride
+the \code{botanicalEnv} UBO block so transitions need no per-instance rebuild.
+The combination rule is explicit and deterministic:
+\begin{equation}
+  \text{seasonPhase} = \operatorname{fract}(s_\text{inst} +
+  s_\text{env}),\qquad
+  \text{wetness} = \operatorname{sat}(w_\text{inst} + w_\text{env} -
+  w_\text{inst} w_\text{env}),
+\end{equation}
+with season windows $[0,\tfrac14)$ Spring, $[\tfrac14,\tfrac12)$ Summer,
+$[\tfrac12,\tfrac34)$ Autumn, $[\tfrac34,1)$ Winter. A material may read the
+full environment/phenology record; age scaling uses \code{ageYears} together
+with the layered \code{BotanicalAgeProfile} ranges.
+
+\subsubsection{Profile--instance--override resolution}
+
+The merge is resolved on the CPU in this fixed order:
+\begin{enumerate}
+  \item \textbf{Species/organ material profile} (immutable
+        \code{BotanicalMaterialProfile}): recipe module, graph/base record,
+        sidecar coefficients, palettes and biological ranges.
+  \item \textbf{Age}: continuous \code{age01} interpolates the species
+        \code{TreeAgeProfile} scalars (\code{barkRugosityScale},
+        \code{trunkFlareScale}, \code{foliageAgeShift}, etc.) and the profile's
+        own age ranges: fissure depth/roughness, cork thickness, plate size,
+        peeling fraction, ring count, twig wood exposure, leaf size/tone,
+        feature maturity. Young trees get shallow smooth bark and fewer rings;
+        ancient trees get deep fissures, larger plates, deadwood, scars and
+        sparse foliage --- non-uniform, not a scalar scale.
+  \item \textbf{Individual seed variation}: bounded deterministic variation
+        within the authoring ranges (palette jitter, fissure phase, plate
+        skew, vein count offset $\le\pm1$, knot/fleck occurrence, lichen
+        presence). Never exceeds declared min/max.
+  \item \textbf{Organ/geometry metadata}: branch order, end-grain/side flag,
+        dead/broken/knot flags from the surface binding; leaf shape/sun/shadow
+        tone; feature type and whorl layer.
+  \item \textbf{Season/environment}: continuous season phase, moisture
+        (instance + weather), sun exposure, wet film/rain, snow (handled by the
+        existing snow path where present), temperature/drought for peeling and
+        wilting, damage/disease masks.
+  \item \textbf{Authoring overrides}: per-layer, per-slot or per-instance scalar
+        overrides (the Botanical Lab and future editors). An overridden profile
+        is resolved on the CPU into a derived profile copy cached by
+        \code{(baseProfileId, overrideHash)}; the GPU always receives one
+        profile id per instance, so the shader has no override branch and no
+        per-pixel indirection. Edits follow Task 02's \code{BotanicalChangeKind}:
+        palette/shading-only edits never invalidate geometry or layer caches,
+        while physical-surface edits (fissure depth, cork thickness, peeling)
+        update material and the dependent epiphyte masks but not structural
+        geometry.
+\end{enumerate}
+This gives the requested \emph{profile vs instance vs overrides} split without
+inflating the per-pixel workload.
+
+\subsubsection{Deterministic seeds}
+
+Seeds are integer, hierarchical and order-independent. The CPU uses the
+existing \code{splitMix64} convention already present in the tree code; the GPU
+uses the existing integer bit-mix hash style (\code{sdfHashU}/hashU32) rather
+than trigonometric float hashes. A \code{BotanicalSeedKey} combines:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{2.6cm}Y@{}}
+\toprule
+Field & Meaning \\
+\midrule
+\code{speciesSalt} & Stable numeric salt derived from the species stable
+  key/slug or preserved \code{TreeSpeciesId} (never array position). \\
+\code{assemblySeed} & 32-bit specimen seed from \code{BotanicalBuildContext::
+  assemblySeed} (legacy \code{TreeParameters.seed}); stored as uint32 in the
+  instance record (the legacy float \code{SdfInstance.seed} stays for wind
+  phase only). \\
+\code{layerSalt} & Salt of the layered architecture's layer kind (C surface,
+  D foliage, E1 flowers, E2 fruit/seed/cone, F secondary). \\
+\code{organSalt} & Salt per organ/subLayer (bark, root bark, wood, leaf
+  juvenile/adult, needle, petal, fruit, cone, moss, lichen). \\
+\code{organId} & Capsule index / foliage cell coordinate / leaf index within
+  cell / feature index / colony cell coordinate (integer, stable). \\
+\code{channelSalt} & Salt per derived field (plate layout, colour jitter,
+  vein offset, damage placement, weather response). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The GPU derives per-cell hashes from these integer inputs with bit mixing.
+Identical inputs give identical output on CPU and GPU; changing traversal
+order, thread count or camera distance changes nothing. Seeds are never derived
+from frame time or screen position.
+
+\subsubsection{Caching and sharing}
+
+\begin{itemize}
+  \item \textbf{Profile cache:} immutable profiles keyed by content hash;
+        aliases/species sharing the same authoring block share one GPU record.
+        Editing a profile increments a revision and uploads only its record via
+        the host-coherent profile buffer (same transactional pattern as
+        Procedural Materials).
+  \item \textbf{Derived override profiles:} content-addressed cache; static
+        derived profiles persist until the base profile or override changes.
+        Cleared on layer/scene teardown.
+  \item \textbf{Instance table:} rebuilt only when geometry/scene content
+        changes (tree generation hash, layer transforms, season palette
+        revision). Continuous season/moisture input rides the uniform block
+        instead of rewriting the table every frame.
+  \item \textbf{Surface binding table and grid:} immutable for a given
+        tree/layer transform set, cached with the same key as the tree stamp
+        and material-region partition; shared across all render paths that
+        need branch frames. Root/trunk-detail/stub bindings are included with
+        their flags. Linear memory in segments.
+  \item \textbf{Material sharing:} thousands of capsules/leaves reference one
+        species profile; only the small instance record and per-organ seeds
+        vary. Material bindings follow Task 02's layer results and are excluded
+        from geometry cache keys, fixing the current single
+        \code{treeGenerationConfig()} hash coupling where a bark/foliage
+        material edit invalidates the whole tree model.
+\end{itemize}
+
+\subsection{Channel model and conventions}
+
+The botanical evaluator outputs Task 02's channel contract: the existing
+\code{Proc3Sample} channels plus the sidecar channels (alpha/coverage,
+transmission, subsurface, thickness, anisotropy, wax/bloom, epiphyte coverage,
+phenology mask; explicit F0/specular). Integration rules:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{2.15cm}L{4.15cm}Y@{}}
+\toprule
+Channel & Representation & Integration rule \\
+\midrule
+Albedo / baseColor & linear RGB from profile base + sidecar palette + analytic
+  gradients + bounded variation & Replaces the base contribution's
+  botanical-region albedo with existing weighting; clamped to linear $[0,1]$
+  after composition. Never sampled from an image. \\
+Alpha / coverage & analytic silhouette/coverage scalar (leaf/petal/card
+  cutout) & Used by Task 02's procedural leaf cards and new botanical SDF leaf
+  primitive; two-sided cutout with analytic boundary; alpha not stored in a
+  photo atlas. \\
+Normal + bump & height field $h(\text{frame})$ and/or analytic gradient; sidecar
+  anisotropy direction from frame tangent & Octree/solid path composes via the
+  existing height/normal composition (\code{evaluateCornerMix}, reoriented
+  normal mapping); SDF vegetation path perturbs the geometric normal
+  analytically in the frame basis. Optional true relief only through the
+  existing bounded SurfaceShift path with conservative Lipschitz/relief bound. \\
+Roughness & scalar $[0.02,1]$ from microstructure/wetness/wax & Blended with
+  existing roughness factor; wetness uses existing wet channel behaviour
+  (darken + gloss) so weather and botanical moisture agree. \\
+Metallic / F0 (specular) & metallic kept 0 for botanical organs; sidecar F0
+  multiplier/specular scale shapes the dielectric lobe (wax, wet bark, pollen,
+  glossy fruit) & Octree shading already carries
+  \code{specularStrength}/\code{shininess}; botanical response biases them per
+  hit. SDF vegetation shading gains the same compact roughness-aware lobe
+  (currently only pitch grass has one). Cards/impostors parameterize their
+  existing specular terms. \\
+Ambient occlusion & scalar $[0.1,1]$ and explicit cavity term & Fissures,
+  midrib trenches, plate edges, cone scale gaps and colony bases darken AO;
+  composed with the existing AO factor. \\
+Height / relief & canonical height/relief from the field & Drives normal
+  reconstruction and the optional bounded displacement; geometry bounds
+  conservative. \\
+Wetness / water & existing \code{wet}/\code{water} channel & Rain/dew
+  darkening, gloss, moss hydration, cone drying; no literal puddles on leaves. \\
+Transmission & sidecar back-lit colour/strength (leaf/petal) & Parameterizes
+  the existing card/impostor back-lit lobe and the SDF vegetation back term
+  from the material instead of constants; thickness-attenuated; zero for
+  bark/wood. \\
+Subsurface & thin-tissue scatter/wrap scalar + tint + thickness & Thin
+  leaves, petals, fruit bloom where the renderer supports it (cards/impostors
+  and SDF vegetation back term). Bark and wood declare zero subsurface. \\
+Thickness & lamina/petal thickness, vein/medial thickness & Attenuates
+  transmission/subsurface; used by LOD and normal curvature hints. \\
+Anisotropy & direction + strength along frame tangent & Bark fibres/ridges,
+  wood grain, needle/parallel veins; direction always from
+  \code{BotanicalSurfaceFrame.tangent}. \\
+Wax / bloom & scalar & Cuticle specular, fruit bloom, glaucous eucalyptus
+  leaves and olive underside; shifts roughness/specular/albedo consistently. \\
+Epiphyte coverage & mask fractions from C epiphyte masks / suitability field &
+  Blends moss/lichen over base material and surfaces diagnostics; shared core
+  with existing surface-effect Moss/Lichen. \\
+Phenology mask & layer/environment state (flush, senescence, flowering,
+  fruiting, cone drying) & Evaluated from instance/UBox state without geometry
+  rebuild; drives colour, coverage and presence masks. \\
+Emissive & zero for all botanical materials & Not used. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Botanical surface frame providers}
+
+\subsubsection{Bark and wood: nearest-segment surface binding}
+
+Task 02 specifies a nearest-segment \code{BotanicalSurfaceBinding} per stamped
+SDF region/template for branch-aligned frames. The concrete binding record
+proposed here is a 64-byte GPU entry built from the layer-B/A
+\code{TreeSegment} list (branches, roots, exposed roots, trunk details, stubs):
+\begin{lstlisting}[language=C++,caption={Proposed 64-byte BotanicalSurfaceBinding table record.}]
+struct BotanicalSurfaceBindingGpu {
+    vec4  startRadius;   // xyz start point, w start radius
+    vec4  endRadius;     // xyz end point, w end radius
+    uvec4 identity;      // x regionId/materialSlot, y treeInstanceId,
+                         // z segmentSeed, w flags (order, dead/broken/root/
+                         //   detail/knot/terminal/end-grain-capable)
+    vec4  extents;       // x arcLengthStart, y length, z axialStart01, w pad
+};
+\end{lstlisting}
+A uniform spatial grid (same deterministic cell/hash pattern already used by
+\code{SdfVegetationSceneBuilder::packInstancesIntoSpatialScene}) indexes
+bindings by their AABB. At a shaded bark/wood hit, only for profiles whose
+domain is bark/root bark/exposed wood, the shader queries the local cell
+neighbourhood, selects the binding whose tapered-capsule field is closest to
+zero and nearest to the hit, and returns the frame: tangent $=$ normalised
+end$-$start, radial vector $=$ hit $-$ nearest axis point, bitangent $=$
+tangent $\times$ normal, \code{alongMeters} $=$ axial start $+$ projection
+length, \code{circumference01} $=$ folded azimuth / $2\pi$ (seam-free using
+circular blending), \code{localRadius}, \code{branchAge01} from axial position
+and order, \code{organId} = segment id, \code{seed} from segment/tree seeds.
+The grid cell target is a material scale (chosen so typical trunks contain
+1--4 bindings per cell; initial target 0.75--1.5\,m [E]). Because this lookup
+runs once per shaded hit before normal reconstruction and is shared by all
+normal taps, its cost is bounded by a small constant; a per-pixel cache is
+unnecessary. Task 02's bounded material partitions (root bark, bole/branch
+bark, exposed wood/deadwood) each reference their own binding range/material
+slot.
+
+If the binding or grid is absent (legacy scenes, generic models, terrain-level
+wood props), the early Task 02 fallback applies: cylindrical trunk frame using
+the profile's local coordinate origin/yaw and up axis (default $+Y$):
+$s=$ axial coordinate, $\theta=\operatorname{atan2}(z,x)$ around the origin,
+radius from the axis. The fallback is documented so legacy content still
+renders plausible bark rather than failing, but it is explicitly not
+branch-accurate.
+
+\subsubsection{Leaves, needles and grass: deterministic organ recovery}
+
+\code{sdfVegLeafCell()} already constructs each leaf from a hash-derived
+centre and axis inside a deterministic cell (cell grid computed from radius,
+height, cell size and seed). Task 01 and Task 02 verified that the current
+SDF leaf morphology is a generic ellipsoid cloud and that leaf morphology
+fields are inert; the resolver below supplies the full leaf-local frame to the
+material evaluator now, and is forward-compatible with Task 02's procedural
+leaf-card / organ geometry without redefining the material contract. The
+botanical evaluator does not add geometry; it adds a \emph{shade-time organ
+resolver}:
+\begin{enumerate}
+  \item At a leaf-cluster hit, the resolver recomputes the same cell index from
+        the hit's local coordinates and the instance/definition parameters.
+  \item It walks the same deterministic leaf hash stream
+        (\code{sdfVegHash3} with the exact salts and loop order used by
+        \code{sdfVegLeafCell}) and selects the leaf whose ellipsoid field is
+        nearest the hit (the leaf that generated the surface).
+  \item From that leaf it returns its centre, major axis, minor axis, surface
+        normal, half extents, leaf seed and local coordinates $u$ along the
+        major axis (normalised to $[0,1]$ from base to tip) and $v$ across.
+        Needle primitives (shape id / architecture) use the same frame with
+        narrow aspect and longitudinal axis; rotation of the leaf is respected
+        because the frame is the leaf's actual hash-derived axis, not the
+        cluster normal.
+\end{enumerate}
+For grass, the resolver returns the cell/plant variant and blade index from
+the same cell hash, with blade-local $t$ along the blade axis and side
+coordinate; the existing root-to-tip gradient is reused. For flowers, the
+special flower cell knows its petal ring sector and petal local coordinates
+(angle folded around the stem axis, radial distance from head) with the same
+pattern. Where leaf cards are rendered instead of SDF clusters, card UV is the
+leaf-local coordinate; the botanical leaf evaluator can shade them
+procedurally without sampling the photographic atlas (the atlas path remains
+legacy).
+
+\subsubsection{Flowers, fruits, seeds and cones: feature frames}
+
+Flower/fruit/cone records already exist as deterministic
+\code{BotanicalFeature} proxies with position, axes and extents placed on
+mature specimens according to species profiles and season [C]. The Task 01
+audit found that these records have no live runtime renderer at the baseline
+(only documents and \code{.vkmodel} proxy export), so the live feature
+representation is supplied by Task 02's E1/E2 layers (SDF proxy/feature
+primitives, or the existing procedural card/impostor path). The botanical
+evaluator consumes the feature's local frame: organ axis, attachment point,
+axial coordinate, azimuth, type, maturity stage and seed. For SDF proxy shapes
+(ellipsoid/capsule) the frame is the proxy transform; for future higher-detail
+proxies the same frame contract holds. Where a feature is represented by an
+existing SDF instance, the instance rotation and seed supply the frame and the
+instance sidecar supplies maturity. Cone scales use the same frame with the
+species phyllotaxis angle.
+
+\subsubsection{Colonies: surface suitability mask}
+
+Moss and lichen do not have dedicated geometry. Their frame is the existing
+surface frame (\code{surfBuildFrame} from the geometric normal) and their
+coverage is a mask computed from: substrate class (bark category, wood,
+ground/rock where applicable, not leaves), world cell seeds, orientation (moss
+favours upward-facing and crevices; epiphytic moss/lichen favours trunk sides),
+moisture (weather wetness + local cavity proxy), sun exposure (instance
+\code{sun} value and normal), altitude/height band, and a deterministic colony
+age threshold. The mask is multiplied by profile coverage and used inside the
+botanical evaluator and/or passed as an overlay layer; it is never global
+uniform noise.
+
+\section{Material models and mathematics}
+\label{sec:models}
+
+Every category evaluates in its botanical frame from \cref{sec:architecture}
+and returns the common channel record. This section defines the mathematical
+basis and the species-specific functions. All noise operators refer to the
+existing bounded periodic library (\code{procTilePerlin3}, \code{procTileFbm3},
+\code{procTileRidged3}, \code{procTileVoronoi3}, directional/anisotropic noise
+and \code{proc3Wave}) with distance-filtered octaves; no new noise primitive is
+needed except analytic curve helpers (distance to parametric vein curves,
+polar phyllotaxis) and frame transforms.
+
+\subsection{Shared primitive toolkit and when to use it}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{3.2cm}Y@{}}
+\toprule
+Primitive & Botanical role (and non-role) \\
+\midrule
+Periodic gradient noise / fBm & Low-frequency domain warp and irregular
+  boundary breakup (fissure meander, plate edge wobble, leaf mottling, lichen
+  margin). Never used as the primary shape of plates, veins or grain. \\
+Ridged / turbulence noise & Fine bark fibre roughness, weathered wood checks,
+  thallus surface micro-relief. Bounded to micro scales; not the macro pattern. \\
+Anisotropic periodic waves & Wood grain, bark fibre, needle ridges, parallel
+  leaf veins. Frequencies strongly stretched along the organ axis. \\
+Cellular Voronoi (F1, F2, edge) & Bark plates/scales, cork polygonal tiles,
+  lichen areoles, petal epidermal cells, fruit lenticels. Edge distance
+  $F_2-F_1$ gives cracks/seams; per-cell hash gives plate colour/height. \\
+Analytic parametric curves & Leaf midrib, pinnate secondary veins, margin
+  serration, petal nectar guides and veins, growth rings, phyllotaxis. These
+  follow the actual organ shape and are never replaced by noise. \\
+Height-field gradient & Normal perturbation. Analytic derivative preferred
+  (cheap and consistent); finite differences in frame space allowed only for
+  compound fields with bounded epsilon. \\
+Deterministic cell hash & Per-plate/leaf/scale/colony variation in hue, value,
+  roughness, phase and rare events (knots, scars, lichens). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Domain warping.}
+A bounded warp is used only where growth is non-straight:
+\begin{equation}
+  \tilde{p} = p + a\,\mathbf{W}(p),\qquad \|\mathbf{W}\|_\infty \le 1,
+\end{equation}
+where $\mathbf{W}$ is a low-frequency gradient noise vector (or the existing
+periodic analytic warp). The amplitude $a$ is a fraction of the smallest
+pattern cell (typically $0.1$--$0.35$ of cell size) so patterns never fold or
+produce derivative blow-ups; the Lipschitz multiplier $1 + a L_W$ is included
+in any conservative bound. Warp is applied to cork/pine plate coordinates,
+olive fluting and lichen margins, not to wood grain or midribs.
+
+\paragraph{LOD.}
+All multi-scale fields use the existing pixel-footprint budget
+\code{procNoiseOctaveBudget} (or the smoother single-term fade for single
+octaves). Only amplitudes fade; lattice/seed/phase/frequency are untouched.
+True geometry displacement, if enabled, never uses the shading-only LOD fade.
+
+\subsection{Bark}
+\label{sec:bark}
+
+\paragraph{Coordinate basis.}
+For a branch hit, the frame supplies axial coordinate $s$ (m), azimuth
+$\theta\in[0,2\pi)$ around the branch axis and local radius $r$; the pattern
+is parameterised in metric units so fissure spacing is biologically meaningful
+(ridges per metre) and independent of branch radius. A periodic angular cell
+must close at $\theta=0/2\pi$: we use circular cell indices
+$k_\theta=\lfloor(\theta/2\pi)\,N_\theta + \phi(s)\rfloor \bmod N_\theta$ with
+periodic noise sampled through $\cos\theta,\sin\theta$, avoiding a seam.
+
+\paragraph{Common bark height model.}
+Every archetype produces a scalar height $h_b(s,\theta)$ (metres, before
+channel scaling), a fissure mask $M_f\in[0,1]$, an occlusion term and a
+species palette:
+\begin{align}
+  q &= \big(s\cdot f_s,\; (\theta/2\pi)\,N_\theta,\; r/r_0\big), \label{eq:barkq}\\
+  \tilde{q} &= q + a_\text{warp}\,\mathbf{W}(q), \label{eq:barkwarp}\\
+  G &= \text{plate/cell field}(\tilde{q}; \text{archetype}, \text{seed}), \label{eq:barkshape}\\
+  h_b &= G_\text{height} - G_\text{fissure} + h_\text{micro}, \label{eq:barkh}
+\end{align}
+with $G$ supplied by the archetype below. Micro fibre $h_\text{micro}$ uses
+anisotropic noise with high azimuthal frequency and low axial frequency
+(stretched fibres along the stem), amplitude proportional
+\code{surfaceB.y} (micro detail) and faded first by LOD. Fissure mask drives
+joint colour, AO and roughness:
+\begin{equation}
+  c_\text{bark} = \operatorname{mix}(c_\text{ridge}, c_\text{fissure}, M_f)
+    \cdot (1 + \text{cell value jitter}) \cdot (1 + \text{micro grain}),
+\end{equation}
+with $AO = 1 - a_\text{ao} M_f^{p}$ and roughness interpolating from a ridge
+value (per species) toward higher roughness in fissures and wetter/darker
+response when \code{wet} is active (reuse existing darken/gloss rule).
+
+\paragraph{Broadleaf fissured archetype.}
+A two-component model is used for holm oak and generic rugged bark:
+\begin{enumerate}
+  \item Anisotropic ridge field: elongated Voronoi/ridge cells stretched along
+        $s$ with aspect ratio $\kappa_s \gg 1$ (typically 4--10) so plates are
+        taller than wide, plus a secondary horizontal crack family at
+        irregular axial intervals. The fissure mask is
+        $M_f = 1 - \operatorname{smoothstep}(0, w_f, d_\text{edge})$, where
+        $d_\text{edge}=F_2-F_1$ (Voronoi) or the ridge zero set, and $w_f$ is
+        profile fissure width.
+  \item Ridge height $h_\text{ridge} = h_\text{plate} \cdot
+        \operatorname{smoothstep}(0,w_f,d_\text{edge}) \cdot (0.6+0.4\,H_\text{cell})$
+        with rounded profile from the existing capsule/ellipsoid-style
+        distance $\sqrt{\max(0,1-(d/w)^2)}$ (cork-like rounded tops) or a
+        sharp ridge (fissure width small, height large) for rugged oaks.
+\end{enumerate}
+\emph{Justification:} broadleaf bark thickens by periderm production; radial
+expansion splits the outer bark into axial ridges separated by deep fissures,
+and secondary horizontal cracks divide long ridges into plates. The 3D
+Voronoi cell network with anisotropic scaling reproduces this plate/crack
+topology better than isotropic noise, while micro-fibre noise gives the
+longitudinal fibre texture visible on ridge faces.
+
+\paragraph{Cork oak (\emph{Quercus suber}): thick cork plates.}
+Cork is a thick, compressible suberised periderm. Its model is distinct from
+generic bark:
+\begin{itemize}
+  \item \textbf{Plate field:} polygonal Voronoi cells in $(\theta,s)$ with
+        near-isotropic metric aspect ($\kappa_s \approx 1.2$--$2.0$) scaled by
+        \code{plateScale} and age; cell jitter $\approx 0.6$--$0.8$ gives
+        irregular knobbly plates. Each cell is an inflated cushion:
+        $h_\text{plate} = D_\text{cork}(age)\,(1 - \rho^2)^{0.65}$ inside the
+        cell, where $\rho$ is the normalised distance to the cell edge and
+        $D_\text{cork}$ scales with \code{corkThickness} and age
+        (\code{barkRugosityScale}) — the coupled thickness/depth makes old
+        cork visibly thick and spongy rather than merely darker.
+  \item \textbf{Fissures:} wide, deep channels where plates meet,
+        $M_f = 1 - \operatorname{smoothstep}(0, w_\text{cork}, F_2-F_1)$ with
+        width proportional to plate size (deep fissures reach a darker inner
+        layer colour); plus sparse horizontal lattice joints splitting tall
+        plates. Deep fissures receive AO and inner-bark colour rather than
+        generic dark noise.
+  \item \textbf{Microstructure:} cork lenticels/pores as small sparse dark
+        pits (hash-thresholded cells at high frequency, not noise grain);
+        fine soft pores with low specular and high roughness
+        ($\approx 0.85$--$0.95$); no ridged wood-like fibres.
+  \item \textbf{Colour/age:} grey-brown outer cork, darker moist fissures,
+        subtle rusty patches from age variation; harvested/extraction bands or
+        scars can be injected by the damage override as a lateral band of
+        smooth exposed inner cork (deterministic seed, optional).
+\end{itemize}
+\emph{Justification:} cork oak's diagnostic trait is the thick, continuous,
+elastic suber layer over the entire trunk; it cracks into large irregular
+plates with deep, wide fissures as circumference grows, and its surface is
+spongy/granular rather than fibrous. The Voronoi cushion model encodes plate
+inflation and deep boundary fissures, which is exactly what distinguishes it
+from the generic fissured model.
+
+\paragraph{Holm oak (\emph{Quercus ilex}): rugged irregular bark.}
+Holm oak uses the broadleaf fissured archetype with a rugged parameter set:
+dense, narrow, sharp-crested ridges (high \code{fissureDensity}, high
+\code{ridgeSharpness}) with small plate width and no cork cushion; prominent
+horizontal crack family and stronger cell-to-cell height variation
+(higher roughness variation); dark grey-brown palette; lower cork thickness
+(increasing exposure of inner layer in fissures). Old trees scale fissure
+depth up and plate width slightly up; young trees remain denser and shallower.
+
+\paragraph{Olive (\emph{Olea europaea}): twisted fluted trunk.}
+Olive is dominated by torsion and fluting rather than plate tessellation:
+\begin{enumerate}
+  \item Twist field: a helical angle $\tau(s) = \tau_0 + \omega_\text{twist}
+        s / r$ with sign and rate from \code{twist} and \code{trunkTwist},
+        giving the grain direction; the azimuth phase is shifted by
+        $\theta' = \theta - \tau(s)$.
+  \item Longitudinal flutes: a low-order angular harmonic
+        $F(\theta') = \cos(n_f \theta' + \phi(s))$ with $n_f \approx 5$--$9$
+        lobes and mild s-dependent phase wobble (deterministic noise) produces
+        the deep spiral ribs; the fissure mask is concentrated in the troughs
+        and secondary fine irregular furrows are added from anisotropic
+        ridged noise along the twist direction. Rib amplitude depends on
+        trunk radius and age (gnarled stage stronger).
+  \item Knots/burls: sparse hash-selected knot centres on the branch with a
+        local radial grain swirl and raised swirled boss; reuse the capsule
+        segment seed for placement (age/knot tendency).
+  \item Surface: fine shallow furrows, grey-brown to ash-grey, lower relief
+        than cork oak, moderate roughness; worn ridges slightly smoother.
+\end{enumerate}
+\emph{Justification:} olive bark is characterised by a twisted, furrowed trunk
+with long spiral ribs produced by asymmetric secondary growth (tension wood
+and torsion), not by flaky plates. A helical warp of a low-order angular flute
+field reproduces the continuous spiral without hard cell seams.
+
+\paragraph{Pine species (\emph{Pinus pinaster}, \emph{P. pinea}):
+layered plates/scales.}
+Conifer bark forms overlapping corky plates that scale off:
+\begin{itemize}
+  \item \textbf{Plate lattice:} staggered row cells (brick/diamond running bond
+        in $(\theta,s)$ or Voronoi with strong axial elongation and regular
+        row stagger) give overlapping scale-like plates. Each plate has a
+        rounded lower lip and a recessed upper edge; the plate mask selects
+        raised centres and a gap/furrow between plates:
+        $h_\text{plate}=D\,(1-\rho^{2})^{0.5}$ with $-D_\text{gap}$ in seams.
+  \item \textbf{Layered scales:} a downward-shifted under-layer contributes
+        visible flaky edges where the outer plate is missing
+        ($u_\text{edge}$ modulation) so plates read as stacked layers rather
+        than single tiles; edge wear lightens lifted edges.
+  \item \textbf{Microstructure:} horizontal fissure bias (conifer plates
+        separate with circumferential cracks), fibrous grain inside plates
+        (anisotropic noise along $s$), occasional resin/exudation sheen
+        (sparse hash patches lowering roughness, subtle dark resin colour).
+  \item \textbf{Species tuning:} maritime pine has thick, deeply fissured,
+        irregular plates, reddish-brown lower bark and darker gaps; stone pine
+        has larger, more regular grey-brown plates with deeper vertical
+        fissures on old trunks. Both use the scaly-plates archetype with
+        different plate aspect, row stagger, fissure depth and colours; young
+        trees shrink plate scale and fissure depth toward a smoother greyish
+        bark.
+\end{itemize}
+\emph{Justification:} conifer rhytidome grows from successive periderms; old
+plates die, crack and shed along circumferential and longitudinal lines,
+creating stacked plates. The staggered plate field with exposed edges models
+that layered flaking; a plain Voronoi without layering would read as cork.
+
+\paragraph{Eucalyptus (\emph{Eucalyptus globulus}): peeling strips + smooth
+exposed surface.}
+Peeling bark is a two-state surface defined by a patch mask rather than a
+height-only field:
+\begin{enumerate}
+  \item \textbf{Patch mask} $P(s,\theta)\in[0,1]$: elongated longitudinal strips
+        produced by anisotropic Voronoi/ridge cells with very large aspect
+        ratio ($\kappa_s \approx 8$--$20$) and long phase coherence along $s$,
+        plus a slow domain warp. A hash per patch decides whether it has
+        peeled; global peeling amount scales the probability and is boosted by
+        age, dry/warm season and moisture changes. Strip boundaries are sharp:
+        $P = \operatorname{smoothstep}(t_e, t_e+\epsilon, \text{patch value})$.
+  \item \textbf{Intact old bark state} ($P=0$): reddish-brown/grey fibrous
+        outer bark with longitudinal fibre relief, moderate-to-high roughness
+        and a subtle strip-edge curl near the patch border.
+  \item \textbf{Peeled state} ($P=1$): smooth pale cream/grey-green new bark
+        with very low micro relief, waxy matte-glossy response (roughness
+        $\approx 0.35$--$0.55$, slightly higher specular than intact bark),
+        faint longitudinal streaks and occasional powder/bloom variation,
+        plus a narrow darker transition rim ($\approx$ few mm) where the strip
+        detached. Strip-edge normal shows a small step/curl
+        ($\partial P/\partial \theta$ creates an edge shadow/AO band).
+  \item The eucalyptus trunk is smooth overall; the old fibrous state is
+        only a patch in log-grown trees, whereas the main visual should be the
+        smooth exposed surface dominant on mature upper branches. This
+        directly encodes the species trait and avoids the generic red-brown
+        peeling-bark look that makes eucalyptus read as a different tree.
+\end{enumerate}
+\emph{Justification:} eucalyptus sheds its outer bark in long thin ribbons;
+the newly exposed phellogen surface is smooth and pale with a waxy bloom,
+while retained old bark forms patchy fibrous strips. A binary strip field with
+a sharp boundary and two distinct materials is the minimal correct model;
+noise-modulated roughness alone cannot capture the peeling edge.
+
+\paragraph{Fibrous/stringy bark (tree heather, cypress; \code{FibrousStrands}).}
+Longitudinally shredding bark uses strongly anisotropic strand cells along
+$s$ ($\kappa_s \approx 10$--$20$), with narrow raised fibre bundles separated
+by soft longitudinal splits; a mild twist shifts strands with $s$. Strands
+have soft matte roughness ($\approx 0.75$--$0.9$), high micro-fibre noise, and
+a shredded lower edge where strips lift from the surface (small step normal
+and AO under the lifted strand). Colours are muted grey-brown/olive with
+warmer brown inner strips. Unlike \code{PeelingStrips}, the surface does not
+become a large smooth exposed sheet: most of the radius retains fibrous
+strand texture with only narrow gaps showing smoother inner bark.
+
+\paragraph{Bark age and damage modifiers.}
+Age scales fissure depth, plate size/inflation, twist and cork thickness;
+damage flags on the capsule (dead/broken/knot) switch to wood/deadwood or
+apply a dark scar ring, and an explicit damage parameter introduces sparse
+scar/wound patches (dark exposed wood with radial cracks) seeded from
+\code{organSeed}. Autumn/moisture drive lichen/moss colonisation (§\ref{sec:colony})
+and darken wet bark through the existing wet channel.
+
+\subsection{Wood and stems}
+\label{sec:wood}
+
+\paragraph{Coordinate basis and surface classification.}
+Wood uses the same branch frame. The angle between the geometric normal and
+the branch tangent determines whether the surface is longitudinal (side grain,
+normal roughly perpendicular to the axis) or end-grain (cut/broken stub or
+scar, normal roughly parallel to the axis):
+\begin{equation}
+  e = |\mathbf{n}\cdot\mathbf{t}| \in [0,1],
+\end{equation}
+with smooth transition around $e>0.75$ (end-grain mask
+$M_\text{end}=\operatorname{smoothstep}(0.6,0.85,e)$). Side surfaces show
+longitudinal grain; end-grain/scars show growth rings and radial checks. This
+is the geometry-material relationship: bark fissures follow the branch, and
+wood rings appear only where the stem is cut or broken.
+
+\paragraph{Longitudinal grain.}
+In fibre coordinates $(\theta r, s)$ (metric), a longitudinal anisotropic
+domain gives fibres:
+\begin{equation}
+  F = \operatorname{fbm}_\text{aniso}(\theta r\,f_\perp,\; s\,f_\parallel,\; \text{seed}),
+  \qquad f_\perp \gg f_\parallel,
+\end{equation}
+with a slight spiral angle $\gamma$ (species-dependent, typically
+$2^\circ$--$8^\circ$) applied as a shear of the axial coordinate:
+$s' = s - \gamma\,\theta r$. Grain lines are iso-contours of $F$ with
+fibre-scale ridges:
+$h_\text{grain} = A_\text{grain}\operatorname{ridge}(F)$; colour blends
+earlywood (lighter, more porous) and latewood (denser, darker) bands from a
+second low-frequency longitudinal contour plus per-fibre jitter. Roughness
+varies with fibre porosity and weathering; micro checks are short longitudinal
+dark lines (thresholded anisotropic noise) concentrated on weathered/dead wood.
+
+\paragraph{Growth rings on exposed ends/scars.}
+On end-grain, define polar coordinates around the branch axis
+$(r_d,\phi_d)$ centred on the pith (offset from the geometric centre by a
+deterministic eccentricity, as real piths are off-centre):
+\begin{equation}
+  \rho = r_d + \epsilon_r \cos(\phi_d - \phi_0) + \epsilon_2 \cos(2\phi_d-\phi_1),
+  \qquad R = \text{ring index} = \lfloor k_\text{ring}\,\rho + \Delta_\text{noise}\rfloor.
+\end{equation}
+The ring mask is a periodic function of the fractional ring coordinate with
+sharp latewood peaks and broad earlywood (asymmetric saw-tooth/smoothed
+profile):
+\begin{equation}
+  g(\xi) = \operatorname{smoothstep}(0.55,0.95,\xi)\,(1-\xi),
+  \quad \xi=\operatorname{fract}(k_\text{ring}\rho+\delta),
+\end{equation}
+modulated by species ring contrast and age (young trees fewer, tighter rings;
+old trunks more rings). Radial cracks (checks) are sparse angular sweeps
+$M_\text{check}$ in end-grain and near exposed edges, raised dark grooves with
+AO; sapwood (outer, paler) to heartwood (inner, darker/richer) gradient with
+$M_\text{end}$.
+
+\paragraph{Knots, scars and branch-specific characteristics.}
+Knots are deterministic sparse events on the capsule (probability from
+\code{knotTendency} and age, seeded from \code{segmentSeed} and axial position)
+with a local vortex warp of the grain coordinates: around a knot centre
+$\mathbf{k}$ in $(\theta r,s)$ space, displace grain coordinates tangentially
+by $a_k \exp(-d^2/\sigma_k^2)$ and darken/enrich the knot core with concentric
+rings; knots also raise a subtle boss (height + normal). Scars from broken
+branches are larger irregular dark regions with callus rim highlight and
+exposed inner wood. Branch-specific rules: branch order 0 (trunk) has thicker
+bark/wood, higher ring count and more knots; higher orders are smoother and
+younger; dead branches desaturate to grey, matte roughness
+($\approx 0.85$--$0.95$), longitudinal checks and lose sapwood gloss; broken
+stubs show exposed end-grain; roots use darker, wetter, knotted wood with
+soil-stained lower frequencies and higher roughness.
+
+\subsection{Leaves and needles}
+\label{sec:leaves}
+
+\paragraph{Leaf-local coordinates and shape function.}
+The leaf frame provides $u\in[0,1]$ from base to tip and $v\in[-1,1]$ across,
+normalised by the local half-width of the leaf shape:
+\begin{equation}
+  \text{half-width}(u) = W_0\,\sin(\pi u^{p_b})^{p_t}\,\Big/
+  \max_{\xi}\sin(\pi\xi^{p_b})^{p_t},
+\end{equation}
+where $p_b$ controls base rounding (larger $p_b$ makes the widest point move
+toward the apex: lanceolate/obovate) and $p_t$ controls tip sharpness
+(profile \code{tipPointedness}). For the current SDF leaf ellipsoid geometry
+the physical silhouette is an ellipsoid; the evaluator uses the same shape
+function to place veins/midrib inside the available surface (clipped to the
+ellipsoid extents) and remains valid if a future leaf primitive follows the
+outline more closely. Margin serration is a function of $u$:
+\begin{equation}
+  m_\text{serr}(u) = \text{sawtooth}\big(n_s u + \phi_\text{seed}\big)\,
+  \operatorname{serration}(u),
+\end{equation}
+and adds a fine edge darkening/normal ridge only for serrated species; it can
+also modulate a shape-mask if the leaf primitive supports a cutout. Needles
+use a narrow cylindrical frame: $u$ along the needle, $v$ around the
+circumference (or across the flat face for flat needles).
+
+\paragraph{Midrib.}
+An explicit ridge along $v=0$ with half-width $w_m(u)$ tapering from base to
+tip:
+\begin{equation}
+  d_m = |v| - w_m(u),\qquad
+  h_m = -D_m\,\exp\!\left(-(d_m/\sigma_m)^2\right),
+  \qquad w_m(u)=w_0(1-u)^{0.6}+w_1 .
+\end{equation}
+The midrib is raised (outward) or recessed depending on side: on the adaxial
+face it is a shallow groove and on the abaxial face a raised rib; the sign is
+chosen by leaf face side ($\mathbf{n}\cdot\mathbf{w}_{leaf}$) and modulated by
+\code{midribDepth}. Colour of the midrib is lighter/yellower than lamina with
+age-dependent brown at the base.
+
+\paragraph{Secondary and minor venation.}
+Pinnate secondary veins branch from the midrib at regular spacing in $u$ and
+curve toward the apex:
+\begin{enumerate}
+  \item vein origins at $u_k = u_0 + k\,\Delta u$ for
+        $k=0\dots N_v-1$, with $N_v$ from \code{veinCount} (profile) and small
+        deterministic jitter in spacing/phase.
+  \item each vein is a parametric curve in $(u,v)$: starting at $(u_k, 0)$,
+        running outward with initial slope $v'_0 = \tan\alpha_k$ and curving
+        upward toward the apex:
+        \begin{equation}
+        \begin{aligned}
+          v_k(u) &= s_k\,\sin\!\Big(\alpha_k\,\frac{u-u_k}{\Delta
+          u_\text{arch}}\Big)^{\gamma_v}\\
+          &\approx \text{quadratic/cubic Bézier from }(u_k,0)
+          \text{ to }(u_k+\ell_k, v_\text{margin}(u_k+\ell_k))
+        \end{aligned}
+        \end{equation}
+        where $\ell_k$ and the curvature are profile parameters (species
+        venation angle/curvature); the vein terminates at the leaf margin
+        $|v|=\text{width}(u)$ or loops into the next vein (camptodromous)
+        according to species. The distance to the curve $d_\text{vein}(u,v)$
+        gives a V-shaped groove/ridge profile
+        $h_v = D_v\operatorname{smoothstep}(w_v,0,d_\text{vein})$ with
+        colour lightening and slight roughness drop.
+  \item minor/reticulate veins: small Voronoi/anisotropic cell network in
+        $(u,v)$ scaled by \code{areoleDensity}, with only cell-edge darkening
+        and shallow normal indentation, faded out first by LOD.
+  \item parallel venation for needles and monocot-like leaves: longitudinal
+        ridges along $u$ spaced across $v$:
+        $h_\parallel = A\sum_j \cos(2\pi k\,v_j + \phi(u))$; conifer needles
+        additionally get stomatal rows (fine light dots in grooves) and a
+        central vascular bundle ridge.
+\end{enumerate}
+\emph{Justification:} leaf veins are a transport network constrained by leaf
+shape: secondary veins originate on the midrib and terminate at or near the
+margin, with species-specific angle/curvature and spacing. Parameterising them
+in normalised leaf coordinates that depend on the shape function guarantees
+they follow the actual leaf outline rather than a world-space pattern.
+
+\paragraph{Surface microstructure, cuticle and wax.}
+At micro scales (faded by LOD) the leaf adds:
+\begin{itemize}
+  \item epidermal cell relief: a very-low-amplitude cellular Voronoi pattern
+        (scale $\approx$ tens of micrometres in physical terms, i.e.\ high
+        frame frequency) primarily affecting normal and specular breakup;
+  \item cuticle wax: increases specular and lowers roughness
+        (roughness $\approx 0.25$--$0.45$ for glossy young leaves), with
+        \code{waxGloss} per species; eucalyptus and olive have a bluish/grey
+        wax bloom (desaturate albedo slightly and raise roughness in the bloom
+        layer);
+  \item trichomes (leaf hairs): sparse micro normal/albedo fuzz on the shaded
+        or abaxial side of silvery species (olive underside, beech margins,
+        some ferns); in the current ellipsoid geometry this appears as fine
+        anisotropic roughness/albedo mottling;
+  \item stomatal rows/areoles on needles: regular dotted micro-pattern along
+        the needle direction; gland dots for eucalyptus (sparse translucent
+        micro pits, darker oil glands).
+\end{itemize}
+
+\paragraph{Colour, age, sun/shade and seasons.}
+Leaf albedo is built from the profile's palette and deterministic gradients:
+\begin{equation}
+  c_\text{leaf} = \operatorname{mix}\big(
+    c_\text{base}(species, \text{age}),
+    c_\text{margin/tip}, g(u,v)\big)
+    \cdot \text{mottle}(u,v,\text{seed}) \cdot \text{veinTint}\cdot
+    \text{seasonTint}.
+\end{equation}
+Age interpolation uses \code{ageTint} (young $\to$ old leaves) and the cluster
+\code{sunTint}: sun leaves are thicker, more yellow-green and glossier; shade
+leaves are darker, thinner and more translucent. Seasons use the continuous
+season phase:
+\begin{itemize}
+  \item \textbf{Spring:} young flush lighter/yellower near tips and margins,
+        stronger cuticle gloss, higher translucency.
+  \item \textbf{Summer:} mature deep green; stable.
+  \item \textbf{Autumn:} chlorophyll loss progressing from margins/veins
+        outward: mix toward yellow/orange/red profile colours with a spatial
+        gradient $g_\text{sen}(u,v)$ (expanding from margin and between veins),
+        brown necrosis spots at the edge, roughness rises as the cuticle
+        degrades, translucency drops. Deciduous drop is handled by the existing
+        foliage density scale; the material can additionally brown marcescent
+        leaves.
+  \item \textbf{Winter:} evergreen species keep a darker, waxier, slightly
+        cold-shifted response (reduced saturation, higher specular); deciduous
+        leaves are absent or brown litter. Needles darken/wax over winter.
+\end{itemize}
+
+\paragraph{Needle-specific orientation and response.}
+Needles use the same frame but:
+\begin{itemize}
+  \item aspect is narrow with a near-constant width function and pointed tip;
+  \item parallel longitudinal ridges + stomatal rows follow the needle axis,
+        never a pinnate network;
+  \item a central vascular ridge runs the full length; colour is darker
+        blue-green/olive with lighter stomatal bands; wax and thickness give
+        lower translucency than broad leaves, lower specular than glossy
+        broadleaf, higher roughness;
+  \item needle orientation from the leaf frame (hash-derived axis) is
+        respected: ridges run along the actual needle axis in world space, and
+        the cylindrical normal detail wraps consistently.
+\end{itemize}
+
+\paragraph{Subsurface appearance.}
+For leaves the transmission response uses the existing back-lit lobe concept
+(\code{Foliage.frag}, \code{TreeImpostor.frag}) parameterised by the botanical
+material:
+\begin{equation}
+  L_\text{trans} = T_\text{leaf}\, c_\text{trans}
+  \big(w_\text{wrap}\,(-\mathbf{n}\cdot\mathbf{l})_+
+  + w_\text{view}\,(\mathbf{v}\cdot-\mathbf{l})_+^{p_t}\big),
+\end{equation}
+where $T_\text{leaf}$ is the profile translucency modulated by thickness
+(midrib/veins subtract, lamina adds), age (young leaves thinner, more
+translucent) and dryness (autumn leaves less). Tint is a warmer/yellower
+version of albedo (chlorophyll transmission). Needles have lower base
+translucency; petals much higher (below).
+
+\subsection{Flowers and reproductive structures}
+\label{sec:reproductive}
+
+\paragraph{Petals.}
+Petal coordinates are $(u,v)$ from petal base ($u=0$) to margin ($u=1$) across
+the petal. The model combines:
+\begin{enumerate}
+  \item \textbf{Base-to-margin gradient:} $c = \operatorname{mix}(c_\text{base},
+        c_\text{margin}, u^{p})$ with optional throat/centre colour overlap.
+  \item \textbf{Nectar guides:} for species with guides, a fan of thin darker
+        streaks radiating from the base: polar/angular stripes
+        $g = \operatorname{step}(\cos(k_\text{guide}\,
+        \operatorname{atan}(v/u)),\tau)$ masked by $u<u_g$, with a smooth
+        falloff; deterministic phase from seed. Colour contrast controlled by
+        profile; biological role is pollinator guidance.
+  \item \textbf{Petal venation:} fine branching veins from base to margin
+        (lower density than leaves, mostly radial with dichotomous splits),
+        depth small, visible mainly in normal and subtle albedo tint.
+  \item \textbf{Epidermal papillae/cells:} micro cellular cones (Voronoi
+        high frequency) give a velvety sparkle: normals perturbed strongly at
+        micro scale, roughness moderate-high (velvet-like) with grazing-angle
+        sheen; specular tinted by petal colour. Waxy petals (lilies) use
+        smoother cells and higher specular instead.
+  \item \textbf{Translucency:} petals are thin: high transmission (profile
+        \code{translucency} $\approx 0.5$--$0.9$), tinted by petal colour,
+        with thickness reduced along veins; rendered through the same
+        subsurface term described for leaves with wrap larger than leaves.
+  \item \textbf{Ageing:} bloom $\to$ post-anthesis: margin browning/wilting
+        progresses inward with a warped edge, saturation drops, roughness
+        rises, translucency falls; flower presence itself follows the existing
+        seasonal feature rules. A deterministic per-feature maturity scalar
+        drives this gradient.
+\end{enumerate}
+
+\paragraph{Pollen and reproductive details.}
+Inside the flower frame, central regions (stamens/anthers/stigma) receive a
+high-frequency cell/dot pattern: pollen grains as small bright yellow/gold
+cells with matte roughness and slight self-shadow (AO), concentrated on anther
+regions; when mature their coverage/colour strengthens. No geometry is changed;
+this is a height/albedo/normal detail on the existing proxy/flower geometry.
+Pollen release can slightly dust nearby petal bases (bounded mask) for a
+natural look.
+
+\paragraph{Fruit skins.}
+Fruit uses the organ frame with axial $u$ and azimuth $\theta$. Skin archetypes:
+\begin{itemize}
+  \item \textbf{Smooth waxy} (olive, berry): low micro relief, low roughness
+        with a soft specular lobe; colour evolves with maturity from green
+        through the species ripe colour (olive green $\to$ purple-black,
+        strawberry-tree red, etc.) with sun-exposed side slightly warmer/darker
+        (instance sun value); lenticels as sparse small dots (darker/lighter
+        specks); wax bloom as a desaturated, rougher overlay where present.
+  \item \textbf{Fuzzy/velvety} (almond husk, fig): high-roughness micro fuzz
+        (strong micro normal breakup, lower specular, micro-hair albedo
+        lightening at grazing angles) over a base colour gradient.
+  \item \textbf{Husk/pod} (chestnut husk, carob pod): fibrous longitudinal or
+        reticulate ridges with high roughness; chestnut husk has dense short
+        spines (phyllotaxis-like angular spikes using polar cells) with
+        green-to-brown maturation; pods are elongated smooth-leathery with
+        subtle seams and colour darkening on ripening.
+  \item \textbf{Maturity and dryness:} scalar maturity $m$ blends green
+        immature to ripe colour, reduces fuzz/wax gloss as appropriate, then
+        over-ripening adds wrinkle (fine wrinkled Voronoi/ridged normal),
+        roughness rise, specular loss and darkening; mould/disease spots are
+        sparse damaged cells from the damage input.
+\end{itemize}
+
+\paragraph{Seeds and cones.}
+Cones use the cone frame (axis, radius, angle $\theta$, axial position):
+\begin{enumerate}
+  \item \textbf{Spiral phyllotaxis:} scale positions follow the golden angle
+        $\Delta\theta_g \approx 137.508^\circ$ on the cone surface, mapped to
+        the visible parastichy lattice (e.g.\ parastichy pair $(5,8)$ or
+        $(8,13)$ for pines) via cell coordinates in $(\theta, u)$:
+        scales can be generated analytically as overlapping diamond/rhombic
+        cells in a helical lattice rather than random Voronoi. This produces
+        the characteristic spiral cone pattern and is biologically the cone's
+        organising structure.
+  \item \textbf{Scale shape:} each scale is a rounded rhombic plate with a
+        raised umbo (central boss) and a thin upper edge; height = plate
+        centre + umbo - inter-scale gaps. Scale edges overlap; the visible gap
+        depends on an opening state derived from species maturity and
+        dryness (cone opens when dry/mature), increasing gap depth and
+        exposing darker inner wood.
+  \item \textbf{Woody material:} scales share the wood fibre model at small
+        scale (longitudinal fibres along the scale axis), roughness high,
+        resin sheen sparse; colour young green-brown $\to$ mature brown.
+  \item \textbf{Other seeds/nuts:} acorns/nuts use the smooth/fuzzy skin
+        model with a cap/rough cupule region if geometry provides it; seeds
+        and husks use longitudinal/hatch patterns appropriate to the species;
+        maturity controls colour from green to brown and dryness.
+\end{enumerate}
+\emph{Justification:} the spiral cone scale pattern is a phyllotaxis lattice,
+not a random texture; using the golden-angle/parastichy model gives correct
+scale arrangement and allows opening behaviour tied to maturity/moisture.
+
+\subsection{Mosses and lichens}
+\label{sec:colony}
+
+\paragraph{Colony field.}
+Colonies are evaluated on a world/surface cell lattice (reusing the
+deterministic cell hash pattern) with a candidate density per cell. Coverage
+is gated by suitability:
+\begin{equation}
+\begin{aligned}
+  S &= s_\text{substrate}\cdot s_\text{normal}\cdot
+      s_\text{moisture}\cdot s_\text{sun}\cdot s_\text{height}\cdot
+      s_\text{age},\\
+  M_\text{col} &= \operatorname{smoothstep}\big(\tau,\tau+\epsilon,\,
+      \text{warped colony noise}\cdot S + j_\text{cell}\big),
+\end{aligned}
+\end{equation}
+where the colony noise is a multi-octave value/fBm evaluated in world space
+(so colonies cross material boundaries naturally), warped at the boundary to
+give irregular, lobed coverage, and $j_\text{cell}$ is a per-cell hash offset
+so some cells seed independent colonies. Substrate class comes from the
+material category (bark/wood/rock/ground; never on leaves), $s_\text{normal}$
+favours up-facing surfaces for moss and vertical/holding faces for epiphytes,
+$s_\text{moisture}$ uses instance moisture + weather wetness, $s_\text{sun}$
+reduces cover on exposed hot surfaces, and $s_\text{age}$ allows older trees
+to carry more growth. This replaces isotropic noise with a suitability-driven
+colonisation mask.
+
+\paragraph{Moss (cushion/filamentous).}
+Inside covered regions:
+\begin{itemize}
+  \item \textbf{Cushion:} height field made of dense micro-tufts: a cellular
+        or high-frequency cone field (Voronoi/ridge cells at millimetre scale)
+        with rounded cushion macro-shape (low-frequency warped envelope) that
+        thickens in crevices/up-facing recesses; normal strongly perturbed;
+        AO high in gaps; roughness $\approx 0.85$--$0.98$, specular very low.
+  \item \textbf{Colour:} saturated deep green when moist, yellowing/browning
+        when dry; spatial variation per tuft cell and slow macro patches;
+        moisture response darkens and saturates and slightly reduces roughness
+        (wet film), dry state lightens/browns and roughens. The existing wet
+        channel handles the water sheen consistently; botanical moisture adds
+        the biological colour shift.
+  \item \textbf{Filamentous:} for hanging/epiphytic forms, anisotropic
+        vertical strands (stretched cellular noise down the surface) with
+        lower coverage and elongated silhouette in the normal/height field.
+  \item \textbf{Attachment:} moss cushions follow the surface normal and rely
+        on a substrate contact AO band at the colony edge (darker rim where it
+        meets bark/rock), reinforcing the "clinging" look without geometry.
+\end{itemize}
+
+\paragraph{Lichens (crustose and foliose).}
+\begin{itemize}
+  \item \textbf{Crustose:} flat, tightly attached patches with sharp scalloped
+        margins: coverage mask as above but lower relief; interior divided into
+        areoles by a Voronoi cell network (cells raised slightly, cracks dark
+        and recessed); palette pale grey-green, yellow, orange or white per
+        species; very high roughness, low specular; moisture darkens and
+        slightly glosses; the colony edge is a thin dark prothallus line.
+  \item \textbf{Foliose:} leafy lobes radiating from colony centres:
+        polar/lobed rosette function (angular lobes $r(\theta)=
+        r_0(1+a\cos(k\theta+\phi))$ with branchy lobes), lobed edges slightly
+        lifted with shadowed underside (normal/AO), fine radial ridges on
+        lobes, colour similar to crustose with lighter growing margins.
+  \item \textbf{Attachment behaviour:} crustose hugs the substrate with no
+        under-shadow; foliose lifts edges (stronger edge AO/normal); moss
+        builds thickness outward. These differences are encoded by distinct
+        height/occlusion profiles and edge treatments rather than a single
+        generic "growth" slider.
+\end{itemize}
+
+\paragraph{Colony species and controls.}
+The colony category's archetype profile selects behaviour (cushion moss,
+filamentous, crustose, foliose) and palette/coverage. Multiple colony
+candidates can coexist (moss in crevices + lichen on exposed ridges) via
+separate masks driven by the same suitability field with different
+parameters; this matches real trunks where lichens dominate dry exposed bark
+and moss dominates damp shaded fissures. Task 02's \code{EpiphyteProfile}
+(coverage, moisture/shade/roughness/crevice/up-facing/age affinities,
+\code{patchScale}, \code{speciesProfileId}) supplies these suitability terms
+for epiphytes on layer C; layer F ground moss/lichen uses the same evaluator
+with terrain substrate fields. Existing
+\code{SurfaceEffectType::Moss}/\code{Lichen} layers call the same shared core
+so generic overlays and botanical colonies cannot diverge.
+
+\section{Shader integration strategy}
+\label{sec:shader}
+
+\subsection{Module and file placement}
+
+The implementation follows the existing procedural-material folder pattern
+rather than introducing a parallel subsystem:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{5.1cm}Y@{}}
+\toprule
+Proposed file(s) & Responsibility \\
+\midrule
+\fpath{src/world/botany/} (Task 02 ownership) &
+  Layered botanical domain: species profiles, assemblies, layer builders/cache,
+  \code{BotanicalMaterialRef} slots, environment/phenology state,
+  \code{BotanicalChangeKind}. This specification consumes these types and does
+  not duplicate them. \\
+\fpath{src/geometry/procedural/botanical/} &
+  Vulkan-free material library: \code{BotanicalCategory},
+  \code{BotanicalArchetype}, \code{BotanicalMaterialProfile} and its organ
+  blocks, \code{BotanicalProfileCatalog}, \code{BotanicalSeedKey},
+  \code{BotanicalOverride}, \code{BotanicalInstanceState},
+  \code{BotanicalMaterialGpuRecord} packing, validation, content hash,
+  versioned JSON documents/presets and \code{BotanicalLabState}. \\
+\fpath{src/geometry/procedural/botanical/gpu_types/} &
+  std430 mirrors with \code{static_assert} layout and offsets, matching the
+  \code{procedural/gpu_types} pattern. \\
+\fpath{src/world/trees/BotanicalCapsuleBuilder.cpp/.hpp} (Vulkan-free) &
+  Builds \code{BotanicalCapsule} records and a uniform grid from layer-C
+  structural/root \code{TreeSegment} data during stamping; shared by scene
+  builders and the Botanical Lab preview. \\
+\fpath{src/render/gpu/resources/botanical/} &
+  \code{BotanicalMaterialManager}: owns the host-coherent profile, instance,
+  capsule and grid buffers plus the material-slot-to-profile mapping table;
+  transactional updates and revision tracking analogous to
+  \code{ProceduralMaterialGenerator} / \code{SurfaceEffectStore}. No image
+  allocation. \\
+\fpath{shaders/includes/procedural/botanical/} &
+  \code{BotanicalTypes.glsl}, \code{BotanicalFrame.glsl} (frame struct,
+  capsule-grid lookup, leaf/grass organ recovery), \code{BotanicalFields.glsl}
+  (shared warps, Voronoi helpers, curve distance, LOD wrappers),
+  \code{BotanicalBark.glsl}, \code{BotanicalWood.glsl},
+  \code{BotanicalLeaf.glsl}, \code{BotanicalFlower.glsl},
+  \code{BotanicalReproductive.glsl}, \code{BotanicalColony.glsl} and the
+  entry \code{BotanicalMaterial.glsl}. \\
+\fpath{src/geometry/procedural/botanical/BotanicalLab*} and
+  \fpath{src/ui/widgets/BotanicalLabWidget.*} (later phase) &
+  Botanical Lab material document, controlled preview table and UI subset,
+  reusing the Procedural Texture Lab viewer/studio, existing widget conventions
+  and the unified-lab workspace layout defined by the companion Botanical Lab
+  architecture report. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Scene bindings and data upload}
+
+Set~0 in \code{SceneDescriptorLayout} currently uses bindings up to~50
+(45 procedural profiles, 46 procedural Lab, 47/48 surface effects, 49/50
+atmosphere LUTs) [C]. The next free set~0 bindings are reserved for botanical
+data [D]:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{2.0cm}L{3.4cm}Y@{}}
+\toprule
+Binding & Buffer & Contents \\
+\midrule
+51 & \code{BotanicalMaterials} & Unchanged 288-byte base records plus
+  256-byte \code{BotanicalMaterialGpuRecord} sidecars for up to 256 material
+  profiles [E], with a zeroed neutral procedural fallback at index~0. \\
+52 & \code{BotanicalInstances} & 80-byte instance records; grow-only host
+  coherent buffer uploaded on scene change (capacity target 16k--64k [E]). \\
+53 & \code{BotanicalSurfaceBindings} & 64-byte nearest-segment binding
+  records (bark/wood frame source). \\
+54 & \code{BotanicalSurfaceBindingGrid} & Uniform-grid header + cell head/
+  index arrays (uint), deterministic layout, fixed capacity. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The SDF renderer's set~1 layout uses bindings~0--7 and~9--12 [C]; botanical
+data lives in set~0 because \code{SdfRenderer.frag} already includes
+\code{SceneBindings.glsl} and the main scene set is first in its pipeline
+layout. The device storage-buffer and descriptor limits are queried at init;
+when a limit would be exceeded the manager clamps the number of resident
+profiles/instances and logs a descriptive message (existing pattern in
+\code{SurfaceEffectGpuPack} and \code{ProceduralMaterialGenerator}).
+
+The scene UBO gains one appended 16-byte \code{vec4 botanicalEnv}
+(\code{x} weather season phase $0\dots1$, \code{y} global wetness $0\dots1$,
+\code{z} moisture availability $0\dots1$, \code{w} reserved), written from the
+existing \code{WeatherSystem}/\code{WeatherSimulation} season and
+surface/climate state together with \code{foliageTint}. The CPU mirror and
+documented offset tables in \fpath{shaders/ubo/} are updated in the same
+change. This avoids per-frame instance-table rewrites for seasons.
+
+\subsection{Surface normal and frame integration}
+
+\paragraph{Resolve once per shaded hit.}
+The botanical frame is resolved once before the property-sample loop and
+shared by all channel evaluations and normal taps. For branch-based bark/wood
+it performs one capsule-grid query; for leaf clusters it performs one
+deterministic cell/leaf recovery using the same hash sequence as
+\code{sdfVegLeafCell} (no extra geometry evaluation); for colonies it reuses
+the already-resolved hit normal and surface basis.
+
+\paragraph{Normals from height fields.}
+The geometric normal $N$ remains the SDF normal (octree final-field central
+difference, or \code{sdfSurfaceNormal}/\code{sdfSurfaceNormalFD} for SDF
+primitives). Botanical detail supplies a tangent-space perturbation in the
+frame basis $(T,B,N)$:
+\begin{equation}
+  \mathbf{n}' = \operatorname{normalize}\!\left(
+    N - s_h \left(\frac{\partial h}{\partial u}T +
+    \frac{\partial h}{\partial v}B\right)\right),
+\end{equation}
+where $h$ is the category height in metres, $s_h$ is the relief scale and
+$\partial h$ is computed analytically where the model is differentiable
+(ridges, midrib, veins, plates, rings, curves) and by a bounded 2--3 tap
+difference in frame coordinates only for composited cellular fields. This is
+material evaluation, not an SDF march: no additional \code{sdfEvalInstance}
+or octree field queries are issued for normals. Existing height-based normal
+composition (reoriented normal mapping) in \code{SurfaceEffectShading.glsl}
+is reused for overlay colonies and for the octree path so botanical normals
+compose consistently with weather/snow/surface effects.
+
+\paragraph{True displacement policy.}
+By default botanical materials are \emph{shading-only} relief. If a profile
+opts into geometric relief, it routes through the existing bounded
+\code{Proc3}/\code{SurfaceShift} SDF displacement path (\code{procMaterial3DShiftWorld}
+and \code{SurfaceEffectMode::Geometric}), never an ad-hoc shader displacement.
+Any such profile declares a conservative Lipschitz bound derived from the
+height amplitude and maximum spatial frequency, and the geometry-only trace
+compiles only the geometry evaluator. This keeps the existing SDF marching,
+bounds and validation contract intact and is not required for the initial
+phases.
+
+\subsection{Integration points by render path}
+
+\begin{enumerate}
+  \item \textbf{Octree solid shading (trunks, branches, roots, stubs).}
+        The botanical sample is produced for contributions whose material
+        resolves to a botanical profile/slot inside \code{evaluateCornerMix()}
+        (\code{MaterialMixSample.glsl}). Its albedo/roughness/AO/height are
+        returned through the existing \code{Proc3Sample}-style channel mixer
+        and the new specular/subsurface response fields are weighted like the
+        other channels. The existing wetness, snow, shadows and lighting code
+        in \code{SolidSurface.glsl}/\code{RaymarchShadeBody.glsl} remains the
+        consumer; no lighting model is duplicated. Bark relief uses the
+        branch frame tangent basis instead of generic triplanar UVs; generic
+        triplanar remains the fallback when no botanical frame/profile exists.
+        \emph{Wiring requirement:} at the audited baseline the library/forest
+        tree stamping uses plain loaded material indices (base~30 and
+        28/30/31) without the procedural MSB, and the species
+        \code{barkMaterialBase} is not applied. Phase 1 must resolve each tree
+        layer's material slot through the botanical material mapping and stamp
+        the corresponding procedural/botanical brush identity (or an equivalent
+        per-vertex/per-hit binding) instead of the loaded pack, without
+        changing the octree vertex layout. Legacy scenes keep their loaded
+        material fallback.
+  \item \textbf{\code{SdfRenderer.frag} vegetation (grass, leaf clusters,
+        flowers, fruit).}
+        The existing vegetation shading branch receives a botanical sample
+        keyed by the instance material id + botanical instance id (stored in a
+        small extension mapping on the \code{SdfMaterial} id range or through a
+        parallel per-instance lookup table; see \ref{sec:abi}). The frame
+        comes from the leaf/grass/flower resolver. Roughness, AO, specular and
+        position-dependent normal perturbation are added to the current
+        formula; the existing back-light term becomes the bio-parameterized
+        subsurface term. Lighting stays the same simplified hemisphere + sun +
+        ambient form (with the roughness-aware specular already used by pitch
+        grass) so all vegetation remains coherent in the pass. Flower/fruit
+        feature instances require the Task 02 E1/E2 live representation; the
+        baseline runtime only generates/export records, so Phase 3 includes
+        wiring that representation before feature material evaluation can run
+        in a live scene.
+  \item \textbf{Foliage cards and impostors.}
+        The legacy photographic card atlas path is untouched when selected.
+        The botanical profile parameters for roughness/specular/transmission
+        replace the hard-coded constants in \code{Foliage.frag} and
+        \code{TreeImpostor.frag} for trees whose material resolves to a
+        botanical profile, so near leaves and far impostors share the same
+        response. The Task 02 procedural leaf-card path evaluates the same
+        leaf-local model in card UV space, with no photographic input; the
+        baseline impostor flexibility tests and atlas memory findings (about
+        19\,MiB per unique model, Task 01) remain an implementation constraint
+        for any future derived atlas.
+  \item \textbf{Surface effects and colony overlays.}
+        Botanical moss/lichen inside a material profile and standalone
+        \code{SurfaceEffectType::Moss}/\code{Lichen} layers share the colony
+        core functions. Order is defined once: base material (including its
+        botanical growth) $\to$ surface-effect layers in stack order $\to$
+        weather wetness/snow as today. This prevents double darkening when both
+        a profile colony and a surface-effect layer are present (masked by
+        channel flags/coverage). Task 02 epiphyte masks feed the same
+        suitability inputs so layer C epiphytes and layer F ground colonies use
+        one evaluator.
+  \item \textbf{Procedural Texture Lab / studio.}
+        Botanical profiles are selectable in the same profile/recipe model as
+        other materials where a generic surface preview is sufficient; the
+        dedicated Botanical Lab (\cref{sec:lab}) adds the organ-specific
+        preview. The existing graph studio remains usable for non-botanical
+        materials; a future optional integration may expose botanical
+        channel functions as graph nodes, but the baseline contract does not
+        require extending the 57 graph ops.
+\end{enumerate}
+
+\subsection{ABI and compatibility rules}
+\label{sec:abi}
+
+\begin{itemize}
+  \item \code{SdfDefinition} (48\,B), \code{SdfInstance} (96\,B),
+        \code{SdfMaterial} (96\,B), \code{FoliageInstance} (80\,B),
+        \code{ProceduralTextureParamsGpu} (288\,B), the 352-byte surface-effect
+        layer and the octree's single 32-bit \code{brushIndex} per vertex are
+        unchanged. Botanical data is sidecar tables referenced by small ids.
+  \item The botanical id for an SDF vegetation material is stored in a
+        defined mapping table (material index $\to$ botanical material slot /
+        profile id / instance record, or a new range of
+        \code{SdfMaterial::textureLayer} values --- currently \code{-1} for
+        vegetation --- interpreted only when the botanical manager is active).
+        The mapping is validated at upload so an unset/out-of-range id falls
+        back to the existing flat vegetation shading exactly. Likewise the
+        tree octree stamping resolves a material id/slot to the botanical
+        profile rather than relying on a single loaded bark index.
+  \item Every new GPU struct has static assertions for size/offsets; limits
+        are clamped and logged; buffers have neutral fallback records so
+        disabled/empty states never bind missing data.
+  \item Shader compilation follows the existing flat/procedural split:
+        botanical shading is compiled into the full shading variants
+        (\code{OctreeRaymarchShade}, \code{OctreeRaymarchWaterShade},
+        \code{SdfRenderer} vegetation path); geometry-only trace/telemetry
+        modules gain only the frame/geometry helpers needed for optional
+        displacement (none in Phase 1). The existing SPIR-V size guards
+        (flat trace 600\,000\,B, procedural trace 740\,000\,B [C]) must not be
+        relaxed; if the full shade module grows past its documented budget
+        the shared functions are refactored/limited, not the guard.
+  \item All trigonometric/polar patterns must be seam-free at $\theta$ wrap
+        and mobile across large world coordinates (use periodic cell indices
+        and local frames; reduce phase arguments mod $2\pi$ as existing
+        \code{proc3Wave} does).
+\end{itemize}
+
+\section{Species configuration examples}
+\label{sec:species}
+
+The values below combine the verified \code{TreeSpeciesRegistry} fields [C]
+with the proposed botanical recipe coefficients [D], and follow Task 02's
+eight example species (its species configuration section). They are
+configuration contracts, not measured appearance results. All colour values
+are linear RGB matching the existing registry palettes; numeric fields are
+illustrative authoring values within the declared ranges. Where a value is
+given as \emph{baseline} it matches the verified species profile; recipe
+additions are the material system's new coefficients.
+
+\begingroup\small
+\begin{longtable}{@{}L{2.2cm}L{2.9cm}L{10.6cm}@{}}
+\toprule
+Species & Material archetype & Concrete starting configuration \\
+\midrule
+\endfirsthead
+\toprule
+Species & Material archetype & Concrete starting configuration \\
+\midrule
+\endhead
+Cork oak &
+  Bark: \code{Cork}; Leaf: \code{Broadleaf}; Fruit: \code{Nut} &
+Bark: baseline fissure frequency $3.5\,\mathrm{m^{-1}}$, depth $0.72$,
+plate scale $1.4$, cork thickness $0.85$, peeling $0.15$, twist $0.22$,
+knot tendency $0.35$, baseline roughness $0.85$; recipe additions: plate
+aspect $1.6$, plate jitter $0.75$, ridge rounding $0.65$ (cushion exponent),
+shading colours outer $(0.42,0.36,0.30)$, inner $(0.25,0.19,0.15)$, fissure
+$(0.13,0.11,0.09)$, specular $0.25$, AO $0.85$, lenticels $0.35$. Leaf:
+elliptic broadleaf, leathery (roughness $0.55$, wax $0.35$), low
+translucency $0.15$, veins $7$ pairs angled $55^\circ$, underside pale grey
+tomentum $0.4$, autumn mix $0.22$ toward $(0.36,0.30,0.12)$. Colony:
+moderate moss in fissures when moisture $>0.55$, foliose lichen on exposed
+upper trunk. \\
+Holm oak &
+  Bark: \code{Fissured} (rugged); Leaf: \code{Broadleaf}; Fruit: \code{Nut} &
+Bark: baseline frequency $4.0\,\mathrm{m^{-1}}$, depth $0.62$, plate scale
+$1.0$, cork $0.05$, peeling $0.10$, twist $0.10$, knot $0.22$, roughness
+$0.78$; recipe additions: ridge sharpness high ($0.85$), horiz.\ crack
+family $0.45$, colours $(0.25,0.24,0.22)$ / $(0.13,0.12,0.11)$, specular
+$0.22$, AO $0.80$. Leaf: small elliptic, thickness high
+(translucency $0.12$), wax $0.45$, veins $8$ pairs, dark green palette, sun
+tone stronger, autumn mix $0.15$. Colony: sparse crustose lichen, low moss. \\
+Olive &
+  Bark: \code{TwistedFluted}; Leaf: \code{NarrowBroadleaf}; Fruit:
+  \code{SmoothWaxy} &
+Bark: baseline twist $0.75$ (helical rate), depth $0.60$, frequency
+$3.0\,\mathrm{m^{-1}}$, plate scale $1.0$, knot tendency $0.65$, roughness
+$0.80$; recipe additions: flutes $n_f=7$, fine furrow amplitude $0.25$,
+colours $(0.42,0.39,0.33)$ / $(0.23,0.21,0.18)$, specular $0.20$, AO
+$0.75$. Leaf: lanceolate, length/width $6$--$8$,
+silvery-grey underside (desaturate albedo $0.35$, roughness $0.62$), midrib
+strong (depth $0.6$), veins $6$ pairs steep ($65^\circ$), translucency
+$0.18$, wax $0.40$; autumn mix $0.12$. Fruit: smooth waxy, green
+$(0.45,0.48,0.20) \to$ ripe dark purple $(0.16,0.10,0.14)$, lenticels
+$0.15$, wax bloom $0.25$, specular $0.55$. Colony: lichen patches on old
+gnarled bark. \\
+Maritime pine &
+  Bark: \code{ScalyPlates}; Leaf: \code{Needle}; Fruit: \code{ConeScales} &
+Bark: baseline frequency $2.5\,\mathrm{m^{-1}}$, depth $0.70$, plate scale
+$1.3$, peeling $0.12$, twist $0.10$, knot $0.18$, roughness $0.80$;
+recipe additions: plates aspect $1.8$, row stagger $0.5$, layering $0.55$,
+colours outer $(0.42,0.29,0.21)$, inner $(0.24,0.15,0.10)$, gap
+$(0.14,0.10,0.08)$, specular $0.22$, resin sheen $0.08$.
+Leaf: needle, length/width $\approx 18$, parallel ridges $4$, stomatal rows
+$6$, translucency $0.08$, wax $0.45$, roughness $0.50$, colour
+$(0.18,0.40,0.09)$ sun $(0.34,0.50,0.14)$, winter shift darker. Cone:
+phyllotaxis golden angle $137.508^\circ$, parastichy $(8,13)$, scale
+overlap $0.65$, opening dryness response $0.5$, colours green-brown
+$(0.42,0.36,0.20) \to$ brown $(0.44,0.30,0.16)$, wood fibre along scale
+axis. Colony: sparse crustose lichen on plates. \\
+Stone pine &
+  Bark: \code{ScalyPlates}; Leaf: \code{Needle}; Fruit: \code{ConeScales} &
+Bark: baseline frequency $2.8\,\mathrm{m^{-1}}$, depth $0.65$, plate scale
+$1.35$, peeling $0.10$, twist $0.12$, knot $0.22$, roughness $0.78$;
+recipe additions: larger more regular plates (row stagger $0.42$, jitter
+$0.45$), colours outer $(0.40,0.31,0.23)$ / inner $(0.19,0.15,0.12)$,
+resin $0.05$. Leaf: needle length/width $\approx 25$, stiffer/lower
+translucency $0.06$, darker blue-green wax $0.50$. Cone: larger scales,
+parastichy $(8,13)$, opening $0.45$, colour $(0.46,0.32,0.17)$ mature.
+Colony: lichen on exposed bark, moss near damp base. \\
+Strawberry tree &
+  Bark: \code{PeelingStrips} (red); Leaf: \code{Broadleaf} (serrated);
+  Fruit: \code{BerryGloss}; Flower: \code{PetalWhorl} &
+Bark: baseline peeling $0.75$, roughness $0.45$, frequency
+$5.0\,\mathrm{m^{-1}}$, depth $0.25$, plate scale $0.80$, twist $0.18$,
+knot $0.22$, material hint 28; recipe additions: peeling strips with
+red-brown fibrous retained patches and warm grey-cream smooth exposed
+surface, strip aspect $10$, curl $0.3$, peeled roughness $0.48$, intact
+$0.82$, colours intact $(0.48,0.28,0.20)$ / exposed $(0.62,0.56,0.48)$,
+fine longitudinal fibres.
+Leaf: serrated elliptic, glossy (wax $0.55$, roughness $0.36$, specular
+$0.55$), veins $8$ pairs, margin serration $0.55$, translucency $0.20$,
+dark green palette, autumn mix $0.25$. Flower: white-cream urn/bell
+palette $(0.92,0.90,0.82)$, petals reduced (petal whorl profile), pollen
+gold, translucency $0.50$. Fruit: glossy red berry $(0.78,0.20,0.12)$,
+papillae/lenticel dots $0.35$, specular $0.50$; maturation green
+$(0.45,0.52,0.20)\to$ red. Colony: sparse moss on damp bases, lichen on
+retained bark. \\
+Tree heather (Madeira heather) &
+  Bark: \code{FibrousStrands}; Leaf: \code{Needle}
+  (ericoid); Flower: \code{PetalWhorl} (small) &
+Bark: fibrous-shreddy grey-brown $(0.48,0.48,0.26)$ / $(0.30,0.32,0.16)$
+with longitudinal strand cells (aspect $12$, roughness $0.72$, fissure
+depth $0.48$, fissure frequency $4.0$, plate scale $0.85$, peeling $0.18$,
+twist $0.35$, knot tendency $0.32$, baseline material hint 29), small
+multi-stem branches (branch order $>0$) smoother reddish-brown; wood
+side-grain fine, rings small. Leaf: ericoid
+needle, length/width $\approx 9$, recurved hint, dark green
+$(0.16,0.32,0.14)$ with lighter underside groove, parallel ridge + groove
+pattern, wax $0.35$, roughness $0.55$, translucency $0.12$; dense whorled
+canopy. Flower: small cream-white bell/urn palette
+$(0.90,0.88,0.80)$, high translucency $0.55$, pollen gold. Fruit: none
+(species profile), colony: epiphytic moss/lichen frequent on older fibrous
+bark in humid Madeira climate. \\
+Eucalyptus &
+  Bark: \code{PeelingStrips}; Leaf: \code{NarrowBroadleaf}; Fruit/Flower:
+  \code{WoodyCapsule} / \code{PetalWhorl} &
+Bark: baseline peeling $0.80$, depth $0.30$, frequency $5.0\,\mathrm{m^{-1}}$,
+plate scale $0.90$, cork $0.05$, twist $0.30$, knot $0.25$, roughness
+$0.35$; recipe additions: strip aspect $\kappa_s=14$, patch boundary width
+$0.06$, intact colours $(0.60,0.56,0.49)$ / $(0.34,0.27,0.23)$ (fibrous
+secondary), peeled smooth colour $(0.66,0.62,0.54)$ to pale grey-green,
+peeled roughness $0.42$, peeled specular $0.45$, fibrous roughness $0.78$,
+edge curl $0.35$, season sensitivity (peeling increases when dry) $0.35$.
+Leaf: narrow lanceolate,
+falcate hint, blue-green waxy $(0.24,0.42,0.28)$, gloss high (roughness
+$0.38$, specular $0.55$), oil gland dots $0.30$, veins $8$ pairs steep,
+translucency $0.15$, autumn mix $0.12$. Flower: cream petals
+$(0.92,0.88,0.74)$, many stamens/pollen gold, translucency $0.65$. Capsule:
+woody, rough $0.85$, matte, brown-grey $(0.36,0.31,0.24)$. Colony: minimal
+moss on smooth bark, occasional lichen on retained strips. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\paragraph{Additional category examples.}
+\begingroup\small
+\begin{longtable}{@{}L{3.1cm}L{12.0cm}@{}}
+\toprule
+Example & Parameters \\
+\midrule
+\endfirsthead
+\toprule
+Example & Parameters \\
+\midrule
+\endhead
+Generic broadleaf leaf (fallback for species without bespoke values) &
+  \code{Broadleaf}, elliptic shape $p_b=0.9,p_t=0.8$, veins $7$ pairs at
+  $50^\circ$ curvature $0.35$, midrib width $0.035$ (normalised), depth
+  $0.45$, areole density $6$, wax $0.30$, roughness $0.48$, translucency
+  $0.22$, trichomes $0.10$, autumn colour $(0.62,0.30,0.06)$. \\
+Petal (almond blossom) & \code{PetalWhorl}, colours base $(0.94,0.76,0.80)$
+  to margin/centre $(0.99,0.92,0.93)$, guide contrast $0.20$, veins $5$,
+  cell size $0.035$, papillae $0.45$, translucency $0.75$, bloom $0.20$,
+  pollen gold $(0.92,0.76,0.22)$ amount $0.35$. \\
+Fruit (fig) & \code{FuzzySkin}, base $(0.42,0.48,0.24) \to$ ripe
+  $(0.34,0.20,0.24)$, fuzz $0.65$, roughness $0.72$, specular $0.25$,
+  lenticel dots $0.10$, wrinkle on overripe $0.35$. \\
+Cone (uniform conifer) & \code{ConeScales}, golden angle $137.508^\circ$,
+  parastichy $(8,13)$, scale height $0.08$ normalised, opening $0.5$,
+  woody fibre anisotropy $8:1$, roughness $0.86$, specular $0.12$. \\
+Moss cushion & \code{CushionMoss}, coverage $0.45$ (moisture-dependent
+  slope $2.5$), height $0.02$\,m, tuft cell $0.006$\,m, wet colour
+  $(0.12,0.26,0.08)$, dry colour $(0.34,0.30,0.14)$, wet roughness $0.82$,
+  dry roughness $0.96$, low sun preference, crevice bias $0.5$. \\
+Crustose lichen & \code{CrustoseLichen}, coverage $0.25$ (sun-tolerant),
+  areole cell $0.02$\,m, colours pale grey-green $(0.56,0.62,0.50)$ with
+  yellow variant $(0.72,0.66,0.30)$, margin dark prothallus $0.15$,
+  roughness $0.92$, specular $0.12$, flat attachment. \\
+Foliose lichen & \code{FolioseLichen}, coverage $0.18$, rosette radius
+  $0.06$\,m, lobes $7$, lobe lift $0.25$, radial ridges $0.35$, colour
+  $(0.48,0.56,0.42)$ with lighter growing rim, roughness $0.88$. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\section{GPU performance considerations}
+\label{sec:performance}
+
+All figures in this section are design budgets/estimates [E] until measured
+in the implementation phases. They are expressed as relative work and
+qualitative complexity because no botanical shader exists yet; no measurement
+is claimed.
+
+\paragraph{Per-hit cost structure.}
+\begin{itemize}
+  \item \textbf{Frame resolution:} bark/wood performs one capsule-grid query
+        (cell lookup + bounded candidate loop; typical 1--4 capsules
+        [E]) once per shaded hit; leaf/needle recovery replays the existing
+        cell hash stream (16 hash iterations worst case, matching the
+        existing leaf-cell geometry loop cost class); colony reuses the
+        surface basis. Normal taps reuse the resolved frame.
+  \item \textbf{Evaluator cost:} dominated by analytic periodic calls and one
+        to three Voronoi/noise evaluations per category, scaled by the
+        profile's declared LOD budget. Target order of magnitude for full
+        detail: bark $\sim$10--25 3D noise/analytic terms, leaf $\sim$8--20,
+        wood $\sim$8--18, flower/fruit $\sim$6--15, colony $\sim$6--15
+        [E]. The shared toolkit reuses the existing low-cost periodic wave
+        primitives for structural geometry-like fields and reserves Voronoi
+        for cellular fields only.
+  \item \textbf{Normal computation:} analytic derivatives preferred; bounded
+        frame-space differences add at most 2--3 extra height evaluations for
+        composite fields [E]. No SDF field or ray-march evaluations are added
+        to shading.
+\end{itemize}
+
+\paragraph{LOD strategy.}
+\begin{enumerate}
+  \item \textbf{Micro} (cell walls, stomata, fibre grain, areole cracks): first
+        to fade via existing octave-budget weighting; never changes pattern
+        phase or cell identity.
+  \item \textbf{Meso} (veins, plate edges, rings, cone scales, fissures):
+        keeps silhouette-relevant normal/roughness contrast at mid distance,
+        simplifies analytic minor curves to closed-form approximations.
+  \item \textbf{Macro} (species colours, large plates/fissures, lichen
+        patches, roughness/specular/transmission): persists to the far
+        distance.
+  \item \textbf{Far impostor/card hand-off:} the impostor shading already
+        carries foliage mask/AO/normal; botanical response constants
+        (roughness/specular/transmission) are matched per material so the
+        hand-off does not pop. Bark average colour already matches the SDF
+        trunk material via \code{trunkBarkColor()} in the biome catalogue [C];
+        with botanical profiles the bake must sample the profile's average
+        albedo/roughness instead of a single constant.
+  \item \textbf{LOD bias parameter:} profile \code{lodA.x} and optional
+        per-instance \code{mods.w} scale detail distance, mirroring the
+        existing surface-effect LOD scale/bias design.
+\end{enumerate}
+
+\paragraph{Memory and update budget [E].}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{4.7cm}L{2.4cm}Y@{}}
+\toprule
+Resource & Target size & Notes \\
+\midrule
+Botanical material table & 136\,KiB & 256 profiles $\times$
+  (288\,B base + 256\,B sidecar); shared; existing table untouched. \\
+Instance table & 1.25--5\,MiB & 16k--64k instances $\times$ 80\,B; grows by
+  scene size; rebuilt only on scene change. \\
+Surface binding table & $\approx$ 6.4\,MiB / 100k bindings & 64\,B each;
+  includes roots/stubs; bounded by existing tree generation caps. \\
+Surface binding grid & $\approx$ 1--4\,MiB & uint cell heads + indices; sized
+  from binding bounds, same packing style as vegetation containers. \\
+Total added GPU buffers & $\lesssim$ 15\,MiB typical forest [E] & No new
+  images or texture layers; no CPU image work. \\
+Per-frame CPU work & $\approx$ 0 & Only UBO \code{botanicalEnv} write and
+  profile/override uploads on edits or scene changes. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+For context, the Task 01 audit measured (by source constants, not runtime)
+that one tree impostor model costs roughly 19\,MiB on CPU and GPU (16\,MiB
+colour mip chain + 3\,MiB shading atlas), and the current scene procedural
+profile table is about 32.5\,KiB. The botanical buffers above are therefore
+comparable to or smaller than one existing impostor model per scene, but they
+are estimates to verify in Phase 5. The Task 01 audit also notes the existing
+SDF leaf cell loops up to 16 ellipsoids and SDF grass up to 26 blades per
+sample; botanical evaluation must not multiply those loops (the organ resolver
+replays hashes only at an accepted hit, not per march sample).
+
+\paragraph{Shader size and validation.}
+Botanical evaluators compile only into full shading variants and must not
+appear in flat/geometry-only trace modules (Phase~1 enables shading only).
+The implementation must keep the existing per-module SPIR-V guards unchanged
+and monitor module growth; shared helpers must avoid duplicating per-profile
+code (profile data is table-driven like Proc3 category dispatch, not code
+generated per species). All new buffers are padded/aligned to std430 and
+device limits; out-of-range ids/coords resolve to a neutral record with no
+runtime validation error. Validation must remain clean in Maximum graphics
+mode, including GPU-assisted runs where practical.
+
+\paragraph{Optimisation rules.}
+Do not evaluate colony noise where the suitability mask is zero; resolve the
+botanical frame only when the material actually resolves to a botanical
+profile; share the profile/instance reads across channel derivations and
+normal taps; use integer hashes for cells; reuse existing LOD wrappers; keep
+\code{metallic} zero for all botanical materials (dielectric response);
+avoid redundant wetness math when the existing wet channel already applies.
+
+\section{Botanical Lab requirements}
+\label{sec:lab}
+
+The Botanical Lab is a future workspace (not implemented by this task) for
+inspecting and authoring botanical materials independently of a full
+vegetation scene. It reuses the existing Procedural Texture Lab scene/viewer
+infrastructure (\code{ProceduralTextureLabState}, studio lighting, preview
+modes, fixed GPU preview table, dirty-table upload) and the existing widget
+conventions (no tabbed windows; logical section selectors).
+
+\subsection{Functional requirements}
+
+\begin{enumerate}
+  \item \textbf{Species selection.} Select any of the 30 registry entries
+        (27 botanical + 3 generic archetypes) with Latin/common name, family,
+        habit, mature height and phenology; selection loads its botanical
+        profile blocks. Generic archetypes remain first-class fallback/compare
+        options.
+  \item \textbf{Botanical layer selection.} Select the organ/material layer
+        independently: bark (trunk), bark (branch), wood side-grain, wood
+        end-grain/growth rings, leaf adaxial, leaf abaxial, needle, flower
+        petal/centre, fruit skin, seed/cone, moss, lichen (crustose/foliose),
+        and optional combined view (bark + colonies). Layer selection changes
+        the preview object and which profile block/evaluator is shown.
+  \item \textbf{Independent material inspection.} The selected material is
+        evaluated on canonical preview primitives in an isolated studio:
+        an upright tapered branch capsule/cylinder (bark, wood), a cut disc or
+        stub (end-grain rings, wood), a curved/planar leaf patch with an
+        explicit leaf frame (leaf/needle), a petal disc/whorl (flower), an
+        ellipsoid/capsule (fruit/seed), a phyllotaxis cone spindle (cone) and
+        a panel/sphere patch (colonies on bark/rock substrate). The preview is
+        driven by the same botanical shader entry points as runtime; it is not
+        a separate preview shader.
+  \item \textbf{Procedural parameter editing.} Expose the immutable profile's
+        authoring coefficients (fissure density/depth/width, plate scale/inflate,
+        cork thickness, twist, peeling, grain/ring parameters, vein/midrib/
+        wax/trichome parameters, petal/pollen/fruit/cone parameters, colony
+        coverage/height/colour) with biological range clamps and a reset-to-
+        species-default action. Edits resolve as a derived override profile and
+        update only the preview profile record; no scene geometry rebuild is
+        issued.
+  \item \textbf{Variation comparison.} Side-by-side or split-viewport A/B
+        comparison of two profiles or two parameter sets; deterministic seed
+        field for individual variation with randomize/replay; layer isolation
+        (e.g.\ bark only, bark + moss, colony only).
+  \item \textbf{Age and season preview.} Continuous age slider (mapping across
+        Sapling--Ancient and matching \code{TreeAgeProfile}) and continuous
+        season scrub (Spring$\to$Summer$\to$Autumn$\to$Winter), plus moisture
+        and sun-exposure sliders and a damage slider. Scrubbing updates only
+        the instance state/UBO values and preview table, never regenerates the
+        tree skeleton or vegetation placement.
+  \item \textbf{Presets and persistence.} Save/restore named botanical presets
+        as versioned JSON (species, layer, profile overrides, instance
+        settings, seed, age/season/environment, camera/studio optional),
+        deterministic serialisation, unknown fields preserved; built-in
+        presets derived from the registry species. Restore must reproduce
+        identical pixels for the same seed/camera.
+  \item \textbf{Preview workflow without scene rebuild.} Selecting species,
+        layer, parameters, age, season, moisture, sun or damage must not
+        rebuild the octree, terrain, vegetation placement, SDF scene
+        containers or impostor atlases. Only the preview table/profile/
+        instance records and the isolated preview primitive (if its shape
+        family changes) may update. Material edits reuse the existing
+        Procedural Lab contract: table upload, no octree rebuild.
+  \item \textbf{Channel/debug views.} Reuse/extend the procedural Lab preview
+        modes: Final, Albedo, Normal, Height, Roughness, AO, Specular,
+        Subsurface/Transmission, Frame coordinates, Coverage/mask, plus
+        feature-specific masks (fissures, vein mask, ring mask, colony mask)
+        through the existing debug-view mechanism.
+\end{enumerate}
+
+\subsection{Non-requirements and constraints}
+The Botanical Lab does not grow plants, edit tree skeletons, replace the Tree
+Lab, load photographs, bake textures on the CPU, or render a full forest.
+It may reference the Tree Lab species metadata through the shared
+\code{TreeSpeciesRegistry}. It must not own a second material evaluator:
+the preview calls \code{BotanicalMaterial.glsl}.
+
+\section{Implementation phases}
+\label{sec:phases}
+
+Seven material-workstream phases (M0--M6), each independently testable and
+shippable behind the existing profile/mode gates. They implement the material
+scope of Task 02's eight-phase program (see the mapping below); the layer
+engine, non-material layers and dynamic wind work remain owned by Task 02's
+phases. Every phase must keep existing tests and validation clean; no phase
+is allowed to interpolate estimated results with measured ones.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{1.2cm}L{4.6cm}Y@{}}
+\toprule
+Material phase & Task 02 phase(s) & Relationship \\
+\midrule
+M0 & 1 (contracts/profiles) & Material profile schema, sidecar/instance
+  packing, seed key and JSON pieces of Task 02 Phase~1 (shared CPU core, no
+  duplicate profile ownership). \\
+M1 & 2 (material kernel), 4 (surface binding), 5 (bark layer) & Bark/wood
+  recipes, surface-binding table and grid, octree shading integration; lands
+  with the C surface layer. \\
+M2 & 2, 6 (foliage rendering) & Leaf/needle/grass recipes and organ recovery;
+  integrates into Task 02's botanical SDF leaf primitive/procedural cards
+  and legacy SDF vegetation path. \\
+M3 & 2, 7 (reproductive layer) & Flower/fruit/seed/cone recipes; requires
+  E1/E2 live representations from Task 02 Phase~7. \\
+M4 & 2, 5 (epiphytes), 7 (F ground cover) & Moss/lichen recipes and shared
+  colony core for C epiphytes and F ground colonies. \\
+M5 & 2 (cache), 8 (LOD/export/budgets) & Runtime caching/persistence,
+  impostor/card material parity, measured budgets and LOD hand-off. \\
+M6 & 1/UI portion of 8, plus companion lab workspace & Botanical Lab material
+  workflow (species/layer/preview/compare/presets) and validation scripts. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{M0 --- Contracts, material profiles and deterministic seeds.}
+CPU-only material library under \code{src/geometry/procedural/botanical/}:
+\code{BotanicalCategory/Archetype}, material recipe/coefficient blocks for the
+eight example species, the concrete \code{BotanicalMaterialGpuRecord} sidecar
+and instance packing, seed derivation, override resolution, GPU pack structs
+with \code{static_assert}, validation and versioned JSON round-trip; CPU tests;
+documentation of layout and merge rules. No runtime shader change. Acceptance:
+all profile/serialization/seed/merge tests pass; existing tests unchanged.
+
+\paragraph{M1 --- Surface binding table/grid and bark/wood evaluator.}
+Build the \code{BotanicalSurfaceBinding} table and uniform grid from
+\code{TreeGeometry} at stamp time;
+upload buffers; implement \code{BotanicalFrame.glsl},
+\code{BotanicalFields.glsl}, \code{BotanicalBark.glsl},
+\code{BotanicalWood.glsl}; integrate through the octree solid-shading
+material path with fallback frame; add the \code{botanicalEnv} UBO block and
+species profile selection; LOD fade. Acceptance: branch-aligned bark on
+oriented capsules, cork/olive/pine/eucalyptus archetypes visibly distinct on
+synthetic capsules; wood rings on end-grain; deterministic repeat frames;
+validation clean; flat trace module unchanged size class.
+
+\paragraph{M2 --- Leaf, needle and grass vegetation materials.}
+Leaf/grass organ recovery from the deterministic cell/hash stream; leaf,
+needle and grass evaluators (veins, midrib, wax, trichomes, serration hints,
+age/sun/season palettes, transmission); integrate into
+\code{SdfRenderer.frag} vegetation shading with roughness/AO/specular/
+subsurface; species leaf profiles. Acceptance: veins follow leaf major axis on
+rotated leaves; needles show parallel ridges along needle orientation;
+season scrub changes colour/translucency deterministically; SDF grass remains
+non-destructive; existing leaf-card path still works when selected.
+
+\paragraph{M3 --- Flowers, fruits, seeds and cones.}
+Feature frame wiring and maturity from existing \code{BotanicalFeature} /
+season records; petal, pollen, fruit skin, husk/pod, nut, seed and cone
+evaluators; phyllotaxis and opening; species features (acorn, pine cone,
+olive, fig, almond blossom, eucalyptus capsule/flower, strawberry-tree fruit).
+Acceptance: maturity/season response matches feature schedules; cone spiral
+and opening parameterised; petals show tinted translucency in supported
+paths.
+
+\paragraph{M4 --- Moss and lichen colonies.}
+Sufficiency/suitability mask, colony cell lattice, cushion/crustose/foliose/
+filamentous evaluators, moisture/sun/substrate coupling, attachment shadow/
+normal behaviours; share core with existing \code{SurfaceEffectType::Moss}/
+\code{Lichen} and \code{ProcGraphEffectMoss} semantics without duplicating
+algorithms. Acceptance: coverage responds to moisture/sun/orientation; no
+moss on unsupported categories; colonies cross material regions coherently;
+existing surface-effect presets remain compatible.
+
+\paragraph{M5 --- Runtime integration, caching, LOD and impostor parity.}
+Full profile/instance/override caching, change detection, persistence,
+runtime weather/season coupling, far-LOD/impostor average matching, SDF leaf
+card/impostor parameterisation, performance measurement harness and benchmark
+scene. Acceptance: per-frame CPU work near zero; surface binding/instance
+tables rebuild only on relevant changes; measured GPU cost within the agreed
+budget; no LOD popping beyond threshold; validation clean in Maximum mode.
+
+\paragraph{M6 --- Botanical Lab material workflow.}
+Reuse Procedural Texture Lab viewer/studio with species/layer preview
+primitives, parameter editing, A/B comparison, age/season/environment scrub,
+presets, channel/debug views and headless lab script. Acceptance: lab
+interaction never rebuilds the vegetation scene; preset save/restore pixel-
+deterministic; all functional requirements in \cref{sec:lab} covered.
+
+\section{Automated validation and acceptance criteria}
+\label{sec:validation}
+
+\subsection{CPU contract tests}
+A new Vulkan-free test suite, aligned with Task 02's proposed
+\fpath{tests/botanical_material_test.cpp} (run like the existing
+\code{procedural_material_test}/\code{surface_effect_test} CPU binaries), must
+cover:
+\begin{enumerate}
+  \item profile schema validation: archetype/category consistency, ranges,
+        finite values, colour sanity, LOD bounds, mandatory fields per category;
+  \item deterministic seed derivation: bit-identical outputs across runs,
+        order independence, distinct salts/channels, documented CPU hash
+        vectors for GPU parity checks;
+  \item merge rules: species base $\to$ age $\to$ seed variation $\to$ organ
+        metadata $\to$ season/environment $\to$ override; monotonic age curves
+        (fissure depth/roughness non-decreasing within ranges); biological
+        clamps never exceeded; overrides materialise derived profiles by
+        content hash and cache correctly;
+  \item GPU layout: \code{sizeof}/\code{offsetof} static asserts for every new
+        struct; packing/unpacking round-trip; neutral fallback record;
+  \item serialization: versioned JSON round-trip, unknown-field preservation,
+        deterministic byte output, invalid-document rejection;
+  \item surface binding builder: every tree segment produces one record with
+        correct axis/radius/order/flags; grid lookup returns the surface-nearest
+        capsule on synthetic configurations; deterministic ordering;
+  \item species coverage: every required species/category example resolves to
+        a valid profile and non-empty evaluator selection; existing registry
+        and tree tests remain unchanged.
+\end{enumerate}
+
+\subsection{GPU and integration validation}
+A script in the style of \code{scripts/test_procedural_materials.sh} with a
+\code{BOTANICAL_SKIP_GPU=1} fast CPU path and a full headless Maximum-quality
+run must verify:
+\begin{enumerate}
+  \item shader compilation with zero warnings and SPIR-V module size guards
+        unchanged/passing; botanical code absent from flat/geometry-only trace
+        modules;
+  \item validation-layer clean execution (including GPU-assisted validation
+        where the environment supports it) with no new errors/warnings;
+  \item fixed validation captures for each category and required species
+        (cork oak, holm oak, olive, maritime/stone pine, eucalyptus) at
+        defined near/mid/far cameras and seasons/ages;
+  \item determinism: two runs with identical scene/seed/camera produce
+        identical (or documented tolerance zero) image hashes for static
+        frames; frame-to-frame material is static apart from wind animation;
+  \item no-photographic-dependency audit: the botanical shader path contains
+        no sampler reads of leaf atlases or source textures; a test scene
+        with textures disabled still renders botanical materials identically;
+  \item channel response tests: changing each profile parameter changes the
+        expected channel (e.g.\ fissure depth changes height/normal/AO, not
+        colour only; wax changes roughness/specular; translation changes
+        transmission; cone opening changes gaps/AO);
+  \item frame/orientation tests on synthetic capsules and leaves: bark
+        fissure direction aligns with capsule axis after rotation; leaf veins
+        align with leaf major axis; wood rings appear only on end-grain; no
+        azimuth seam discontinuity (evaluate $\theta=0$ vs $2\pi-\epsilon$
+        difference below tolerance);
+  \item LOD continuity: fixed camera dolly sequence across LOD bands with no
+        abrupt material/colour jump above the agreed threshold and no pattern
+        swimming (world/organ coordinates fixed);
+  \item fallback tests: missing sidecar/profile/id resolves to neutral/legacy
+        shading without validation errors;
+  \item existing regression scripts (procedural materials, tree botanical
+        library, surface effects, vegetation tests) still pass.
+\end{enumerate}
+
+\subsection{Acceptance criteria (definition of done for eventual implementation)}
+\begin{itemize}
+  \item All required categories exist as data-driven evaluators: bark, wood/
+        stems, leaves/needles, flowers/reproductive (petals, pollen, fruit
+        skins, seeds/cones), moss/lichen, with the required species examples.
+  \item All required channels are produced and integrated where supported:
+        albedo, normal+bump, roughness, AO, specular, subsurface (SDF leaves/
+        flowers and cards/impostors; documented absent for bark/wood).
+  \item Geometry-material relationships verified by tests: bark direction,
+        cork-specific plates, leaf veins, needle orientation, wood grain/rings,
+        moss suitability.
+  \item Deterministic seeds/profile/instance/override/caching contracts pass
+        CPU and GPU tests; no photographic texture dependency in the new path.
+  \item Existing SDF pipeline, ABI layouts, octree one-int-per-vertex payload,
+        flat/procedural split and validation cleanliness preserved.
+  \item Botanical Lab delivers species/layer inspection, parameter editing,
+        comparison, age/season/environment preview, presets and no scene
+        rebuild while editing materials.
+  \item Performance measured (not assumed) in Maximum mode against the
+        baseline: per-hit cost, frame-time impact on validation scenes, memory
+        and shader size reported; budgets in \cref{sec:performance} either met
+        or revised with evidence.
+  \item Documentation updated: folder \code{README.md}/\code{API.md} for new
+        modules, handbook procedural-materials and vegetation chapters, and
+        shader/UBO layout docs.
+\end{itemize}
+
+\section{Risks, assumptions and open items}
+\label{sec:risks}
+
+\begin{enumerate}
+  \item \textbf{Branch sidecar plumbing.} The octree carries only one int per
+        vertex and no branch identity [C]. The design adds a sidecar table and
+        grid; this is new per-hit lookup work and new upload management. Risk:
+        lookup cost or memory. Mitigation: bounded grid query once per shaded
+        hit, only for bark/wood materials, fallback frame without the sidecar.
+  \item \textbf{Leaf geometry is ellipsoid clusters.} Current SDF leaves are
+        hash-oriented ellipsoids, not leaf-shaped surfaces [C]. Veins and
+        midribs are therefore mapped onto the available ellipsoid surface; a
+        future leaf primitive/card shape can consume the same leaf-local model
+        without changing the contract. This is an approximation, stated openly.
+  \item \textbf{Shading-path divergence.} Octree solid shading, SDF vegetation
+        shading, leaf cards and impostors are separate code paths [C]. They
+        must share parameters/response rules to avoid visible seams at LOD
+        boundaries. Mitigation: one evaluator entry point, matching averages
+        for impostors, shared response fields.
+  \item \textbf{Specular and subsurface support.} The procedural solid sample
+        lacks explicit specular/F0 and subsurface fields today [C]; only
+        foliage cards/impostors and the skin path have subsurface terms. The
+        spec defines a minimal response extension; bark/wood declare no
+        subsurface, and the SDF vegetation shading must add a roughness/specular/
+        transmission term consistent with the card/impostor model.
+  \item \textbf{Cork/peeling distinctness.} The existing Proc3 bark recipes
+        (including \code{Bark_006_Grey} and \code{Bark_005}) already exist; the
+        new system must replace the appearance for botanical tree materials
+        without deleting or breaking legacy catalogue materials. Mitigation:
+        botanical profiles are separate ids selected by tree species
+        configuration; legacy materials remain for non-tree uses.
+  \item \textbf{Season/environment data.} Only tint/wetness/moisture scalars
+        exist in shaders today [C]. The \code{botanicalEnv} UBO field must be
+        wired from weather state; per-tree sun exposure/moisture comes from
+        existing environment inputs or deterministic approximations where the
+        scene has none. Assumption: scenes without weather use neutral values
+        (season summer, moisture $0.5$, wetness $0$).
+  \item \textbf{Performance budgets are estimates.} All costs/memory numbers
+        are unmeasured [E]. Phase 5 must measure with the existing benchmark
+        methodology and revise budgets; no claimed speedups are made here.
+  \item \textbf{Shared-worktree state.} Other agents are modifying unrelated
+        files concurrently; implementation must re-audit exact symbols and
+        layouts at the time of coding rather than trusting this snapshot.
+  \item \textbf{Prerequisite report integration.} This section is completed
+        only after the Task 01 and Task 02 reports exist and have been read;
+        any contradiction between them and source code is resolved in favour
+        of the source and noted.
+\end{enumerate}
+
+\section{Deliverable summary}
+\label{sec:summary}
+
+This specification defines a procedural botanical material system that:
+\begin{itemize}
+  \item reuses the existing Proc3 volumetric procedural material stack, graph
+        noise/effect library, Surface Effects channel composition, material
+        mixing and profile-table upload patterns, adding only a compact
+        botanical material profile/instance/surface-binding sidecars and one
+        botanical evaluator family;
+  \item provides explicit botanical surface frames derived from actual tree
+        capsule geometry, deterministic leaf/needle cell recovery and feature
+        records, with a documented fallback;
+  \item defines data-driven material models for bark (cork oak, holm oak,
+        olive, pine species, eucalyptus and generic types), wood/stems, leaves
+        and needles, flowers/reproductive structures (petals, pollen, fruit
+        skins, seeds, cones) and moss/lichen colonies, with justified
+        mathematical tools rather than indiscriminate noise;
+  \item maps all requested channels (albedo, normal+bump, roughness, AO,
+        specular, subsurface where supported) onto existing shading paths and
+        documents the required minimal extension for specular/subsurface in
+        SDF vegetation shading;
+  \item gives deterministic seed/profile/instance/override/caching rules,
+        LOD and performance budgets (labelled estimates), a Botanical Lab
+        contract that never rebuilds the vegetation scene for material edits,
+        seven implementation phases and concrete automated acceptance tests;
+  \item explicitly preserves the SDF rendering pipeline, existing ABI
+        layouts, octree storage and the no-photographic-texture constraint.
+\end{itemize}
+
+\end{document}
