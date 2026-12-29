@@ -96,8 +96,8 @@ Streaming, Precision, Environmental Integration and Phased Roadmap}
 Document type & Architecture investigation and implementation roadmap (documentation only) \\
 Deliverable & \fpath{docs/planetary_engine_architecture_roadmap.tex} \\
 Repository snapshot & Audit began at \code{de2d187353bf141b6bf5e127837a7229ef0dc0e3};
-concurrent updates reconciled through \code{db743650} plus observed
-uncommitted work, 29 December 2026 (UTC) \\
+concurrent updates reconciled through \code{45ce63dd} plus observed
+uncommitted ground-cover work, 29 December 2026 (UTC) \\
 Audit mode & Static source, shader, asset, test and document inspection only \\
 Changes made & This report only; no source, shader, asset, test, build, index or handbook edit \\
 \bottomrule
@@ -201,8 +201,8 @@ bounded at every layer of its design:
     orbital terrain path.} Runtime \code{UploadManager}/\code{TerrainStreamer}
     streams GPU uploads for mesh paths; \code{RemoteScene}/\code{SceneServer}
     stream chunk records over a WebSocket; neither is terrain paging or region
-    residency (a late concurrent TASK 27 CPU memory-budget subsystem in the
-    working tree adds accounting/residency primitives, Section~\ref{sec:late-updates},
+    residency (the late concurrent TASK 27 CPU memory-budget subsystem adds
+    committed accounting/residency primitives, Section~\ref{sec:late-updates},
     but no terrain pager). Scene documents deliberately forbid octree/SDF
     arrays, and binary scene bundles serialize whole local octrees. There is no
     region-keyed delta store or planet identity. The physical atmosphere LUT
@@ -372,9 +372,9 @@ phases (Section~\ref{sec:roadmap}).
 This investigation began from the live repository snapshot at \code{HEAD}
 \code{de2d187353bf141b6bf5e127837a7229ef0dc0e3} (29 December 2026, 19:03 UTC)
 and reconciled concurrent commits and untracked working-tree code observed
-before finalisation (through \code{db743650}, 29 December 2026, plus the
-uncommitted TASK 27 and TASK 18 working-tree files named in
-Section~\ref{sec:late-updates}). Inspection covered:
+before finalisation (through \code{45ce63dd}, 29 December 2026, plus the
+uncommitted ground-cover files named in Section~\ref{sec:late-updates}).
+Inspection covered:
 \begin{itemize}
   \item source and headers under \code{src/core}, \code{src/geometry},
     \code{src/world}, \code{src/render}, \code{src/app}, \code{src/server},
@@ -415,9 +415,9 @@ does not infer completion from a document title.
 At the snapshot the worktree had many unrelated modifications and untracked
 files owned by other concurrent tasks: character/anatomy/dental and skeletal
 files, clothes lab, vehicle lab source and assets/reports, botanical CPU
-modules for Tasks 12--18, weather/cloud/atmosphere code and docs, TASK 27
-memory-budget working-tree files, football stadium changes, and updated
-handbook charts. The audit treats these as concurrent work in progress:
+modules for Tasks 12--19 plus ground-cover files, weather/cloud/atmosphere
+code and docs, TASK 27 memory-budget files, football stadium changes, and
+updated handbook charts. The audit treats these as concurrent work in progress:
 \begin{itemize}
   \item They were not modified, staged, built or committed by this task.
   \item No architecture decision here depends on an untracked file being
@@ -431,10 +431,11 @@ handbook charts. The audit treats these as concurrent work in progress:
 \label{sec:late-updates}
 
 During the audit window the shared worktree advanced from
-\code{de2d1873} to \code{db743650} and gained relevant uncommitted files. The
-following updates were inspected and are incorporated into the affected
-sections; they do not change this report's documentation-only scope and were
-not tested or built here.
+\code{de2d1873} to \code{45ce63dd} and gained relevant files (with some
+ground-cover files still untracked at finalisation). The following updates
+were inspected and are incorporated into the affected sections; they do not
+change this report's documentation-only scope and were not tested or built
+here.
 \begin{itemize}
   \item \textbf{Planetary-scale sky/atmosphere (committed
     \code{6b977f9a}, with report
@@ -458,33 +459,43 @@ not tested or built here.
     \code{atmospherePlanet} at offset 1504 and \code{cloudLodA} at 1536), not
     the 1408\,B earlier in the audit. Local sky/atmosphere/weather still uses
     world-$Y$ altitude/sun conventions.
-  \item \textbf{Botanical Tasks 12--18.} Committed CPU modules/tests now exist
+  \item \textbf{Botanical Tasks 12--20.} Committed CPU modules/tests now exist
     for Task 12 core (\code{de2d1873}, \code{tests/botanical_core_test.cpp}),
     Task 13 bark/wood (\code{d0d3db70}, plus shader includes), Task 14 leaf
     (\code{4d68c58c}), Task 15 branch (\code{82552901}), Task 16 roots
-    (\code{6b88c0f9}) and Task 17 reproductive (\code{db743650}). Task 18
-    growth code/tests (\code{src/world/botanical/BotanicalGrowth*},
-    \code{tests/botanical_growth_test.cpp},
-    \code{scripts/test_botanical_growth.sh}) were untracked working-tree files
-    at finalisation. Task 02/03/04/05/06/07/09/10 documents exist as
-    specifications (some untracked); the unified master roadmap
-    (\fpath{docs/botanical_engine_master_architecture_roadmap.tex}) is
-    untracked. Tasks 19--26 wind/ecosystem/ground-cover/LOD/lab
-    runtime implementations were not traced as present; legacy tree/grass/
-    foliage/ecosystem systems remain the active renderer/placement path.
-  \item \textbf{TASK 27 memory subsystem (uncommitted working tree).}
-    \code{src/core/memory/} now contains an explicit CPU-only memory-budget
-    implementation (\code{MemoryBudgetConfig}, \code{MemoryBudgetController},
+    (\code{6b88c0f9}), Task 17 reproductive (\code{db743650}), Task 18 growth
+    (\code{fe45515a}) and Task 19 wind field/species profiles/hierarchical
+    deformation (\code{33ebd36c}). Ground-cover CPU/shader files
+    (\code{src/world/botanical/BotanicalGround*},
+    \code{shaders/includes/botanical/BotanicalGroundCover.glsl},
+    \code{tests/botanical_ground_cover_test.cpp},
+    \code{scripts/test_botanical_ground_cover.sh}) were untracked
+    working-tree additions at finalisation. Task 02/03/04/05/06/07/08/09/10/11
+    specifications are committed (through \code{6d2030ee}/f78a0e24/
+    f2712703/a0b53d4b). Forest-ecosystem/LOD-runtime/lab-runtime
+    implementations beyond the existing legacy systems were not traced; the
+    legacy tree/grass/foliage/ecosystem path remains the active renderer/
+    placement path.
+  \item \textbf{TASK 27 memory subsystem (committed during finalisation).}
+    \code{src/core/memory/} now contains the memory-budget implementation
+    (\code{MemoryBudgetConfig}, \code{MemoryBudgetController},
     \code{MemoryAccounting}, \code{GpuMemoryAccounting},
     \code{MemoryRegionResidency}, \code{MemoryReclaimProvider},
     \code{MemoryWorkloadPolicy}, pressure/admission/reclaim diagnostics) with
     octree hooks (\code{OctreeMemoryStats.hpp},
-    \code{OctreeRefinementControl.hpp} and Octree/allocator changes) and a
-    CPU acceptance test/script (\code{tests/memory_budget_test.cpp},
-    \code{scripts/test_memory_budget.sh}). It was uncommitted when inspected
-    and was not run here; no standalone TASK 27 report document was found.
-    Section~\ref{sec:streaming} and Section~\ref{sec:memory-budget} integrate
-    its actual interfaces instead of inventing a parallel budget owner.
+    \code{OctreeRefinementControl.hpp} and Octree/allocator changes), GPU
+    lifetime/heap tracking and reconstructible-cache eviction/streaming
+    pressure gating. Commits \code{04f448d3} (memory core),
+    \code{41f05a95} (octree admission/accounting), \code{cc5b3a2d} (GPU
+    resource lifetimes/heap accounting), \code{f3793a56} (cache eviction/
+    streaming pressure gating) and \code{45ce63dd} (report
+    \fpath{docs/memory_management_budget_control.tex}, CPU acceptance suite
+    \code{tests/memory_budget_test.cpp}, \code{scripts/test_memory_budget.sh})
+    landed. That report claims its CPU suite passed 85 checks with 0 failures;
+    it was \emph{not} rerun by this audit, and full build/GPU/32\,GB stress
+    validation is explicitly deferred there. Section~\ref{sec:streaming} and
+    Section~\ref{sec:memory-budget} integrate its actual interfaces instead
+    of inventing a parallel budget owner.
   \item \textbf{Sibling architecture reports.} Documentation-only TASK 31
     solar-system and galactic engine reports
     (\fpath{docs/solar_system_engine_architecture_roadmap.tex},
@@ -492,11 +503,13 @@ not tested or built here.
     concurrently and cross-reference this TASK 30 report. Planetary scope here
     remains a single planet; interplanetary/galactic layers are deferred to
     those reports.
-  \item \textbf{Geology/memory reports.} No standalone planetary-geology or
-    TASK 28--29 report was found; the existing geology/environment/geotime/
-    hydrology reports and Phase 7 geological material formation absence stand
-    as audited. If a TASK 27/28/29 report lands after this snapshot, reconcile
-    it during implementation integration.
+  \item \textbf{Geology/memory reports.} The TASK 27 report is now present
+    (\fpath{docs/memory_management_budget_control.tex}, commit
+    \code{45ce63dd}); no standalone planetary-geology or TASK 28--29 report was
+    found; the existing geology/environment/geotime/hydrology reports and
+    Phase 7 geological material formation absence stand as audited. If a
+    TASK 28/29 report lands after this snapshot, reconcile it during
+    implementation integration.
 \end{itemize}
 
 \subsection{Hard constraints adopted by the design}
@@ -706,30 +719,31 @@ exactly what local planetary SDF pages should reuse.
     or cached geometry; binary \code{LocalScene::save} bundles (currently V9)
     serialize whole layers/octrees, settings, compressed layers and surface
     effects.
-  \item No standalone TASK 27 memory/streaming architecture report was found
-    in \code{docs/}, \code{docs/reports/} or \code{docs/specs/}. Existing
-    committed memory infrastructure is partial: VMA heap budgets and
-    \code{VK_EXT_memory_budget} reporting, a debug VRAM watchdog, octree
-    payload pooling/compression, \code{SceneStatistics} RSS/GPU accounting,
-    \code{WorldGenerationData::memoryBytes()} accounting and the forest
-    host-memory guard. During finalisation an uncommitted TASK 27 CPU memory
-    subsystem appeared in the shared worktree: \code{src/core/memory/}
-    (\code{MemoryBudgetController}, \code{MemoryBudgetConfig},
-    \code{MemoryAccounting}, \code{GpuMemoryAccounting},
-    \code{MemoryRegionResidency}, \code{MemoryReclaimProvider},
-    \code{MemoryWorkloadPolicy}, diagnostics), octree memory-protection hooks
-    (\code{OctreeMemoryStats.hpp}, \code{OctreeRefinementControl.hpp}) and a
-    CPU acceptance suite. It is inspected/integrated in
-    Section~\ref{sec:late-updates} and Section~\ref{sec:streaming} but is not
-    assumed committed or complete here.
+  \item TASK 27 memory subsystem (committed during finalisation; report
+    \fpath{docs/memory_management_budget_control.tex}, commits
+    \code{04f448d3}, \code{41f05a95}, \code{cc5b3a2d}, \code{f3793a56},
+    \code{45ce63dd}): \code{src/core/memory/} adds configurable host-derived
+    CPU/GPU budgets, accounting categories/subsystems/regions,
+    admission/reservations, region residency/eviction, reclaim providers,
+    pressure/workload policy and diagnostics; octree hooks add
+    \code{OctreeMemoryStats.hpp}/\code{OctreeRefinementControl.hpp} and
+    allocator/payload-pool admission/accounting; render code tracks GPU
+    resource lifetimes/heap accounting; world caches integrate reconstructible
+    eviction/streaming pressure gating. Its report claims the CPU acceptance
+    suite passed 85 checks, but full build/GPU/32\,GB stress validation is
+    deferred there and was not run by this audit. Existing infrastructure also
+    includes VMA heap budgets/\code{VK_EXT_memory_budget}, debug VRAM watchdog,
+    octree payload pooling/compression, \code{SceneStatistics} RSS/GPU
+    accounting, \code{WorldGenerationData::memoryBytes()} and the forest
+    host-memory guard.
 \end{itemize}
 
 \paragraph{Planetary limitation.} The TASK 27 memory primitives provide
-accounting/admission/region-residency building blocks but no planetary terrain
-streaming: no terrain region generation priority/cancellation, no paged GPU
-root/node pools, no planet-level persistent delta store and no terrain paging
-of any kind. The current upload pipeline can be reused as a transport once
-page payloads and staging sizes exist.
+accounting/admission/region-residency/GPU-lifetime building blocks but no
+planetary terrain streaming: no terrain region generation priority/
+cancellation, no paged GPU root/node pools, no planet-level persistent delta
+store and no terrain paging of any kind. The current upload pipeline can be
+reused as a transport once page payloads and staging sizes exist.
 
 \subsection{Camera, player movement and physics}
 \label{sec:audit-movement}
@@ -981,31 +995,34 @@ as regional/local owners with global coarse boundary providers, not replaced.
     tree/grass placement and shared dynamic-SDF bodies; these modules own no
     GPU resources and add no replacement renderer.
   \item Concurrent botanical work (reconciled in
-    Section~\ref{sec:late-updates}): \code{src/world/botanical/} now contains
-    committed CPU-only modules/tests for Tasks 12--17: species/layer/seeds/
-    invalidation/JSON core (\code{de2d1873}), bark/wood models/profiles and
-    botanical GLSL filters (\code{d0d3db70}), leaf morphology/distribution/SDF
-    (\code{4d68c58c}), branch architecture/hierarchy/LOD (\code{82552901}),
-    root systems/terrain interaction (\code{6b88c0f9}) and reproductive
-    structures (\code{db743650}). Uncommitted working-tree files add Task 18
-    growth/animation modules and tests. Specs/docs exist for Tasks 02--10
-    (layered architecture, materials, morphology/growth, wind/weather,
-    forest ecosystem, ground cover, lab, validation) and an untracked Task 11
-    master roadmap; Tasks 19--26 runtime implementations
-    (wind/ecosystem/ground-cover/LOD/lab) were not traced as present. These
-    are CPU/math/authoring layers; the active renderer/placement path remains
-    the existing tree/grass/foliage/impostor/octree-SDF pipeline, and none of
-    the botanical modules provide planetary curved placement or region
-    streaming.
+    Section~\ref{sec:late-updates}): \code{src/world/botanical/} contains
+    committed CPU-only modules/tests for Tasks 12--17 (species/layer/seeds/
+    invalidation/JSON core \code{de2d1873}; bark/wood and botanical GLSL
+    filters \code{d0d3db70}; leaf \code{4d68c58c}; branch \code{82552901};
+    roots \code{6b88c0f9}; reproductive \code{db743650}), plus Task 18 growth
+    (\code{fe45515a}) and Task 19 wind field/species profiles/hierarchical
+    deformation (\code{33ebd36c}). Ground-cover CPU/shader files
+    (\code{BotanicalGround*}, \code{BotanicalGroundCover.glsl}) and tests were
+    untracked working-tree additions at finalisation. Specs/docs exist for
+    Tasks 02--11 (layered architecture, materials, morphology/growth,
+    wind/weather, forest ecosystem, ground cover, LOD, lab, validation, master
+    roadmap), committed through \code{6d2030ee}/\code{f78a0e24}/\code{f2712703}/
+    \code{a0b53d4b}. Forest-ecosystem/LOD-runtime/lab-runtime implementations
+    beyond the existing legacy systems were not traced as present. These are
+    CPU/math/procedural-authoring layers; the active renderer/placement path
+    remains the existing tree/grass/foliage/impostor/octree-SDF pipeline, and
+    none of the botanical modules provide planetary curved placement or
+    region streaming.
 \end{itemize}
 
 \paragraph{Planetary limitation.} All vegetation placement, tree geometry,
 forest layers, grass patches and ecological fields assume $(x,z)$ columns,
 world $+Y$ up, a single map and whole-scene builds; no curved-surface
 orientation, regional instancing or planetary distribution exists. The
-botanical Tasks 12--17 CPU modules and in-progress Task 18 growth are not a
-planetary vegetation integration and must not be assumed to provide runtime
-wind/ecosystem/ground-cover/LOD/lab systems.
+botanical CPU modules (Tasks 12--19 committed, ground-cover untracked at
+finalisation) are not a planetary vegetation integration and must not be
+assumed to provide runtime forest-ecosystem/LOD-runtime/lab or planetary
+placement systems.
 
 \subsection{Geological data and temporal systems}
 \label{sec:audit-geology}
@@ -1073,7 +1090,7 @@ regionalized field instances rather than duplicate.
     bundle memory accounting; fixed grid cell caps in geotime/hydrology/ecology;
     forest host-memory guard; \code{SceneStatistics} reports process RSS and
     GPU heap budget/usage for export.
-  \item Late uncommitted TASK 27 working-tree subsystem (see
+  \item TASK 27 memory subsystem (committed during finalisation, see
     Section~\ref{sec:late-updates}): \code{src/core/memory/} adds configurable
     host-derived CPU/GPU budgets, accounting categories/subsystems/regions,
     admission/reservations, region residency/eviction, reclaim providers,
@@ -1103,8 +1120,8 @@ planet/octree/scene serialization is neither feasible nor desirable.
 \label{sec:task-audit}
 
 Table~\ref{tab:task-audit} maps the requested audit areas to what is actually
-present, reconciled through \code{db743650} and the observed uncommitted
-working-tree files (Section~\ref{sec:late-updates}). Because no single
+present, reconciled through \code{45ce63dd} and the observed untracked
+ground-cover files (Section~\ref{sec:late-updates}). Because no single
 numbered TASKS 1--29 master document exists in the repository, parent task
 numbers are not guessed; rows record the actual subsystem/task evidence and
 the botanical task numbers found in tests/READMEs. The absence of an
@@ -1114,7 +1131,7 @@ design prose.
 \begingroup\footnotesize
 \begin{longtable}{@{}L{2.25cm}L{3.4cm}L{6.2cm}L{2.4cm}@{}}
 \caption{Repository audit of the requested task neighborhoods, reconciled
-through \code{db743650} plus uncommitted working-tree files (29 Dec 2026).
+through \code{45ce63dd} plus untracked ground-cover files (29 Dec 2026).
 ``Documented only'' means no consumer/code path was traced.}
 \label{tab:task-audit}\\
 \toprule
@@ -1140,17 +1157,21 @@ forest / ground-cover specifications &
 \fpath{docs/vegetation_wind_weather_response.tex} (Task 05),
 \fpath{docs/forest_ecosystem_biome_generator.tex} (Task 06),
 \fpath{docs/ground_cover_microvegetation_system.tex} (Task 07) &
-Architecture/specification documents only beyond the CPU modules listed below;
-wind/forest/ground-cover runtime systems were not traced as implemented. &
-\doconly{} \\
-Botanical Lab / validation / master roadmap &
-\fpath{docs/unified_botanical_lab_editor.tex} (Task 09, untracked),
-\fpath{docs/botanical_validation_benchmark_suite.tex} (Task 10, untracked),
+Architecture/specification documents committed; runtime implementations
+covered below (growth/wind CPU/shader modules committed, ground-cover
+untracked at finalisation, forest/LOD-runtime/lab runtime not traced). &
+\doconly{} for specs \\
+Botanical Lab / validation / LOD / master roadmap specs &
+\fpath{docs/unified_botanical_lab_editor.tex} (Task 09, committed
+\code{f78a0e24}), \fpath{docs/botanical_lod_multiscale_representation.tex}
+(Task 08, \code{f2712703}),
+\fpath{docs/botanical_validation_benchmark_suite.tex} (Task 10,
+\code{a0b53d4b}),
 \fpath{docs/botanical_engine_master_architecture_roadmap.tex} (Task 11,
-untracked) &
-Specifications/methodology/master roadmap only; no botanical lab/editor runtime
-traced. Existing per-task CPU test scripts cover Tasks 12--17 (and untracked
-Task 18 growth test). &
+\code{6d2030ee}) &
+Specifications/methodology/master roadmap only; no botanical lab/editor or
+standalone LOD runtime traced. Per-task CPU test scripts cover Tasks 12--19
+and untracked ground-cover. &
 \doconly{} \\
 Botanical Tasks 12--17 core, bark, leaf, branch, roots, reproductive &
 \code{src/world/botanical/*}, commits \code{de2d1873}, \code{d0d3db70},
@@ -1162,20 +1183,28 @@ reproductive structures with tests. Authoring/math/procedural shader filters;
 not a complete planetary vegetation renderer/placement path; legacy
 tree/grass/foliage remains active. &
 \implemented{} (CPU modules) / partial integration \\
-Botanical Task 18 growth &
-Uncommitted working tree: \code{src/world/botanical/BotanicalGrowth*},
-\code{tests/botanical_growth_test.cpp}, \code{scripts/test_botanical_growth.sh} &
-Growth profiles, catalog, curves, player, timeline, state, life-stage code and CPU
-test exist in the shared worktree but were untracked and not run by this
-audit; treat as in-progress, not committed/completed. &
-\partialstatus{} (in-progress) \\
-Botanical Tasks 19--26 wind / ecosystem / ground-cover / LOD / lab runtime &
-Spec docs above; legacy \code{trees/}, \code{vegetation/}, \code{foliage/},
-\code{ecosystem/}, \code{ecology/} &
-No layered runtime implementation for these tasks was traced beyond
-specifications and existing legacy systems; no planetary curved placement or
-regional instancing. &
-\doconly{} / absent (layered runtime) / legacy \implemented{} \\
+Botanical Tasks 18--19 growth and wind &
+\code{src/world/botanical/BotanicalGrowth*}, \code{BotanicalWind*},
+\code{shaders/includes/botanical/BotanicalWind.glsl}; commits \code{fe45515a},
+\code{33ebd36c}; CPU tests/scripts &
+Committed CPU growth curves/timeline/player/life-stage and coherent wind
+field/species wind profiles/hierarchical node deformation with shader include
+and tests. Authoring/solver layers; not planetary wind/vegetation runtime
+integration. &
+\implemented{} (CPU/shader modules) \\
+Botanical ground cover and remaining tasks &
+Untracked working tree: \code{src/world/botanical/BotanicalGround*},
+\code{shaders/includes/botanical/BotanicalGroundCover.glsl},
+\code{tests/botanical_ground_cover_test.cpp},
+\code{scripts/test_botanical_ground_cover.sh}; specs above; legacy
+\code{trees/}, \code{vegetation/}, \code{foliage/}, \code{ecosystem/},
+\code{ecology/} &
+Ground-cover CPU/shader additions were untracked/in-progress at finalisation
+and not run by this audit. Forest-ecosystem/LOD-runtime/lab-runtime
+implementations beyond specs/legacy systems were not traced; no planetary
+curved placement or regional instancing. &
+\partialstatus{} (ground cover in-progress) / \doconly{} or absent (remaining
+layered runtime) / legacy \implemented{} \\
 Coordinate systems &
 \code{Camera}, \code{HeightFunction}, \code{TerrainColumnGrid},
 \code{RasterHeightFunction}, \code{UtmProjection}, \code{WeatherSystem},
@@ -1249,10 +1278,10 @@ Vegetation and ecological systems &
 \code{trees/}, \code{vegetation/}, \code{foliage/}, \code{ecosystem/},
 \code{ecology/}, \code{wildlife/}, \code{insects/}, \code{botanical/} &
 Legacy tree/grass/foliage and default-off CPU ecosystem/ecology/wildlife/insect
-systems implemented; botanical Tasks 12--17 CPU modules committed, Task 18
-growth in-progress untracked; Tasks 19--26 wind/ecosystem/ground-cover/LOD/lab
+systems implemented; botanical Tasks 12--19 CPU/shader modules committed,
+ground-cover files untracked at finalisation; forest-ecosystem/LOD-runtime/lab
 runtime not traced; no curved planetary placement or regional instancing. &
-\implemented{} (local legacy + botanical CPU) / partial (Task 18) / planetary \absentstatus{} \\
+\implemented{} (local legacy + botanical CPU) / partial (ground cover) / planetary \absentstatus{} \\
 Geological data and temporal systems &
 \code{environment/}, \code{erosion/}, \code{geotime/}, \code{hydrology/},
 \code{worldgen/}, reports/specs &
@@ -1265,17 +1294,16 @@ region hierarchy. &
 Memory management and serialization &
 VMA/Vulkan budgets, streaming pools, octree payload pool/compression,
 \code{SceneDocument}, \code{LocalScene} V9 bundle, world manifest/checkpoints;
-uncommitted TASK 27 \code{src/core/memory/} subsystem, octree stats/admission
-hooks, \code{tests/memory_budget_test.cpp} &
-Partial infrastructure plus late uncommitted TASK 27 CPU memory-budget/
-accounting/region-residency/reclaim/GPU-lifetime implementation exists; no
-standalone TASK 27 report, no planetary terrain streamer wired to it and no
-persistent planet delta store. &
-\partialstatus{} (including in-progress Task 27) / planetary \absentstatus{} \\
-\caption*{\footnotesize Note: parent ``TASKS 1--29'' numbering has no single
-master roadmap file; rows reflect inspected task-numbered botanical tests/docs
-and requested subsystem neighborhoods. Uncommitted/in-progress files are not
-treated as complete.}
+committed TASK 27 \code{src/core/memory/} subsystem, octree admission/
+accounting hooks, GPU lifetime tracking, cache eviction/pressure gating,
+\code{tests/memory_budget_test.cpp}, report
+\fpath{docs/memory_management_budget_control.tex} (commits \code{04f448d3},
+\code{41f05a95}, \code{cc5b3a2d}, \code{f3793a56}, \code{45ce63dd}) &
+TASK 27 CPU memory-budget/accounting/region-residency/reclaim/GPU-lifetime
+implementation and report exist (report claims 85 CPU checks pass; not rerun
+here; full build/GPU/32\,GB stress deferred there). No planetary terrain
+streamer wired to it and no persistent planet delta store. &
+\implemented{} (Task 27 CPU subsystem per report; GPU/build pending) / planetary \partialstatus{} \\
 \end{longtable}
 \endgroup
 
@@ -1324,13 +1352,14 @@ addressed by a specific proposed section later.
     $+Y$/XZ height fields, and planetary width would require regional
     instancing/snapshots with strict budgets.
   \item \textbf{Botanical/memory/geology concurrent dependencies.} Botanical
-    Tasks 12--17 CPU modules are committed, Task 18 growth is untracked
-    in-progress, and Tasks 19--26 runtime layers are not traced as present;
-    TASK 27 memory primitives are uncommitted working-tree code and no
-    standalone memory/geology report exists for 27--29. Planetary design
-    cannot rely on proposed botanical wind/ecosystem/ground-cover/LOD/lab
-    runtime or future reports; interfaces must remain compatible with the
-    actual code and allow later integration.
+    Tasks 12--19 CPU/shader modules are committed; ground-cover files were
+    untracked/in-progress at finalisation; forest-ecosystem/LOD-runtime/lab
+    runtime layers are not traced as present. TASK 27 memory primitives and
+    report are committed (CPU suite reported passed; build/GPU deferred), but
+    no standalone planetary-geology or TASK 28--29 report exists. Planetary
+    design cannot rely on unimplemented botanical runtime or missing geology
+    deliverables; interfaces must remain compatible with actual code and allow
+    later integration.
 \end{enumerate}
 
 %=============================================================================
@@ -2666,10 +2695,12 @@ At the audit start, GPU upload streaming (\code{UploadManager},
 (\code{RemoteScene}/\code{SceneServer}), offline \code{WorldChunkSampler},
 octree compression/payload pooling, forest memory guard and VMA/budget
 telemetry existed, but there was no terrain/region paging or region
-persistence and no standalone TASK 27 memory report. Near finalisation an
-uncommitted TASK 27 CPU memory subsystem appeared in the shared working tree
-(\code{src/core/memory/}, octree hooks, \code{tests/memory_budget_test.cpp};
-Section~\ref{sec:late-updates}); it was inspected and this design integrates
+persistence and no standalone TASK 27 memory report. During finalisation the
+TASK 27 memory subsystem was committed (\code{src/core/memory/}, octree/GPU/
+cache integration, report \fpath{docs/memory_management_budget_control.tex},
+CPU acceptance suite; commits \code{04f448d3}, \code{41f05a95},
+\code{cc5b3a2d}, \code{f3793a56}, \code{45ce63dd};
+Section~\ref{sec:late-updates}). It was inspected and this design integrates
 its actual interfaces rather than duplicating them. There is still no
 planetary terrain streamer wired to it. The proposal below defines the
 region streaming layer on top of the actual upload and TASK 27 memory
@@ -2677,7 +2708,7 @@ primitives and marks what remains new.
 
 \paragraph{Interfaces to preserve/reuse.}
 \begin{itemize}
-  \item \textbf{TASK 27 memory subsystem (working tree, uncommitted):}
+  \item \textbf{TASK 27 memory subsystem (committed during finalisation):}
     use \code{MemoryBudgetController}/\code{MemoryBudgetConfig} as the single
     CPU/GPU budget/admission/pressure owner; \code{MemoryAccounting} for
     category/subsystem/region bytes and peaks; \code{GpuMemoryAccounting} for
@@ -2689,8 +2720,9 @@ primitives and marks what remains new.
     \code{OctreeRefinementControl} for octree admission/cancellation. The
     proposed \code{PlanetMemoryBudget}/\code{PlanetRegionResidencyManager}
     are therefore adapters/policies over these types, not a second budget
-    accountant. Because the files were uncommitted and un-run here, verify
-    them and reconcile commits before implementation.
+    accountant. Its report claims 85 CPU checks passed (not rerun here) with
+    full build/GPU/32\,GB stress validation deferred; verify/re-run in the
+    implementation phase.
   \item \code{UploadManager}/\code{StagingBufferPool}: use as the asynchronous
     GPU transfer sink for page buffers/tables, with configurable job sizes
     (the current $4\,\mathrm{MiB}$ slot size is a mesh assumption) and
@@ -3195,7 +3227,7 @@ Erosion and landscape evolution & \code{ErosionField}, \code{ErodedTerrainSurfac
 Deep-time geology and sea level & \code{GeologicalTimeMachine}, \code{GeologicalState}, \code{GeologicalEvent}, presets/checkpoints & Double-year timeline; XZ grid default $256\,\mathrm{m}$, $2\,\mathrm{M}$ cell cap, default-off & Global/continental geological events/strata/timeline at coarse resolution + regional refinement instances; planet sea level from state; regional boundary context & Existing time machine/state own event/strata timeline; planetary adaptation must not assume a single $2\,\mathrm{M}$ grid for the planet. \\
 Ecosystems, biomes, vegetation density & \code{VegetationDensityField}, \code{EcosystemField}, profiles/presets & Default $64\,\mathrm{m}$ XZ grid, default-off; world-cell sampler; 12 species profiles & Regional instances using region seeds/context and existing species/niche/biome logic; curved placement queries; existing tree/grass placement/renderer consumes regional density/snapshots & Existing ecosystem owns niches/species/succession/density; planet layer supplies geodetic context/region sampling; no new biome engine. \\
 Persistent ecology, wildlife, insects & \code{EcologicalWorld}, \code{WildlifeWorld}, \code{InsectEcologyWorld} and snapshots & Default $64\,\mathrm{m}$ grid, hierarchy detailed/cohort/statistical, default-off; cell budgets ($250\,\mathrm{k}$ ecology) & Regional/hierarchical instances keyed by region/planet IDs, reusing existing hierarchy and serialization; boundary migration/region transfers via existing APIs; snapshots feed renderer & Existing modules own state/processes/serialization; planetary layer owns region partition/ownership/migration only. \\
-Botanical / vegetation authoring & Concurrent \code{src/world/botanical/} CPU modules (Tasks 12--17 committed; Task 18 growth untracked in progress); legacy \code{trees/}, \code{vegetation/}, \code{foliage/} & Legacy tree/grass/impostor renderer implemented; botanical CPU modules cover species/layers, bark/wood, leaf, branch, roots and reproductive structures; wind/forest/ground-cover/LOD/lab runtime not traced & Treat Tasks 12--17 as CPU authoring/procedural provider modules, Task 18 as in-progress; keep legacy tree/grass pipeline as current renderer. Do not assume unimplemented wind/ecosystem/ground-cover/LOD/lab. & One vegetation/render ownership; no parallel planetary vegetation system; document dependency/status honestly. \\
+Botanical / vegetation authoring & Concurrent \code{src/world/botanical/} CPU/shader modules (Tasks 12--19 committed; ground-cover untracked at finalisation); legacy \code{trees/}, \code{vegetation/}, \code{foliage/} & Legacy tree/grass/impostor renderer implemented; botanical CPU/shader modules cover species/layers, bark/wood, leaf, branch, roots, reproductive, growth and wind; ground-cover in progress; forest-ecosystem/LOD-runtime/lab runtime not traced & Treat Tasks 12--19 as CPU authoring/procedural provider modules, ground-cover as in-progress; keep legacy tree/grass pipeline as current renderer. Do not assume unimplemented forest-ecosystem/LOD-runtime/lab. & One vegetation/render ownership; no parallel planetary vegetation system; document dependency/status honestly. \\
 Weather / local atmosphere / water / wind coupling & \code{WeatherSystem}, weather/cloud/water/snow/wind systems, \code{WorldEnvironmentPreparation} & Scene-local live updates per frame/blends; weather docs & Region weather context gets planet time/rotation/sun vector/geodetic lat; local weather state remains region/scene-owned; global atmosphere handles scale separately & Existing weather owns local state; planetary layer supplies astronomical/geodetic inputs, not a new weather simulator. \\
 \end{longtable}
 \endgroup
@@ -3364,12 +3396,13 @@ renderer snapshots. The planetary design preserves them as owners:
     existing tree species/assets/generation/cards/impostors and grass/SDF
     paths via regional snapshots/instances, oriented to the local surface
     normal/up; individual octree-stamped trees only near/local due to memory;
-  \item the botanical CPU modules for Tasks 12--17 (species/layers, bark/wood,
-    leaf, branch, roots, reproductive) are committed authoring/procedural
-    providers; Task 18 growth is uncommitted/in-progress; Tasks 19--26
-    wind/ecosystem/ground-cover/LOD/lab runtime implementations were not
-    traced. Integrate only real implemented modules through the same species/
-    layer/placement ownership rather than duplicating vegetation systems.
+  \item the botanical CPU/shader modules for Tasks 12--19 (species/layers,
+    bark/wood, leaf, branch, roots, reproductive, growth, wind) are committed
+    authoring/procedural providers; ground-cover files were untracked/
+    in-progress at finalisation; forest-ecosystem/LOD-runtime/lab runtime
+    implementations were not traced. Integrate only real implemented modules
+    through the same species/layer/placement ownership rather than duplicating
+    vegetation systems.
 \end{itemize}
 
 \paragraph{Seasons and weather.} Existing \code{WeatherSystem},
@@ -4275,10 +4308,11 @@ stress failure must fall back to coarser LOD, not crash. \\
     geology/worldgen, the committed Phase 4 planetary-atmosphere CPU/static
     tests (\code{tests/planetary_atmosphere_test.cpp};
     \code{scripts/test_planetary_atmosphere.sh}) and committed botanical
-    CPU tests (Tasks 12--17) as applicable. The uncommitted TASK 27
-    \code{tests/memory_budget_test.cpp} and Task 18
-    \code{tests/botanical_growth_test.cpp} are candidate suites to run/verify
-    once committed by their owners; this audit did not execute them.
+    CPU/shader tests (Tasks 12--19) and the committed TASK 27
+    \code{tests/memory_budget_test.cpp} as applicable. The TASK 27 report
+    reports its CPU suite passed 85 checks but full build/GPU/32\,GB stress is
+    deferred there; this audit did not execute any suite. Untracked
+    ground-cover test/code were not assumed complete.
 \end{itemize}
 
 \paragraph{GPU/headless checks.} Each scene uses headless Maximum graphics
@@ -4401,13 +4435,13 @@ P2 & Local SDF page attachment: anchored octree pages embedding base heightfield
 Budget & Per-page node/CPU/GPU cap enforced; single/few pages; transient generation bounded; no multi-region streaming yet. & & & & \\
 P3 & Multi-region rendering/LOD: cube-sphere quadtree cut, SSE/hysteresis, overlap/blend transitions, horizon/frustum culling, paged root/table/pool design enabling many regions without 32-root limit; initial orbital/regional/local transitions. & P1, P2 & Existing root sorting/AABB/LOD cell shader, indirect/culling pattern, descriptor indexing/SSBO, staging service; preserve flat 32-root path. & Scene 6 across face edge/corner/regions with seam height/normal criteria and no holes/oscillation; scene 2 orbital; scene 4 continuous descent LOD/no pop; paged roots valid/validation clean. & 2, 4, 6 \\
 Budget & Shared resident page pools + small ringed tables; cap active roots/pages; GPU budget table enforced; no per-frame table duplication. & & & & \\
-P4 & Streaming, residency, memory + persistent deltas: region residency state machine, priority/cancel generation, async upload via \code{UploadManager}, eviction/LRU/pin/dirty, 32\,GB policy using TASK 27 \code{MemoryBudgetController}, accounting, residency and reclaim interfaces (working tree, uncommitted), \code{RegionDeltaStore} replay/version/safe save. & P3 (early prototype P2) & \code{UploadManager}/\code{StagingBufferPool}, actual TASK 27 \code{src/core/memory/} controller, accounting, region residency, reclaim and GPU lifetime, \code{WorldGenerationCache} cancellation/publish, VMA/\code{VK_EXT_memory_budget} telemetry, octree/field caching, existing atomic save/document patterns. & Scene 10 stress: bounded queues/memory pools, no growth/leaks, cancellation, dirty-save/reload hash equality, budget caps; scene 6 traversal streaming; CPU/GPU telemetry under budget; validation clean. & 6, 10 \\
+P4 & Streaming, residency, memory + persistent deltas: region residency state machine, priority/cancel generation, async upload via \code{UploadManager}, eviction/LRU/pin/dirty, 32\,GB policy using committed TASK 27 \code{MemoryBudgetController}, accounting, residency and reclaim interfaces, \code{RegionDeltaStore} replay/version/safe save. & P3 (early prototype P2) & \code{UploadManager}/\code{StagingBufferPool}, committed TASK 27 \code{src/core/memory/} controller, accounting, region residency, reclaim, cache pressure gating and GPU lifetime (commits \code{04f448d3}--\code{45ce63dd}), \code{WorldGenerationCache} cancellation/publish, VMA/\code{VK_EXT_memory_budget} telemetry, octree/field caching, existing atomic save/document patterns. & Scene 10 stress: bounded queues/memory pools, no growth/leaks, cancellation, dirty-save/reload hash equality, budget caps; scene 6 traversal streaming; CPU/GPU telemetry under budget; validation clean. & 6, 10 \\
 Budget & Enforce Table~\ref{tab:budget} default profile; per-page cost accounting / caps; staging / transient cap; integrated GPU counted with CPU; fallback to coarse on pressure. & & & & \\
 P5 & Planetary gravity/movement/navigation: gravity field separate from collision; local up/normal; double camera orbital $\leftrightarrow$ flight $\leftrightarrow$ ground; character ground adapter on local field/SDF reusing locomotion runtime; flight adapter; vehicle only kinematic adapter if/when dynamics exist; orbital camera not orbital mechanics. & P1, P2, P4 & Existing \code{CharacterLocomotionRuntime/Controller}, analytic ground presets/tests, SDF rigid-body service for local props, camera/input command/event path; no new animation system. & Scenes 3--5 continuous motion/ground contact; gravity direction/magnitude tests; character fixed-step determinism on curved ground/SDF; no fall-through at page boundary/streaming fallback; existing locomotion tests unchanged. & 3, 4, 5 \\
 Budget & Movement state local float + double anchor; query cache bounded; no global physics simulation. & & & & \\
 P6 & Regional environmental integration: planet/region context; coarse global climate/geology/ocean/drainage providers; adapt existing \code{EnvironmentalField}/\code{ClimateField}/\code{HydrologyField}/\code{ErosionField}/\code{GeologicalFormation}/\code{GeologicalTimeMachine}/\code{EcosystemField} etc. to regional frames/boundaries; ocean shell/sea level; no duplicate systems. & P1, P4 (coordinate / frames + region fields) & Existing environmental/worldgen classes/codecs/seeds/manifests/materials; existing tests/fixtures; sea-level/geology owners. & Regional field determinism/continuity/boundary tests; reuse existing module tests unchanged/default-off; ocean shell/sea query tests; memory per region within cap; scenes 6 boundary and basic scene 5 water/land checks. & Extends 5, 6 \\
 Budget & Sparse regional grids only; existing cell caps per region; coarse global provider cheap; no global high-res fields; memory accounted in region cache. & & & & \\
-P7 & Vegetation/geology detail on curved terrain: regional placement adapters for existing trees/grass/foliage/rocks/ecosystems/snapshots; local root/rock SDF detail; shared region LOD keys/handoff/hysteresis; memory-safe instancing/impostors; integrate botanical Tasks 12--17 CPU modules where useful, Task 18 only when committed, and later implemented Tasks 19--26. & P2, P4, P6 & Existing \code{trees/}, \code{vegetation/}, \code{foliage/}, tree impostor/card renderers, ecological/wildlife/insect snapshots, procedural materials; committed botanical CPU Tasks 12--17 (authoring/procedural data) only as applicable. & Scene 8 orientation/grounding error tolerances, boundary continuity, no visible LOD pop, instance/page caps, validation clean; existing forest/tree/grass tests unchanged. & 8 \\
+P7 & Vegetation/geology detail on curved terrain: regional placement adapters for existing trees/grass/foliage/rocks/ecosystems/snapshots; local root/rock SDF detail; shared region LOD keys/handoff/hysteresis; memory-safe instancing/impostors; integrate committed botanical CPU/shader Tasks 12--19 where useful, ground-cover only when committed, and later implemented modules. & P2, P4, P6 & Existing \code{trees/}, \code{vegetation/}, \code{foliage/}, tree impostor/card renderers, ecological/wildlife/insect snapshots, procedural materials; committed botanical CPU Tasks 12--19 (authoring/procedural data) only as applicable. & Scene 8 orientation/grounding error tolerances, boundary continuity, no visible LOD pop, instance/page caps, validation clean; existing forest/tree/grass tests unchanged. & 8 \\
 Budget & Per-page instance/node/body caps; regional instancing/impostors only; no global tree octree stamping; stress budget with 32\,GB profile. & & & & \\
 P8 & Planetary atmosphere/lighting: integrate late Phase 4 planet-scale sky/LUT/space transition with planet-fixed/geodetic observer and planet rotation/inertial sun/moon; orbital limb, terminator and planet-terrain shadow; curved/horizon-aware fog; orbital cloud shell/scale separation; preserve local forest atmosphere/weather in local frames. & P1, P3, P5 & Committed \code{AtmosphereScaleMode}/configurable \code{AtmosphereLut}/\code{PlanetaryAtmosphere.glsl} and Phase 3--5 weather/cloud work, \code{SkySphere}/\code{SkyUniform}, \code{WeatherSystem}/\code{SolarCalculator}, cloud/fog/volumetric shaders/renderers; no duplicate atmosphere/weather system. & Scene 9 orbital$\to$ground transitions, sun/terminator accuracy, CPU/GPU LUT parity, horizon/fog continuity, validation clean; existing weather/sky scenes/tests unchanged in local/default mode. & 2, 9 \\
 Budget & Orbital / atmosphere / cloud passes gated to view / quality; cached LUTs; bounded ray steps; GPU budget/quality scaling measured/logged; no SkyUniform bloat/duplication without versioned interface. & & & & \\
@@ -4460,13 +4494,14 @@ deltas.} \emph{Goal:} make planetary exploration safe on a 32\,GB-class
 machine and preserve edits. Work items: region residency state machine,
 priority/cancel scheduling, async generation/upload through existing
 \code{UploadManager} (configurable slots/budgets), eviction/dirty-save,
-planetary policy/adapter over the actual TASK 27 working-tree
+planetary policy/adapter over the committed TASK 27
 \code{MemoryBudgetController}/\code{MemoryAccounting}/\code{GpuMemoryAccounting}/
 \code{MemoryRegionResidency}/\code{MemoryReclaimProvider}/
-\code{MemoryWorkloadPolicy} and octree refinement hooks (verify/commit those
-files first; no standalone TASK 27 report exists), \code{RegionDeltaStore}
-replay/versioning, load telemetry; interface compatibility layer for existing
-upload/cache systems.
+\code{MemoryWorkloadPolicy}, cache eviction/pressure gating and octree
+refinement hooks (report \fpath{docs/memory_management_budget_control.tex};
+verify full build/GPU/32\,GB stress before relying on its deferred results),
+\code{RegionDeltaStore} replay/versioning, load telemetry; interface
+compatibility layer for existing upload/cache systems.
 \emph{Gate:} Scene 10 stress passes (budget/leak/queue/reload criteria);
 traversal (Scene 6) stays within budget; dirty edits reload identical; no
 render-thread blocking; fallback on failure. \emph{Memory:} enforce
@@ -4502,9 +4537,10 @@ within memory on a planet. Work items: regional placement adapters for
 existing trees/grass/foliage/rocks/ecological/wildlife/insect snapshots on
 curved local frames; shared page/LOD keys and distance handoffs/hysteresis;
 instancing/impostors; local root/rock SDF detail; integrate realized
-botanical CPU modules (Tasks 12--17 committed; Task 18 uncommitted/in progress;
-Tasks 19--26 runtime not traced) only when actually available and useful
-(never assume TASKS 12--26 complete). \emph{Gate:} Scene 8 orientation/grounding/
+botanical CPU/shader modules (Tasks 12--19 committed; ground-cover untracked at
+finalisation; forest-ecosystem/LOD-runtime/lab runtime not traced) only when
+actually available and useful (never assume all botanical tasks complete).
+\emph{Gate:} Scene 8 orientation/grounding/
 boundary/LOD/memory criteria; existing tree/grass/forest tests unchanged.
 \emph{Memory:} no planet-wide stamped tree octrees; per-page instance/node
 caps; combined budget stress.
@@ -4638,12 +4674,13 @@ edits applied on changed terrain; save bloat & Documented determinism
 bounds, versioned planet/stage hashes, separate delta quarantine/migration,
 CPU generation authoritative; P1/P4/P9. \\
 R11 & Evolving concurrent TASKS 12--29, memory/geology reports and work &
-Botanical Tasks 12--17 CPU modules committed, Task 18 untracked/in progress,
-Tasks 19--26 runtime not traced; TASK 27 memory subsystem uncommitted in
-working tree, no standalone report; no numbered master roadmap & Architecture
-may assume interfaces that do not exist or conflict with other agent changes &
+Botanical Tasks 12--19 CPU/shader modules committed, ground-cover untracked/
+in progress, forest-ecosystem/LOD-runtime/lab runtime not traced; TASK 27
+memory subsystem/report committed (CPU checks reported; build/GPU deferred);
+no standalone planetary-geology or TASK 28--29 report & Architecture may
+assume interfaces that do not exist or conflict with other agent changes &
 Explicit audit/status, dependency interfaces aligned with actual
-committed/uncommitted code, no assumed completion, integration checkpoints;
+committed/untracked code, no assumed completion, integration checkpoints;
 all phases. \\
 R12 & Vulkan portability/pipeline compile/cold start & RADV update-after-bind
 issues, huge procedural SPIR-V/cold compile, optional features/BDA only
@@ -4757,14 +4794,14 @@ phases. \\
     coordinate evaluation path needed for high-frequency materials? Resolve
     with materials tests alongside P1/P2/P3.
   \item \textbf{Q15 --- Botanical and other concurrent task dependency
-    timeline.} Botanical Tasks 12--17 CPU modules are committed, Task 18
-    growth is untracked/in progress, Tasks 19--26 runtime layers and standalone
-    memory/geology reports (27--29) were not traced; TASK 27 memory code is
-    uncommitted in the working tree. Which planetary phases should integrate
-    the realized botanical modules, and what interfaces will later
-    wind/ecosystem/ground-cover/LOD/lab and memory/geology deliverables
-    expose? Do not design planetary vegetation assuming they exist; verify
-    commits and reconcile when they land.
+    timeline.} Botanical Tasks 12--19 CPU/shader modules are committed,
+    ground-cover files were untracked/in progress at finalisation, and
+    forest-ecosystem/LOD-runtime/lab runtime layers plus standalone geology
+    report(s) (28--29) were not traced. TASK 27 memory code and report are
+    committed (full build/GPU stress deferred in that report). Which planetary
+    phases should integrate the realized botanical modules, and what
+    interfaces will later ground-cover/forest/LOD/lab and geology deliverables
+    expose? Verify commits/tests and reconcile when they land.
   \item \textbf{Q16 --- Determinism and cross-build guarantees.} Is same
     seed+params only required to match within one build/host, or across
     compilers/CPU architectures? What numeric mode/tests are required for
@@ -4888,19 +4925,22 @@ the baseline snapshot unless noted):
     \fpath{src/app/MyApp.cpp} (terrain configuration/load/save paths),
     \fpath{src/world/botanical/README.md} and API/headers (commits
     \code{de2d1873}, \code{d0d3db70}, \code{4d68c58c}, \code{82552901},
-    \code{6b88c0f9}, \code{db743650}; uncommitted \code{BotanicalGrowth*}
-    noted), botanical reports/specs under \fpath{docs/},
-    \fpath{docs/unified_botanical_lab_editor.tex},
+    \code{6b88c0f9}, \code{db743650}, \code{fe45515a}, \code{33ebd36c};
+    untracked ground-cover files noted), botanical reports/specs under
+    \fpath{docs/}, \fpath{docs/unified_botanical_lab_editor.tex},
+    \fpath{docs/botanical_lod_multiscale_representation.tex},
     \fpath{docs/botanical_validation_benchmark_suite.tex},
-    \fpath{docs/botanical_engine_master_architecture_roadmap.tex} (untracked
-    concurrent docs), \fpath{docs/reports/README.md}, relevant reports under
+    \fpath{docs/botanical_engine_master_architecture_roadmap.tex},
+    \fpath{docs/reports/README.md}, relevant reports under
     \fpath{docs/reports/} and specs under \fpath{docs/specs/}.
   \item \textbf{Late concurrent memory/atmosphere/coordination:}
-    \fpath{src/core/memory/*} and
-    \fpath{src/geometry/octree/OctreeMemoryStats.hpp},
+    \fpath{src/core/memory/*}, \fpath{docs/memory_management_budget_control.tex}
+    and \fpath{src/geometry/octree/OctreeMemoryStats.hpp},
     \fpath{src/geometry/octree/OctreeRefinementControl.hpp},
     \fpath{tests/memory_budget_test.cpp},
-    \fpath{scripts/test_memory_budget.sh} (uncommitted TASK 27 work);
+    \fpath{scripts/test_memory_budget.sh} (TASK 27 commits
+    \code{04f448d3}, \code{41f05a95}, \code{cc5b3a2d}, \code{f3793a56},
+    \code{45ce63dd});
     \fpath{src/world/weather/AtmosphereScaleMode.hpp/.cpp},
     \fpath{src/world/weather/AtmosphereSettings.hpp},
     \fpath{src/world/weather/AtmosphereLut.hpp/.cpp},
@@ -4928,9 +4968,10 @@ For each future implementation phase, before calling it complete:
   \item Determinism/hash/reload tests pass; persistent edits save before
     eviction and replay identically; version mismatch fails safely.
   \item No duplicate environmental systems were introduced; existing owners
-    were extended/reused; missing/uncommitted dependencies (e.g., Phase 7
-    geology, botanical Tasks 19--26 runtime, uncommitted Task 18/TASK 27
-    files) are reported honestly and reconciled with their owners.
+    were extended/reused; missing/in-progress dependencies (e.g., Phase 7
+    geology, ground-cover and later botanical runtime layers, unverified
+    TASK 27 full build/GPU stress) are reported honestly and reconciled with
+    their owners.
   \item Affected folder \code{README.md}/\code{API.md}, specs, handbook
     chapters/figures/decision register and reports are updated as required by
     the project documentation rules (the implementation task, not this
