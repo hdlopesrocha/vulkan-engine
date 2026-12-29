@@ -35,6 +35,14 @@ enum class CharacterMaterialStyle : uint32_t {
     EyeCornea = 24,
     Eyelash = 25,
     LipVermilion = 26,
+    Brain = 27,
+    DentalEnamel = 28,
+    DentalDentin = 29,
+    DentalPulp = 30,
+    DentalCementum = 31,
+    PeriodontalLigament = 32,
+    AlveolarBone = 33,
+    NucleusPulposus = 34,
     Count
 };
 

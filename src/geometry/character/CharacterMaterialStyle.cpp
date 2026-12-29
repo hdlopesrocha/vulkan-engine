@@ -33,6 +33,16 @@ const char* characterMaterialStyleKey(CharacterMaterialStyle style) {
         case CharacterMaterialStyle::Eyelash: return "style.eyelash";
         case CharacterMaterialStyle::LipVermilion:
             return "style.lip.vermilion";
+        case CharacterMaterialStyle::Brain: return "style.brain";
+        case CharacterMaterialStyle::DentalEnamel: return "style.dental.enamel";
+        case CharacterMaterialStyle::DentalDentin: return "style.dental.dentin";
+        case CharacterMaterialStyle::DentalPulp: return "style.dental.pulp";
+        case CharacterMaterialStyle::DentalCementum: return "style.dental.cementum";
+        case CharacterMaterialStyle::PeriodontalLigament:
+            return "style.dental.ligament";
+        case CharacterMaterialStyle::AlveolarBone: return "style.bone.alveolar";
+        case CharacterMaterialStyle::NucleusPulposus:
+            return "style.disc.nucleus";
         case CharacterMaterialStyle::Count: break;
     }
     return "style.unknown";
@@ -67,6 +77,16 @@ const char* characterMaterialStyleDisplayName(CharacterMaterialStyle style) {
         case CharacterMaterialStyle::EyeCornea: return "Eye Cornea";
         case CharacterMaterialStyle::Eyelash: return "Eyelash";
         case CharacterMaterialStyle::LipVermilion: return "Lip Vermilion";
+        case CharacterMaterialStyle::Brain: return "Brain";
+        case CharacterMaterialStyle::DentalEnamel: return "Dental Enamel";
+        case CharacterMaterialStyle::DentalDentin: return "Dental Dentin";
+        case CharacterMaterialStyle::DentalPulp: return "Dental Pulp";
+        case CharacterMaterialStyle::DentalCementum: return "Dental Cementum";
+        case CharacterMaterialStyle::PeriodontalLigament:
+            return "Periodontal Ligament";
+        case CharacterMaterialStyle::AlveolarBone: return "Alveolar Bone";
+        case CharacterMaterialStyle::NucleusPulposus:
+            return "Nucleus Pulposus";
         case CharacterMaterialStyle::Count: break;
     }
     return "Unknown";
@@ -110,6 +130,17 @@ CharacterMaterialStyle characterMaterialStyleForLayer(
         case AnatomicalLayer::TeethGums: return CharacterMaterialStyle::Teeth;
         case AnatomicalLayer::Nails: return CharacterMaterialStyle::Nail;
         case AnatomicalLayer::HairClothing: return CharacterMaterialStyle::Hair;
+        case AnatomicalLayer::Brain: return CharacterMaterialStyle::Brain;
+        case AnatomicalLayer::DentalEnamel:
+            return CharacterMaterialStyle::DentalEnamel;
+        case AnatomicalLayer::DentalDentin:
+            return CharacterMaterialStyle::DentalDentin;
+        case AnatomicalLayer::DentalPulp:
+            return CharacterMaterialStyle::DentalPulp;
+        case AnatomicalLayer::DentalCementum:
+            return CharacterMaterialStyle::DentalCementum;
+        case AnatomicalLayer::DentalLigament:
+            return CharacterMaterialStyle::PeriodontalLigament;
         case AnatomicalLayer::Count: break;
     }
     return CharacterMaterialStyle::Skin;

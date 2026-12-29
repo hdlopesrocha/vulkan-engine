@@ -1,4 +1,7 @@
 #include "src/geometry/character/CharacterAnatomyBuilder.hpp"
+#include "src/geometry/character/CharacterBrainGeometry.hpp"
+#include "src/geometry/character/CharacterDentitionGeometry.hpp"
+#include "src/geometry/character/CharacterSkeletalGeometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -689,8 +692,9 @@ public:
     std::vector<CharacterPrimitive> run() {
         staticPrimitives.clear();
         runtimePrimitives.clear();
+        morphedPrimitives.clear();
         muscleSkinInfluences.clear();
-        buildStaticBoneLayer();
+        buildCompleteSkeletonLayer();
         buildStaticFatLayer();
         buildStaticSkinLayer();
         buildStaticFacialLayer();
@@ -706,10 +710,12 @@ public:
         // design-space primitives (authored for the original 1.86 m skeleton)
         // are first remapped onto the calibrated 1.75 m rest skeleton;
         // runtime-authored primitives already live in calibrated space.
-        const auto emitStatic = [&](CharacterPrimitive p, bool designSpace) {
+        const auto emitStatic = [&](CharacterPrimitive p, bool designSpace,
+                                    bool applyMorphWarp) {
             if (!includes(p.region)) return;
             finalizeSurfaceGroup(p);
             if (designSpace) mapDesignPrimitiveToRuntime(p);
+            if (applyMorphWarp) warpPrimitive(p);
             const size_t bi = static_cast<size_t>(p.bone);
             const glm::mat4 delta = posedWorld[bi] *
                                     glm::inverse(restWorld[bi]);
@@ -721,9 +727,11 @@ public:
             out.push_back(std::move(p));
         };
         for (CharacterPrimitive& p : staticPrimitives)
-            emitStatic(std::move(p), true);
+            emitStatic(std::move(p), true, true);
         for (CharacterPrimitive& p : runtimePrimitives)
-            emitStatic(std::move(p), false);
+            emitStatic(std::move(p), false, true);
+        for (CharacterPrimitive& p : morphedPrimitives)
+            emitStatic(std::move(p), false, false);
 
         buildDynamicMuscles();
         buildDynamicTendons();
@@ -733,23 +741,6 @@ public:
         applyBiomechanicalSoftTissue();
         applyForearmTwist();
 
-        // Uniform scale for BodyProportions::height (reference 1.75 m).
-        const float heightScale =
-            profile.proportions.height / kReferenceHeight;
-        if (std::abs(heightScale - 1.0f) > 1.0e-4f) {
-            for (CharacterPrimitive& p : out) {
-                p.center *= heightScale;
-                p.radii *= heightScale;
-                p.bevel *= heightScale;
-                p.blendRadius *= heightScale;
-                if (p.kind == CharacterPrimitiveKind::SweptTube) {
-                    for (CharacterSweepSample& sample : p.sweep) {
-                        sample.position *= heightScale;
-                        sample.radii *= heightScale;
-                    }
-                }
-            }
-        }
         return out;
     }
 
@@ -769,6 +760,7 @@ private:
     SkeletonPose effective;
     std::vector<CharacterPrimitive> staticPrimitives;
     std::vector<CharacterPrimitive> runtimePrimitives;
+    std::vector<CharacterPrimitive> morphedPrimitives;
     std::vector<CharacterPrimitive> out;
     std::vector<MuscleDefinition> ownedMuscles;
     std::vector<TendonDefinition> ownedTendons;
@@ -797,6 +789,96 @@ private:
     // Calibrated 1.75 m runtime rest position.
     glm::vec3 runtimeRestPos(CharacterBoneId bone) const {
         return glm::vec3(restWorld[static_cast<size_t>(bone)][3]);
+    }
+
+    bool morphActive() const {
+        return !profile.skeletal.isNeutral(profile.proportions.height);
+    }
+
+    float geometryScale() const {
+        return (profile.proportions.height / kReferenceHeight) *
+               std::sqrt(std::max(0.5f, profile.skeletal.robusticity));
+    }
+
+    glm::vec3 warpRestPoint(const glm::vec3& neutral,
+                            CharacterRegion region,
+                            CharacterBoneId bone = CharacterBoneId::Root) const {
+        if (!morphActive()) return neutral;
+        return profile.skeletal.warpPoint(neutral, region, bone,
+                                          profile.proportions.height);
+    }
+
+    // Apply the shared anthropometric rest-space warp to a neutral calibrated
+    // primitive (legacy soft tissue, skin, facial, hair, nails).
+    void warpPrimitive(CharacterPrimitive& p) const {
+        if (!morphActive()) return;
+        const SkeletalMorphology& m = profile.skeletal;
+        const float stature = profile.proportions.height;
+        const glm::vec3 c0 = p.center;
+        const glm::vec3 c1 = m.warpPoint(c0, p.region, p.bone, stature);
+        const auto axisScale = [&](int axis) {
+            glm::vec3 d(0.0f);
+            d[axis] = 1.0f;
+            const glm::vec3 worldAxis = p.rotation * d;
+            const float eps = 0.02f;
+            const glm::vec3 plus =
+                m.warpPoint(c0 + worldAxis * eps, p.region, p.bone, stature);
+            const glm::vec3 minus =
+                m.warpPoint(c0 - worldAxis * eps, p.region, p.bone, stature);
+            return std::max(0.05f, glm::length(plus - minus) / (2.0f * eps));
+        };
+        const float sx = axisScale(0);
+        const float sy = axisScale(1);
+        const float sz = axisScale(2);
+        const float radial = 0.5f * (sx + sz);
+        const float avg = (sx + sy + sz) / 3.0f;
+        p.center = c1;
+        switch (p.kind) {
+            case CharacterPrimitiveKind::TaperedCapsule:
+                p.radii.x *= radial;
+                p.radii.y *= radial;
+                p.radii.z *= sy;
+                break;
+            case CharacterPrimitiveKind::Ellipsoid:
+                p.radii.x *= sx;
+                p.radii.y *= sy;
+                p.radii.z *= sz;
+                break;
+            case CharacterPrimitiveKind::Sphere:
+                p.radii = glm::vec3(p.radii.x * avg);
+                break;
+            case CharacterPrimitiveKind::RoundedBox:
+                p.radii.x *= sx;
+                p.radii.y *= sy;
+                p.radii.z *= sz;
+                p.bevel *= avg;
+                break;
+            case CharacterPrimitiveKind::CurvedPlate:
+                p.radii.x *= sx;
+                p.radii.y *= sy;
+                p.radii.z *= sz;
+                p.bevel *= avg;
+                break;
+            case CharacterPrimitiveKind::SweptTube: {
+                const glm::quat invRot = glm::conjugate(p.rotation);
+                for (CharacterSweepSample& sample : p.sweep) {
+                    const glm::vec3 oldWorld =
+                        c0 + p.rotation * sample.position;
+                    const glm::vec3 newWorld =
+                        m.warpPoint(oldWorld, p.region, p.bone, stature);
+                    sample.position = invRot * (newWorld - c1);
+                    sample.radii.x *= radial;
+                    sample.radii.y *= radial;
+                }
+                p.radii.x *= radial;
+                p.radii.y *= radial;
+                p.radii.z *= sy;
+                break;
+            }
+            case CharacterPrimitiveKind::Count:
+                break;
+        }
+        p.blendRadius *= avg;
     }
 
     void mapDesignPrimitiveToRuntime(CharacterPrimitive& p) const {
@@ -845,6 +927,22 @@ private:
     void addBonePrimitive(const CharacterPrimitive& p) {
         if (!includes(p.region)) return;
         staticPrimitives.push_back(p);
+    }
+
+    void buildCompleteSkeletonLayer() {
+        auto bones = CharacterSkeletalGeometry::build(skeleton, profile);
+        auto teeth = CharacterDentitionGeometry::build(skeleton, profile);
+        auto brain = CharacterBrainGeometry::build(skeleton, profile);
+        morphedPrimitives.reserve(bones.size() + teeth.size() + brain.size());
+        for (CharacterPrimitive& p : bones) {
+            if (includes(p.region)) morphedPrimitives.push_back(std::move(p));
+        }
+        for (CharacterPrimitive& p : teeth) {
+            if (includes(p.region)) morphedPrimitives.push_back(std::move(p));
+        }
+        for (CharacterPrimitive& p : brain) {
+            if (includes(p.region)) morphedPrimitives.push_back(std::move(p));
+        }
     }
 
     void buildStaticBoneLayer() {
@@ -2475,6 +2573,15 @@ private:
                 if (p.region == CharacterRegion::RightEye)
                     return CharacterSurfaceGroupId::kHairBrowRight;
                 return CharacterSurfaceGroupId::kHairScalp;
+            case AnatomicalLayer::Brain:
+                return CharacterSurfaceGroupId::kBrainCerebrum;
+            case AnatomicalLayer::DentalEnamel:
+            case AnatomicalLayer::DentalDentin:
+            case AnatomicalLayer::DentalPulp:
+            case AnatomicalLayer::DentalCementum:
+            case AnatomicalLayer::DentalLigament:
+                return CharacterSurfaceGroupId::bone(
+                    static_cast<uint32_t>(p.bone));
             case AnatomicalLayer::Count:
                 break;
         }
@@ -4504,74 +4611,6 @@ private:
                 AnatomicalLayer::SkinEpidermis, mouthRegion, skull, id,
                 0.0018f), CharacterSurfaceGroupId::kOralCavity);
 
-            // Dental arches, gingiva and individual teeth (14 upper + 14
-            // lower) following a curved dental parabola.
-            const float archFrontZ = lm.lipCenterZ - 0.0210f;
-            const float archHalfW = std::max(0.0185f,
-                std::max(baseLeftW, baseRightW) * 0.84f);
-            const float upperGumY = upperBaseY + 0.0074f * heightScale;
-            const float lowerGumY = lowerBaseY - 0.0074f * heightScale;
-            for (int upper = 1; upper >= 0; --upper) {
-                const float gumY = upper ? upperGumY : lowerGumY;
-                std::vector<CharacterSweepSample> gum;
-                for (int k = 0; k < 9; ++k) {
-                    const float u = -1.0f +
-                        2.0f * static_cast<float>(k) / 8.0f;
-                    const float x = u * archHalfW;
-                    const float z = archFrontZ - u * u * 0.0115f;
-                    const float taper = 0.65f + 0.35f * std::sqrt(
-                        std::max(0.0f, 1.0f - u * u));
-                    gum.push_back(st(
-                        {x, gumY, z - 0.0030f},
-                        0.0030f * taper, 0.0034f * taper,
-                        glm::vec3(0.0f, 1.0f, 0.0f)));
-                }
-                addSweep(std::move(gum), CharacterMaterialStyle::Gums,
-                         AnatomicalLayer::TeethGums, mouthRegion,
-                         upper ? skull : mandible, 0.0028f, 2.10f, 0.60f,
-                         upper ? CharacterSurfaceGroupId::kGumsUpper
-                               : CharacterSurfaceGroupId::kGumsLower);
-            }
-            const int teethPerSide = 7;
-            const uint32_t upperArchGroup =
-                CharacterSurfaceGroupId::kUpperDentalArch;
-            const uint32_t lowerArchGroup =
-                CharacterSurfaceGroupId::kLowerDentalArch;
-            const float toothWidths[7] = {0.0031f, 0.0024f, 0.0025f,
-                                          0.0026f, 0.0028f, 0.0029f,
-                                          0.0030f};
-            for (int side = -1; side <= 1; side += 2) {
-                for (int t = 0; t < teethPerSide; ++t) {
-                    const float u = static_cast<float>(t) /
-                                    static_cast<float>(teethPerSide - 1);
-                    const float x = side * (0.0034f +
-                        u * (archHalfW - 0.0034f));
-                    const float archZ = archFrontZ - u * u * 0.0115f;
-                    const float toothH = (0.0041f - 0.0009f * u) *
-                                         heightScale;
-                    const float toothW = toothWidths[t] * widthScale;
-                    const float toothD = 0.0025f;
-                    const float upperY = mouthY + 0.0008f + toothH;
-                    const float lowerY = mouthY - gap -
-                                         0.0008f - toothH;
-                    CharacterPrimitive upperTooth = boxPrimitive(
-                        {x, upperY, archZ}, {toothW, toothH, toothD},
-                        0.0011f, CharacterMaterialStyle::Teeth,
-                        AnatomicalLayer::TeethGums, mouthRegion, skull, id,
-                        0.0006f);
-                    upperTooth.surfaceGroup = upperArchGroup;
-                    add(upperTooth);
-                    CharacterPrimitive lowerTooth = boxPrimitive(
-                        {x, lowerY, archZ},
-                        {toothW, toothH, toothD}, 0.0011f,
-                        CharacterMaterialStyle::Teeth,
-                        AnatomicalLayer::TeethGums, mouthRegion, mandible, id,
-                        0.0006f);
-                    lowerTooth.surfaceGroup = lowerArchGroup;
-                    add(lowerTooth);
-                }
-            }
-
             // Tongue as a curved muscular sweep on the oral floor. Speech
             // articulation raises/retracts/extends the body and tip while
             // keeping the sweep behind the teeth and inside the oral cavity.
@@ -5671,11 +5710,13 @@ private:
 
     glm::vec3 blendBonePoint(const glm::vec3& restPoint, float t,
                              CharacterBoneId originBone,
-                             CharacterBoneId insertionBone) const {
+                             CharacterBoneId insertionBone,
+                             CharacterRegion region) const {
+        const glm::vec3 warped = warpRestPoint(restPoint, region);
         const glm::mat4 dO = boneDelta(originBone);
         const glm::mat4 dI = boneDelta(insertionBone);
-        const glm::vec3 pO = glm::vec3(dO * glm::vec4(restPoint, 1.0f));
-        const glm::vec3 pI = glm::vec3(dI * glm::vec4(restPoint, 1.0f));
+        const glm::vec3 pO = glm::vec3(dO * glm::vec4(warped, 1.0f));
+        const glm::vec3 pI = glm::vec3(dI * glm::vec4(warped, 1.0f));
         return glm::mix(pO, pI, clamp01(t));
     }
 
@@ -5796,19 +5837,15 @@ private:
             if (!includes(def.region)) continue;
             if (def.restPath.size() < 2 || def.bellyProfile.size() < 2) continue;
             const glm::vec3 restOrigin =
-                glm::vec3(restWorld[static_cast<size_t>(def.originBone)] *
-                          glm::vec4(def.originLocal, 1.0f));
+                warpRestPoint(def.restPath.front(), def.region);
             const glm::vec3 restInsertion =
-                glm::vec3(restWorld[static_cast<size_t>(def.insertionBone)] *
-                          glm::vec4(def.insertionLocal, 1.0f));
+                warpRestPoint(def.restPath.back(), def.region);
             const float restSpan = std::max(glm::length(restInsertion - restOrigin),
                                             1.0e-4f);
-            const glm::vec3 posedOrigin =
-                glm::vec3(posedWorld[static_cast<size_t>(def.originBone)] *
-                          glm::vec4(def.originLocal, 1.0f));
-            const glm::vec3 posedInsertion =
-                glm::vec3(posedWorld[static_cast<size_t>(def.insertionBone)] *
-                          glm::vec4(def.insertionLocal, 1.0f));
+            const glm::vec3 posedOrigin = glm::vec3(
+                boneDelta(def.originBone) * glm::vec4(restOrigin, 1.0f));
+            const glm::vec3 posedInsertion = glm::vec3(
+                boneDelta(def.insertionBone) * glm::vec4(restInsertion, 1.0f));
             const float posedSpan = glm::length(posedInsertion - posedOrigin);
             const float stretchRatio = std::clamp(posedSpan / restSpan, 0.5f, 1.8f);
 
@@ -5897,7 +5934,7 @@ private:
                 glm::vec3 p = blendBonePoint(def.restPath[i],
                                              restFractions[i],
                                              def.originBone,
-                                             def.insertionBone);
+                                             def.insertionBone, def.region);
                 if (i == 0) p = posedOrigin;
                 if (i + 1 == def.restPath.size()) p = posedInsertion;
                 posedControl.push_back(p);
@@ -5914,8 +5951,13 @@ private:
             // Smooth 25-point rest/posed parameter curves. restSmooth supplies
             // the rest material metric; posedSmooth supplies the articulated
             // anatomical route along which the contraction warp samples.
+            std::vector<glm::vec3> warpedRestPath = def.restPath;
+            if (morphActive()) {
+                for (glm::vec3& rp : warpedRestPath)
+                    rp = warpRestPoint(rp, def.region);
+            }
             const std::vector<glm::vec3> restSmooth =
-                resamplePath(def.restPath, 25);
+                resamplePath(warpedRestPath, 25);
             const std::vector<glm::vec3> posedSmooth =
                 resamplePath(posedControl, 25);
             const CrossAspect aspect =
@@ -5980,7 +6022,8 @@ private:
                 const float effectiveStretch = glm::mix(
                     localStretch, targetStretch, bellyWeight);
                 const float stretchExponent = -0.5f;
-                float radial = def.baseRadius * radiusOverride * volumeFactor *
+                float radial = def.baseRadius * geometryScale() *
+                    radiusOverride * volumeFactor *
                     toneScale * profileValue *
                     std::pow(std::max(effectiveStretch, 0.25f),
                              stretchExponent);
@@ -6083,24 +6126,20 @@ private:
                 continue;
             }
             const glm::vec3 restOrigin =
-                glm::vec3(restWorld[static_cast<size_t>(def.originBone)] *
-                          glm::vec4(def.originLocal, 1.0f));
+                warpRestPoint(def.restPath.front(), def.region);
             const glm::vec3 restInsertion =
-                glm::vec3(restWorld[static_cast<size_t>(def.insertionBone)] *
-                          glm::vec4(def.insertionLocal, 1.0f));
+                warpRestPoint(def.restPath.back(), def.region);
             const float restSpan = std::max(glm::length(restInsertion - restOrigin),
                                             1.0e-4f);
-            const glm::vec3 posedOrigin =
-                glm::vec3(posedWorld[static_cast<size_t>(def.originBone)] *
-                          glm::vec4(def.originLocal, 1.0f));
-            const glm::vec3 posedInsertion =
-                glm::vec3(posedWorld[static_cast<size_t>(def.insertionBone)] *
-                          glm::vec4(def.insertionLocal, 1.0f));
+            const glm::vec3 posedOrigin = glm::vec3(
+                boneDelta(def.originBone) * glm::vec4(restOrigin, 1.0f));
+            const glm::vec3 posedInsertion = glm::vec3(
+                boneDelta(def.insertionBone) * glm::vec4(restInsertion, 1.0f));
             const float posedSpan = glm::length(posedInsertion - posedOrigin);
             const float stretchRatio = std::clamp(posedSpan / restSpan, 0.5f, 1.8f);
             const float tension = std::clamp(def.restTension +
                 0.45f * (stretchRatio - 1.0f), 0.0f, 1.0f);
-            const float radius = def.radius *
+            const float radius = def.radius * geometryScale() *
                 std::clamp(1.0f / std::sqrt(std::max(0.55f,
                     stretchRatio * (1.0f - 0.10f * tension))), 0.55f, 1.5f);
 
@@ -6114,7 +6153,8 @@ private:
                 const float t = static_cast<float>(i) /
                                 static_cast<float>(sampleCount - 1);
                 glm::vec3 p = blendBonePoint(restPath[static_cast<size_t>(i)], t,
-                                             def.originBone, def.insertionBone);
+                                             def.originBone, def.insertionBone,
+                                             def.region);
                 if (i == 0) p = posedOrigin;
                 if (i == sampleCount - 1) p = posedInsertion;
                 CharacterSweepSample sample;
@@ -6158,6 +6198,7 @@ private:
         const glm::vec3 dorsal = -palmar;
         const float offset = flexor ? 0.0034f : -0.0026f;
         const float radius = (flexor ? 0.0024f : 0.0020f) *
+            geometryScale() *
             (0.75f + hand.tendonVisibility * 0.65f) *
             (digit == 0 ? 1.15f : 1.0f);
         std::vector<glm::vec3> path;
@@ -6220,9 +6261,12 @@ private:
                 const float t = static_cast<float>(i) /
                                 static_cast<float>(samples - 1);
                 path[i] = blendBonePoint(def.restPath[i], t, def.boneA,
-                                         def.boneB);
+                                         def.boneB, def.region);
             }
-            const bool sheet = def.width >= def.thickness * 4.0f;
+            const float fScale = geometryScale();
+            const float fWidth = def.width * fScale;
+            const float fThickness = def.thickness * fScale;
+            const bool sheet = fWidth >= fThickness * 4.0f;
             const CharacterMaterialStyle style =
                 def.layer == AnatomicalLayer::LigamentCapsule
                     ? CharacterMaterialStyle::Ligament
@@ -6238,16 +6282,16 @@ private:
                     const glm::vec3 center = (a + b) * 0.5f;
                     CharacterPrimitive sheetPrimitive = boxPrimitive(
                         center,
-                        {std::max(def.width * 0.5f, 0.002f),
+                        {std::max(fWidth * 0.5f, 0.002f),
                          std::max(len * 0.5f, 0.002f),
-                         std::max(def.thickness * 0.5f, 0.0007f)},
-                        std::min(def.thickness * 0.5f, 0.001f), style,
+                         std::max(fThickness * 0.5f, 0.0007f)},
+                        std::min(fThickness * 0.5f, 0.001f), style,
                         def.layer, def.region, def.boneA, rot, 0.0015f);
                     sheetPrimitive.surfaceGroup = groupId;
                     out.push_back(std::move(sheetPrimitive));
                 } else {
-                    const float r = std::max(def.thickness * 1.4f,
-                                             def.width * 0.35f);
+                    const float r = std::max(fThickness * 1.4f,
+                                             fWidth * 0.35f);
                     CharacterPrimitive cord = capsulePrimitive(
                         a, b, r, r, style, def.layer, def.region, def.boneA,
                         0.0015f);
@@ -6284,8 +6328,9 @@ private:
                 const float r = glm::mix(radii[r0], radii[r0 + 1], local);
                 CharacterSweepSample sample;
                 sample.position = path[i];
-                sample.radii = glm::vec2(std::max(r * 1.02f, 0.004f),
-                                         std::max(r * 0.94f, 0.004f));
+                const float br = r * geometryScale();
+                sample.radii = glm::vec2(std::max(br * 1.02f, 0.004f),
+                                         std::max(br * 0.94f, 0.004f));
                 sample.normal = radialNormal(region, path[i]);
                 samples.push_back(sample);
             }

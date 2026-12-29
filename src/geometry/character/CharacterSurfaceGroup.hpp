@@ -64,6 +64,11 @@ struct CharacterSurfaceGroupId {
     static constexpr uint32_t kFootFasciaBase = 1210u;  // + side
     static constexpr uint32_t kFacialFatBase = 1300u;   // + region
 
+    // Internal cranial/brain structure domains.
+    static constexpr uint32_t kBrainCerebrum = 3000u;
+    static constexpr uint32_t kBrainCerebellum = 3010u;
+    static constexpr uint32_t kBrainBrainstem = 3020u;
+
     static constexpr uint32_t bone(uint32_t boneIndex) {
         return kBoneBase + boneIndex;
     }
