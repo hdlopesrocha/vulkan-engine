@@ -53,6 +53,11 @@ g++ -std=c++23 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
     src/world/environment/SoilClass.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/ecosystem/EcosystemConfig.cpp \
+    src/world/ecosystem/EcosystemPreset.cpp \
+    src/world/ecosystem/EcosystemSpeciesProfile.cpp \
+    src/world/ecosystem/EcosystemSpeciesCatalog.cpp \
+    src/world/ecosystem/EcosystemField.cpp \
     src/world/erosion/ErosionConfig.cpp \
     src/world/terrain/OpenWorldSurface.cpp \
     src/world/terrain/FibonacciTerrainParameters.cpp \

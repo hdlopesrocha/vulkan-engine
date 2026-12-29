@@ -103,6 +103,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/weather/SnowSettings.cpp \
     src/world/weather/DustSettings.cpp \
     src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/ecosystem/EcosystemConfig.cpp \
+    src/world/ecosystem/EcosystemPreset.cpp \
     src/world/erosion/ErosionConfig.cpp \
     src/world/climate/ClimateConfig.cpp \
     src/world/climate/ClimatePreset.cpp \
