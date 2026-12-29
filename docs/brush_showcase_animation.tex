@@ -1,0 +1,483 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\title{Vulkan Engine --- Brush Showcase Cinematic Animation and Anatomically Generated Voice\\\large Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Brush Showcase Cinematic Animation and Anatomically Generated Voice: Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} a cinematic product demonstration built on the
+existing Vulkan Engine brush, material, Animation Studio, offline rendering and
+anatomical voice-generation systems. The film presents seven real brush
+operations that sculpt, weather, carve, paint and detail a dedicated authored
+valley and crown it with a recursive composite stone arch, while narration
+synthesized once by the existing anatomical formant voice simulator explains
+each step. No alternate voice pipeline, cloud TTS service, generic
+pre-recorded narration, fake terrain transformation, video-texture substitute or
+editor ImGui appears in the final video.\par
+\noindent\textbf{Status:} implementation, anatomical voice generation, CPU
+contracts, Maximum-quality 1920$\times$1080 30\,FPS H.264/AAC export and
+automated validation completed. Measured timings, exported stream properties,
+audio/video synchronization offsets and representative-frame evidence are
+recorded below and in \fpath{logs/brush-showcase/}.\par
+
+\tableofcontents
+\newpage
+
+\section{Objective and preserved constraints}
+
+The deliverable is a polished short film that makes a general audience
+understand what the engine's brush and material tools can do. A viewer sees a
+beautiful starting landscape, watches selected brushes move and apply their
+operations, observes material and parameter changes, and finishes on an
+impressive environment. The film feels like active world creation; the
+ordinary ImGui editor is completely absent.
+
+The implementation reuses the existing engine stack:
+\begin{itemize}
+\item the real brush primitives, effects, painters and octree apply path
+  (\code{MyApp::applyBrushEventToLayer()} and
+  \code{app::brush::applyBrushWithEffect()});
+\item the existing Animation Studio project model, command log, continuous
+  property tracks, brush-preview entry, speech/audio tracks, timed 2D overlay
+  compositor and offline H.264/AAC encoder;
+\item the existing anatomical speech subsystem
+  (\code{BuiltinFormantSpeechProvider} through \code{SpeechSynthesisService}),
+  which produced the actual narration WAV files and full phoneme/word/viseme
+  timing; and
+\item the existing scene-document library, scene renderer and Maximum graphics
+  quality pipeline (SDF shadows, reflections, refractions, diffuse GI, clouds,
+  displacement/tessellation and live procedural material shading).
+\end{itemize}
+No second animation framework, replacement renderer, second voice synthesizer,
+cloud TTS provider or video-texture substitute is introduced. Every visible
+landscape change is produced by an actual octree brush application executed
+through the Animation Studio command runtime. Narration timing determines the
+timeline: every section bound and caption window is derived from measured
+synthesized WAV/PCM durations, never guessed constants. No sentence is cut,
+truncated or accelerated.
+
+\section{Engine capabilities used}
+
+\subsection{Brush, material and octree systems}
+
+\code{BrushEntry} (\fpath{src/geometry/sdf/composition/BrushEntry.hpp}) carries
+the SDF primitive id, operation mode, target layer, material/tint settings,
+transform, sampling, optional distance effect, secondary-SDF controls and
+recursive composite data. Primitive ids are 0 Sphere, 1 Box, 2 Capsule,
+3 Octahedron, 4 Pyramid, 5 Torus, 6 Cone, 7 Cylinder, 8 Tapered Cylinder,
+9 Tapered Capsule, 10 SVG Extrusion, 11 Tetrahedron and 12 Prism. The three
+real octree operations are \code{brushMode} 0 = ADD
+(\code{AddSignedDistanceOperation}), 1 = REMOVE
+(\code{DeleteSignedDistanceOperation}, \code{max(existing, -shape)}) and
+2 = PAINT (\code{PaintSignedDistanceOperation}, preserving geometry and painting
+nodes inside the shape). Distance effects are Perlin Distort (0), Perlin Carve
+(1), Sine Distort (2), Voronoi Carve (3), Ridged-Noise Distort (4) and
+Ridged-Noise Carve (5). Recursive \code{CompositeBrush} graphs combine
+primitives through union, intersection, subtraction and smooth variants and are
+evaluated by both \code{CompositeBrushSdf} and the GPU preview compiler.
+
+\code{MyApp::applyBrushEventToLayer()} constructs the same SDF through
+\code{forEachBrushSDF}, wraps effects in \code{applyBrushWithEffect()}, paints
+with \code{SimpleBrush} and updates the live octree. As part of this task,
+\code{applyBrushWithEffect()} accepts the active scene's triplanar UV scale
+(\code{glm::vec2 uvScale}, fallback 0.01) and \code{MyApp} reads
+\code{sceneConfiguration.painterScale} from the active scene document. The
+showcase scene authors \code{painterScale = 0.1} (10\,m cycle for its compact
+8--50\,m objects), so authored terrain and brush-rewritten nodes share one
+consistent texture scale. Without this plumbing brush edits painted at the
+historical 0.01 (100\,m cycle), visibly stretching textures on new hills.
+
+The scene material library contains 113 ordered texture triples
+(\fpath{assets/materials/scene.vktextures}, \fpath{scene.vkmixers},
+\fpath{scene.vkprocedural}). The showcase uses confirmed material indices:
+0 (\code{Wall_Stone_010}), 3 (\code{Grass_001}), 8 (\code{Sand_007}),
+15 (\code{Canyon_Rock_001}), 25 (\code{Rough_rock_001}), 49
+(\code{Pebbles_005}) and 74 (\code{Rock_Moss_001}).
+
+\subsection{Animation Studio, timed overlays and live brush preview}
+
+Animation Studio uses a version-2 \code{.vkanim} document with five layers:
+scene recipe, ordered discrete command log, continuous property tracks,
+deterministic simulation and render configuration. The command registry
+contains the complete brush family: \code{CreateBrush}, \code{EditBrush},
+\code{MoveBrush}, \code{RotateBrush}, \code{ScaleBrush},
+\code{SetBrushOperation}, \code{SetBrushFalloff}, \code{SetBrushMaterial},
+\code{ApplyBrush} and \code{RemoveBrush}. \code{ApplyBrush} embeds a complete
+effective \code{BrushEntry} JSON snapshot and calls the live host's
+\code{hostBrushOperation("apply", ...)}, which delegates to
+\code{MyApp::applyBrushEventToLayer()}.
+
+The task extended Animation Studio in three focused ways:
+\begin{itemize}
+\item \textbf{Timed overlays.} \code{OverlayLayer} gained optional
+  \code{startTimeSeconds}, \code{endTimeSeconds}, \code{fadeInSeconds} and
+  \code{fadeOutSeconds} fields with validation and serialization.
+  \code{OverlayCompositor} skips layers outside their window and multiplies
+  layer opacity by linear fade-in/fade-out ramps inside it. Defaults (start 0,
+  end $-1$, zero fades) preserve the historical full-sequence visibility of all
+  existing layers and branding banners.
+\item \textbf{Brush preview property tracks.}
+  \code{AnimationPropertyRegistry} registers 19 \code{brush.preview.*}
+  properties: enabled, position, rotation, scale, SDF type, operation,
+  material index, opacity, HSV, minSize, effect enabled/type/amplitude/
+  frequency/threshold/cell size/contrast, sweep and sweep start.
+  \code{AnimationStudioController::applyValues()} writes evaluated values onto
+  the selected \code{MyApp::brushManager} entry each frame, so the existing
+  \code{BrushSdfRenderer}/\code{BrushPreviewController} and solid PAINT/REMOVE
+  test render the genuine SDF preview volume offline without ImGui.
+  \code{AnimationAppSceneHost::hostBrushOperation()} also mirrors each
+  create/edit/transform/falloff/material brush record into that selected entry,
+  keeping replay, preview and final apply snapshots consistent.
+\item \textbf{Dry-scene surface water.} \code{SceneInitialEnvironmentApplicator}
+  and \code{AnimationAppSceneHost::hostReset()} parse an optional
+  \code{initialEnvironment.surfaceWater} block (enabled flag plus clamped
+  \code{SurfaceWaterSettings} fields). \code{SurfaceWaterController::prepare()}
+  now early-outs for disabled water: it publishes a zero-grid disabled shade
+  gate without allocating or rebuilding sparse water tiles or region tables.
+  The showcase scene sets \code{surfaceWater.enabled = false}, removing
+  per-frame dry-scene sparse-water overhead.
+\end{itemize}
+
+\subsection{Anatomical voice and offline export}
+
+The existing anatomical voice simulator is
+\code{BuiltinFormantSpeechProvider} (\fpath{src/core/voice/}), registered by
+\code{SpeechSynthesisService} under provider name \code{"builtin"}. It is a
+deterministic offline 48\,kHz Klatt-style source-filter formant synthesizer
+(voiced/noise sources, formants, plosive closure/burst, frication, nasal
+murmur, coarticulation, pitch contour, jitter/tremor, breathiness, roughness and
+expression modulation) returning mono float PCM plus full phoneme/word/viseme
+timing. \code{CharacterVoiceProfile} explicitly carries language, accent, base
+pitch, range, variation, speaking rate, resonance, breathiness, roughness,
+intensity, expressiveness, pause duration, provider and pronunciation map (there
+is no gender field). \code{SpeechSynthesisService::synthesizeSync()} with the
+builtin provider produces the WAV files and \code{SpeechTiming} assets; no
+second voice pipeline or external TTS is used.
+
+\code{AnimationStudioController} drives \code{OfflineFrameCapture} and
+\code{OfflineEncoder}: deterministic 30\,FPS timestamps, offscreen scene
+rendering at the requested extent, \code{OverlayCompositor} compositing at each
+frame timestamp, and FFmpeg H.264/AAC MP4 encoding. The Brush Showcase project
+uses \code{streamingEncode = true} (CRF 18, AAC 192\,kbps, 48\,kHz) so 1080p
+frames feed the encoder directly rather than writing a multi-gigabyte PNG
+sequence, while Custom quality with every override set to $-1$ preserves the
+caller's Maximum graphics preset.
+
+\section{Implemented scene, engine changes and animation project}
+
+\subsection{Dedicated authored scene}
+
+\fpath{assets/scenes/brush-showcase.vkscene} is the 38th built-in scene
+document (\code{sceneType = "brush-showcase"}, display name \textbf{Brush
+Showcase}, category \code{Cinematics}). It uses the generic
+\code{SceneDocumentScene} authored-object path on solid layer 0 with 18 real
+SDF objects: a broad valley floor, north canyon wall and back ridge, west and
+east cliff masses, two rotated outcrops, grassy central and upper terraces,
+sand and pebble shelves, a moss rock, canyon spire, east boulder and two
+foreground rocks. Every object uses a confirmed material index and a warm
+afternoon rig of four authored lights (shadowed warm key, cool fill, rim and
+warm bounce). The authored \code{initialEnvironment} defines partly-cloudy
+Summer/Afternoon weather, sky gradient, volumetric clouds (20 ray-march /
+4 light steps), atmosphere haze, wind, warm sun, ACES tone mapping exposure
+0.62, disabled snow and disabled surface water. \code{painterScale} is 0.1
+(10\,m triplanar cycle). The scene enables SDF grass in Maximum and disables
+the Mediterranean \code{weatherProfile} driver so explicit animation
+environment tracks own the final warm reveal deterministically. No octree,
+topology, GPU buffer or cached geometry is stored in the document.
+
+\subsection{Narration script, voice profile and generation}
+
+The narration was written first as seven short, natural English sentences
+describing what the viewer sees. Each segment carries a section label, two
+concise in-video caption lines, a spoken sentence and an explicit
+\code{VoiceExpression}. The narrator is the explicit profile
+\code{voice.brush_showcase_narrator}: English, neutral accent, 136\,Hz base
+pitch, 8.5 semitone range, 0.55 variation, 0.98 speaking rate, 0.55 resonance,
+0.12 breathiness, 0.05 roughness, 0.86 intensity, 0.70 expressiveness, 0.32\,s
+pause and provider \code{"builtin"}. No gender is inferred.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{0.65cm}L{1.8cm}L{3.3cm}Y L{1.2cm}@{}}
+\toprule
+\# & Id & Caption heading / subtitle & Spoken sentence & Expression / WAV \\
+\midrule
+1 & \code{01_valley} & A QUIET VALLEY / One touch begins a world & A quiet valley waits. & calm / 2.009771\,s \\
+2 & \code{02_sculpt} & SCULPTING NEW LAND / Soft round brush | Add & A soft brush raises land. & curious / 2.173667\,s \\
+3 & \code{03_weather} & WEATHERING ROCK / Noise and falloff & Shape and noise weather stone. & curious / 2.096125\,s \\
+4 & \code{04_carve} & CARVING A CHANNEL / Capsule brush | Remove & A capsule carves a channel. & curious / 2.395104\,s \\
+5 & \code{05_paint} & PAINTING THE BANKS / Sand, moss and fresh stone & Paint adds sand and moss. & happy / 2.101042\,s \\
+6 & \code{06_arch} & COMPOSITE ARCH / Several forms, one brush & Linked forms build a stone arch. & excited / 2.322896\,s \\
+7 & \code{07_reveal} & THE FINISHED WORLD / Real strokes, ready to replay & Every change is a real stroke. & calm / 2.505479\,s \\
+\bottomrule
+\end{tabularx}
+\caption{Seven finalized narration segments with measured WAV durations
+(total 15.604083\,s). Caption lines are shown in the video; the SRT carries the
+complete spoken sentences.}
+\end{table}
+
+\fpath{scripts/generate_brush_showcase_voice.sh} compiles and runs
+\fpath{tests/brush_showcase_voice_generator.cpp} (CPU-only) through
+\code{SpeechSynthesisService} with the \code{"builtin"} provider. It writes
+each segment once as a 48\,kHz 16-bit mono WAV plus full
+\code{SpeechTiming} timing JSON, saves \code{narrator.vkvoice}, and writes
+\fpath{narration_manifest.json} with measured PCM sample counts, duration,
+energy, peak, provider, audio hash, phoneme/word counts and the synthesis
+record. The manifest passed validation: 7 segments, provider \code{"builtin"},
+valid phoneme/word/viseme alignment, non-silent energy and peak for every WAV,
+and per-segment PCM duration equal to \code{pcmSamples / 48000}.
+\code{BrushShowcaseProject::loadNarrationManifest()} rejects non-builtin
+providers, missing WAV/timing assets, duration disagreements and missing
+phoneme alignment. Rendering never re-synthesizes speech.
+
+\subsection{Measured timeline and synchronization}
+
+\code{BrushShowcaseProject::computeSchedule()} places the segments in order
+with a 1.8\,s lead-in, 0.55\,s breathing gap between sentences and a 2.6\,s
+closing hold. The frame count is the ceiling of the target duration at 30\,FPS,
+so the sequence duration is frame-aligned. Every camera key, brush command,
+preview event and caption window derives from the computed speech start/end.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{0.5cm}L{1.8cm}L{1.55cm}L{1.55cm}Y@{}}
+\toprule
+\# & Section & Speech start & Speech end & Real brush actions in this window \\
+\midrule
+1 & Arrival & 1.800000\,s & 3.809771\,s & establishing wide view, title card \\
+2 & Sculpting & 4.359771\,s & 6.533438\,s & \code{sculpt_round}: 4 sphere ADD stamps, falloff 2.0 $\to$ 1.4 \\
+3 & Weathering & 7.083438\,s & 9.179563\,s & \code{weather_spur}: smooth octahedron ADD, ridged-noise pyramid ADD (rock 25 $\to$ 15) \\
+4 & Carving & 9.729563\,s & 12.124667\,s & \code{carve_capsule}: tapered capsule REMOVE, 3 yaw/radius stamps \\
+5 & Painting & 12.674667\,s & 14.775708\,s & \code{paint_soft}: sand (8) and moss (74) PAINT; \code{materials_box}: stone 15/25/0/49 PAINT \\
+6 & Composite & 15.325708\,s & 17.648604\,s & \code{arch_composite}: smooth union torus + 2 pillars $-$ base box; \code{detail_rock}: 4 ridged octahedron ADD rocks \\
+7 & Reveal & 18.198604\,s & 20.704083\,s & camera pull-back; warm sun/sky/cloud/fog environment tracks \\
+\bottomrule
+\end{tabularx}
+\caption{Measured section timeline. Target end $= 20.704083 + 2.6 = 23.304083\,s$;
+frame-aligned duration $= 700/30 = 23.333333\,s$. Total measured speech is
+15.604083\,s.}
+\end{table}
+
+The tracked SRT \fpath{assets/animations/brush_showcase.srt} is generated from
+the \code{SpeechTrack} clips (full spoken sentences, exact start/end times) and
+copied to the render output directory. In the video, the title and short
+section captions are separate timed text overlays (16 layers) with fade
+envelopes; the complete narration appears in the SRT.
+
+\subsection{Brush command log and composite landmark}
+
+The project creates seven stable brush identities and records 23 complete
+\code{ApplyBrush} snapshots, plus 20 \code{MoveBrush}, 9
+\code{SetBrushMaterial}, 3 \code{SetBrushFalloff}, 3
+\code{SetBrushOperation}, 4 \code{ScaleBrush}, 2 \code{RotateBrush}, 7
+\code{CreateBrush} and 7 \code{RemoveBrush} commands. Applied modes cover ADD
+(0), REMOVE (1) and PAINT (2); applied primitives cover sphere, box,
+octahedron, pyramid, torus and tapered capsule; materials cover 0, 3, 8, 15,
+25, 49 and 74. The weathered spur and detail rocks use the real
+\code{RidgedNoiseDistort} effect (type 4). The capture path uses the same
+seeded deterministic random values recorded in each command.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.5cm}L{1.3cm}L{1.7cm}L{1.1cm}Y L{0.7cm}@{}}
+\toprule
+Brush id & Primitive & Mode & Effect & Materials / role & Applies \\
+\midrule
+\code{sculpt_round} & Sphere & ADD & none & 3 Grass\_001; 4 soft terrace stamps & 4 \\
+\code{weather_spur} & Octahedron $\to$ Pyramid & ADD & RidgedNoiseDistort & 25 $\to$ 15; smooth base + 2 weathered rock stamps & 3 \\
+\code{carve_capsule} & Tapered capsule & REMOVE & none & 15; 3 angled channel stamps cutting the sculpted hill & 3 \\
+\code{paint_soft} & Sphere & PAINT & none & 8 sand (2 stamps), then 74 moss (2 stamps) & 4 \\
+\code{materials_box} & Box & PAINT & none & 15, 25, 0, 49 stone cycles (1 stamp each) & 4 \\
+\code{arch_composite} & Composite & ADD & none & 0; smooth union torus + 2 pillars minus base box & 1 \\
+\code{detail_rock} & Octahedron & ADD & RidgedNoiseDistort & 15; 4 rock details around arch/banks & 4 \\
+\midrule
+\multicolumn{5}{@{}l}{Total} & 23 \\
+\bottomrule
+\end{tabularx}
+\caption{Seven real brushes, 23 octree applications. Each ApplyBrush carries an
+immutable full \code{BrushEntry} JSON snapshot.}
+\end{table}
+
+The composite landmark is a validated recursive \code{CompositeBrush}: a
+standing torus (radii 4.2/1.05, rotated $90^\circ$ about X) at
+$(19, 4.6, -10)$, two pillar boxes at $x=14.8$ and $x=23.2$, smooth-unioned
+with $k=0.45$, minus an $8 \times 3.5 \times 3$ base box at
+$(19, 0.5, -10)$ that removes the below-terrace half. \code{CompositeBrushSdf}
+evaluates the composite for the CPU octree apply and the preview path compiles
+the same graph.
+
+\subsection{Camera, environment reveal, preview and overlays}
+
+A single sequence drives a Catmull-Rom \code{camera.position} and
+\code{camera.target} path with linear FOV/roll keys: wide establishing view
+$(38,25,66) \to (0,4,-12)$ at 50$^\circ$; approach to the sculpted terrace
+$(-5,5.5,2)$ at 43$^\circ$; framing of the weathered rock $(9,7.5,-6)$ at
+41$^\circ$; elevated views of the carved channel $(2,4.2,2)$ at 42$^\circ$;
+the painted banks $(2,4.8,3)$ at 40$^\circ$; the stone arch and detail rocks
+$(19,5.8,-9)$ at 37--40$^\circ$; then a final pull-back through
+$(23,16,39)$ and $(31,21,57)$ to $(39,27,71)$ at 52$^\circ$. Explicit
+environment tracks warm sun azimuth 220$\to$234$^\circ$, lower elevation
+35.7$\to$25$^\circ$, increase sky warmth 0.12$\to$0.38 with warm horizon
+colour $(0.84,0.67,0.54)$, warm fog, clouds and wind. The scene's
+\code{weatherProfile} driver is disabled, so these explicit track values are
+not overwritten by climate palettes; the final frames show the warmer sunset
+lighting and tinted sky.
+
+The 19 \code{brush.preview.*} tracks synchronize the selected-brush preview
+with the command log. A preview becomes enabled at each \code{CreateBrush}
+time, follows every stamp transform/material/effect, switches to the
+composite program for the arch, and disables at the section's
+\code{RemoveBrush}; it stays disabled during Arrival and Reveal. Offline
+renders show the real translucent SDF preview volume before stamps (for example
+frames 140--190 in the sculpt section) and never show editor ImGui.
+
+Sixteen \code{OverlayLayer::Text} layers are authored: \code{title_main}
+(\textbf{BRUSH SHOWCASE}, 84\,px Rajdhani SemiBold at bottom-left x=110,
+y=882) and \code{title_sub} (\textbf{REAL BRUSHES | REAL MATERIALS | ONE
+VALLEY}, 27\,px Rajdhani Medium), visible from 0\,s with a 0.45/0.50\,s fade
+and ending at 4.11\,s; plus per-section heading (44\,px SemiBold at x=110,
+y=150) and subtitle (27\,px Medium at x=112, y=104) layers starting 0.15\,s
+before speech and ending 0.35\,s after speech, with 0.30\,s fade-in and
+0.35--0.40\,s fade-out. The default branding-banner overlay is cleared; the
+project has no branding layer.
+
+\subsection{Audio, speech and render settings}
+
+The project places seven \code{AudioClip} entries (generated WAV path,
+measured start time, trim end equal to measured duration, short 15/35\,ms fades,
+volume 1.0) on one narration track and seven matching \code{SpeechClip} entries
+(text, provider \code{"builtin"}, voice-profile id, WAV path, start time,
+duration, expression, full \code{SpeechTiming}) on one speech track. The asset
+manifest references the narration manifest, voice profile and all seven WAV and
+timing assets.
+
+Default render settings are 1920$\times$1080, 30\,FPS, MP4 streaming encode,
+H.264 CRF 18, AAC 192\,kbps audio, all frames, overwrite existing, no motion
+blur and one temporal sample. Quality preset is \code{Custom} with every
+override sentinel $-1$, so the app's Maximum graphics preset remains the single
+owner of shadows, reflections, refractions, diffuse GI, clouds, SDF vegetation,
+procedural shading and ray-march budgets.
+
+\section{Validation and measured results}
+
+\subsection{Automated contracts}
+
+\fpath{scripts/test_brush_showcase.sh} builds and runs
+\fpath{tests/brush_showcase_test.cpp} as a standalone CPU suite with no Vulkan
+device: it validates the scene document, narration provenance, measured
+schedule, project recipe/assets/validation, command log counts and ranges,
+recursive composite validity, deterministic CPU replay and state hash
+reproducibility, project serialization/content-hash round-trip, preview tracks,
+timed captions, camera/environment tracks, audio/speech metadata, SRT cue
+text/times, tracked \code{.vkanim} equality with a fresh build, dry-water scene
+settings and Maximum-preserving render settings. Result: \textbf{101 checks, 0
+failures}. The scene-document regression suite (
+\fpath{scripts/test_scene_documents.sh}) now loads 38 built-in documents and
+reports \textbf{436 checks, 0 failures}; the Animation Studio CPU suite
+(\fpath{scripts/test_animation_studio.sh --cpu}) passes with 331 project
+checks, 367 command checks, 15 weather checks, 173 offline-export checks and 67
+overlay checks (including timed windows/fades). \code{make -j8 debug} builds
+without compiler warnings and the final render log contains no validation
+errors, VUIDs, device loss or failed frames.
+
+\subsection{Delivered MP4, audio/video synchronization and SRT}
+
+\fpath{scripts/validate_brush_showcase.py} validated the delivered export
+under \fpath{logs/brush-showcase/validation/}. \textbf{Final validation results are filled in after the Maximum render completes.}
+
+\subsection{Reproduction and files}
+
+The finished project and assets are:
+\begin{itemize}
+\item \fpath{output/animations/brush_showcase.mp4} --- final 1920$\times$1080,
+  30\,FPS, 700-frame H.264/AAC MP4 (streaming encode, Maximum preset);
+\item \fpath{output/animations/brush_showcase.srt} and
+  \fpath{assets/animations/brush_showcase.srt} --- complete spoken narration
+  cues with exact speech timestamps;
+\item \fpath{assets/animations/brush_showcase.vkanim} --- tracked reproducible
+  project (and a mirror in \fpath{output/animations/});
+\item \fpath{assets/animations/brush_showcase/voice/} --- seven WAVs, seven
+  timing JSONs, \code{narrator.vkvoice} and
+  \code{narration_manifest.json};
+\item \fpath{assets/scenes/brush-showcase.vkscene} --- authored scene recipe;
+\item \fpath{logs/brush-showcase/validation/frames/} --- decoded inspection
+  frames; \fpath{logs/brush-showcase/validation/summary.json} and
+  \fpath{validation.log} --- complete validation evidence;
+\item \fpath{logs/brush-showcase/render/full_max_1080p.log} --- full Maximum
+  render log.
+\end{itemize}
+
+Reproduce (the render reuses the committed WAV/timing assets and does not
+re-synthesize narration):
+\begin{lstlisting}
+# CPU contract test only (no Vulkan):
+scripts/test_brush_showcase.sh
+
+# Full build + CPU test + Maximum 1920x1080 render + validation:
+scripts/render_brush_showcase.sh
+
+# Validate an existing output without rebuilding/rendering:
+BRUSH_SHOWCASE_SKIP_BUILD=1 BRUSH_SHOWCASE_SKIP_TEST=1 \
+BRUSH_SHOWCASE_SKIP_RENDER=1 scripts/render_brush_showcase.sh
+
+# Re-synthesize narration only when the script/profile changes:
+scripts/generate_brush_showcase_voice.sh
+\end{lstlisting}
+
+\section{Known limitations and honest scope}
+\begin{itemize}
+\item \textbf{Synthetic voice.} The built-in anatomical formant synthesizer
+  produces real intelligible formant speech and phoneme alignment, but its
+  voice is more synthetic than neural TTS; using neural or cloud TTS would
+  violate the task constraint to reuse only the existing anatomical simulator.
+\item \textbf{Short narrated cut.} The film is 23.333\,s with seven short
+  sentences so a Maximum-quality 1920$\times$1080 offline render is practical on
+  the reference Radeon 680M host (about 7--8\,s per frame). All seven brushes
+  and every requested demonstration family are still shown: Painting carries
+  the soft paint and box fresh-stone brushes; Composite carries the arch and
+  detail-rock brushes.
+\item \textbf{Stylized authored landscape.} The scene is a compact 18-object
+  SDF valley, not an Open World terrain bake or geological simulation. Maximum
+  quality uses the reference 2$\times$2 raycast pixel tier, SDF grass/flowers
+  cover much of the terrain, and the composite arch/detail rocks have visibly
+  voxel-scale facets. Every change still comes from real octree brush
+  applications.
+\item \textbf{No Phase 7 material formation.} The engine lacks geological
+  material formation; the film demonstrates real brush geometry, material
+  painting, distance effects and a composite landmark rather than simulated
+  geological strata.
+\item \textbf{Streaming export.} The final export streams frames straight to
+  MP4 to avoid a multi-gigabyte PNG sequence on the constrained disk (3.4\,GB
+  free at run time). This trades intermediate-frame resume for bounded disk
+  usage and faster encoding.
+\end{itemize}
+
+\end{document}

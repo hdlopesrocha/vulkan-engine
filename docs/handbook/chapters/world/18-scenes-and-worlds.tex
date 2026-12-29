@@ -289,7 +289,7 @@ weather, snow, dust, palettes and camera.
 
 \section{Built-in scene catalogue}
 
-The registry contains \textbf{32} built-in scene types, each defined by its
+The registry contains \textbf{38} built-in scene types, each defined by its
 \fpath{assets/scenes/<type>.vkscene} document. The table below summarises each
 builder's data source and forest policy;
 \code{globalForest} defaults to true in the record, but isolated test, pattern,
@@ -337,6 +337,7 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs; crowns are 90 scene-authored \code{sceneConfiguration.leafCanopies} SDF leaf-cluster volumes instead of stamped crown spheres; the scene keeps the default Mediterranean \code{weatherProfile} and autotest environment tracks pin the look), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.1'' (glyph \code{1}, 64 cells/128 bodies) is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
 \code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four natural rock outcrops (non-displacing simple rock brushes 74/47/48/74; legacy displacement is gated by \code{ubo.displacementEnabled}, and \code{SphereDistanceFunction::getSphere} conservatively bounds anisotropic ellipsoids so rock tips are not clipped); the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
 \code{matrix-sphere} / Matrix Digital Rain Sphere & \code{SceneDocumentScene} + \code{MatrixSphereRenderer} & Isolated-night cinematic with one pure analytic SDF sphere ($d(p)=\lVert p-c\rVert-R$), translucent dark-green emissive shell, scene-local green point light, deterministic 3D world-vertical glyph volume (instanced billboards from a logical stream SSBO; shared 90-glyph 8$\times$8 bitmap table), real alpha-tested six-face glyph shadow map on the inner shell and sphere-only emissive source mask for the \code{PostProcessRenderer} lens flare. Logical parameters/tracks live under \code{sceneConfiguration.matrixSphere}/\code{AnimationSequence::matrixSphere}; no generated glyph/shadow/GPU state is serialized. & fixed cinematic hero, global/scene forest none \\
+\code{brush-showcase} / Brush Showcase & \code{SceneDocumentScene} + \code{BrushShowcaseProject} & 38th built-in scene: 18 authored SDF landscape objects (valley floor, cliffs, ridge, terraces, shelves, outcrops, boulders), four-light warm rig, afternoon sky/clouds/atmosphere/wind/sun, \code{painterScale} 0.1 (10\,m cycle), SDF grass enabled, \code{surfaceWater.enabled=false}, snow disabled and weather-profile driver disabled so explicit animation tracks own the deterministic look. Companion 7-section narrated project \code{brush\_showcase.vkanim} (700 frames / 23.3333\,s, 1920$\times$1080 streaming H.264/AAC, 7 brushes / 23 real ApplyBrush strokes, 16 timed title/caption text overlays, measured builtin anatomical narration). & editable, no scene forest \\
 \code{football-stadium} / Football Stadium & \code{SceneProgramScene} (model programs; no dedicated builder) + \code{SdfPitchGrass} & Nine categorized \fpath{assets/models/stadium/*.vkmodel} model programs (\code{sceneConfiguration.models} + \code{modelPrograms: true}; main stadium, entrances, seats, goals, advertising, scoreboards, facilities, floodlights, landscaping) each with embedded program, group comments, procedural-only materials and impostor metadata; shared 380 m root cube, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions and 15 toned/focused authored lights. Main model builds a 105x68 m pitch box prepared for painted SDF turf (raised line SDF boxes removed) and run-off; \code{sceneConfiguration.pitchGrass} enables \code{SdfPrimitiveType::PitchGrass = 14} (dense 64 curved two-segment tapered blades per 0.08 m cell = 4800 blades/m², 25-45 mm tall/4-7 mm wide, painted turf base + analytic touch/goal/halfway lines, 9.15 m centre circle, spots, 16.5x40.32 m penalty area, 5.5x18.32 m six-yard box, penalty arcs, 1 m corner arcs, 4 mm edge + deterministic wear, 5.25 m mowing stripes, wind lean and 15/55 m LOD); \code{MyApp::syncSdfVegetationScene()} builds/merges/uploads the pitch scene independently of biome samples (document block + \code{settings.sdfVegetation.enabled}, cleared on resets, logs \code{pitchPatches}; skips generic source material 3 and sets \code{flowerProbability = 0} so no meadow flowers appear on the field, and blade roots use an R2 low-discrepancy sequence with a per-cell offset and per-blade jitter, breaking the old mini-grid rows). Also builds connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, facade, acrylic-plated semi-transparent \code{StadiumRoofDistanceFunction} canopy (panel seam/bump procedural profile, base 99 surfaceOpacity 0.66) with ribs/trusses/fascia/gutter/walkways/columns, open main-entrance corridor, six ground-level perimeter seat-access entrances and three upper-tier stair-top portals (with concrete portal frames and paving), plus secondary interior tunnels/staircases, 6,000 real SDF seats + 6,000 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m}, goals, boards, scoreboards, facilities, floodlights, gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, displacement and legacy tessellation while enabling SDF vegetation (\code{vegetation: true}, \code{grassMode: "sdf"}) and keeping Maximum shadows/reflections/refractions/GI/clouds and live procedural shading. & editable, global/scene forest none, live procedural material shading \\
 \code{wall-destruction} / Wall Destruction & \code{SceneDocumentScene} & Procedural brick floor (procedural brush 57, 2 m leaf cells, real-world \code{painterScale} 1.0 for ~0.167 m six-cell paving bricks, top y=0) stamped into the static octree; wall/projectile/Voronoi fragments/debris come from \code{SdfWallDestructionSimulation} through the dynamic SDF layer. Scene authors a five-light cinematic rig, Clear/Summer/Afternoon sky/clouds, low-density ground dust slab, dimmed atmosphere and opt-in ACES filmic exposure 0.68; companion project \file{assets/animations/brick_wall_destruction.vkanim} (4 s / 120 frames) carries the branding banner. & editable, no forest \\
 \code{real-brick-wall-destruction} / Real Brick Wall Destruction & \code{SceneDocumentScene} & Same real-scale \code{painterScale} 1.0 brick floor (~0.167 m pavers) and cinematic light/dust/tone-map setup; bodies come from the independent individual-brick \code{SdfMasonryWallSimulation} (310 running-bond clay bricks, shared full/half box SDFs, mortar/support bond graph, 12 s / 360 frames at 30 FPS, no Voronoi path) through \code{OctreeRaymarchRenderer::setDynamicSdfMasonrySimulation()}. Companion project \file{assets/animations/real_brick_wall_destruction.vkanim} carries the branding banner. & editable, no forest \\
@@ -387,7 +388,8 @@ through \code{SceneInitialEnvironmentApplicator} and
 \code{AnimationAppSceneHost::hostReset()}; every animation sequence carries
 \code{OverlayLayer::brandingDefaults()} (the 480 px transparent VP9-alpha WebM
 \code{branding-banner} video), including the stadium flybys and wall/cinematic
-projects, while authored sky/atmosphere/clouds remain. Detailed historical
+projects, while authored sky/atmosphere/clouds remain; the Brush Showcase
+replaces the banner with timed title/section captions (ADR-62). Detailed historical
 measurements and acceptance evidence are recorded in
 \fpath{docs/reports/football_stadium_scene.tex}; pitch/renderer integration is
 in \fpath{docs/handbook/chapters/geometry/08-sdf-library-and-text.tex} and
@@ -412,7 +414,28 @@ MP4 remains preserved. The Madeira river cinematic companion is
 \code{madeira\_cinematic}, \code{madeira-cinematic}): 8 s / 30 FPS / 240 frames at
 1920$\times$1080 with the real island aerial $\to$ Ribeira da Janela valley
 descent, tropical foreground vegetation and branding banner; see
-\fpath{docs/specs/madeira-river-cinematic.md}.
+\fpath{docs/specs/madeira-river-cinematic.md}. The Brush Showcase cinematic
+(\code{VULKAN\_ANIMATION\_AUTOTEST=brush\_showcase}, aliases
+\code{brush-showcase}, \code{brush\_showcase\_cinematic},
+\code{brush-showcase-cinematic}) renders 700 frames / 23.3333\,s at 30\,FPS
+and 1920$\times$1080 in Maximum quality from a dedicated authored valley
+(\fpath{assets/scenes/brush-showcase.vkscene}, 18 SDF objects, painter scale
+0.1, dry surface water, weather-profile driver disabled). Seven narrated
+sections (Arrival, Sculpting, Weathering, Carving, Painting, Composite,
+Reveal) driven by measured builtin anatomical narration
+(\code{BuiltinFormantSpeechProvider} through \code{SpeechSynthesisService},
+15.604083\,s of WAV speech in \fpath{assets/animations/brush_showcase/voice/})
+execute 7 real brushes and 23 \code{ApplyBrush} commands covering ADD, REMOVE
+and PAINT, ridged-noise weathering/detail and a recursive torus + two-pillar -
+cut-box composite arch; 19 \code{brush.preview.*} property tracks drive the
+real SDF brush preview without ImGui, 16 timed text overlays (title plus two
+caption lines per section, replacing the branding banner) provide short
+in-video captions with fade envelopes, and \fpath{assets/animations/brush_showcase.srt}
+contains the complete spoken narration. The project streams frames directly
+to H.264/AAC (\code{streamingEncode=true}, \code{crf} 18, Custom quality with
+all overrides -1 preserving Maximum), and \fpath{scripts/render_brush_showcase.sh}
+plus \fpath{scripts/validate_brush_showcase.py} reproduce and validate it; see
+\fpath{docs/specs/brush-showcase.md} and \fpath{docs/brush_showcase_animation.tex}.
 
 The focused test scenes deliberately avoid loading the full catalogue or the
 nine tree roots. The Test scene stamps exactly the selected shape (the default

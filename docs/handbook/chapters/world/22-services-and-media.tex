@@ -663,6 +663,47 @@ Maximum quality via the existing offline path to
 \fpath{scripts/render_cinematics.sh matrix_sphere}. Full design and validation
 evidence are in \fpath{docs/animation_matrix_sphere.tex}.
 
+\paragraph{Brush Showcase narrated brush and material cinematic.}
+\code{BrushShowcaseProject} builds a deterministically scheduled 700-frame /
+23.3333\,s / 30\,FPS / 1920$\times$1080 project for the dedicated
+\fpath{assets/scenes/brush-showcase.vkscene} valley (18 authored SDF objects,
+\code{painterScale} 0.1, dry water/snow, disabled weather-profile driver) from
+a measured narration manifest generated once by
+\code{BuiltinFormantSpeechProvider} through \code{SpeechSynthesisService}
+(7 segments, 15.604083\,s speech, full word/phoneme/viseme timing and WAV
+assets under \fpath{assets/animations/brush_showcase/voice/}; renders never
+re-synthesize). With 1.8\,s lead-in, 0.55\,s gaps and 2.6\,s tail the
+timeline contains seven sections (Arrival, Sculpting, Weathering, Carving,
+Painting, Composite, Reveal), 7 brushes and 23 real \code{ApplyBrush}
+commands spanning ADD/REMOVE/PAINT, sphere/box/octahedron/pyramid/torus/
+tapered-capsule primitives, ridged-noise weathering/detail effects, sand/moss/
+stone material painting and a recursive smooth-union torus + two pillars minus
+cut-box composite arch. The property registry adds 19 \code{brush.preview.*}
+tracks applied by \code{AnimationStudioController::applyValues()} to the
+selected \code{MyApp::brushManager} entry, so the engine's real SDF preview
+volume and composite program are visible before each stamp offline without
+ImGui; \code{AnimationAppSceneHost::hostBrushOperation} mirrors recorded brush
+records into the same entry. \code{OverlayLayer} gains optional
+\code{startTimeSeconds}/\code{endTimeSeconds} and
+\code{fadeInSeconds}/\code{fadeOutSeconds}; \code{OverlayCompositor} skips
+layers outside their window and scales opacity by fade ramps inside it. The
+showcase replaces the branding banner with 16 timed text layers (title plus
+two caption lines per section) and writes the complete spoken narration to
+\fpath{assets/animations/brush_showcase.srt}. Generic scene support adds
+\code{initialEnvironment.surfaceWater} parsing and a disabled early-out in
+\code{SurfaceWaterController::prepare()} (zero-grid gate, no sparse tile
+allocation), while \code{applyBrushWithEffect} takes the active scene's
+\code{painterScale} so painted/sculpted nodes match authored terrain. Default
+render settings are streaming H.264/AAC (\code{crf} 18, Custom quality, all
+overrides -1 preserving Maximum) to avoid a multi-gigabyte PNG sequence on
+constrained disks; the figure is \fpath{output/animations/brush_showcase.mp4}
+with \fpath{assets/animations/brush_showcase.vkanim}, reproducible through
+\fpath{scripts/render_brush_showcase.sh} and validated by
+\fpath{scripts/validate_brush_showcase.py} (streams, full decode,
+cross-correlation audio/voice sync, silence windows, SRT/commands/overlays/
+voice provenance and representative frames). Full implementation report and
+measured evidence are in \fpath{docs/brush_showcase_animation.tex}.
+
 \paragraph{Multilayer human anatomy, walking animation and validation.}
 The Human Character Studio has evolved from the initial 17-region/18-bone slice
 into the multilayer anatomy system documented in
@@ -892,7 +933,7 @@ morphology/continuity contracts),
 \fpath{tests/human_character_test.cpp} (\textbf{1,738 checks}),
 \fpath{tests/human_anatomy_validation_test.cpp} (\textbf{819 checks}),
 \fpath{tests/human_locomotion_test.cpp} (\textbf{205 checks}) and
-\fpath{tests/scene_document_test.cpp} (\textbf{426 checks}), all
+\fpath{tests/scene_document_test.cpp} (\textbf{436 checks}), all
 zero failures. Honest limits: the anatomy is a procedural parametric
 approximation (not an anthropometric/cadaveric dataset), deformation is
 kinematic contraction/shortening plus rigid skin/fat attachment with
@@ -1200,8 +1241,11 @@ is emitted, \code{OverlayCompositor} composites the sequence's editable 2D
 \code{overlayLayers} (\code{stb\_image} PNG layers, Video layers decoded per
 frame timestamp through \code{OverlayVideoDecoder} on the optional FFmpeg
 dependency, and \code{stb\_truetype} multiline text; bottom-left pixel
-coordinates, per-layer opacity, optional drop shadow, and per-layer
-\code{MaterialBlendMode} blending) over the final sRGB frame. Video layers decode top-down RGBA8 frames with alpha preserved:
+coordinates, per-layer opacity, optional drop shadow, per-layer
+\code{MaterialBlendMode} blending, and optional sequence-local
+\code{startTimeSeconds}/\code{endTimeSeconds} visibility windows with
+\code{fadeInSeconds}/\code{fadeOutSeconds} opacity envelopes) over the final
+sRGB frame. Video layers decode top-down RGBA8 frames with alpha preserved:
 \code{OverlayVideoDecoder} forces the \code{libvpx-vp9} decoder for VP9 WebM
 alpha (native \code{vp9} drops alpha) and also accepts MP4 fallback input.
 Image and video layers use the decoded frame alpha and may optionally apply a
@@ -1231,7 +1275,8 @@ missing \code{blendMode} default to \code{screen} (other layers to
 \code{normal}), while the legacy MP4 remains for older projects. It is applied to every sequence/preset (the web
 graph-editor dist was rebuilt accordingly), and all 12 tracked banner projects
 carry the branding banner (stored legacy defaults migrate on load) plus a
-\code{*_banner.mp4} \code{videoPath}: \code{brick_text_v051} (new v0.5.1 sign
+\code{*_banner.mp4} \code{videoPath}; the Brush Showcase is the separate
+timed-caption film exception (ADR-62): \code{brick_text_v051} (new v0.5.1 sign
 with glyph \code{1}, 64 cells/128 bodies, finish about 2.79 s; v0.5.0 assets
 are preserved as legacy), \code{procedural_biomes}, \code{matrix_sphere},
 \code{main_grass_forest_4s}, \code{football_stadium_spring_flyby},
@@ -1240,7 +1285,8 @@ are preserved as legacy), \code{procedural_biomes}, \code{matrix_sphere},
 \code{real_brick_wall_destruction}, \code{madeira_river_cinematic} and \code{stadium_human_walk_8s}. Old
 clean MP4s remain preserved under \fpath{output/animations/}; new exports use
 the \code{*_banner.mp4} names. The dedicated clean anatomy validation stills
-project is the deliberate exception with empty overlays. The banner itself is a procedurally
+project is the deliberate empty-overlay exception, and the Brush Showcase
+project replaces the branding layer with timed title/section captions. The banner itself is a procedurally
 rendered straight-alpha 3D octree/SDF logo (a smooth 3D Perlin-animated blob
 SDF: breathing ellipsoid displaced by multi-octave 3D Perlin gradient noise
 translated along closed circular time paths for a seamless shape morph;

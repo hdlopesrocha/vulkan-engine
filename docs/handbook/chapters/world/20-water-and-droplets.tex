@@ -695,7 +695,15 @@ Section~\ref{sec:thunderstorms-surface-water} and
 \fpath{docs/specs/surface_water_thunderstorm.md}. Existing water surfaces also
 receive rain-driven procedural ripples and lightning specular/reflection terms
 through \code{waterLayerRainRipple()} and \code{lightningSkyRadiance()} in
-\fpath{RaymarchShadeBody.glsl} / \fpath{RaymarchWaterReflection.glsl}.
+\fpath{RaymarchShadeBody.glsl} / \fpath{RaymarchWaterReflection.glsl}. Scene
+documents and animation recipes may author an optional
+\code{initialEnvironment.surfaceWater} block (enabled plus clamped
+\code{SurfaceWaterSettings} fields), applied by
+\code{SceneInitialEnvironmentApplicator} and
+\code{AnimationAppSceneHost::hostReset()}. When disabled,
+\code{SurfaceWaterController::prepare()} publishes a zero-grid disabled shade
+gate and skips sparse tile allocation, region-table rebuilds and per-frame
+sparse-water work, which is used by the dry Brush Showcase valley.
 
 
 \paragraph{Phase 8 climate wetness and snow reuse.}

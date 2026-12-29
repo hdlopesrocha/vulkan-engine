@@ -88,7 +88,7 @@ ADR-33 & \statusCurrent & OSM rivers painted into the opaque terrain with paint-
 ADR-34 & \statusCurrent & Dedicated football-pitch SDF grass primitive \code{PitchGrass=14} (105x68 m painted turf + analytic markings, dense curved blades, 48 B packing, radius-tied hit epsilon), built independently of biome vegetation samples. & \fpath{src/geometry/sdf/types/SdfPitchGrass.*}, \fpath{shaders/includes/sdf/SdfPitchGrass.glsl}, \fpath{shaders/renderer/sdf/SdfRenderer.frag}, \fpath{tests/football_stadium_pitch_test.cpp}. \\
 ADR-35 & \statusCurrent & Multilayer human anatomy data/geometry system (133 bones/36 regions/15 layers, grouped multisublayer SDF, incremental deformer, 2048 dynamic bodies), 150-track kinematic walk animation and clean validation stills project/scene. & \fpath{src/core/character/}, \fpath{src/geometry/character/}, \fpath{src/world/characters/}, \fpath{docs/human_anatomy_multilayer.tex}, \fpath{docs/specs/human-anatomy-validation.md}. \\
 ADR-36 & \statusCurrent & Tree Lab botanical library (30 species entries, five non-scalar stages, roots/bark/features/season/flowers/fruits), v2 documents with complete VK model export/LOD metadata, 150-entry committed validation library and wired \code{tree-lab-validation} scene. & \fpath{src/world/trees/}, \fpath{src/world/scenes/components/TreeLabValidationScene.*}, \fpath{assets/trees/library/}, \fpath{docs/tree_lab_botanical_evolution.tex}. \\
-ADR-37 & \statusCurrent & Branding banner default (\code{OverlayLayer::brandingDefaults()}, single 480 px transparent VP9-alpha WebM looping video with \code{chromaKey=false} and \code{blendMode=screen}; exact legacy green-keyed MP4 default and missing-branding-blendMode projects auto-migrate on load; optional chroma key, per-layer lab Blend Mode combo and legacy MP4 remain) on every sequence/preset with \code{*_banner.mp4} outputs preserving legacy clean MP4s; real-world 1 m texture-scale convention (\code{painterScale=1.0}) for all built-in scenes except Main. & \fpath{src/core/animation/OverlayLayer.*}, \fpath{assets/branding/README.md}, \fpath{scripts/render_cinematics.sh}, \fpath{assets/animations/README.md}, \fpath{assets/scenes/README.md}, \fpath{docs/specs/scene-document.md}. \\
+ADR-37 & \statusCurrent & Branding banner default (\code{OverlayLayer::brandingDefaults()}, single 480 px transparent VP9-alpha WebM looping video with \code{chromaKey=false} and \code{blendMode=screen}; exact legacy green-keyed MP4 default and missing-branding-blendMode projects auto-migrate on load; optional chroma key, per-layer lab Blend Mode combo and legacy MP4 remain) on every sequence/preset with \code{*_banner.mp4} outputs preserving legacy clean MP4s; real-world 1 m texture-scale convention (\code{painterScale=1.0}) for all built-in scenes except Main (brush-showcase authors 0.1, ADR-62). & \fpath{src/core/animation/OverlayLayer.*}, \fpath{assets/branding/README.md}, \fpath{scripts/render_cinematics.sh}, \fpath{assets/animations/README.md}, \fpath{assets/scenes/README.md}, \fpath{docs/specs/scene-document.md}. \\
 ADR-38 & \statusCurrent & Procedural human skin material v2: 212-vec4-word (3,392\,B) sidecar appended to binding 7 (Complete 12,230 vec4 / 195,680\,B at that phase; later ADR-42 extends Complete to 14,027 vec4 / 224,432\,B), new serializable global/regional detail+thickness controls, coherent noise/Worley pore/follicle/dermatoglyphic/SSS shading, anatomical crease families and seven appended skin inspection modes (25 total). & \fpath{src/core/character/SkinParameters.*}, \fpath{src/geometry/character/CharacterSkinGpuSidecar.*}, \fpath{shaders/includes/octree/RaymarchDynamicShade.glsl}, \fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp}, \fpath{docs/human_procedural_skin_material.tex}. \\
 ADR-39 & \statusCurrent & Advanced eyelid anatomy and procedural eyelashes: compact orbital support shells, margin-definition-driven 19-station rolls, tapered conformal canthal commissures, mucosal caruncle crescent, upper/lower waterlines + lower tear meniscus + wet eye-mucosa shading, fold/margin/tearline controls, five-station curved tapered individual lashes with blink-responsive local orientation, stratified collision-free distribution, detail scaling, warm-brown fibre shading, Face Editor eye-detail group and 8 appended eye/canthus/lash validation cameras. & \fpath{src/core/character/FacialParameters.*}, \fpath{src/geometry/character/CharacterAnatomyBuilder.cpp}, \fpath{shaders/includes/octree/RaymarchDynamicShade.glsl}, \fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp}, \fpath{docs/human_eyelid_eyelash_upgrade.tex}. \\
 ADR-40 & \statusCurrent & Analytic \code{CurvedPlate} nail primitive (kind 5) with transverse/longitudinal curvature, superellipse planform, variable thickness, distal taper and rounded rim; 20 individual nails with conformal CurvedPlate beds, continuous proximal/lateral folds, cuticle and hyponychium, digit-varying lunula/free-edge material via sidecar header words 6–7, six serialized hand/foot nail controls, Exact CPU/GPU parity/Lipschitz tests and 18 appended eye/nail validation views (54 total). & \fpath{src/geometry/character/CharacterPrimitive.hpp}, \fpath{src/geometry/character/CharacterGeometryTemplate.cpp}, \fpath{src/geometry/character/CharacterSdfModel.cpp}, \fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl}, \fpath{docs/human_nail_anatomy_upgrade.tex}. \\
@@ -985,7 +985,7 @@ flowers/fruits); extended leaf morphology is stored/preview/metadata while
 live SDF vegetation uses legacy cluster extents and unchanged card ABI;
 serialized LOD arrays await runtime wiring; library stores full snapshots.
 \textbf{Evidence:} \fpath{src/world/trees/}, \fpath{tests/tree_botanical_library_test.cpp}
-(732 checks), \fpath{tests/tree_botanical_test.cpp} (895 checks),
+(732 checks), \fpath{tests/tree_botanical_test.cpp} (897 checks),
 \fpath{tests/tree_document_test.cpp} (2071 checks),
 \fpath{scripts/generate_tree_assets.sh},
 \fpath{docs/tree_lab_botanical_evolution.tex}.
@@ -1014,16 +1014,17 @@ old projects stay supported. Update all tracked projects to
 and night; 8 s Madeira river; 150-track human walks), preserve old clean MP4s,
 rebuild web dist, and extend \code{render_cinematics.sh} with per-target
 resolution/frames/duration checks. Apply the 1 m texture cycle
-(\code{painterScale=1.0}) to all built-in scenes except Main, scene-program
-defaults and \code{.vkmodel} operations (wall-destruction floor bricks about
-0.167 m); keep \code{kLabMappingScale=0.14} on procedural-biome-text to
-preserve authored feature size. \textbf{Consequences:} clean stills projects
+(\code{painterScale=1.0}) to all built-in scenes except Main (and
+\code{brush-showcase}'s 0.1 in ADR-62), scene-program defaults and
+\code{.vkmodel} operations (wall-destruction floor bricks about 0.167 m); keep
+\code{kLabMappingScale=0.14} on procedural-biome-text to preserve authored
+feature size. \textbf{Consequences:} clean stills projects
 must explicitly clear overlays; no GPU render results are claimed until the
 scripted Maximum runs complete. \textbf{Evidence:}
 \fpath{src/core/animation/OverlayLayer.*},
 \fpath{scripts/render_cinematics.sh}, \fpath{assets/animations/README.md},
 \fpath{assets/scenes/README.md}, \fpath{docs/specs/scene-document.md},
-\fpath{tests/animation_project_test.cpp} (326 checks),
+\fpath{tests/animation_project_test.cpp} (331 checks),
 \fpath{tests/cinematic_scenes_test.cpp} (51 checks).
 
 \paragraph{Volumetric sunlight: SDF-shadowed post pass instead of fake beams.}
@@ -1211,7 +1212,7 @@ here. Current CPU contracts report zero failures:
 \code{human_anatomy_test} 1884 checks, \code{human_character_test} 1738
 checks, \code{human_locomotion_test} 205 checks,
 \code{human_anatomy_validation_test} 819 checks and
-\code{scene_document_test} 426 checks. \textbf{Evidence:}
+\code{scene_document_test} 436 checks. \textbf{Evidence:}
 \fpath{src/core/character/SkinParameters.*},
 \fpath{src/core/character/SkinRegionModifiers.*},
 \fpath{src/core/character/CharacterAnatomyProfile.cpp},
@@ -1729,6 +1730,68 @@ warning-free. \textbf{Evidence:}
 \fpath{src/app/MyApp.*}, \fpath{tests/insect_ecology_test.cpp},
 \fpath{tests/insect_ecology_benchmark.cpp},
 \fpath{tests/insect_ecology_debug_maps.cpp}.
+
+\paragraph{ADR-62 --- Brush Showcase narrated brush/material cinematic and timed overlay/preview support (\statusCurrent).}
+\textbf{Context:} the engine could replay brush commands and synthesize
+anatomical speech, but had no reproducible narrated product film, no way to
+animate the real SDF brush preview offline without ImGui, no timed visibility
+windows/fades for text overlays (every layer was visible for the whole
+sequence), brush rewrites hardcoded the 0.01 triplanar painter scale instead of
+matching the active scene, and dry scenes still ran sparse surface-water setup.
+\textbf{Decision:} add the dedicated 38th built-in scene
+\fpath{assets/scenes/brush-showcase.vkscene} (18 authored SDF objects, four-light
+warm rig, afternoon environment, \code{painterScale} 0.1, SDF grass enabled,
+\code{surfaceWater.enabled=false}, snow and weather-profile driver disabled),
+and generate seven committed narration segments once through the existing
+\code{BuiltinFormantSpeechProvider}/\code{SpeechSynthesisService} into WAV +
+phoneme/word/viseme timing JSON + explicit \code{narrator.vkvoice} under
+\fpath{assets/animations/brush_showcase/voice/}; renders only read the measured
+manifest and never re-synthesize. \code{BrushShowcaseProject} computes the
+timeline from measured WAV durations (1.8\,s lead-in, 0.55\,s gaps, 2.6\,s
+tail -> 700 frames / 23.3333\,s) and authors seven narrated sections with 7
+brushes / 23 complete-snapshot \code{ApplyBrush} commands (ADD/REMOVE/PAINT,
+ridged-noise effects, sand/moss/stone painting, composite torus+pillars-cut
+arch), 19 \code{brush.preview.*} properties applied to
+\code{MyApp::brushManager} by \code{AnimationStudioController::applyValues()}
+(and mirrored by \code{AnimationAppSceneHost::hostBrushOperation} for replay),
+16 timed text overlays (title + two caption lines per section, replacing the
+branding banner) and the external \fpath{assets/animations/brush_showcase.srt}
+with the complete spoken narration. Add optional
+\code{OverlayLayer} windows/fades evaluated by \code{OverlayCompositor};
+parse \code{initialEnvironment.surfaceWater} in the scene applicator/host and
+add a disabled early-out in \code{SurfaceWaterController::prepare()} (zero-grid
+gate, no sparse allocation/rebuild); pass the active scene's
+\code{sceneConfiguration.painterScale} through
+\code{applyBrushWithEffect(..., uvScale)}. Render 1920$\times$1080 30\,FPS
+H.264/AAC with \code{streamingEncode=true}, CRF 18, Custom quality and all
+overrides -1 so the Maximum preset is preserved without a multi-gigabyte PNG
+sequence. \textbf{Consequences:} the narration is limited to seven short
+sentences (~23\,s) so the Maximum 1080p offline render is practical on the
+Radeon 680M host (about 7--8\,s per frame); the voice is intentionally the
+synthetic builtin formant simulator (no neural/cloud TTS); the landscape is a
+compact stylized authored SDF valley with 2$\times$2 Maximum raycast pixels and
+voxel-scale composite arch facets; Phase 7 geological formation remains absent;
+all brush edits are real octree operations and project replay is deterministic.
+The 101-check CPU contract, render/validation scripts and measured evidence live
+under \fpath{logs/brush-showcase/}. \textbf{Evidence:}
+\fpath{docs/specs/brush-showcase.md}, \fpath{docs/brush_showcase_animation.tex},
+\fpath{src/app/controllers/BrushShowcaseProject.*},
+\fpath{src/app/controllers/AnimationStudioController.cpp},
+\fpath{src/app/controllers/AnimationAppSceneHost.cpp},
+\fpath{src/app/controllers/BrushSdfFactory.*},
+\fpath{src/core/animation/OverlayLayer.*},
+\fpath{src/render/offline/OverlayCompositor.cpp},
+\fpath{src/world/scenes/SceneInitialEnvironmentApplicator.cpp},
+\fpath{src/app/controllers/SurfaceWaterController.cpp},
+\fpath{assets/scenes/brush-showcase.vkscene},
+\fpath{assets/animations/brush_showcase.vkanim},
+\fpath{assets/animations/brush_showcase/voice/},
+\fpath{scripts/generate_brush_showcase_voice.sh},
+\fpath{scripts/test_brush_showcase.sh},
+\fpath{scripts/render_brush_showcase.sh},
+\fpath{scripts/validate_brush_showcase.py},
+\fpath{tests/brush_showcase_test.cpp},
+\fpath{tests/brush_showcase_voice_generator.cpp}.
 
 \section{Retired and rejected approaches}
 
