@@ -19,6 +19,7 @@
 #include "src/world/trees/species/TreeSpeciesRegistry.hpp"
 #include "src/world/trees/species/TreeSpeciesPresets.hpp"
 #include "src/core/types/TestShape.hpp"
+#include "src/ui/widgets/botanical/BotanicalLabPanel.hpp"
 
 // Editor and experimentation lab for procedural trees. Parameter edits are
 // accumulated in the widget and published through the apply callback, which
@@ -144,6 +145,7 @@ private:
     ShapeCallback onSelectShape_;
     PresetCallback onPresetSelected_;
     tree::TreeParameters params_;
+    BotanicalLabPanel botanicalLab_;
     tree::TreeParameters previewParams_;
     tree::TreeParameters defaults_;
     tree::TreeGenerator::Stats stats_;

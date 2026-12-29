@@ -1926,6 +1926,14 @@ void TreeWidget::render() {
                 "Light glow", &params_.lightGlow, 0.0f, 5.0f, "%.2f");
         }
     }
+    if (ImGui::CollapsingHeader("Botanical engine labs")) {
+        bool botanicalChanged = false;
+        botanicalLab_.draw(params_, botanicalChanged);
+        if (botanicalChanged) {
+            changed = true;
+            markDirty();
+        }
+    }
     if (ImGui::CollapsingHeader("Export and assets",
                                 ImGuiTreeNodeFlags_DefaultOpen)) {
         drawExportControls(changed);

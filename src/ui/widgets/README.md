@@ -34,8 +34,13 @@ helpers with consistent labels, widths, IDs and tooltips).
 `AnimationStudioUiHost.hpp` defines the narrow interface between the Animation Studio panel and the app controller (keeping the UI layer independent of `src/app/`).
 
 Subfolders: `weather/` (weather page widgets and components), `textures/`
-(texture/material editor sections), `mixer/` (hierarchy mixer panel) and
-`components/` (`InputHelpers.hpp`, `ColumnLayout.hpp`, `ColumnSection.hpp`,
+(texture/material editor sections), `mixer/` (hierarchy mixer panel),
+`botanical/` (`BotanicalLabPanel`, embedded as the **Botanical engine labs**
+section inside the existing Tree Lab for species/layer presets, bark/wood,
+leaf morphology + close-up preview, branch/root/reproduction previews, growth
+playback, wind, ground cover, ecology/succession, LOD streaming diagnostics,
+leaf optics/lighting, forest atmosphere and planetary/environment previews)
+and `components/` (`InputHelpers.hpp`, `ColumnLayout.hpp`, `ColumnSection.hpp`,
 `FilePicker`, `MaterialEditor`, `PaginatedTexturePicker`,
 `SecondarySdfControls`, `WindowGuard`).
 
