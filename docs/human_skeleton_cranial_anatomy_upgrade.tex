@@ -348,11 +348,340 @@ CPU build time, model/word packing, SDF query cost, geometry memory, template
 reuse, profile-switch and incremental update costs; the 1\,MiB GPU word
 budget and 2,400-primitive bound remain hard constraints.
 
-\section{Implementation record (to be completed with final measurements)}
+\section{Implementation record}
 \label{sec:impl}
 
-This section is updated in place as each implementation stage lands with
-actual file changes, measured dimensions, test counts, performance timings,
-visual evidence paths and honest limitations.
+\subsection{Core profile, skeleton and identifier changes}
+New core files: \fpath{src/core/character/SkeletalProfilePreset.hpp/.cpp},
+\fpath{SkeletalMorphology.hpp/.cpp}, \fpath{DentalToothType.hpp/.cpp},
+\fpath{DentalToothId.hpp/.cpp}, \fpath{CharacterDentalProfile.hpp/.cpp} and
+\fpath{CharacterToothPlacement.hpp}. \code{CharacterAnatomyProfile} now embeds
+\code{skeletal} and \code{dental}, serializes both blocks deterministically,
+sanitizes/validates them, includes them in \code{contentHash()} and exposes
+\code{applySkeletalPreset()}. Missing blocks in existing documents load the
+neutral custom profile and complete permanent dentition without changing the
+default profile hash.
 
+The 104 appended \code{CharacterBoneId} identifiers (total 237) are:
+\code{Coccyx}; \code{Cervical4..7}; \code{Thoracic4..12};
+\code{Lumbar4..5}; \code{Left/RightRib1..12}; \code{Frontal};
+\code{Left/RightParietal}; \code{Occipital}; \code{Left/RightTemporal};
+\code{Sphenoid}; \code{Ethmoid}; paired \code{Zygomatic}, \code{Maxilla},
+\code{Nasal}, \code{Lacrimal}, \code{Palatine},
+\code{InferiorNasalConcha}; \code{Vomer}; \code{Hyoid}; paired
+\code{Malleus}/\code{Incus}/\code{Stapes}; paired
+\code{Ilium}/\code{Ischium}/\code{Pubis}; all eight carpals per side
+(\code{Scaphoid}, \code{Lunate}, \code{Triquetrum}, \code{Pisiform},
+\code{Trapezium}, \code{Trapezoid}, \code{Capitate}, \code{Hamate}) and all
+seven tarsals per side (\code{Talus}, \code{Calcaneus}, \code{Navicular},
+\code{Cuboid}, \code{Medial/Intermediate/LateralCuneiform}). All original
+values/keys, the 18-bone legacy hierarchy, joint taxonomy and animation
+property channels are preserved; new identifiers receive stable keys, unique
+display names and deterministic region/side mappings. The resulting 237 stable
+ids cover the 206 independent adult bones plus legacy primary/grouping anchors
+(ribs upper/lower, carpals/tarsals anchor, pelvis/root/trunk anchors).
+
+\code{CharacterSkeleton} adds
+\code{CharacterSkeleton(const SkeletalMorphology\&, float statureMeters)}.
+The neutral rest table is transformed through the centralized
+\code{SkeletalMorphology::warpPointForBone()} mapping; the legacy spine anchors
+C1--C3/T1--T3/L1--L3 and mandible are assigned anatomical neutral centres with
+cervical lordosis, thoracic kyphosis, lumbar lordosis and TMJ pivot so the
+neutral column is ordered C1 superiorly to L5 inferiorly. The default
+constructor/neutral profile remains bit-compatible (warp is an exact identity
+for neutral custom at 1.75\,m). \code{CharacterInstance::initialize()} builds
+the skeleton from the persisted profile; \code{setAnatomyProfile()} detects
+morphology/stature changes, rebuilds the skeleton while copying existing joint
+constraints, updates the deformer skeleton, forces all regions dirty and
+refreshes landmarks in the controller. \code{AnatomicalLandmarkCatalogue}
+warps its calibrated rest points through the same skeleton/profile map.
+
+\code{BiomechanicalPoseSolver} now distributes spinal follow-through across
+all 7 cervical, 12 thoracic and 5 lumbar vertebrae while preserving explicit
+detail rotations; existing scapulothoracic, forearm pronation and patella
+tracking remain intact.
+
+\subsection{Skeletal, dental and brain geometry generators}
+New geometry files: \fpath{CharacterSkullFrame.hpp/.cpp},
+\fpath{CharacterSkeletalGeometry.hpp/.cpp},
+\fpath{CharacterDentitionGeometry.hpp/.cpp} and
+\fpath{CharacterBrainGeometry.hpp/.cpp}. \code{CharacterSkeletalGeometry}
+replaces all old primitive capsule/box bones and emits bone-layer
+primitives covering every stable bone id:
+\begin{itemize}
+\item Separate skull bones with frontal squama/brow/glabella/orbital roofs,
+  paired parietal and temporal bones (mastoid, zygomatic process, petrous
+  ridge, styloid), occipital squama/basilar/condyles and open foramen magnum,
+  sphenoid body/wings/pterygoid plates, ethmoid cribriform/perpendicular
+  plate/laminae, vomer, zygomatic bodies/arch, maxillae/palatine processes,
+  nasal/lacrimal/palatine/concha bones, mandible with condyles, coronoid
+  processes, rami, angles, body curves, mental protuberance, hyoid and six
+  auditory ossicles.
+\item All 26 vertebrae with C1 anterior/posterior arches and lateral
+  masses, C2 dens, bifid C2--C6 spinous processes, prominent C7 spinous
+  process, level-scaled bodies, pedicles/laminae, transverse and articular
+  processes, thoracic costal/transverse facets and lumbar geometry;
+  23 intervertebral discs (annulus fibrosus + nucleus pulposus, regional
+  thickness) from C2--C3 through L5--S1 and none at the cranio-cervical
+  junctions; five fused sacral segments with promontory, alae, auricular
+  facets, hiatus cornua and apex; four-segment coccyx; anterior/posterior
+  longitudinal and ligamentum flavum paths.
+\item 24 individual swept ribs with progressional length, lateral reach,
+  drop and cross-section, head/neck/tubercle/angle/body and costal-groove lip;
+  20 costal cartilage structures for ribs 1--10 (true 1--7 to sternum notches,
+  false 8--10 to the costal margin), free floating ribs 11--12;
+  manubrium/body/xiphoid sternum with sternal angle and xiphisternal junction.
+\item Clavicle S-curve with sternal/acromial ends; scapula curved body/fossae,
+  spine, acromion, coracoid, glenoid socket, medial/lateral borders and
+  angles; glenohumeral alignment.
+\item Calibrated pelvis: flaring ilium wing/crest/ASIS/AIIS/PSIS/auricular
+  surface/acetabulum, ischium body/spine/tuberosity, pubis
+  superior/inferior rami/body, obturator membrane and symphyseal
+  fibrocartilage, with subpubic angle and ischial spacing computed from the
+  skeletal profile.
+\item Detailed humerus (head, anatomical/surgical neck, greater/lesser
+  tubercles, shaft with deltoid tuberosity, capitulum, trochlea, epicondyles),
+  radius (head, neck, radial tuberosity, shaft, distal head/styloid), ulna
+  (olecranon, trochlear region, shaft, head/styloid), all eight carpals per
+  side, five metacarpals with bases/shafts/heads (thumb saddle), two/three
+  phalanges per digit; femur (head, neck angle/version, greater/lesser
+  trochanters, linea aspera, condyles, patellar surface), patella, tibia
+  (plateau, intercondylar eminence, tuberosity, shaft, plafond, medial
+  malleolus), fibula (head, shaft, lateral malleolus), seven tarsals per
+  side, five metatarsals, hallux sesamoids, toe phalanges and plantar arch
+  ligament.
+\item Small anatomical anchor primitives for legacy grouping/primary ids so
+  every stable bone identifier remains covered (range/coverage test).
+\end{itemize}
+The skull/face shell is fitted inside the external head envelope by the
+shared \code{CharacterSkullFrame} metric frame and a conservative
+craniofacial scale transform around the vault centre.
+
+\subsection{Dentition subsystem}
+\code{CharacterDentitionGeometry} exposes permanent (32 teeth) and primary
+(20 teeth) layout plus build functions. Permanent teeth use 32 stable
+\code{DentalToothId} values (FDI 11--18/21--28/31--38/41--48), per-type
+mesiodistal/buccolingual/crown/root dimensions and deterministic
+rotation/inclination variation. Maxillary teeth are parented to \code{Skull},
+mandibular teeth to \code{Mandible}. Arches use elliptical dental curves scaled
+by \code{archWidthScale}, \code{FacialParameters.faceWidth}, \code{spacingScale}
+and \code{toothSizeScale}, with positive overjet (maxillary labial advance) and
+overbite (maxillary incisal overlap). Measured default placements include
+upper central incisor crown width/root length and molar crown widths from the
+per-class tables; generated geometry contains per tooth: one outer enamel
+crown in legacy \code{TeethGums/Teeth} (16 upper + 16 lower), class-specific
+enamel edge/cusp detail in \code{DentalEnamel} (60 primitives: chisel edges,
+canine cusps, 2 cusps per premolar, 2--4 cusps per molar), dentin core in
+\code{DentalDentin} (32), pulp chamber + root canal in \code{DentalPulp} (64),
+cementum root shells in \code{DentalCementum} (52 roots: single-root
+incisors/canines/lower premolars, two-root maxillary first premolars, 3-root
+maxillary molars, 2-root mandibular molars), periodontal ligament shells in
+\code{DentalLigament} (52), two gingival arch sweeps and two alveolar bone
+ridges. Third-molar absence produces a 28-tooth intact arch;
+\code{visibleTeethMask} hides individual teeth; primary mode produces 20
+deciduous teeth. Existing mouth CSG oral cavity, lips, tongue and jaw motion
+remain compatible; jaw opening moves mandibular teeth and keeps maxillary
+teeth anchored.
+
+\subsection{Brain and cranial containment}
+\code{CharacterBrainGeometry} emits 15 \code{AnatomicalLayer::Brain}
+primitives (style \code{Brain}) in the morphed head frame: left/right cerebral
+hemispheres in two distinct surface domains (preserving the interhemispheric
+boundary) with frontal, parietal, temporal and occipital lobes; cerebellar
+hemispheres plus vermis in the posterior fossa; midbrain/pons/medulla
+brainstem descending toward the foramen magnum. Dimensions and volume are
+read from the centralized \code{SkeletalMorphology} getters; the cranial
+cavity envelope is the brain envelope plus clearance and lies inside the
+neurocranium external envelope. Brain is excluded from \code{Complete}
+rendering and exposed by \code{Brain}, \code{Skull and Brain} and cranial
+inspection modes without changing the external head silhouette.
+
+\subsection{Shared anthropometry, warp and performance integration}
+The neutral calibrated primitives (skin, dermis, fat, facial microanatomy,
+hands/feet, nails, hair) are warped in rest space before their bone deltas via
+\code{Builder::warpPrimitive()}; dynamic muscles, tendons and fascia warp
+their rest paths and attachments through \code{blendBonePoint()} and
+\code{warpRestPoint()}, and scale radii by \code{geometryScale()}; dynamic
+joint sleeves scale their radii similarly. Massive detail/water/audio/video
+subsystems are untouched. \code{CharacterGeometryTemplate}/\code{CharacterSdfModel}
+packing and GPU word limits are preserved; new \code{CharacterMaterialStyle}
+values 27--34 and \code{AnatomicalLayer} values 15--20 are mirrored in
+\code{RaymarchDynamicSdf.glsl} shader constants, compact albedo entries and
+shared tissue-shading families; the frozen \code{OCTREE_WATER_SHADE_PASS}
+branch remains byte-identical to the baseline water SPIR-V and the flat
+solid-shade module is kept at 1{,}591{,}668\,B, below the 1{,}594{,}524\,B
+RADV cold-compile crash size (baseline 1{,}590{,}660\,B), so it cold-compiles
+instead of segfaulting in the driver. The combined-field primitive word 3
+\code{.w} packs \code{style + 64 * layer} so all 35 material styles fit without
+the legacy 5-bit wrap. \code{CharacterVisualizationMode} appends 13 modes
+(38 total) with
+\code{characterVisualizationBoneAllowed()} bone filtering; the controller
+applies layer, region, bone-subset and optional single-bone inspection
+filters in \code{appendCharacterFieldBody()} and supports
+\code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}.
+
+\subsection{Validation additions and measured results}
+The new CPU suite is \fpath{tests/human_skeleton_cranial_anatomy_test.cpp}
+run by \fpath{scripts/test_human_skeleton_cranial_anatomy.sh}; it passes
+\textbf{551 checks, 0 failures} and measures both profiles at equal stature
+and at their reference statures, custom morphology, every stable bone id,
+vertebral/disc/rib/costal/sternum/shoulder/pelvis/limb/hand/foot geometry,
+dentition formula/morphology/arches/occlusion/layers/jaw motion, brain
+dimensions/volume/containment/mode isolation, 38 visualization modes,
+121 validation views, profile switching/joint preservation, deterministic
+builds, CPU/GPU packed parity and hard budgets. Existing
+\code{tests/human_anatomy_test.cpp} was updated to the 32-tooth contract and
+passes \textbf{2,124 checks, 0 failures}; \code{tests/human_character_test.cpp}
+passes \textbf{2,050 checks, 0 failures}; the validation scene/view test
+passes \textbf{1,091 checks, 0 failures} against the 121-view catalogue.
+Additional CPU regression suites were re-run on the shared worktree:
+locomotion 	extbf{205 checks} and interaction 	extbf{251 + 26 checks} pass
+with zero failures; gameplay social/voice pass 	extbf{320/246 checks}, while
+their Studio test binaries each report one unrelated shared-worktree failure
+because the pre-existing built-in scene count assertion still expects 38
+scenes while other concurrent tasks have added scenes (this task added no
+scene documents). The scene-document suite reports the same single stale
+count assertion (435/436 checks).
+
+The CPU performance benchmark is
+\fpath{tests/human_skeleton_cranial_anatomy_benchmark.cpp} run by
+\fpath{scripts/bench_human_skeleton_cranial_anatomy.sh} into
+\fpath{logs/human-skeleton-cranial-anatomy-upgrade/measurement/benchmark.json}
+(7-run medians in this session, O2 CPU, host-load sensitive): complete
+\code{CharacterAnatomyBuilder::buildAll} 2.95\,ms (mean 3.14\,ms), combined
+model build 1.29\,ms, GPU word packing 0.098\,ms; 2,351 primitives (709 swept
+tubes, 5,738 swept samples), estimated geometry memory 484,544\,B, 575
+surface groups / 699 domains / 1,411 primitive + 1,397 group BVH nodes,
+50,601 packed vec4 words = 809,616\,B (within the 65,536-word / 1\,MiB
+budget and below the 2,400-primitive collection bound). CPU SDF query cost
+27.1\,\textmu s/probe (Complete surface mask) and 34.9\,\textmu s/probe (all
+layers). Default template library: 11 unique templates, 3.27 reuse ratio,
+anatomy template content deduplication true, male/female templates produce
+distinct hashes. Deformer: male/female configure+update 7.45/7.72\,ms, root
+translation update 0.14\,ms, left-elbow partial pose update 4.81\,ms,
+mouth dental-region rebuild 4.14\,ms, full profile-switch rebuild 4.16\,ms.
+Same-stature (1.75\,m) male/female shoulder joint width 0.4096/0.3690\,m,
+hip joint spacing 0.1629/0.1887\,m; reference-stature brain volumes
+1.286/1.142\,L. Maximum-mode visual comparisons for both profiles use the
+extended \code{human-anatomy-validation} scene with identical camera/lighting,
+plus skeletal/dental/brain mode captures, staged under
+\fpath{logs/human-skeleton-cranial-anatomy-upgrade/}.
+
+\subsection{Limitations}
+\begin{itemize}
+\item The character remains an analytic SDF primitive composition (ellipsoids,
+  tapered capsules, rounded boxes, swept tubes, curved plates); bone surfaces
+  are stylized anatomical approximations rather than patient-specific
+  osteological meshes or scans.
+\item Male/female reference targets are population-based statistical
+  defaults with editable individual variation; they do not enforce universal
+  sex differences and are not a substitute for forensic/clinical standards.
+\item Brain volume in the getters scales with stature cubed through the
+  dimensional envelope; the reference values are calibrated at the profile
+  reference statures and are approximate population ranges (\textasciitilde
+  1.1--1.4\,L) rather than a constant 1.2\,L at every stature.
+\item Sacral foramina are represented by the segmental lateral architecture
+  and foraminal rims without CSG subtraction, because the existing compact
+  facial CSG cut budget is contractually fixed at seven facial cuts in one
+  skin domain; intervertebral/spinal discs and dental PDL are kinematic
+  tissue shells without viscoelastic simulation.
+\item Primary dentition is an explicit simplified 20-tooth option; optional
+  dental third-molar/visibility controls change geometry without changing
+  bone identifiers. Soft tissue remains kinematic/analytic (no FEM or
+  hyperelastic solver).
+\item The classification capture matrix deliberately exercises the flat
+  solid/water shading path. The 1.78\,MB procedural solid-shade variant is
+  left lazily compiled as in the existing renderer (it exceeds the RADV
+  cold-compile budget documented in the handbook); only the flat path is
+  validated here. Frame-cost numbers are offline render/readback timings from
+  the validation project, not real-time GPU profiler counters.
+\end{itemize}
+
+\section{Visual validation and GPU verification}
+\label{sec:visual}
+
+All captures were produced with \code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_HIDE_UI=1}, \code{VULKAN_NO_VIDEO=1} and the
+\code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation} offline renderer at
+1280$\times$720, using the same camera/lighting setup for each paired
+male/female/custom comparison. The batch script
+(\fpath{logs/human-skeleton-cranial-anatomy-upgrade/validation/run_capture_batch.sh})
+ran 30 capture groups totalling \textbf{99 clean PNG frames} in
+\textbf{143.95\,s} of active offline render time (per-group render times
+0.99--24.22\,s; process startup excluded). Every group produced a saved
+\code{human_anatomy_validation.vkanim}, \code{manifest.json},
+\code{status.txt} and \code{render.log}; every log reports
+\code{graphics quality preset: maximum (source=env)},
+\code{status="Render complete"}, zero failed/skipped frames and no
+\code{Validation Error}, VUID, device-loss or validation failure lines.
+
+\paragraph{Cold pipeline verification.}
+The flat solid-shade SPIR-V is 1{,}591{,}668\,B (baseline 1{,}590{,}660\,B;
+the known RADV Mesa 25.2.8 crash size is 1{,}594{,}524\,B). The compact
+style integration cold-compiled in a gdb run at 118.4\,s
+(\code{OctreeRaymarchShadeFlat.frag.spv}), and the flat water-shade module
+cold-compiled at 94.1\,s in an isolated Maximum capture; the frozen
+\code{OCTREE_WATER_SHADE_PASS} branch was verified byte-identical to the
+pre-upgrade water SPIR-V. After that warm shader cache, the validation batch
+completed with pipeline creation in milliseconds and no driver crash.
+
+\paragraph{Capture matrix.}
+\begin{longtable}{@{}p{5.2cm}p{3.0cm}p{4.0cm}p{2.2cm}@{}}
+\toprule
+Group & Profile & Mode / views & Frames \\
+\midrule
+\endhead
+\code{skeleton_male}, \code{skeleton_female} & male, female & \code{skeleton}: all 15 skeletal views & 15 each \\
+\code{skeleton_custom_standard} & custom & \code{skeleton}: front/back/left/three-quarter/face/hand/foot & 7 \\
+\code{skull_custom}, \code{spine_custom}, \code{ribs_custom}, \code{shoulder_custom} & custom & \code{skull}, \code{spine}, \code{rib-cage}, \code{shoulder-girdle}: 2 views each & 2 each \\
+\code{pelvis_male}, \code{pelvis_female} & male, female & \code{pelvis}: front/side & 2 each \\
+\code{dentition_custom} & custom & \code{dentition}: front/arches/occlusion/incisor/molar & 7 \\
+\code{dentition_male}, \code{dentition_female} & male, female & \code{dentition}: front/side occlusion & 2 each \\
+\code{dental_enamel_custom}, \code{dental_dentin_custom}, \code{dental_pulp_custom}, \code{dental_cementum_custom}, \code{dental_ligament_custom} & custom & isolated layer mode at its internal view & 1 each \\
+\code{brain_custom} & custom & \code{brain}: superior/anterior/lateral/oblique/in-cranial/brainstem & 7 \\
+\code{brain_male}, \code{brain_female} & male, female & \code{brain}: superior/in-cranial & 2 each \\
+\code{skull_brain_custom} & custom & \code{skull-brain}: in-cranial/three-quarter & 2 \\
+\code{complete_male}, \code{complete_female} & male, female & \code{complete}: front/back/three-quarter/closeup-face & 4 each \\
+\code{pose_skeleton_*} (6 poses) & custom & \code{skeleton}: neutral, arms-raised, shoulder-abduction, elbow-flexion, forward-bending, head-rotation; front/three-quarter & 2 each \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Observed results.}
+\begin{itemize}
+\item Full-skeleton male and female captures show the complete axial and
+  appendicular skeleton: skull/face/mandible, ordered cervical--thoracic--
+  lumbar column with blue-white intervertebral discs, 12 pairs of ribs with
+  costal cartilages and sternum, clavicles/scapulae, dimorphic pelvis, long
+  bones, articulated hands with carpals/metacarpals/phalanges and feet with
+  tarsals/metatarsals/toes. The pelvis comparison shows the expected profile
+  difference (male/female front RMSE 17.0\% normalized), while the external
+  \code{complete} front comparison differs by 4.6\% normalized RMSE with the
+  head silhouette preserved.
+\item Dentition captures show separate upper/lower arches with 16+16
+  permanent teeth, incisors/canines/premolars/molars, overjet/overbite,
+  gingival and alveolar ridges. Isolated \code{dental-dentin},
+  \code{dental-pulp}, \code{dental-cementum} and
+  \code{dental-ligament} captures show root cores, pulp chambers/canals,
+  root cementum shells and periodontal shells; the \code{dental-enamel}
+  capture shows the added cusp/incisal-edge enamel primitives because the
+  legacy outer enamel crown primitives remain in \code{TeethGums/Teeth} to
+  preserve the existing 16+16 tooth count contract (the \code{dentition}
+  mode shows both).
+\item Brain captures show bilateral cerebral hemispheres with lobe
+  subdivision, cerebellar hemispheres/vermis and brainstem in the cranial
+  frame, plus the \code{skull-brain} in-cranial view; \code{complete} mode
+  excludes the brain layer and preserves the external character.
+\item The six articulated skeleton poses all differ from neutral (for example
+  neutral vs arms-raised front RMSE 2.5\% normalized) and show both arms,
+  elbows, torso and head rotating with the new 237-bone skeleton and
+  distributed spine follow-through.
+\end{itemize}
+
+Raw frames, projects, manifests, logs and collages live under
+\fpath{logs/human-skeleton-cranial-anatomy-upgrade/validation/}
+(\code{montages/}\allowbreak for contact sheets). The capture batch is
+reproducible through its script once \code{bin/app} is built; no images were
+post-processed. The analysis remains limited to these offline stills; real-time
+frame timing and procedural solid-shading cold compilation remain outside the
+validated path on this host.
 \end{document}

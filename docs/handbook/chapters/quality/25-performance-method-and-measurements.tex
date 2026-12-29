@@ -718,7 +718,41 @@ a GPU context soft-recovery). Earlier builds also recorded a 123.4\,s
 procedural cold compile reaching about 11\,GB RSS. This is why the procedural
 shading variant remains lazily compiled with the flat variant bound until
 publication and why the flat variants are the validated hot path on this
-host.
+host. The complete-anatomy upgrade kept the flat solid-shade module at
+1{,}591{,}668\,B (baseline 1{,}590{,}660\,B; known crash size 1{,}594{,}524\,B)
+by sharing existing tissue shading families and keeping the frozen
+\code{OCTREE_WATER_SHADE_PASS} branch byte-identical; its cold RADV compile
+measured 118.4\,s under gdb (flat water shade 94.1\,s in an isolated capture
+run), after which the warmed shader cache loads it in milliseconds.
+
+\section{Human skeletal, dental and cranial anatomy benchmark}
+\label{sec:perf-skeletal-anatomy}
+
+The complete skeletal/dental/cranial/profile reconstruction is measured by
+\fpath{scripts/bench_human_skeleton_cranial_anatomy.sh}
+(\fpath{tests/human_skeleton_cranial_anatomy_benchmark.cpp}, seven-run O2 CPU
+medians, host-load sensitive) writing JSON to
+\fpath{logs/human-skeleton-cranial-anatomy-upgrade/measurement/benchmark.json}.
+The neutral custom profile builds 2,351 primitives (709 swept tubes, 5,738
+swept samples; estimated geometry memory 484,544\,B) in a 2.95\,ms median
+(mean 3.14\,ms) for complete \code{CharacterAnatomyBuilder::buildAll}; combined
+\code{CharacterSdfModel} build 1.29\,ms and GPU word packing 0.098\,ms;
+575 surface groups, 699 domains, 1,411 primitive and 1,397 group BVH nodes;
+50,601 packed vec4 words = 809,616\,B (within the 65,536-word / 1\,MiB budget
+and under the 2,400-primitive collection bound). CPU mirror queries average
+27.1\,\textmu s/probe for the Complete surface mask and 34.9\,\textmu s/probe
+for all layers. The template library has 11 unique default templates and a
+3.27 reuse ratio; anatomy template deduplication is true and male/female
+templates hash differently. Incremental deformer: male/female configure+update
+7.45/7.72\,ms, root translation 0.14\,ms, left-elbow partial update 4.81\,ms,
+mouth dental-region rebuild 4.14\,ms and full profile-switch rebuild
+4.16\,ms. At 1.75\,m the male/female shoulder joint width is 0.4096/0.3690\,m
+and acetabular spacing 0.1629/0.1887\,m; reference-stature brain volumes are
+1.286/1.142\,L. Validation applies the same 121 cameras and Maximum quality
+to male/female/custom profiles, 38 visualization modes and representative
+poses with validation-clean logs under
+\fpath{logs/human-skeleton-cranial-anatomy-upgrade/validation/}; the
+implementation report is \fpath{docs/human_skeleton_cranial_anatomy_upgrade.tex}.
 
 \section{Procedural human locomotion benchmark}
 \label{sec:perf-locomotion}

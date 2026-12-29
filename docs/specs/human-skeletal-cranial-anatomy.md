@@ -193,12 +193,27 @@ baseline (`CharacterAnatomyValidation::cameraViews` → 121 views, mirrored in
 `assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`). The dedicated CPU suite is
 `tests/human_skeleton_cranial_anatomy_test.cpp` via
-`scripts/test_human_skeleton_cranial_anatomy.sh`; it measures both profiles at
-the same and reference statures plus custom morphology, checks all bone IDs,
-ribs, vertebrae/discs, spinal curvature, shoulder/pelvis/cranial/dental/brain
-dimensions, containment, occlusion, serialization/migration, determinism,
-CPU/GPU word parity and performance budgets. Visual evidence for both
-profiles is captured in Maximum graphics mode under
-`logs/human-skeleton-cranial-anatomy-upgrade/` with identical cameras/lighting
-per profile and mode. Hard budgets remain: combined-field packed words
-<= 65,536 vec4 (1 MiB) and total primitive collection < 2,400.
+`scripts/test_human_skeleton_cranial_anatomy.sh` (551 checks, 0 failures);
+it measures both profiles at the same and reference statures plus custom
+morphology, checks all bone IDs, ribs, vertebrae/discs, spinal curvature,
+shoulder/pelvis/cranial/dental/brain dimensions, containment, occlusion,
+serialization/migration, determinism, 64-slot packed style/layer word
+round-trip, CPU/GPU word parity and performance budgets. The CPU benchmark
+`scripts/bench_human_skeleton_cranial_anatomy.sh` writes
+`logs/human-skeleton-cranial-anatomy-upgrade/measurement/benchmark.json`.
+Visual evidence for male/female/custom profiles and all new modes is captured
+in Maximum graphics mode under
+`logs/human-skeleton-cranial-anatomy-upgrade/validation/` (one directory per
+profile/mode/pose group with clean PNG frames, manifest, project and render
+log) using identical cameras/lighting per profile and mode.
+
+Rendering integration keeps the frozen `OCTREE_WATER_SHADE_PASS` branch
+byte-identical to the baseline water SPIR-V. The 35-entry material style enum
+is packed as `style + 64 * layer` in combined-field primitive word 3 `.w`
+(group style/layer remain unpacked floats). New brain/dental styles 27--34
+reuse existing cartilage, bone, teeth, gums and fibrous-tissue shading
+families with compact albedo entries; the flat solid-shade SPIR-V is
+1,591,668 B (baseline 1,590,660 B, below the 1,594,524 B RADV cold-compile
+crash size) and cold-compiles successfully. Hard budgets remain:
+combined-field packed words <= 65,536 vec4 (1 MiB) and total primitive
+collection < 2,400.

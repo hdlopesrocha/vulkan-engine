@@ -624,7 +624,9 @@ without adding new frame-pass stages or descriptor bindings:
   \item \textbf{Multilayer human anatomy.} \code{OctreeRaymarchRenderer}'s
   dynamic SDF body path (\code{DynamicSdfRecord.hpp}, \code{kDynamicSdfMaxBodies
   = 2048} mirrored in GLSL) adds rounded-box kind 11 and tissue material
-  styles 0--25 (including Nail=14 and Eyelash=25).
+  styles 0--34 (including Nail=14, Eyelash=25, LipVermilion=26 and the
+  brain/dental styles 27--34; primitive word 3.w packs \code{style + 64 *
+  layer}).
   \code{HumanCharacterStudioController} filters the multilayer anatomy
   primitives by visualization mode/layer/region and uploads the selected
   bodies in the existing dynamic SDF slot. The combined-field words in set-2
@@ -632,10 +634,12 @@ without adding new frame-pass stages or descriptor bindings:
   \code{CharacterSkinGpuSidecar} (8-word header + 36$\times$4 region words +
   20$\times$3 nail frames at offset 152), addressed through \code{cutMax.z}
   so the 192\,B \code{DynamicSdfBodyGpu} record is unchanged. Its header
-  carries the global detail controls and inspection-mode id, and the 25
-  visualization modes include seven appended skin inspection views
-  (\code{skin-albedo} through \code{skin-regions}, shader ids 1--7) shaded
-  through \code{RaymarchDynamicShade.glsl}; no new pipeline is introduced.
+  carries the global detail controls and inspection-mode id; 38
+  visualization modes include seven skin inspection views (\code{skin-albedo}
+  through \code{skin-regions}, shader ids 1--7) and 13 appended
+  skeletal/dental/brain modes shaded through \code{RaymarchDynamicShade.glsl};
+  no new pipeline is introduced, and the frozen water branch remains
+  byte-identical.
   Procedural locomotion feeds the same pose/anatomy/body path: the Studio
   controller samples \code{CharacterLocomotionRuntime} into
   \code{SkeletonPose}, maps 24 grouped activations to the existing muscle
