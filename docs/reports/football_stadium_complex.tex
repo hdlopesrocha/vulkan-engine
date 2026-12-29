@@ -1,0 +1,115 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine --- Complete Football Stadium Complex:\\
+Interior Facilities, VIP Hospitality, Connectivity, Site Plan, Lighting and Rainbow Seating}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Executive summary}
+This report documents the expansion and validation of the built-in procedural
+SDF/octree Football Stadium scene into a complete, physically connected sports
+complex. It records the inspected baseline, the architectural and site-plan
+implementation, the generic connectivity/accessibility/wayfinding validation
+framework, the continuous rainbow seating shading change (with exact seat and
+impostor count preservation), automated test results, fixed-camera rendered
+review, and measured performance. Status and evidence in this report are
+filled in from actual repository runs; unverified or tool-limited items are
+marked explicitly rather than claimed as complete.
+
+\section{Repository revision, constraints and test environment}
+Baseline revision: \code{90ebc502} (\code{docs: add Brush Showcase report,
+specification and handbook updates}) on the shared worktree. Hard invariants:
+no people or human figures; no vehicles of any kind, including in parking; no
+new stadium seat geometry, seat impostors, impostor instances, definitions or
+atlases; all geometry remains data-driven through \code{.vkscene}/\code{.vkmodel}
+scene programs and the existing CPU SDF/octree pipeline; no stadium-specific
+C++ scene loader.
+
+\section{Baseline scene inventory and measurements}
+Baseline architecture (audited before edits): 105$\times$68\,m pitch, connected
+two-tier rounded bowl, nine categorized stadium model programs, shared 380\,m
+root cube, 6,000 real SDF seats plus 6,000 impostor instances sharing one atlas
+(19,922,944 bytes) with one shared canonical seat impostor definition, 15
+authored lights (4 directional, 11 point), eight embedded composite brush
+graphs, existing perimeter/main/secondary entrance tunnels and stairs, four
+signage/scoreboard elements, six small facade service blocks, 12 simple SDF
+trees, 24 shrubs, eight flower beds, and no parking, road network, interior
+rooms, or accessible vertical circulation.
+
+\section{Initial gap analysis}
+To be completed from the audited scene and rendered baseline views.
+
+\section{Architectural organization and spaces}
+To be completed.
+
+\section{Physical connectivity model and geometry validation}
+To be completed.
+
+\section{Visitor, VIP, staff/service and emergency journeys}
+To be completed.
+
+\section{Accessibility targets, measurements and route results}
+To be completed. Design targets are documented as project design targets, not
+certified legal compliance.
+
+\section{Wayfinding and signage system}
+To be completed.
+
+\section{Architectural language and material refinement}
+To be completed.
+
+\section{Forest, roads, parking and pedestrian site plan}
+To be completed.
+
+\section{Continuous rainbow seating}
+To be completed.
+
+\section{Lighting coverage and day/night review}
+To be completed.
+
+\section{Automated validation inventory and results}
+To be completed.
+
+\section{Fixed-camera visual review}
+To be completed.
+
+\section{Performance comparison}
+To be completed.
+
+\section{Known limitations and unresolved issues}
+To be completed.
+
+\section{Acceptance checklist}
+To be completed with PASS/PARTIAL/FAIL/NOT TESTABLE evidence.
+
+\end{document}
