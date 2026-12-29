@@ -32,6 +32,19 @@ enum class CharacterVisualizationMode : uint32_t {
     SkinPigmentation,
     SkinSss,
     SkinRegions,
+    Dentition,
+    DentalEnamel,
+    DentalDentin,
+    DentalPulp,
+    DentalCementum,
+    DentalLigament,
+    Brain,
+    Skull,
+    Spine,
+    RibCage,
+    ShoulderGirdle,
+    Pelvis,
+    SkullAndBrain,
     Count
 };
 
@@ -46,6 +59,10 @@ bool characterVisualizationModeFromKey(const char* key,
 uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode);
 // Compact shader inspection id: 0 = normal shaded skin, 1..7 = the appended
 // SkinAlbedo..SkinRegions diagnostic modes.
+// Mode-specific bone subset filter for regional skeletal inspection modes
+// (Skull/Spine/RibCage/ShoulderGirdle/Pelvis); other modes allow every bone.
+bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
+                                       uint32_t boneId);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

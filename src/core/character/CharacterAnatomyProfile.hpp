@@ -7,8 +7,10 @@
 #include "src/core/character/BodyProportions.hpp"
 #include "src/core/character/BodyTypePreset.hpp"
 #include "src/core/character/CharacterBiomechanicsProfile.hpp"
+#include "src/core/character/CharacterDentalProfile.hpp"
 #include "src/core/character/CharacterInteractionProfile.hpp"
 #include "src/core/character/CharacterMorphologyProfile.hpp"
+#include "src/core/character/SkeletalMorphology.hpp"
 #include "src/core/character/CharacterMovementProfile.hpp"
 #include "src/core/character/CharacterSocialProfile.hpp"
 #include "src/core/character/CharacterVisualizationMode.hpp"
@@ -37,6 +39,8 @@ public:
     FootParameters rightFoot;
     PostureParameters posture;
     CharacterMorphologyProfile morphology;
+    SkeletalMorphology skeletal;
+    CharacterDentalProfile dental;
     CharacterBiomechanicsProfile biomechanics;
     CharacterMovementProfile movement;
 
@@ -69,6 +73,7 @@ public:
 
     static CharacterAnatomyProfile defaultHuman();
     void applyBodyType(BodyTypePreset preset);
+    void applySkeletalPreset(SkeletalProfilePreset preset);
     void sanitize();
     bool validate(std::string* error = nullptr) const;
 

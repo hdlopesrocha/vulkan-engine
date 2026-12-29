@@ -225,6 +225,9 @@ CharacterAnatomyProfile CharacterAnatomyProfile::defaultHuman() {
     profile.leftFoot = FootParameters{};
     profile.rightFoot = FootParameters{};
     profile.posture = PostureParameters{};
+    profile.skeletal = SkeletalMorphology{};
+    profile.skeletal.applyPreset(SkeletalProfilePreset::Custom);
+    profile.dental = CharacterDentalProfile{};
     profile.biomechanics = CharacterBiomechanicsProfile{};
     profile.movement = CharacterMovementProfile{};
     profile.interaction = CharacterInteractionProfile{};
@@ -235,6 +238,13 @@ void CharacterAnatomyProfile::applyBodyType(BodyTypePreset preset) {
     bodyType = preset;
     proportions.applyBodyType(preset);
     fat.applyPreset(preset);
+    sanitize();
+}
+
+void CharacterAnatomyProfile::applySkeletalPreset(SkeletalProfilePreset preset) {
+    skeletal.applyPreset(preset);
+    proportions.height = skeletalProfileReferenceStatureMeters(preset);
+    dental.sanitize();
     sanitize();
 }
 
@@ -253,6 +263,8 @@ void CharacterAnatomyProfile::sanitize() {
     rightFoot.sanitize();
     posture.sanitize();
     morphology.sanitize();
+    skeletal.sanitize();
+    dental.sanitize();
     biomechanics.sanitize();
     movement.sanitize();
     interaction.sanitize();
@@ -334,6 +346,14 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
     }
     if (!morphology.valid()) {
         if (error) *error = "morphology parameters out of range";
+        return false;
+    }
+    if (!skeletal.valid()) {
+        if (error) *error = "skeletal morphology parameters out of range";
+        return false;
+    }
+    if (!dental.valid()) {
+        if (error) *error = "dental profile parameters out of range";
         return false;
     }
     if (!biomechanics.valid()) {
@@ -614,6 +634,71 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setN(mo, "handVolume", morphology.handVolume);
     setN(mo, "footVolume", morphology.footVolume);
     documentJsonSetMember(out, "morphology", std::move(mo));
+
+    geojson::Value sk = object();
+    setS(sk, "preset", skeletalProfilePresetKey(skeletal.preset));
+    setN(sk, "robusticity", skeletal.robusticity);
+    setN(sk, "shoulderBreadthScale", skeletal.shoulderBreadthScale);
+    setN(sk, "clavicleLengthScale", skeletal.clavicleLengthScale);
+    setN(sk, "thoracicWidthScale", skeletal.thoracicWidthScale);
+    setN(sk, "thoracicDepthScale", skeletal.thoracicDepthScale);
+    setN(sk, "ribcageLengthScale", skeletal.ribcageLengthScale);
+    setN(sk, "humerusLengthScale", skeletal.humerusLengthScale);
+    setN(sk, "forearmLengthScale", skeletal.forearmLengthScale);
+    setN(sk, "handLengthScale", skeletal.handLengthScale);
+    setN(sk, "femurLengthScale", skeletal.femurLengthScale);
+    setN(sk, "tibiaLengthScale", skeletal.tibiaLengthScale);
+    setN(sk, "footLengthScale", skeletal.footLengthScale);
+    setN(sk, "pelvicWidthScale", skeletal.pelvicWidthScale);
+    setN(sk, "pelvicDepthScale", skeletal.pelvicDepthScale);
+    setN(sk, "pelvicInletApScale", skeletal.pelvicInletApScale);
+    setN(sk, "pelvicInletTransverseScale", skeletal.pelvicInletTransverseScale);
+    setN(sk, "subpubicAngleDeg", skeletal.subpubicAngleDeg);
+    setN(sk, "iliacFlareDeg", skeletal.iliacFlareDeg);
+    setN(sk, "sacrumWidthScale", skeletal.sacrumWidthScale);
+    setN(sk, "sacrumLengthScale", skeletal.sacrumLengthScale);
+    setN(sk, "sacrumTiltDeg", skeletal.sacrumTiltDeg);
+    setN(sk, "ischialTuberositySpacingScale",
+         skeletal.ischialTuberositySpacingScale);
+    setN(sk, "acetabularSpacingScale", skeletal.acetabularSpacingScale);
+    setN(sk, "acetabularAnteversionDeg", skeletal.acetabularAnteversionDeg);
+    setN(sk, "femoralNeckAngleDeg", skeletal.femoralNeckAngleDeg);
+    setN(sk, "femoralHeadScale", skeletal.femoralHeadScale);
+    setN(sk, "cranialLengthScale", skeletal.cranialLengthScale);
+    setN(sk, "cranialWidthScale", skeletal.cranialWidthScale);
+    setN(sk, "cranialHeightScale", skeletal.cranialHeightScale);
+    setN(sk, "facialWidthScale", skeletal.facialWidthScale);
+    setN(sk, "facialHeightScale", skeletal.facialHeightScale);
+    setN(sk, "foreheadSlopeDeg", skeletal.foreheadSlopeDeg);
+    setN(sk, "browRidgeScale", skeletal.browRidgeScale);
+    setN(sk, "chinProjectionScale", skeletal.chinProjectionScale);
+    setN(sk, "brainLengthScale", skeletal.brainLengthScale);
+    setN(sk, "brainWidthScale", skeletal.brainWidthScale);
+    setN(sk, "brainHeightScale", skeletal.brainHeightScale);
+    setN(sk, "brainVolumeScale", skeletal.brainVolumeScale);
+    setN(sk, "asymmetry", skeletal.asymmetry);
+    setN(sk, "ageYears", skeletal.ageYears);
+    documentJsonSetMember(sk, "variationSeed",
+                          num(static_cast<double>(skeletal.variationSeed)));
+    documentJsonSetMember(out, "skeletal", std::move(sk));
+
+    geojson::Value de = object();
+    setB(de, "permanentDentition", dental.permanentDentition);
+    setB(de, "primaryDentition", dental.primaryDentition);
+    setB(de, "thirdMolarsPresent", dental.thirdMolarsPresent);
+    documentJsonSetMember(
+        de, "visibleTeethMask",
+        num(static_cast<double>(dental.visibleTeethMask)));
+    setN(de, "archWidthScale", dental.archWidthScale);
+    setN(de, "toothSizeScale", dental.toothSizeScale);
+    setN(de, "spacingScale", dental.spacingScale);
+    setN(de, "rotationVariationDeg", dental.rotationVariationDeg);
+    setN(de, "overjetMm", dental.overjetMm);
+    setN(de, "overbiteMm", dental.overbiteMm);
+    documentJsonSetMember(
+        de, "variationSeed",
+        num(static_cast<double>(dental.variationSeed)));
+    documentJsonSetMember(out, "dental", std::move(de));
 
     geojson::Value bio = object();
     setN(bio, "poseActivationGain", biomechanics.poseActivationGain);
@@ -1041,6 +1126,92 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
         readN(*mo, "facialSoftness", q.facialSoftness);
         readN(*mo, "handVolume", q.handVolume);
         readN(*mo, "footVolume", q.footVolume);
+    }
+    if (const geojson::Value* sk = documentJsonMember(node, "skeletal");
+        sk && sk->isObject()) {
+        auto& q = loaded.skeletal;
+        q.applyPreset(SkeletalProfilePreset::Custom);
+        std::string presetKey;
+        SkeletalProfilePreset presetValue;
+        if (readS(*sk, "preset", presetKey) &&
+            skeletalProfilePresetFromKey(presetKey.c_str(), presetValue)) {
+            q.preset = presetValue;
+            if (presetValue != SkeletalProfilePreset::Custom)
+                q.applyPreset(presetValue);
+        }
+        readN(*sk, "robusticity", q.robusticity);
+        readN(*sk, "shoulderBreadthScale", q.shoulderBreadthScale);
+        readN(*sk, "clavicleLengthScale", q.clavicleLengthScale);
+        readN(*sk, "thoracicWidthScale", q.thoracicWidthScale);
+        readN(*sk, "thoracicDepthScale", q.thoracicDepthScale);
+        readN(*sk, "ribcageLengthScale", q.ribcageLengthScale);
+        readN(*sk, "humerusLengthScale", q.humerusLengthScale);
+        readN(*sk, "forearmLengthScale", q.forearmLengthScale);
+        readN(*sk, "handLengthScale", q.handLengthScale);
+        readN(*sk, "femurLengthScale", q.femurLengthScale);
+        readN(*sk, "tibiaLengthScale", q.tibiaLengthScale);
+        readN(*sk, "footLengthScale", q.footLengthScale);
+        readN(*sk, "pelvicWidthScale", q.pelvicWidthScale);
+        readN(*sk, "pelvicDepthScale", q.pelvicDepthScale);
+        readN(*sk, "pelvicInletApScale", q.pelvicInletApScale);
+        readN(*sk, "pelvicInletTransverseScale",
+              q.pelvicInletTransverseScale);
+        readN(*sk, "subpubicAngleDeg", q.subpubicAngleDeg);
+        readN(*sk, "iliacFlareDeg", q.iliacFlareDeg);
+        readN(*sk, "sacrumWidthScale", q.sacrumWidthScale);
+        readN(*sk, "sacrumLengthScale", q.sacrumLengthScale);
+        readN(*sk, "sacrumTiltDeg", q.sacrumTiltDeg);
+        readN(*sk, "ischialTuberositySpacingScale",
+              q.ischialTuberositySpacingScale);
+        readN(*sk, "acetabularSpacingScale", q.acetabularSpacingScale);
+        readN(*sk, "acetabularAnteversionDeg", q.acetabularAnteversionDeg);
+        readN(*sk, "femoralNeckAngleDeg", q.femoralNeckAngleDeg);
+        readN(*sk, "femoralHeadScale", q.femoralHeadScale);
+        readN(*sk, "cranialLengthScale", q.cranialLengthScale);
+        readN(*sk, "cranialWidthScale", q.cranialWidthScale);
+        readN(*sk, "cranialHeightScale", q.cranialHeightScale);
+        readN(*sk, "facialWidthScale", q.facialWidthScale);
+        readN(*sk, "facialHeightScale", q.facialHeightScale);
+        readN(*sk, "foreheadSlopeDeg", q.foreheadSlopeDeg);
+        readN(*sk, "browRidgeScale", q.browRidgeScale);
+        readN(*sk, "chinProjectionScale", q.chinProjectionScale);
+        readN(*sk, "brainLengthScale", q.brainLengthScale);
+        readN(*sk, "brainWidthScale", q.brainWidthScale);
+        readN(*sk, "brainHeightScale", q.brainHeightScale);
+        readN(*sk, "brainVolumeScale", q.brainVolumeScale);
+        readN(*sk, "asymmetry", q.asymmetry);
+        readN(*sk, "ageYears", q.ageYears);
+        double seed = static_cast<double>(q.variationSeed);
+        if (documentJsonReadNumber(*sk, "variationSeed", seed)) {
+            const double rounded = std::round(seed);
+            if (std::isfinite(rounded) && rounded >= 0.0 &&
+                rounded <= 4294967295.0)
+                q.variationSeed = static_cast<uint32_t>(rounded);
+        }
+    }
+    if (const geojson::Value* de = documentJsonMember(node, "dental");
+        de && de->isObject()) {
+        auto& q = loaded.dental;
+        readB(*de, "permanentDentition", q.permanentDentition);
+        readB(*de, "primaryDentition", q.primaryDentition);
+        readB(*de, "thirdMolarsPresent", q.thirdMolarsPresent);
+        double mask = static_cast<double>(q.visibleTeethMask);
+        if (documentJsonReadNumber(*de, "visibleTeethMask", mask) &&
+            std::isfinite(mask) && mask >= 0.0 && mask <= 4294967295.0)
+            q.visibleTeethMask = static_cast<uint32_t>(std::llround(mask));
+        readN(*de, "archWidthScale", q.archWidthScale);
+        readN(*de, "toothSizeScale", q.toothSizeScale);
+        readN(*de, "spacingScale", q.spacingScale);
+        readN(*de, "rotationVariationDeg", q.rotationVariationDeg);
+        readN(*de, "overjetMm", q.overjetMm);
+        readN(*de, "overbiteMm", q.overbiteMm);
+        double seed = static_cast<double>(q.variationSeed);
+        if (documentJsonReadNumber(*de, "variationSeed", seed)) {
+            const double rounded = std::round(seed);
+            if (std::isfinite(rounded) && rounded >= 0.0 &&
+                rounded <= 4294967295.0)
+                q.variationSeed = static_cast<uint32_t>(rounded);
+        }
     }
     auto readMap = [&](const char* key, std::map<std::string, float>& map) {
         const geojson::Value* obj = documentJsonMember(node, key);

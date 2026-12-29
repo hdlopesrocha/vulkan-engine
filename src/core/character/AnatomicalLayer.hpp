@@ -22,6 +22,12 @@ enum class AnatomicalLayer : uint32_t {
     TeethGums,
     Nails,
     HairClothing,
+    Brain,
+    DentalEnamel,
+    DentalDentin,
+    DentalPulp,
+    DentalCementum,
+    DentalLigament,
     Count
 };
 

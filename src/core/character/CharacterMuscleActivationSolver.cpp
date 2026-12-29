@@ -4,6 +4,8 @@
 #include <cmath>
 #include <map>
 
+#include <glm/gtc/quaternion.hpp>
+
 #include "src/core/character/MuscleCatalogue.hpp"
 
 namespace {
@@ -229,8 +231,34 @@ CharacterMuscleActivationSolver::resolve(
             ++resolution.explicitCount;
             continue;
         }
-        float change =
-            relativeLengthChange(muscle, restWorld, posedWorld);
+        float change = 0.0f;
+        if (!profile.skeletal.isNeutral(profile.proportions.height) &&
+            !muscle.restPath.empty()) {
+            // Warp the neutral catalogue route into the morphed skeleton rest
+            // frame so automatic activation lengths match the geometry.
+            MuscleDefinition warped = muscle;
+            const float stature = profile.proportions.height;
+            for (glm::vec3& rp : warped.restPath)
+                rp = profile.skeletal.warpPoint(rp, muscle.region,
+                                                muscle.originBone, stature);
+            const glm::vec3 restOrigin = profile.skeletal.warpPoint(
+                muscle.restPath.front(), muscle.region, muscle.originBone,
+                stature);
+            const glm::vec3 restInsertion = profile.skeletal.warpPoint(
+                muscle.restPath.back(), muscle.region, muscle.insertionBone,
+                stature);
+            warped.originLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(
+                                 muscle.originBone)]) *
+                glm::vec4(restOrigin, 1.0f));
+            warped.insertionLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(
+                                 muscle.insertionBone)]) *
+                glm::vec4(restInsertion, 1.0f));
+            change = relativeLengthChange(warped, restWorld, posedWorld);
+        } else {
+            change = relativeLengthChange(muscle, restWorld, posedWorld);
+        }
         if (std::abs(change) < 5.0e-4f) change = 0.0f;
         const float shortening = clamp01(-change * 2.2f);
         const float stretch = clamp01(change * 1.8f);

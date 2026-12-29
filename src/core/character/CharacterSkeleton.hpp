@@ -10,6 +10,7 @@
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/SkeletonBone.hpp"
 #include "src/core/character/SkeletonPose.hpp"
+#include "src/core/character/SkeletalMorphology.hpp"
 
 // Vulkan-free articulated skeleton. The default constructor builds the
 // standing 1.75 m humanoid rest hierarchy: the original 18 primary bones
@@ -19,7 +20,22 @@
 // joint types, local axes and conservative limits.
 class CharacterSkeleton {
 public:
+    // Neutral 1.75 m calibrated skeleton (backward-compatible baseline).
     CharacterSkeleton();
+    // Morphology- and stature-calibrated skeleton: joint and bone rest
+    // positions follow the centralized skeletal anthropometric profile.
+    CharacterSkeleton(const SkeletalMorphology& morphology,
+                      float statureMeters = 1.75f);
+
+    const SkeletalMorphology& morphology() const { return morphology_; }
+    float statureMeters() const { return statureMeters_; }
+    // Map a neutral calibrated 1.75 m rest point into this skeleton's rest
+    // space (matches CharacterAnatomyBuilder soft-tissue/landmark warping).
+    glm::vec3 warpNeutralRestPoint(CharacterRegion region,
+                                   const glm::vec3& neutralPoint,
+                                   CharacterBoneId bone = CharacterBoneId::Root) const;
+    glm::vec3 warpNeutralPointForBone(CharacterBoneId bone,
+                                      const glm::vec3& neutralPoint) const;
 
     const std::vector<SkeletonBone>& bones() const { return bones_; }
     const SkeletonBone* bone(CharacterBoneId id) const;
@@ -66,6 +82,9 @@ private:
                    const glm::vec3& parentRestWorldPosition,
                    const JointConstraint& joint);
 
+    void build(const SkeletalMorphology& morphology, float statureMeters);
     std::vector<SkeletonBone> bones_;
     std::array<glm::vec3, kCharacterBoneCount> restDesign_{};
+    SkeletalMorphology morphology_{};
+    float statureMeters_ = 1.75f;
 };

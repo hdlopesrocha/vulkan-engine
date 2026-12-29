@@ -49,6 +49,7 @@ struct RestBone {
     int parentEnum;  // -1 for root
     glm::vec3 worldRest;
     JointConstraint joint;
+    bool calibrated = false;  // worldRest already in neutral calibrated metres
 };
 
 }  // namespace
@@ -232,6 +233,21 @@ glm::vec3 CharacterSkeleton::calibratedRegionPoint(CharacterRegion region,
 }
 
 CharacterSkeleton::CharacterSkeleton() {
+    build(SkeletalMorphology{}, 1.75f);
+}
+
+CharacterSkeleton::CharacterSkeleton(const SkeletalMorphology& morphology,
+                                     float statureMeters) {
+    build(morphology, statureMeters);
+}
+
+void CharacterSkeleton::build(const SkeletalMorphology& morphology,
+                              float statureMeters) {
+    bones_.clear();
+    restDesign_.fill(glm::vec3(0.0f));
+    morphology_ = morphology;
+    morphology_.sanitize();
+    statureMeters_ = statureMeters;
     // Primary hierarchy (original 18 bones) keeps exact legacy rest offsets.
     JointConstraint rootJoint = unconstrained(JointType::BallAndSocket, 1.0f, 0.1f);
     JointConstraint pelvisJoint = makeJoint(
@@ -732,22 +748,170 @@ CharacterSkeleton::CharacterSkeleton() {
         {CharacterBoneId::RightToe5Distal,
          static_cast<int>(CharacterBoneId::RightToe5Middle),
          {-0.121f, 0.020f, 0.061f}, toeDistal},
+
+        // Complete adult skeleton appended identifiers (neutral calibrated space).
+        {CharacterBoneId::Coccyx, static_cast<int>(CharacterBoneId::Sacrum), {0.0f, 0.812f, -0.047f}, glidingSmall, true},
+        {CharacterBoneId::Cervical4, static_cast<int>(CharacterBoneId::Cervical3), {0.0f, 1.471f, 0.013f}, cervicalJoint, true},
+        {CharacterBoneId::Cervical5, static_cast<int>(CharacterBoneId::Cervical4), {0.0f, 1.448f, 0.011f}, cervicalJoint, true},
+        {CharacterBoneId::Cervical6, static_cast<int>(CharacterBoneId::Cervical5), {0.0f, 1.425f, 0.006f}, cervicalJoint, true},
+        {CharacterBoneId::Cervical7, static_cast<int>(CharacterBoneId::Cervical6), {0.0f, 1.402f, 0.0f}, cervicalJoint, true},
+        {CharacterBoneId::Thoracic4, static_cast<int>(CharacterBoneId::Thoracic3), {0.0f, 1.299f, -0.019f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic5, static_cast<int>(CharacterBoneId::Thoracic4), {0.0f, 1.271f, -0.024f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic6, static_cast<int>(CharacterBoneId::Thoracic5), {0.0f, 1.243f, -0.028f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic7, static_cast<int>(CharacterBoneId::Thoracic6), {0.0f, 1.215f, -0.030f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic8, static_cast<int>(CharacterBoneId::Thoracic7), {0.0f, 1.187f, -0.030f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic9, static_cast<int>(CharacterBoneId::Thoracic8), {0.0f, 1.159f, -0.028f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic10, static_cast<int>(CharacterBoneId::Thoracic9), {0.0f, 1.131f, -0.024f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic11, static_cast<int>(CharacterBoneId::Thoracic10), {0.0f, 1.103f, -0.018f}, thoracicJoint, true},
+        {CharacterBoneId::Thoracic12, static_cast<int>(CharacterBoneId::Thoracic11), {0.0f, 1.075f, -0.011f}, thoracicJoint, true},
+        {CharacterBoneId::Lumbar4, static_cast<int>(CharacterBoneId::Lumbar3), {0.0f, 0.975f, 0.014f}, lumbarJoint, true},
+        {CharacterBoneId::Lumbar5, static_cast<int>(CharacterBoneId::Lumbar4), {0.0f, 0.945f, 0.009f}, lumbarJoint, true},
+        {CharacterBoneId::LeftRib1, static_cast<int>(CharacterBoneId::Thoracic1), {0.022f, 1.377f, -0.020f}, ribJoint, true},
+        {CharacterBoneId::LeftRib2, static_cast<int>(CharacterBoneId::Thoracic2), {0.022f, 1.349f, -0.026f}, ribJoint, true},
+        {CharacterBoneId::LeftRib3, static_cast<int>(CharacterBoneId::Thoracic3), {0.022f, 1.321f, -0.033f}, ribJoint, true},
+        {CharacterBoneId::LeftRib4, static_cast<int>(CharacterBoneId::Thoracic4), {0.022f, 1.293f, -0.039f}, ribJoint, true},
+        {CharacterBoneId::LeftRib5, static_cast<int>(CharacterBoneId::Thoracic5), {0.022f, 1.265f, -0.044f}, ribJoint, true},
+        {CharacterBoneId::LeftRib6, static_cast<int>(CharacterBoneId::Thoracic6), {0.022f, 1.237f, -0.048f}, ribJoint, true},
+        {CharacterBoneId::LeftRib7, static_cast<int>(CharacterBoneId::Thoracic7), {0.022f, 1.209f, -0.050f}, ribJoint, true},
+        {CharacterBoneId::LeftRib8, static_cast<int>(CharacterBoneId::Thoracic8), {0.022f, 1.181f, -0.050f}, ribJoint, true},
+        {CharacterBoneId::LeftRib9, static_cast<int>(CharacterBoneId::Thoracic9), {0.022f, 1.153f, -0.048f}, ribJoint, true},
+        {CharacterBoneId::LeftRib10, static_cast<int>(CharacterBoneId::Thoracic10), {0.022f, 1.125f, -0.044f}, ribJoint, true},
+        {CharacterBoneId::LeftRib11, static_cast<int>(CharacterBoneId::Thoracic11), {0.022f, 1.097f, -0.038f}, ribJoint, true},
+        {CharacterBoneId::LeftRib12, static_cast<int>(CharacterBoneId::Thoracic12), {0.022f, 1.069f, -0.031f}, ribJoint, true},
+        {CharacterBoneId::RightRib1, static_cast<int>(CharacterBoneId::Thoracic1), {-0.022f, 1.377f, -0.020f}, ribJoint, true},
+        {CharacterBoneId::RightRib2, static_cast<int>(CharacterBoneId::Thoracic2), {-0.022f, 1.349f, -0.026f}, ribJoint, true},
+        {CharacterBoneId::RightRib3, static_cast<int>(CharacterBoneId::Thoracic3), {-0.022f, 1.321f, -0.033f}, ribJoint, true},
+        {CharacterBoneId::RightRib4, static_cast<int>(CharacterBoneId::Thoracic4), {-0.022f, 1.293f, -0.039f}, ribJoint, true},
+        {CharacterBoneId::RightRib5, static_cast<int>(CharacterBoneId::Thoracic5), {-0.022f, 1.265f, -0.044f}, ribJoint, true},
+        {CharacterBoneId::RightRib6, static_cast<int>(CharacterBoneId::Thoracic6), {-0.022f, 1.237f, -0.048f}, ribJoint, true},
+        {CharacterBoneId::RightRib7, static_cast<int>(CharacterBoneId::Thoracic7), {-0.022f, 1.209f, -0.050f}, ribJoint, true},
+        {CharacterBoneId::RightRib8, static_cast<int>(CharacterBoneId::Thoracic8), {-0.022f, 1.181f, -0.050f}, ribJoint, true},
+        {CharacterBoneId::RightRib9, static_cast<int>(CharacterBoneId::Thoracic9), {-0.022f, 1.153f, -0.048f}, ribJoint, true},
+        {CharacterBoneId::RightRib10, static_cast<int>(CharacterBoneId::Thoracic10), {-0.022f, 1.125f, -0.044f}, ribJoint, true},
+        {CharacterBoneId::RightRib11, static_cast<int>(CharacterBoneId::Thoracic11), {-0.022f, 1.097f, -0.038f}, ribJoint, true},
+        {CharacterBoneId::RightRib12, static_cast<int>(CharacterBoneId::Thoracic12), {-0.022f, 1.069f, -0.031f}, ribJoint, true},
+        {CharacterBoneId::Frontal, static_cast<int>(CharacterBoneId::Skull), {0.0f, 1.652f, 0.058f}, skullJoint, true},
+        {CharacterBoneId::LeftParietal, static_cast<int>(CharacterBoneId::Skull), {0.045f, 1.66f, -0.004f}, skullJoint, true},
+        {CharacterBoneId::RightParietal, static_cast<int>(CharacterBoneId::Skull), {-0.045f, 1.66f, -0.004f}, skullJoint, true},
+        {CharacterBoneId::Occipital, static_cast<int>(CharacterBoneId::Skull), {0.0f, 1.625f, -0.062f}, skullJoint, true},
+        {CharacterBoneId::LeftTemporal, static_cast<int>(CharacterBoneId::Skull), {0.056f, 1.616f, 0.004f}, skullJoint, true},
+        {CharacterBoneId::RightTemporal, static_cast<int>(CharacterBoneId::Skull), {-0.056f, 1.616f, 0.004f}, skullJoint, true},
+        {CharacterBoneId::Sphenoid, static_cast<int>(CharacterBoneId::Skull), {0.0f, 1.622f, 0.02f}, skullJoint, true},
+        {CharacterBoneId::Ethmoid, static_cast<int>(CharacterBoneId::Skull), {0.0f, 1.638f, 0.044f}, skullJoint, true},
+        {CharacterBoneId::LeftZygomatic, static_cast<int>(CharacterBoneId::Skull), {0.05f, 1.615f, 0.058f}, skullJoint, true},
+        {CharacterBoneId::RightZygomatic, static_cast<int>(CharacterBoneId::Skull), {-0.05f, 1.615f, 0.058f}, skullJoint, true},
+        {CharacterBoneId::LeftMaxilla, static_cast<int>(CharacterBoneId::Skull), {0.027f, 1.583f, 0.058f}, skullJoint, true},
+        {CharacterBoneId::RightMaxilla, static_cast<int>(CharacterBoneId::Skull), {-0.027f, 1.583f, 0.058f}, skullJoint, true},
+        {CharacterBoneId::LeftNasal, static_cast<int>(CharacterBoneId::Skull), {0.008f, 1.636f, 0.09f}, skullJoint, true},
+        {CharacterBoneId::RightNasal, static_cast<int>(CharacterBoneId::Skull), {-0.008f, 1.636f, 0.09f}, skullJoint, true},
+        {CharacterBoneId::LeftLacrimal, static_cast<int>(CharacterBoneId::Skull), {0.02f, 1.624f, 0.078f}, skullJoint, true},
+        {CharacterBoneId::RightLacrimal, static_cast<int>(CharacterBoneId::Skull), {-0.02f, 1.624f, 0.078f}, skullJoint, true},
+        {CharacterBoneId::LeftPalatine, static_cast<int>(CharacterBoneId::Skull), {0.019f, 1.594f, 0.038f}, skullJoint, true},
+        {CharacterBoneId::RightPalatine, static_cast<int>(CharacterBoneId::Skull), {-0.019f, 1.594f, 0.038f}, skullJoint, true},
+        {CharacterBoneId::LeftInferiorNasalConcha, static_cast<int>(CharacterBoneId::Skull), {0.015f, 1.6f, 0.068f}, skullJoint, true},
+        {CharacterBoneId::RightInferiorNasalConcha, static_cast<int>(CharacterBoneId::Skull), {-0.015f, 1.6f, 0.068f}, skullJoint, true},
+        {CharacterBoneId::Vomer, static_cast<int>(CharacterBoneId::Skull), {0.0f, 1.604f, 0.066f}, skullJoint, true},
+        {CharacterBoneId::Hyoid, static_cast<int>(CharacterBoneId::Neck), {0.0f, 1.512f, 0.036f}, glidingSmall, true},
+        {CharacterBoneId::LeftMalleus, static_cast<int>(CharacterBoneId::LeftTemporal), {0.061f, 1.612f, -0.004f}, glidingSmall, true},
+        {CharacterBoneId::LeftIncus, static_cast<int>(CharacterBoneId::LeftTemporal), {0.064f, 1.616f, -0.012f}, glidingSmall, true},
+        {CharacterBoneId::LeftStapes, static_cast<int>(CharacterBoneId::LeftTemporal), {0.066f, 1.611f, -0.02f}, glidingSmall, true},
+        {CharacterBoneId::RightMalleus, static_cast<int>(CharacterBoneId::RightTemporal), {-0.061f, 1.612f, -0.004f}, glidingSmall, true},
+        {CharacterBoneId::RightIncus, static_cast<int>(CharacterBoneId::RightTemporal), {-0.064f, 1.616f, -0.012f}, glidingSmall, true},
+        {CharacterBoneId::RightStapes, static_cast<int>(CharacterBoneId::RightTemporal), {-0.066f, 1.611f, -0.02f}, glidingSmall, true},
+        {CharacterBoneId::LeftIlium, static_cast<int>(CharacterBoneId::Pelvis), {0.086f, 0.952f, -0.012f}, glidingSmall, true},
+        {CharacterBoneId::RightIlium, static_cast<int>(CharacterBoneId::Pelvis), {-0.086f, 0.952f, -0.012f}, glidingSmall, true},
+        {CharacterBoneId::LeftIschium, static_cast<int>(CharacterBoneId::Pelvis), {0.06f, 0.866f, -0.028f}, glidingSmall, true},
+        {CharacterBoneId::RightIschium, static_cast<int>(CharacterBoneId::Pelvis), {-0.06f, 0.866f, -0.028f}, glidingSmall, true},
+        {CharacterBoneId::LeftPubis, static_cast<int>(CharacterBoneId::Pelvis), {0.025f, 0.884f, 0.042f}, glidingSmall, true},
+        {CharacterBoneId::RightPubis, static_cast<int>(CharacterBoneId::Pelvis), {-0.025f, 0.884f, 0.042f}, glidingSmall, true},
+        {CharacterBoneId::LeftScaphoid, static_cast<int>(CharacterBoneId::LeftCarpals), {0.207f, 0.81f, 0.003f}, carpalJoint, true},
+        {CharacterBoneId::LeftLunate, static_cast<int>(CharacterBoneId::LeftCarpals), {0.193f, 0.807f, 0.004f}, carpalJoint, true},
+        {CharacterBoneId::LeftTriquetrum, static_cast<int>(CharacterBoneId::LeftCarpals), {0.18f, 0.806f, -0.002f}, carpalJoint, true},
+        {CharacterBoneId::LeftPisiform, static_cast<int>(CharacterBoneId::LeftCarpals), {0.177f, 0.801f, -0.011f}, carpalJoint, true},
+        {CharacterBoneId::LeftTrapezium, static_cast<int>(CharacterBoneId::LeftCarpals), {0.214f, 0.79f, 0.005f}, carpalJoint, true},
+        {CharacterBoneId::LeftTrapezoid, static_cast<int>(CharacterBoneId::LeftCarpals), {0.201f, 0.788f, 0.006f}, carpalJoint, true},
+        {CharacterBoneId::LeftCapitate, static_cast<int>(CharacterBoneId::LeftCarpals), {0.187f, 0.786f, 0.004f}, carpalJoint, true},
+        {CharacterBoneId::LeftHamate, static_cast<int>(CharacterBoneId::LeftCarpals), {0.173f, 0.789f, 0.0f}, carpalJoint, true},
+        {CharacterBoneId::RightScaphoid, static_cast<int>(CharacterBoneId::RightCarpals), {-0.207f, 0.81f, 0.003f}, carpalJoint, true},
+        {CharacterBoneId::RightLunate, static_cast<int>(CharacterBoneId::RightCarpals), {-0.193f, 0.807f, 0.004f}, carpalJoint, true},
+        {CharacterBoneId::RightTriquetrum, static_cast<int>(CharacterBoneId::RightCarpals), {-0.18f, 0.806f, -0.002f}, carpalJoint, true},
+        {CharacterBoneId::RightPisiform, static_cast<int>(CharacterBoneId::RightCarpals), {-0.177f, 0.801f, -0.011f}, carpalJoint, true},
+        {CharacterBoneId::RightTrapezium, static_cast<int>(CharacterBoneId::RightCarpals), {-0.214f, 0.79f, 0.005f}, carpalJoint, true},
+        {CharacterBoneId::RightTrapezoid, static_cast<int>(CharacterBoneId::RightCarpals), {-0.201f, 0.788f, 0.006f}, carpalJoint, true},
+        {CharacterBoneId::RightCapitate, static_cast<int>(CharacterBoneId::RightCarpals), {-0.187f, 0.786f, 0.004f}, carpalJoint, true},
+        {CharacterBoneId::RightHamate, static_cast<int>(CharacterBoneId::RightCarpals), {-0.173f, 0.789f, 0.0f}, carpalJoint, true},
+        {CharacterBoneId::LeftTalus, static_cast<int>(CharacterBoneId::LeftTarsals), {0.0848f, 0.060f, -0.010f}, tarsalJoint, true},
+        {CharacterBoneId::LeftCalcaneus, static_cast<int>(CharacterBoneId::LeftTarsals), {0.0848f, 0.032f, -0.046f}, tarsalJoint, true},
+        {CharacterBoneId::LeftNavicular, static_cast<int>(CharacterBoneId::LeftTarsals), {0.078f, 0.048f, 0.002f}, tarsalJoint, true},
+        {CharacterBoneId::LeftCuboid, static_cast<int>(CharacterBoneId::LeftTarsals), {0.100f, 0.043f, 0.000f}, tarsalJoint, true},
+        {CharacterBoneId::LeftMedialCuneiform, static_cast<int>(CharacterBoneId::LeftTarsals), {0.062f, 0.044f, 0.010f}, tarsalJoint, true},
+        {CharacterBoneId::LeftIntermediateCuneiform, static_cast<int>(CharacterBoneId::LeftTarsals), {0.076f, 0.043f, 0.010f}, tarsalJoint, true},
+        {CharacterBoneId::LeftLateralCuneiform, static_cast<int>(CharacterBoneId::LeftTarsals), {0.090f, 0.042f, 0.006f}, tarsalJoint, true},
+        {CharacterBoneId::RightTalus, static_cast<int>(CharacterBoneId::RightTarsals), {-0.0848f, 0.060f, -0.010f}, tarsalJoint, true},
+        {CharacterBoneId::RightCalcaneus, static_cast<int>(CharacterBoneId::RightTarsals), {-0.0848f, 0.032f, -0.046f}, tarsalJoint, true},
+        {CharacterBoneId::RightNavicular, static_cast<int>(CharacterBoneId::RightTarsals), {-0.078f, 0.048f, 0.002f}, tarsalJoint, true},
+        {CharacterBoneId::RightCuboid, static_cast<int>(CharacterBoneId::RightTarsals), {-0.100f, 0.043f, 0.000f}, tarsalJoint, true},
+        {CharacterBoneId::RightMedialCuneiform, static_cast<int>(CharacterBoneId::RightTarsals), {-0.062f, 0.044f, 0.010f}, tarsalJoint, true},
+        {CharacterBoneId::RightIntermediateCuneiform, static_cast<int>(CharacterBoneId::RightTarsals), {-0.076f, 0.043f, 0.010f}, tarsalJoint, true},
+        {CharacterBoneId::RightLateralCuneiform, static_cast<int>(CharacterBoneId::RightTarsals), {-0.090f, 0.042f, 0.006f}, tarsalJoint, true},
     };
     static_assert(sizeof(table) / sizeof(table[0]) == kCharacterBoneCount,
                   "Skeleton rest table must cover every CharacterBoneId");
 
     std::array<glm::vec3, kCharacterBoneCount> worldRest{};
+    // Anatomical neutral centers for the legacy spine/mandible anchors so
+    // the complete column is ordered C1 (superior) to L5 (inferior) with a
+    // neutral sagittal curvature. Other legacy bones keep their calibrated
+    // design positions bit-for-bit.
+    const auto neutralOverride = [](CharacterBoneId bone,
+                                    const glm::vec3& fallback) -> glm::vec3 {
+        switch (bone) {
+            case CharacterBoneId::Cervical1: return {0.0f, 1.541f, 0.004f};
+            case CharacterBoneId::Cervical2: return {0.0f, 1.517f, 0.008f};
+            case CharacterBoneId::Cervical3: return {0.0f, 1.494f, 0.011f};
+            case CharacterBoneId::Cervical4: return {0.0f, 1.471f, 0.013f};
+            case CharacterBoneId::Cervical5: return {0.0f, 1.448f, 0.011f};
+            case CharacterBoneId::Cervical6: return {0.0f, 1.425f, 0.006f};
+            case CharacterBoneId::Cervical7: return {0.0f, 1.402f, 0.000f};
+            case CharacterBoneId::Thoracic1: return {0.0f, 1.383f, 0.000f};
+            case CharacterBoneId::Thoracic2: return {0.0f, 1.355f, -0.006f};
+            case CharacterBoneId::Thoracic3: return {0.0f, 1.327f, -0.013f};
+            case CharacterBoneId::Thoracic4: return {0.0f, 1.299f, -0.019f};
+            case CharacterBoneId::Thoracic5: return {0.0f, 1.271f, -0.024f};
+            case CharacterBoneId::Thoracic6: return {0.0f, 1.243f, -0.028f};
+            case CharacterBoneId::Thoracic7: return {0.0f, 1.215f, -0.030f};
+            case CharacterBoneId::Thoracic8: return {0.0f, 1.187f, -0.030f};
+            case CharacterBoneId::Thoracic9: return {0.0f, 1.159f, -0.028f};
+            case CharacterBoneId::Thoracic10: return {0.0f, 1.131f, -0.024f};
+            case CharacterBoneId::Thoracic11: return {0.0f, 1.103f, -0.018f};
+            case CharacterBoneId::Thoracic12: return {0.0f, 1.075f, -0.011f};
+            case CharacterBoneId::Lumbar1: return {0.0f, 1.065f, 0.004f};
+            case CharacterBoneId::Lumbar2: return {0.0f, 1.035f, 0.011f};
+            case CharacterBoneId::Lumbar3: return {0.0f, 1.005f, 0.015f};
+            case CharacterBoneId::Lumbar4: return {0.0f, 0.975f, 0.014f};
+            case CharacterBoneId::Lumbar5: return {0.0f, 0.945f, 0.009f};
+            case CharacterBoneId::Mandible: return {0.0f, 1.598f, 0.018f};
+            default: return fallback;
+        }
+    };
     for (const RestBone& entry : table) {
         const size_t index = static_cast<size_t>(entry.id);
         const glm::vec3 parentPos = entry.parentEnum >= 0
             ? worldRest[static_cast<size_t>(entry.parentEnum)]
             : glm::vec3(0.0f);
-        const glm::vec3 calibrated =
-            calibratedRestPoint(entry.id, entry.worldRest);
-        addBoneAt(entry.id, entry.parentEnum, calibrated, parentPos,
+        const glm::vec3 calibrated = entry.calibrated
+            ? entry.worldRest
+            : calibratedRestPoint(entry.id, entry.worldRest);
+        const glm::vec3 neutral = entry.calibrated
+            ? calibrated
+            : neutralOverride(entry.id, calibrated);
+        const glm::vec3 morphed = morphology_.warpPointForBone(
+            entry.id, neutral, statureMeters_);
+        addBoneAt(entry.id, entry.parentEnum, morphed, parentPos,
                   entry.joint);
-        worldRest[index] = calibrated;
-        restDesign_[index] = entry.worldRest;
+        worldRest[index] = morphed;
+        restDesign_[index] = entry.calibrated ? entry.worldRest
+                                              : entry.worldRest;
     }
 }
 
@@ -902,4 +1066,15 @@ glm::vec3 CharacterSkeleton::boneRestWorldPosition(CharacterBoneId id) const {
 
 glm::vec3 CharacterSkeleton::designBoneRestPosition(CharacterBoneId id) const {
     return restDesign_[static_cast<size_t>(id)];
+}
+
+glm::vec3 CharacterSkeleton::warpNeutralRestPoint(
+    CharacterRegion region, const glm::vec3& neutralPoint,
+    CharacterBoneId bone) const {
+    return morphology_.warpPoint(neutralPoint, region, bone, statureMeters_);
+}
+
+glm::vec3 CharacterSkeleton::warpNeutralPointForBone(
+    CharacterBoneId bone, const glm::vec3& neutralPoint) const {
+    return morphology_.warpPointForBone(bone, neutralPoint, statureMeters_);
 }

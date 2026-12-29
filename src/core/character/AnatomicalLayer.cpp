@@ -23,6 +23,12 @@ const char* anatomicalLayerKey(AnatomicalLayer layer) {
         case AnatomicalLayer::TeethGums: return "layer.teeth_gums";
         case AnatomicalLayer::Nails: return "layer.nails";
         case AnatomicalLayer::HairClothing: return "layer.hair_clothing";
+        case AnatomicalLayer::Brain: return "layer.brain";
+        case AnatomicalLayer::DentalEnamel: return "layer.dental.enamel";
+        case AnatomicalLayer::DentalDentin: return "layer.dental.dentin";
+        case AnatomicalLayer::DentalPulp: return "layer.dental.pulp";
+        case AnatomicalLayer::DentalCementum: return "layer.dental.cementum";
+        case AnatomicalLayer::DentalLigament: return "layer.dental.ligament";
         case AnatomicalLayer::Count: break;
     }
     return "layer.unknown";
@@ -46,6 +52,12 @@ const char* anatomicalLayerDisplayName(AnatomicalLayer layer) {
         case AnatomicalLayer::TeethGums: return "Teeth / Gums";
         case AnatomicalLayer::Nails: return "Nails";
         case AnatomicalLayer::HairClothing: return "Hair / Clothing";
+        case AnatomicalLayer::Brain: return "Brain";
+        case AnatomicalLayer::DentalEnamel: return "Dental Enamel";
+        case AnatomicalLayer::DentalDentin: return "Dental Dentin";
+        case AnatomicalLayer::DentalPulp: return "Dental Pulp";
+        case AnatomicalLayer::DentalCementum: return "Dental Cementum";
+        case AnatomicalLayer::DentalLigament: return "Periodontal Ligament";
         case AnatomicalLayer::Count: break;
     }
     return "Unknown";

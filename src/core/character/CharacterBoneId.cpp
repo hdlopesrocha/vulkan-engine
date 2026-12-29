@@ -143,7 +143,112 @@ const BoneNameEntry kBoneNames[] = {
     {"skeleton.leg.right.toe5.proximal", "Right Toe 5 Proximal"},
     {"skeleton.leg.right.toe5.middle", "Right Toe 5 Middle"},
     {"skeleton.leg.right.toe5.distal", "Right Toe 5 Distal"},
+    {"skeleton.spine.coccyx", "Coccyx"},
+    {"skeleton.spine.cervical.4", "Cervical 4"},
+    {"skeleton.spine.cervical.5", "Cervical 5"},
+    {"skeleton.spine.cervical.6", "Cervical 6"},
+    {"skeleton.spine.cervical.7", "Cervical 7"},
+    {"skeleton.spine.thoracic.4", "Thoracic 4"},
+    {"skeleton.spine.thoracic.5", "Thoracic 5"},
+    {"skeleton.spine.thoracic.6", "Thoracic 6"},
+    {"skeleton.spine.thoracic.7", "Thoracic 7"},
+    {"skeleton.spine.thoracic.8", "Thoracic 8"},
+    {"skeleton.spine.thoracic.9", "Thoracic 9"},
+    {"skeleton.spine.thoracic.10", "Thoracic 10"},
+    {"skeleton.spine.thoracic.11", "Thoracic 11"},
+    {"skeleton.spine.thoracic.12", "Thoracic 12"},
+    {"skeleton.spine.lumbar.4", "Lumbar 4"},
+    {"skeleton.spine.lumbar.5", "Lumbar 5"},
+    {"skeleton.ribs.left.1", "Left Rib 1"},
+    {"skeleton.ribs.left.2", "Left Rib 2"},
+    {"skeleton.ribs.left.3", "Left Rib 3"},
+    {"skeleton.ribs.left.4", "Left Rib 4"},
+    {"skeleton.ribs.left.5", "Left Rib 5"},
+    {"skeleton.ribs.left.6", "Left Rib 6"},
+    {"skeleton.ribs.left.7", "Left Rib 7"},
+    {"skeleton.ribs.left.8", "Left Rib 8"},
+    {"skeleton.ribs.left.9", "Left Rib 9"},
+    {"skeleton.ribs.left.10", "Left Rib 10"},
+    {"skeleton.ribs.left.11", "Left Rib 11"},
+    {"skeleton.ribs.left.12", "Left Rib 12"},
+    {"skeleton.ribs.right.1", "Right Rib 1"},
+    {"skeleton.ribs.right.2", "Right Rib 2"},
+    {"skeleton.ribs.right.3", "Right Rib 3"},
+    {"skeleton.ribs.right.4", "Right Rib 4"},
+    {"skeleton.ribs.right.5", "Right Rib 5"},
+    {"skeleton.ribs.right.6", "Right Rib 6"},
+    {"skeleton.ribs.right.7", "Right Rib 7"},
+    {"skeleton.ribs.right.8", "Right Rib 8"},
+    {"skeleton.ribs.right.9", "Right Rib 9"},
+    {"skeleton.ribs.right.10", "Right Rib 10"},
+    {"skeleton.ribs.right.11", "Right Rib 11"},
+    {"skeleton.ribs.right.12", "Right Rib 12"},
+    {"skeleton.skull.frontal", "Frontal Bone"},
+    {"skeleton.skull.parietal.left", "Left Parietal Bone"},
+    {"skeleton.skull.parietal.right", "Right Parietal Bone"},
+    {"skeleton.skull.occipital", "Occipital Bone"},
+    {"skeleton.skull.temporal.left", "Left Temporal Bone"},
+    {"skeleton.skull.temporal.right", "Right Temporal Bone"},
+    {"skeleton.skull.sphenoid", "Sphenoid Bone"},
+    {"skeleton.skull.ethmoid", "Ethmoid Bone"},
+    {"skeleton.skull.zygomatic.left", "Left Zygomatic Bone"},
+    {"skeleton.skull.zygomatic.right", "Right Zygomatic Bone"},
+    {"skeleton.skull.maxilla.left", "Left Maxilla"},
+    {"skeleton.skull.maxilla.right", "Right Maxilla"},
+    {"skeleton.skull.nasal.left", "Left Nasal Bone"},
+    {"skeleton.skull.nasal.right", "Right Nasal Bone"},
+    {"skeleton.skull.lacrimal.left", "Left Lacrimal Bone"},
+    {"skeleton.skull.lacrimal.right", "Right Lacrimal Bone"},
+    {"skeleton.skull.palatine.left", "Left Palatine Bone"},
+    {"skeleton.skull.palatine.right", "Right Palatine Bone"},
+    {"skeleton.skull.inferior-concha.left", "Left Inferior Nasal Concha"},
+    {"skeleton.skull.inferior-concha.right", "Right Inferior Nasal Concha"},
+    {"skeleton.skull.vomer", "Vomer"},
+    {"skeleton.hyoid", "Hyoid Bone"},
+    {"skeleton.ear.malleus.left", "Left Malleus"},
+    {"skeleton.ear.incus.left", "Left Incus"},
+    {"skeleton.ear.stapes.left", "Left Stapes"},
+    {"skeleton.ear.malleus.right", "Right Malleus"},
+    {"skeleton.ear.incus.right", "Right Incus"},
+    {"skeleton.ear.stapes.right", "Right Stapes"},
+    {"skeleton.pelvis.ilium.left", "Left Ilium"},
+    {"skeleton.pelvis.ilium.right", "Right Ilium"},
+    {"skeleton.pelvis.ischium.left", "Left Ischium"},
+    {"skeleton.pelvis.ischium.right", "Right Ischium"},
+    {"skeleton.pelvis.pubis.left", "Left Pubis"},
+    {"skeleton.pelvis.pubis.right", "Right Pubis"},
+    {"skeleton.hand.left.scaphoid", "Left Scaphoid"},
+    {"skeleton.hand.left.lunate", "Left Lunate"},
+    {"skeleton.hand.left.triquetrum", "Left Triquetrum"},
+    {"skeleton.hand.left.pisiform", "Left Pisiform"},
+    {"skeleton.hand.left.trapezium", "Left Trapezium"},
+    {"skeleton.hand.left.trapezoid", "Left Trapezoid"},
+    {"skeleton.hand.left.capitate", "Left Capitate"},
+    {"skeleton.hand.left.hamate", "Left Hamate"},
+    {"skeleton.hand.right.scaphoid", "Right Scaphoid"},
+    {"skeleton.hand.right.lunate", "Right Lunate"},
+    {"skeleton.hand.right.triquetrum", "Right Triquetrum"},
+    {"skeleton.hand.right.pisiform", "Right Pisiform"},
+    {"skeleton.hand.right.trapezium", "Right Trapezium"},
+    {"skeleton.hand.right.trapezoid", "Right Trapezoid"},
+    {"skeleton.hand.right.capitate", "Right Capitate"},
+    {"skeleton.hand.right.hamate", "Right Hamate"},
+    {"skeleton.foot.left.talus", "Left Talus"},
+    {"skeleton.foot.left.calcaneus", "Left Calcaneus"},
+    {"skeleton.foot.left.navicular", "Left Navicular"},
+    {"skeleton.foot.left.cuboid", "Left Cuboid"},
+    {"skeleton.foot.left.medialcuneiform", "Left Medial Cuneiform"},
+    {"skeleton.foot.left.intermediatecuneiform", "Left Intermediate Cuneiform"},
+    {"skeleton.foot.left.lateralcuneiform", "Left Lateral Cuneiform"},
+    {"skeleton.foot.right.talus", "Right Talus"},
+    {"skeleton.foot.right.calcaneus", "Right Calcaneus"},
+    {"skeleton.foot.right.navicular", "Right Navicular"},
+    {"skeleton.foot.right.cuboid", "Right Cuboid"},
+    {"skeleton.foot.right.medialcuneiform", "Right Medial Cuneiform"},
+    {"skeleton.foot.right.intermediatecuneiform", "Right Intermediate Cuneiform"},
+    {"skeleton.foot.right.lateralcuneiform", "Right Lateral Cuneiform"},
 };
+
 
 static_assert(sizeof(kBoneNames) / sizeof(kBoneNames[0]) ==
                   kCharacterBoneCount,
@@ -233,6 +338,47 @@ bool characterBoneIsLeft(CharacterBoneId bone) {
         case CharacterBoneId::LeftToe5Proximal:
         case CharacterBoneId::LeftToe5Middle:
         case CharacterBoneId::LeftToe5Distal:
+        case CharacterBoneId::LeftRib1:
+        case CharacterBoneId::LeftRib2:
+        case CharacterBoneId::LeftRib3:
+        case CharacterBoneId::LeftRib4:
+        case CharacterBoneId::LeftRib5:
+        case CharacterBoneId::LeftRib6:
+        case CharacterBoneId::LeftRib7:
+        case CharacterBoneId::LeftRib8:
+        case CharacterBoneId::LeftRib9:
+        case CharacterBoneId::LeftRib10:
+        case CharacterBoneId::LeftRib11:
+        case CharacterBoneId::LeftRib12:
+        case CharacterBoneId::LeftParietal:
+        case CharacterBoneId::LeftTemporal:
+        case CharacterBoneId::LeftZygomatic:
+        case CharacterBoneId::LeftMaxilla:
+        case CharacterBoneId::LeftNasal:
+        case CharacterBoneId::LeftLacrimal:
+        case CharacterBoneId::LeftPalatine:
+        case CharacterBoneId::LeftInferiorNasalConcha:
+        case CharacterBoneId::LeftMalleus:
+        case CharacterBoneId::LeftIncus:
+        case CharacterBoneId::LeftStapes:
+        case CharacterBoneId::LeftIlium:
+        case CharacterBoneId::LeftIschium:
+        case CharacterBoneId::LeftPubis:
+        case CharacterBoneId::LeftScaphoid:
+        case CharacterBoneId::LeftLunate:
+        case CharacterBoneId::LeftTriquetrum:
+        case CharacterBoneId::LeftPisiform:
+        case CharacterBoneId::LeftTrapezium:
+        case CharacterBoneId::LeftTrapezoid:
+        case CharacterBoneId::LeftCapitate:
+        case CharacterBoneId::LeftHamate:
+        case CharacterBoneId::LeftTalus:
+        case CharacterBoneId::LeftCalcaneus:
+        case CharacterBoneId::LeftNavicular:
+        case CharacterBoneId::LeftCuboid:
+        case CharacterBoneId::LeftMedialCuneiform:
+        case CharacterBoneId::LeftIntermediateCuneiform:
+        case CharacterBoneId::LeftLateralCuneiform:
             return true;
         default:
             return false;

@@ -129,13 +129,21 @@ void BiomechanicalPoseSolver::applyCoupledDetailMotion(
     };
     distribute(CharacterBoneId::Spine,
                {CharacterBoneId::Lumbar1, CharacterBoneId::Lumbar2,
-                CharacterBoneId::Lumbar3}, 0.14f);
+                CharacterBoneId::Lumbar3, CharacterBoneId::Lumbar4,
+                CharacterBoneId::Lumbar5}, 0.14f);
     distribute(CharacterBoneId::Chest,
                {CharacterBoneId::Thoracic1, CharacterBoneId::Thoracic2,
-                CharacterBoneId::Thoracic3}, 0.12f);
+                CharacterBoneId::Thoracic3, CharacterBoneId::Thoracic4,
+                CharacterBoneId::Thoracic5, CharacterBoneId::Thoracic6,
+                CharacterBoneId::Thoracic7, CharacterBoneId::Thoracic8,
+                CharacterBoneId::Thoracic9, CharacterBoneId::Thoracic10,
+                CharacterBoneId::Thoracic11, CharacterBoneId::Thoracic12},
+               0.12f);
     distribute(CharacterBoneId::Neck,
                {CharacterBoneId::Cervical1, CharacterBoneId::Cervical2,
-                CharacterBoneId::Cervical3}, 0.16f);
+                CharacterBoneId::Cervical3, CharacterBoneId::Cervical4,
+                CharacterBoneId::Cervical5, CharacterBoneId::Cervical6,
+                CharacterBoneId::Cervical7}, 0.16f);
 
     // Forearm pronation/supination: wrist local-Y twist drives radius and
     // ulna pivot rotation so the detailed forearm bones follow the hand.

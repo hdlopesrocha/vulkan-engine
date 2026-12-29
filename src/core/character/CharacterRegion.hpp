@@ -63,6 +63,8 @@ const char* characterRegionId(CharacterRegion region);
 const char* characterRegionDisplayName(CharacterRegion region);
 bool characterRegionFromId(const char* id, CharacterRegion& out);
 CharacterBoneId characterRegionBone(CharacterRegion region);
+// Deterministic region assignment for every stable bone identifier.
+CharacterRegion characterRegionForBone(CharacterBoneId bone);
 bool characterRegionIsLeft(CharacterRegion region);
 bool characterRegionIsFacial(CharacterRegion region);
 bool characterRegionIsHandDigit(CharacterRegion region);

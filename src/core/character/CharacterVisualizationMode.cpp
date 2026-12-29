@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "src/core/character/CharacterBoneId.hpp"
+
 namespace {
 
 constexpr uint32_t kSurfaceMask =
@@ -9,6 +11,7 @@ constexpr uint32_t kSurfaceMask =
     anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
     anatomicalLayerBit(AnatomicalLayer::Eye) |
     anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+    anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
     anatomicalLayerBit(AnatomicalLayer::Nails) |
     anatomicalLayerBit(AnatomicalLayer::HairClothing);
 
@@ -18,7 +21,17 @@ constexpr uint32_t kFacialMask =
     anatomicalLayerBit(AnatomicalLayer::FacialFatCartilage) |
     anatomicalLayerBit(AnatomicalLayer::Eye) |
     anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+    anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
     anatomicalLayerBit(AnatomicalLayer::Nails);
+
+constexpr uint32_t kDentalMask =
+    anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+    anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+    anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+    anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+    anatomicalLayerBit(AnatomicalLayer::DentalLigament) |
+    anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+    anatomicalLayerBit(AnatomicalLayer::Bone);
 
 constexpr uint32_t kExtremityMask = kSurfaceMask |
     anatomicalLayerBit(AnatomicalLayer::Muscle) |
@@ -66,6 +79,25 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
             return "skin-sss";
         case CharacterVisualizationMode::SkinRegions:
             return "skin-regions";
+        case CharacterVisualizationMode::Dentition: return "dentition";
+        case CharacterVisualizationMode::DentalEnamel:
+            return "dental-enamel";
+        case CharacterVisualizationMode::DentalDentin:
+            return "dental-dentin";
+        case CharacterVisualizationMode::DentalPulp: return "dental-pulp";
+        case CharacterVisualizationMode::DentalCementum:
+            return "dental-cementum";
+        case CharacterVisualizationMode::DentalLigament:
+            return "dental-ligament";
+        case CharacterVisualizationMode::Brain: return "brain";
+        case CharacterVisualizationMode::Skull: return "skull";
+        case CharacterVisualizationMode::Spine: return "spine";
+        case CharacterVisualizationMode::RibCage: return "rib-cage";
+        case CharacterVisualizationMode::ShoulderGirdle:
+            return "shoulder-girdle";
+        case CharacterVisualizationMode::Pelvis: return "pelvis";
+        case CharacterVisualizationMode::SkullAndBrain:
+            return "skull-brain";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -110,6 +142,25 @@ const char* characterVisualizationModeDisplayName(
             return "Skin SSS";
         case CharacterVisualizationMode::SkinRegions:
             return "Skin Regional Parameters";
+        case CharacterVisualizationMode::Dentition: return "Dentition";
+        case CharacterVisualizationMode::DentalEnamel:
+            return "Dental Enamel";
+        case CharacterVisualizationMode::DentalDentin:
+            return "Dental Dentin";
+        case CharacterVisualizationMode::DentalPulp: return "Dental Pulp";
+        case CharacterVisualizationMode::DentalCementum:
+            return "Dental Cementum";
+        case CharacterVisualizationMode::DentalLigament:
+            return "Periodontal Ligament";
+        case CharacterVisualizationMode::Brain: return "Brain / Cranial";
+        case CharacterVisualizationMode::Skull: return "Skull";
+        case CharacterVisualizationMode::Spine: return "Spine";
+        case CharacterVisualizationMode::RibCage: return "Rib Cage";
+        case CharacterVisualizationMode::ShoulderGirdle:
+            return "Shoulder Girdle";
+        case CharacterVisualizationMode::Pelvis: return "Pelvis";
+        case CharacterVisualizationMode::SkullAndBrain:
+            return "Skull and Brain";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -180,9 +231,88 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SkinRegions:
             return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
                    anatomicalLayerBit(AnatomicalLayer::SkinDermis);
+        case CharacterVisualizationMode::Dentition:
+            return kDentalMask;
+        case CharacterVisualizationMode::DentalEnamel:
+            return anatomicalLayerBit(AnatomicalLayer::DentalEnamel);
+        case CharacterVisualizationMode::DentalDentin:
+            return anatomicalLayerBit(AnatomicalLayer::DentalDentin);
+        case CharacterVisualizationMode::DentalPulp:
+            return anatomicalLayerBit(AnatomicalLayer::DentalPulp);
+        case CharacterVisualizationMode::DentalCementum:
+            return anatomicalLayerBit(AnatomicalLayer::DentalCementum);
+        case CharacterVisualizationMode::DentalLigament:
+            return anatomicalLayerBit(AnatomicalLayer::DentalLigament);
+        case CharacterVisualizationMode::Brain:
+            return anatomicalLayerBit(AnatomicalLayer::Brain);
+        case CharacterVisualizationMode::Skull:
+        case CharacterVisualizationMode::RibCage:
+        case CharacterVisualizationMode::ShoulderGirdle:
+        case CharacterVisualizationMode::Pelvis:
+            return anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::Spine:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::SkullAndBrain:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Brain);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;
+}
+
+bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
+                                       uint32_t boneId) {
+    const auto bone = static_cast<CharacterBoneId>(boneId);
+    switch (mode) {
+        case CharacterVisualizationMode::Skull:
+        case CharacterVisualizationMode::SkullAndBrain:
+            return bone == CharacterBoneId::Skull ||
+                   bone == CharacterBoneId::Mandible ||
+                   (bone >= CharacterBoneId::Frontal &&
+                    bone <= CharacterBoneId::RightStapes) ||
+                   bone == CharacterBoneId::Hyoid;
+        case CharacterVisualizationMode::Spine:
+            return bone == CharacterBoneId::Spine ||
+                   (bone >= CharacterBoneId::Cervical1 &&
+                    bone <= CharacterBoneId::Thoracic3) ||
+                   (bone >= CharacterBoneId::Coccyx &&
+                    bone <= CharacterBoneId::Lumbar5) ||
+                   bone == CharacterBoneId::Lumbar1 ||
+                   bone == CharacterBoneId::Lumbar2 ||
+                   bone == CharacterBoneId::Lumbar3 ||
+                   bone == CharacterBoneId::Sacrum;
+        case CharacterVisualizationMode::RibCage:
+            return bone == CharacterBoneId::Sternum ||
+                   bone == CharacterBoneId::LeftRibsUpper ||
+                   bone == CharacterBoneId::LeftRibsLower ||
+                   bone == CharacterBoneId::RightRibsUpper ||
+                   bone == CharacterBoneId::RightRibsLower ||
+                   (bone >= CharacterBoneId::LeftRib1 &&
+                    bone <= CharacterBoneId::RightRib12);
+        case CharacterVisualizationMode::ShoulderGirdle:
+            return bone == CharacterBoneId::LeftClavicle ||
+                   bone == CharacterBoneId::RightClavicle ||
+                   bone == CharacterBoneId::LeftScapula ||
+                   bone == CharacterBoneId::RightScapula ||
+                   bone == CharacterBoneId::LeftHumerus ||
+                   bone == CharacterBoneId::RightHumerus ||
+                   bone == CharacterBoneId::Sternum;
+        case CharacterVisualizationMode::Pelvis:
+            return bone == CharacterBoneId::Pelvis ||
+                   bone == CharacterBoneId::Sacrum ||
+                   bone == CharacterBoneId::Coccyx ||
+                   bone == CharacterBoneId::LeftIlium ||
+                   bone == CharacterBoneId::RightIlium ||
+                   bone == CharacterBoneId::LeftIschium ||
+                   bone == CharacterBoneId::RightIschium ||
+                   bone == CharacterBoneId::LeftPubis ||
+                   bone == CharacterBoneId::RightPubis ||
+                   bone == CharacterBoneId::LeftFemur ||
+                   bone == CharacterBoneId::RightFemur;
+        default:
+            return true;
+    }
 }
 
 uint32_t characterVisualizationSkinInspectionMode(
