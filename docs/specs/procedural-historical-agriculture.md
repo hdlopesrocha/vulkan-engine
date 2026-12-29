@@ -231,15 +231,20 @@ interactive ImGui Agriculture Lab widgets and GPU captures require the shared
 build/GPU window and are recorded separately.
 
 
+
 ## Build/GPU status
 
 CPU tests pass (gardens 162 checks, agriculture 276 checks; 0 failures) and
 `make -j8 debug` linked successfully under the shared build/GPU lock with no
-warnings in this module's sources. Headless Maximum-preset smoke runs of the
-lab scenes were attempted but hit a shared crash in
-`[OctreeRaymarchRenderer] compiling split shading pipeline (flat)...` before
-scene load; the pre-existing `religious-architecture-lab` scene reproduces the
-same crash, so it is tracked as a shared shader/octree blocker rather than a
-garden/agriculture regression. Logs are under `logs/civilization-validation/`;
-no captures were fabricated. Interactive ImGui lab controls remain deferred
-because `MyApp.cpp` is concurrently edited by other agents.
+warnings in this module's sources. The earlier Maximum smoke-run crash in the
+shared `OctreeRaymarchRenderer` split-shading pipeline was fixed by the shared
+RADV-safe shader baseline `af22c5d6` (locked Maximum smoke passes). A fresh
+locked Maximum capture batch for the garden and agriculture labs was queued
+after that fix, but the shared build/GPU lock remained occupied by another
+agent's long weather-validation batch throughout the retry window, so the
+batch did not acquire the lock and no GPU screenshots were produced. No
+captures were fabricated. Interactive ImGui lab controls remain deferred:
+`MyApp.cpp` is currently unmodified, but there is no existing lab-widget
+pattern for these scene kinds and live recipe regeneration would need a new
+SceneManager/SceneContentBuilder refresh path; that cross-cutting UI change
+was avoided while unrelated shared files are in progress.

@@ -230,16 +230,20 @@ than a bespoke tree-mesh generator.
 \code{make -j8 debug} was run under the exclusive shared build/GPU lock and
 linked successfully with no warnings in the garden, agriculture or history
 sources (the shared build log contains only unrelated warnings from other
-agents' in-progress files). The headless Maximum-preset smoke run
-(\code{VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1
-VULKAN_BENCH_EXIT_AFTER=8 bin/app --scene ../assets/scenes/garden-lab.vkscene
---headless --local}) reached renderer initialization but crashed with SIGSEGV
-while the shared \code{OctreeRaymarchRenderer} compiled its split shading
-pipeline, before the scene was loaded. The same crash reproduced on
-\code{agriculture-lab} and on the pre-existing
-\code{religious-architecture-lab} scene, confirming a shared in-progress
-shader/octree blocker outside this module. Logs are preserved under
-\fpath{logs/civilization-validation/}; no GPU captures were fabricated.
-Interactive ImGui Garden Lab controls remain deferred because the shared
-\code{MyApp} files are under concurrent edit.
+agents' in-progress files). The earlier headless Maximum-preset smoke run had
+crashed in the shared \code{OctreeRaymarchRenderer} split-shading pipeline;
+that RADV shared blocker was subsequently fixed by the shared shader baseline
+commit \code{af22c5d6}, whose locked Maximum smoke test passes. A fresh
+locked Maximum validation/capture batch for \code{garden-lab} and
+\code{agriculture-lab} was queued after the fix, but the shared build/GPU lock
+remained occupied by another agent's long-running weather-validation batch
+(multiple Maximum cloud/atmosphere captures) for the whole retry window, so
+the queued batch could not acquire the lock and no fresh GPU screenshots were
+captured. No GPU captures were fabricated; the CPU tests above remain the
+verification record for this module. Interactive ImGui lab controls remain
+deferred: \code{MyApp.cpp} is currently unmodified in the shared tree, but
+there is no existing Architecture/Religious/Garden/Agriculture lab widget
+pattern, and live recipe regeneration would require a new
+SceneManager/SceneContentBuilder refresh path; this cross-cutting UI change
+was intentionally not attempted while unrelated shared files are in progress.
 \end{document}
