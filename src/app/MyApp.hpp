@@ -2056,6 +2056,25 @@ public:
             a.localFogHeight = std::max(1.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_LOCAL_FOG_RANGE"))
             a.localFogRange = std::max(1.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_MODE")) {
+            AtmosphereScaleMode scaleMode;
+            if (atmosphereScaleModeFromString(env, scaleMode)) {
+                a.scaleMode = scaleMode;
+            } else {
+                a.scaleMode = std::atoi(env) != 0 ? AtmosphereScaleMode::PlanetScale
+                                                  : AtmosphereScaleMode::LocalWorld;
+            }
+        }
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_PLANET_RADIUS"))
+            a.planetRadiusKm = std::clamp(static_cast<float>(std::atof(env)), 100.0f, 30000.0f);
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_THICKNESS"))
+            a.atmosphereThicknessKm = std::clamp(static_cast<float>(std::atof(env)), 5.0f, 500.0f);
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_AEROSOL"))
+            a.aerosolDensity = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 4.0f);
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_VISIBILITY"))
+            a.visibilityKm = std::clamp(static_cast<float>(std::atof(env)), 1.0f, 200.0f);
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_CLOUD_ATTEN"))
+            a.cloudAtmosphereAttenuation = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
         // Atmospheric SDF headless A/B (same live block the weather tab edits).
         AtmosphericSdfSettings& sdf = a.atmosphericSdf;
         if (const char* env = std::getenv("VULKAN_ATM_SDF"))

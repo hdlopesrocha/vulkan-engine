@@ -6,7 +6,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
-// (std140, 1504 B), set=0 binding=6.
+// (std140, 1536 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -302,8 +302,15 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 cloudDynamicsD{0.0f};                    // offset 1456
     alignas(16) glm::vec4 cloudDynamicsE{0.0f};                    // offset 1472
     alignas(16) glm::vec4 cloudDynamicsF{0.0f};                    // offset 1488
+
+    // ── Phase 4 planetary atmosphere / sky geometry ──
+    // atmospherePlanet: x scaleMode (0 local, 1 planet), y planetRadiusMeters,
+    // z topAltitudeMeters (thickness above surface), w cloudAtmosphereAttenuation.
+    // atmosphereOptics: x aerosolDensity, y visibilityKm, zw reserved 0.
+    alignas(16) glm::vec4 atmospherePlanet{0.0f};                  // offset 1504
+    alignas(16) glm::vec4 atmosphereOptics{0.0f};                  // offset 1520
 };
-static_assert(sizeof(SkyUniform) == 1504, "SkyUniform must be 1504 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1536, "SkyUniform must be 1536 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -470,3 +477,5 @@ static_assert(offsetof(SkyUniform, cloudDynamicsC) == 1440, "cloudDynamicsC offs
 static_assert(offsetof(SkyUniform, cloudDynamicsD) == 1456, "cloudDynamicsD offset");
 static_assert(offsetof(SkyUniform, cloudDynamicsE) == 1472, "cloudDynamicsE offset");
 static_assert(offsetof(SkyUniform, cloudDynamicsF) == 1488, "cloudDynamicsF offset");
+static_assert(offsetof(SkyUniform, atmospherePlanet) == 1504, "atmospherePlanet offset");
+static_assert(offsetof(SkyUniform, atmosphereOptics) == 1520, "atmosphereOptics offset");

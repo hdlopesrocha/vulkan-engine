@@ -132,6 +132,13 @@ vec3 atmosphereViewOpticalDepth(vec3 origin, vec3 dir, float distance) {
                                          25000.0, 1.0 / 15000.0);
     vec3 ozoneCoeff = vec3(0.65, 1.0, 0.30) * (1.4e-6 * max(sky.atmosphereModel.y, 0.0));
     vec3 tau = vec3(tauFog + tauDist) + tauScatter + ozoneCoeff * hOzone;
+    // Planet-scale meteorological visibility haze (Phase 4): coherent with the
+    // sky/horizon transmittance model while local-world mode stays untouched.
+    if (sky.atmospherePlanet.x >= 0.5) {
+        float visKm = max(sky.atmosphereOptics.y, 0.5);
+        float hazeExt = 0.09 * 3.912 / (visKm * 1000.0);
+        tau += vec3(hazeExt * min(L, max(sky.fogMaxDistance, 0.0)));
+    }
     return clamp(tau, vec3(0.0), vec3(ATMOSPHERE_MAX_OPTICAL_DEPTH));
 }
 

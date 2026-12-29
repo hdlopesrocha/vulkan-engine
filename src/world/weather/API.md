@@ -15,6 +15,7 @@ include the owning header directly rather than an umbrella.
 | `weather::TimeOfDay` | `WeatherTimeOfDay.hpp` | `Dawn = 0`, `Morning`, `Noon`, `Afternoon`, `Sunset`, `Night`, `Count` | Sun position/tint profiles applied by `applyTimeOfDay()`. |
 | `CloudMorphologyProfile` | `CloudMorphologyProfile.hpp` | `Cumulus = 0`, `ToweringCumulus = 1`, `Cumulonimbus = 2`, `Stratocumulus = 3`, `Stratus = 4`, `Cirrus = 5`, `Count` | Per-tier cloud morphology archetype; mirrored into `SkyUniform::low/mid/highMorphology.x`. Names `kCloudMorphologyProfileNames`, count `kCloudMorphologyProfileCount`; slugs/parser helpers. |
 | `AuroraType` | `AuroraType.hpp` | `Ifs = 0`, `RidgedNoise = 1`, `Plasma = 2`, `PlasmaVortex = 3`, `VerticalVolumetric = 4`, `Count` | Selectable aurora pattern (IFS GPU chaos-game texture vs procedural ridged-noise/plasma/plasma-vortex/vertical-volumetric); mirrored into `SkyUniform::auroraType`. |
+| `AtmosphereScaleMode` | `AtmosphereScaleMode.hpp` | `LocalWorld = 0`, `PlanetScale = 1`, `Count` | Operating scale; LocalWorld preserves existing flat scenes, PlanetScale enables curvature-aware sky/horizon/space geometry. Packed into `SkyUniform::atmospherePlanet.x`. |
 | `AtmosphereModel` | `AtmosphereModel.hpp` | `ArtisticGradient = 0`, `PhysicalScattering = 1` | Master sky-radiance model; `PhysicalScattering` evaluates the baked Rayleigh/Mie/ozone LUTs, `ArtisticGradient` keeps the authored gradient. Mirrored into `SkyUniform.atmosphereModel.x`; included by `AtmosphereSettings.hpp`. |
 | `AtmosphereQuality` | `AtmosphereQuality.hpp` | `Low = 0`, `Medium = 1`, `High = 2`, `Ultra = 3` | Mirrored into `SkyUniform.atmosphereQuality` and `atmosphereQualityParams.x`; concrete budgets in `AtmosphereQualityProfile`; included by `AtmosphereSettings.hpp`. |
 | `AtmosphericSdfSurfaceMode` | `AtmosphericSdfSurfaceMode.hpp` | `Solid = 0`, `Water = 1` | Atmospheric-SDF surface shading mode; mirrored into `SkyUniform.atmSdfMotion.z` and included by `AtmosphericSdfSettings.hpp`. |
@@ -478,7 +479,7 @@ public:
   day duration/speed/seed/start date, simulated civil clock/elapsed time, pause
   and auto/manual override state. Version 5 streams remain readable and load as
   no-profile/Mediterranean defaults with day duration 24; version 7 restores the
-  full climate state. The enclosing `SceneEnvironment` format is 13 (legacy
+  full climate state. The enclosing `SceneEnvironment` format is 14 (legacy
   versions 1..8 decode with prefix-compatible blocks); LocalScene bundles use
   header V9 while V1..V8 load. Targets are borrowed live pointers and are not
   serialized; `load()` marks the system configured and recaptures the water

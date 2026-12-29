@@ -199,9 +199,13 @@ void AtmosphereLut::bake(const AtmosphereSettings& settings,
                             ? std::max(settings.scatteringScale, 0.0f)
                             : 1.0f;
     betaR_ = maxVec3(settings.rayleigh, 0.0f) * scale;
-    betaM_ = maxVec3(settings.mie, 0.0f) * scale;
+    const float aerosol = std::clamp(settings.aerosolDensity, 0.0f, 4.0f);
+    betaM_ = maxVec3(settings.mie, 0.0f) * scale * aerosol;
     betaO_ = glm::vec3(0.65f, 1.0f, 0.30f) *
              (1.4e-6f * std::max(settings.absorption, 0.0f));
+    planetRadius_ = std::clamp(settings.planetRadiusKm, 100.0f, 30000.0f) * 1000.0f;
+    topAltitude_ = std::clamp(settings.atmosphereThicknessKm, 5.0f, 500.0f) * 1000.0f;
+    topAltitude_ = std::min(topAltitude_, planetRadius_ * 0.5f);
     scaleHR_ = std::max(settings.atmosphereHeight, 500.0f);
     scaleHM_ = std::max(1200.0f, scaleHR_ * 0.15f);
     mieG_ = std::clamp(settings.mieAnisotropy, -0.95f, 0.95f);
@@ -234,8 +238,8 @@ void AtmosphereLut::bakeTransmittance() {
     for (int y = 0; y < effTransmittanceHeight_; ++y) {
         const float v =
             (static_cast<float>(y) + 0.5f) / static_cast<float>(effTransmittanceHeight_);
-        const float altitude = v * v * kTopAltitude;
-        const float radius = kPlanetRadius + altitude;
+        const float altitude = v * v * topAltitude_;
+        const float radius = planetRadius_ + altitude;
         for (int x = 0; x < effTransmittanceWidth_; ++x) {
             const float u =
                 (static_cast<float>(x) + 0.5f) / static_cast<float>(effTransmittanceWidth_);
@@ -247,15 +251,15 @@ void AtmosphereLut::bakeTransmittance() {
 
             float tTop = 0.0f;
             glm::vec3 trans(0.0f);
-            const bool hitsTop = raySphereExit(origin, dir, kPlanetRadius + kTopAltitude, tTop);
-            const float tGround = raySphereEnter(origin, dir, kPlanetRadius);
+            const bool hitsTop = raySphereExit(origin, dir, planetRadius_ + topAltitude_, tTop);
+            const float tGround = raySphereEnter(origin, dir, planetRadius_);
             if (hitsTop && !(tGround > 1.0e-3f && tGround < tTop)) {
                 glm::vec3 tau(0.0f);
                 const float ds = tTop / static_cast<float>(kSteps);
                 for (int i = 0; i < kSteps; ++i) {
                     const float t = (static_cast<float>(i) + 0.5f) * ds;
                     const glm::vec3 p = origin + dir * t;
-                    const float h = std::max(glm::length(p) - kPlanetRadius, 0.0f);
+                    const float h = std::max(glm::length(p) - planetRadius_, 0.0f);
                     const float rhoR = std::exp(-h / scaleHR_);
                     const float rhoM = std::exp(-h / scaleHM_);
                     const float z = (h - ozoneCenter_) / ozoneHalfWidth_;
@@ -281,10 +285,10 @@ void AtmosphereLut::bakeTransmittance() {
 glm::vec3 AtmosphereLut::sampleTransmittanceStorage(float altitudeMeters,
                                                     float cosZenith) const {
     if (!valid_ && transmittance_.empty()) return glm::vec3(1.0f);
-    const float alt = std::clamp(altitudeMeters, 0.0f, kTopAltitude);
+    const float alt = std::clamp(altitudeMeters, 0.0f, topAltitude_);
     const float zenith = std::acos(std::clamp(cosZenith, -1.0f, 1.0f));
     const float u = zenith / kPi;
-    const float v = std::sqrt(alt / kTopAltitude);
+    const float v = std::sqrt(alt / topAltitude_);
     return sampleRGBA2D(transmittance_.data(), kTransmittanceStorageWidth,
                         kTransmittanceStorageHeight, u, v, false, true);
 }
@@ -297,7 +301,7 @@ void AtmosphereLut::bakeSky() {
 
     // Observer at sea level, planet centre at the origin. The LUT is invariant
     // under yaw/translation, so the sun's horizontal azimuth is fixed along +X.
-    const glm::vec3 origin(0.0f, kPlanetRadius, 0.0f);
+    const glm::vec3 origin(0.0f, planetRadius_, 0.0f);
     const int steps = integrationSteps_;
     for (int z = 0; z < effSkyDepth_; ++z) {
         const float wCoord =
@@ -326,7 +330,7 @@ void AtmosphereLut::bakeSky() {
 
                 glm::vec3 radiance(0.0f);
                 float tTop = 0.0f;
-                if (raySphereExit(origin, viewDir, kPlanetRadius + kTopAltitude,
+                if (raySphereExit(origin, viewDir, planetRadius_ + topAltitude_,
                                   tTop)) {
                     const float mu = glm::dot(viewDir, sunDir);
                     const float phaseR = rayleighPhase(mu);
@@ -345,7 +349,7 @@ void AtmosphereLut::bakeSky() {
                         const float tm = 0.5f * (t + tPrev);
                         const glm::vec3 p = origin + viewDir * tm;
                         const float radius = glm::length(p);
-                        const float h = std::max(radius - kPlanetRadius, 0.0f);
+                        const float h = std::max(radius - planetRadius_, 0.0f);
                         const float rhoR = std::exp(-h / scaleHR_);
                         const float rhoM = std::exp(-h / scaleHM_);
                         const float zz = (h - ozoneCenter_) / ozoneHalfWidth_;

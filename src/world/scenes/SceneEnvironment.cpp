@@ -30,12 +30,15 @@ namespace {
 // internalLightAttenuation, densityLightingResponse, ambientSkyContribution,
 // moonlightContribution, lightningIllumination); version 13 appends the
 // CloudSettings dynamics snapshot (CloudDynamicsSettings from Phase 3 dynamic
-// weather evolution). Pre-v13 documents use the prefix-compatible block reader
-// for every block; it overlays the stored prefix onto the default-initialised
-// value so newly appended fields keep their sensible defaults instead of
-// zeroing. Current bundles require an exact size match so a mismatched build
-// is rejected rather than misread.
-constexpr uint32_t kSceneEnvironmentSaveVersion = 13;
+// weather evolution); version 14 appends the Phase 4 planetary atmosphere
+// fields (scaleMode, planetRadiusKm, atmosphereThicknessKm, aerosolDensity,
+// visibilityKm, cloudAtmosphereAttenuation) to AtmosphereSettings. Pre-v14
+// documents use the prefix-compatible block reader for every block; it
+// overlays the stored prefix onto the default-initialised value so newly
+// appended fields keep their sensible defaults instead of zeroing. Current
+// bundles require an exact size match so a mismatched build is rejected rather
+// than misread.
+constexpr uint32_t kSceneEnvironmentSaveVersion = 14;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 template <typename T>

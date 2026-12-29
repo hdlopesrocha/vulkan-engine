@@ -32,7 +32,10 @@ public:
     static constexpr int kSkyStorageHeight = 24;
     static constexpr int kSkyStorageDepth = 24;
 
-    // Physical shell constants shared with the shader (metres).
+    // Default physical shell constants (metres). The active values are
+    // configurable per bake from AtmosphereSettings::planetRadiusKm and
+    // atmosphereThicknessKm; the shader twin reads the packed SkyUniform
+    // atmospherePlanet.y/z values.
     static constexpr float kPlanetRadius = 6360000.0f;
     static constexpr float kTopAltitude = 100000.0f;
 
@@ -55,6 +58,8 @@ public:
     int effectiveSkyHeight() const { return effSkyHeight_; }
     int effectiveSkyDepth() const { return effSkyDepth_; }
     int integrationSteps() const { return integrationSteps_; }
+    float planetRadiusMeters() const { return planetRadius_; }
+    float topAltitudeMeters() const { return topAltitude_; }
 
     // RGBA float storage arrays, row-major (sky: x fastest, then y, then z).
     const std::vector<float>& transmittanceRGBA() const { return transmittance_; }
@@ -78,6 +83,8 @@ private:
                                          float cosZenith) const;
 
     bool valid_ = false;
+    float planetRadius_ = kPlanetRadius;
+    float topAltitude_ = kTopAltitude;
     int integrationSteps_ = 8;
     int effTransmittanceWidth_ = 32;
     int effTransmittanceHeight_ = 16;

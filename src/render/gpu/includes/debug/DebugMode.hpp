@@ -238,6 +238,11 @@ enum class DebugMode : int {
     CloudLightSilver,          // structural silver-lining contribution (RGB)
     CloudLightMoonLightning,   // R=Moonlight, G=lightning, B=combined
     CloudLightFinal,           // combined sample light source (RGB)
+    // Phase 4 planetary atmosphere diagnostics (sky pass).
+    AtmospherePlanetBoundary,      // planet ground / atmosphere / space classification
+    AtmospherePlanetTransmittance, // view transmittance RGB through the atmosphere
+    AtmospherePlanetHorizon,       // R presence, G ground hit, B atmosphere hit
+    AtmospherePlanetSpaceBlend,    // R space reveal, G presence, B ground hit
     Count
 };
 
@@ -427,6 +432,10 @@ inline constexpr const char* kDebugModeNames[] = {
     "Cloud Silver Lining",
     "Cloud Moonlight / Lightning",
     "Cloud Final Light Source",
+    "Atmosphere Planet Boundary",
+    "Atmosphere Planet Transmittance",
+    "Atmosphere Planet Horizon Geometry",
+    "Atmosphere Planet Space Blend",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

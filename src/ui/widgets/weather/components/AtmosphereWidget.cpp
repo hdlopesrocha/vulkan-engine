@@ -11,6 +11,7 @@ constexpr float kSettingsColWidth = ImGuiComponents::kColumnWidth;
 
 const char* kQualityNames[] = {"Low", "Medium", "High", "Ultra"};
 const char* kModelNames[] = {"Artistic Gradient", "Physical Scattering"};
+const char* kScaleNames[] = {"Local World", "Planet Scale"};
 } // namespace
 
 void AtmosphereWidget::render() {
@@ -21,7 +22,7 @@ void AtmosphereWidget::render() {
 
 void AtmosphereWidget::renderContent() {
     std::vector<ColumnSection> sections;
-    sections.reserve(4);
+    sections.reserve(5);
 
     // 0: Master + fog density / altitude / falloff.
     sections.emplace_back([this]() {
@@ -208,8 +209,58 @@ void AtmosphereWidget::renderContent() {
         ImGuiComponents::TooltipOnHover("0 = use the quality tier budget (Low 1, Medium 2, High 4, Ultra 6).\nPositive values clamp up to the tier minimum.");
     });
 
+    // 3: Phase 4 planetary atmosphere and cloud-atmosphere integration.
+    sections.emplace_back([this]() {
+        ImGui::Text("Planetary Atmosphere");
+        ImGuiComponents::ColSeparator();
+        int scaleMode = settings.scaleMode == AtmosphereScaleMode::PlanetScale ? 1 : 0;
+        ImGuiComponents::FieldLabel(
+            "Scale Mode",
+            "Local World keeps the existing flat local-world atmosphere and\n"
+            "sky path. Planet Scale adds curvature-aware sky/horizon/space\n"
+            "geometry with configurable shell radius and thickness.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::Combo("##Atmosphere Scale Mode", &scaleMode, kScaleNames, 2)) {
+            settings.scaleMode = scaleMode == 1 ? AtmosphereScaleMode::PlanetScale
+                                                : AtmosphereScaleMode::LocalWorld;
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Local World preserves existing scenes. Planet Scale enables\n"
+            "spherical shell intersections, planet limb/disc, space\n"
+            "transition, horizon dip and LUT shell parameters.");
+
+        ImGuiComponents::SliderFloatField(
+            "Planet Radius", &settings.planetRadiusKm, 1000.0f, 20000.0f,
+            "%.0f km",
+            "Planet radius used by the physical sky LUT and planet geometry.");
+        ImGuiComponents::SliderFloatField(
+            "Atmosphere Thick", &settings.atmosphereThicknessKm, 10.0f, 300.0f,
+            "%.0f km",
+            "Atmosphere shell thickness / LUT top altitude.");
+        ImGuiComponents::SliderFloatField(
+            "Aerosol Density", &settings.aerosolDensity, 0.0f, 3.0f, "%.2f x",
+            "Scales the Mie aerosol extinction in the LUT and haze.");
+        ImGuiComponents::SliderFloatField(
+            "Visibility", &settings.visibilityKm, 1.0f, 100.0f, "%.0f km",
+            "Planet-scale meteorological visibility scale for horizon/aerial\n"
+            "haze (1 km thick haze .. 100 km clear). Lower = hazier.");
+        ImGuiComponents::SliderFloatField(
+            "Cloud Attenuation", &settings.cloudAtmosphereAttenuation,
+            0.0f, 1.0f, "%.2f",
+            "How strongly atmospheric sun/ambient transmittance attenuates\n"
+            "volumetric cloud lighting (1 = full atmospheric transport).");
+        ImGui::TextWrapped(
+            "Planet geometry debug views: 185 boundary, 186 transmittance, "
+            "187 horizon, 188 space blend.");
+        ImGui::TextWrapped(
+            "Camera altitude, atmospheric path/transmittance and horizon\n"
+            "come from the local spherical shell around the camera; terrain\n"
+            "keeps the existing world coordinates.");
+    });
+
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
-    static const std::vector<float> estimates = {560.0f, 560.0f, 300.0f};
+    static const std::vector<float> estimates = {560.0f, 560.0f, 300.0f,
+                                                 420.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

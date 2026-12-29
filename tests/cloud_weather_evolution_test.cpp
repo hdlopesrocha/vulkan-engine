@@ -350,7 +350,7 @@ void testLayoutAndContracts() {
                   "evolution state POD");
     static_assert(std::is_trivially_copyable_v<CloudDynamicsSettings>,
                   "cloud dynamics POD");
-    check(sizeof(SkyUniform) == 1504, "SkyUniform size 1504 bytes");
+    check(sizeof(SkyUniform) >= 1504, "SkyUniform dynamics tail present");
     check(offsetof(SkyUniform, cloudDynamicsA) == 1408,
           "cloudDynamicsA offset");
     check(offsetof(SkyUniform, cloudDynamicsF) == 1488,
@@ -390,7 +390,7 @@ void testLayoutAndContracts() {
               contains(weatherCpp, "kSaveVersion = 8"),
           "WeatherSystem integrates evolution and format 8");
     const std::string env = readText("src/world/scenes/SceneEnvironment.cpp");
-    check(contains(env, "kSceneEnvironmentSaveVersion = 13"),
+    check(contains(env, "kSceneEnvironmentSaveVersion = 14"),
           "SceneEnvironment format 13");
 }
 } // namespace

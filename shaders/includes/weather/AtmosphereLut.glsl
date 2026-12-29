@@ -17,7 +17,15 @@ layout(set = 0, binding = 49) uniform sampler2D atmosphereTransmittanceLut;
 layout(set = 0, binding = 50) uniform sampler3D atmosphereSkyLut;
 
 const float ATMOSPHERE_LUT_PI = 3.14159265358979;
-const float ATMOSPHERE_LUT_TOP = 100000.0; // metres, must match AtmosphereLut.hpp
+const float ATMOSPHERE_LUT_TOP = 100000.0; // fallback metres (default shell)
+
+// Active top altitude from the packed planet configuration (fallback to the
+// default 100 km when no atmosphere settings are attached). The CPU LUT bake
+// uses the matching AtmosphereSettings::atmosphereThicknessKm.
+float atmosphereLutTopMeters() {
+    return (sky.atmospherePlanet.z > 100.0) ? sky.atmospherePlanet.z
+                                            : ATMOSPHERE_LUT_TOP;
+}
 const float ATMOSPHERE_SUN_ANGULAR_RADIUS = 0.00465; // ~0.266 deg
 
 float atmosphereLutSaturate(float v) {
@@ -27,10 +35,11 @@ float atmosphereLutSaturate(float v) {
 // Bilinear transmittance lookup for an observer at altitudeMeters looking with
 // local zenith cosine cosZenith (1 = zenith, -1 = nadir).
 vec3 atmosphereLutTransmittance(float altitudeMeters, float cosZenith) {
-    float alt = clamp(altitudeMeters, 0.0, ATMOSPHERE_LUT_TOP);
+    float top = atmosphereLutTopMeters();
+    float alt = clamp(altitudeMeters, 0.0, top);
     float zenith = acos(clamp(cosZenith, -1.0, 1.0));
     vec2 uv = vec2(zenith / ATMOSPHERE_LUT_PI,
-                   sqrt(alt / ATMOSPHERE_LUT_TOP));
+                   sqrt(alt / top));
     return texture(atmosphereTransmittanceLut, uv).rgb;
 }
 

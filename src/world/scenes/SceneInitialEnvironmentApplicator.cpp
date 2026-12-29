@@ -184,6 +184,24 @@ void applyAtmosphere(AtmosphereSettings& atmosphere,
     readNumber(block, "localFogHeight", atmosphere.localFogHeight);
     readNumber(block, "localFogRange", atmosphere.localFogRange);
     readNumber(block, "localFogWindResponse", atmosphere.localFogWindResponse);
+    std::string scaleModeText;
+    if (documentJsonReadString(block, "scaleMode", scaleModeText)) {
+        AtmosphereScaleMode scaleMode;
+        if (atmosphereScaleModeFromString(scaleModeText, scaleMode)) {
+            atmosphere.scaleMode = scaleMode;
+        }
+    }
+    readNumber(block, "planetRadiusKm", atmosphere.planetRadiusKm);
+    readNumber(block, "atmosphereThicknessKm", atmosphere.atmosphereThicknessKm);
+    readNumber(block, "aerosolDensity", atmosphere.aerosolDensity);
+    readNumber(block, "visibilityKm", atmosphere.visibilityKm);
+    readNumber(block, "cloudAtmosphereAttenuation",
+               atmosphere.cloudAtmosphereAttenuation);
+    atmosphere.planetRadiusKm = std::clamp(atmosphere.planetRadiusKm, 100.0f, 30000.0f);
+    atmosphere.atmosphereThicknessKm = std::clamp(atmosphere.atmosphereThicknessKm, 5.0f, 500.0f);
+    atmosphere.aerosolDensity = std::clamp(atmosphere.aerosolDensity, 0.0f, 4.0f);
+    atmosphere.visibilityKm = std::clamp(atmosphere.visibilityKm, 1.0f, 200.0f);
+    atmosphere.cloudAtmosphereAttenuation = std::clamp(atmosphere.cloudAtmosphereAttenuation, 0.0f, 1.0f);
     std::string model;
     if (documentJsonReadString(block, "model", model)) {
         atmosphere.model = (model == "artistic" || model == "gradient")

@@ -281,6 +281,17 @@ amount 0); default budget 20 steps and 3-4 octaves, clamp 8..64 steps and 1..6
 octaves. Disabled mode (`sky.dustMode.x < 0.5`) costs one uniform compare in
 the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 
+### `PlanetaryAtmosphere.glsl`
+
+- `bool planetaryModeActive()` — true when atmosphere enabled, model PhysicalScattering and `sky.atmospherePlanet.x >= 0.5`.
+- `float planetaryRadiusMeters()`, `float planetaryTopAltitudeMeters()`, `float planetaryScaleHeight()` — active shell parameters from `sky` (`atmospherePlanet.y/z`, `atmosphereHeight`).
+- `float planetaryHorizonDipRadians(float altitudeMeters)` — analytic geometric horizon dip `acos(R/(R+h))`.
+- `vec2 planetaryRaySphere(float altitudeMeters, vec3 dir, float radius)` — camera-local ray—sphere roots `(near, far)` or `(-1,-1)`.
+- `struct PlanetRayInfo` — `groundT`, `enterT`, `exitT`, `pathLength`, `column`, `presence`, `transmittance`, `hitsGround`, `hitsAtmosphere`.
+- `PlanetRayInfo planetaryRayInfo(float altitudeMeters, vec3 dir)` — sphere intersections, six-sample exponential density column, scatter presence `1-exp(-column/(0.18H))` and spectral transmittance (Rayleigh + Mie + planet-mode visibility haze + compact ozone); guards/clamps for surface, limb and space.
+- `vec3 planetarySurfaceColor(vec3 sunDir, float dayFactor)` — dark planet disc/surface colour derived from authored sky/fog colours for rays that hit ground from altitude/space.
+- `vec3 planetaryDebugView(float altitudeMeters, vec3 viewDir, int mode)` — modes 0 boundary, 1 transmittance, 2 horizon geometry, 3 space blend (sky debug IDs 185–188).
+
 ### `Clouds.glsl`
 
 - Moonlight terms: cloud lighting adds the derived physical Moonlight

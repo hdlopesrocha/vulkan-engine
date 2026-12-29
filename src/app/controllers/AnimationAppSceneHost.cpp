@@ -188,6 +188,23 @@ void applyAtmosphereJson(AtmosphereSettings& a, const geojson::Value& p) {
     readFloat(p, "sunScattering", a.sunScattering);
     readFloat(p, "ambientTinting", a.ambientTinting);
     readFloat(p, "noiseStrength", a.noiseStrength);
+    readFloat(p, "planetRadiusKm", a.planetRadiusKm);
+    readFloat(p, "atmosphereThicknessKm", a.atmosphereThicknessKm);
+    readFloat(p, "aerosolDensity", a.aerosolDensity);
+    readFloat(p, "visibilityKm", a.visibilityKm);
+    readFloat(p, "cloudAtmosphereAttenuation", a.cloudAtmosphereAttenuation);
+    a.planetRadiusKm = std::clamp(a.planetRadiusKm, 100.0f, 30000.0f);
+    a.atmosphereThicknessKm = std::clamp(a.atmosphereThicknessKm, 5.0f, 500.0f);
+    a.aerosolDensity = std::clamp(a.aerosolDensity, 0.0f, 4.0f);
+    a.visibilityKm = std::clamp(a.visibilityKm, 1.0f, 200.0f);
+    a.cloudAtmosphereAttenuation = std::clamp(a.cloudAtmosphereAttenuation, 0.0f, 1.0f);
+    std::string scaleModeText;
+    if (animationJsonReadString(p, "scaleMode", scaleModeText)) {
+        AtmosphereScaleMode scaleMode;
+        if (atmosphereScaleModeFromString(scaleModeText, scaleMode)) {
+            a.scaleMode = scaleMode;
+        }
+    }
     glm::vec3 v3;
     if (readVec3(animationJsonMember(p, "color"), v3) ||
         readVec3(animationJsonMember(p, "fogColor"), v3)) a.color = v3;

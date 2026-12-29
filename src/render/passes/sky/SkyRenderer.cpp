@@ -1017,6 +1017,12 @@ uint64_t SkyRenderer::atmosphereLutSignature(const AtmosphereSettings& s) const 
     mix(s.mie.x); mix(s.mie.y); mix(s.mie.z);
     mix(s.mieAnisotropy);
     mix(s.atmosphereHeight);
+    mix(static_cast<float>(static_cast<int>(s.scaleMode)));
+    mix(s.planetRadiusKm);
+    mix(s.atmosphereThicknessKm);
+    mix(s.aerosolDensity);
+    mix(s.visibilityKm);
+    mix(s.cloudAtmosphereAttenuation);
     return h;
 }
 

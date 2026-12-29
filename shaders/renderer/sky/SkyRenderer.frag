@@ -9,6 +9,7 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 #include "../../includes/weather/SkyView.glsl"
 #include "../../includes/weather/Atmosphere.glsl"
 #include "../../includes/weather/AtmosphereLut.glsl"
+#include "../../includes/weather/PlanetaryAtmosphere.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
@@ -55,9 +56,19 @@ void main() {
     // Physical scattering path: replace the authored day gradient with the
     // precomputed Rayleigh/Mie/ozone LUT; the night gradient, stars, Moon and
     // aurora remain the shared night-sky blocks.
+    bool planetMode = planetaryModeActive();
+    PlanetRayInfo planetRay;
+    planetRay.presence = 1.0;
+    planetRay.transmittance = vec3(1.0);
+    planetRay.hitsGround = false;
+    planetRay.hitsAtmosphere = true;
+    if (planetMode) {
+        planetRay = planetaryRayInfo(max(ubo.viewPosition.y, 0.0), viewDir);
+    }
     if (sky.atmosphereEnabled != 0u && sky.atmosphereModel.x >= 0.5) {
         dayColor = atmospherePhysicalSky(viewDir, sunDir, ubo.viewPosition.y);
     }
+    if (planetMode) dayColor *= planetRay.presence;
     // Read night colors and intensity from Sky UBO
     vec3 nightHor = sky.nightHorizonColor;
     vec3 nightZen = sky.nightZenithColor;
@@ -69,22 +80,38 @@ void main() {
     // intensity scales the authored night gradient (1 = full colour, 0 = black);
     // it must not remove the night dome at the default value of 1.
     vec3 baseColor = mix(nightColor * nightIntensity, dayColor, dayFactor);
+    vec3 celestialTint = planetMode ? planetRay.transmittance : vec3(1.0);
+    float planetVisible = (planetMode && planetRay.hitsGround) ? 0.0 : 1.0;
+    if (planetMode) {
+        baseColor *= planetRay.presence;
+        if (planetRay.hitsGround) {
+            vec3 planetCol = planetarySurfaceColor(sunDir, dayFactor);
+            baseColor = mix(planetCol, baseColor + dayColor * 0.25,
+                            clamp(planetRay.presence * 0.55, 0.0, 1.0));
+        }
+    }
 
     // Star field: a direction-space lattice (includes/weather/Stars.glsl), so the
     // pattern is anchored to the celestial sphere instead of the far-plane
     // world position. The old world-position hash re-rolled every pixel on
     // camera rotation and streaked at the horizon.
-    float starMask = (1.0 - dayFactor) * starIntensity;
-    vec3 stars = celestialStarMap(viewDir, starMask);
+    float spaceReveal = planetMode ? (1.0 - planetRay.presence) : 0.0;
+    float starMask = (1.0 - dayFactor * (1.0 - spaceReveal)) * starIntensity;
+    vec3 stars = celestialStarMap(viewDir, starMask) *
+                 celestialTint * planetVisible;
     // Aurora: IFS "flame" curtains (includes/weather/Aurora.glsl), night-only.
     // Added to the sky background before the cloud march so clouds occlude it.
-    vec3 aurora = auroraRadiance(viewDir, 1.0 - dayFactor);
+    vec3 aurora = auroraRadiance(viewDir, 1.0 - dayFactor) *
+                 celestialTint * planetVisible;
     // --- Sun flare/glow ---
     // --- Moon ---
     // Lit sphere at the authored direction: phase from the live sun, colour
     // extinguished by the same atmosphere the view ray crosses. Drawn before
     // the cloud march so clouds occlude it.
     vec3 moon = celestialMoon(viewDir, sky.moonDirection, sunDir);
+    if (planetMode) {
+        moon *= planetVisible * mix(vec3(1.0), celestialTint, 0.35);
+    }
     // Project sun direction into view space (from camera)
     float sunDot = dot(viewDir, sunDir);
     // Sun flare: strong when looking at sun, fades with angle
@@ -96,13 +123,21 @@ void main() {
                         clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
     // Sky background before clouds (gradient + stars + aurora + moon + sun disc).
     vec3 halo = celestialMoonHalo(viewDir);
+    if (planetMode) halo *= planetVisible * celestialTint;
     vec3 lunarScatter = atmosphereLunarScatter(viewDir) * (1.0 - dayFactor);
+    if (planetMode) lunarScatter *= planetRay.presence * planetVisible;
     // Physical sun disc (LUT extinction + limb darkening) replaces the
     // diffuse-only flare when the physical sky model is active; the authored
     // flare remains as a soft bloom around it.
     vec3 sunDisc = atmosphereSunDisc(viewDir, sunDir, sunColor, ubo.viewPosition.y);
+    vec3 flareTerm = sunColor * flare;
+    if (planetMode) {
+        flareTerm *= planetVisible * planetRay.presence *
+                     mix(vec3(1.0), celestialTint, 0.5);
+        sunDisc *= planetVisible;
+    }
     vec3 color = baseColor + stars + aurora + moon + halo + lunarScatter +
-                 sunColor * flare + sunDisc;
+                 flareTerm + sunDisc;
     // Volumetric clouds: raymarched through the three altitude tiers from the
     // camera position. Slab intersection decides visibility, so this covers
     // every direction: from below, from above (cloud tops), from inside, and
@@ -131,6 +166,13 @@ void main() {
     // selected volume diagnostic. The equirect probe always renders the
     // final image so reflections stay clean.
     int dbgMode = ubo.debugMode;
+    if (dbgMode >= DEBUG_MODE_ATMOSPHERE_PLANET_BOUNDARY &&
+        dbgMode <= DEBUG_MODE_ATMOSPHERE_PLANET_SPACE_BLEND) {
+        int pmode = dbgMode - DEBUG_MODE_ATMOSPHERE_PLANET_BOUNDARY;
+        outColor = vec4(planetaryDebugView(ubo.viewPosition.y, cloudViewDir,
+                                           pmode), 1.0);
+        return;
+    }
     if (dbgMode == DEBUG_MODE_MOON_BOUNDARY) {
         outColor = vec4(celestialMoonBoundaryDebug(viewDir), 1.0);
         return;

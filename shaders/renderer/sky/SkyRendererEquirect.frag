@@ -12,6 +12,7 @@
 #include "../../includes/weather/SkyView.glsl"
 #include "../../includes/weather/Atmosphere.glsl"
 #include "../../includes/weather/AtmosphereLut.glsl"
+#include "../../includes/weather/PlanetaryAtmosphere.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
@@ -72,9 +73,19 @@ void main() {
     float tt = pow(t, exponent);
     vec3 dayColor = mix(horizonColor, zenithColor, tt);
     vec3 sunDir = -normalize(ubo.lightDirection);
+    bool planetMode = planetaryModeActive();
+    PlanetRayInfo planetRay;
+    planetRay.presence = 1.0;
+    planetRay.transmittance = vec3(1.0);
+    planetRay.hitsGround = false;
+    planetRay.hitsAtmosphere = true;
+    if (planetMode) {
+        planetRay = planetaryRayInfo(max(ubo.viewPosition.y, 0.0), viewDir);
+    }
     if (sky.atmosphereEnabled != 0u && sky.atmosphereModel.x >= 0.5) {
         dayColor = atmospherePhysicalSky(viewDir, sunDir, ubo.viewPosition.y);
     }
+    if (planetMode) dayColor *= planetRay.presence;
 
     // --- Night blending ---
     float dayFactor = smoothstep(-0.2, 0.2, sunElev);
@@ -87,21 +98,37 @@ void main() {
     // Night intensity scales the authored night gradient (1 = full colour,
     // 0 = black); the previous inversion blanked the dome at the default 1.
     vec3 baseColor = mix(nightColor * nightIntensity, dayColor, dayFactor);
+    vec3 celestialTint = planetMode ? planetRay.transmittance : vec3(1.0);
+    float planetVisible = (planetMode && planetRay.hitsGround) ? 0.0 : 1.0;
+    if (planetMode) {
+        baseColor *= planetRay.presence;
+        if (planetRay.hitsGround) {
+            vec3 planetCol = planetarySurfaceColor(sunDir, dayFactor);
+            baseColor = mix(planetCol, baseColor + dayColor * 0.25,
+                            clamp(planetRay.presence * 0.55, 0.0, 1.0));
+        }
+    }
 
     // Star field: the SAME direction-space lattice as SkyRenderer.frag, so the
     // reflection probe and the on-screen sky put every star at the same
     // direction. (The old sin(dir.xz) hash dropped dir.y, collapsing the
     // pattern at the poles, and was aliased at a 1000x frequency.)
-    float starMask = (1.0 - dayFactor) * starIntensity;
-    vec3 stars = celestialStarMap(dir, starMask);
+    float spaceReveal = planetMode ? (1.0 - planetRay.presence) : 0.0;
+    float starMask = (1.0 - dayFactor * (1.0 - spaceReveal)) * starIntensity;
+    vec3 stars = celestialStarMap(dir, starMask) *
+                 celestialTint * planetVisible;
     // Aurora: the same IFS curtains as the on-screen sky, between the stars and
     // the moon so the reflection probe matches the visible sky.
-    vec3 aurora = auroraRadiance(dir, 1.0 - dayFactor);
+    vec3 aurora = auroraRadiance(dir, 1.0 - dayFactor) *
+                 celestialTint * planetVisible;
 
     // --- Sun flare/glow ---
     // Moon: same lit-sphere model and atmospheric extinction as the on-screen
     // sky, so reflections agree with the image behind the geometry.
     vec3 moon = celestialMoon(dir, sky.moonDirection, sunDir);
+    if (planetMode) {
+        moon *= planetVisible * mix(vec3(1.0), celestialTint, 0.35);
+    }
     float sunDot = dot(viewDir, sunDir);
     float sunFlare = clamp(sky.sunFlare, 0.0, 2.0);
     float flare = pow(max(sunDot, 0.0), 800.0 * (1.0 - sunElev * 0.5)) * sunFlare * dayFactor;
@@ -111,10 +138,18 @@ void main() {
                         clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
 
     vec3 halo = celestialMoonHalo(dir);
+    if (planetMode) halo *= planetVisible * celestialTint;
     vec3 lunarScatter = atmosphereLunarScatter(dir) * (1.0 - dayFactor);
+    if (planetMode) lunarScatter *= planetRay.presence * planetVisible;
     vec3 sunDisc = atmosphereSunDisc(dir, sunDir, sunColor, ubo.viewPosition.y);
+    vec3 flareTerm = sunColor * flare;
+    if (planetMode) {
+        flareTerm *= planetVisible * planetRay.presence *
+                     mix(vec3(1.0), celestialTint, 0.5);
+        sunDisc *= planetVisible;
+    }
     vec3 color = baseColor + stars + aurora + moon + halo + lunarScatter +
-                 sunColor * flare + sunDisc;
+                 flareTerm + sunDisc;
     // Volumetric clouds in the reflection probe, marched from the camera like
     // the on-screen sky (camera-dependent: MyApp bypasses the H8 cache and
     // re-renders every frame while clouds are active). No direction guard:

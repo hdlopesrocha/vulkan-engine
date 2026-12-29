@@ -4,6 +4,7 @@
 
 #include "src/world/weather/AtmosphereModel.hpp"
 #include "src/world/weather/AtmosphereQuality.hpp"
+#include "src/world/weather/AtmosphereScaleMode.hpp"
 #include "src/world/weather/AtmosphericSdfSettings.hpp"
 
 // Plain-old-data settings for atmospheric depth fog, exponential height fog,
@@ -118,4 +119,16 @@ struct AtmosphereSettings {
     // SkySphere packs this block whenever AtmosphereSettings are attached, and
     // WeatherSystem capture/write never touches it (user-owned/live).
     AtmosphericSdfSettings atmosphericSdf;
+
+    // ── Phase 4 planetary atmosphere / sky geometry ──────────────────────
+    // Appended after the legacy/Phase9 blocks (prefix-compatible serialization).
+    // scaleMode LocalWorld keeps the existing flat local path; PlanetScale
+    // enables curvature-aware sky/horizon/space geometry using the configured
+    // spherical shell. Terrain stays in the existing local world convention.
+    AtmosphereScaleMode scaleMode = AtmosphereScaleMode::LocalWorld;
+    float planetRadiusKm = 6360.0f;          // 100..30000 km
+    float atmosphereThicknessKm = 100.0f;    // 5..500 km (LUT top altitude)
+    float aerosolDensity = 1.0f;             // 0..4x Mie/aerosol extinction
+    float visibilityKm = 25.0f;              // 1..200 km planet-mode haze scale
+    float cloudAtmosphereAttenuation = 1.0f; // 0..1 atmosphere -> cloud sunlight
 };

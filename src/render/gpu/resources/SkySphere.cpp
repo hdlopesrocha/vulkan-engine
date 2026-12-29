@@ -284,6 +284,8 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     out.atmosphereFogMap = glm::vec4(0.0f);
     out.atmosphereFogMapRect = glm::vec4(0.0f);
     out.precipitationParams = glm::vec4(0.0f);
+    out.atmospherePlanet = glm::vec4(0.0f, 6360000.0f, 100000.0f, 1.0f);
+    out.atmosphereOptics = glm::vec4(1.0f, 25.0f, 0.0f, 0.0f);
     // Atmospheric SDF block defaults to all-zero (disabled) when no
     // AtmosphereSettings are attached.
     out.atmSdfMode = glm::vec4(0.0f);
@@ -309,7 +311,17 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.fogNoiseStrength = std::max(atmosphereSettings->noiseStrength, 0.0f);
         const float ss = std::max(atmosphereSettings->scatteringScale, 0.0f);
         out.scatterRayleigh = glm::max(atmosphereSettings->rayleigh, glm::vec3(0.0f)) * ss;
-        out.scatterMie = glm::max(atmosphereSettings->mie, glm::vec3(0.0f)) * ss;
+        const float aerosol = std::clamp(atmosphereSettings->aerosolDensity, 0.0f, 4.0f);
+        out.scatterMie = glm::max(atmosphereSettings->mie, glm::vec3(0.0f)) * ss * aerosol;
+        out.atmospherePlanet = glm::vec4(
+            atmosphereSettings->scaleMode == AtmosphereScaleMode::PlanetScale ? 1.0f : 0.0f,
+            std::clamp(atmosphereSettings->planetRadiusKm, 100.0f, 30000.0f) * 1000.0f,
+            std::clamp(atmosphereSettings->atmosphereThicknessKm, 5.0f, 500.0f) * 1000.0f,
+            std::clamp(atmosphereSettings->cloudAtmosphereAttenuation, 0.0f, 1.0f));
+        out.atmosphereOptics = glm::vec4(
+            aerosol,
+            std::clamp(atmosphereSettings->visibilityKm, 1.0f, 200.0f),
+            0.0f, 0.0f);
         out.scatterMieG = atmosphereSettings->mieAnisotropy;
         out.atmosphereHeight = std::max(atmosphereSettings->atmosphereHeight, 1.0f);
         out.scatterStrength = std::max(atmosphereSettings->scatteringStrength, 0.0f);

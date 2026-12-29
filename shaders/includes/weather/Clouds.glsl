@@ -811,7 +811,11 @@ float cloudLightOpticalDepth(vec3 p, vec3 dir, vec2 geom, int lsteps,
 // never call raymarchClouds and evaluate the fallback identities.
 vec3 cloudAtmosSunTransmittance(vec3 sunDir, float altitudeMeters) {
 #ifdef ATMOSPHERE_LUT_GLSL
-    return atmosphereSunAttenuation(sunDir, altitudeMeters);
+    // Phase 4 cloudAtmosphereAttenuation scales the shared LUT transmittance
+    // (0 = unattenuated clouds, 1 = full atmospheric transport).
+    float atten = clamp(sky.atmospherePlanet.w, 0.0, 1.0);
+    return mix(vec3(1.0), atmosphereSunAttenuation(sunDir, altitudeMeters),
+               atten);
 #else
     return vec3(1.0);
 #endif
@@ -819,7 +823,9 @@ vec3 cloudAtmosSunTransmittance(vec3 sunDir, float altitudeMeters) {
 
 vec3 cloudAtmosAmbientTint(vec3 sunDir, float altitudeMeters) {
 #ifdef ATMOSPHERE_LUT_GLSL
-    return atmosphereAmbientTint(sunDir, altitudeMeters);
+    float atten = clamp(sky.atmospherePlanet.w, 0.0, 1.0);
+    return mix(vec3(1.0), atmosphereAmbientTint(sunDir, altitudeMeters),
+               atten);
 #else
     return vec3(1.0);
 #endif
