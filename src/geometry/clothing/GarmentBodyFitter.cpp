@@ -117,6 +117,54 @@ void updateRegionMin(GarmentClearanceReport& report, GarmentBodyRegion region,
             std::min(report.regionMinClearance[index], clearance);
 }
 
+
+float regionEnvelope(const GarmentFitParameters& fit,
+                     GarmentBodyRegion region) {
+    switch (region) {
+        case GarmentBodyRegion::Chest:
+            return fit.chestClearance + fit.easeAllowance +
+                   (fit.volume - 1.0f) * 0.14f;
+        case GarmentBodyRegion::Abdomen:
+            return fit.waistClearance + fit.easeAllowance +
+                   (fit.volume - 1.0f) * 0.12f;
+        case GarmentBodyRegion::Waist:
+            return fit.waistClearance + fit.easeAllowance +
+                   (fit.volume - 1.0f) * 0.12f + fit.waistHipAllowance;
+        case GarmentBodyRegion::Hips:
+            return fit.hipClearance + fit.easeAllowance +
+                   (fit.volume - 1.0f) * 0.10f + fit.waistHipAllowance;
+        case GarmentBodyRegion::Shoulders:
+            return fit.shoulderClearance + fit.easeAllowance +
+                   (fit.volume - 1.0f) * 0.10f;
+        case GarmentBodyRegion::UpperArms:
+            return fit.upperArmClearance + fit.easeAllowance * 0.35f +
+                   (fit.sleeveVolume - 1.0f) * 0.055f;
+        case GarmentBodyRegion::Forearms:
+            return fit.forearmClearance + fit.easeAllowance * 0.35f +
+                   (fit.sleeveVolume - 1.0f) * 0.045f;
+        case GarmentBodyRegion::Thighs:
+            return fit.thighClearance + fit.easeAllowance * 0.45f +
+                   (fit.volume - 1.0f) * 0.065f +
+                   fit.waistHipAllowance * 0.5f;
+        case GarmentBodyRegion::Knees:
+            return fit.kneeClearance + fit.easeAllowance * 0.45f +
+                   (fit.volume - 1.0f) * 0.055f +
+                   fit.waistHipAllowance * 0.2f;
+        case GarmentBodyRegion::Calves:
+            return fit.calfClearance + fit.easeAllowance * 0.45f +
+                   (fit.volume - 1.0f) * 0.05f +
+                   fit.waistHipAllowance * 0.05f;
+        case GarmentBodyRegion::Feet:
+            return fit.hemClearance + fit.fabricThickness * 0.25f;
+        case GarmentBodyRegion::Neck:
+        case GarmentBodyRegion::Head:
+            return fit.shoulderClearance + fit.easeAllowance * 0.30f;
+        case GarmentBodyRegion::Count:
+            break;
+    }
+    return fit.chestClearance;
+}
+
 void addClearance(GarmentFitParameters& fit, GarmentBodyRegion region,
                   float amount) {
     switch (region) {
@@ -133,7 +181,7 @@ void addClearance(GarmentFitParameters& fit, GarmentBodyRegion region,
         case GarmentBodyRegion::Feet: fit.hemClearance += amount; break;
         case GarmentBodyRegion::Neck:
         case GarmentBodyRegion::Head:
-            fit.skinClearance += amount;
+            fit.shoulderClearance += amount;
             break;
         case GarmentBodyRegion::Count: break;
     }
@@ -280,33 +328,24 @@ void GarmentBodyFitter::accountInnerLayer(
     const float innerThickness =
         std::max(0.0f, std::isfinite(innerFit.fabricThickness)
                            ? innerFit.fabricThickness : 0.0f);
-    const float add = innerThickness + gap;
-    if (add <= 0.0f) return;
-    if (regionMask & regionBit(GarmentBodyRegion::Chest))
-        outerFit.chestClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Abdomen))
-        outerFit.waistClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Waist))
-        outerFit.waistClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Hips))
-        outerFit.hipClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Shoulders))
-        outerFit.shoulderClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::UpperArms))
-        outerFit.upperArmClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Forearms))
-        outerFit.forearmClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Thighs))
-        outerFit.thighClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Knees))
-        outerFit.kneeClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Calves))
-        outerFit.calfClearance += add;
-    if (regionMask & regionBit(GarmentBodyRegion::Feet))
-        outerFit.hemClearance += add;
-    if (regionMask & (regionBit(GarmentBodyRegion::Neck) |
-                      regionBit(GarmentBodyRegion::Head)))
-        outerFit.skinClearance += add;
+    if (innerThickness + gap <= 0.0f) return;
+    // For each region, the outer garment's inner boundary must lie beyond
+    // the inner garment's outer envelope (base clearance + ease/volume shape)
+    // plus inner fabric thickness and the explicit inter-garment gap. Only
+    // the difference is added to the outer garment's regional clearance, so
+    // an already-roomy outer silhouette is not inflated and the inner
+    // garment keeps its own fit profile.
+    for (uint32_t i = 0; i < static_cast<uint32_t>(GarmentBodyRegion::Count);
+         ++i) {
+        const uint32_t bit = uint32_t{1} << i;
+        if ((regionMask & bit) == 0u) continue;
+        const auto region = static_cast<GarmentBodyRegion>(i);
+        const float innerOuterEnvelope =
+            regionEnvelope(innerFit, region) + innerThickness + gap;
+        const float outerEnvelope = regionEnvelope(outerFit, region);
+        const float need = innerOuterEnvelope - outerEnvelope;
+        if (need > 0.0f) addClearance(outerFit, region, need);
+    }
     outerFit.sanitize();
 }
 

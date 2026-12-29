@@ -26,7 +26,7 @@ GEOMETRY_CHARACTER_SRCS=(
     src/geometry/character/CharacterGeometryTemplate.cpp
     src/geometry/character/CharacterMaterialStyle.cpp
 )
-CLOTHING_SRCS=( $(find src/core/clothing src/geometry/clothing -name '*.cpp' 2>/dev/null | sort) )
+CLOTHING_SRCS=( $(find src/core/clothing src/geometry/clothing src/world/clothing -name '*.cpp' 2>/dev/null | sort) )
 
 build_and_run() {
     local test_file="$1"
@@ -68,6 +68,12 @@ case "$phase" in
     phase5)
         build_and_run tests/clothes_lab_fabric_test.cpp \
             clothes_lab_fabric_test
+        build_and_run tests/clothes_lab_outfit_test.cpp \
+            clothes_lab_outfit_test
+        ;;
+    phase6)
+        build_and_run tests/clothes_lab_outfit_test.cpp \
+            clothes_lab_outfit_test
         ;;
     all)
         build_and_run tests/clothes_lab_geometry_test.cpp \
@@ -80,6 +86,8 @@ case "$phase" in
             clothes_lab_catalogue_test
         build_and_run tests/clothes_lab_fabric_test.cpp \
             clothes_lab_fabric_test
+        build_and_run tests/clothes_lab_outfit_test.cpp \
+            clothes_lab_outfit_test
         ;;
     *)
         echo "Unknown Clothes Lab test phase: $phase" >&2

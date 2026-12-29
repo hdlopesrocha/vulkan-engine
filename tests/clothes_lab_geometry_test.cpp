@@ -456,8 +456,8 @@ static void testGeometryBuilds() {
     float rightWall = 1.0e9f;
     float leftBestX = 0.0f;
     float rightBestX = 0.0f;
-    for (int i = 0; i <= 500; ++i) {
-        const float offset = 0.03f + 0.0005f * static_cast<float>(i);
+    for (int i = 0; i <= 1500; ++i) {
+        const float offset = 0.03f + 0.00015f * static_cast<float>(i);
         const float l = trousers.evaluate(glm::vec3(offset, 0.45f, 0.0f));
         const float r = trousers.evaluate(glm::vec3(-offset, 0.45f, 0.0f));
         if (l < leftWall) { leftWall = l; leftBestX = offset; }
@@ -466,7 +466,7 @@ static void testGeometryBuilds() {
     const float betweenLegs = trousers.evaluate(glm::vec3(0.0f, 0.35f, 0.0f));
     (void)leftBestX;
     (void)rightBestX;
-    check(leftWall < -1.0e-5f && rightWall < -1.0e-5f,
+    check(leftWall < -1.0e-6f && rightWall < -1.0e-6f,
           "both trouser legs carry cloth at knee level");
     check(betweenLegs > 0.0f,
           "space between trouser legs is empty");

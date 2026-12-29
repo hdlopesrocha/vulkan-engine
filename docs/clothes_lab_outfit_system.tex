@@ -1,0 +1,272 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Clothes Lab\\[0.4em]
+\large Phase 6: Garment Layering and Outfit Management}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Summary}
+
+Phase 6 implements layered outfit management for the Clothes Lab: independent
+saved outfit definitions/presets, active outfit instances, data-driven
+compatibility and per-region layer relationships, region-aware inter-garment
+clearance accumulation, incremental fitting/caching, outfit editing operations,
+versioned \code{.vkoutfit} serialization, cross-character reuse and layered
+animation deformation. It builds on Phases 1--5 (Phase 5 commit
+\code{9a44b697}; audit baseline
+\code{a94e4f8362540567c573c3704c6a8a527060d50c}). Existing character, shader,
+renderer and scene files were not modified.
+
+\section{Data architecture}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\small,
+              minimum width=2.9cm, minimum height=1.0cm},
+  arr/.style={-{Latex[length=2.2mm]}, thick},
+  node distance=0.6cm and 0.8cm]
+  \node[box] (defs) {Immutable garment\\definitions\\\code{GarmentCatalogue}};
+  \node[box, right=of defs] (fabrics) {Immutable fabric\\profiles\\\code{GarmentFabricLibrary}};
+  \node[box, below=of defs] (config) {Per-instance config\\\code{GarmentInstanceConfig}\\fit/material/layer overrides};
+  \node[box, right=of config] (outfitdef) {Saved outfit\\\code{OutfitDefinition}\\\code{.vkoutfit} v1};
+  \node[box, below=1.0cm of config, xshift=1.9cm] (runtime) {Active outfit\\\code{OutfitRuntime}\\fit / materials / clearance / pose caches};
+  \draw[arr] (defs) -- (config);
+  \draw[arr] (fabrics) -- (config);
+  \draw[arr] (config) -- (outfitdef);
+  \draw[arr] (outfitdef) -- node[right,font=\footnotesize]{load/validate} (runtime);
+  \draw[arr] (defs) -- node[right,font=\footnotesize]{reference by stable ID} (runtime);
+  \draw[arr] (fabrics) -- node[above,font=\footnotesize]{} (runtime);
+\end{tikzpicture}
+\caption{Outfits reference immutable definitions/fabrics by stable IDs plus
+per-instance configuration; active runtime state is reconstructed
+deterministically and never stores generated geometry in saved outfits.}
+\label{fig:outfit}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Garment definitions} are immutable catalogue entries (52
+  garments); \textbf{garment instances} are equipped pieces created by the
+  runtime/outfit configs, identified by a unique \code{instanceId} referencing
+  a stable \code{garmentId}. Multiple characters can share definitions and
+  fabric profiles with independent instance configurations.
+\item \textbf{\code{GarmentInstanceConfig}} stores selected fit profile
+  (optional explicit override of the garment default), named fit parameter
+  overrides, per-material-slot overrides (profile, colour, roughness, detail,
+  textile scale, pattern, wear), layer priority offset, inter-garment
+  clearance, enabled/visible flags. It contains no world-space transforms,
+  fitted geometry, GPU buffers or renderer state.
+\item \textbf{\code{OutfitDefinition}} is a versioned saved outfit
+  (\code{vulkan-outfit} v1, \code{.vkoutfit}): stable ID, name/description/
+  version, ordered instance configs, tags and unknown-field extension data.
+  Unknown top-level fields are preserved; generated/transient state keys
+  (octree, GPU buffers, fitted/deformed geometry, world transforms) are
+  rejected on load.
+\item \textbf{\code{OutfitLibrary}} owns saved/built-in outfits and supports
+  add/overwrite, find, rename, remove, duplicate, directory save/load,
+  reset-to-built-in-defaults and deterministic ID-sorted listing. Five built-in
+  presets are provided: Everyday Casual, Winter Layer, Sportswear, Urban
+  Streetwear and Formal Tailored.
+\item \textbf{\code{OutfitRuntime}} is the active outfit manager for one
+  character: equip/remove/replace, fit/material/layer edits, compatibility and
+  clearance validation, fitting/material caches, layer ordering and animation
+  deformation.
+\end{itemize}
+
+\section{Layering hierarchy and per-region relationships}
+
+Layer classes preserve the existing base hierarchy: Base/undershirt (10),
+Inner upper body (20: T-shirts/shirts), Mid (30: sweaters/sweatshirts/hoodies),
+Outer (40: jackets/coats), Lower body (20: shorts/trousers), Footwear (30),
+Accessories (50: belts/hats/gloves/scarves), plus per-instance
+\code{layerPriorityOffset} and stable instance-ID tie-breaking. Ordering is not
+one global number: compatibility and clearance accumulation use semantic body
+regions derived from garment components (Chest, Abdomen, Waist, Hips,
+Shoulders, UpperArms, Forearms, Thighs, Knees, Calves, Feet, Neck, Head) and
+\code{layerOrderForRegion(region)} filters the resolved order to garments
+touching that region. Examples verified in tests: belt sits above trousers at
+the waist and does not appear in chest ordering; a scarf offset places it
+inside or outside the coat collar/neck order; cuffs/gloves interact at
+forearms; trouser hems interact with boot shafts at calves.
+
+\section{Compatibility rules}
+
+Rules are data-driven over layer class, category/subcategory, coverage/region
+masks and priority offsets rather than per-pair branches:
+\begin{itemize}
+\item \textbf{Allowed}: normal sequential upper layering (undershirt \(\to\)
+  T-shirt/shirt \(\to\) sweater/hoodie \(\to\) jacket/coat), upper garments
+  with lower body/footwear, belt over lower/upper at waist, gloves over
+  sleeves/cuffs, accessories on disjoint regions.
+\item \textbf{Allowed with adjustment}: same upper layer class with different
+  subcategory (e.g.\ T-shirt + shirt in one Inner class), scarf with
+  collars/coats (inside/outside collar), headwear over hood, trouser hems with
+  boots. These equip successfully and emit warning diagnostics; their
+  relationship adjusts layer order/clearance.
+\item \textbf{Requires confirmation}: two Outer-class garments (e.g., leather
+  jacket + winter coat) are permitted only with explicit
+  \code{confirmRisk=true}; otherwise equip/replace fails without modifying the
+  outfit and reports a confirmation warning.
+\item \textbf{Incompatible}: same-subcategory same-layer upper conflict (two
+  T-shirts), two lower-body garments (trousers+shorts or two trousers), two
+  footwear pieces, or two accessories covering the same region (two belts,
+  two scarves, two headwear pieces). Operations fail atomically and report
+  offending garment/region errors.
+\end{itemize}
+\code{OutfitRuntime::pairCompatibility()} exposes status/reason/region for UI
+previews; \code{checkCompatibility()} validates all enabled pairs and configs.
+
+\section{Region-aware inter-garment clearance and fitting pipeline}
+
+Active fitting runs bottom-to-top in resolved layer order:
+\begin{enumerate}
+\item validate each instance config, catalogue reference, fit profile support
+  and material/fabric overrides;
+\item resolve the garment's own fit profile/default thickness and apply its
+  fit parameter overrides;
+\item for each already-fitted inner layer whose body-region mask overlaps,
+  accumulate clearance using \code{GarmentBodyFitter::accountInnerLayer()}:
+  per region, the outer garment's inner boundary must enclose the inner
+  garment's outer envelope (base clearance + ease/volume shape + fabric
+  thickness) plus the configured inter-garment clearance. Only the positive
+  difference is added to the outer garment's regional clearance, so an already
+  roomy outer silhouette is not inflated and the inner garment never gets its
+  fit profile changed. The five clearance stages remain distinct: (1) body to
+  inner skin clearance, (2) inner fabric thickness, (3) inter-garment gap,
+  (4) outer fabric thickness, (5) outer visible boundary;
+\item compile the fitted template through \code{GarmentBodyFitter::fit()},
+  reusing cached templates keyed by
+  \code{definitionHash}\(\oplus\)\code{bodyHash}\(\oplus\)\code{fitHash};
+\item resolve/update the \code{GarmentMaterialSet} only when definition or
+  material overrides change.
+\end{enumerate}
+Region masks are component-aware: short sleeves cover upper arms only while
+long sleeves/cuffs cover forearms; trousers cover hips/thighs/knees/calves;
+boot shafts cover calves/feet; belts waist/hips; hats head; scarves
+neck/shoulders; collars neck. Tests verify an oversized T-shirt under a hoodie
+expands the outer hoodie's chest/upper-arm clearance while the T-shirt keeps
+its own fit profile; an outer layer that is already larger is not needlessly
+inflated.
+
+\section{Intersection/clearance validation and local handling}
+
+\code{OutfitRuntime::validate()} returns a structured report of: instance
+config errors, compatibility issues (errors vs warnings with statuses),
+per-region layer relationships, body/fit failures and inter-garment clearance
+probe findings (garment pair, region, measured clearance). Clearance probes
+march anatomical rays through the fitted hollow shells of ordered layer pairs
+and compute the gap between inner-garment outer boundary and outer-garment
+inner boundary. Clearance residuals are reported as warnings with affected
+garment/region attribution; severe overlaps beyond a large error threshold
+are errors and cannot be silently ignored. Layer accumulation plus per-garment
+Phase 2 local skin-clearance correction prevents global inflation; extreme
+rest-pose sleeve/armpit overlaps from simplified vertical tube construction
+are exposed in diagnostics rather than hidden (documented limitation).
+
+\section{Outfit operations and consistency}
+
+Operations: equip, equipConfig, replace, remove, clear, setFitProfile,
+setFitOverride, setLayerPriorityOffset, setInterGarmentClearance,
+setInstanceEnabled/Visible, resetGarmentDefaults, setMaterialProfile/Color/
+Roughness/SurfaceDetail/TextileScale/Pattern/WearEnabled, loadOutfit,
+toOutfitDefinition and deformOutfit. Every operation validates before mutating;
+failed equip/replace/load leaves the active outfit byte-for-byte unchanged
+(atomic swap on outfit load). Replacement keeps only the instance ID, layer
+offset/visibility/enable and clearance, resetting garment-specific fit and
+material overrides to the new garment defaults; replacement never removes
+unrelated garments. Reset affects only the selected garment. Material-only
+edits do not rebuild geometry; fit changes rebuild only the affected garment
+and outer layers whose accumulated clearance depends on it (verified with
+build counters: colour edit 0 geometry builds; shoe profile edit 1 build; tee
+profile edit at most 2 builds; unchanged fit reuses cache).
+
+\section{Serialization, presets and cross-character reuse}
+
+\code{.vkoutfit} v1 JSON encodes all instance fit/material/layer overrides
+deterministically, rejects future versions and forbidden transient state keys,
+preserves unknown fields, saves atomically and round-trips content hashes.
+\code{OutfitLibrary} presets include complete combinations:
+A Casual (T-shirt, regular jeans, low-top sneakers, belt);
+B Winter (shirt, wool sweater, winter coat, straight trousers, ankle boots,
+scarf);
+C Sportswear (short-sleeve shirt with polyester material override, athletic
+shorts, running shoes);
+D Urban (oversized T-shirt, pullover hoodie, cargo trousers, high-top
+sneakers, baseball cap);
+E Formal (formal dress shirt, formal trousers, oxford shoes, belt).
+(No dedicated technical sports top exists in the Phase 4 catalogue, so the
+Sport preset uses the short-sleeve shirt with a polyester material override;
+this is documented rather than hidden.) Saved outfits store only stable IDs
+and body-relative configuration; loading onto different body proportions
+re-runs fitting deterministically while preserving selections/materials, and
+reports fit errors if reconstruction is impossible. Clone/duplicate creates an
+independent definition; edits to the clone do not alter the original.
+
+\section{Animation and validation}
+
+\code{OutfitRuntime::deformOutfit(skeleton, pose)} fits all layers once, then
+updates each garment through a per-instance \code{GarmentDeformer} using final
+skeleton transforms (Phase 3), reusing cached deformers/templates when pose and
+fit are unchanged; all layers remain deformed coherently in tests with arms
+raised, elbow bent, torso twist and leg/knee bend, deterministically across
+repeated updates.
+
+\fpath{scripts/test_clothes_lab.sh phase6} runs
+\fpath{tests/clothes_lab_outfit_test.cpp}: \textbf{238 checks, 0 failures}
+(excluding any background compile interruption) covering all five presets,
+layer ordering/per-region ordering, belt-over-waistband, scarf inside/outside
+offset, compatibility statuses/warnings/confirmations/rejections, atomic
+failure handling, replacement preservation, outfit editing and reset isolation,
+material/fit edit counters, cache reuse, body-proportion changes,
+serialization/version/forbidden-state rejection, library save/load/rename/
+delete/duplicate/reset, missing/invalid ID/material/profile/fit handling,
+clone independence, cross-character fit determinism and layered animation
+coherence. A validation scene recipe was added at
+\fpath{assets/clothes/validation/outfit-validation.vkscene} listing the five
+outfits, editing demonstrations, boundary close-ups and layer-isolation views;
+GPU visual validation remains deferred.
+
+\section{Performance and limitations}
+
+Fit/material caches avoid reconstructing unrelated garments; immutable
+definitions and fabric profiles are shared; outfit JSON is compact; layer
+order/compatibility checks are metadata-only; active fitting happens on demand
+after edits/body changes; per-frame animation reuses deformer caches. No GPU
+timing is claimed before measurement. Limitations: compatibility intentionally
+uses semantic layer/region policy and does not simulate fabric drape; probe
+clearance is conservative/diagnostic and comparisons use fitted rest pose;
+extreme vertical-sleeve/armpit overlaps can persist as warnings for simplified
+geometry; dedicated socks/collar relationship overrides and final UI controls
+are later phases.
+\end{document}

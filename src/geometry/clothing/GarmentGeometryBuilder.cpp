@@ -613,10 +613,14 @@ ComponentResult buildSleeve(const BuildContext& ctx,
     const glm::vec3 b = armPointAt(body, side, innerEnd) + outward;
     const glm::vec3 mid = (a + b) * 0.5f;
     const float halfLen = std::max(0.02f, glm::length(b - a) * 0.5f);
-    const float rA = std::max(0.01f, outerRadiusAt(innerStart) -
-                                         thickness * 1.5f - 0.002f);
-    const float rB = std::max(0.01f, outerRadiusAt(innerEnd) -
-                                         thickness * 1.5f - 0.002f);
+    float minSleeveOuter = 1.0e9f;
+    for (int k = 0; k <= 6; ++k) {
+        const float dSample = lerp(innerStart, innerEnd,
+                                   static_cast<float>(k) / 6.0f);
+        minSleeveOuter = std::min(minSleeveOuter, outerRadiusAt(dSample));
+    }
+    const float rA = std::max(0.01f, minSleeveOuter - thickness - 0.001f);
+    const float rB = rA;
     addTaperedCapsule(result.subtractive, mid, rA, rB, halfLen,
                       quatAlignY(b - a), ctx.style, group, region, bone, true,
                       0.004f);
@@ -748,10 +752,14 @@ ComponentResult buildLeg(const BuildContext& ctx,
         const glm::vec3 b = legPointAt(body, side, end, upperLen);
         const glm::vec3 mid = (a + b) * 0.5f;
         const float halfLen = std::max(0.02f, glm::length(b - a) * 0.5f);
-        const float rA = std::max(0.01f, outerRadiusAt(start) -
-                                             thickness * 1.5f - 0.002f);
-        const float rB = std::max(0.01f, outerRadiusAt(end) -
-                                             thickness * 1.5f - 0.002f);
+        float minLegOuter = 1.0e9f;
+        for (int k = 0; k <= 6; ++k) {
+            const float dSample = lerp(start, end,
+                                       static_cast<float>(k) / 6.0f);
+            minLegOuter = std::min(minLegOuter, outerRadiusAt(dSample));
+        }
+        const float rA = std::max(0.01f, minLegOuter - thickness - 0.001f);
+        const float rB = rA;
         const glm::vec3 dir = glm::length(b - a) > 1.0e-4f
                                   ? glm::normalize(b - a)
                                   : glm::vec3(0.0f, -1.0f, 0.0f);
