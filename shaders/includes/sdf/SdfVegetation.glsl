@@ -28,7 +28,8 @@
 //   LEAF_CLUSTER:
 //     params0 = (crown radius XZ, crown half height, cell size, density)
 //     params1 = (max lean radians, lean gain s/m, leaf size, shape id
-//                (0 = ellipsoid, 1 = cone))
+//                (0 = ellipsoid, 1 = cone, >= 100 = 100*leafShape + crown))
+#include "../botanical/BotanicalLeaf.glsl"
 
 float sdfVegHash1(float n) {
     uint u = floatBitsToUint(n + 0.1234567);
@@ -321,7 +322,8 @@ float sdfVegCrownEnvelope(vec3 q, vec4 p0, float shapeId) {
 
 float sdfVegLeafCell(vec3 q, float cell, float leafSize, float seed,
                      vec3 up, vec3 ux, vec3 uz, float flutter,
-                     vec3 cellCenter, vec4 crownP0, float shapeId) {
+                     vec3 cellCenter, vec4 crownP0, float shapeId,
+                     float leafShapeCode) {
     // Sixteen leaf ellipsoids per cell, each oriented by a deterministic
     // hash frame and scattered across the full cell so neighbouring cells
     // interlock instead of forming a visible lattice. Leaves whose centre
@@ -352,7 +354,18 @@ float sdfVegLeafCell(vec3 q, float cell, float leafSize, float seed,
         float major = s * (0.82 + 0.18 * h.x);
         float minor = s * (0.46 + 0.20 * h.y);
         float thick = max(s * 0.22, 0.005);
-        d = min(d, sdfVegEllipsoid(lq, vec3(major, minor, thick)));
+        if (leafShapeCode >= 1.0) {
+            float bladeT = 0.0;
+            float leafD = botanicalLeafSdf(vec3(lq.x, lq.z, lq.y), major,
+                                           minor, thick, leafShapeCode,
+                                           0.0, 0.0, 8.0, 5.0, 0.0,
+                                           bladeT);
+            // Keep the legacy ellipsoid as a conservative outer bound.
+            leafD = max(leafD, sdfVegEllipsoid(lq, vec3(major, minor, thick)));
+            d = min(d, leafD);
+        } else {
+            d = min(d, sdfVegEllipsoid(lq, vec3(major, minor, thick)));
+        }
     }
     return d;
 }
@@ -367,11 +380,17 @@ float sdLeafCluster(vec3 q, vec4 p0, vec4 p1, float seed, float time,
     float maxLean = clamp(p1.x, 0.0, 1.2);
     float leafSize = clamp(p1.z, cell * 0.05, cell * 0.31);
     float shapeId = p1.w;
+    float leafShapeCode = 0.0;
+    float crownShapeId = shapeId;
+    if (shapeId >= 100.0) {
+        leafShapeCode = floor(shapeId / 100.0);
+        crownShapeId = shapeId - leafShapeCode * 100.0;
+    }
     float lean = clamp(windAmp, 0.0, maxLean);
 
     // Lean the crown rigidly into the local wind; distances are preserved.
     vec3 ql = sdfVegLeanPoint(q, windDir, lean);
-    float envD = sdfVegCrownEnvelope(ql, p0, shapeId);
+    float envD = sdfVegCrownEnvelope(ql, p0, crownShapeId);
     float camScale = lodT / max(max(radius, halfH) * instWorldScale, 0.1);
     // Far LOD: beyond ~160 crown radii (leaf clusters are sub-pixel) use the
     // smooth conservative envelope as the canopy impostor.
@@ -396,7 +415,7 @@ float sdLeafCluster(vec3 q, vec4 p0, vec4 p1, float seed, float time,
     vec3 qc = ql - cellCenter;
 
     float leafD = 1e5;
-    if (sdfVegCrownEnvelope(cellCenter, p0, shapeId) < cell * 1.05) {
+    if (sdfVegCrownEnvelope(cellCenter, p0, crownShapeId) < cell * 1.05) {
         float cellSeed = float(g.x) * 71.3 + float(g.y) * 137.9 +
                          float(g.z) * 199.1 + seed * 47.3;
         float occ = sdfVegHash1(cellSeed + 1.7);
@@ -408,7 +427,8 @@ float sdLeafCluster(vec3 q, vec4 p0, vec4 p1, float seed, float time,
             leafD = sdfVegLeafCell(qc, cell, leafSize, cellSeed,
                                    up, ux, uz,
                                    flutter * sin(time * 2.3 + cellSeed),
-                                   cellCenter, p0, shapeId);
+                                   cellCenter, p0, crownShapeId,
+                                   leafShapeCode);
         }
     }
     // Cap the step inside the leaf cloud so sphere tracing visits enough leaf

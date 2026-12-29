@@ -119,6 +119,31 @@
 - `class BotanicalBarkMaterial` — `applyToSettings(profile, settings)` and
   `applyToTreeParameters(bark, wood, parameters)` (material-only fields).
 
+## Leaf morphology and distribution (Task 14)
+
+- `enum class BotanicalLeafShape` — `Elliptic`, `Lanceolate`, `Ovate`,
+  `Cordate`, `Lobed`, `Serrated`, `Needle`, `Scale`, `Triangular`, `Palmate`,
+  `Count`; name/key/fromKey helpers.
+- `enum class BotanicalLeafMargin` — `Entire`, `Serrate`, `Dentate`,
+  `Undulate`, `Ciliate`, `Rolled`, `Count`; helpers.
+- `enum class BotanicalPhyllotaxis` — `Alternate`, `Opposite`, `Whorled`,
+  `Fascicle`, `ScaleImbricate`, `Count`; helpers.
+- `struct BotanicalLeafProfile` — identity/legacy species, shape/margin/
+  phyllotaxis, dimensions/outline/margin/vein/petiole/curvature/thickness/
+  surface fields, cluster/bundle fields, colours and seasonal windows;
+  `halfWidthAt(t)`, `marginOffsetAt(t)`, `colorAt(progress, season, drying)`,
+  `validate`, `applyToFoliage`, `applyToTreeParameters`, `toJson`, `fromJson`.
+- `class BotanicalLeafCatalog` — `profiles()`, `find(id)`,
+  `findByLegacySpecies(id)`, `profileFor(id)`, `profileForLegacy(id)`,
+  `validateAll`.
+- `struct BotanicalLeafPlacement` — stable `id`, `clusterIndex`, position,
+  orthonormal leaf axes, scale, phase, droop, sun exposure.
+- `class BotanicalLeafDistribution` —
+  `sampleClusters(profile, clusters, seed, maxLeaves = 0, lod = 0)`.
+- GLSL: `shaders/includes/botanical/BotanicalLeaf.glsl`
+  (`botanicalLeafWidth`, `botanicalLeafMargin`, `botanicalLeafSdf`,
+  `botanicalLeafVeinColor`, `botanicalLeafSurfaceColor`).
+
 ## Existing pipeline bridge
 
 `class BotanicalPlantBridge`:

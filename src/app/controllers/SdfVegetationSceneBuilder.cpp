@@ -20,6 +20,7 @@
 #include "src/world/trees/LayerFoliage.hpp"
 #include "src/world/trees/TreeHandler.hpp"
 #include "src/world/trees/TreeParameters.hpp"
+#include "src/world/trees/FoliageShape.hpp"
 
 namespace app {
 namespace {
@@ -84,6 +85,22 @@ SdfDefinition makeGrassDefinition(float patchSize, float heightScale,
                           std::clamp(flowerProb, 0.0f, 0.5f),
                           std::clamp(smallPlantProb, 0.0f, 0.5f));
     return d;
+}
+
+float leafShapeCodeFor(tree::FoliageShape shape) {
+    switch (shape) {
+        case tree::FoliageShape::Round:      return 1.0f;  // elliptic
+        case tree::FoliageShape::Elliptic:   return 1.0f;
+        case tree::FoliageShape::Lanceolate: return 2.0f;
+        case tree::FoliageShape::Lobed:      return 5.0f;
+        case tree::FoliageShape::Needle:     return 7.0f;
+        case tree::FoliageShape::Compound:   return 5.0f;
+        case tree::FoliageShape::Serrated:   return 6.0f;
+        case tree::FoliageShape::Palmate:    return 10.0f;
+        case tree::FoliageShape::Cordate:    return 4.0f;
+        case tree::FoliageShape::Paddle:     return 2.0f;
+        default:                             return 1.0f;
+    }
 }
 
 SdfDefinition makeLeafDefinition(float radiusXZ, float halfHeightY,
@@ -478,10 +495,15 @@ sdf_gpu::SdfScene SdfVegetationSceneBuilder::buildLeafScene(
             baseColor = glm::max(baseColor * asset->tint, glm::vec3(0.0f));
 
             LayerCacheEntry entry;
+            // Encode species leaf shape in params1.w (100 * shape + crown).
+            // Legacy calls with shape 0 keep the ellipsoid leaf fallback.
+            const float encodedLeafShape =
+                100.0f * leafShapeCodeFor(params.foliage.shape);
             entry.defIdx = scene.addDefinition(makeLeafDefinition(
                 1.0f, ratioY, cellLocal, density,
                 std::min(0.060f * wr, 0.09f), 0.005f * wr,
-                std::clamp(cellLocal * 0.30f, 0.012f, 0.45f), 0.0f));
+                std::clamp(cellLocal * 0.30f, 0.012f, 0.45f),
+                encodedLeafShape));
             entry.matIdx = scene.addMaterial(
                 makeVegetationMaterial(baseColor));
 

@@ -76,6 +76,34 @@ variation data instead of duplicating it.
   stays in shading/displacement, preserving the existing Lipschitz-bounded
   march.
 
+## Leaf morphology and distribution (Task 14)
+
+- `BotanicalLeafShape.hpp`, `BotanicalLeafMargin.hpp` and
+  `BotanicalPhyllotaxis.hpp` are the shared construction enums (elliptic,
+  lanceolate, ovate, cordate, lobed, serrated, needle, scale, triangular,
+  palmate; margin types; alternate/opposite/whorled/fascicle/scale
+  arrangements).
+- `BotanicalLeafProfile.hpp/.cpp` stores one compact profile (dimensions,
+  outline/margin/vein parameters, petiole, curvature, thickness, surface
+  properties, upper/lower/seasonal palette, seasonal windows) and evaluates
+  `halfWidthAt`, `marginOffsetAt` and `colorAt`. It maps onto the existing
+  `tree::FoliageParameters` only (`applyToFoliage`/`applyToTreeParameters`),
+  leaving structural/root/bark/reproductive fields untouched.
+- `BotanicalLeafCatalog.hpp/.cpp` defines 15 representative species profiles
+  (the seven Task 12 species plus chestnut, birch, willow, beech, sycamore,
+  linden, poplar, cypress and Madeira juniper), grounded in the existing tree
+  species registry data for colours/seasonality.
+- `BotanicalLeafPlacement.hpp` and `BotanicalLeafDistribution.hpp/.cpp`
+  generate deterministic leaf placements on existing `FoliageCluster` frames:
+  phyllotaxis-aware spiral/opposite/whorl/fascicle arrangement, petiole angle,
+  droop, cluster frame orientation, stable leaf ids and deterministic
+  LOD/cap subsets.
+- `shaders/includes/botanical/BotanicalLeaf.glsl` provides the shared
+  procedural leaf outline/margin/vein/surface SDF and colour helpers, included
+  by `SdfVegetation.glsl`. `SdfVegetationSceneBuilder` encodes the species leaf
+  shape in `LEAF_CLUSTER` `params1.w` (`100*shapeCode + crownShape`) for tree
+  layers; legacy callers with shape 0 keep the ellipsoid fallback.
+
 ## Tests
 
 `scripts/test_botanical_core.sh` builds and runs
@@ -91,3 +119,9 @@ responses, wood structure, serialization, material/TreeParameters mapping and
 a CPU sampling micro-benchmark. The shader filter is also compiled in
 isolation with `glslc` during verification; full GPU validation/performance is
 deferred until the shared app lock is released.
+
+`scripts/test_botanical_leaves.sh` runs `tests/botanical_leaf_test.cpp` for the
+15 leaf profiles, outline/margin/season/drying behaviour, foliage-only mapping,
+deterministic distribution, stable IDs under LOD/caps and a CPU benchmark. The
+leaf SDF shader was also compiled in isolation with `glslc`; GPU visual/perf
+capture remains deferred.
