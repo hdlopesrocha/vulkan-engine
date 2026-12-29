@@ -1,0 +1,102 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\title{Vulkan Engine --- Vehicle Lab Phase 7: Complete Vehicle Interior}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Interior organisation}
+The \code{interior} group contains 101 components on the sedan/SUV (91 on
+the two-door Sports Coupé) with separate logical assemblies: dashboard,
+instrument cluster, steering wheel, centre console, driver/passenger/rear
+seats, footwells and pedals, interior door cards (parented to exterior door
+groups), headliner/pillars, roof details and safety restraints. The interior
+fits inside the established cabin envelope from Phase 3; the exterior can be
+hidden through the Interior inspection mode without moving any interior part.
+
+\section{Dashboard, instruments and displays}
+The dashboard is a curved multi-piece structure (main structure, trim inlay in
+aluminium or wood, lower driver/passenger panels, glove compartment with
+handle, four dashboard air vents, airbag cover). The instrument cluster group
+holds hood, face panel, speedometer and tachometer bezels, needles, central
+information display, fuel and temperature indicators and three warning
+indicators. Dashboard centre stack contains an infotainment display, bezel and
+control knobs/buttons. Display and indicator materials carry emissive metadata
+mapped to bright procedural brush roles.
+
+\section{Steering wheel, centre console and pedals}
+The steering wheel group has a leather torus rim, hub, three alloy spokes,
+driver airbag cover and a tilted local axis aligned with the steering column;
+it is tagged \code{steering-wheel} so the controller rotates it with steering
+input. The centre console contains housing, leather armrest, gear selector,
+two cup holders, control buttons, storage compartment and electronic parking
+brake control. Footwells have carpet and rubber mats, pedal mounting structure,
+accelerator and brake pedals (no clutch: automatic transmission) and a driver
+dead-pedal footrest.
+
+\section{Seats and door interiors}
+Front driver/passenger seats and the rear bench are complete assemblies:
+contoured cushions with side bolsters, reclined backrests with bolsters,
+headrests on posts, seat frames/rails, adjustment controls, buckles, seat belt
+webs with upper guide/buckle anchors and rear headrests/belts. Each front seat
+exposes a replaceable socket (\code{seat.driver}, \code{seat.passenger}).
+Door cards, armrests, handles, window switches, speaker grilles and storage
+pockets are children of their exterior door groups so they open with the door;
+they are still category \code{Interior} and independently selectable/hideable.
+
+\section{Roof, pillars, safety and materials}
+The cabin interior includes headliner, A/B/C pillar trims per side, sun
+visors, grab handles, rear-view mirror, dome-light housing/emissive lens and a
+rear parcel shelf or SUV cargo cover. Safety components include front and rear
+seat belts, buckles and driver/passenger airbag covers (external covers only,
+no internal mechanisms). Interior materials form a coherent palette:
+leather/fabric upholstery, soft-touch dashboard plastic, aluminium/wood trim,
+carpet, headliner, rubber mats/pedals, chrome controls and emissive
+displays/indicators. Variants change upholstery colour, wood/aluminium and
+seat part geometry styles.
+
+\section{Validation and visibility}
+The CPU contract suite \fpath{scripts/test_vehicle_lab.sh} executed \textbf{1272 checks with 0 failures} on the current source tree.
+
+CPU tests verify presence of the dashboard structure, steering wheel, cluster
+gauges/displays, seats and rear bench, console, pedals, door cards, headliner,
+seat belts and airbag covers, plus their material references. Inspection
+modes for Interior and Isolate Selected make cabin components inspectable while
+exterior/mechanical systems are hidden and restorable.
+
+Per shared-worktree coordination, the parent Brush Showcase 1080p render was still running while this phase was implemented. No \code{make -j8 debug}, \code{bin/app} launch, GPU render or visual capture was executed by this subagent. All verification reported below is CPU-only (standalone g++ compilation and \fpath{scripts/test_vehicle_lab.sh}). The final debug build, Maximum-mode rendering, visual validation from the required viewpoints and regression sweep remain queued for the parent when the render lock is released.
+Interior visual views (seat contours, dashboard fit, pedal spacing, door-card
+alignment, headliner/pillar seams and display appearance) remain queued for
+GPU rendering.
+
+\section{Limitations and next phase}
+Seat contours, dashboard curvature and displays are procedural SDF
+approximations; displays are emissive surfaces not interactive instruments.
+No occupant/passenger physics or deployable safety mechanics exist. Phase 8
+integrates all systems for coherent assembly and inspection workflows.
+
+\end{document}
