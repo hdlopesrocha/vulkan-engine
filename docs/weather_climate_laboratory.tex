@@ -1,0 +1,108 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Weather \& Climate Laboratory\\\large Phase 7: Interactive Meteorological Simulation and Weather Authoring}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\hypersetup{
+  pdftitle={Vulkan Engine - Weather & Climate Laboratory: Phase 7 Interactive Meteorological Simulation and Weather Authoring},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\noindent\textbf{Task type:} an interactive authoring, diagnostics and experimentation layer built on the existing Phase~3 deterministic weather/cloud evolution, shared scene weather system, precipitation/surface-water interaction, volumetric cloud renderer and Vulkan UI architecture. The lab edits the same simulation state and cloud/weather settings used by the renderer; it is not a second weather simulator or visual-only editor.\par
+\noindent\textbf{Status:} design report written before implementation. Code, CPU/static checks, documentation and commits are produced in this phase; build, Maximum-mode GPU captures and performance measurements await release of the shared render-worktree lock. No unmeasured results are claimed.\par
+
+\tableofcontents
+\newpage
+
+\section{Existing weather/cloud stack and lab opportunities}
+
+The repository already contains the pieces a Meteorological Laboratory should orchestrate:
+\begin{itemize}
+\item \code{WeatherSystem} (scene-owned) owns \code{WeatherEvolution} (deterministic fixed-step atmospheric state: humidity, temperature, pressure, stability, vertical motion, convection, cloud water/development, precipitation potential/rate, storm intensity, wind vector/shear, front and storm cell, visibility; plus Phase~6 surface wetness/evaporation), authoring \code{WeatherEvolutionSettings}, nine evolving \code{WeatherScenario} presets, precipitation/thunderstorm blocks, surface-water/rain GPU simulation, sky/cloud/atmosphere blocks and scene bundle persistence.
+\item \code{Clouds.glsl} consumes \code{SkyUniform::cloudDynamicsA..F} as a world-space weather field (front, storm cell, regional humidity/convection, precipitation factor, dynamic cloud morphology/density growth and anvil development) and renders the hierarchical SDF clouds with Phase~2 lighting and Phase~5 LOD. Cloud shadows/lighting/atmosphere consume the same state.
+\item \code{CloudWidget} edits cloud morphology, lighting, weather evolution, scenarios, timeline speed/pause/reset, conditions and LOD. \code{WeatherWidget} hosts all environment panels and has a section selector; \code{AtmosphereWidget}, precipitation and surface-water panels edit their blocks.
+\item Existing JSON document infrastructure (\code{JsonWriter}, \code{DocumentJson}/\code{GeoJsonValue}), deterministic RNG seeds, fixed-step simulation state and scene bundle versioning provide persistence/replay building blocks.
+\end{itemize}
+
+Missing for a lab: spatial authoring and inspection of weather systems (pressure regions, fronts, storm/convective cells, precipitation regions, wind zones), a world-synchronized weather map with selection/editing, interactive atmosphere field diagnostics and vertical cross-sections, checkpoint/replay and experiment comparison, scenario persistence, and an integrated lab UI surface.
+
+\section{Weather Lab architecture}
+
+\subsection{Separation of concerns}
+\begin{description}
+\item[Simulation] \code{WeatherEvolution} remains the only evolving atmospheric model. Phase~7 adds an external-forcing input block to \code{WeatherEvolutionState} (pressure/temperature/humidity/vertical-motion/convection/wind/precipitation-potential forcing) that is summed into the existing target equations; direct region edits therefore influence actual formation, cloud growth, storms, precipitation and visibility rather than only the map display.
+\item[Authored systems] \code{WeatherLabModel} owns a list of \code{WeatherRegion} records: high/low pressure regions, fronts (cold/warm/stationary/occluded), storm cells, convective cells, precipitation regions and wind zones. Each has world position in km, extent/width, strength, motion direction/speed, temperature/humidity/pressure deltas, vertical motion, wind vector, curvature and up to eight world-space line points for drawn fronts/zones. Regions are the lab's editable boundary conditions/systems, not a parallel simulation.
+\item[Interaction and diagnostics] \code{WeatherLabWidget} (a Weather tab/panel, bound to the active scene's \code{WeatherSystem}) provides overview, map, atmospheric controls, systems list/properties, timeline, experiment/compare controls, diagnostics and vertical cross-section views; map edits go through \code{WeatherLabModel}.
+\item[Cloud Lab] morphology/formation controls remain in \code{CloudWidget} (profile, formation scale, vertical development, lobe scale, complexity, anvil, erosion, density variation, LOD, weather evolution). The lab notes that naturally evolving clouds are simulation-owned; user-edited cloud parameters are explicit authored overrides, and there is no separate manually placed static-cloud object layer.
+\end{description}
+
+\subsection{Weather modes and explicit overrides}
+\code{WeatherEvolutionMode} (Disabled/Natural/Assisted/DirectOverride) is exposed in the lab and CloudWidget. Natural evolves from authored boundary conditions; Assisted adds user interventions/regions while the simulation continues; DirectOverride uses the same fields for controlled experiments/forced conditions. The mode, authored regions and per-region enabled state are visible and reversible, so manual interventions are explicit rather than silently corrupting natural state. When evolution is disabled the lab regions do not affect the renderer (legacy behavior preserved).
+
+\section{Interactive weather map and world synchronization}
+
+\code{WeatherLabWidget} draws a pannable/zoomable 2D meteorological map in world kilometres (world X/Z), with a configurable route (world-space coordinates, map centre/scale). It is a direct projection of the live simulation and authored systems:
+\begin{itemize}
+\item \textbf{Field overlays:} heatmaps sampled from \code{WeatherLabModel::sampleAtmosphere()} using the actual live \code{WeatherEvolutionState} and regions: temperature, relative humidity, pressure, wind speed/direction vectors, vertical air motion, stability, convective activity, cloud coverage/development, precipitation potential/rate, storm intensity and surface wetness. A mode selector switches overlays; legends show units and ranges.
+\item \textbf{Systems rendering:} pressure systems as labelled high/low discs with strength, fronts as coloured polylines (cold blue, warm red, stationary/occluded blended) with ticks/direction and width bands, storms as convective cells with intensity rings, precipitation regions and wind zones with vector arrows. Selected systems have clear highlight handles.
+\item \textbf{Editing:} click to inspect/select a system (or empty map to query local conditions), drag to move systems, drag extent handles / property sliders to resize, draw a front by adding world-space points (up to 8, curvature/path), select type and properties through the property panel, delete/duplicate enabled systems, add from a region type selector. Clicking a field location updates the local conditions panel.
+\item \textbf{World sync:} \code{WeatherLabModel::applyForcing()} runs each frame/scene update before the cloud-dynamics snapshot is written: pressure/temperature/humidity/vertical/convection/wind/precipitation regions set the state's external forcing; the strongest enabled front configures the shared front line/speed/width/strength and state; the strongest storm cell drives the shared storm centre/radius/strength; line points define the front's mapped position/direction and width (curvature represented in map geometry and effective width). Editing the map therefore visibly changes cloud morphology, cloud cover/lighting, precipitation, surface wetness and visibility in the main 3D view.
+\item \textbf{Coordinate reliability:} all coordinates are world kilometres (no chunk-local storage), map transforms use explicit centre/scale, and regions are independent of camera chunks/tabs; this keeps the map consistent across large worlds and scene camera movement.
+\end{itemize}
+
+\section{Atmospheric editing, systems and cloud/storm workflow}
+
+The lab exposes grouped controls: atmospheric conditions (humidity, temperature offset, pressure offset, stability, vertical motion, convective activity, wind shear; linked to the same \code{WeatherEvolutionSettings}), simulation timeline (pause/resume, time scale, fixed step, seed, reset, step-forward and checkpoints), and system properties (extent, width, strength, motion, deltas, vertical motion, wind vector, curvature, enabled). Scenario selection reuses the nine evolving starting conditions (Clear, Fair Weather Cumulus, Overcast, Incoming Cold Front, Warm and Humid, Developing Thunderstorms, Mature Thunderstorm, Widespread Rain, Clearing After Rain) and resets state so it evolves rather than freezing a look.
+
+Workflow: increase humidity/convection/vertical motion or add a convective cell/storm system to grow cumulus into towering cumulus/cumulonimbus; fronts and pressure systems provide broad lifting/subsidence and temperature/humidity contrasts; precipitation regions/local storm cells increase precipitation potential and rainfall. Reducing forcing or switching to clearing conditions lowers convection/cloud water, dries wetness and dissipates structures via the Phase~3/6 equations. The existing manual precipitation override remains available and is explicitly distinguished from regions in the UI (a forced rain override is labelled as user-imposed; natural regions drive the potential instead). Cloud edits remain in CloudWidget, with the lab linking to its controls and never replacing simulation ownership of natural clouds.
+
+\section{Simulation timeline, checkpoints, scenarios and comparison}
+
+\begin{itemize}
+\item \textbf{Timeline:} pause/resume uses \code{WeatherSystem::setSimulationPaused}; time scale/fixed step/seed edit \code{WeatherEvolutionSettings}; a single deterministic step button advances one fixed step; reset calls \code{WeatherSystem::resetWeatherEvolution()} (and resets scenario/state); existing accelerated fixed-step behavior is unchanged and frame-rate independent.
+\item \textbf{Checkpoints:} a checkpoint stores the full \code{WeatherEvolutionSettings}, \code{WeatherEvolutionState} (including RNG state, wetness fields and stage) and lab regions, plus a label/time. Restoring sets them atomically and synchronizes \code{CloudSettings::dynamics}; checkpoints are kept in memory and persisted in scenario files so deterministic continuation/replay is possible for the same build/seed/settings. Rendering-only state (camera, GPU texture caches) is intentionally not part of checkpoints.
+\item \textbf{Scenario format:} versioned JSON (`.vkweatherlab`) records format version, name, seed/timeline, all evolution settings and state fields, region list (type/name/transform/parameters/points/enabled), and checkpoints. Load validates/clamps, unknown versions fail cleanly with an error; older/missing optional fields default. Save/load/duplicate/reset are implemented with existing file/document helpers.
+\item \textbf{Comparison:} the lab can capture the current configuration/state as experiment A or B, switch/apply either, duplicate, and display a side-by-side numeric table of environmental/cloud/precipitation/storm/visibility differences (humidity, temperature, pressure, stability, convection, cloud development/water, precipitation potential/rate, storm intensity, surface wetness, visibility). Both experiments use the same world/camera/renderer; switching states reproduces the actual visual conditions without duplicating rendering infrastructure.
+\end{itemize}
+
+\section{Diagnostics and vertical cross-sections}
+
+The map overlay uses live field sampling, not decorative palette noise. \code{WeatherLabModel::sampleAtmosphere()} composes global state + spatial region Gaussian influences + basic altitude profiles: temperature decreases with altitude (lapse rate), humidity falls above the lower layer, pressure decreases barometrically, wind includes region vectors, convective/cloud/precip/storm fields combine the Phase~3 state with region influence; valid units are displayed in the UI/legends. A vertical cross-section inspector samples a world-space line at multiple altitudes (0...12 km default) to draw temperature, humidity, wind direction/strength, vertical motion, cloud base/top/development, convective structures and precipitation profile; moving the inspection position/line updates the diagnostic from the same live state (no second simulation). Existing cloud/atmosphere/weather debug views and Phase~6 debug modes (193/194) are preserved.
+
+\section{Performance and UI integration}
+
+The lab UI is one additional section of the existing Weather window; diagnostics/map/cross-section sampling are evaluated only while the lab page is visible (on-demand, capped sample counts), with no GPU readbacks, no per-frame allocations in the simulation core, and no change to the rendering pipeline when the lab is closed. Region forcing is O(number of regions, max 16) scalar math per update. Scenario save/load is JSON of a compact state/settings block. Config/preset compatibility is preserved: existing weather documents, scene bundles and tabs behave as before; \code{WeatherSystem} bundle format extends to 10 with prefix-compatible reading of earlier versions and lab region data appended.
+
+\section{Validation strategy}
+CPU/static tests (\fpath{tests/weather_lab_test.cpp}) cover region types/defaults/clamping/CRUD/selection, map coordinate transforms and world-space consistency, pressure/front/storm/wind/precip forcing effects on \code{WeatherEvolution} state (actual cloud development/precip/storm/visibility changes), diagnostics/cross-section finite/bounded fields, deterministic seed/checkpoint restore equality, scenario JSON round-trip + version rejection + save/load/duplicate/reset, experiment capture/compare differences, WeatherSystem/UI/shader source contracts, and GLSL compilation of all weather effects. GPU validation after render-lock release will run the lab scenarios and compare natural/assisted/override, storm lifecycle, front passage, save/restore, map/cross-section overlays and performance with the panel open/closed. Captures/logs go to \fpath{logs/weather-lab/}.
+
+\section{Limitations}
+The lab is an interactive authoring/experiment layer over the existing bounded low-order atmospheric model, not a research-grade numerical weather prediction system: fields are analytic/global-plus-region approximations with one shader front and one storm cell mapped into the shared renderer, while the lab stores and visualizes multiple regions (pressure/temperature/wind/precip/other fronts influence the forcing sums; secondary fronts remain authored diagnostics/forcings). Vertical cross-sections and maps are diagnostics from the live model. No visual/performance numbers are claimed before release of the render lock and actual measurement.
+\end{document}
