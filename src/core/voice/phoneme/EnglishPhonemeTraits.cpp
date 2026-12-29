@@ -83,7 +83,8 @@ EnglishPhonemeFeatures EnglishPhonemeTraits::features(EnglishPhoneme p) {
         case EnglishPhoneme::ZH:
             f.manner = PhonemeManner::Fricative; f.continuant = true; f.coronal = true; f.strident = true; break;
         case EnglishPhoneme::HH:
-            f.manner = PhonemeManner::Fricative; f.continuant = true; break;
+            f.manner = PhonemeManner::Fricative; f.continuant = true;
+            f.glottal = true; break;
         case EnglishPhoneme::M:
             f.manner = PhonemeManner::Nasal; f.nasal = true; f.sonorant = true; f.labial = true; break;
         case EnglishPhoneme::N:
@@ -97,7 +98,8 @@ EnglishPhonemeFeatures EnglishPhonemeTraits::features(EnglishPhoneme p) {
         case EnglishPhoneme::W:
             f.manner = PhonemeManner::Glide; f.sonorant = true; f.labial = true; f.rounded = true; break;
         case EnglishPhoneme::Y:
-            f.manner = PhonemeManner::Glide; f.sonorant = true; f.front = true; break;
+            f.manner = PhonemeManner::Glide; f.sonorant = true; f.front = true;
+            f.dorsal = true; break;
         case EnglishPhoneme::Count:
             break;
     }

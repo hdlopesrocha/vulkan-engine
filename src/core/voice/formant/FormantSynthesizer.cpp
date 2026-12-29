@@ -100,6 +100,7 @@ struct FormantSynthesizer::State {
 
     double alphaFormant = 0.0;
     double alphaAmplitude = 0.0;
+    uint64_t alphaSegmentIndex = 0xFFFFFFFFFFFFFFFFull;
     uint64_t lastCoefficientUpdate = 0xFFFFFFFFFFFFFFFFull;
 };
 
@@ -167,6 +168,7 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     s.previousCascade = 0.0; s.dcX1 = 0.0; s.dcY1 = 0.0;
     s.r1.reset(); s.r2.reset(); s.r3.reset(); s.r4.reset();
     s.noiseRes.reset(); s.lastCoefficientUpdate = 0xFFFFFFFFFFFFFFFFull;
+    s.alphaSegmentIndex = 0xFFFFFFFFFFFFFFFFull;
     cancelled_.store(false, std::memory_order_release);
     frameIndex_ = 0;
     segmentIndex_ = 0;
@@ -303,6 +305,23 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             voice_.speakingRate +=
                 (targetVoice_.speakingRate - voice_.speakingRate) * a;
         }
+        const FormantSegment& seg = plan_.segments[segmentIndex_];
+        if (segmentIndex_ != s.alphaSegmentIndex) {
+            const double fScale =
+                clampDouble(static_cast<double>(seg.formantTransitionScale),
+                            0.25, 2.0);
+            const double fTau = clampDouble(
+                static_cast<double>(config_.transitionSeconds) * fScale,
+                0.003, 0.12);
+            s.alphaFormant = 1.0 - std::exp(-1.0 / (fTau * sampleRate));
+            const double nScale =
+                clampDouble(static_cast<double>(seg.noiseTransitionScale),
+                            0.2, 2.0);
+            const double aTau =
+                clampDouble(0.008 * nScale, 0.002, 0.04);
+            s.alphaAmplitude = 1.0 - std::exp(-1.0 / (aTau * sampleRate));
+            s.alphaSegmentIndex = segmentIndex_;
+        }
         const double brightness = clampDouble(
             static_cast<double>(voice_.spectralBrightness), 0.0, 1.0);
         const double openQuotient = 0.72 - 0.18 * brightness;
@@ -315,7 +334,6 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             static_cast<double>(voice_.baseF0Hz), 70.0, 320.0);
         const double masterGain = clampDouble(
             static_cast<double>(voice_.overallGain), 0.0, 1.5);
-        const FormantSegment& seg = plan_.segments[segmentIndex_];
         const uint64_t localFrame = frameIndex_ - seg.startFrame;
         const double u = seg.frameCount > 1u
             ? static_cast<double>(localFrame) /

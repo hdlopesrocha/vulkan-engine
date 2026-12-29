@@ -48,3 +48,5 @@ Real-time prosody engine: [prosody/README.md](prosody/README.md) (report: [docs/
 Voice identity engine: [identity/README.md](identity/README.md) (report: [docs/real_time_speech_voice_identity.tex](../../../docs/real_time_speech_voice_identity.tex)).
 
 Real-time streaming speech engine: [streaming/README.md](streaming/README.md) (report: [docs/real_time_speech_streaming_audio_engine.tex](../../../docs/real_time_speech_streaming_audio_engine.tex)).
+
+Coarticulation and phonetic transitions: [coarticulation/README.md](coarticulation/README.md) (report: [docs/real_time_speech_coarticulation.tex](../../../docs/real_time_speech_coarticulation.tex)).

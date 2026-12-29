@@ -1,0 +1,178 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage{booktabs}\usepackage{array}\usepackage{xcolor}\usepackage{listings}\usepackage{amsmath}\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Coarticulation and Phonetic Transitions},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.35em}
+\title{\textbf{Vulkan Engine --- Coarticulation and Phonetic Transitions}\\[3pt]
+\large Feature-Driven Anticipatory/Carryover Context and Transition Timing}
+\author{Henrique Lopes Rocha\\[2pt]\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Audit and implemented scope}
+Before this phase, adjacent phonemes were produced as table targets with a
+single global one-pole smoother (default 22\,ms) in
+\code{FormantSynthesizer}. There was no anticipatory context (vowels did not
+approach following consonant loci), no carryover blending between neighbors,
+no feature-driven transition windows per phoneme class, and no distinction
+between smooth vowel transitions and crisp obstructed consonant onsets. The
+renderer did preserve filter/oscillator state across blocks, and the prosody
+layer supplied durations/stress/pauses; those foundations were reused.
+
+This phase adds a language-independent coarticulation pass
+(\fpath{src/core/voice/coarticulation/}) integrated into the actual pipeline:
+\code{ProsodyEngine::applyToFormantPlan} calls \code{CoarticulationModel::apply}
+after building segments, so all text/frontend/prosody/streaming paths benefit
+without creating a parallel synthesis stack. It uses the shared
+\code{EnglishPhonemeTraits} feature records and \code{EnglishFormantTable}
+targets. The renderer gained per-segment transition-time scales used for
+per-sample smoothing; no audio-callback allocation or new thread was added.
+
+\section{Phonetic feature model}
+\code{EnglishPhonemeFeatures} (shared with earlier phases) provides manner,
+vowel/consonant, voicing, continuant, sonorant, nasal, lateral, rhotic,
+strident, labial/coronal/dorsal/glottal place, rounding, front/back/high/low,
+tense and diphthong flags, plus \code{EnglishPhonemeTraits::features()} for
+all 39 General American English phonemes. In this phase \code{glottal} was
+added for \code{HH} and \code{Y} was marked dorsal, so every consonant reason
+has a place feature; facts are looked up from this single feature source
+rather than duplicated in coarticulation rules. Syllable stress comes from
+\code{ProsodyPhoneme} into \code{FormantSegment.stress}; word boundaries come
+from \code{wordStart}; silence segments mark phrase/pause resets.
+
+\section{Coarticulation model and context rules}
+The model works on contiguous non-silence neighbors (bounded configurable
+lookahead 1--3, default immediate 1) and treats silence as a hard context
+reset (no transitions across pauses). Crossing a word boundary multiplies
+neighbor influence by \code{wordBoundaryScale} (default 0.72). A neighbor's
+influence is blended into the base target with clamped bounds so phoneme
+identity is preserved:
+\begin{itemize}
+\item \textbf{Vowels}: adjacent non-vowel neighbors pull F1/F2/F3 toward their
+formant locus (F1 weight 0.30, F2 full weight, F3 full weight) with
+anticipatory strength 0.24 and carryover strength 0.16; vowel-to-vowel
+transitions use 0.10. Labial/rounded contexts slightly lower F2/F3, rounded
+vowel neighbors pull unrounded upper formants down slightly, and nasal
+neighbors add bounded nasal weight (up to 0.55) to the vowel's \code{nasal}
+parameter. Diphthongs move their start target from preceding context and end
+target from following context, preserving the glide; clip limits restrict F1
+to $\pm$12\%, F2 $\pm$24\%, F3 $\pm$16\% of base targets and keep F1$<$F2$<$F3$<$F4.
+\item \textbf{Consonants}: stops, affricates, fricatives, nasals, liquids and
+glides gently pull F1/F2/F3 toward adjacent vowel targets (default strength
+0.16) to smooth CV/VC transitions. Obstruent burst/noise spectral center may
+shift slightly (up to $\pm$14\%) for rounded/front following vowels. Closure
+fraction, burst, voicing level, noise level, nasal weight and durations are
+hard-preserved; no generic crossfade is applied to stop closures or fricative
+noise.
+\item \textbf{Transition timing}: per-segment \code{formantTransitionScale}
+and \code{noiseTransitionScale} are set by manner (vowels/glides slower;
+stops/affricates/fricatives faster) multiplied by a duration factor
+(\code{duration/0.085} clamped 0.65--1.45) and slight stress factor. The
+synthesizer computes its smoothing time constants per segment:
+\code{transitionSeconds * formantTransitionScale} (clamped 3--120\,ms) and
+\code{8\,ms * noiseTransitionScale} (clamped 2--40\,ms). This keeps stop
+releases/fricative onsets crisp while letting vowels/sonorants move smoothly,
+and shortens transitions for fast/short phonemes.
+\end{itemize}
+\code{CoarticulationConfig} bounds all strengths and scales and validates them;
+\code{CoarticulationDiagnostics} reports visited segments, applied
+vowel/consonant/diphthong/nasal transitions, skipped silence boundaries, and
+max/mean formant shifts. \code{FormantSynthesisPlan} validation and frame
+timing are unchanged. Voice identity remains separate: formant scaling and
+bandwidth scaling are applied in the renderer on the coarticulated unscaled
+targets; voice speaking-rate preference already changes prosody durations,
+which in turn change transition scales. Voice identity cannot override
+phoneme definitions, closure/burst/noise landmarks or pause resets.
+
+\section{Streaming and prosody integration}
+\code{CoarticulationModel::apply} runs during plan construction on the
+producer/control side before synthesis jobs are enqueued (the frontend/prosody
+plan already exists before background synthesis). Because the full scheduled
+segment plan is produced before the first block, the renderer needs no extra
+lookahead beyond the segment plan; the bounded feature lookahead only affects
+planning time (measured below in microseconds). The streaming worker/consumer
+architecture from the previous phase is reused unchanged: block boundaries do
+not reset coarticulation state because smoothing state lives in the
+\code{FormantSynthesizer} instance; cancellation/replacement discards the
+whole stream/plan; each character has an independent synthesizer and therefore
+independent coarticulation state. No synthesis, allocation, locking or logging
+was added to the audio callback.
+
+\section{Tests, diagnostics and measurements}
+Runner: \code{scripts/test_coarticulation.sh} compiles the frontend, prosody,
+coarticulation, formant, identity, JSON and WAV modules with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread} and runs
+\fpath{tests/coarticulation_test.cpp}; log:
+\fpath{logs/real-time-speech-coarticulation/tests/coarticulation_test.log}.
+Actual result:
+\begin{lstlisting}
+PASS checks=42 failures=0
+\end{lstlisting}
+Existing suites were re-run with the integrated coarticulation pass:
+formant synthesizer 132 checks/0 failures, prosody 79/0, voice identity 69/0,
+streaming 183/0.
+
+Coverage includes feature consistency for all 39 phonemes; disabled-config
+no-op; target/landmark preservation (closure/burst/voicing/noise exactly
+unchanged); finite bounded shifted formants; obstruent transition scales
+shorter than vowels; vowel place ordering (labial $<$ alveolar carryover,
+anticipatory labial lowering); bounded vowel identity; vowel-to-vowel
+bidirectional shifts; diphthong start/end context shifts; nasal spread and
+bounds; silence reset with boundary count; word-boundary attenuation;
+duration/stress transition scaling; fricative noise preservation and first
+10\,ms onset energy; block-size invariance (64/480/one-shot) of coarticulated
+rendering; independent concurrent character synthesizers matching solo renders;
+cancellation silence and replacement prepare; pipeline output finite/bounded;
+voice rate/profile effects on frames/rendered duration/output; and
+planning+\code{FormantSynthesizer} timing.
+
+\paragraph{Diagnostic WAVs and listening procedure.}
+Generated under \fpath{logs/real-time-speech-coarticulation/diagnostic/}:
+\code{coarticulation\_\{vowels,quick\_brown\_fox,questions,connected\_speech\}.wav}
+(project-authored phrases through the full pipeline) and synthetic minimal-pair
+renders \code{coarticulation\_\{pi,ti,ki,ama,asa\}.wav}. No subjective listening
+evaluation was performed by the automated test and no perceptual claim is
+made. A reproducible listening procedure is: listen blind to each minimal pair
+and connected-speech clip at matched volume; verify consonant place/voicing
+and vowel identity; rate naturalness/coarticulation separately; repeat for
+several speaking rates and voice profiles; record observations separately from
+these objective checks. All stimuli are generated locally with no third-party
+recordings or datasets.
+
+\paragraph{Measured performance (host-specific).}
+Host AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs, \code{-O2},
+single-threaded, 9 iterations on the 70-segment sentence ``The quick brown fox
+jumps over the lazy dog, and then it keeps running through the forest for a
+while.'' Planned audio duration 6755.83\,ms. Median coarticulation planning
+time 0.0086\,ms, median synthesis time 36.74\,ms, total real-time factor
+0.00544 (about 184$\times$ faster than real time on this host). The
+coarticulation pass adds negligible planning cost and no per-sample callback
+state beyond existing synthesizer state.
+
+\section{Known limitations and next steps}
+\begin{itemize}
+\item The acoustic model remains a four-resonator cascade with approximate
+noise/nasal behavior; target blending improves transitions but does not model
+full articulatory dynamics, VOT aspiration timing or true nasal pole/zero
+pairs. Listening evaluation is still required; unit tests prove signal
+invariants, not naturalness.
+\item Locus blending is feature-table-driven with simple clamped linear pulls,
+not measured locus equations or neural/articulatory inversion; the lookahead
+beyond one phoneme is optional and decayed. Some consonant contexts (e.g.,
+velar fronting, glottal coarticulation, cross-word flapping) are not modeled.
+\item Transition windows are smoothing time constants, not explicit
+gestural overlap; stop/fricative preservation relies on preserved levels and
+faster scales. Aspiration/voice-onset timing is handled only through existing
+stop/burst/noise definitions.
+\item Next concrete steps: listening-test calibration of jaw/lip acoustic
+correlates, glottal source model refinement (Prompt 08), vocal-tract/
+articulatory constriction model (Prompt 09), and intelligibility refinement
+(Prompt 10).
+\end{itemize}
+\end{document}

@@ -21,6 +21,7 @@ struct EnglishPhonemeFeatures {
     bool labial = false;
     bool coronal = false;
     bool dorsal = false;
+    bool glottal = false;
     bool rounded = false;
     bool front = false;
     bool back = false;

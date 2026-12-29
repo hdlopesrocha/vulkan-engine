@@ -19,4 +19,8 @@ struct FormantSegment {
     bool wordStart = false;
     bool sentenceEnd = false;
     float stress = 0.0f;          // 0 none, 0.5 secondary, 1 primary
+    // Per-segment transition time scales (1 = config transitionSeconds for
+    // formants; 1 = 8 ms amplitude/noise smoothing). Set by coarticulation.
+    float formantTransitionScale = 1.0f;
+    float noiseTransitionScale = 1.0f;
 };
