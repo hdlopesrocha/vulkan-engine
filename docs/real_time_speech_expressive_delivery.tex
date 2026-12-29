@@ -1,0 +1,340 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage{booktabs}\usepackage{longtable}\usepackage{array}\usepackage{xcolor}\usepackage{listings}\usepackage{amsmath}\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Vulkan Engine -- Expressive Speech and Emotional Delivery},pdfauthor={Henrique Lopes Rocha},colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.12em,topsep=0.22em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.32em}\sloppy
+\title{\textbf{Vulkan Engine --- Expressive Speech and Emotional Delivery}\\[3pt]
+\large Controllable Emotion/Style Presets, Smooth Transitions, Identity Preservation and Runtime Updates}
+\author{Henrique Lopes Rocha\\[2pt]\small\url{https://hdlopesrocha.github.io/}}
+\date{29 December 2026}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Repository audit and scope}
+At the start of this task the original local speech pipeline already had:
+deterministic General American English text normalization/G2P and a 258-entry
+exception lexicon; lexical stress/syllabification; a rule prosody engine with
+styles, durations, pitch contours, pauses and prominence; voice identity
+profiles; an LF-inspired glottal source; a vocal-tract/articulatory mapping;
+coarticulation; an objective offline analyzer; a stateful streaming formant
+synthesizer with dual noise resonators and nasal pole branch; and a worker/ring
+streaming engine with an existing miniaudio bridge.
+
+Expressive support was partial and lived in an older character/facial module
+(\fpath{src/core/voice/VoiceExpression.cpp}, 13 states such as Whispering,
+Shouting and Crying). That module was not connected to the modern
+phoneme--prosody--formant pipeline and had no strength blending, punctuation
+cues, time-varying plan integration, runtime update queue, or identity
+separation tests. The existing prosody \code{ProsodyStyle} only had Neutral,
+Question, Emphatic, Calm and Excited and no emotional intention/delivery-style
+separation or voice-quality excitation control. This phase adds a new
+\fpath{src/core/voice/expressive/} module and integrates it into the actual
+pipeline without modifying unrelated renderer/world systems, adding language
+inventories, dependencies, external samples or pretrained models.
+
+\section{Expressive state model and separation of layers}
+The new controls are explicit, deterministic and bounded:
+\begin{itemize}
+\item \textbf{Emotional/communicative intention} (\code{ExpressiveEmotion}):
+Neutral, Happy, Sad, Angry, Curious, Surprised, Confident, Worried.
+\item \textbf{Delivery style} (\code{DeliveryStyle}): Conversational (neutral
+baseline), Soft, WhisperLike, Narration, Shouting, RoboticFlat.
+\item \textbf{Strength blending}: \code{ExpressiveConfig} has separate
+\code{emotionStrength} and \code{styleStrength} in [0,1], each continuously
+blending its preset toward neutral (0 = neutral, 1 = full preset) instead of
+switching hard between fixed states.
+\item \textbf{Multi-dimensional targets} (\code{ExpressiveParams}): 16 bounded
+fields covering pitch baseline/range/dynamics, rate, stress
+duration/amplitude/pitch, amplitude, pauses, phrase-final lengthening/pitch,
+breathiness, roughness, brightness, periodic voicing scale and articulation
+contrast.
+\end{itemize}
+Layers stay separate: \textbf{voice identity} remains in
+\code{VoiceIdentityProfile}/\code{FormantVoice} (base F0, range, formant scale,
+bandwidth, gain, breathiness, brightness, roughness, voicing, rate) and is never
+mutated; \textbf{linguistic prosody} remains in \code{ProsodyEngine}
+(lexical stress, phrasing, terminal contours, duration/pause rules);
+\textbf{expressive delivery} is resolved into \code{ExpressiveParams} recorded
+on \code{ProsodyPlan}/\code{FormantSynthesisPlan}; \textbf{style} is the
+physical/rhetorical manner; \textbf{emotion} is the communicative colouring.
+No single parameter is used as an emotion proxy: presets coordinate pitch,
+timing, intensity, voice quality, articulation and phrase-final behaviour.
+
+\section{Preset definitions and parameter ranges}
+Field ranges (enforced by \code{ExpressiveParams::sanitize/valid}, invalid
+configs rejected by \code{ExpressiveConfig::valid}):
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Field & Neutral/range & Field & Neutral/range\\
+\midrule
+pitchBaselineSemitones & 0, [-3,3] & pitchRangeScale & 1, [0.35,1.8]\\
+pitchDynamicsScale & 1, [0.25,1.6] & rateScale & 1, [0.6,1.6]\\
+stressDurationScale & 1, [0.7,1.4] & stressAmplitudeScale & 1, [0.7,1.4]\\
+stressPitchScale & 1, [0.6,1.5] & amplitudeScale & 1, [0.5,1.5]\\
+pauseScale & 1, [0.5,1.8] & finalLengtheningScale & 1, [0.6,1.5]\\
+finalPitchScale & 1, [0.4,1.8] & breathinessAdd & 0, [-0.15,0.55]\\
+roughnessAdd & 0, [-0.10,0.30] & brightnessAdd & 0, [-0.30,0.30]\\
+voicingScale & 1, [0.05,1.2] & articulationScale & 1, [0.80,1.25]\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Coordinated preset design (intended acoustic behaviour, project-authored
+engineering starting values, not claims of human emotion reproduction):
+\begin{center}\scriptsize
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Emotion & Pitch\,st & Range & Rate & Amp & Pause & FinalPitch & Breath+ & Rough+\\
+\midrule
+Happy & +0.6 & 1.15 & 1.04 & 1.03 & 0.92 & 1.10 & 0.03 & 0.00\\
+Sad & -1.2 & 0.72 & 0.84 & 0.88 & 1.25 & 0.85 & 0.12 & 0.02\\
+Angry & +0.9 & 1.18 & 1.08 & 1.10 & 0.82 & 1.15 & 0.02 & 0.16\\
+Curious & +0.5 & 1.18 & 1.00 & 1.02 & 1.08 & 1.25 & 0.02 & 0.00\\
+Surprised & +1.2 & 1.32 & 1.06 & 1.08 & 1.05 & 1.30 & 0.08 & 0.00\\
+Confident & -0.3 & 0.98 & 0.98 & 1.05 & 0.95 & 0.92 & -0.02 & 0.02\\
+Worried & +0.3 & 0.88 & 0.93 & 0.93 & 1.20 & 1.18 & 0.10 & 0.05\\
+\midrule
+Style & Pitch\,st & Range & Rate & Amp & Pause & FinalPitch & Breath+ & Voice\\
+Soft & -0.4 & 0.78 & 0.90 & 0.82 & 1.12 & 0.90 & 0.10 & 0.98\\
+WhisperLike & -0.2 & 0.65 & 0.92 & 0.95 & 1.05 & 0.85 & 0.60 & 0.18\\
+Narration & -0.3 & 0.92 & 0.94 & 1.02 & 1.15 & 0.95 & 0.02 & 1.00\\
+Shouting & +1.0 & 1.25 & 1.04 & 1.20 & 0.90 & 1.12 & 0.15 & 1.00\\
+RoboticFlat & 0.0 & 0.30 & 0.97 & 1.00 & 1.05 & 0.20 & -0.08 & 1.00\\
+\bottomrule
+\end{tabular}
+\end{center}
+Emotion+style combine multiplicatively for scales and additively for
+offsets/bounded adders, then clamp. Examples: Sad adds slow low quiet delivery
+with longer pauses, lower final pitch and breathiness; Angry adds rough,
+brighter, louder, higher-dynamics delivery with shorter pauses; Confident has a
+firm lower final fall while Worried has a lifted uncertain final; Shouting
+changes brightness, roughness, stress scales and bounded loudness rather than
+only multiplying volume; WhisperLike drives breath/aspiration and reduces
+periodic voicing to 0.18 while preserving bounded amplitude and consonant noise;
+RoboticFlat compresses pitch range/dynamics/final movement and tightens stress
+and final lengthening. Presets are selectable as independent emotion and
+style, with continuous strengths so intermediate states blend smoothly.
+
+\section{Contextual cues and precedence}
+\code{ExpressiveCueAnalyzer} performs transparent, shallow punctuation
+detection over \code{EnglishPronunciationPlan} tokens/boundaries (no word
+meaning or semantic emotion recognition): \code{?} question, \code{!}
+exclamation, \code{...} ellipsis. Inference is opt-in
+(\code{ExpressiveConfig::inferFromPunctuation}, default false, preserving
+existing deterministic baseline tests). When enabled:
+\begin{itemize}
+\item question adds a weak (0.5-strength) Curious blend and widens final
+pitch, only when no explicit non-default emotion/style is selected;
+\item exclamation adds a bounded emphasis boost on stress scales, dynamics,
+final lengthening and amplitude, also only without explicit selection;
+\item ellipsis marks its pause for a 1.45x cue multiplier in prosody;
+\item explicit emotion/style selections always take precedence over inferred
+emotion/emphasis cues (verified by tests); ellipsis phrasing still applies as
+a pause cue.
+\end{itemize}
+Existing prosodic contours (statement, yes/no/wh question, exclamation,
+continuation) remain active, so a question still ends with a rise and a
+wh-question still falls even under expressive states.
+
+\section{Blending, time-varying controls and identity preservation}
+\code{ExpressiveDeliveryModel::resolve} combines strength-blended emotion and
+style targets, applies optional cues under explicit precedence, and clamps to
+valid ranges. \code{ProsodyEngine::build} folds the resolved targets into the
+time-varying prosodic plan: total rate, pitch range, continuous pitch baseline
+and declination, per-syllable accent bumps scaled by stress pitch/dynamics,
+terminal boundary ramps scaled by final pitch, per-phoneme durations with
+stress duration scaling and local phrase-final lengthening, per-phoneme
+amplitudes with stress amplitude scaling, and pauses. Thus controls vary across
+the utterance (accents, stressed versus unstressed syllables, phrase-final
+lengthening and pitch movements) rather than one constant gain.
+
+\code{ExpressiveDeliveryModel::applyToPlan} records \code{plan.expression} and
+assigns each non-silence segment a bounded time-varying
+\code{expressiveWeight} (0.88 base + 0.22 stress + 0.04 sentence-final, clamped
+[0.75,1.25]). For vowel segments, articulation contrast scales F1/F2/F3
+(including diphthong endpoints) around reference anchors by a bounded
+stress-modulated factor, re-enforces monotonic formant ordering and preserves
+source/timing fields (\code{closure}, \code{burst}, \code{voiced},
+\code{noise}, \code{nasal}). Phoneme sequences, stress, pauses/timing structure
+and consonant definitions remain unchanged.
+
+\textbf{Identity preservation:} the caller's \code{FormantVoice} and
+\code{VoiceIdentityProfile} stay untouched. \code{FormantSynthesizer} keeps
+that identity voice as its baseline and applies plan expression on top:
+breathiness/roughness/brightness/voicing offsets weighted per segment,
+pitch-baseline delta relative to the plan, and amplitude ratio relative to the
+plan expression. Changing expressions on the same profile leaves identity
+fields (base F0, formant scale, overall gain, speaking rate, profile hash)
+identical; neutral--expressive--neutral renders return bit-identical neutral
+audio; lower/higher identity profiles keep their pitch ordering under the same
+expression. \code{ExpressiveDeliveryModel::voiceQuality} provides an optional
+copy-only derived quality helper without mutating the identity input.
+
+\section{Runtime update semantics and safeguards}
+Two deterministic update paths exist:
+\begin{itemize}
+\item \textbf{Live voice-level expressive update}
+(\code{SpeechStreamingEngine::updateExpressive}/\code{updateExpressiveParams}):
+works on an active voice; the control thread queues bounded
+\code{ExpressiveParams} per voice under a non-RT mutex. The synthesis worker
+applies the latest pending target before the next synthesized block via
+\code{FormantSynthesizer::setExpressiveTarget}, which smoothly interpolates
+voice quality, runtime pitch baseline delta and amplitude ratio over the
+requested transition time (default 0.08 s). Already queued ring blocks and
+other speakers are untouched; update latency depends on worker scheduling and
+ring queue depth, and is deterministic with respect to the next worker block.
+Pending updates are cleared on \code{submitPlan}/\code{replacePlan}/stop.
+\item \textbf{Full prosody/timing change}: rebuild the plan with the new
+\code{ExpressiveConfig} and use \code{replacePlan}; the existing
+generation/cancel/fade policy replaces queued audio safely at the new
+utterance/generation boundary.
+\end{itemize}
+\code{SpeechStreamingEngine} configures bounded fixed memory per voice;
+\code{render()} remains allocation-free, lock-free, IO/log-free and DSP-only
+(the update mutex is only used by control/worker threads, never the audio
+callback). \code{FormantSynthesizer::renderBlock} remains allocation-free;
+expression state is smoothed per sample and clamped; output passes the
+existing DC blocker, fade ramp and \code{outputLimit} soft limiter; all
+parameters are finite/bounded and NaN/Inf are sanitized or zeroed. Whisper-like
+uses the supported glottal aspiration/breath noise through the formant cascade
+with periodic voicing reduced to 0.18 (not volume zero); Shouting coordinates
+bounded amplitude/brightness/roughness/excitation and soft limiting, never
+unbounded gain. Invalid configs/params/ranges are rejected.
+
+\section{Automated tests and actual results}
+Runner: \code{scripts/test_expressive_delivery.sh} compiles phoneme, prosody,
+expressive, coarticulation, vocal tract, formant, glottal, identity,
+diagnostics, streaming, JSON and WAV modules with
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread} and runs
+\fpath{tests/expressive_delivery_test.cpp}. Actual final result:
+\begin{lstlisting}
+PASS checks=255 failures=0
+\end{lstlisting}
+Coverage includes: all emotion/style key tables and preset validity; every
+non-neutral preset changes multiple dimensions; continuous strength blending
+from exact neutral to full preset; invalid config/params rejection and
+sanitization; emotion+style combination; cue analysis and explicit precedence;
+question/exclamation/ellipsis plan integration; neutral bit-exact determinism
+and unchanged phoneme sequence; all 8 emotions and 6 styles rendered through
+real synthesis with objective finite/bounded/audible/no-clipping/no-seam
+checks; identity profile hash/fields unchanged; neutral--expressive--neutral
+identical neutral audio; lower/higher identity ordering; plan/source landmark
+preservation and bounded monotonic formants; articulation/time-varying segment
+weights; stress duration/amplitude/pause differences; phrase-final lengthening
+and question contour preservation; extreme combined states; block-size
+invariance (64/480/one-shot); cancellation/restart; direct mid-utterance
+updates (prefix untouched, tail changed, smooth bounded transitions, return to
+neutral target); deterministic scheduled updates; expressive-plan to neutral
+override; concurrent independent speakers; streaming engine pending/applied
+updates, per-voice isolation, invalid update rejection, replacement/cancellation;
+6-second expressive stability; and benchmarks.
+
+Representative measured signal diagnostics from the final run (same mid voice,
+input ``The quick brown fox jumps over the lazy dog.'', 48 kHz, mono;
+objective analyzer measurements, not perceptual scores):
+\begin{center}\scriptsize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+State & RMS & Peak & Centroid\,Hz & F0 med\,Hz & Voiced frac. & HNR\,dB\\
+\midrule
+Neutral & 0.0533 & 0.4539 & 1566.8 & 144.1 & 0.512 & 21.28\\
+Happy & 0.0562 & 0.4871 & 1371.1 & 157.9 & 0.541 & 19.31\\
+Sad & 0.0433 & 0.4362 & 854.9 & 121.2 & 0.510 & 15.42\\
+Angry & 0.0639 & 0.5192 & 377.8 & 172.0 & 0.536 & 19.86\\
+Curious & 0.0557 & 0.5237 & 1122.7 & 161.1 & 0.545 & 19.24\\
+Surprised & 0.0665 & 0.5360 & 1461.6 & 187.5 & 0.535 & 17.58\\
+Confident & 0.0562 & 0.4752 & 1476.9 & 144.1 & 0.538 & 22.13\\
+Worried & 0.0477 & 0.4443 & 887.5 & 143.3 & 0.517 & 17.72\\
+Soft & 0.0414 & 0.4028 & 753.6 & 127.0 & 0.500 & 17.11\\
+WhisperLike & 0.0441 & 0.4455 & 1719.6 & 125.7$^*$ & 0.208 & 3.74\\
+Narration & 0.0522 & 0.4581 & 824.4 & 136.4 & 0.528 & 20.05\\
+Shouting & 0.0698 & 0.5293 & 1252.6 & 171.4 & 0.550 & 18.21\\
+RoboticFlat & 0.0516 & 0.4615 & 1598.5 & 121.2 & 0.478 & 22.63\\
+\bottomrule
+\end{tabular}
+\end{center}
+$^*$WhisperLike has weak periodicity; autocorrelation F0 estimates are not
+meaningful for whispered frames and are reported only as raw analyzer output.
+All states had 0 clipped and 0 non-finite samples, peak $\le 0.536$, and
+block-boundary step never exceeded the global max sample step. Neutral duration
+was 3.532\,s; Happy 3.424\,s; Sad 4.220\,s; Angry 3.286\,s; Soft 3.918\,s;
+WhisperLike 3.838\,s; Shouting 3.451\,s; RoboticFlat 3.391\,s.
+
+All existing suites were rerun after the integration and pass: English
+phoneme frontend 181/0; formant synthesizer 132/0; prosody 79/0; voice identity
+69/0; streaming engine 183/0; coarticulation 42/0; glottal source 60/0; vocal
+tract 88/0; intelligibility refinement 160/0.
+
+\section{Listening corpus and evaluation status}
+28 project-synthesized WAV files plus \fpath{manifest.tsv} were written under
+\fpath{logs/real-time-speech-expressive/diagnostic/}. Each manifest row records
+id, input text, \code{describe(ExpressiveConfig)}, voice profile id, base style/rate,
+48 kHz mono float32 internal/WAV16 format and objective analyzer output. Files
+cover: neutral baseline; all 7 non-neutral emotions on the same sentence; all
+5 non-neutral delivery styles; low/medium/high Happy strength (0.35/0.65/1.0);
+question plain/inferred Curious/explicit Happy override; exclamation with
+ellipsis plain/inferred emphasis; lower/higher voice profiles neutral and
+Happy; a smooth neutral-to-Happy-to-neutral transition; and
+mid-utterance neutral-to-Angry and neutral-to-WhisperLike
+updates. No human listening test was performed by this automated agent and no
+emotion/naturalness recognition claim is made. Proposed reproducible procedure:
+listen blind at matched loudness to the 28 files and manifest descriptions;
+rate intended emotion/style discriminability, identity consistency across
+states, intelligibility/transcription accuracy and transition smoothness; run
+ABX/discrimination on neutral vs low/medium/high strength and compare
+confusions separately from the objective measurements above.
+
+\section{Performance measurements (host-specific)}
+Host: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs; build flags
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Werror -pthread}; single-threaded
+benchmarks unless streaming; 48 kHz, 480-frame blocks. Exact command:
+\code{scripts/test_expressive_delivery.sh}. Final run measured (median of 11
+iterations per sentence, 3.5324 s neutral audio):
+\begin{itemize}
+\item Neutral plan build 0.175 ms, synthesis 73.98 ms, total real-time factor
+0.02094 (about 48x faster than real time on this run).
+\item Happy plan build 0.189 ms, synthesis 71.19 ms for 3.4243 s audio, RTF
+0.02079.
+\item WhisperLike plan build 0.193 ms, synthesis 79.01 ms for 3.8384 s audio,
+RTF 0.02059.
+\item Streaming engine (2 voices, 2 workers, 12 blocks/voice, 480-frame
+blocks): time from submit to first produced blocks measured 0.835 ms; live
+expressive update call to worker-applied confirmation measured 0.152 ms for one
+update in this run (scheduling dependent).
+\item Planning overhead is sub-millisecond; synthesis RTF differences between
+neutral and expressive states were within run-to-run host noise in these
+measurements. \code{ringBytesPerVoice()} remains 61,856
+bytes (989,696 bytes for 16 voices); no dynamic allocation/locks/IO were added
+to the audio callback or \code{renderBlock}.
+\end{itemize}
+These are host/run-specific measurements, not portable guarantees.
+
+\section{Known limitations and next step}
+\begin{itemize}
+\item Presets are deterministic engineering approximations using the existing
+formant/glottal/noise model; they do not reproduce human emotional prosody and
+have not been validated by human listeners. No claim is made that a preset
+``sounds happy'' without listening evidence.
+\item Live streaming updates change voice quality, runtime pitch-baseline delta
+and amplitude ratio smoothly, but do not rewrite already scheduled segment
+timing, pause structure or articulation targets; full prosodic expression
+changes require rebuilding the plan and replacing it. Segment-timing changes
+cannot occur mid-utterance without replanning.
+\item Punctuation cues are shallow punctuation/token heuristics only, with no
+semantic understanding; explicit controls always win.
+\item WhisperLike is unvoiced breath/aspiration noise through the formant
+cascade with reduced periodic voicing, not a dedicated physical whisper source;
+the analyzer's F0/HNR measures are less meaningful for it. Shouting relies on
+bounded brightness/roughness/levels and soft limiting rather than a full
+nonlinear vocal-fold model.
+\item Next step: human listening validation on the 28-file corpus and minimal
+pairs, tune preset values and whisper/shout excitation from ratings, and add a
+replan-based mid-utterance prosody update policy if timing changes are needed.
+\end{itemize}
+\end{document}

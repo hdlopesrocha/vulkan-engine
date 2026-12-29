@@ -9,7 +9,7 @@ FLAGS="-std=c++23 -O2 -Wall -Wextra -Werror -pthread -I. -Ithird_party"
 mkdir -p "$BUILD_DIR"
 SRCS=(
     src/core/voice/phoneme/*.cpp
-    src/core/voice/prosody/*.cpp src/core/voice/coarticulation/*.cpp
+    src/core/voice/prosody/*.cpp src/core/voice/expressive/*.cpp src/core/voice/coarticulation/*.cpp
     src/core/voice/formant/*.cpp src/core/voice/glottal/*.cpp src/core/voice/tract/*.cpp
     src/core/voice/streaming/*.cpp
     src/app/controllers/MiniaudioSpeechAudioBackend.cpp

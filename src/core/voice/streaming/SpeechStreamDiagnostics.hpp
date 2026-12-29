@@ -20,6 +20,7 @@ struct SpeechStreamDiagnostics {
     uint64_t failedJobs = 0;
     uint64_t renderCalls = 0;
     uint64_t renderedFrames = 0;
+    uint64_t expressiveUpdatesApplied = 0;
     float peakMixed = 0.0f;
     double workerTotalMs = 0.0;
     uint64_t totalRingBytes = 0;

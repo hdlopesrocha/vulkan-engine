@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "src/core/voice/expressive/ExpressiveParams.hpp"
 #include "src/core/voice/formant/FormantSynthConfig.hpp"
 #include "src/core/voice/formant/FormantSynthesisPlan.hpp"
 #include "src/core/voice/formant/FormantVoice.hpp"
@@ -30,6 +31,12 @@ public:
     // (between renderBlock calls). No allocation; phase/filter state and the
     // current utterance plan are preserved. A non-positive transition snaps.
     void setVoiceTarget(const FormantVoice& voice, float transitionSeconds = 0.06f);
+    // Smoothly retarget expressive delivery parameters on the producer/render
+    // thread (between renderBlock calls). Voice-quality offsets, runtime pitch
+    // baseline delta and runtime amplitude ratio converge over transitionSeconds
+    // while phoneme timing/plan structure stays intact.
+    void setExpressiveTarget(const ExpressiveParams& params,
+                             float transitionSeconds = 0.08f);
     bool cancelled() const;
     bool isFinished() const;
     bool prepared() const;
@@ -42,6 +49,8 @@ public:
     const FormantSynthesisPlan& plan() const;
     const FormantVoice& voice() const;
     const FormantVoice& targetVoice() const;
+    const ExpressiveParams& expression() const;
+    const ExpressiveParams& targetExpression() const;
     const FormantSynthConfig& config() const;
     uint64_t renderedFrames() const;
     uint64_t totalFrames() const;
@@ -54,7 +63,10 @@ private:
     FormantSynthConfig config_;
     FormantVoice voice_;
     FormantVoice targetVoice_;
+    ExpressiveParams expression_;
+    ExpressiveParams targetExpression_;
     double voiceSmoothAlpha_ = 1.0;
+    double expressionSmoothAlpha_ = 1.0;
     FormantSynthesisPlan plan_;
     std::unique_ptr<State> state_;
     std::atomic<bool> cancelled_{false};

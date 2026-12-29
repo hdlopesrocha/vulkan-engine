@@ -4,6 +4,8 @@
 #include <memory>
 #include <string>
 
+#include "src/core/voice/expressive/ExpressiveConfig.hpp"
+#include "src/core/voice/expressive/ExpressiveParams.hpp"
 #include "src/core/voice/formant/FormantSynthesizer.hpp"
 #include "src/core/voice/streaming/SpeechStreamConfig.hpp"
 #include "src/core/voice/streaming/SpeechStreamDiagnostics.hpp"
@@ -43,6 +45,17 @@ public:
     bool resumeVoice(uint32_t voiceId);
     bool setVoiceGain(uint32_t voiceId, float gain);
     bool setVoicePan(uint32_t voiceId, float pan);
+    // Queue a supported expressive update for an active voice. The worker
+    // applies it between synthesis blocks with smooth per-sample transitions
+    // (queued audio blocks are untouched; timing/prosody changes require a new
+    // plan via replacePlan). Deterministic next-block policy.
+    bool updateExpressive(uint32_t voiceId, const ExpressiveConfig& config,
+                          float transitionSeconds = 0.08f,
+                          std::string* error = nullptr);
+    bool updateExpressiveParams(uint32_t voiceId,
+                                const ExpressiveParams& params,
+                                float transitionSeconds = 0.08f,
+                                std::string* error = nullptr);
     void stopAll();
 
     // RT consumer API (one audio thread). Writes frameCount stereo float32

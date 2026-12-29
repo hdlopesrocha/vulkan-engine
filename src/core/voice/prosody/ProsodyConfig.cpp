@@ -19,6 +19,7 @@ void ProsodyConfig::sanitize() {
     intensityScale = clampFinite(intensityScale, 0.0f, 2.0f, 1.0f);
     pauseScale = clampFinite(pauseScale, 0.0f, 2.0f, 1.0f);
     emphasis = clampFinite(emphasis, 0.0f, 1.0f, 0.0f);
+    expressive.sanitize();
 }
 
 bool ProsodyConfig::valid(std::string* error) const {
@@ -50,5 +51,5 @@ bool ProsodyConfig::valid(std::string* error) const {
         if (error) *error = "emphasis outside [0.0, 1.0]";
         return false;
     }
-    return true;
+    return expressive.valid(error);
 }

@@ -23,4 +23,7 @@ struct FormantSegment {
     // formants; 1 = 8 ms amplitude/noise smoothing). Set by coarticulation.
     float formantTransitionScale = 1.0f;
     float noiseTransitionScale = 1.0f;
+    // Bounded per-segment weight for expressive voice-quality modulation
+    // (set by ExpressiveDeliveryModel; 1 = baseline).
+    float expressiveWeight = 1.0f;
 };

@@ -7,6 +7,7 @@ bool ProsodyPlan::valid() const {
     if (sampleRate != 48000 || phonemes.empty() || totalDurationSeconds <= 0.0 ||
         totalFrames == 0u)
         return false;
+    if (!expressive.valid()) return false;
     double phonemeTotal = 0.0;
     double previousEnd = -1.0;
     for (const ProsodyPhoneme& p : phonemes) {

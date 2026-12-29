@@ -16,6 +16,8 @@ struct SpeechStreamVoiceDiagnostics {
     uint64_t underrunBlocks = 0;
     uint64_t underrunFrames = 0;
     double workerMs = 0.0;
+    uint64_t expressiveUpdatesApplied = 0;
+    bool expressiveUpdatePending = false;
     float userGain = 1.0f;
     float pan = 0.0f;
 };

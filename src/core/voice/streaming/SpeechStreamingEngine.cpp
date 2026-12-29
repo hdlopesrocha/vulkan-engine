@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "src/core/voice/expressive/ExpressiveDeliveryModel.hpp"
 #include "src/core/voice/formant/FormantBlockRing.hpp"
 
 namespace {
@@ -58,6 +59,11 @@ struct SpeechStreamingEngine::Impl {
         std::atomic<uint64_t> underrunFrames{0};
         std::atomic<uint64_t> workerNanos{0};
         std::atomic<uint32_t> queueHighWater{0};
+        std::atomic<uint64_t> expressiveUpdatesApplied{0};
+        std::mutex expressiveMutex;
+        ExpressiveParams pendingExpressive;
+        float pendingExpressiveTransition = 0.08f;
+        bool hasPendingExpressive = false;
 
         // Audio-thread-only mixer state.
         std::vector<float> scratchBlock;
@@ -89,6 +95,7 @@ struct SpeechStreamingEngine::Impl {
     std::atomic<uint64_t> cancelledUtterances{0};
     std::atomic<uint64_t> completedUtterances{0};
     std::atomic<uint64_t> failedJobs{0};
+    std::atomic<uint64_t> expressiveUpdatesApplied{0};
     std::atomic<uint64_t> renderCalls{0};
     std::atomic<uint64_t> renderedFrames{0};
     std::atomic<float> peakMixed{0.0f};
@@ -136,6 +143,27 @@ struct SpeechStreamingEngine::Impl {
             requeue = true;
             throttle = true;
             return;
+        }
+        {
+            bool hasUpdate = false;
+            ExpressiveParams update;
+            float transition = 0.08f;
+            {
+                std::lock_guard<std::mutex> lock(slot.expressiveMutex);
+                if (slot.hasPendingExpressive) {
+                    hasUpdate = true;
+                    update = slot.pendingExpressive;
+                    transition = slot.pendingExpressiveTransition;
+                    slot.hasPendingExpressive = false;
+                }
+            }
+            if (hasUpdate) {
+                job->synth->setExpressiveTarget(update, transition);
+                slot.expressiveUpdatesApplied.fetch_add(
+                    1, std::memory_order_relaxed);
+                expressiveUpdatesApplied.fetch_add(
+                    1, std::memory_order_relaxed);
+            }
         }
         const auto t0 = std::chrono::steady_clock::now();
         const std::size_t frames =
@@ -308,6 +336,10 @@ bool SpeechStreamingEngine::submitPlan(uint32_t voiceId,
         impl_->cancelledUtterances.fetch_add(1, std::memory_order_relaxed);
     slot.active.store(true, std::memory_order_release);
     slot.paused.store(false, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(slot.expressiveMutex);
+        slot.hasPendingExpressive = false;
+    }
     slot.userGain.store(gain, std::memory_order_release);
     slot.pan.store(pan, std::memory_order_release);
     auto job = std::make_shared<Impl::Job>();
@@ -340,6 +372,10 @@ bool SpeechStreamingEngine::stopVoice(uint32_t voiceId) {
         impl_->cancelledUtterances.fetch_add(1, std::memory_order_relaxed);
     slot.active.store(false, std::memory_order_release);
     slot.paused.store(false, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(slot.expressiveMutex);
+        slot.hasPendingExpressive = false;
+    }
     return true;
 }
 
@@ -370,6 +406,50 @@ bool SpeechStreamingEngine::setVoicePan(uint32_t voiceId, float pan) {
     if (!impl_->configured || voiceId >= impl_->voices.size()) return false;
     if (!std::isfinite(pan) || pan < -1.0f || pan > 1.0f) return false;
     impl_->voices[voiceId]->pan.store(pan, std::memory_order_release);
+    return true;
+}
+
+bool SpeechStreamingEngine::updateExpressive(uint32_t voiceId,
+                                              const ExpressiveConfig& config,
+                                              float transitionSeconds,
+                                              std::string* error) {
+    ExpressiveConfig checked = config;
+    if (!checked.valid(error)) return false;
+    return updateExpressiveParams(
+        voiceId, ExpressiveDeliveryModel::resolve(checked, nullptr, nullptr),
+        transitionSeconds, error);
+}
+
+bool SpeechStreamingEngine::updateExpressiveParams(
+    uint32_t voiceId, const ExpressiveParams& inputParams,
+    float transitionSeconds, std::string* error) {
+    if (!impl_->configured) {
+        if (error) *error = "streaming engine is not configured";
+        return false;
+    }
+    if (voiceId >= impl_->voices.size()) {
+        if (error) *error = "voiceId out of range";
+        return false;
+    }
+    ExpressiveParams params = inputParams;
+    if (!params.valid(error)) return false;
+    if (!std::isfinite(transitionSeconds) || transitionSeconds < 0.0f ||
+        transitionSeconds > 2.0f) {
+        if (error) *error = "transitionSeconds outside [0, 2]";
+        return false;
+    }
+    Impl::VoiceSlot& slot = *impl_->voices[voiceId];
+    if (slot.activeGeneration.load(std::memory_order_acquire) == 0u ||
+        !slot.active.load(std::memory_order_acquire)) {
+        if (error) *error = "voice is not active";
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(slot.expressiveMutex);
+        slot.pendingExpressive = params;
+        slot.pendingExpressiveTransition = transitionSeconds;
+        slot.hasPendingExpressive = true;
+    }
     return true;
 }
 
@@ -618,6 +698,8 @@ SpeechStreamDiagnostics SpeechStreamingEngine::diagnostics() const {
         d.workerTotalMs +=
             static_cast<double>(slot->workerNanos.load(std::memory_order_relaxed)) /
             1.0e6;
+        d.expressiveUpdatesApplied +=
+            slot->expressiveUpdatesApplied.load(std::memory_order_relaxed);
     }
     {
         std::lock_guard<std::mutex> lock(
@@ -655,6 +737,13 @@ SpeechStreamVoiceDiagnostics SpeechStreamingEngine::voiceDiagnostics(
     d.workerMs =
         static_cast<double>(slot.workerNanos.load(std::memory_order_relaxed)) /
         1.0e6;
+    d.expressiveUpdatesApplied =
+        slot.expressiveUpdatesApplied.load(std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(
+            const_cast<Impl::VoiceSlot&>(slot).expressiveMutex);
+        d.expressiveUpdatePending = slot.hasPendingExpressive;
+    }
     d.userGain = slot.userGain.load(std::memory_order_relaxed);
     d.pan = slot.pan.load(std::memory_order_relaxed);
     return d;

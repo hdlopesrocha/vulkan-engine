@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "src/core/voice/coarticulation/CoarticulationModel.hpp"
+#include "src/core/voice/expressive/ExpressiveCueAnalyzer.hpp"
+#include "src/core/voice/expressive/ExpressiveDeliveryModel.hpp"
 #include "src/core/voice/tract/VocalTractModel.hpp"
 #include "src/core/voice/formant/EnglishFormantTable.hpp"
 #include "src/core/voice/phoneme/EnglishBoundaryKind.hpp"
@@ -152,6 +154,7 @@ struct PauseSpec {
     double baseSeconds = 0.0;
     EnglishBoundaryKind kind = EnglishBoundaryKind::Comma;
     bool sentenceEnd = false;
+    bool ellipsis = false;
 };
 
 double defaultPauseForKind(EnglishBoundaryKind kind) {
@@ -227,15 +230,25 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
     if (!EnglishFormantTable::validate(error)) return false;
     const std::size_t n = phonemePlan.phonemes.size();
     const StyleParams sp = styleParams(config.style);
+    ExpressiveCues cues;
+    ExpressiveDiagnostics expressiveDiag;
+    if (config.expressive.inferFromPunctuation)
+        cues = ExpressiveCueAnalyzer::analyze(phonemePlan);
+    const ExpressiveParams expr = ExpressiveDeliveryModel::resolve(
+        config.expressive,
+        config.expressive.inferFromPunctuation ? &cues : nullptr,
+        &expressiveDiag);
     const double effectiveRate = clampD(
         static_cast<double>(config.speakingRate) *
             static_cast<double>(voice.speakingRate) *
-            static_cast<double>(sp.rateScale),
+            static_cast<double>(sp.rateScale) *
+            static_cast<double>(expr.rateScale),
         0.5, 2.5);
     const double effectiveRange = clampD(
         static_cast<double>(voice.pitchRangeSemitones) *
             static_cast<double>(config.pitchRangeScale) *
-            static_cast<double>(sp.pitchRangeScale),
+            static_cast<double>(sp.pitchRangeScale) *
+            static_cast<double>(expr.pitchRangeScale),
         0.0, 24.0);
 
     // Per-phoneme linguistic mapping.
@@ -403,6 +416,13 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
                 slot.baseSeconds = std::max(slot.baseSeconds, base);
                 slot.sentenceEnd = slot.sentenceEnd || b.sentenceEnd;
             }
+            if (b.tokenIndex < phonemePlan.tokens.size()) {
+                const EnglishToken& boundaryToken =
+                    phonemePlan.tokens[b.tokenIndex];
+                if (boundaryToken.normalized == "..." ||
+                    boundaryToken.original.find("...") != std::string::npos)
+                    slot.ellipsis = true;
+            }
         }
     }
 
@@ -474,13 +494,17 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
         if (vowel) {
             if (stress == PhonemeStress::Primary) {
                 stressFactor = 1.28 * sp.stressDurationScale *
-                               (1.0 + 0.08 * config.emphasis);
-                stressAmp = 1.18f * sp.stressIntensityScale;
+                               (1.0 + 0.08 * config.emphasis) *
+                               expr.stressDurationScale;
+                stressAmp = 1.18f * sp.stressIntensityScale *
+                            expr.stressAmplitudeScale;
                 prom = static_cast<float>(clampD(1.0 + 0.20 * config.emphasis,
                                                  0.0, 1.5));
             } else if (stress == PhonemeStress::Secondary) {
-                stressFactor = 1.12 * sp.stressDurationScale;
-                stressAmp = 1.09f * sp.stressIntensityScale;
+                stressFactor = 1.12 * sp.stressDurationScale *
+                               expr.stressDurationScale;
+                stressAmp = 1.09f * sp.stressIntensityScale *
+                            expr.stressAmplitudeScale;
                 prom = 0.55f;
             } else {
                 const bool functionWord =
@@ -498,10 +522,12 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
         double finalFactor = 1.0;
         if (static_cast<int>(i) == phraseFinalVowel[pi]) {
             const bool sentenceFinal = phrases[pi].sentenceEnd;
-            finalFactor *= sentenceFinal ? 1.36 : 1.15;
+            finalFactor *= (sentenceFinal ? 1.36 : 1.15) *
+                           expr.finalLengtheningScale;
         }
         if (static_cast<int>(i) == phraseFinalPhoneme[pi] && !vowel)
-            finalFactor *= phrases[pi].sentenceEnd ? 1.12 : 1.08;
+            finalFactor *= (phrases[pi].sentenceEnd ? 1.12 : 1.08) *
+                           expr.finalLengtheningScale;
         if (wordEnd[i] && vowel && static_cast<int>(i) != phraseFinalVowel[pi])
             finalFactor *= 1.03;
         const double baseDur = static_cast<double>(params.durationSeconds);
@@ -510,7 +536,8 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
         durations[i] = duration;
         durationScales[i] = static_cast<float>(duration / std::max(baseDur, 1e-6));
         float amp = static_cast<float>(params.amplitude) * stressAmp *
-                    sp.intensityScale * config.intensityScale;
+                    sp.intensityScale * config.intensityScale *
+                    expr.amplitudeScale;
         amp = clampF(amp, 0.0f, 1.5f);
         amplitudes[i] = amp;
         prominence[i] = prom;
@@ -526,7 +553,10 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
         if (index >= pauseSpecs.size() || !pauseSpecs[index].active) return;
         const PauseSpec& spec = pauseSpecs[index];
         double seconds = spec.baseSeconds * sp.pauseScale *
-                         config.pauseScale / effectiveRate;
+                         config.pauseScale * expr.pauseScale / effectiveRate;
+        if (config.expressive.inferFromPunctuation && cues.ellipsis &&
+            spec.ellipsis)
+            seconds *= 1.45;
         seconds = clampD(seconds, 0.015, 1.5);
         ProsodyPause pause;
         pause.afterPhonemeIndex = static_cast<uint32_t>(index);
@@ -594,7 +624,8 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
             const double baseHeight =
                 syllable.stress == PhonemeStress::Primary ? 0.34 : 0.16;
             bump.height = baseHeight * effectiveRange * sp.stressPitchScale *
-                          (1.0 + 0.25 * config.emphasis);
+                          (1.0 + 0.25 * config.emphasis) *
+                          expr.stressPitchScale * expr.pitchDynamicsScale;
             accents.push_back(bump);
         }
         // Wh-question onset prominence on the first stressed syllable (or
@@ -605,7 +636,8 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
                 AccentBump bump;
                 bump.center = (starts[i] + ends[i]) * 0.5;
                 bump.sigma = 0.060;
-                bump.height = 0.18 * effectiveRange * sp.stressPitchScale;
+                bump.height = 0.18 * effectiveRange * sp.stressPitchScale *
+                              expr.stressPitchScale * expr.pitchDynamicsScale;
                 accents.push_back(bump);
                 break;
             }
@@ -649,12 +681,16 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
             default:
                 break;
         }
-        const double declination = 0.18 * effectiveRange * sp.declinationScale;
+        terminalHeight *= static_cast<double>(expr.finalPitchScale);
+        const double declination = 0.18 * effectiveRange *
+                                   sp.declinationScale *
+                                   static_cast<double>(expr.pitchDynamicsScale);
         ProsodyPhrase& mutablePhrase = phrases[pi];
         mutablePhrase.declinationSemitones = static_cast<float>(declination);
         auto pitchAt = [&](double time) {
             const double u = clampD((time - phraseStart) / phraseDur, 0.0, 1.0);
-            double semis = sp.pitchOffsetRange * effectiveRange +
+            double semis = expr.pitchBaselineSemitones +
+                           sp.pitchOffsetRange * effectiveRange +
                            (0.5 - u) * declination;
             for (const AccentBump& bump : accents) {
                 const double d = (time - bump.center) / bump.sigma;
@@ -700,6 +736,9 @@ bool ProsodyEngine::build(const EnglishPronunciationPlan& phonemePlan,
     }
     out.sampleRate = 48000;
     out.config = config;
+    out.expressive = expr;
+    out.cues = cues;
+    out.cuesApplied = expressiveDiag.cuesApplied;
     out.pauses = std::move(pauses);
     out.phrases = std::move(phrases);
     out.totalDurationSeconds = totalDuration;
@@ -785,6 +824,13 @@ bool ProsodyEngine::applyToFormantPlan(const ProsodyPlan& prosody,
              << prosody.config.pitchRangeScale << '|'
              << prosody.config.intensityScale << '|'
              << voice.baseF0Hz << '|' << config.sampleRate;
+    if (!prosody.config.expressive.isNeutral()) {
+        seedText << "|expr|" << static_cast<int>(prosody.config.expressive.emotion)
+                 << '|' << static_cast<int>(prosody.config.expressive.style)
+                 << '|' << prosody.config.expressive.emotionStrength
+                 << '|' << prosody.config.expressive.styleStrength
+                 << '|' << (prosody.config.expressive.inferFromPunctuation ? 1 : 0);
+    }
     out.seed = fnv1a(seedText.str());
     if (out.seed == 0u) out.seed = 1u;
     if (!out.valid()) {
@@ -793,6 +839,7 @@ bool ProsodyEngine::applyToFormantPlan(const ProsodyPlan& prosody,
     }
     VocalTractModel::apply(out);
     CoarticulationModel::apply(out);
+    ExpressiveDeliveryModel::applyToPlan(out, prosody.expressive);
     if (!out.valid()) {
         if (error) *error = "prosody bridge produced invalid synthesis plan";
         return false;

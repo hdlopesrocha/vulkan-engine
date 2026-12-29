@@ -74,6 +74,51 @@ double smoothstep(double t) {
     return t * t * (3.0 - 2.0 * t);
 }
 
+void approach(float& value, float target, float alpha) {
+    value += (target - value) * alpha;
+    if (!std::isfinite(value)) value = target;
+}
+
+void approachParams(ExpressiveParams& value, const ExpressiveParams& target,
+                    float alpha) {
+    approach(value.pitchBaselineSemitones, target.pitchBaselineSemitones, alpha);
+    approach(value.pitchRangeScale, target.pitchRangeScale, alpha);
+    approach(value.pitchDynamicsScale, target.pitchDynamicsScale, alpha);
+    approach(value.rateScale, target.rateScale, alpha);
+    approach(value.stressDurationScale, target.stressDurationScale, alpha);
+    approach(value.stressAmplitudeScale, target.stressAmplitudeScale, alpha);
+    approach(value.stressPitchScale, target.stressPitchScale, alpha);
+    approach(value.amplitudeScale, target.amplitudeScale, alpha);
+    approach(value.pauseScale, target.pauseScale, alpha);
+    approach(value.finalLengtheningScale, target.finalLengtheningScale, alpha);
+    approach(value.finalPitchScale, target.finalPitchScale, alpha);
+    approach(value.breathinessAdd, target.breathinessAdd, alpha);
+    approach(value.roughnessAdd, target.roughnessAdd, alpha);
+    approach(value.brightnessAdd, target.brightnessAdd, alpha);
+    approach(value.voicingScale, target.voicingScale, alpha);
+    approach(value.articulationScale, target.articulationScale, alpha);
+}
+
+bool paramsClose(const ExpressiveParams& a, const ExpressiveParams& b) {
+    auto near = [](float x, float y) { return std::abs(x - y) < 1.0e-5f; };
+    return near(a.pitchBaselineSemitones, b.pitchBaselineSemitones) &&
+           near(a.pitchRangeScale, b.pitchRangeScale) &&
+           near(a.pitchDynamicsScale, b.pitchDynamicsScale) &&
+           near(a.rateScale, b.rateScale) &&
+           near(a.stressDurationScale, b.stressDurationScale) &&
+           near(a.stressAmplitudeScale, b.stressAmplitudeScale) &&
+           near(a.stressPitchScale, b.stressPitchScale) &&
+           near(a.amplitudeScale, b.amplitudeScale) &&
+           near(a.pauseScale, b.pauseScale) &&
+           near(a.finalLengtheningScale, b.finalLengtheningScale) &&
+           near(a.finalPitchScale, b.finalPitchScale) &&
+           near(a.breathinessAdd, b.breathinessAdd) &&
+           near(a.roughnessAdd, b.roughnessAdd) &&
+           near(a.brightnessAdd, b.brightnessAdd) &&
+           near(a.voicingScale, b.voicingScale) &&
+           near(a.articulationScale, b.articulationScale);
+}
+
 }  // namespace
 
 struct FormantSynthesizer::State {
@@ -163,6 +208,10 @@ bool FormantSynthesizer::prepare(const FormantSynthesisPlan& plan,
     targetVoice_ = voice;
     voiceSmoothAlpha_ = 1.0;
     plan_ = plan;  // allocation outside render path
+    expression_ = plan_.expression;
+    expression_.sanitize();
+    targetExpression_ = expression_;
+    expressionSmoothAlpha_ = 1.0;
     State& s = *state_;
     s.voiced = 0.0; s.noise = 0.0; s.amplitude = 0.0; s.nasal = 0.0;
     s.previousCascade = 0.0; s.dcX1 = 0.0; s.dcY1 = 0.0;
@@ -225,6 +274,27 @@ void FormantSynthesizer::setVoiceTarget(const FormantVoice& inputVoice,
     }
     const double seconds = std::min(static_cast<double>(transitionSeconds), 2.0);
     voiceSmoothAlpha_ =
+        1.0 - std::exp(-1.0 / (seconds * static_cast<double>(config_.sampleRate)));
+}
+
+void FormantSynthesizer::setExpressiveTarget(
+    const ExpressiveParams& inputParams, float transitionSeconds) {
+    ExpressiveParams target = inputParams;
+    target.sanitize();
+    targetExpression_ = target;
+    if (!prepared_) {
+        expression_ = target;
+        expressionSmoothAlpha_ = 1.0;
+        return;
+    }
+    if (!std::isfinite(transitionSeconds) || transitionSeconds <= 0.0f) {
+        expression_ = target;
+        expressionSmoothAlpha_ = 1.0;
+        return;
+    }
+    const double seconds =
+        std::min(static_cast<double>(transitionSeconds), 2.0);
+    expressionSmoothAlpha_ =
         1.0 - std::exp(-1.0 / (seconds * static_cast<double>(config_.sampleRate)));
 }
 
@@ -303,7 +373,56 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             voice_.speakingRate +=
                 (targetVoice_.speakingRate - voice_.speakingRate) * a;
         }
+        if (expressionSmoothAlpha_ < 1.0) {
+            const float a = static_cast<float>(expressionSmoothAlpha_);
+            approachParams(expression_, targetExpression_, a);
+            if (paramsClose(expression_, targetExpression_)) {
+                expression_ = targetExpression_;
+                expressionSmoothAlpha_ = 1.0;
+            }
+        }
         const FormantSegment& seg = plan_.segments[segmentIndex_];
+        const bool expressionActive =
+            !expression_.isNeutral() || !plan_.expression.isNeutral() ||
+            !targetExpression_.isNeutral() || expressionSmoothAlpha_ < 1.0;
+        FormantVoice effectiveVoice = voice_;
+        double exprPitchDeltaSemitones = 0.0;
+        double exprAmpScale = 1.0;
+        if (expressionActive) {
+            const double weight =
+                clampDouble(static_cast<double>(seg.expressiveWeight), 0.5, 1.25);
+            effectiveVoice.breathiness = static_cast<float>(clampDouble(
+                static_cast<double>(voice_.breathiness) +
+                    expression_.breathinessAdd * weight,
+                0.0, 1.0));
+            effectiveVoice.roughness = static_cast<float>(clampDouble(
+                static_cast<double>(voice_.roughness) +
+                    expression_.roughnessAdd * weight,
+                0.0, 1.0));
+            effectiveVoice.spectralBrightness = static_cast<float>(clampDouble(
+                static_cast<double>(voice_.spectralBrightness) +
+                    expression_.brightnessAdd * weight,
+                0.0, 1.0));
+            const double voicingFactor =
+                1.0 + (static_cast<double>(expression_.voicingScale) - 1.0) *
+                          weight;
+            effectiveVoice.voicingStrength = static_cast<float>(clampDouble(
+                static_cast<double>(voice_.voicingStrength) * voicingFactor,
+                0.0, 1.0));
+            exprPitchDeltaSemitones =
+                static_cast<double>(expression_.pitchBaselineSemitones) -
+                static_cast<double>(plan_.expression.pitchBaselineSemitones);
+            const double baseAmp =
+                static_cast<double>(plan_.expression.amplitudeScale) > 1.0e-4
+                    ? static_cast<double>(plan_.expression.amplitudeScale)
+                    : 1.0;
+            exprAmpScale =
+                clampDouble(static_cast<double>(expression_.amplitudeScale) /
+                                baseAmp,
+                            0.25, 4.0);
+        }
+        const FormantVoice& sourceVoice =
+            expressionActive ? effectiveVoice : voice_;
         if (segmentIndex_ != s.alphaSegmentIndex) {
             const double fScale =
                 clampDouble(static_cast<double>(seg.formantTransitionScale),
@@ -367,7 +486,7 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
                 targetAmplitude = static_cast<double>(seg.amplitude);
             }
             targetVoiced *= clampDouble(
-                static_cast<double>(voice_.voicingStrength), 0.0, 1.0);
+                static_cast<double>(sourceVoice.voicingStrength), 0.0, 1.0);
             // Nasal approximation: reduced upper-tract energy/amplitude; no
             // antiformant in this phase (documented limitation).
             if (targetNasal > 0.0) {
@@ -406,7 +525,8 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
         }
 
         // Pitch trajectory for this segment.
-        const double pitchSemis = seg.pitchStartSemitones +
+        const double pitchSemis = exprPitchDeltaSemitones +
+            seg.pitchStartSemitones +
             (seg.pitchEndSemitones - seg.pitchStartSemitones) * u;
         double f0 = basePitch * std::pow(2.0, pitchSemis / 12.0);
         f0 = clampDouble(f0, 55.0, 500.0);
@@ -414,7 +534,7 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
         // Glottal source: asymmetric smooth flow derivative + separate shaped
         // aspiration; source params derive smoothly from smoothed voice_.
         const GlottalSourceParams glottalParams =
-            GlottalSourceParams::fromVoice(voice_);
+            GlottalSourceParams::fromVoice(sourceVoice);
         float aspiration = 0.0f;
         const float glottalSample =
             s.glottal.next(f0, sampleRate, glottalParams, &aspiration);
@@ -446,7 +566,7 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
             (0.72 * noiseFiltered + 0.28 * noiseHigh + 0.08 * whiteNoise) *
             s.noise * 0.76;
 
-        double sample = (voicedOut + noiseOut) * s.amplitude;
+        double sample = (voicedOut + noiseOut) * s.amplitude * exprAmpScale;
         // Utterance start/end fades and deterministic master gain.
         double fade = 1.0;
         if (fadeFrames > 1.0) {
@@ -481,6 +601,12 @@ std::size_t FormantSynthesizer::renderBlock(float* out, std::size_t frames) {
 const FormantSynthesisPlan& FormantSynthesizer::plan() const { return plan_; }
 const FormantVoice& FormantSynthesizer::voice() const { return voice_; }
 const FormantVoice& FormantSynthesizer::targetVoice() const { return targetVoice_; }
+const ExpressiveParams& FormantSynthesizer::expression() const {
+    return expression_;
+}
+const ExpressiveParams& FormantSynthesizer::targetExpression() const {
+    return targetExpression_;
+}
 const FormantSynthConfig& FormantSynthesizer::config() const { return config_; }
 uint64_t FormantSynthesizer::renderedFrames() const { return frameIndex_; }
 uint64_t FormantSynthesizer::totalFrames() const {

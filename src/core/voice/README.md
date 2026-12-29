@@ -56,3 +56,5 @@ Glottal source and excitation model: [glottal/README.md](glottal/README.md) (rep
 Vocal-tract and articulatory model: [tract/README.md](tract/README.md) (report: [docs/real_time_speech_vocal_tract_articulation.tex](../../../docs/real_time_speech_vocal_tract_articulation.tex)).
 
 Objective speech diagnostics: [diagnostics/README.md](diagnostics/README.md) (report: [docs/real_time_speech_intelligibility_refinement.tex](../../../docs/real_time_speech_intelligibility_refinement.tex)).
+
+Expressive delivery and emotional style: [expressive/README.md](expressive/README.md) (report: [docs/real_time_speech_expressive_delivery.tex](../../../docs/real_time_speech_expressive_delivery.tex)).

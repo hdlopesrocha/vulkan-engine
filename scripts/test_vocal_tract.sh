@@ -9,7 +9,7 @@ mkdir -p "$BUILD_DIR"
 if [ ! -f "$BUILD_DIR/flags.txt" ] || [ "$(cat "$BUILD_DIR/flags.txt")" != "$FLAGS" ]; then
     rm -rf "$BUILD_DIR"; mkdir -p "$BUILD_DIR"; printf '%s\n' "$FLAGS" > "$BUILD_DIR/flags.txt"
 fi
-SRCS=(src/core/voice/phoneme/*.cpp src/core/voice/prosody/*.cpp src/core/voice/coarticulation/*.cpp src/core/voice/tract/*.cpp src/core/voice/formant/*.cpp src/core/voice/glottal/*.cpp src/core/voice/identity/*.cpp src/core/voice/streaming/*.cpp src/core/io/DocumentJson.cpp src/core/io/GeoJsonValue.cpp src/core/io/JsonWriter.cpp src/core/voice/WavCodec.cpp)
+SRCS=(src/core/voice/phoneme/*.cpp src/core/voice/prosody/*.cpp src/core/voice/expressive/*.cpp src/core/voice/coarticulation/*.cpp src/core/voice/tract/*.cpp src/core/voice/formant/*.cpp src/core/voice/glottal/*.cpp src/core/voice/identity/*.cpp src/core/voice/streaming/*.cpp src/core/io/DocumentJson.cpp src/core/io/GeoJsonValue.cpp src/core/io/JsonWriter.cpp src/core/voice/WavCodec.cpp)
 OBJS=()
 for src in "${SRCS[@]}"; do
     obj="$BUILD_DIR/$(basename "${src%.cpp}").o"
