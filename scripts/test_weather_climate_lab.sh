@@ -37,6 +37,7 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
     GPU="$OUT/gpu"
     mkdir -p "$GPU"
     FRAMES="${WEATHER_LAB_FRAMES:-3}"
+    STATS="python3 scripts/png_region_stats.py"
     capture() {
         local tag="$1"; shift
         local log="$GPU/$tag.log"
