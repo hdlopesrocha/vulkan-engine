@@ -18,11 +18,11 @@
   },
   "bounds": {
     "rootOffset": [
-      -190,
-      -160,
-      -190
+      -760.0,
+      -760.0,
+      -760.0
     ],
-    "rootLength": 380,
+    "rootLength": 1520.0,
     "simplifier": 0.05,
     "defaultPainterScale": 1.0,
     "defaultTile": 1.0
@@ -347,11 +347,11 @@
   "program": {
     "root": {
       "min": [
-        -190,
-        -160,
-        -190
+        -760.0,
+        -760.0,
+        -760.0
       ],
-      "length": 380
+      "length": 1520.0
     },
     "defaults": {
       "layer": "Opaque",
@@ -428,8 +428,8 @@
       ]
     },
     "constants": {
-      "rootHalfExtent": 190.0,
-      "rootMinY": -160.0,
+      "rootHalfExtent": 760.0,
+      "rootMinY": -760.0,
       "pitchHalfX": 52.5,
       "pitchHalfZ": 34.0,
       "pitchTopY": 0.1,

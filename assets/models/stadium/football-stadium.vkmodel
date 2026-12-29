@@ -3,16 +3,14 @@
   "version": 1,
   "metadata": {
     "name": "Football Stadium",
-    "description": "Main stadium shell: ground apron, 105 x 68 m pitch box prepared for painted SDF turf markings (sceneConfiguration.pitchGrass), connected two-tier rounded bowl, facade, acrylic-plated cantilever roof with concrete supports/ribs/lamps and full-width aisle stair flights (step treads/risers and painted yellow nosings) in every empty seat stripe on all four sides, including the two-tier centre aisles.",
+    "description": "Main football stadium bowl: 105x68 m pitch base, connected rounded two-tier terraced stand, acrylic roof, ribs/trusses/columns, aisle stairs with continuous handrails, upper concourse balustrade and pitch-side accessible viewing platform. Interior facilities, VIP hospitality and site plan are executed by the referenced stadium model programs.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
   "comments": [
-    "Ground apron and pitch box: run-off slabs and real-size 105 x 68 m grass playing surface; white football markings are painted analytically by the SDF pitch grass scene (sceneConfiguration.pitchGrass) so no raised line SDF boxes remain.",
-    "Two-tier bowl and facade: lower/upper terraced stands, concrete ring, paving band, metal fascia and glass/metal facade.",
-    "Roof structure: acrylic panel canopy, concrete ring beams, ribs, trusses, columns, gutter, walkway and handrails.",
-    "Roof lighting fixtures: warm emissive lamp boxes and support frames under the canopy.",
-    "Impostor solids: conservative base box and canopy ring approximations baked into the far stadium billboard."
+    "Bowl, pitch base, roof structure and aisles (root extended to 640 m for the complete sports complex site).",
+    "Aisle stair continuous handrails both sides plus upper-concourse continuous guardrail rings.",
+    "Pitch-side accessible viewing platform beside the main tunnel mouth with guardrails and bay markings."
   ],
   "modelType": "football-stadium",
   "dimensions": {
@@ -23,11 +21,11 @@
   },
   "bounds": {
     "rootOffset": [
-      -190,
-      -160,
-      -190
+      -760.0,
+      -760.0,
+      -760.0
     ],
-    "rootLength": 380,
+    "rootLength": 1520.0,
     "simplifier": 0.05,
     "defaultPainterScale": 1.0,
     "defaultTile": 1.0
@@ -352,11 +350,11 @@
   "program": {
     "root": {
       "min": [
-        -190,
-        -160,
-        -190
+        -760.0,
+        -760.0,
+        -760.0
       ],
-      "length": 380
+      "length": 1520.0
     },
     "defaults": {
       "layer": "Opaque",
@@ -367,74 +365,74 @@
       "detailBuckets": [
         {
           "max": 0.12,
-          "minSize": 0.12
+          "minSize": 0.2
         },
         {
           "max": 0.36,
-          "minSize": 0.05
-        },
-        {
-          "max": 0.62,
           "minSize": 0.12
         },
         {
-          "max": 0.95,
-          "minSize": 0.22
+          "max": 0.62,
+          "minSize": 0.2
         },
         {
-          "max": 1.7,
+          "max": 0.95,
           "minSize": 0.4
         },
         {
-          "max": 2.2,
-          "minSize": 0.8
+          "max": 1.7,
+          "minSize": 0.75
         },
         {
-          "max": 3.5,
+          "max": 2.2,
           "minSize": 1.5
         },
         {
-          "max": 6.5,
+          "max": 3.5,
           "minSize": 3.0
         },
         {
-          "minSize": 8.0
+          "max": 6.5,
+          "minSize": 6.0
+        },
+        {
+          "minSize": 12.0
         }
       ],
       "thicknessBuckets": [
         {
           "min": 7.0,
-          "minSize": 8.0
+          "minSize": 12.0
         },
         {
           "min": 3.4,
-          "minSize": 3.0
+          "minSize": 6.0
         },
         {
           "min": 1.7,
-          "minSize": 1.5
+          "minSize": 3.0
         },
         {
           "min": 0.42,
-          "minSize": 0.4
+          "minSize": 0.75
         },
         {
           "min": 0.2,
-          "minSize": 0.22
+          "minSize": 0.4
         },
         {
           "min": 0.1,
-          "minSize": 0.12
+          "minSize": 0.2
         },
         {
           "min": 0.0,
-          "minSize": 0.05
+          "minSize": 0.12
         }
       ]
     },
     "constants": {
-      "rootHalfExtent": 190.0,
-      "rootMinY": -160.0,
+      "rootHalfExtent": 760.0,
+      "rootMinY": -760.0,
       "pitchHalfX": 52.5,
       "pitchHalfZ": 34.0,
       "pitchTopY": 0.1,
@@ -942,6 +940,24 @@
           0.0,
           0.42,
           0.54
+        ]
+      },
+      "accessBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.55,
+          0.42
+        ]
+      },
+      "signGreen": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          145.0,
+          0.55,
+          0.38
         ]
       }
     },
@@ -1804,6 +1820,146 @@
                 ]
               }
             ]
+          },
+          {
+            "op": "call",
+            "name": "aisleRails",
+            "args": [
+              "origin",
+              "outward",
+              "halfWidth",
+              "rowCount",
+              "baseY",
+              "rowHeight",
+              "startOffset"
+            ]
+          }
+        ]
+      },
+      "aisleRails": {
+        "params": [
+          "origin",
+          "outward",
+          "halfWidth",
+          "rowCount",
+          "baseY",
+          "rowHeight",
+          "startOffset"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "dir3": {
+                "expr": "vec3(outward.x, 0.0, outward.y)"
+              },
+              "lat": {
+                "expr": "vec3(outward.y, 0.0, -outward.x)"
+              },
+              "q0": {
+                "expr": "startOffset"
+              },
+              "qN": {
+                "expr": "startOffset + (rowCount - 1.0) * treadDepth"
+              },
+              "q1": {
+                "expr": "startOffset + rowCount * treadDepth"
+              },
+              "yLow": {
+                "expr": "baseY + rowHeight + 0.92"
+              },
+              "slope": {
+                "expr": "rowHeight / max(treadDepth, 0.01)"
+              },
+              "yNose": {
+                "expr": "yLow + (qN - q0) * slope"
+              }
+            }
+          },
+          {
+            "op": "for",
+            "var": "si",
+            "from": 0,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "sgn": {
+                    "expr": "si == 0 ? -1.0 : 1.0"
+                  },
+                  "l": {
+                    "expr": "lat * (sgn * (halfWidth - 0.10))"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "capsule",
+                "args": [
+                  "origin + dir3 * q0 + l + vec3(0.0, yLow, 0.0)",
+                  "origin + dir3 * qN + l + vec3(0.0, yNose, 0.0)",
+                  0.065,
+                  {
+                    "value": "metal"
+                  },
+                  0.8
+                ]
+              },
+              {
+                "op": "call",
+                "name": "capsule",
+                "args": [
+                  "origin + dir3 * qN + l + vec3(0.0, yNose, 0.0)",
+                  "origin + dir3 * q1 + l + vec3(0.0, yNose, 0.0)",
+                  0.065,
+                  {
+                    "value": "metal"
+                  },
+                  0.8
+                ]
+              },
+              {
+                "op": "for",
+                "var": "psti",
+                "from": 0,
+                "to": 3,
+                "step": 1,
+                "body": [
+                  {
+                    "op": "let",
+                    "vars": {
+                      "q": {
+                        "expr": "psti == 0 ? q0 + 0.06 : psti == 1 ? 0.5 * (q0 + qN) : q1 - 0.12"
+                      },
+                      "railY": {
+                        "expr": "q <= qN ? yLow + (q - q0) * slope : yNose"
+                      },
+                      "stepIdx": {
+                        "expr": "clamp(floor((q - startOffset) / max(treadDepth, 0.01)) + 1.0, 1.0, rowCount)"
+                      },
+                      "stepY": {
+                        "expr": "baseY + stepIdx * rowHeight"
+                      }
+                    }
+                  },
+                  {
+                    "op": "call",
+                    "name": "capsule",
+                    "args": [
+                      "origin + dir3 * q + l + vec3(0.0, stepY - 0.03, 0.0)",
+                      "origin + dir3 * q + l + vec3(0.0, railY, 0.0)",
+                      0.065,
+                      {
+                        "value": "metal"
+                      },
+                      0.8
+                    ]
+                  }
+                ]
+              }
+            ]
           }
         ]
       }
@@ -1814,7 +1970,7 @@
         "name": "box0",
         "args": [
           "vec3(0.0, -15.05, 0.0)",
-          "vec3(188.0, 15.0, 188.0)",
+          "vec3(318.0, 15.0, 318.0)",
           {
             "value": "grassAlt"
           },
@@ -3106,6 +3262,445 @@
         ]
       },
       {
+        "op": "call",
+        "name": "ring",
+        "args": [
+          7.7,
+          7.8,
+          7.1,
+          0.07,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "ring",
+        "args": [
+          7.7,
+          7.8,
+          6.62,
+          0.055,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 24,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "s": {
+                "expr": "(i / 24.0) * contourLen(7.75)"
+              },
+              "fp": {
+                "expr": "contourAt(7.75, s)"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "capsule",
+            "args": [
+              "vec3(fp.position.x, upperBaseHeight + 0.04, fp.position.y)",
+              "vec3(fp.position.x, 7.12, fp.position.y)",
+              0.045,
+              {
+                "value": "metal"
+              },
+              0.8
+            ]
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-7.7,0.03,40.7)",
+          "vec3(5.3,0.07,2.3)",
+          {
+            "value": "paving"
+          },
+          1.2,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "let",
+        "vars": {
+          "railY": 1.2,
+          "midY": 0.68,
+          "platY": 0.1
+        }
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,1.2,38.55)",
+          "vec3(-2.55,1.2,38.55)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,0.68,38.55)",
+          "vec3(-2.55,0.68,38.55)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,1.2,38.55)",
+          "vec3(-12.95,1.2,42.95)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,0.68,38.55)",
+          "vec3(-12.95,0.68,42.95)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,0.1,38.55)",
+          "vec3(-12.95,1.22,38.55)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-9,0.1,38.55)",
+          "vec3(-9,1.22,38.55)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-5,0.1,38.55)",
+          "vec3(-5,1.22,38.55)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-2.6,0.1,38.55)",
+          "vec3(-2.6,1.22,38.55)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,0.1,40.7)",
+          "vec3(-12.95,1.22,40.7)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-12.95,0.1,42.9)",
+          "vec3(-12.95,1.22,42.9)",
+          0.065,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-10.7,0.105,40.25)",
+          "vec3(1,0.012,1.35)",
+          {
+            "value": "accessBlue"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-10.7,0.112,38.9)",
+          "vec3(1,0.012,0.045)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-10.7,0.112,41.6)",
+          "vec3(1,0.012,0.045)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-11.7,0.112,40.25)",
+          "vec3(0.045,0.012,1.35)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-9.7,0.112,40.25)",
+          "vec3(0.045,0.012,1.35)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-8.3,0.105,40.25)",
+          "vec3(1,0.012,1.35)",
+          {
+            "value": "accessBlue"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-8.3,0.112,38.9)",
+          "vec3(1,0.012,0.045)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-8.3,0.112,41.6)",
+          "vec3(1,0.012,0.045)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-9.3,0.112,40.25)",
+          "vec3(0.045,0.012,1.35)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-7.3,0.112,40.25)",
+          "vec3(0.045,0.012,1.35)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-5.9,0.105,40.25)",
+          "vec3(1,0.012,1.35)",
+          {
+            "value": "accessBlue"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-5.9,0.112,38.9)",
+          "vec3(1,0.012,0.045)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-5.9,0.112,41.6)",
+          "vec3(1,0.012,0.045)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-6.9,0.112,40.25)",
+          "vec3(0.045,0.012,1.35)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-4.9,0.112,40.25)",
+          "vec3(0.045,0.012,1.35)",
+          {
+            "value": "white"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
         "op": "emitInstances",
         "count": [
           1,
@@ -3178,14 +3773,14 @@
               {
                 "box": {
                   "center": [
-                    0,
-                    -4,
-                    0
+                    0.0,
+                    -15.0,
+                    0.0
                   ],
                   "half": [
-                    188,
-                    11,
-                    188
+                    318.0,
+                    15.0,
+                    318.0
                   ]
                 }
               },
@@ -3213,14 +3808,14 @@
           }
         },
         "boundsMin": [
-          -190,
-          -160,
-          -190
+          -320.0,
+          -160.0,
+          -320.0
         ],
         "boundsMax": [
-          190,
-          45,
-          190
+          320.0,
+          70.0,
+          320.0
         ],
         "linearAlbedo": [
           0.55,

@@ -3,15 +3,14 @@
   "version": 1,
   "metadata": {
     "name": "Stadium Entrances",
-    "description": "Open main entrance corridor (no blocking doors/stairs), six ground-level perimeter seat-access entrances and three upper-tier stair-top entrance portals, with secondary interior tunnels and staircases linking to the bowl and seats.",
+    "description": "Stadium entrances, tunnels and access control: main/secondary/perimeter entrances, continuous handrails on wing-tunnel and exterior exit stairs, secondary exit descents and supports, main access-control hall with turnstiles, scanners, accessible lane and gate numbering signage.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
   "comments": [
-    "Main entrance tunnel: carved opening through the +Z stand, paving floor, portal frames and support columns.",
-    "Secondary wing tunnels: carved side passages from the main corridor to the +Z facade, paving landing and exit-tunnel floors.",
-    "Interior staircases: twelve concrete steps per side rising from the main entrance floor to the secondary tunnel level.",
-    "Secondary doors and signage: steel door frames/jambs, LED sign boxes and ENTRANCE labels."
+    "Main entrance open corridor and secondary interior tunnel carvings remain unchanged.",
+    "Handrails added on both secondary wing-tunnel staircases, exterior exit stairs, landings and supports.",
+    "Main entrance access-control hall with 2 standard + 1 accessible lane and numbered perimeter gates."
   ],
   "modelType": "stadium-entrances",
   "dimensions": {
@@ -21,11 +20,11 @@
   },
   "bounds": {
     "rootOffset": [
-      -190,
-      -160,
-      -190
+      -760.0,
+      -760.0,
+      -760.0
     ],
-    "rootLength": 380,
+    "rootLength": 1520.0,
     "simplifier": 0.05,
     "defaultPainterScale": 1.0,
     "defaultTile": 1.0
@@ -350,11 +349,11 @@
   "program": {
     "root": {
       "min": [
-        -190,
-        -160,
-        -190
+        -760.0,
+        -760.0,
+        -760.0
       ],
-      "length": 380
+      "length": 1520.0
     },
     "defaults": {
       "layer": "Opaque",
@@ -431,8 +430,8 @@
       ]
     },
     "constants": {
-      "rootHalfExtent": 190.0,
-      "rootMinY": -160.0,
+      "rootHalfExtent": 760.0,
+      "rootMinY": -760.0,
       "pitchHalfX": 52.5,
       "pitchHalfZ": 34.0,
       "pitchTopY": 0.1,
@@ -1054,6 +1053,157 @@
             "tile": "tile"
           }
         ]
+      },
+      "rampRun": {
+        "params": [
+          "sx",
+          "sz",
+          "width",
+          "run",
+          "rise",
+          "yawDeg",
+          "yLow",
+          "m"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "ang": {
+                "expr": "atan2(rise, max(run, 0.001))"
+              },
+              "dir": {
+                "expr": "vec3(sin(radians(yawDeg)), 0.0, cos(radians(yawDeg)))"
+              },
+              "slant": {
+                "expr": "sqrt(run * run + rise * rise)"
+              },
+              "mid": {
+                "expr": "vec3(sx, yLow + rise * 0.5 - 0.10, sz) + dir * (run * 0.5)"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box",
+            "args": [
+              "mid",
+              "vec3(width * 0.5, 0.10, slant * 0.5)",
+              "m",
+              1.0,
+              "yawDeg",
+              "-degrees(ang)",
+              0.0
+            ]
+          }
+        ]
+      },
+      "oneRail": {
+        "params": [
+          "a",
+          "b",
+          "off",
+          "railH",
+          "rm",
+          "pm"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "ra": {
+                "expr": "a + off + vec3(0.0, railH, 0.0)"
+              },
+              "rb": {
+                "expr": "b + off + vec3(0.0, railH, 0.0)"
+              },
+              "ma": {
+                "expr": "a + off + vec3(0.0, railH * 0.52, 0.0)"
+              },
+              "mb": {
+                "expr": "b + off + vec3(0.0, railH * 0.52, 0.0)"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "capsule",
+            "args": [
+              "ra",
+              "rb",
+              0.055,
+              "rm",
+              0.8
+            ]
+          },
+          {
+            "op": "call",
+            "name": "capsule",
+            "args": [
+              "ma",
+              "mb",
+              0.035,
+              "rm",
+              0.8
+            ]
+          },
+          {
+            "op": "for",
+            "var": "k",
+            "from": 0,
+            "to": 4,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "k / 3.0"
+                  },
+                  "p": {
+                    "expr": "a + (b - a) * t + off"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "capsule",
+                "args": [
+                  "p + vec3(0.0, -0.03, 0.0)",
+                  "p + vec3(0.0, railH + 0.02, 0.0)",
+                  0.045,
+                  "pm",
+                  0.8
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "capsule": {
+        "params": [
+          "a",
+          "b",
+          "radius",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "capsule": {
+                "a": "a",
+                "b": "b",
+                "radius": "radius"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
       }
     },
     "steps": [
@@ -1425,18 +1575,19 @@
             "center": [
               22.0,
               1.65,
-              -55.6
+              -55.7
             ],
             "half": [
               2.0,
               1.55,
-              12.6
+              12.7
             ]
           }
         },
         "material": "concrete",
         "tile": 1.3,
-        "label": "perimeter-ground-entrance-zneg"
+        "label": "perimeter-ground-entrance-zneg",
+        "minSize": 0.25
       },
       {
         "op": "call",
@@ -1445,12 +1596,12 @@
           [
             22.0,
             0.1,
-            -55.6
+            -55.7
           ],
           [
             1.85,
             0.05,
-            12.4
+            12.5
           ],
           {
             "value": "paving"
@@ -1627,18 +1778,19 @@
             "center": [
               -22.0,
               1.65,
-              -55.6
+              -59.25
             ],
             "half": [
               2.0,
               1.55,
-              12.6
+              16.25
             ]
           }
         },
         "material": "concrete",
         "tile": 1.3,
-        "label": "perimeter-ground-entrance-zneg"
+        "label": "perimeter-ground-entrance-zneg",
+        "minSize": 0.25
       },
       {
         "op": "call",
@@ -1647,12 +1799,12 @@
           [
             -22.0,
             0.1,
-            -55.6
+            -59.1
           ],
           [
             1.85,
             0.05,
-            12.4
+            15.9
           ],
           {
             "value": "paving"
@@ -2423,6 +2575,2619 @@
           ],
           {
             "value": "roofConcrete"
+          },
+          1.2
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(4,0.15,61)",
+          "vec3(17.8,3.12,61)",
+          "vec3(0.0,0.0,2.26)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(4,0.15,61)",
+          "vec3(17.8,3.12,61)",
+          "vec3(0.0,0.0,-2.26)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(-4,0.15,61)",
+          "vec3(-17.8,3.12,61)",
+          "vec3(0.0,0.0,2.26)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(-4,0.15,61)",
+          "vec3(-17.8,3.12,61)",
+          "vec3(0.0,0.0,-2.26)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "stamp",
+        "shape": {
+          "box": {
+            "center": "vec3(52,2.9,89.9)",
+            "half": "vec3(1.85,0.36,4.4)",
+            "yawDeg": 0.0,
+            "pitchDeg": 0.0,
+            "rollDeg": 0.0
+          }
+        },
+        "material": "concrete",
+        "tile": 1.3,
+        "operation": "delete",
+        "minSize": 0.2
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,-0.08,92.9)",
+          "vec3(2,0.1,1.5)",
+          {
+            "value": "paving"
+          },
+          1.2,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.4925,85.7425)",
+          "vec3(1.7,1.4725,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.415,86.0275)",
+          "vec3(1.7,1.395,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.3375,86.3125)",
+          "vec3(1.7,1.3175,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.26,86.5975)",
+          "vec3(1.7,1.24,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.1825,86.8825)",
+          "vec3(1.7,1.1625,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.105,87.1675)",
+          "vec3(1.7,1.085,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,1.0275,87.4525)",
+          "vec3(1.7,1.0075,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.95,87.7375)",
+          "vec3(1.7,0.93,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.8725,88.0225)",
+          "vec3(1.7,0.8525,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.795,88.3075)",
+          "vec3(1.7,0.775,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.7175,88.5925)",
+          "vec3(1.7,0.6975,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.64,88.8775)",
+          "vec3(1.7,0.62,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.5625,89.1625)",
+          "vec3(1.7,0.5425,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.485,89.4475)",
+          "vec3(1.7,0.465,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.4075,89.7325)",
+          "vec3(1.7,0.3875,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.33,90.0175)",
+          "vec3(1.7,0.31,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.2525,90.3025)",
+          "vec3(1.7,0.2325,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.175,90.5875)",
+          "vec3(1.7,0.155,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(52,0.0975,90.8725)",
+          "vec3(1.7,0.0775,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(49.88,1.38,70)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(54.12,1.38,70)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(49.88,1.38,78)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(54.12,1.38,78)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(49.88,1.38,86.8)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(54.12,1.38,86.8)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(49.72,3.12,85.3)",
+          "vec3(49.72,3.12,91.1)",
+          0.05,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(49.72,3.62,85.3)",
+          "vec3(49.72,3.62,91.1)",
+          0.04,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(49.72,3.12,85.3)",
+          "vec3(49.72,4.27,85.3)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(49.72,3.12,88.2)",
+          "vec3(49.72,4.27,88.2)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(49.72,3.12,91.1)",
+          "vec3(49.72,4.27,91.1)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(54.28,3.12,85.3)",
+          "vec3(54.28,3.12,91.1)",
+          0.05,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(54.28,3.62,85.3)",
+          "vec3(54.28,3.62,91.1)",
+          0.04,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(54.28,3.12,85.3)",
+          "vec3(54.28,4.27,85.3)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(54.28,3.12,88.2)",
+          "vec3(54.28,4.27,88.2)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(54.28,3.12,91.1)",
+          "vec3(54.28,4.27,91.1)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(52,3.12,85.6)",
+          "vec3(52,0.02,91)",
+          "vec3(1.56,0.0,0.0)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(52,3.12,85.6)",
+          "vec3(52,0.02,91)",
+          "vec3(-1.56,0.0,0.0)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "stamp",
+        "shape": {
+          "box": {
+            "center": "vec3(-52,2.9,89.9)",
+            "half": "vec3(1.85,0.36,4.4)",
+            "yawDeg": 0.0,
+            "pitchDeg": 0.0,
+            "rollDeg": 0.0
+          }
+        },
+        "material": "concrete",
+        "tile": 1.3,
+        "operation": "delete",
+        "minSize": 0.2
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,-0.08,92.9)",
+          "vec3(2,0.1,1.5)",
+          {
+            "value": "paving"
+          },
+          1.2,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.4925,85.7425)",
+          "vec3(1.7,1.4725,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.415,86.0275)",
+          "vec3(1.7,1.395,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.3375,86.3125)",
+          "vec3(1.7,1.3175,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.26,86.5975)",
+          "vec3(1.7,1.24,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.1825,86.8825)",
+          "vec3(1.7,1.1625,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.105,87.1675)",
+          "vec3(1.7,1.085,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,1.0275,87.4525)",
+          "vec3(1.7,1.0075,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.95,87.7375)",
+          "vec3(1.7,0.93,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.8725,88.0225)",
+          "vec3(1.7,0.8525,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.795,88.3075)",
+          "vec3(1.7,0.775,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.7175,88.5925)",
+          "vec3(1.7,0.6975,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.64,88.8775)",
+          "vec3(1.7,0.62,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.5625,89.1625)",
+          "vec3(1.7,0.5425,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.485,89.4475)",
+          "vec3(1.7,0.465,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.4075,89.7325)",
+          "vec3(1.7,0.3875,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.33,90.0175)",
+          "vec3(1.7,0.31,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.2525,90.3025)",
+          "vec3(1.7,0.2325,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.175,90.5875)",
+          "vec3(1.7,0.155,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-52,0.0975,90.8725)",
+          "vec3(1.7,0.0775,0.1425)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-54.12,1.38,70)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-49.88,1.38,70)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-54.12,1.38,78)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-49.88,1.38,78)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-54.12,1.38,86.8)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-49.88,1.38,86.8)",
+          "vec3(0.16,1.38,0.16)",
+          {
+            "value": "roofConcrete"
+          },
+          1.0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-54.28,3.12,85.3)",
+          "vec3(-54.28,3.12,91.1)",
+          0.05,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-54.28,3.62,85.3)",
+          "vec3(-54.28,3.62,91.1)",
+          0.04,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-54.28,3.12,85.3)",
+          "vec3(-54.28,4.27,85.3)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-54.28,3.12,88.2)",
+          "vec3(-54.28,4.27,88.2)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-54.28,3.12,91.1)",
+          "vec3(-54.28,4.27,91.1)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-49.72,3.12,85.3)",
+          "vec3(-49.72,3.12,91.1)",
+          0.05,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-49.72,3.62,85.3)",
+          "vec3(-49.72,3.62,91.1)",
+          0.04,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-49.72,3.12,85.3)",
+          "vec3(-49.72,4.27,85.3)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-49.72,3.12,88.2)",
+          "vec3(-49.72,4.27,88.2)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-49.72,3.12,91.1)",
+          "vec3(-49.72,4.27,91.1)",
+          0.045,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(-52,3.12,85.6)",
+          "vec3(-52,0.02,91)",
+          "vec3(1.56,0.0,0.0)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "oneRail",
+        "args": [
+          "vec3(-52,3.12,85.6)",
+          "vec3(-52,0.02,91)",
+          "vec3(-1.56,0.0,0.0)",
+          0.95,
+          {
+            "value": "metal"
+          },
+          {
+            "value": "metal"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,0.05,75.6)",
+          "vec3(2.72,0.05,9.3)",
+          {
+            "value": "paving"
+          },
+          1.2,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "rampRun",
+        "args": [
+          0.0,
+          86.0,
+          3.8,
+          2.6,
+          0.1,
+          180.0,
+          0.0,
+          {
+            "value": "paving"
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,0.62,74.65)",
+          "vec3(0.1,0.52,8.15)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,74.65)",
+          "vec3(0.08,1.18,8.15)",
+          {
+            "value": "glass"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,4.55,74.65)",
+          "vec3(0.1,1.05,8.15)",
+          {
+            "value": "metal"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,67.45)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,69.25)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,71.05)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,72.85)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,74.65)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,76.45)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,78.25)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,80.05)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.8,2.32,81.85)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,0.62,74.65)",
+          "vec3(0.1,0.52,8.15)",
+          {
+            "value": "concrete"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,74.65)",
+          "vec3(0.08,1.18,8.15)",
+          {
+            "value": "glass"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,4.55,74.65)",
+          "vec3(0.1,1.05,8.15)",
+          {
+            "value": "metal"
+          },
+          1.1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,67.45)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,69.25)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,71.05)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,72.85)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,74.65)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,76.45)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,78.25)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,80.05)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.8,2.32,81.85)",
+          "vec3(0.12,1.22,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.38,74.6)",
+          "vec3(3.25,0.12,8.25)",
+          {
+            "value": "metal"
+          },
+          1.3,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.58,74.6)",
+          "vec3(3.35,0.08,8.35)",
+          {
+            "value": "roofConcrete"
+          },
+          1.3,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.21,69)",
+          "vec3(1.5,0.045,0.16)",
+          {
+            "value": "lampHousing"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.145,69)",
+          "vec3(1.4,0.025,0.12)",
+          {
+            "value": "lampWarm"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.21,72.5)",
+          "vec3(1.5,0.045,0.16)",
+          {
+            "value": "lampHousing"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.145,72.5)",
+          "vec3(1.4,0.025,0.12)",
+          {
+            "value": "lampWarm"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.21,76)",
+          "vec3(1.5,0.045,0.16)",
+          {
+            "value": "lampHousing"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.145,76)",
+          "vec3(1.4,0.025,0.12)",
+          {
+            "value": "lampWarm"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.21,79.5)",
+          "vec3(1.5,0.045,0.16)",
+          {
+            "value": "lampHousing"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,5.145,79.5)",
+          "vec3(1.4,0.025,0.12)",
+          {
+            "value": "lampWarm"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-1.76,0.65,76)",
+          "vec3(0.09,0.55,0.65)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-1.76,1.235,76)",
+          "vec3(0.12,0.035,0.5)",
+          {
+            "value": "metal"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-1.76,1.31,75.42)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledBlue"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-1.76,1.31,76.58)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledGreen"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-1.76,1.1,75.65)",
+          "vec3(0.025,0.4,0.26)",
+          {
+            "value": "glass"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-0.73,0.65,76)",
+          "vec3(0.09,0.55,0.65)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-0.73,1.235,76)",
+          "vec3(0.12,0.035,0.5)",
+          {
+            "value": "metal"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-0.73,1.31,75.42)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledBlue"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-0.73,1.31,76.58)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledGreen"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-0.73,1.1,75.65)",
+          "vec3(0.025,0.4,0.26)",
+          {
+            "value": "glass"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0.73,0.65,76)",
+          "vec3(0.09,0.55,0.65)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0.73,1.235,76)",
+          "vec3(0.12,0.035,0.5)",
+          {
+            "value": "metal"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0.73,1.31,75.42)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledBlue"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0.73,1.31,76.58)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledGreen"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0.73,1.1,75.65)",
+          "vec3(0.025,0.4,0.26)",
+          {
+            "value": "glass"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(1.76,0.65,76)",
+          "vec3(0.09,0.55,0.65)",
+          {
+            "value": "darkSteel"
+          },
+          0.9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(1.76,1.235,76)",
+          "vec3(0.12,0.035,0.5)",
+          {
+            "value": "metal"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(1.76,1.31,75.42)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledBlue"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(1.76,1.31,76.58)",
+          "vec3(0.075,0.045,0.14)",
+          {
+            "value": "ledGreen"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(1.76,1.1,75.65)",
+          "vec3(0.025,0.4,0.26)",
+          {
+            "value": "glass"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-2.22,0.106,78.8)",
+          "vec3(0.015,0.006,1.4)",
+          {
+            "value": "yellowPaint"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-1.245,0.106,78.8)",
+          "vec3(0.015,0.006,1.4)",
+          {
+            "value": "yellowPaint"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(1.245,0.106,78.8)",
+          "vec3(0.015,0.006,1.4)",
+          {
+            "value": "yellowPaint"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(2.22,0.106,78.8)",
+          "vec3(0.015,0.006,1.4)",
+          {
+            "value": "yellowPaint"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,0.106,78.8)",
+          "vec3(0.58,0.006,1.5)",
+          {
+            "value": "glass"
+          },
+          0.5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,4.55,76.1)",
+          "vec3(2.35,0.34,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,4.55,76.18)",
+          "vec3(2.2,0.26,0.035)",
+          {
+            "value": "led"
+          },
+          0.7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"ACCESS CONTROL\"",
+          "vec3(0,4.55,76.23)",
+          [
+            0,
+            0,
+            0
+          ],
+          0.42,
+          3.85,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-1.9,4.88,76.1)",
+          "vec3(-1.9,5.25,76.1)",
+          0.035,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(1.9,4.88,76.1)",
+          "vec3(1.9,5.25,76.1)",
+          0.035,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(0,3.75,77.4)",
+          "vec3(0.95,0.2,0.06)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"ACCESSIBLE LANE\"",
+          "vec3(0,3.75,77.48)",
+          [
+            0,
+            0,
+            0
+          ],
+          0.2,
+          1.65,
+          0.04,
+          {
+            "value": "textLED"
+          },
+          0.2
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(-0.75,3.95,77.4)",
+          "vec3(-0.75,5.25,77.4)",
+          0.03,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "capsule",
+        "args": [
+          "vec3(0.75,3.95,77.4)",
+          "vec3(0.75,5.25,77.4)",
+          0.03,
+          {
+            "value": "metal"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-22,4.2,66.9)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          0.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 2\"",
+          "vec3(-22,4.2,67)",
+          [
+            0,
+            0,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(22,4.2,66.9)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          0.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 3\"",
+          "vec3(22,4.2,67)",
+          [
+            0,
+            0,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(22,4.2,-66.9)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          0.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 4\"",
+          "vec3(22,4.2,-67)",
+          [
+            0,
+            180,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-22,4.2,-66.9)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          0.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 5\"",
+          "vec3(-22,4.2,-67)",
+          [
+            0,
+            180,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(86.1,4.2,12)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          90.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 6\"",
+          "vec3(86.2,4.2,12)",
+          [
+            0,
+            90,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-86.1,4.2,12)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          270.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 7\"",
+          "vec3(-86.2,4.2,12)",
+          [
+            0,
+            270,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(86.1,4.2,-12)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          90.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 8\"",
+          "vec3(86.2,4.2,-12)",
+          [
+            0,
+            90,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box",
+        "args": [
+          "vec3(-86.1,4.2,-12)",
+          "vec3(1.65,0.26,0.07)",
+          {
+            "value": "darkSteel"
+          },
+          0.8,
+          270.0,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "call",
+        "name": "label",
+        "args": [
+          "\"GATE 9\"",
+          "vec3(-86.2,4.2,-12)",
+          [
+            0,
+            270,
+            0
+          ],
+          0.32,
+          2.45,
+          0.05,
+          {
+            "value": "textLED"
+          },
+          0.24
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          [
+            52.0,
+            3.0,
+            63.7
+          ],
+          [
+            2.4,
+            0.12,
+            0.45
+          ],
+          {
+            "value": "paving"
+          },
+          1.1
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          [
+            52.0,
+            -0.06,
+            91.2
+          ],
+          [
+            1.85,
+            0.08,
+            0.45
+          ],
+          {
+            "value": "paving"
+          },
+          1.2
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          [
+            -52.0,
+            3.0,
+            63.7
+          ],
+          [
+            2.4,
+            0.12,
+            0.45
+          ],
+          {
+            "value": "paving"
+          },
+          1.1
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          [
+            -52.0,
+            -0.06,
+            91.2
+          ],
+          [
+            1.85,
+            0.08,
+            0.45
+          ],
+          {
+            "value": "paving"
           },
           1.2
         ]

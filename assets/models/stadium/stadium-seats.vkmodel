@@ -3,14 +3,14 @@
   "version": 1,
   "metadata": {
     "name": "Stadium Seats",
-    "description": "Individual two-tier stadium seats (6,000+ real SDF seats) with entrance/aisle gaps aligned to the main corridor and perimeter entrances, plus one shared seat impostor definition.",
+    "description": "Individual two-tier stadium seats (6,000 real SDF seats) with entrance/aisle gaps aligned to the main corridor and perimeter entrances, continuous circumferential rainbow shading on one shared canonical seat impostor definition.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
   "comments": [
-    "Seat rows: lower and upper tier composite stadium-seat rows following the rounded bowl contour.",
-    "Seat families: home red, away blue, neutral white and VIP gold finish material assignments.",
-    "Impostor definition: canonical composite stadium-seat model, bounds, atlas seed and near hand-off distance for 6,000 billboard instances."
+    "Seat rows: lower and upper tier composite stadium-seat rows following the rounded bowl contour (placement unchanged).",
+    "Continuous rainbow: one periodic rounded-rectangle contour coordinate s in [0,1) drives per-seat HSV tint on SDF seats and per-instance RGB tint on the existing shared impostor definitions.",
+    "Impostor definition: canonical composite stadium-seat model, bounds, atlas seed and near hand-off distance for 6,000 billboard instances (unchanged)."
   ],
   "modelType": "stadium-seats",
   "dimensions": {
@@ -19,11 +19,11 @@
   },
   "bounds": {
     "rootOffset": [
-      -190,
-      -160,
-      -190
+      -760.0,
+      -760.0,
+      -760.0
     ],
-    "rootLength": 380,
+    "rootLength": 1520.0,
     "simplifier": 0.05,
     "defaultPainterScale": 1.0,
     "defaultTile": 1.0
@@ -348,11 +348,11 @@
   "program": {
     "root": {
       "min": [
-        -190,
-        -160,
-        -190
+        -760.0,
+        -760.0,
+        -760.0
       ],
-      "length": 380
+      "length": 1520.0
     },
     "defaults": {
       "layer": "Opaque",
@@ -429,8 +429,8 @@
       ]
     },
     "constants": {
-      "rootHalfExtent": 190.0,
-      "rootMinY": -160.0,
+      "rootHalfExtent": 760.0,
+      "rootMinY": -760.0,
       "pitchHalfX": 52.5,
       "pitchHalfZ": 34.0,
       "pitchTopY": 0.1,
@@ -939,6 +939,32 @@
           0.42,
           0.54
         ]
+      },
+      "seatRainbow": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ],
+        "contourRainbow": {
+          "center": [
+            0.0,
+            0.0
+          ],
+          "halfExtents": [
+            62.0,
+            43.5
+          ],
+          "cornerRadius": 18.0,
+          "hueOffsetDegrees": 0.0,
+          "sourceBaseHueDegrees": 220.0,
+          "brushSaturation": 0.58,
+          "brushValue": 0.5,
+          "impostorSaturation": 0.85,
+          "impostorValue": 0.8
+        }
       }
     },
     "brushes": {
@@ -1091,9 +1117,7 @@
               "translate": "mid",
               "yawRad": "yaw"
             },
-            "material": {
-              "expr": "m"
-            },
+            "material": "seatRainbow",
             "tile": "seatTile",
             "impostor": {
               "definition": "seat",
@@ -1104,8 +1128,7 @@
               ],
               "yawRad": "yaw",
               "scale": 1.0,
-              "sway": 0.0,
-              "tint": "tint"
+              "sway": 0.0
             }
           }
         ]

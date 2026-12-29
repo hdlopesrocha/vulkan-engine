@@ -4,13 +4,13 @@
   "version": 1,
   "metadata": {
     "name": "Football Stadium",
-    "description": "Complete procedural SDF/octree football stadium with acrylic-plated roof over concrete support structure and under-roof lamps, focused pitch lights, open main entrance corridor, perimeter seat-access entrances, interior aisle stairs, two-tier bowl seats, goals, boards, facilities and night flyby support.",
+    "description": "Complete procedural SDF/octree football stadium complex: acrylic-roof connected two-tier bowl with rainbow seating, carved under-stand public concourse and facilities (ticket offices, public/accessible toilets, cafeteria/kitchen, first aid, kiosks, information), back-of-house service wing, VIP panoramic upper hospitality, passenger/service lifts and stairs with handrails, 640 m site with parkland forest, connected roads, 700+ empty parking bays, exterior/interior lighting and full wayfinding signage.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-21T00:00:00Z"
   },
   "sceneType": "football-stadium",
   "sceneName": "Football Stadium",
-  "worldSize": 512,
+  "worldSize": 760,
   "chunkSize": 16,
   "seed": "20261221",
   "presentation": {
@@ -32,7 +32,7 @@
     "yawDeg": 47.816,
     "pitchDeg": -23.189,
     "rollDeg": 0,
-    "farPlane": 1400
+    "farPlane": 1800
   },
   "lights": [
     {
@@ -53,7 +53,7 @@
       "type": "point",
       "name": "Sky Fill",
       "enabled": true,
-      "castShadows": true,
+      "castShadows": false,
       "color": [
         0.76,
         0.86,
@@ -352,13 +352,496 @@
         0.0018
       ],
       "range": 55
+    },
+    {
+      "type": "point",
+      "name": "Concourse South Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.0,
+      "position": [
+        0.0,
+        4.3,
+        56.1
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 46.0
+    },
+    {
+      "type": "point",
+      "name": "Concourse North Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.0,
+      "position": [
+        0.0,
+        4.3,
+        -56.1
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 46.0
+    },
+    {
+      "type": "point",
+      "name": "Concourse East Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.0,
+      "position": [
+        74.6,
+        4.3,
+        0.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 42.0
+    },
+    {
+      "type": "point",
+      "name": "Concourse West Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.0,
+      "position": [
+        -74.6,
+        4.3,
+        0.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 42.0
+    },
+    {
+      "type": "point",
+      "name": "Ticket Office Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 2.6,
+      "position": [
+        -73.0,
+        3.5,
+        78.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 24.0
+    },
+    {
+      "type": "point",
+      "name": "Cafeteria Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.2,
+      "position": [
+        -30.0,
+        4.0,
+        82.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 38.0
+    },
+    {
+      "type": "point",
+      "name": "Cafeteria Kitchen Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 2.4,
+      "position": [
+        -35.0,
+        4.0,
+        96.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 26.0
+    },
+    {
+      "type": "point",
+      "name": "BOH Corridor Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 3.0,
+      "position": [
+        -119.0,
+        3.8,
+        0.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 46.0
+    },
+    {
+      "type": "point",
+      "name": "Medical East Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 2.2,
+      "position": [
+        30.0,
+        3.6,
+        -61.5
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 18.0
+    },
+    {
+      "type": "point",
+      "name": "Toilets West Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 2.2,
+      "position": [
+        -33.0,
+        3.6,
+        -61.5
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 18.0
+    },
+    {
+      "type": "point",
+      "name": "VIP Reception Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.2,
+      "position": [
+        27.0,
+        4.5,
+        70.5
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 30.0
+    },
+    {
+      "type": "point",
+      "name": "VIP Restaurant Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.2,
+      "position": [
+        30.0,
+        10.5,
+        70.6
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 30.0
+    },
+    {
+      "type": "point",
+      "name": "VIP Lounge Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.8,
+      "position": [
+        27.0,
+        18.0,
+        70.5
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 40.0
+    },
+    {
+      "type": "point",
+      "name": "VIP Service Core Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 2.0,
+      "position": [
+        8.0,
+        14.0,
+        72.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 22.0
+    },
+    {
+      "type": "point",
+      "name": "Stair Core Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 2.0,
+      "position": [
+        48.2,
+        12.0,
+        72.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 18.0
+    },
+    {
+      "type": "point",
+      "name": "VIP Entrance Plaza Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.0,
+      "position": [
+        28.0,
+        4.2,
+        76.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 26.0
+    },
+    {
+      "type": "point",
+      "name": "Parking Lamp A",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 3.5,
+      "position": [
+        170.0,
+        9.0,
+        0.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 70.0
+    },
+    {
+      "type": "point",
+      "name": "Parking Lamp B",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 3.5,
+      "position": [
+        215.0,
+        9.0,
+        0.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 70.0
+    },
+    {
+      "type": "point",
+      "name": "Arrival Plaza Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 3.0,
+      "position": [
+        0.0,
+        8.0,
+        136.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 60.0
+    },
+    {
+      "type": "point",
+      "name": "Service Road Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 2.8,
+      "position": [
+        -140.0,
+        8.0,
+        60.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 55.0
+    },
+    {
+      "type": "point",
+      "name": "Forest Trail Lamp",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.84
+      ],
+      "intensity": 2.0,
+      "position": [
+        -230.0,
+        3.0,
+        -95.0
+      ],
+      "attenuation": [
+        1.0,
+        0.03,
+        0.0016
+      ],
+      "range": 30.0
     }
   ],
   "sceneConfiguration": {
     "sceneKind": "football-stadium",
     "painterScale": 1.0,
-    "rootHalfExtent": 190,
-    "rootMinY": -160,
+    "rootHalfExtent": 760,
+    "rootMinY": -760,
     "pitch": {
       "length": 105,
       "width": 68,
@@ -438,32 +921,48 @@
     "proceduralMaterials": true,
     "deterministicSeed": "20261221",
     "features": [
-      "pitch-markings",
-      "sdf-pitch-grass-painted-markings",
-      "connected-rounded-bowl",
-      "terraced-stands",
-      "individual-seats",
-      "layer-impostors",
-      "cantilever-roof",
-      "trusses-ribs-columns-fascia-gutters-walkways",
-      "goals-and-net",
-      "advertising-boards",
-      "scoreboards-home-away-timer",
-      "ribbon-info-exit-entrance-signage",
-      "vip-press-commentary-hospitality",
-      "dugouts-benches",
-      "turnstiles-gates-stairs-elevators-doors-railings",
-      "vomitories-service-media-broadcast-floodlights",
-      "spring-vegetation-flower-beds-paving",
-      "acrylic-roof-plates-concrete-support",
-      "under-roof-emissive-lamps",
-      "focused-field-lights",
-      "open-main-entrance-corridor",
-      "interior-seat-aisle-stairs",
-      "secondary-interior-tunnel-entrances",
-      "interior-tunnel-stairs",
+      "accessible-parking",
       "acrylic-panel-roof",
-      "perimeter-seat-access-entrances"
+      "acrylic-roof-plates-concrete-support",
+      "advertising-boards",
+      "back-of-house-wing",
+      "cafeteria-kitchen",
+      "cantilever-roof",
+      "connected-rounded-bowl",
+      "dugouts-benches",
+      "exterior-lighting-night",
+      "floor-markings-and-signage",
+      "focused-field-lights",
+      "forest-groves-undergrowth",
+      "forest-trail",
+      "goals-and-net",
+      "individual-seats",
+      "interior-concourse-ring",
+      "interior-seat-aisle-stairs",
+      "interior-tunnel-stairs",
+      "layer-impostors",
+      "open-main-entrance-corridor",
+      "parking-700-empty",
+      "passenger-lifts",
+      "perimeter-seat-access-entrances",
+      "pitch-markings",
+      "public-toilets-accessible",
+      "rainbow-seating",
+      "ribbon-info-exit-entrance-signage",
+      "road-network",
+      "scoreboards-home-away-timer",
+      "sdf-pitch-grass-painted-markings",
+      "secondary-interior-tunnel-entrances",
+      "service-lift",
+      "spring-vegetation-flower-beds-paving",
+      "terraced-stands",
+      "ticket-office",
+      "trusses-ribs-columns-fascia-gutters-walkways",
+      "turnstiles-gates-stairs-elevators-doors-railings",
+      "under-roof-emissive-lamps",
+      "vip-panoramic-hotel",
+      "vip-press-commentary-hospitality",
+      "vomitories-service-media-broadcast-floodlights"
     ],
     "modelPrograms": true,
     "models": [
