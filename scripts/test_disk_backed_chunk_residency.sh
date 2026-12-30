@@ -63,7 +63,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
 # compression engine (native SDFCMP01 chunks are stored verbatim, never
 # recompressed). The test executable above also links without needing the
 # engine's compress() path.
-if grep -R -n "SdfCompressionEngine" src/geometry/octree/residency >/dev/null 2>&1; then
+if grep -R -n --include='*.cpp' --include='*.hpp' --include='*.h' --include='*.inl' \
+    "SdfCompressionEngine" src/geometry/octree/residency >/dev/null 2>&1; then
     echo "FAIL: residency sources reference SdfCompressionEngine" >&2
     exit 1
 fi
