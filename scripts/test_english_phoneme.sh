@@ -18,7 +18,7 @@ OBJS=()
 for src in "${SRCS[@]}"; do
     obj="$BUILD_DIR/$(basename "${src%.cpp}").o"
     OBJS+=("$obj")
-    if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ]; then
+    if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ -n "$(find src/core/voice -name '*.hpp' -newer "$obj" -print -quit 2>/dev/null)" ]; then
         g++ $FLAGS -c "$src" -o "$obj"
     fi
 done

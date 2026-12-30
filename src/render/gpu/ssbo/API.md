@@ -11,7 +11,7 @@ This folder declares no classes.
 | Type | Header | Size / stride | Binding | GLSL twin |
 |---|---|---|---|---|
 | `Material` | `Material.hpp` | 320 B | set 0, binding 5 | `../../shaders/ssbo/Material.glsl` |
-| `SurfaceWaterParams` | `SurfaceWaterGpu.hpp` | 160 B (10 x vec4) | compute set 0 binding 0 / octree set 2 binding 6 | `../../shaders/includes/weather/SurfaceWaterCommon.glsl` |
+| `SurfaceWaterParams` | `SurfaceWaterGpu.hpp` | 208 B (13 x vec4) | compute set 0 binding 0 / octree set 2 binding 6 | `../../shaders/includes/weather/SurfaceWaterCommon.glsl` |
 | `SurfaceWaterTile` | `SurfaceWaterGpu.hpp` | 16 B | embedded in main SSBO header region | `SurfaceWaterCommon.glsl` |
 | `SurfaceWaterCell` | `SurfaceWaterGpu.hpp` | 48 B | embedded cell array | `SurfaceWaterCommon.glsl` |
 | `RainParticle` | `SurfaceWaterGpu.hpp` | 32 B | compute set 0 binding 2 | `SurfaceWaterCommon.glsl` |

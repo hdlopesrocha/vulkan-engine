@@ -10,11 +10,11 @@
   },
   "sceneType": "football-stadium-human-walk",
   "sceneName": "Football Stadium Human Walk",
-  "worldSize": 512,
+  "worldSize": 760,
   "chunkSize": 16,
   "seed": "20261221",
   "presentation": {
-    "displayName": "Football Stadium — Human Walk",
+    "displayName": "Football Stadium \u2014 Human Walk",
     "category": "Cinematics",
     "testShapePicker": false,
     "musicReactive": false,
@@ -357,8 +357,8 @@
   "sceneConfiguration": {
     "sceneKind": "football-stadium",
     "painterScale": 1.0,
-    "rootHalfExtent": 190,
-    "rootMinY": -160,
+    "rootHalfExtent": 760,
+    "rootMinY": -760,
     "pitch": {
       "length": 105,
       "width": 68,
