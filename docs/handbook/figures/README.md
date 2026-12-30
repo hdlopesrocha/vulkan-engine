@@ -19,6 +19,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `pipeline-lifecycle.tex` | Canonical pipeline description -> registry -> async compiler -> mailbox -> adoption. | 6 |
 | `octree-cell.tex` | Corner samples, adaptive child classes and 96-byte node record. | 9 |
 | `octree-chunk-residency.tex` | Native chunk key/manifest/store, bounded save/load worker pipelines, codecs and atomic publication. | 9 |
+| `octree-chunk-residency-lifecycle.tex` | Phase 4 persistence-aware residency states, mutation/dirty hooks, access/gate checks, transactional page-out/page-in and Task 27 accounting boundary. | 9 |
 | `raymarch-step.tex` | Root interval descent, Lipschitz sphere step, hit acceptance/refinement. | 10 |
 | `displacement-csg.tex` | Height/SurfaceShift offset and procedural CSG shell composition. | 11 |
 | `visibility-accumulation.tex` | Layered opacity accumulation and 8-byte visibility map. | 12 |

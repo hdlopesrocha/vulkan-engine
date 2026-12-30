@@ -25,7 +25,7 @@ live in `src/app/scenes/`.
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layers, content entry point, SDF/raymarch tables, per-scene lights/environment/compression state. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: layer ownership, `.scene` bundles, incremental raymarch tables, scene-local forest late-binding drain and layer event listeners. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: layer ownership, `.scene` bundles, incremental raymarch tables, scene-local forest late-binding drain, layer event listeners and optional default-off Phase 4 persistence-aware chunk residency manager (`enableChunkResidency`/`registerChunkInLayer`/`pollChunkResidency`/`shutdownChunkResidency`; global/Video layers rejected). |
 | `RemoteScene.hpp/.cpp` | Chunk-streaming remote `Scene`. |
 | `SceneContentBuilder.hpp`, `SceneCameraPose.hpp` | Generic content-builder interface (layers/handlers, impostor/foliage bindings, event listener, camera pose). |
 | `SceneType.hpp` | Registry entry (`id`, `displayName`, presentation flags, `makeBuilder`, `cameraPose`, authoritative `SceneDocument`). |
@@ -127,3 +127,15 @@ wildlife food provider), exposes `insectEcologyWorld()` and
 `insectRenderSnapshot()`, and `SceneContentBuilder`/`SceneDocumentScene`
 forward both getters to `MyApp`/widget. See
 `docs/specs/insect-ecology-pollination-soil-networks.md`.
+
+## Stadium weathering controls
+
+`StadiumWeatherControls.hpp/.cpp` parses the optional
+`sceneConfiguration.proceduralWeathering` object (enabled, intensity, dust,
+dirt, moisture, rain, sun, oxidation, scratches, wear, variation) and packs
+its eight-bit controls plus the enabled flag into the three unused words of
+`UniformObject.surfaceRuntime` (y/z/w; x remains the geometric Surface Effects
+gate). `MyApp::preRenderPass()` loads the active document's block, defaults to
+subtle operational-venue values, and passes the packed words to the procedural
+scene-context appearance path; existing GPU layouts and
+`ProceduralTextureParamsGpu` stay untouched.

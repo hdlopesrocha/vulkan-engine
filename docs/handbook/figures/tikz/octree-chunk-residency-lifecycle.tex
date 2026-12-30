@@ -1,0 +1,56 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=ink!45, rounded corners=1.5pt, align=center,
+              inner sep=3pt, minimum height=8mm},
+  state/.style={box, fill=blue!6},
+  gate/.style={box, fill=orange!9},
+  store/.style={box, fill=green!7},
+  arr/.style={-{Latex[length=2mm]}, thick},
+  darr/.style={-{Latex[length=2mm]}, thick, dashed}
+]
+  \node[state] (resident) at (0,2.2) {\textbf{Resident}\\rev $r$, durability Dirty/Clean};
+  \node[state] (unloading) at (4.4,2.2) {\textbf{Unloading}\\atomic reservation};
+  \node[state] (pagedout) at (8.8,2.2) {\textbf{PagedOut}\\file rev $r$, bytes 0};
+  \node[state] (loading) at (4.4,-0.6) {\textbf{Loading}\\coalesced waiters};
+  \node[state] (failed) at (8.8,-0.6) {\textbf{Failed}\\error evidence};
+
+  \node[gate] (guards) at (4.4,4.5) {Eligibility\\clean persisted rev $r$; no dirty/saving/loading\\no pin/active/reader; gate ack};
+  \node[gate] (attach) at (4.4,-2.9) {\textbf{Transactional attach}\\stage nodes/blocks + exact fields\\link parent slot last; rollback on failure};
+  \node[store] (file) at (8.8,4.5) {ChunkStore durable file\\header/key/bounds/CRC checked};
+  \node[gate] (detach) at (0,-0.6) {\textbf{Transactional detach}\\validate parent + subtree; clear link\\free subtree; reclaim empty slabs};
+  \node[box] (hooks) at (-4.0,2.2) {\textbf{Mutation hooks}\\Octree::apply/reset collect\\changed cubes after lock release};
+  \node[box] (region) at (-4.0,-0.6) {\textbf{Task 27}\\authoritative region +\\Transient/Streaming scratch};
+
+  \draw[arr] (resident) -- node[above]{reserve} (unloading);
+  \draw[arr] (unloading) -- node[above]{detach complete} (pagedout);
+  \draw[darr] (unloading) to[bend left=35] node[below]{abort / gate denied} (resident);
+  \draw[arr] (pagedout) -- node[left]{request load} (loading);
+  \draw[arr] (loading) -- node[below]{failure} (failed);
+  \draw[darr] (failed) to[bend left=30] node[above]{retry} (pagedout);
+  \draw[arr] (loading) to[bend right=35] node[right]{attach} (resident);
+  \draw[arr] (hooks) -- node[above]{markDirty rev $r{+}1$} (resident);
+  \draw[arr] (region) -- (detach);
+  \draw[arr] (file) -- (guards);
+  \draw[arr] (guards) -- (unloading);
+  \draw[arr] (detach) -- (unloading);
+  \draw[arr] (attach) -- (loading);
+
+  \node[note, align=center] at (4.4,-4.3)
+    {Lock order: Octree::treeMutex $\rightarrow$ manager metadata $\rightarrow$ pager / region / accounting.\\
+     The manager never holds metadata while taking treeMutex; listeners and gates run outside locks.\\
+     Logical chunk bytes, actual allocator slab bytes and process RSS are reported separately.};
+\end{tikzpicture}
+\caption{Persistence-aware chunk residency lifecycle (Phase 4). Revision and
+mutation hooks advance chunk revisions after tree mutations; page-out reserves
+Unloading under the metadata lock, requires durable-current clean state plus
+access guards and an explicit external-consumer quiescence acknowledgment, then
+detaches transactionally under the exclusive tree lock and reclaims only fully
+empty slabs. Page-in validates a detached exact snapshot, stages fresh nodes
+and child blocks with exact fields/versions, publishes the parent link last and
+rolls back on allocation/validation failure. Native compressed SDFCMP01 is
+never attached as exact editable octree data. No production GPU gate exists in
+Phase 4, so production page-out remains refused until Phase 5.}
+\label{fig:octree-chunk-residency-lifecycle}
+\end{figure}

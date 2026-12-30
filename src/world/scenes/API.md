@@ -40,7 +40,8 @@ and scene helpers. Include the owning header directly.
   light collection, scene environment, SDF compression config/documents.
 - `LocalScene` (`LocalScene.hpp`): octree-backed scene, `.scene` V1–V9
   bundles, incremental raymarch tables, scene-forest late-binding drain,
-  `kSceneRootBudget = 32`, `kRendererRootLimit = 32`.
+  `kSceneRootBudget = 32`, `kRendererRootLimit = 32`. Optional default-off
+  Phase 4 residency: `enableChunkResidency(const ChunkResidencyConfig&, MemoryBudgetController* = nullptr)`, `shutdownChunkResidency()`, `chunkResidencyEnabled()`, `chunkResidency()`, `registerChunkInLayer(Layer&, const ChunkKey&)` (rejects global/Video layers), `pollChunkResidency()`. `World::chunkResidency()` delegates to the local scene. Reset/load/removeLayer/stopPools/destructor shut down pager workers and clear callbacks before octrees/layers die.
 - `RemoteScene` (`RemoteScene.hpp`): chunk-streaming scene.
 - `SceneContentBuilder` (`SceneContentBuilder.hpp`): layer snapshot,
   `loadScene()`, `layerImpostors()`, `layerFoliage()`, `cameraPose()`,
@@ -180,3 +181,25 @@ default disabled, `terrainConfiguration.insectEcology` codec and
 `SceneDocumentScene` add matching virtual forwarding methods. World Genesis
 Stage G creates insects after ecology and before wildlife and wires the
 wildlife `WildlifeInsectFoodProvider`.
+
+## `StadiumWeatherControls` (`StadiumWeatherControls.hpp/.cpp`)
+
+```cpp
+struct StadiumWeatherControls {
+    bool enabled = true;
+    float intensity = 0.55f, dust = 0.38f, dirt = 0.35f, moisture = 0.32f;
+    float rain = 0.28f, sun = 0.42f, oxidation = 0.35f;
+    float scratches = 0.30f, wear = 0.38f, variation = 0.50f;
+    static StadiumWeatherControls defaults();
+    bool load(const geojson::Value& block);
+    void sanitize();
+    glm::uvec3 packedYZW() const;
+};
+```
+
+`load()` accepts an optional `sceneConfiguration.proceduralWeathering` object,
+clamps all controls to `[0,1]`, keeps defaults for missing/invalid fields, and
+preserves deterministic bit packing. `packedYZW()` returns
+`(dust | dirt<<8 | moisture<<16 | rain<<24, sun | oxidation<<8 | scratches<<16 | wear<<24,
+intensity | variation<<8 | enabled<<16)` stored in
+`UniformObject::surfaceRuntime.y/z/w`.

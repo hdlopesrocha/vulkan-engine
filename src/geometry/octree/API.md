@@ -13,6 +13,7 @@ Root `BoundingCube` plus `chunkSize`; owns nodes, the allocator, the thread pool
 - `void apply(const SignedDistanceOperation &operation, const SignedDistanceFunction &function, const BrushPainter &painter, const TextureCoordPainter &coordPainter, float minSize, const Simplifier &simplifier, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — takes the exclusive tree lock, expands, configures the shape cache and runs `shape`.
 - `void reset()` — when a root exists, destroys every live node/child-block/payload object, releases all slab storage, clears the shared payload pool stats/state and reinitializes the root.
 - `std::size_t reclaimEmptySlabs()` — forwards to `OctreeAllocator::reclaimEmptySlabs()` (safe with concurrent allocator operations; live slabs are never reclaimed).
+- Phase 4 hooks: `void setMutationCallback(std::function<void(const Octree&, const std::vector<BoundingCube>&)>)`, `void setResetCallback(std::function<void(const Octree&)>)` (invoked after mutation lock release / after reset), `std::uint64_t structureGeneration() const`, `void noteStructureChanged()`, `void* residencyOwner() const`, `bool claimResidencyOwner(void*)`, `void releaseResidencyOwner(void*)`.
 - `OctreeNodePayloadPoolStats payloadPoolStats() const` — copies the allocator's persistent payload pool counters (intern calls, reusable hits, unique payloads, live references, entry/saved bytes).
 - `void shape(NodeOperationResult &r, OctreeNodeFrame frame, const ShapeArgs &args, OctreeThreadContext *threadContext, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — recursive build entry (also callable from the traversal).
 - `bool intersect(const Ray& ray, glm::vec3& outPos) const` — nearest surface-cell hit; takes the shared lock.
@@ -58,6 +59,7 @@ Stable non-compacting slab allocator with O(1) index↔pointer mapping and expli
 - `void deallocate(T* ptr)` — validates live slot/pointer, runs `~T` once, returns the slot index to the free list and records deallocation (throws on double-free/invalid pointer).
 - `uint getIndex(T* ptr)`, `T* getFromIndex(uint index)`, `void getFromIndices(T * nodes[8], uint indices[8])` — resolve only live slots in active slabs; throw on released slabs, unallocated slots or non-live pointers.
 - `void reset()` — destroys live objects, releases all active slabs and keeps reusable slab-table slots.
+- `bool deallocateAndReclaimIfSlabEmpty(T* ptr)` — deallocates the object and releases only its own slab if live count reaches zero (O(blockSize), no whole-table/free-list scan; used by payload pool final release).
 - `std::size_t reclaimEmptySlabs()` — removes free-list indices/debug tracking for zero-live slabs, releases backing storage (`mmap`/`munmap` on POSIX, `malloc`/`free` fallback), records Task 27 slab deallocation and marks the table slot inactive; table entries are never erased or shifted, so surviving indices and reused slots keep their original `startIndex = blockIdx * blockSize` range.
 - `std::size_t emptySlabCount()`, `reclaimedSlabCount()`, `bytesReclaimed()`, `AllocatorStats stats() const` (`tableSlots`, `activeSlabs`, `emptySlabs`, `reclaimedSlabs`, `capacitySlots`, `liveSlots`, `freeSlots`, `reservedBytes`, `liveBytes`, `bytesReclaimed`, `budgetDeniedCount`, `allocationFailureCount`, `blockSizeSlots`, `slotBytes`).
 - Existing accessors: `setMemoryAccount`, `setMemoryRegion`, `memoryController`, `capacitySlots()`, `liveSlots()`, `freeSlots()`, `blockCount()` (active slabs), `budgetDeniedCount()`, `allocationFailureCount()`, `slotBytes()`.
@@ -244,8 +246,11 @@ Phases 1--2 of disk-backed chunk residency live in `residency/` with their own
 pre-order records + gzip, `SDFCMP01_NATIVE` exact bytes), `ChunkSource` and the
 bounded parallel `ChunkPager` (independent save/load worker pools, priority
 descriptor queues, coalescing, revision ledger, atomic publication and
-diagnostics). Phase 3 Option A stable-slab reclamation exists independently in
-`Allocator<T>`/`OctreeAllocator`/`OctreeNodePayloadPool` (see above), but the
-pager does not trigger it; no live page-out/page-in, pager-driven slab
-reclamation, renderer/GPU integration or `ChunkManager` change is part of this
-module yet.
+diagnostics). Phase 3 Option A stable-slab reclamation exists in
+`Allocator<T>`/`OctreeAllocator`/`OctreeNodePayloadPool` (see above), and
+Phase 4 adds the optional `ChunkResidencyManager`/`ChunkOctreeAttachment`
+lifecycle (transactional page-out/page-in, access guards, explicit
+external-consumer gate, Task 27 region/scratch/pressure integration and
+mutation hooks) plus default-off `LocalScene` ownership; no Phase 5 renderer/
+Vulkan/GPU integration, production gate provider or `ChunkManager` change is
+part of this module yet.

@@ -1,0 +1,544 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Persistence-Aware Chunk Residency and Task 27 Integration\\
+\large Phase 4 Implementation and Measurement Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Persistence-Aware Chunk Residency and Task 27 Integration: Phase 4 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.27\textwidth}Y}
+\toprule
+Document type & Phased implementation and measurement report \\
+Scope & Phase 4: payload targeted reclamation, persistence-aware chunk residency manager, transactional page-out/page-in, mutation hooks, Task 27 region/scratch/pressure integration, default-off LocalScene ownership (CPU only) \\
+Architecture reference & \fpath{docs/reports/disk_backed_chunk_residency.tex} (30 December 2026) \\
+Implementation contract & \fpath{docs/specs/disk_backed_chunk_residency.md} \\
+Verification in this task & \code{make -j8 debug} succeeded with zero compiler warnings; new CPU suite 281 checks/0 failures (normal and ASan/UBSan); existing regressions green; reproducible CPU integration benchmark executed under \fpath{logs/persistence-aware-chunk-residency/} \\
+GPU/app run & \textbf{None required or performed}; Phase 5 Vulkan/renderer/ChunkManager integration is explicitly out of scope; production page-out is refused without an external-consumer gate provider \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Scope confirmation.} This task implements \textbf{only} CPU
+persistence-aware chunk residency and Task 27 integration on top of the
+existing native chunk store/pager (Phases 1--2) and stable-slab allocator
+reclamation (Phase 3). It does \textbf{not} modify Vulkan code,
+\code{OctreeRaymarchTable} publication, GPU slots/\code{IndirectRenderer},
+deferred destruction, \code{ChunkManager}/\code{ChunkState} lifecycle,
+renderer/GPU references, \code{SceneServer}/remote transport,
+\code{ChunkStore} format, legacy \code{SCNBNNDL1} V1--V9 or automatic
+production-runtime paging. No production GPU quiescence provider is registered,
+so production page-out remains safely refused; controlled CPU tests exercise
+the gate and full lifecycle.
+
+\tableofcontents
+\newpage
+
+\section{Implemented architecture}
+
+\subsection{Ownership boundary and default-off LocalScene integration}
+
+\code{ChunkResidencyManager} lives in Vulkan-free
+\fpath{src/geometry/octree/residency/} and owns/coordinates one existing
+\code{ChunkPager} over the existing \code{ChunkStore}/ \code{ChunkKey}/
+manifest APIs; no second storage format or pager duplicate was introduced.
+The manager holds a per-chunk ledger keyed by \code{ChunkKey}, a deterministic
+chunk-derived \code{MemoryRegionId} registry (collision between distinct keys
+is rejected rather than silently merged), mutation/reset callback registration
+with an atomic ownership claim that prevents two independent managers from
+paging the same octree owner, and CPU lifecycle listeners.
+
+\code{LocalScene} owns an optional \code{std::unique_ptr<ChunkResidencyManager>}
+that is absent by default. \code{enableChunkResidency(config, controller)}
+requires an explicit enabled configuration with a supplied stable
+\code{shared_ptr<ChunkStore>}; without a stable world/store config the manager
+is not created. \code{registerChunkInLayer} rejects shared global layers and
+Video layers, \code{RemoteScene} is untouched, and
+\code{shutdownChunkResidency()} is called from scene reset/replacement/load/
+\code{stopPools}/destruction before layers and octrees are destroyed. Workers
+never outlive the manager, pager, store, controller or registered trees.
+\code{World::chunkResidency()} delegates to the local scene. Existing scene
+save/load formats and behaviour with residency disabled are unchanged.
+
+\subsection{Per-chunk orthogonal state}
+
+Each \code{ChunkResidencyRecord} keeps separate dimensions:
+\begin{itemize}
+\item \textbf{Residency}: \code{Resident}, \code{Unloading}, \code{PagedOut},
+  \code{Loading}, \code{Failed}.
+\item \textbf{Durability}: \code{NeverPersisted}, \code{Dirty},
+  \code{Saving}, \code{CleanPersisted}.
+\item \textbf{Revision}: monotonic \code{currentRevision}/\code{persistedRevision},
+  in-flight save/load revisions, persisted kind/payload version, byte length
+  and CRC32.
+\item \textbf{Access/protection}: \code{pinCount}, \code{activeUsers},
+  \code{readerCount}, pending load waiters/tickets, save/load in-flight flags,
+  \code{pendingDetach}/\code{pendingAttach}.
+\item \textbf{Representation}: \code{ExactOctree} (\code{OCTREE_GZIP}) versus
+  \code{NativeCompressed} (\code{SDFCMP01_NATIVE}); only exact octree
+  representation is attachable as editable authoritative data.
+\item \textbf{Diagnostics}: logical node/child bytes, last/total logical bytes
+  removed, actual allocator/payload bytes released, generation, last-use tick,
+  camera distance, priority/regeneration cost, last typed errors/refusal.
+\end{itemize}
+Derived diagnostics in \code{ChunkResidencyDiagnostics} are computed from the
+ledger/pager/controller without whole-world traversal. Registration seeds a
+live chunk as \code{Resident}/\code{Dirty} revision 1; an absent chunk with a
+validated persisted header seeds \code{PagedOut} with its exact persisted
+revision/file metadata; a missing file without a live subtree is rejected and a
+corrupt header for an absent chunk is rejected rather than silently discarded.
+
+\section{Lifecycle, transitions and eligibility predicate}
+
+\paragraph{External-consumer boundary.}
+\code{ChunkExternalConsumerGate::acknowledgeQuiescent(key, generation, reason)}
+is an explicit non-owning boundary invoked without manager metadata or tree
+locks. A null gate refuses page-out with
+\code{ExternalConsumerGateMissing}; a refusing gate refuses with
+\code{ExternalConsumerNotQuiescent}. No production renderer/GPU provider is
+registered in Phase 4, so production page-out is refused. Controlled CPU test
+gates approve quiescence and verify that readers cannot enter while
+\code{Unloading}.
+
+\paragraph{Page-out eligibility.} A chunk may be detached only when all hold:
+non-root/parent-skeleton node; valid parent anchor; validated durable file
+whose header still exists and matches the ledger revision/kind; exact
+representation; \code{persistedRevision == currentRevision}; no dirty/newer
+edit; no saving/loading/attach/detach in flight; zero pins/active users/reader
+guards; and an approving external-consumer gate. The manager first probes the
+target root status with a shared tree lock, then atomically reserves
+\code{Unloading}/\code{pendingDetach} under its metadata lock (preventing new
+pin/lease acquisition), releases metadata before calling the gate and before
+acquiring the exclusive \code{Octree::treeMutex}. Refusals increment typed
+\code{ChunkPageOutRefusalReason} counters. Any abort restores \code{Resident}
+without changing generation or live data.
+
+\paragraph{Transactional page-out.} Under exclusive \code{treeMutex},
+\code{ChunkOctreeAttachment::detachLocked} re-resolves the target, validates
+parent child-link index and the complete subtree (rejecting cycles/shared
+children/stale indices) before mutation, clears the parent child slot, releases
+detached nodes/child blocks/payload references through existing ownership APIs,
+and removes an empty parent child block when appropriate. The manager then
+calls \code{Octree::reclaimEmptySlabs()} while still protected by the tree
+lock. Only after successful detach+reclamation does the record become
+\code{PagedOut}, increment generation, clear logical resident bytes, update
+Task 27 region state/bytes through \code{completePageOut}, record the actual
+allocator/payload/logical deltas, and publish a lifecycle event. Shared slabs
+whose other chunks are still live remain allocated; logical chunk bytes
+removed are reported separately from actual allocator slab bytes released and
+process RSS.
+
+\paragraph{Transactional page-in.} \code{requestPageIn} coalesces waiters while
+\code{Loading}, rejects non-exact/native representations, suppresses
+low-priority page-ins under High/Critical pressure while recording a deferred
+request, and starts a pager load. Completed snapshots are verified for key,
+bounds, exact \code{OCTREE_GZIP} kind/version, expected persisted revision and
+full \code{ChunkSnapshot::validate}. Under exclusive \code{treeMutex},
+\code{ChunkOctreeAttachment::attachLocked} requires an existing parent anchor
+and absent target slot, allocates all fresh nodes and child blocks, restores
+exact SDF bits, brush/texture/UV/HSV, flags, \code{lod}/\code{chunkLod}, node
+versions and local child topology (fresh allocator indices), and links the
+parent slot last so tree readers never observe a partial subtree. Failure
+(allocator budget/malloc denial, missing parent anchor, corrupt/mismatched
+snapshot, cancellation or reset) rolls back all staged allocations, destroys
+payload references and reclaims empty slabs without publishing anything; the
+persisted file is untouched and the record remains retryable \code{PagedOut}
+(for allocation denial) or accurate \code{Failed} with typed diagnostics.
+\code{cancelLoadRequest(ticket)} removes one coalesced waiter and cancels the
+pager job when the last waiter leaves; late cancelled completions never attach.
+
+\section{Mutation/revision integration and access protection}
+
+\code{Octree::apply} captures old node state only when a mutation callback is
+installed, collects \code{BoundingCube} notifications only for nodes whose
+stored fields/topology actually changed (including deleted subtrees), and
+dispatches the callback after releasing \code{Octree::treeMutex}. No-op applies
+do not report cubes or bump chunk revisions. \code{expand}/\code{reset} bump
+\code{structureGeneration}; \code{reset} fires its callback after rebuilding
+the root. The manager maps each changed cube to registered chunks of that tree
+whose bounds contain it, calls \code{ChunkPager::markDirty} once per affected
+chunk, updates only those records/regions, and publishes Dirty events outside
+locks. Edits during an active save revise the ledger; stale save completions
+never mark a newer revision clean or authorize page-out. A tree reset
+invalidates registered chunks, cancels pending page-ins and preserves durable
+files.
+
+\paragraph{Access guards.} \code{ChunkResidencyPin} increments
+\code{pinCount}; \code{ChunkResidencyLease} (active user or
+\code{readerGuard=true}) increments \code{activeUsers} or
+\code{readerCount}. All are move-only RAII handles with exactly-once release,
+safe failed acquisition, nested/concurrent support and destructor release
+during normal scope exit. Acquisition fails for non-resident/Unloading chunks;
+page-out reserves Unloading atomically under the metadata mutex before gate or
+tree work, and tests verify acquisition attempts made inside the gate callback
+fail. Scene reset/shutdown cancels pending loads only when no waiters remain;
+unregistering a chunk with live pins/users/readers or in-progress attach/detach
+is refused; tree removal cancels pending work and clears callbacks.
+
+\paragraph{Lock order.} The documented order is:
+\code{Octree::treeMutex} $\rightarrow$ manager metadata mutex $\rightarrow$
+pager mutex / \code{MemoryRegionResidency} mutex / \code{MemoryBudgetController}
+mutex / accounting atomics. The manager never acquires \code{treeMutex} while
+holding its metadata mutex; gate callbacks, tree mutation callbacks and
+listeners run outside manager metadata and tree locks (tree mutation callbacks
+are dispatched after \code{apply} releases \code{treeMutex}). Pager workers
+never call back into the residency manager.
+
+\section{Task 27 accounting, scratch admission and pressure policy}
+
+Resident octree nodes/payload slabs remain in their existing
+\code{AuthoritativeWorld}/\code{Octree} and \code{SdfPayload} accounts with
+unchanged category/subsystem/region. Per-chunk \code{MemoryRegionResidency}
+records mirror stable chunk-derived region ids, logical resident bytes
+(nodes/child blocks only; shared slab capacity is never double-counted as
+independently owned by each chunk), generation, pins/active users/paging
+flags, revision/durability and persisted file metadata. Runtime
+\code{registerRegion(..., keepRuntime=true)} preserves pins, active users,
+state, generation, last-use tick, in-flight and paging flags; explicit
+\code{begin/complete/abortPageOut/PageIn} updates state/bytes/generation only
+after real operations. Generic \code{isEvictable}/\code{evictSafe} still reject
+authoritative data, eviction providers still exclude authoritative data, the
+manager is not a generic reclaim provider, and
+\code{MemoryBudgetController::performMaintenance()} was not changed to call
+arbitrary authoritative reclaim callbacks.
+
+\paragraph{Pager scratch.} Optional \code{ChunkPager::setMemoryAccount}
+integrates bounded staging with Task 27 using the existing
+\code{Transient}/\code{Streaming} subsystem: before a worker starts a job, its
+fixed per-job reservation is admitted through \code{MemoryBudgetController}
+(mapped from the job priority) and committed as charged
+transient bytes; the charge is released exactly once on save completion/
+failure, load completion/failure/cancel, load-handoff poll/discard or pager
+stop. Independent pager hard byte caps, queue caps and completion-handoff
+bounds remain in force; scratch is never marked authoritative and does not
+bypass budget limits (Critical rejects low/background non-authoritative
+requests). If scratch admission is denied/deferred, the queued job waits and
+the authoritative chunk remains resident/retryable; a diagnostic counter
+records the deferral. Shutdown returns pending/transient accounting to its
+baseline.
+
+\paragraph{Pressure policy.} Explicit \code{ChunkResidencyManager::maintenance()}
+(also \code{LocalScene::pollChunkResidency()}) polls completions, updates
+controller pressure without modifying generic maintenance callbacks, and:
+under Elevated/High/Critical prioritizes saving distant/LRU dirty chunks
+through bounded pager queues with High/Critical priorities (bounded per
+maintenance); pages out only durable-current clean chunks with all guards and
+gate approval when pressure is Elevated+ or Normal configured distance is
+exceeded; suppresses low-priority speculative page-ins under High/Critical and
+records deferred requests; resumes deferred page-ins when pressure recovers.
+Selection sorts by camera distance (farther first), last-use tick (older
+first), regeneration cost (lower first) and key tie-break. No synchronous disk
+I/O or whole-tree scan runs in a frame-critical callback; maintenance is an
+explicit opt-in operation.
+
+\section{Payload reclamation hot-path optimization}
+
+Phase 3's \code{OctreeNodePayloadPool::release} invoked
+\code{payloadAllocator_.reclaimEmptySlabs()} after every final reference
+release, scanning the full slab table/free list repeatedly during large
+subtree unload. Phase 4 adds \code{Allocator<T>::deallocateAndReclaimIfSlabEmpty}:
+\code{Allocator<T>} maintains a free-list position table so releasing the one
+slab that just reached zero live entries is O(blockSize), removes only that
+slab's free-list indices and debug pointers, frees its storage and updates
+accounting without touching other slabs. Payload pool 16-shard hashing,
+canonical float equality, atomic reference counts, shared reuse, fallback
+payload and shard$\rightarrow$allocator lock order are preserved; a slab is
+only reclaimed after its final reference is removed from its shard bucket and
+its slot destroyed. Explicit \code{reclaimEmptySlabs()} remains available for
+batched allocator-wide cleanup.
+
+\section{Files changed}
+
+\begin{itemize}
+\item Allocator/payload hot path: \fpath{src/geometry/octree/Allocator.hpp},
+  \fpath{src/geometry/octree/Allocator.tpp},
+  \fpath{src/geometry/octree/OctreeNodePayloadPool.cpp}.
+\item Octree/lifecycle hooks: \fpath{src/geometry/octree/Octree.hpp/.cpp},
+  \fpath{src/geometry/octree/ShapeArgs.hpp}.
+\item Pager/store: \fpath{src/geometry/octree/residency/ChunkPager.hpp/.cpp},
+  \fpath{ChunkPagerDiagnostics.hpp},
+  \fpath{src/geometry/octree/residency/ChunkStore.hpp/.cpp}.
+\item New residency types under \fpath{src/geometry/octree/residency/}:
+  \code{ChunkResidencyState.hpp}, \code{ChunkDurabilityState.hpp},
+  \code{ChunkRepresentationKind.hpp}, \code{ChunkPageOutRefusalReason.hpp},
+  \code{ChunkLifecycleEvent.hpp}, \code{ChunkLifecycleListener.hpp},
+  \code{ChunkExternalConsumerGate.hpp}, \code{ChunkResidencyConfig.hpp},
+  \code{ChunkResidencyDiagnostics.hpp}, \code{ChunkResidencyRecord.hpp},
+  \code{ChunkResidencyPin.hpp/.cpp}, \code{ChunkResidencyLease.hpp/.cpp},
+  \code{ChunkOctreeAttachment.hpp/.cpp},
+  \code{ChunkResidencyManager.hpp/.cpp}.
+\item Core memory/scene integration:
+  \fpath{src/core/memory/MemoryRegionResidency.hpp/.cpp},
+  \fpath{src/world/scenes/LocalScene.hpp/.cpp},
+  \fpath{src/render/scene/world/World.hpp}.
+\item Tests/scripts/benchmark:
+  \fpath{tests/persistence_aware_chunk_residency_test.cpp},
+  \fpath{tests/persistence_aware_chunk_residency_bench.cpp},
+  \fpath{scripts/test_persistence_aware_chunk_residency.sh},
+  \fpath{scripts/bench_persistence_aware_chunk_residency.sh}.
+\item Documentation: residency \fpath{README.md}/\fpath{API.md}, octree
+  \fpath{README.md}/\fpath{API.md}, core memory \fpath{README.md}/\fpath{API.md},
+  \fpath{docs/specs/disk_backed_chunk_residency.md},
+  \fpath{docs/handbook/chapters/geometry/09-octree-and-meshing.tex},
+  new handbook figure \fpath{docs/handbook/figures/tikz/octree-chunk-residency-lifecycle.tex},
+  \fpath{docs/handbook/figures/README.md},
+  \fpath{docs/memory_management_budget_control.tex},
+  \fpath{docs/README.md}, \fpath{docs/reports/README.md},
+  \fpath{tests/README.md}, \fpath{scripts/README.md} and this report.
+\end{itemize}
+
+\section{Verification actually executed}
+
+\subsection{Build and handbook}
+
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock -c 'ALERT_MODE=off make -j8 debug'}
+succeeded (exit 0, linked \code{bin/app}); \fpath{logs/build.log}
+(copied to \fpath{logs/persistence-aware-chunk-residency/build.log}) contains
+zero compiler warnings/errors. The handbook build (\code{make docs}) succeeded
+(\fpath{logs/handbook/main.pdf}; log
+\fpath{logs/persistence-aware-chunk-residency/make_docs.log}). No app/GPU run
+was performed because the task is CPU-only and Phase 5 renderer/GPU
+coordination is explicitly deferred (Maximum graphics mode is not applicable).
+
+\subsection{New CPU acceptance suite}
+
+\code{scripts/test_persistence_aware_chunk_residency.sh} builds/runs
+\fpath{tests/persistence_aware_chunk_residency_test.cpp} CPU-only:
+\textbf{281 checks, 0 failures}
+(\fpath{logs/persistence-aware-chunk-residency/test_persistence_aware_chunk_residency.log}).
+The same suite built with \code{PERSISTENCE_RESIDENCY_SANITIZE=1}
+(\code{-fsanitize=address,undefined -fno-omit-frame-pointer}) reported
+\textbf{281 checks, 0 failures}
+(\fpath{logs/persistence-aware-chunk-residency/test_sanitized.log}).
+
+Coverage includes:
+\begin{itemize}
+\item stable-key registration/region collision checks, live Resident seeding,
+  persisted-absent PagedOut seeding, split single-manager octree ownership,
+  exact/native representation policy and default-off manager guards;
+\item no-op apply does not bump revisions; real material edit bumps only the
+  affected chunk; save, edit during active save, stale completion remains
+  dirty and blocks page-out; failed save never releases live data; retry
+  succeeds; reopen validates persisted header revision;
+\item pins, active-user leases, reader guards, nested/moved guard lifetimes;
+  page-out refused while saving/loading, pinned/active/reader, without a gate
+  or with a refusing gate; probe gate proves no new guard acquisition during
+  \code{Unloading}; abort restores Resident and guards release to zero; an
+  edit injected inside the gate callback aborts pre-detach with dirty/revised
+  state and preserves the edited live subtree;
+\item page-out clears parent link, sibling chunk and indices stay exact,
+  surviving payload refs remain valid, shared-slab detach reports logical
+  removal with zero allocator release, dense isolated chunk releases real
+  slab capacity, accounting matches Task 27, region updates only after
+  completion and generic eviction still rejects authoritative data;
+\item transactional page-in restores exact snapshot fields/topology/node
+  versions; allocation-denial via tight Octree subsystem budget rolls back all
+  staged nodes/blocks, stays retryable PagedOut, releases scratch/temporary
+  allocations and succeeds on retry; corrupt file, revision mismatch, missing
+  parent anchor and reset-race failures publish no partial subtree and leave
+  persisted files untouched; coalesced page-in waiters cancel safely;
+\item Task 27 regions mirror authoritative bytes/category/pins/active users/
+  durable/current metadata, preserve runtime protection fields on updates,
+  maintain explicit page-out/page-in generation transitions;
+\item pressure policy saves distant dirty chunks first under bounded
+  maintenance count, pages out eligible clean chunks, suppresses speculative
+  page-ins under High/Critical and resumes deferred loads after recovery;
+  Normal distance threshold pages out distant chunks; transient save/load
+  scratch balances to zero; scratch admission denial defers save while the
+  chunk remains resident/retryable;
+\item concurrent editor thread + maintenance/process completions, repeated
+  page-out/page-in cycles preserve surviving chunk and exact restored chunk,
+  tree reset during in-flight page-in, tree/layer unregister with pending
+  work, shutdown join/idempotency, and 30-slab (8192-entry) payload final
+  release reclamation.
+\end{itemize}
+
+\subsection{Existing CPU regressions}
+
+Logs: \fpath{logs/persistence-aware-chunk-residency/regressions.log},
+\fpath{regressions_disk.log}, \fpath{regressions_extra.log}.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.38\textwidth}L{0.20\textwidth}Y}
+\toprule
+Suite & Result & Note \\
+\midrule
+\fpath{scripts/test_allocator_slab_reclamation.sh} & 3050 checks, 0 failures & Phase 3 stable-slab/lifetime/accounting regression unchanged \\
+\fpath{scripts/test_octree_payload_pool.sh} & 12 checks, 0 failures & Payload dedup/canonical keys regression unchanged (1.22$\times$) \\
+\fpath{scripts/test_memory_budget.sh} & 85 checks, 0 failures & Task 27 accounting/admission/pressure regression unchanged \\
+\fpath{scripts/test_octree_paint.sh} & 18 checks, 0 failures & Paint refinement regression unchanged \\
+\fpath{scripts/test_disk_backed_chunk_residency.sh} & 537 checks, 0 failures & Phases 1--2 store/pager regression unchanged \\
+\fpath{scripts/test_sdf_compression.sh} & 312 checks, 0 failures & \code{SDF_COMPRESSION_SKIP_GPU=1}; CPU/shader/import checks unchanged \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Measured CPU integration benchmark}
+
+Reproduce with \fpath{scripts/bench_persistence_aware_chunk_residency.sh}.
+Raw data: \fpath{logs/persistence-aware-chunk-residency/persistence_benchmark_raw.json}
+and \fpath{benchmark.log}. Host: Linux \code{um690s} 6.8.0-155-generic
+x86\_64, AMD Ryzen 9 6900HX (16 hardware threads), g++ 13.3.0 Ubuntu
+13.3.0-24.04.2, ext4 on a 98\%-full shared device. Single logged run on a
+shared host; timings are host-dependent and are not isolated host-comparison
+claims.
+
+\subsection{Lifecycle, fragmentation, RSS and failure scenarios}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.39\textwidth}Y}
+\toprule
+Measurement & Logged value \\
+\midrule
+Main 8-chunk build / save / page-out / page-in wall time & 15.014 / 137.123 / 1.921 / 9.766~ms \\
+Main saved / paged-out / paged-in chunks & 8 / 4 / 4 (0 save failures, 0 page-out refusals) \\
+Main allocator reserved before / after page-out & 262,144 / 262,144~B \\
+Main logical bytes before / removed / resident after & 168,448 / 84,224 / 84,224~B \\
+Main allocator / payload bytes released by page-out & 0 / 0~B (shared slabs retained by live siblings) \\
+Main RSS before / after page-out / after page-in & 6,901,760 / 7,016,448 / 7,360,512~B \\
+Aligned dense reserve before / after page-out & 262,144 / 114,688~B \\
+Aligned allocator / payload bytes released & 147,456 / 16,384~B \\
+Aligned logical before / removed / nodes before$\rightarrow$after & 203,072 / 203,072~B / 5,657$\rightarrow$16 \\
+Aligned page-out / page-in wall time & 4.092 / 5.166~ms \\
+Aligned RSS before / after page-out / after page-in & 9,097,216 / 9,015,296 / 10,223,616~B \\
+Failed save / retry save wall time & 2.145 / 2.144~ms (failed=1, final resident=1) \\
+Page-in rollback / retry wall time & 4.139 / 5.511~ms (final resident=1) \\
+Peak save scratch reservation (main/scaling) & 4,390,912~B per active bounded job \\
+Payload final-release reclamation 8/16/32/64 slabs & 2048/4096/8192/16384 entries; 0.475 / 1.059 / 2.279 / 5.500~ms; all slabs reclaimed \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Fragmentation and RSS interpretation.} The main 8-chunk interleaved
+workload removed 84,224~B of logical chunk objects while releasing 0~B of
+allocator slab capacity: the live sibling chunks still occupy every slab, so
+the shared slabs must remain. The aligned dense scenario removed 203,072~B of
+logical chunk objects, released 147,456~B of allocator slab capacity and
+16,384~B of payload slab capacity (18\% of logical bytes remain as tree
+skeleton/root/coarse nodes and slab accounting overhead). Process RSS is
+reported separately and is not equal to allocator accounting: the main run's
+RSS rose (metadata, file buffers, store objects and host allocator pages were
+still live), while the aligned dense page-out showed a small RSS decrease
+(81,920~B) despite 163,840~B allocator+payload bytes released, indicating host
+allocator/other process activity masks part of the unmapped pages. No RSS claim
+is derived from logical counters alone.
+
+\paragraph{Worker scaling and scratch peaks.} With 8 chunks per row and
+synchronous file/directory fsync disabled for the scaling sweep, wall times
+were 1 worker: save 10.796~ms / load 11.291~ms; 2 workers: 13.012 / 11.302~ms;
+4 workers: 11.608 / 12.309~ms. On this small 8-chunk 38~KB-scale workload and
+shared host, startup/fsync/rename and file metadata overhead dominate and no
+positive scaling is claimed; peak save/load scratch reservations stayed bounded
+at 4,390,912~B per direction (independent pager caps remain enforced). The
+payload reclamation sweep scales near-linearly with entry count for 8--64
+slabs (0.475--5.500~ms), demonstrating the targeted per-slab release avoids
+repeated full-pool scans; per-entry timings remain host-dependent.
+
+\section{Limitations and deferred Phase 5 work}
+
+\begin{itemize}
+\item \textbf{Phase 5 renderer/GPU coordination deferred.} No production
+  \code{ChunkExternalConsumerGate} provider is registered; production
+  \code{pageOut()} therefore refuses with
+  \code{ExternalConsumerGateMissing}. No Vulkan object destruction,
+  \code{OctreeRaymarchTable} publication/invalidation, GPU slot/renderer work,
+  deferred-destruction integration, \code{ChunkManager}/\code{ChunkState}
+  rewrite, remote transport or automatic runtime paging was implemented.
+  Controlled CPU gates in tests are the only current approval path.
+\item \textbf{Option A fragmentation persists.} Interleaved chunk subtrees
+  sharing a slab cannot release that slab until all chunks in it are detached;
+  the main benchmark demonstrates logical removal with zero slab capacity
+  release. Chunk-owned arenas (Option B) remain a separate future design
+  decision if measurements demand deterministic per-chunk release.
+\item \textbf{Index handle generation.} Existing 32-bit allocator indices have
+  no generation tag; page-out removes every reference before slab reuse and
+  page-in assigns fresh indices, but stale external indices must still be
+  invalidated by callers/Phase 5 before slot reuse.
+\item \textbf{Scene integration surface.} \code{LocalScene} exposes explicit
+  opt-in enable/register/poll/shutdown APIs and safe reset/load/removal
+  shutdown hooks; there is no automatic scene-sidecar store discovery, no UI,
+  and no automatic chunk registration from layer builders. Callers must supply
+  a stable store/config and register scene-local chunks; global and Video
+  layers are rejected.
+\item \textbf{No host-isolated performance claim.} The host was shared and
+  disk 98\% full; single-run timings include contention. RSS is noisy because
+  the benchmark holds store/tree/metadata structures and host libc behavior;
+  exact allocator/RSS deltas require a quiet dedicated run.
+\item \textbf{Format compatibility.} No \code{ChunkStore} header/manifest or
+  legacy \code{SCNBNNDL1} V1--V9 changes were made; existing persistence files
+  remain compatible. Native SDFCMP01 chunks remain non-attachable exact-
+  representation exclusions; they are preserved on disk and rejected for
+  page-in attach rather than guessed lossless.
+\end{itemize}
+
+\section{Reproduction commands and logs}
+
+\begin{lstlisting}
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock \
+    -c 'ALERT_MODE=off make -j8 debug'
+bash scripts/test_persistence_aware_chunk_residency.sh
+PERSISTENCE_RESIDENCY_SANITIZE=1 bash scripts/test_persistence_aware_chunk_residency.sh
+bash scripts/bench_persistence_aware_chunk_residency.sh
+bash scripts/test_allocator_slab_reclamation.sh
+bash scripts/test_octree_payload_pool.sh
+bash scripts/test_memory_budget.sh
+bash scripts/test_octree_paint.sh
+bash scripts/test_disk_backed_chunk_residency.sh
+SDF_COMPRESSION_SKIP_GPU=1 bash scripts/test_sdf_compression.sh
+make docs
+\end{lstlisting}
+
+All new logs, raw benchmark JSON and benchmark test stores live under
+\fpath{logs/persistence-aware-chunk-residency/}.
+
+\end{document}

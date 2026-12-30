@@ -1,19 +1,24 @@
 # `src/geometry/octree/residency/`
 
-Vulkan-free CPU native chunk storage and bounded parallel pager (Phases 1--2 of
-the disk-backed octree chunk residency architecture). The module owns stable
-chunk identity, a versioned independent-chunk directory store, fixed-header
-container validation, canonical `OCTREE_GZIP` and verbatim `SDFCMP01_NATIVE`
-codecs, detached immutable `ChunkSnapshot` values, real octree snapshot capture
-under the shared tree lock, and bounded save/load worker pools with revision
-ledger, coalescing, cancellation, atomic durable publication and diagnostics.
+Vulkan-free CPU native chunk storage, bounded parallel pager (Phases 1--2) and
+persistence-aware chunk residency lifecycle/Task 27 integration (Phase 4). The
+module owns stable chunk identity, a versioned independent-chunk directory
+store, fixed-header container validation, canonical `OCTREE_GZIP` and verbatim
+`SDFCMP01_NATIVE` codecs, detached immutable `ChunkSnapshot` values, real
+octree snapshot capture/transactional attach+detach under the tree lock,
+bounded save/load worker pools with revision ledger/coalescing/cancellation/
+atomic durable publication, and the `ChunkResidencyManager` per-chunk
+residency/durability/access/representation ledger, explicit external-consumer
+gate, Task 27 region/scratch accounting, pressure policy and default-off
+`LocalScene` integration.
 
 **API reference:** [API.md](API.md)  
 **Product specification / storage contract:** [`docs/specs/disk_backed_chunk_residency.md`](../../../../docs/specs/disk_backed_chunk_residency.md)
 
 ## Scope boundary
 
-Implemented in this module (Phases 1--2):
+Implemented in this module (Phases 1--2 storage/pager + Phase 4 residency
+lifecycle):
 
 - stable integer `ChunkKey` + versioned `ChunkStoreManifest` canonical lattice,
   bounded parsing and atomic manifest publication;
@@ -36,23 +41,51 @@ Implemented in this module (Phases 1--2):
   length before payload allocation;
 - `ChunkPager` with independent bounded save/load worker pools (default 2/2),
   bounded priority descriptor queues (default 32/32), fixed per-job transient
-  byte reservations, open-file permits, bounded completion handoff, duplicate
-  save/load coalescing, per-key revision ledger, explicit `markDirty`,
-  cancellation at phase boundaries, stale-load rejection, shutdown join/cleanup
-  and point-in-time diagnostics.
+  byte reservations, optional Task 27 `Transient`/`Streaming` scratch
+  admission/accounting, open-file permits, bounded completion handoff,
+  duplicate save/load coalescing, per-key revision ledger, explicit
+  `markDirty`, cancellation at phase boundaries, stale-load rejection,
+  `unregisterSource`, shutdown join/cleanup and point-in-time diagnostics.
+- **Phase 4 `ChunkResidencyManager`**: per-chunk orthogonal residency
+  (`Resident/Unloading/PagedOut/Loading/Failed`), durability
+  (`NeverPersisted/Dirty/Saving/CleanPersisted`), current/persisted revisions,
+  file identity/crc, exact-vs-native representation policy, pin/active-user/
+  reader-snapshot counts, in-flight flags and derived diagnostics.
+  - `ChunkResidencyPin`, `ChunkResidencyLease` (active/reader) RAII guards;
+    page-out atomically reserves `Unloading` and rejects new readers; scene
+    reset/shutdown cancel pending loads only when no users/waiters remain.
+  - `ChunkOctreeAttachment` transactional detach/attach under exclusive
+    `Octree::treeMutex`: staging restores exact SDF/material/UV/HSV/LOD/node
+    version/flags, fresh child indices, parent link published last, full
+    rollback and reclamation on failure; surviving sibling slabs/indices never
+    move.
+  - `ChunkExternalConsumerGate` explicit quiescence acknowledgement; no
+    production GPU provider exists in Phase 4 so page-out is refused for
+    production callers. Controlled CPU test gates exercise detach/attach.
+  - Mutation hooks on `Octree::apply`/`expand`/`reset` collect changed node
+    cubes, mark only affected chunk revisions (no-op applies do not bump),
+    dispatch after releasing `treeMutex`, and keep stale save completions from
+    authorizing page-out.
+  - Task 27 integration: per-chunk authoritative regions keyed by stable
+    chunk-derived `MemoryRegionId` (collision rejected, never silently merged),
+    runtime pin/active preservation on metadata updates, explicit pager-owned
+    begin/complete/abort page-out/page-in transitions; generic
+    `MemoryRegionResidency::evictable`/`evictSafe` still reject authoritative
+    data. Pager scratch is admitted/charged as `Transient`/`Streaming` before
+    large job allocations and released once on completion/failure/cancel/stop;
+    independent pager hard caps remain. Maintenance pressure policy saves
+    distant dirty chunks, pages out eligible clean persisted chunks, suppresses
+    speculative page-ins and resumes deferred required loads; `LocalScene`
+    owns an optional default-off manager and rejects global/Video layers.
 
 Deliberately **not** implemented here (later phases):
 
-- live page-out/page-in, eviction, distance policy or `LocalScene` integration;
-- pager-driven allocator slab reclamation (Phase 3 Option A stable-slab
-  reclamation now exists independently in `Allocator<T>`, `OctreeAllocator`
-  and `OctreeNodePayloadPool`, but this pager does not trigger it and does not
-  change `ChildBlock`/index semantics), `MemoryRegionResidency` or Task 27
-  pressure hooks;
-- GPU resource/renderer/raymarch-table/upload coordination;
-- `ChunkManager`/`ChunkState` lifecycle changes;
-- legacy `SCNBNNDL1` V1--V9 or `OctreeNodeFile` format changes;
-- automatic recompression of `SDFCMP01` documents.
+- Phase 5 renderer/Vulkan/GPU resource coordination, `ChunkManager`/
+  `ChunkState` lifecycle, raymarch-table publication/invalidation or automatic
+  runtime paging; production production `ChunkExternalConsumerGate` provider;
+- `ChunkStore` format changes, legacy `SCNBNNDL1` V1--V9 changes or automatic
+  recompression of `SDFCMP01` documents;
+- live-slab compaction or chunk-owned arenas (Option B).
 
 ## Files
 
@@ -80,6 +113,16 @@ Deliberately **not** implemented here (later phases):
 | `ChunkPagerConfig.hpp/.cpp` | Bounded worker/queue/completion/budget/open-file config, conservative per-job reservation arithmetic and validation. |
 | `ChunkPagerDiagnostics.hpp` | Current/peak bytes, staging, compression buffers, open files, active/queued jobs, error/counter metrics and lock-hold stats. |
 | `ChunkPager.hpp/.cpp` | Bounded save/load worker pools, coalescing, revision ledger, cancellation, atomic publication guard, bounded handoff, diagnostics and shutdown policy. |
+| `ChunkResidencyState.hpp` / `ChunkDurabilityState.hpp` / `ChunkRepresentationKind.hpp` | Orthogonal per-chunk residency, durability and representation enums with name helpers. |
+| `ChunkPageOutRefusalReason.hpp` | Typed refusal reason enum + names for page-out diagnostics counters. |
+| `ChunkLifecycleEvent.hpp` / `ChunkLifecycleListener.hpp` | CPU-side lifecycle notification POD and optional non-owning listener interface for future Phase 5 consumers. |
+| `ChunkExternalConsumerGate.hpp` | Explicit external-consumer quiescence acknowledgement boundary (no production provider in Phase 4). |
+| `ChunkResidencyConfig.hpp` | Opt-in manager/store/pager/pressure/distance configuration. |
+| `ChunkResidencyRecord.hpp` | Copyable diagnostic snapshot of one chunk's full residency/durability/revision/access/representation state. |
+| `ChunkResidencyDiagnostics.hpp` | Aggregate residency, queue, refusal-by-reason, byte, scratch, pressure and lock-timing diagnostics. |
+| `ChunkResidencyPin.hpp/.cpp` / `ChunkResidencyLease.hpp/.cpp` | Move-only RAII pin and active-user/reader-snapshot guards. |
+| `ChunkOctreeAttachment.hpp/.cpp` | Read-only probe, transactional validate/detach and staged attach with exact field/version restore and rollback. |
+| `ChunkResidencyManager.hpp/.cpp` | Per-chunk persistence-aware residency ledger, revision/mutation hooks, access/Unloading gate, page-out/page-in transactions, Task 27 regions/scratch/pressure maintenance, lifecycle events and shutdown. |
 | `detail/ChunkByteIo.hpp` | Internal explicit little-endian scalar encoding/decoding helpers. |
 | `detail/ChunkChecksum.hpp` | Internal CRC32 wrapper shared by header/payload/manifest. |
 
@@ -186,6 +229,15 @@ idempotent; pending completions are not delivered after `stop()`.
   builds/runs `tests/disk_backed_chunk_residency_bench.cpp` and writes raw
   results to `logs/disk-backed-chunk-residency/benchmark_raw.json` and
   `benchmark.log` (host/CPU/OS/compiler/filesystem in the log/JSON).
+- [`scripts/test_persistence_aware_chunk_residency.sh`](../../../../scripts/test_persistence_aware_chunk_residency.sh)
+  builds/runs `tests/persistence_aware_chunk_residency_test.cpp` CPU-only
+  (Phase 4 lifecycle mutants, access gates, transactional detach/attach,
+  Task 27 regions/scratch/pressure, payload targeted reclamation and lifecycle
+  races).
+- [`scripts/bench_persistence_aware_chunk_residency.sh`](../../../../scripts/bench_persistence_aware_chunk_residency.sh)
+  builds/runs `tests/persistence_aware_chunk_residency_bench.cpp` and writes
+  `persistence_benchmark_raw.json` / `benchmark.log` under
+  `logs/persistence-aware-chunk-residency/`.
 
 See [`docs/reports/disk_backed_chunk_residency_implementation.tex`](../../../../docs/reports/disk_backed_chunk_residency_implementation.tex)
 for the dated Phases 1--2 measurement report, exact test/benchmark results and

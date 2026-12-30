@@ -104,6 +104,7 @@ Test fault-injection POD: `failTempCreate`, `failWrite`, `std::int64_t failWrite
 - `const std::string& rootPath() const`; `const ChunkStoreManifest& manifest() const`; `std::string manifestPath() const`.
 - `ChunkError validateKey(const ChunkKey&) const`; `ChunkResult boundsForKey(const ChunkKey&, glm::vec3&, float&) const`.
 - `std::string relativeChunkPath(const ChunkKey&) const`; `std::string chunkPath(const ChunkKey&) const`; `ChunkResult ensureChunkDirectory(const ChunkKey&) const`.
+- `bool hasChunkFile(const ChunkKey&) const`; `ChunkResult readChunkHeader(const ChunkKey&, ChunkFileHeader& outHeader) const` (header-only bounded validation without payload allocation).
 - `ChunkResult validateHeaderFor(const ChunkKey&, const ChunkFileHeader&) const`.
 - `ChunkResult publishChunk(const ChunkKey&, const ChunkFileHeader&, std::span<const std::uint8_t> payload, const std::function<ChunkResult()>& revisionGuard = {}, bool syncFile = true, bool syncDirectory = true)`.
 - `ChunkResult readChunk(const ChunkKey&, const ChunkCodecOptions&, ChunkFileHeader& outHeader, std::vector<std::uint8_t>& outStoredPayload) const`.
@@ -142,6 +143,8 @@ POD with worker/queue/active/pending counts and peaks; current/peak reserved/sna
 - `explicit ChunkPager(std::shared_ptr<ChunkStore> store, const ChunkPagerConfig& config = {})`; `~ChunkPager()`; non-copyable.
 - `ChunkResult init()` — validates config, starts bounded save/load worker pools.
 - `ChunkResult registerSource(const ChunkSource&)` — validates key and manifest cube bounds; rejects duplicates with `AlreadyRegistered`.
+- `ChunkResult unregisterSource(const ChunkKey&)` — cancels queued/active work and drops source/ledger entry without publishing or delivering completions.
+- `void setMemoryAccount(MemoryBudgetController*, MemorySubsystem = Streaming, MemoryRegionId = kMemoryRegionGlobal)` — optional Task 27 scratch admission/accounting, charged before job allocations and released exactly once on completion/failure/cancel/handoff poll/stop.
 - `ChunkResult markDirty(const ChunkKey&, std::uint64_t* outRevision = nullptr)` — explicit revision bump/dirty state.
 - `ChunkResult requestSave(const ChunkKey&, ChunkPriority = ChunkPriority::Normal, std::uint64_t* outRequestId = nullptr)`.
 - `ChunkResult requestLoad(const ChunkKey&, ChunkPriority = ChunkPriority::Normal, std::uint64_t* outRequestId = nullptr)`.
@@ -153,3 +156,53 @@ POD with worker/queue/active/pending counts and peaks; current/peak reserved/sna
 - `ChunkPagerDiagnostics diagnostics() const`.
 - `void stop()` — idempotent shutdown/cancel/join/cleanup policy documented in README.
 - `bool running() const`.
+
+
+## Phase 4 persistence-aware residency (`ChunkResidencyManager`)
+
+### State dimensions and records
+
+- `enum class ChunkResidencyState : uint8_t { Resident, Unloading, PagedOut, Loading, Failed }` + `chunkResidencyStateName`.
+- `enum class ChunkDurabilityState : uint8_t { NeverPersisted, Dirty, Saving, CleanPersisted }` + `chunkDurabilityStateName`.
+- `enum class ChunkRepresentationKind : uint8_t { Unknown, ExactOctree, NativeCompressed }` + name helper. Only `ExactOctree` (`OCTREE_GZIP`) is attachable as authoritative octree data; native SDFCMP01 is never treated as an exact editable substitute.
+- `enum class ChunkPageOutRefusalReason : uint8_t { None, NotRegistered, NotResident, RootOrSkeleton, ParentAnchorMissing, NotPersisted, PersistedRevisionMismatch, Dirty, SavingInFlight, LoadingInFlight, Unloading, Pinned, ActiveUsers, ReaderGuard, ExternalConsumerGateMissing, ExternalConsumerNotQuiescent, RepresentationNotExact, StaleGeneration, TreeUnavailable, InternalError, Count }` + `kChunkPageOutRefusalReasonCount`, name helper.
+- `struct ChunkResidencyRecord`: `key`, `tree`, `cubeMin/cubeLength`, `residency`, `durability`, `representation`, `persistedLosslessExact`, `currentRevision/persistedRevision`, `dirty`, `hasPersistedFile`, `persistedKind/persistedPayloadVersion`, `fileBytes/fileCrc32`, `pinCount/activeUsers/readerCount/pendingLoadWaiters/pendingLoadTicket/pagerLoadTicket`, `saveRequested/saveInFlight/loadInFlight/pendingDetach/pendingAttach/deferredLoad/deferredLoadPriority`, `generation/lastUseTick/cameraDistance/priority/regenerationCost`, `nodeCount/childBlockCount/logicalResidentBytes`, `lastLogicalBytesRemoved/lastAllocatorBytesReleased/lastPayloadBytesReleased`, last errors/refusal/message.
+- `struct ChunkResidencyDiagnostics`: resident/dirty/saving/clean/unloading/paged-out/loading/failed counts; pin/user/reader totals; pager queue/active counts; save/page-out/page-in counters and `pageOutRefusalsByReason`; logical/allocator/payload bytes; Task 27 transient/pending/scratch-admission counters; failed/missing/corrupt file counts; pressure/maintenance counters; tree-lock wait/hold and attach/detach timings.
+- `struct ChunkResidencyConfig`: `enabled`, `store` (`shared_ptr<ChunkStore>`), `registerRegionsWithMemoryController`, `enablePressurePolicy`, `pageOutDistance`, `maxChunksSavedPerMaintenance`, `maxChunksPagedOutPerMaintenance`, `pager` (`ChunkPagerConfig`).
+- `struct ChunkLifecycleEvent` (`Kind` variants Registered/Dirty/SaveRequested/Saved/SaveFailed/PageOutRequested/PageOutCompleted/PageOutAborted/PageInRequested/PageInCompleted/PageInFailed/Unregistered + key/revisions/generation/error/message).
+- `class ChunkLifecycleListener`: `virtual void onChunkLifecycleEvent(const ChunkLifecycleEvent&) = 0`; non-owning, invoked outside manager/tree locks.
+- `class ChunkExternalConsumerGate`: `virtual bool acknowledgeQuiescent(const ChunkKey&, std::uint64_t generation, std::string* reason) = 0`; non-owning explicit Phase 4/5 boundary (no production provider registered -> page-out refused).
+
+### RAII access guards
+
+- `ChunkResidencyPin`: default or `(ChunkResidencyManager&, const ChunkKey&)`; move-only; `valid()`, `key()`, `reset()`; destructor releases exactly once; acquisition fails while chunk missing/Unloading/non-resident.
+- `ChunkResidencyLease`: default or `(ChunkResidencyManager&, const ChunkKey&, bool readerGuard = false)`; move-only; `valid()`, `readerGuard()`, `key()`, `reset()`; active-user or reader-snapshot count; same lifecycle rules.
+
+### Transactional octree attach/detach
+
+- `class ChunkOctreeAttachment` with nested `Measure { nodes, childBlocks, logicalBytes }`:
+  - `static ChunkResult probe(Octree&, const ChunkKey&, const glm::vec3& cubeMin, float cubeLength, bool& exists, bool& isRoot, Measure&)` — shared-lock resolution/measurement.
+  - `static ChunkResult detachLocked(Octree&, key, cubeMin, cubeLength, Measure& removed)` — caller holds exclusive `treeMutex`; validates parent link + complete subtree before mutation; clears parent slot, clears/deallocates detached nodes/blocks via ownership APIs; root/skeleton rejected.
+  - `static ChunkResult attachLocked(Octree&, key, cubeMin, cubeLength, const ChunkSnapshot&, Measure& attached)` — caller holds exclusive `treeMutex`; requires exact `OCTREE_GZIP` snapshot, absent target, existing parent anchor; allocates all fresh nodes/child blocks, restores exact SDF/material/UV/HSV/flags/LOD/chunkLod/node versions, builds local child indices, links parent slot last; failure rolls back all staged allocations and reclaims empty slabs without partial publish.
+
+### `ChunkResidencyManager` (`ChunkResidencyManager.hpp/.cpp`)
+
+- `explicit ChunkResidencyManager(std::shared_ptr<ChunkStore>, MemoryBudgetController* = nullptr, const ChunkResidencyConfig& = {})`; non-copyable; `~ChunkResidencyManager()` calls `shutdown()`.
+- `bool enabled() const` (supplied store + `config.enabled`), `initialized()`, `running()`.
+- `ChunkResult init()`; `void shutdown()` (idempotent: cancels pager work, joins workers, clears callbacks/regions/records and releases octree ownership).
+- `setMemoryBudgetController`, `memoryBudgetController`, `setExternalConsumerGate`, `externalConsumerGate`, `addListener`, `removeListener`, `store()`, `pager()`.
+- `ChunkResult registerChunk(const ChunkKey&, std::shared_ptr<Octree>)` — validates manifest key/bounds and representation; claims single-manager octree ownership; live chunk becomes Resident/Dirty (revision 1, source registered), absent persisted chunk becomes PagedOut seeded from validated file header; rejects duplicate keys/owner conflicts/region-id collisions; registers mutation/reset hooks and authoritative Task 27 region.
+- `ChunkResult unregisterChunk(const ChunkKey&)` — refuses if pinned/active/reader or attach/detach in progress; cancels source/pending tickets/region; releases callbacks/owner on last chunk.
+- `void unregisterTree(const Octree&)` — cancels pending work and removes all chunks for a tree (layer removal path).
+- `ChunkResult requestSave(const ChunkKey&, ChunkPriority = Normal, uint64_t* outId = nullptr)`; `ChunkResult markDirty(const ChunkKey&, uint64_t* outRevision = nullptr)`.
+- `ChunkResult requestPageIn(const ChunkKey&, ChunkPriority = Normal, uint64_t* outTicket = nullptr)` — coalesces Loading waiters, rejects non-exact/native representations, suppresses low-priority loads under High/Critical pressure (records deferred request), starts pager load.
+- `ChunkResult cancelLoadRequest(uint64_t ticket)` — removes one waiter; last waiter cancels pager request and returns record to PagedOut/Failed without attach.
+- `bool tryAcquirePin/tryAcquireLease/tryAcquireReaderGuard(key, out)`; `void touch(key, float cameraDistance = -1.0f)`.
+- `ChunkResult pageOut(const ChunkKey&, ChunkPageOutRefusalReason* outReason = nullptr)` — requires exact clean persisted current revision + validated file header + no dirty/saving/loading/pin/active/reader/in-flight + external gate ack; atomically sets `Unloading`, detaches transactionally under exclusive treeMutex, reclaims empty slabs, records actual allocator/payload/logical release separately, then marks PagedOut and updates region/generation; any failure restores Resident/guards with refusal reason.
+- `ChunkResult processCompletions(size_t maxCount = max)` — polls pager completions; updates save ledger/durability/stale state; validates and transactionally attaches load snapshots; rejects key/bounds/revision/representation/corruption failures without partial publish; marks allocation-denied loads retryable PagedOut.
+- `ChunkResult maintenance()` — polls completions, updates pressure, prioritizes distant/LRU dirty saves under Elevated/High/Critical, attempts eligible clean page-outs under pressure or configured distance, resumes deferred page-ins when pressure allows; no synchronous disk I/O or frame-critical tree scan.
+- `ChunkResult syncLedger(const ChunkKey&)`; `bool record(const ChunkKey&, ChunkResidencyRecord& out) const`; `std::vector<ChunkResidencyRecord> records() const`; `ChunkResidencyDiagnostics diagnostics() const`.
+- `static MemoryRegionId regionIdForKey(const ChunkKey&)` — deterministic nonzero chunk-derived region id; registration rejects collisions between distinct keys.
+- Mutation hooks on `Octree`: `setMutationCallback(...)`, `setResetCallback(...)`, `structureGeneration()`, `noteStructureChanged()`, `structureGeneration`/ownership methods; callbacks fire after tree mutations release `treeMutex`; no-op applies do not produce changed cube notifications. `LocalScene`: `enableChunkResidency(config, controller)`, `shutdownChunkResidency()`, `chunkResidencyEnabled()`, `chunkResidency()`, `registerChunkInLayer(Layer&, ChunkKey)` (rejects global/Video layers), `pollChunkResidency()`; `World::chunkResidency()` delegates to the local scene.
+- `MemoryRegionResidency` extensions: persistence fields in `RegionRecord` (`persisted`, `durableCurrent`, `pagingOut`, `pagingIn`, current/persisted revision, file bytes/crc, durability), `beginPageOut/completePageOut/abortPageOut`, `beginPageIn/completePageIn/abortPageIn`, `setPersistence`; `registerRegion(..., keepRuntime=true)` preserves pins/active users/paging flags in addition to runtime state/generation/use tick; generic eviction still rejects authoritative records.
+- `Allocator<T>` Phase 4 targeted reclamation addition: `bool deallocateAndReclaimIfSlabEmpty(T*)` releases only the just-emptied slab in O(blockSize), used by `OctreeNodePayloadPool::release` instead of an allocator-wide scan.

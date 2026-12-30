@@ -24,7 +24,7 @@ GPU from these nodes.
 | `OctreeMemoryStats.hpp`, `OctreeRefinementControl.hpp` | Task 27 memory diagnostics (live/capacity slabs, payload sharing savings, budget denials) and per-apply refinement allowance/cancellation shared by recursive worker tasks. |
 | `Model3DVersion.hpp` | Small `(meshId, version)` pair used to track a renderer mesh against its source node revision. |
 | `compression/` | Adaptive SDF compression subsystem: structural DAG dedup, Symbol Dictionary, Fourier/Wavelet/LowRank, progressive residuals, Lorenzo, BlockFloat, AdaptiveQuant, memory-access-aware hybrid optimizer, error/LOD, CoW/incremental editor, validated serialization, GPU table packer with runtime direct/predecoded selection, cost/layout options and multi-scene benchmark; see [`compression/README.md`](compression/README.md) and [`docs/advanced_sdf_compression.tex`](../../../docs/advanced_sdf_compression.tex). |
-| `residency/` | Vulkan-free native chunk storage and bounded parallel pager (Phases 1--2): stable integer `ChunkKey`, versioned `ChunkStoreManifest`/`ChunkStore` independent chunk files, fixed 136-byte header/CRC validation, canonical `OCTREE_GZIP` + verbatim `SDFCMP01_NATIVE` codecs, detached immutable `ChunkSnapshot`, shared-lock octree chunk capture, bounded save/load worker pools with revision ledger/coalescing/cancellation/atomic durable publication/diagnostics; see [`residency/README.md`](residency/README.md), [`residency/API.md`](residency/API.md) and [`docs/specs/disk_backed_chunk_residency.md`](../../../docs/specs/disk_backed_chunk_residency.md). No live eviction/page-in, allocator slab reclaim or GPU integration is implemented yet. |
+| `residency/` | Vulkan-free native chunk storage, bounded parallel pager and persistence-aware residency lifecycle: Phases 1--2 stable integer `ChunkKey`, versioned `ChunkStoreManifest`/`ChunkStore` independent chunk files, fixed 136-byte header/CRC validation, canonical `OCTREE_GZIP` + verbatim `SDFCMP01_NATIVE` codecs, detached immutable `ChunkSnapshot`, shared-lock chunk capture, bounded save/load worker pools with revision ledger/coalescing/cancellation/atomic durable publication/diagnostics; Phase 4 `ChunkResidencyManager` orthogonal residency/durability/revision/access/representation ledger, octree mutation hooks, RAII pins/leases/reader guards, explicit `ChunkExternalConsumerGate` (no production provider yet), transactional `ChunkOctreeAttachment` page-out/page-in with exact restore/rollback, Task 27 authoritative regions + `Transient`/`Streaming` scratch admission/pressure maintenance and default-off `LocalScene` ownership; see [`residency/README.md`](residency/README.md), [`residency/API.md`](residency/API.md) and [`docs/specs/disk_backed_chunk_residency.md`](../../../docs/specs/disk_backed_chunk_residency.md). No Phase 5 renderer/GPU/ChunkManager integration or production page-out gate provider is implemented yet. |
 
 ## Notes
 
@@ -51,6 +51,20 @@ GPU from these nodes.
 - `OctreeNodePayloadPool` remains the exact persistent SDF/material payload
   deduplicator (canonical ±0/NaN keys, all payload fields in the hash/equality
   check, shared references counted once in memory accounting).
+- Phase 4 persistence-aware residency hooks: `Octree::setMutationCallback` /
+  `setResetCallback` report changed node cubes after releasing `treeMutex`
+  (no-op applies do not report), `structureGeneration()` / `noteStructureChanged()`
+  track structural invalidation/attach/detach generations, and
+  `claimResidencyOwner`/`releaseResidencyOwner` enforce a single owning
+  `ChunkResidencyManager` per octree. `Octree::apply` collects mutation cubes
+  from actual field/topology changes; `Octree::reset` fires the reset hook
+  after clearing/reinitializing the root. `ChunkResidencyManager` (in
+  `residency/`) uses these hooks for monotonic chunk revisions, transactional
+  page-out/page-in and Task 27 integration; `LocalScene` owns an optional
+  default-off manager (`enableChunkResidency`, `registerChunkInLayer` rejecting
+  global/Video layers, `pollChunkResidency`) and shuts it down before scene
+  reset/replacement/destruction. See
+  `docs/reports/persistence_aware_chunk_residency_implementation.tex`.
 - Stable-slab reclamation (Phase 3 Option A): each `Allocator<T>` slab table
   entry keeps its immutable `startIndex = blockIdx * blockSize`, active flag,
   live object count, per-slot live bitmap and reserved bytes; slabs are never

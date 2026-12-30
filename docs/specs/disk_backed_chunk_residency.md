@@ -1,20 +1,23 @@
 # Disk-backed chunk storage and bounded pager specification (Phases 1–2)
 
-Status: **Phases 1--2 CPU storage/pager core and Phase 3 Option A allocator
-stable-slab reclamation implemented independently**. This document is the
-current contract for `src/geometry/octree/residency/` and the allocator
-reclamation boundary it depends on. Live memory paging/page-out, pager-driven
-allocator reclamation, Task 27 pressure-driven residency integration,
-renderer/GPU coordination and `LocalScene` integration are intentionally
-deferred to later phases; this feature is independent of live residency and
-does not change existing scene, `SCNBNNDL1`, `OctreeNodeSerialized`, `SDFCMP01`
-or live index semantics.
+Status: **Phases 1--4 implemented**: CPU storage/pager core (Phases 1--2),
+Phase 3 Option A allocator stable-slab reclamation, and Phase 4
+persistence-aware chunk residency/Task 27 integration (`ChunkResidencyManager`,
+transactional page-out/page-in, mutation revisions, access guards,
+external-consumer gate, pressure policy and optional default-off LocalScene
+ownership). Phase 5 renderer/Vulkan/GPU coordination and automatic runtime
+paging remain deferred; no production GPU quiescence provider exists yet, so
+production page-out is refused until Phase 5. Existing legacy scene formats,
+`SCNBNNDL1`, `OctreeNodeSerialized`, `SDFCMP01` and live index semantics are
+unchanged.
 
 Architecture reference: `docs/reports/disk_backed_chunk_residency.tex`.
 Phases 1--2 implementation/measurement report:
 `docs/reports/disk_backed_chunk_residency_implementation.tex`.
 Phase 3 allocator reclamation implementation/measurement report:
 `docs/reports/allocator_slab_reclamation_implementation.tex`.
+Phase 4 persistence-aware residency implementation/measurement report:
+`docs/reports/persistence_aware_chunk_residency_implementation.tex`.
 
 ## Stable identity and manifest
 
@@ -240,6 +243,125 @@ Reclamation frees allocator slabs and memory; it does not detach world chunks,
 page out live nodes or wire `ChunkPager` to eviction. See
 `docs/reports/allocator_slab_reclamation_implementation.tex`.
 
+## Persistence-aware residency lifecycle (Phase 4)
+
+`ChunkResidencyManager` (Vulkan-free, `src/geometry/octree/residency/`) owns
+one `ChunkPager` and a per-chunk ledger keyed by stable `ChunkKey`. Per chunk
+it tracks orthogonal dimensions rather than one ambiguous state:
+
+- **Residency**: `Resident`, `Unloading`, `PagedOut`, `Loading`, `Failed`.
+- **Durability**: `NeverPersisted`, `Dirty`, `Saving`, `CleanPersisted`.
+- **Revision**: monotonic `currentRevision` / `persistedRevision` plus
+  in-flight save/load revisions and persistent file metadata (kind, payload
+  version, byte length, CRC32). Save captures one revision; an edit during an
+  active save advances `currentRevision`, and an older completion (or stale
+  flag) never marks the newer revision clean or authorizes page-out.
+- **Access/protection**: `pinCount`, `activeUsers`, `readerCount`, in-flight
+  save/load, pending attach/detach and explicit external-consumer quiescence.
+  `ChunkResidencyPin`, `ChunkResidencyLease` (active user) and reader-snapshot
+  leases are move-only RAII guards; acquisition fails while `Unloading`/other
+  non-resident states and releases exactly once. Page-out atomically reserves
+  `Unloading` under the metadata lock before any tree lock or gate callback.
+- **Representation**: `ExactOctree` (`OCTREE_GZIP`) is attachable as editable
+  authoritative octree data; `NativeCompressed` (`SDFCMP01_NATIVE`) is never
+  treated as an exact editable substitute and is rejected for page-in attach.
+
+### Stable identity, store ownership and scene filtering
+
+Registration validates the key against the `ChunkStoreManifest`, derives cube
+bounds from the manifest lattice, rejects duplicate keys/region-id collisions
+and claims single-manager ownership of each octree. A live chunk registers as
+`Resident`/`Dirty` (revision 1, source registered with the pager); an absent
+chunk with a valid persisted header registers as `PagedOut` seeded from the
+validated header revision. Reopening the same store after restart preserves
+identity/manifest/lattice validation and allows persisted chunks to page in.
+`LocalScene` owns an optional default-off manager (`enableChunkResidency`,
+`shutdownChunkResidency`, `registerChunkInLayer`, `pollChunkResidency`);
+shared global layers and Video layers are rejected, `RemoteScene` is
+untouched, and scene reset/load/removal/shutdown stops pager workers and clears
+callbacks before octrees/layers are destroyed. No manager exists unless the
+caller supplies a stable store/config.
+
+### Mutation/revision hooks
+
+`Octree::apply` collects node cubes only for actual field/topology changes
+(no-op applies produce no cube), dispatches the mutation callback after
+releasing `Octree::treeMutex`; `expand`/reset bump the structure generation and
+`reset` fires the reset callback. The manager maps changed cubes to registered
+chunks containing them and calls `ChunkPager::markDirty` once per affected
+chunk, updating its ledger/region atomically without acquiring `treeMutex`
+under the metadata mutex. A tree reset invalidates registered chunks, cancels
+pending page-ins and leaves durable files intact.
+
+### Access protection and lock order
+
+Fixed lock order: `Octree::treeMutex` -> manager metadata mutex ->
+`ChunkPager` mutex / `MemoryRegionResidency` mutex / `MemoryBudgetController`
+mutex / pager accounting. The manager never acquires `Octree::treeMutex` while
+holding its metadata mutex; callbacks/listeners run outside manager metadata
+and tree locks. External-consumer quiescence is an explicit
+`ChunkExternalConsumerGate::acknowledgeQuiescent(key, generation, reason)`
+check invoked without locks; no gate registered means page-out is refused
+(`ExternalConsumerGateMissing`). Controlled CPU test gates can approve; Phase 5
+must supply the production renderer/GPU provider.
+
+### Transactional page-out
+
+Page-out requires: not root/skeleton, valid parent anchor, durable persisted
+file matching ledger revision/header, `persistedRevision == currentRevision`,
+no dirty/newer edit, no saving/loading/attach/detach in flight, zero
+pin/active/reader guards, exact representation and an approving external-
+consumer gate. Under exclusive `Octree::treeMutex`, `ChunkOctreeAttachment`
+re-resolves the target, validates the complete subtree (rejecting cycles/stale
+indices) before mutation, clears the parent child link, releases nodes/child
+blocks/payload references through ownership APIs, then `reclaimEmptySlabs()`
+runs. Only after successful detach and reclamation does the record become
+`PagedOut`, increment generation, update Task 27 region state/bytes and publish
+lifecycle events. Shared slabs are released only when their final live object
+disappears; logical chunk bytes removed, actual allocator bytes released,
+payload bytes released and process RSS are reported separately. Any failure
+restores `Resident` (abort) and leaves authoritative data attached.
+
+### Transactional page-in
+
+`requestPageIn` coalesces waiters while `Loading`, rejects non-exact/native
+representations, suppresses low-priority loads under High/Critical pressure
+(recording a deferred request for maintenance resume) and requests a pager load.
+On completion the manager verifies key/bounds/revision/exact kind/snapshot
+validation; then under exclusive `Octree::treeMutex`,
+`ChunkOctreeAttachment::attachLocked` requires an existing parent anchor and
+absent target slot, allocates all fresh nodes/child blocks, restores exact SDF
+bits, brush/material/texture/UV/HSV, flags, `lod`/`chunkLod`, node versions and
+child topology (fresh allocator indices), and publishes the parent child link
+last. Any failure (allocation denial, missing anchor, corrupt/mismatched
+snapshot, cancellation/reset) rolls back staged allocations and empty slabs,
+leaves no partial subtree, keeps the persisted file intact, and leaves the
+record `PagedOut` (retryable) or `Failed` with diagnostics. `cancelLoadRequest`
+removes one coalesced waiter; the last cancellation cancels the pager job and
+restores `PagedOut`.
+
+### Task 27 integration and pressure policy
+
+Resident chunks remain `AuthoritativeWorld` under existing `Octree`/
+`SdfPayload` allocator accounting; per-chunk `MemoryRegionResidency` records
+use deterministic chunk-derived region ids (collision rejected), mirror
+revision/durability/file/pins/users/in-flight metadata, and transition through
+explicit `begin/complete/abortPageOut/PageIn` methods only after real
+operations. Runtime pins/active users/paging flags survive descriptor updates.
+Generic `isEvictable`/`evictSafe` still reject authoritative records and the
+manager is not a generic `MemoryReclaimProvider`; `MemoryRegionResidency` and
+pressure-driven page-out rules for other subsystems are unchanged. Pager
+scratch charges fixed per-job reservations as `Transient`/`Streaming` through
+`MemoryBudgetController::admit` before large allocations, commits actual
+reserved scratch, and releases exactly once on completion/failure/cancel/
+handoff poll/stop while preserving independent pager hard caps/backpressure;
+scratch denial defers the job and keeps authoritative data resident. Explicit
+`maintenance()` polls completions, reads controller pressure (no arbitrary
+reclaim callback inside `MemoryBudgetController::performMaintenance`), saves
+distant/LRU dirty chunks under pressure, pages out eligible durable-clean
+chunks under pressure or configured Normal distance threshold, suppresses
+speculative page-ins and resumes deferred loads when pressure allows.
+
 ## Compatibility and limits
 
 - Legacy `SCNBNNDL1` V1–V9 bundles, `OctreeFile`/`OctreeNodeFile` formats,
@@ -251,14 +373,14 @@ page out live nodes or wire `ChunkPager` to eviction. See
 - Hard links/symlinks and unsupported filesystem rename/fsync semantics are not
   defended against; the durability contract applies to local POSIX filesystems
   that honour file/directory fsync and atomic rename.
-- No live page-out/page-in, pager-triggered allocator slab reclamation, Task 27
-  memory pressure integration, `MemoryRegionResidency` extension, GPU/renderer
-  coordination, `ChunkManager`/`ChunkState` lifecycle or `LocalScene` wiring is
-  implemented in this phase. Phase 3 Option A allocator reclamation exists as
-  an independent allocator/octree API (see above) but is not invoked by
-  `ChunkPager` and does not detach chunks. Pager scratch is not registered with
-  Task 27 accounting and is not relabelled authoritative; its own explicit
-  bounded reservations are the contract until Phase 4 integration.
+- Phase 4 implements CPU page-out/page-in, manager-driven allocator
+  reclamation, Task 27 region/scratch/pressure integration and default-off
+  `LocalScene` ownership. Phase 5 renderer/GPU coordination is still absent:
+  no production `ChunkExternalConsumerGate` provider exists, so production
+  page-out is refused until a renderer/GPU quiescence provider is registered;
+  no Vulkan resource destruction, raymarch-table publication, `ChunkManager`/
+  `ChunkState` lifecycle or automatic runtime paging is implemented.
+  `ChunkStore`/legacy format changes remain out of scope.
 
 ## Tests and evidence
 
@@ -280,3 +402,15 @@ page out live nodes or wire `ChunkPager` to eviction. See
   `scripts/bench_allocator_slab_reclamation.sh` (accounting + separate process
   RSS measurements under `logs/allocator-slab-reclamation/`); see
   `docs/reports/allocator_slab_reclamation_implementation.tex`.
+- Phase 4 persistence-aware residency: `scripts/test_persistence_aware_chunk_residency.sh`
+  (281 CPU checks covering mutation revisions/no-op, edit during active save,
+  failed save/stale completion, pins/leases/reader/Unloading gate, transactional
+  exact page-out/page-in, shared-slab fragmentation, dense slab release,
+  allocation-denial rollback, corrupt/mismatch/reopen/parent-anchor rejection,
+  coalesced cancellation, reset race, unregister/shutdown, scratch admission
+  retry, pressure save/page-out/page-in policy, placement stability and payload
+  targeted final-release reclamation) and
+  `scripts/bench_persistence_aware_chunk_residency.sh` (measured lifecycle,
+  fragmentation, worker scaling, failure/retry, rollback, payload reclamation
+  and separate RSS under `logs/persistence-aware-chunk-residency/`); see
+  `docs/reports/persistence_aware_chunk_residency_implementation.tex`.

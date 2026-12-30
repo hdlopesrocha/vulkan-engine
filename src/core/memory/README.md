@@ -51,6 +51,16 @@ levels with hysteresis, region residency tracking and diagnostics.
 
 ## Integration
 
+- Phase 4 `ChunkResidencyManager` integration: authoritative chunk regions use
+  stable chunk-derived region ids with collision rejection and mirror
+  residency/durability/revision/pin/active/in-flight/file metadata;
+  `MemoryRegionResidency` gained explicit pager-owned
+  `begin/complete/abortPageOut/PageIn` transitions and preserves pins/active
+  users/paging flags on descriptor updates. Generic `isEvictable`/`evictSafe`
+  still reject authoritative data. Chunk pager transient scratch is admitted
+  and charged as `Transient`/`Streaming` before large job allocations and
+  released exactly once on completion/failure/cancel/poll/shutdown; the
+  authoritative allocator category/subsystem/region stay unchanged.
 - `OctreeAllocator` / `Allocator<T>` / `OctreeNodePayloadPool`: slab growth is
   admitted against the controller; `Octree` applies the pressure detail scale,
   tracks per-apply new-node allowance and cooperative cancellation, rolls back

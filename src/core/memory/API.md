@@ -39,7 +39,8 @@
 - `MemoryReclaimProvider`: `memoryReclaimName()`, `memoryReclaimSubsystem()`, `memoryReclaimCategory()` (default ReconstructibleDerived), `memoryReclaimRegion()`, `memoryReclaimableBytes()`, `memoryCacheBytes()`, `memoryCacheEntries()`, `memoryReclaim(targetBytes, urgent) -> Result{bytesFreed, entriesEvicted}`.
 - `MemoryRegionResidency`:
   - nested `RegionState { Unloaded, Loading, Resident, Evicted, Failed }`, `RegionRecord`, `EvictionCandidate`.
-  - `registerRegion(record, keepRuntime=true)`, `eraseRegion(id)`, `clear()`, `setState`, `setInFlight`, `setAuthoritative`, `setUnsavedChanges`, `setBytes`, `touch(id, cameraDistance=-1)`, `pin/unpin`, `acquireUser/releaseUser`, `recordLoaded`, `find(id, out)`, `records()`, `totalBytes()`, `selectEvictionCandidates(targetBytes, subsystem, maxCount)`, `evictSafe(targetBytes, subsystem, maxCount, outCount=nullptr)`, `isEvictable(record)`.
+  - `RegionRecord` Phase 4 persistence fields: `persisted`, `durableCurrent`, `pagingOut`, `pagingIn`, `currentRevision`, `persistedRevision`, `persistedFileBytes`, `persistedFileCrc32`, `durability` (plus existing fields).
+  - `registerRegion(record, keepRuntime=true)` (preserves state/generation/lastUse/inFlight/pins/activeUsers/paging flags), `eraseRegion(id)`, `clear()`, `setState`, `setInFlight`, `setAuthoritative`, `setUnsavedChanges`, `setBytes`, `touch(id, cameraDistance=-1)`, `pin/unpin`, `acquireUser/releaseUser`, `recordLoaded`, `beginPageOut`, `completePageOut`, `abortPageOut`, `beginPageIn`, `completePageIn(id, bytes)`, `abortPageIn(id, failed=false)`, `setPersistence(id, currentRevision, persistedRevision, persisted, durableCurrent, fileBytes, fileCrc32, durability)`, `find(id, out)`, `records()`, `totalBytes()`, `selectEvictionCandidates(targetBytes, subsystem, maxCount)`, `evictSafe(targetBytes, subsystem, maxCount, outCount=nullptr)`, `isEvictable(record)` (always rejects `AuthoritativeWorld`).
 
 ## Budget controller and diagnostics
 

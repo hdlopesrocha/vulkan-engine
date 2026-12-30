@@ -279,6 +279,34 @@ CPU test/benchmark evidence is in
 \fpath{scripts/bench_allocator_slab_reclamation.sh} and
 \fpath{docs/reports/allocator_slab_reclamation_implementation.tex}.
 
+Phase 4 connects that allocator reclamation to persistence-aware chunk
+residency through \code{ChunkResidencyManager} (Vulkan-free,
+\fpath{src/geometry/octree/residency/}, optional and default-off in
+\code{LocalScene}). Resident chunks stay in their existing
+\code{AuthoritativeWorld}/\code{Octree} or \code{SdfPayload} accounts and are
+mirrored as authoritative \code{MemoryRegionResidency} records keyed by a
+collision-checked chunk-derived region id; runtime pin/active-user/paging
+fields survive descriptor updates and explicit pager-owned begin/complete/abort
+page-out/page-in transitions update state and bytes only after real operations.
+Generic \code{isEvictable}/\code{evictSafe} and
+\code{MemoryReclaimProvider} paths are unchanged and still reject authoritative
+data; the manager is not a generic reclaim provider and does not alter
+\code{performMaintenance()}. Pager save/load scratch is admitted and charged as
+\code{Transient}/\code{Streaming} through the controller before large job
+allocations, released exactly once on completion/failure/cancel/poll/stop, and
+still bounded by independent pager caps; scratch denial defers work and keeps
+authoritative chunks resident/retryable. Explicit manager maintenance uses
+controller pressure (Elevated/High/Critical) to prioritize distant/LRU dirty
+saves, page out only durable-current clean chunks with all access guards and an
+explicit external-consumer quiescence acknowledgment (none registered in
+production in Phase 4, so production page-out is refused), suppress speculative
+page-ins, and resume deferred loads when pressure allows. Logical per-chunk
+resident bytes are reported separately from actual allocator reserved/released
+bytes and process RSS because slabs may be shared across chunks. Verification:
+\fpath{scripts/test_persistence_aware_chunk_residency.sh},
+\fpath{scripts/bench_persistence_aware_chunk_residency.sh} and
+\fpath{docs/reports/persistence_aware_chunk_residency_implementation.tex}.
+
 \section{Exact SDF data deduplication}
 
 The existing \code{OctreeNodePayloadPool} is the exact persistent deduplicator
