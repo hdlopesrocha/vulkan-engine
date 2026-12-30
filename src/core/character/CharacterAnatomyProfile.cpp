@@ -490,6 +490,9 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setN(f, "calf", fat.calf);
     setN(f, "aroundJoints", fat.aroundJoints);
     setN(f, "asymmetry", fat.asymmetry);
+    setN(f, "deepSubcutaneous", fat.deepSubcutaneous);
+    setN(f, "superficialFraction", fat.superficialFraction);
+    setN(f, "septaDensity", fat.septaDensity);
     documentJsonSetMember(out, "fat", std::move(f));
 
     geojson::Value s = object();
@@ -510,6 +513,16 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setN(s, "macroColourVariation", skin.macroColourVariation);
     setN(s, "follicleIntensity", skin.follicleIntensity);
     setN(s, "freckleIntensity", skin.freckleIntensity);
+    setN(s, "stratumBasaleFraction", skin.stratumBasaleFraction);
+    setN(s, "stratumSpinosumFraction", skin.stratumSpinosumFraction);
+    setN(s, "stratumGranulosumFraction", skin.stratumGranulosumFraction);
+    setN(s, "stratumCorneumFraction", skin.stratumCorneumFraction);
+    setN(s, "lucidumThicknessMm", skin.lucidumThicknessMm);
+    setN(s, "papillaryDermisFraction", skin.papillaryDermisFraction);
+    setN(s, "hairFollicleDensity", skin.hairFollicleDensity);
+    setN(s, "sebaceousGlandDensity", skin.sebaceousGlandDensity);
+    setN(s, "eccrineGlandDensity", skin.eccrineGlandDensity);
+    setN(s, "apocrineGlandDensity", skin.apocrineGlandDensity);
     geojson::Value sregions = array();
     for (const SkinRegionModifiers& m : skin.region) {
         geojson::Value ro = object();
@@ -813,8 +826,8 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setB(out, "microMotionEnabled", microMotionEnabled);
     setS(out, "visualizationMode",
          characterVisualizationModeKey(visualizationMode));
-    setN(out, "visibleLayerMask",
-         static_cast<float>(visibleLayerMask));
+    documentJsonSetMember(out, "visibleLayerMask",
+                          num(static_cast<double>(visibleLayerMask)));
     if (!isolatedConnectiveStructure.empty())
         setS(out, "isolatedConnectiveStructure", isolatedConnectiveStructure.c_str());
     return out;
@@ -881,6 +894,9 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
         readN(*f, "calf", q.calf);
         readN(*f, "aroundJoints", q.aroundJoints);
         readN(*f, "asymmetry", q.asymmetry);
+        readN(*f, "deepSubcutaneous", q.deepSubcutaneous);
+        readN(*f, "superficialFraction", q.superficialFraction);
+        readN(*f, "septaDensity", q.septaDensity);
     }
     if (const geojson::Value* s = documentJsonMember(node, "skin");
         s && s->isObject()) {
@@ -902,6 +918,16 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
         readN(*s, "macroColourVariation", q.macroColourVariation);
         readN(*s, "follicleIntensity", q.follicleIntensity);
         readN(*s, "freckleIntensity", q.freckleIntensity);
+        readN(*s, "stratumBasaleFraction", q.stratumBasaleFraction);
+        readN(*s, "stratumSpinosumFraction", q.stratumSpinosumFraction);
+        readN(*s, "stratumGranulosumFraction", q.stratumGranulosumFraction);
+        readN(*s, "stratumCorneumFraction", q.stratumCorneumFraction);
+        readN(*s, "lucidumThicknessMm", q.lucidumThicknessMm);
+        readN(*s, "papillaryDermisFraction", q.papillaryDermisFraction);
+        readN(*s, "hairFollicleDensity", q.hairFollicleDensity);
+        readN(*s, "sebaceousGlandDensity", q.sebaceousGlandDensity);
+        readN(*s, "eccrineGlandDensity", q.eccrineGlandDensity);
+        readN(*s, "apocrineGlandDensity", q.apocrineGlandDensity);
         if (const geojson::Value* regions = documentJsonMember(*s, "regions");
             regions && regions->isArray()) {
             for (size_t i = 0; i < kCharacterRegionCount &&
@@ -1247,8 +1273,9 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
     if (readS(node, "visualizationMode", modeKey) &&
         characterVisualizationModeFromKey(modeKey.c_str(), mode))
         loaded.visualizationMode = mode;
-    float maskValue = 0.0f;
-    if (readN(node, "visibleLayerMask", maskValue) && maskValue >= 0.0f)
+    double maskValue = 0.0;
+    if (documentJsonReadNumber(node, "visibleLayerMask", maskValue) &&
+        maskValue >= 0.0)
         loaded.visibleLayerMask = static_cast<uint32_t>(maskValue) &
                                   kAllAnatomicalLayersMask;
     std::string isolatedId;

@@ -33,6 +33,17 @@ public:
     float macroColourVariation = 0.45f;
     float follicleIntensity = 0.40f;
     float freckleIntensity = 0.25f;
+    // Task 13 epidermal stratum / dermal fraction / appendage density controls.
+    float stratumBasaleFraction = 0.13f;
+    float stratumSpinosumFraction = 0.42f;
+    float stratumGranulosumFraction = 0.10f;
+    float stratumCorneumFraction = 0.35f;
+    float lucidumThicknessMm = 0.012f;
+    float papillaryDermisFraction = 0.25f;
+    float hairFollicleDensity = 0.55f;
+    float sebaceousGlandDensity = 0.45f;
+    float eccrineGlandDensity = 0.55f;
+    float apocrineGlandDensity = 0.22f;
     std::array<SkinRegionModifiers, kCharacterRegionCount> region;
 
     SkinParameters();
@@ -66,4 +77,8 @@ public:
                          float jointBendRad, float expressionWeight,
                          float fatThicknessM, float postureStrain) const;
     float totalThicknessMm(CharacterRegion region) const;
+    // 0 basale, 1 spinosum, 2 granulosum, 3 lucidum, 4 corneum.
+    float stratumThicknessMm(CharacterRegion region, uint32_t stratum) const;
+    float papillaryDermisMm(CharacterRegion region) const;
+    float reticularDermisMm(CharacterRegion region) const;
 };

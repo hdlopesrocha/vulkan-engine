@@ -808,6 +808,9 @@ void HumanCharacterStudioWidget::renderFatEditor() {
     const uint64_t face = facialMask();
     slider("Overall Body Fat", &fat.overallBodyFat, 0.0f, 1.0f, all);
     slider("Subcutaneous", &fat.subcutaneous, 0.0f, 1.0f, all);
+    slider("Deep Subcutaneous", &fat.deepSubcutaneous, 0.0f, 1.0f, all);
+    slider("Superficial Fraction", &fat.superficialFraction, 0.0f, 1.0f, all);
+    slider("Fibrous Septa Density", &fat.septaDensity, 0.0f, 1.0f, all);
     slider("Visceral", &fat.visceral, 0.0f, 1.0f,
            characterRegionBit(CharacterRegion::Abdomen));
     slider("Facial Buccal", &fat.facialBuccal, 0.0f, 1.0f, face);
@@ -912,6 +915,12 @@ void HumanCharacterStudioWidget::renderSkinEditor() {
     global("Subsurface Scattering", &skin.sssStrength, 0.0f, 1.0f);
     global("Oiliness", &skin.oiliness, 0.0f, 1.0f);
     global("Melanin", &skin.melanin, 0.0f, 1.0f);
+    global("Stratum Corneum Fraction", &skin.stratumCorneumFraction, 0.05f, 0.80f);
+    global("Papillary Dermis Fraction", &skin.papillaryDermisFraction, 0.05f, 0.80f);
+    global("Hair Follicle Density", &skin.hairFollicleDensity, 0.0f, 1.0f);
+    global("Sebaceous Gland Density", &skin.sebaceousGlandDensity, 0.0f, 1.0f);
+    global("Eccrine Gland Density", &skin.eccrineGlandDensity, 0.0f, 1.0f);
+    global("Apocrine Gland Density", &skin.apocrineGlandDensity, 0.0f, 1.0f);
     ImGui::Separator();
     ImGui::TextDisabled("Regional controls");
     selectedRegion_ = std::clamp(selectedRegion_, 0,

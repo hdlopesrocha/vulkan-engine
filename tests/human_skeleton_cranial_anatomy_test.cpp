@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 54,
+              kCharacterVisualizationModeCount == 62,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==

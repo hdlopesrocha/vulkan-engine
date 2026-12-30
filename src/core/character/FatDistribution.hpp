@@ -25,6 +25,10 @@ struct FatDistribution {
     float calf = 0.24f;
     float aroundJoints = 0.12f;
     float asymmetry = 0.0f;         // -1..1 left/right/upper variation
+    // Task 13 superficial/deep adipose distribution and septa controls.
+    float deepSubcutaneous = 0.45f;  // fraction of regional fat in deep layer
+    float superficialFraction = 0.65f;  // 0..1 superficial-to-deep split
+    float septaDensity = 0.50f;      // fibrous septa density 0..1
 
     void sanitize();
     bool valid() const;
@@ -35,6 +39,9 @@ struct FatDistribution {
     float regionFactor(CharacterRegion region) const;
     float regionThickness(CharacterRegion region) const;
     float sideThickness(CharacterRegion region, bool left) const;
+    float superficialThickness(CharacterRegion region, bool left) const;
+    float deepThickness(CharacterRegion region, bool left) const;
+    float septaDensityFor(CharacterRegion region) const;
     float jointPadThickness() const;
     // Outward radial/box offset applied to fat/skin primitives (metres).
     float silhouetteOffset(CharacterRegion region, bool left) const;

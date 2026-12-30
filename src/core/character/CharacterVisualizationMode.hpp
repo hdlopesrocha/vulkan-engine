@@ -67,6 +67,15 @@ enum class CharacterVisualizationMode : uint32_t {
     ConnectiveAttachments,
     ConnectiveLeftRight,
     ConnectiveIsolation,
+    // Task 13 integumentary / adipose inspection modes.
+    SuperficialAdipose,
+    DeepAdipose,
+    DermisLayers,
+    EpidermisLayers,
+    SkinAppendages,
+    AdiposeOnly,
+    SkinOnly,
+    SkinCrossSection,
     Count
 };
 

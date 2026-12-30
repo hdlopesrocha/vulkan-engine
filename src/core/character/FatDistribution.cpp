@@ -69,6 +69,9 @@ void FatDistribution::sanitize() {
     aroundJoints = clamp01(aroundJoints);
     if (!std::isfinite(asymmetry)) asymmetry = 0.0f;
     asymmetry = std::clamp(asymmetry, -1.0f, 1.0f);
+    deepSubcutaneous = clamp01(deepSubcutaneous);
+    superficialFraction = clamp01(superficialFraction);
+    septaDensity = clamp01(septaDensity);
 }
 
 bool FatDistribution::valid() const {
@@ -80,7 +83,9 @@ bool FatDistribution::valid() const {
            ok01(chest) && ok01(back) && ok01(abdominal) && ok01(flank) &&
            ok01(hip) && ok01(gluteal) && ok01(thigh) && ok01(arm) &&
            ok01(calf) && ok01(aroundJoints) &&
-           std::isfinite(asymmetry) && asymmetry >= -1.0f && asymmetry <= 1.0f;
+           std::isfinite(asymmetry) && asymmetry >= -1.0f && asymmetry <= 1.0f &&
+           ok01(deepSubcutaneous) && ok01(superficialFraction) &&
+           ok01(septaDensity);
 }
 
 void FatDistribution::applyPreset(BodyTypePreset preset) {
@@ -106,6 +111,9 @@ void FatDistribution::applyPreset(BodyTypePreset preset) {
         aroundJoints = joint;
         asymmetry = 0.0f;
         sanitize();
+        deepSubcutaneous = clamp01(0.22f + 0.75f * overall);
+        superficialFraction = clamp01(0.74f - 0.22f * overall);
+        septaDensity = clamp01(0.32f + 0.75f * overall);
     };
     switch (preset) {
         case BodyTypePreset::VeryLean:
@@ -207,8 +215,69 @@ float FatDistribution::regionFactor(CharacterRegion region) const {
 float FatDistribution::regionThickness(CharacterRegion region) const {
     const float factor = clamp01(regionFactor(region));
     const float combined = clamp01(overallBodyFat) * clamp01(subcutaneous);
-    // Metres: ~1.5 mm minimum support + local baseline + overall-dependent.
-    return 0.0015f + 0.0030f * factor + 0.060f * combined * factor;
+    // Region-specific anatomical baseline (metres) captures the thin facial
+    // layer versus thicker abdominal/gluteal/thigh depots on top of the
+    // user-controlled regional fat factors.
+    const auto baseline = [](CharacterRegion r) -> float {
+        switch (r) {
+            case CharacterRegion::Head: return 0.0006f;
+            case CharacterRegion::Face:
+            case CharacterRegion::LeftEye:
+            case CharacterRegion::RightEye: return 0.0004f;
+            case CharacterRegion::Nose:
+            case CharacterRegion::Mouth: return 0.0007f;
+            case CharacterRegion::LeftEar:
+            case CharacterRegion::RightEar: return 0.0004f;
+            case CharacterRegion::Neck: return 0.0019f;
+            case CharacterRegion::Thorax: return 0.0030f;
+            case CharacterRegion::Abdomen: return 0.0049f;
+            case CharacterRegion::Pelvis: return 0.0028f;
+            case CharacterRegion::LeftUpperArm:
+            case CharacterRegion::RightUpperArm: return 0.0003f;
+            case CharacterRegion::LeftForearm:
+            case CharacterRegion::RightForearm: return 0.0f;
+            case CharacterRegion::LeftHand:
+            case CharacterRegion::RightHand:
+            case CharacterRegion::LeftThumb:
+            case CharacterRegion::LeftIndexFinger:
+            case CharacterRegion::LeftMiddleFinger:
+            case CharacterRegion::LeftRingFinger:
+            case CharacterRegion::LeftLittleFinger:
+            case CharacterRegion::RightThumb:
+            case CharacterRegion::RightIndexFinger:
+            case CharacterRegion::RightMiddleFinger:
+            case CharacterRegion::RightRingFinger:
+            case CharacterRegion::RightLittleFinger: return 0.0f;
+            case CharacterRegion::LeftThigh:
+            case CharacterRegion::RightThigh: return 0.0f;
+            case CharacterRegion::LeftLowerLeg:
+            case CharacterRegion::RightLowerLeg: return 0.0026f;
+            case CharacterRegion::LeftFoot:
+            case CharacterRegion::RightFoot: return 0.0010f;
+            case CharacterRegion::LeftFootToes:
+            case CharacterRegion::RightFootToes: return 0.0004f;
+            case CharacterRegion::Count: break;
+        }
+        return 0.0015f;
+    };
+    return 0.0015f + baseline(region) + 0.0030f * factor +
+           0.060f * combined * factor;
+}
+
+float FatDistribution::superficialThickness(CharacterRegion region,
+                                             bool left) const {
+    return sideThickness(region, left) *
+           (0.55f + 0.45f * clamp01(superficialFraction));
+}
+
+float FatDistribution::deepThickness(CharacterRegion region, bool left) const {
+    return sideThickness(region, left) * clamp01(deepSubcutaneous) *
+           (0.45f + 0.65f * (1.0f - clamp01(superficialFraction)));
+}
+
+float FatDistribution::septaDensityFor(CharacterRegion region) const {
+    return clamp01(septaDensity) *
+           (0.55f + 0.45f * clamp01(regionFactor(region)));
 }
 
 float FatDistribution::sideThickness(CharacterRegion region, bool left) const {

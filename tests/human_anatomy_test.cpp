@@ -2661,7 +2661,8 @@ static void testGroupedCompositionAndGpuModel() {
             if (p.region == CharacterRegion::LeftEye) ++leftEye;
             if (p.region == CharacterRegion::RightEye) ++rightEye;
         }
-        if (p.style == CharacterMaterialStyle::SkinEpidermis &&
+        if (p.layer == AnatomicalLayer::SkinEpidermis &&
+            p.style == CharacterMaterialStyle::SkinEpidermis &&
             (p.region == CharacterRegion::Thorax ||
              p.region == CharacterRegion::Abdomen ||
              p.region == CharacterRegion::Pelvis ||

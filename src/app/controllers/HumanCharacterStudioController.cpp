@@ -692,6 +692,71 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
         cutaway.surfaceGroup = CharacterSurfaceGroupId::kSkullBone;
         cutaway.subtractive = true;
         visible.push_back(cutaway);
+    } else if (mode == CharacterVisualizationMode::SkinCrossSection) {
+        struct CutSpec {
+            CharacterMaterialStyle style;
+            AnatomicalLayer layer;
+            uint32_t group;
+            CharacterBoneId bone;
+            CharacterRegion region;
+        };
+        const CutSpec cuts[] = {
+            {CharacterMaterialStyle::SkinEpidermis,
+             AnatomicalLayer::SkinEpidermis, CharacterSurfaceGroupId::kSkinBody,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinDermis,
+             AnatomicalLayer::SkinDermis, CharacterSurfaceGroupId::kSkinDermis,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinDermis,
+             AnatomicalLayer::SkinDermisPapillary,
+             CharacterSurfaceGroupId::kDermisPapillary,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinDermis,
+             AnatomicalLayer::SkinDermisReticular,
+             CharacterSurfaceGroupId::kDermisReticular,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinEpidermis,
+             AnatomicalLayer::EpidermisBasale,
+             CharacterSurfaceGroupId::kEpidermisStrata,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinEpidermis,
+             AnatomicalLayer::EpidermisSpinosum,
+             CharacterSurfaceGroupId::kEpidermisStrata,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinEpidermis,
+             AnatomicalLayer::EpidermisGranulosum,
+             CharacterSurfaceGroupId::kEpidermisStrata,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::SkinEpidermis,
+             AnatomicalLayer::EpidermisCorneum,
+             CharacterSurfaceGroupId::kEpidermisStrata,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::Fat, AnatomicalLayer::SubcutaneousFat,
+             CharacterSurfaceGroupId::kSubcutaneousFat,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::Fat,
+             AnatomicalLayer::DeepSubcutaneousFat,
+             CharacterSurfaceGroupId::kDeepSubcutaneousFat,
+             CharacterBoneId::Chest, CharacterRegion::Thorax},
+            {CharacterMaterialStyle::Fascia, AnatomicalLayer::AdiposeSeptum,
+             CharacterSurfaceGroupId::kAdiposeSeptum,
+             CharacterBoneId::Chest, CharacterRegion::Thorax}};
+        for (const CutSpec& spec : cuts) {
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::Ellipsoid;
+            cutaway.center = {0.0f, 1.155f * statureScale,
+                              0.130f * statureScale};
+            cutaway.radii = {0.125f * statureScale, 0.130f * statureScale,
+                             0.100f * statureScale};
+            cutaway.style = spec.style;
+            cutaway.layer = spec.layer;
+            cutaway.bone = spec.bone;
+            cutaway.region = spec.region;
+            cutaway.blendRadius = 0.0018f;
+            cutaway.surfaceGroup = spec.group;
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
     }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
@@ -926,6 +991,19 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
             if (!character_.setAnatomyProfile(editProfile_, &profileError,
                                               kAllCharacterRegionsMask)) {
                 std::cerr << "[HumanCharacter] profile override failed: "
+                          << profileError << std::endl;
+            }
+        }
+    }
+    if (const char* bodyTypeEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
+        BodyTypePreset preset = BodyTypePreset::Average;
+        if (bodyTypePresetFromKey(bodyTypeEnv, preset)) {
+            editProfile_.applyBodyType(preset);
+            std::string profileError;
+            if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                              kAllCharacterRegionsMask)) {
+                std::cerr << "[HumanCharacter] body-type override failed: "
                           << profileError << std::endl;
             }
         }
@@ -3972,6 +4050,11 @@ bool HumanCharacterStudioController::setVisualizationMode(
     if (static_cast<uint32_t>(mode) >= kCharacterVisualizationModeCount)
         return false;
     editProfile_.visualizationMode = mode;
+    // Ensure mode-selected newly appended anatomical layers are visible even
+    // when the loaded scene profile carries a legacy pre-Task-13 layer mask.
+    editProfile_.visibleLayerMask =
+        (editProfile_.visibleLayerMask |
+         characterVisualizationLayerMask(mode)) & kAllAnatomicalLayersMask;
     return commitAnatomyEdit(0);
 }
 

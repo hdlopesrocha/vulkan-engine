@@ -1,0 +1,440 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Skin, Subcutaneous Fat and Integumentary System Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Human Skin, Subcutaneous Fat and Integumentary System Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Repository investigation and dependency status}
+\label{sec:investigation}
+
+The implementation started from the actual committed repository state
+(\code{7cfa88d5}, Task 12) rather than from queued report assumptions. Task 11
+had delivered 358 muscles and Task 12 had expanded the connective system to
+150 tendons and 282 fascia/ligament structures. The skeletal foundation remains
+the calibrated 1.75\,m analytic-SDF skeleton with 237 stable bone IDs; the
+queued Tasks 02--10 skeletal reconstructions were not implemented in this
+repository, and the untracked \fpath{docs/human_skeletal_anatomy_complete_audit.tex}
+was preserved untouched.
+
+Before Task 13 the integumentary foundation had 21 anatomical layers:
+subcutaneous and visceral fat, epidermis and dermis, facial fat/cartilage,
+nails, hair, teeth and brain/dental layers. Skin had a single epidermis and a
+single dermis, fat had no independent deep subcutaneous layer or fibrous
+septa, there were no dermis papillary/reticular or epidermal stratum layers,
+and no regional skin-appendage descriptors. Body composition affected
+superficial fat through regional thickness factors but did not explicitly
+distribute fat between superficial and deep compartments or organise septa.
+The 21-layer foundation was retained and ten new layers were appended without
+moving existing layer indices or breaking the 212-word v2 skin GPU sidecar.
+
+\paragraph{Starting gaps addressed.}
+(i) Superficial and deep subcutaneous adipose were separated into independent
+geometry layers with regional compartments, fascia boundaries, septa
+orientation/density and compression metadata; (ii) dermis was split into
+papillary and reticular structural layers; (iii) epidermis was split into
+basale, spinosum, granulosum, lucidum and corneum strata with thick-skin
+palm/sole lucidum; (iv) regional hair-follicle, sebaceous, eccrine, apocrine
+and nail bed/fold appendage descriptors were added with density, depth,
+orientation and hair-bearing status; (v) body composition gained explicit
+superficial/deep, septal and appendage controls with deterministic presets and
+JSON/hash coverage; (vi) eight integumentary inspection modes and a per-layer
+cross-section cutaway were added; and (vii) new automated contract/benchmark
+tests and Maximum-quality Vulkan captures were produced.
+
+\section{Complete integumentary tissue inventory}
+\label{sec:inventory}
+
+\subsection{Anatomical layers}
+
+The layer enum now has \textbf{31} anatomical layers (original 21 unchanged,
+plus 10 Task 13 layers):
+
+\begin{longtable}{p{4.1cm}p{4.6cm}p{5.6cm}}
+\toprule
+Layer enum & Stable key & Role / geometry \\
+\midrule
+\code{DeepSubcutaneousFat} & \code{layer.fat.deep.subcutaneous} & Independent deep adipose compartments beneath superficial fat, with regional thickness, fascia relation and pose/soft-tissue deformation. \\
+\code{AdiposeSeptum} & \code{layer.fat.septum} & Fibrous septa strips spanning superficial-to-deep adipose boundaries. \\
+\code{SkinDermisPapillary} & \code{layer.skin.dermis.papillary} & Nested papillary dermis shell beneath the epidermis. \\
+\code{SkinDermisReticular} & \code{layer.skin.dermis.reticular} & Nested reticular dermis shell deeper than papillary dermis. \\
+\code{EpidermisBasale} & \code{layer.skin.epidermis.basale} & Basal epidermal stratum shell. \\
+\code{EpidermisSpinosum} & \code{layer.skin.epidermis.spinosum} & Spinous epidermal stratum shell. \\
+\code{EpidermisGranulosum} & \code{layer.skin.epidermis.granulosum} & Granular epidermal stratum shell. \\
+\code{EpidermisLucidum} & \code{layer.skin.epidermis.lucidum} & Lucid thick-skin stratum, present on palms/soles. \\
+\code{EpidermisCorneum} & \code{layer.skin.epidermis.corneum} & Outer cornified epidermal stratum shell. \\
+\code{SkinAppendage} & \code{layer.skin.appendage} & Regional hair-follicle, sebaceous, eccrine, apocrine and nail bed/fold descriptor geometry. \\
+\bottomrule
+\end{longtable}
+
+The original \code{SkinEpidermis} remains the complete external epidermal
+surface; the new stratum layers are nested structural shells for
+layer-isolated inspection and deformation, not a replacement mesh. Material
+mapping routes the new layers to the existing \code{SkinEpidermis},
+\code{SkinDermis}, \code{Fat}, \code{Fascia} and \code{Hair} material styles,
+so the procedural skin-material v2 sidecar layout (212 words / 3,392\,B) is
+unchanged.
+
+\subsection{Adipose compartments and skin appendages}
+
+\code{AdiposeCompartmentCatalogue::createDefaultHuman()} defines \textbf{33}
+independently described adipose compartments: scalp, facial malar, buccal,
+chin, anterior/posterior neck, left/right breast, anterior/posterior thorax,
+anterior abdomen, left/right flank, lumbar, left/right gluteal, hip, and
+bilateral upper arm, forearm, hand, thigh, knee, lower leg, ankle and foot
+compartments. Each record carries \code{superficialFactor},
+\code{deepFactor}, \code{septaDensity}, \code{septaOrientationDeg},
+\code{compressionResponse}, \code{boundaries} and \code{associatedFascia}
+references (for example \code{pectoral_fascia}, \code{rectus_sheath},
+\code{gluteal_fascia}, \code{iliotibial_tract}, \code{crural_fascia},
+\code{plantar_aponeurosis}), and is validated for uniqueness and ranges.
+
+\code{SkinAppendageCatalogue::createDefaultHuman()} defines \textbf{42}
+regional descriptors in six classes (\code{HairFollicle},
+\code{SebaceousGland}, \code{EccrineSweatGland}, \code{ApocrineSweatGland},
+\code{NailBed}, \code{NailFold}). The distribution is deliberately
+non-uniform: dense terminal scalp hair (\code{180/cm^2}, deep dermal
+follicles), lower-density facial/body/limb vellus and terminal hair, hairless
+palms and soles with very high eccrine density (\code{620/cm^2} palmar,
+\code{540/cm^2} plantar), high sebaceous face/scalp density, deep axillary and
+inguinal apocrine glands (\code{>2 mm} dermal depth), and paired hand/foot
+nail-bed and nail-fold descriptors. Every record stores region, side,
+density, depth, size, orientation, hair-bearing flag and description; side
+mirroring and palm/sole hairlessness are explicitly represented.
+
+\section{Adipose anatomy, body composition and regional distribution}
+\label{sec:adipose}
+
+\paragraph{Superficial versus deep distribution.}
+\code{FatDistribution} now carries \code{deepSubcutaneous} (default 0.45),
+\code{superficialFraction} (0.65) and \code{septaDensity} (0.50). The builder
+emits the existing superficial \code{SubcutaneousFat} layer plus independent
+\code{DeepSubcutaneousFat} primitives for the neck, thorax, abdomen, pelvis,
+head/scalp/face/chin, bilateral upper arm, forearm, hand, thigh, knee, lower
+leg, ankle and foot. Their thickness uses \code{FatDistribution::deepThickness}
+and \code{superficialThickness}, scaled by regional factors and the body
+composition controls; the superficial envelope remains the outer contour while
+deep compartments compress/vary inside it. \code{AdiposeSeptum} strips are
+generated for every populated compartment using the compartment's septa
+orientation and density blended with the global \code{septaDensity}; the
+measured default full-body build emits 31 deep-adipose primitives and 66
+septum primitives.
+
+\paragraph{Regional thickness.}
+\code{FatDistribution::regionThickness()} combines a regional anatomical
+baseline (thin facial/scalp/digit layers, thicker abdominal/gluteal/pelvic
+depots) with the user-controlled regional factors and overall subcutaneous
+volume. Default regional values include visibly distinct facial, abdominal
+and gluteal thicknesses; the test verifies abdomen and gluteal/pelvic
+thickness relative to thin facial skin. Regional body-type presets map
+overall body fat to regional superficial/deep/septa controls rather than
+uniformly scaling one shell.
+
+\paragraph{Body-composition controls and determinism.}
+The Studio Fat Distribution section exposes all regional fields, overall body
+fat, subcutaneous, visceral, facial, deep subcutaneous, superficial fraction
+and septa density. \code{FatDistribution::applyPreset()} deterministically
+sets regional fat fields and derives deep/superficial/septa proportions for
+VeryLean, Athletic, Muscular, Average, Overweight, Obese, NaturallyBroad and
+NaturallyNarrow presets. Changes to fat distribution do not scale bone or
+muscle primitive geometry (verified by the CPU contract test); silhouette
+expansion was measured regionally for abdominal and thigh skin/adipose layers
+between lean and obese presets. New controls serialize under \code{fat} and
+\code{skin}, round-trip through JSON and participate in
+\code{CharacterAnatomyProfile::contentHash()}. For headless comparisons a
+\code{VULKAN_HUMAN_ANATOMY_BODY_TYPE} preset override was added.
+
+\section{Dermis, epidermis and skin surface continuity}
+\label{sec:skin}
+
+\paragraph{Dermis.}
+The dermis remains a distinct structural layer beneath the epidermis. In
+\code{CharacterAnatomyBuilder} the nested dermis shell is accompanied by
+\code{SkinDermisPapillary} and \code{SkinDermisReticular} layers under the
+existing \code{SkinDermis} connectivity domain. \code{SkinParameters} adds
+\code{papillaryDermisFraction} (0.25) and helpers
+\code{papillaryDermisMm(region)} / \code{reticularDermisMm(region)} that
+partition the regional dermal thickness; both layers follow the same
+bone/pose delta, muscle-skin contour adaptation and soft-tissue compliance
+paths as the epidermis and dermis.
+
+\paragraph{Epidermal strata and thick/thin skin.}
+\code{SkinParameters} adds fractions for basale (0.13), spinosum (0.42),
+granulosum (0.10) and corneum (0.35), plus \code{lucidumThicknessMm}
+(0.012) and \code{stratumThicknessMm(region, stratum 0..4)}. Palms, soles,
+finger and toe regions are treated as thick skin and receive a lucidum layer;
+non-glabrous skin returns zero lucidum thickness. The builder emits nested
+basale/spinosum/granulosum/corneum stratum shells on every skin sweep and
+lucidum geometry on the palms/soles; the measured default build contains 52
+epidermal-stratum primitives including the lucidum pads. The params
+serialize, round-trip and hash with the rest of the profile.
+
+\paragraph{Surface continuity and landmarks.}
+The existing calibrated torso, neck and limb superellipse lofts, facial
+anatomy (open eyes, eyelids, nostrils, lips, ears, oral/nasal cavities), hands
+and feet remain the complete external skin surface. The new layers are nested
+inside that surface and inherit its anatomical landmarks, openings, blends
+and silhouette, including brow/orbital, nose/cheek/chin, jawline, clavicles,
+deltoid, pectoral/abdominal, elbow/wrist, hip, knee, Achilles and hand/foot
+landmarks. Rest and pose self-intersection diagnostics were re-run after the
+regional thickness and deep-layer additions; all pose presets remain free of
+severe surface intersections, and adjacent skin regions remain one
+connectivity domain.
+
+\paragraph{Appendage geometry.}
+The builder samples the actual generated skin surfaces (swept torso/limb
+lofts and facial/hand/foot skin primitives) to place \code{SkinAppendage}
+primitives on the regional surface rather than at arbitrary anchors. Hair
+follicles emit \code{Hair}-style tapered capsule shafts along the local
+surface normal with catalogue orientation drift, regional count and length
+scaled by the density control; sebaceous and apocrine glands emit
+\code{Fat}-style dermal ellipsoid domes; eccrine glands emit
+\code{SkinDermis}-style ellipsoids; and nail bed/fold descriptors emit
+dermal plates and proximal fold strips tied to the existing curved nail
+plates/cuticles (five digits per hand/foot descriptor). Density controls
+(hair, sebaceous, eccrine, apocrine) scale the emitted representation and
+are exposed in the Studio Skin Editor. These are stylised anatomical
+foundation descriptors for future individual hair/gland instancing, not a
+claim of per-follicle density-count geometry or exact microscopic scale.
+
+\section{Deformation, mechanics and tissue continuity}
+\label{sec:deformation}
+
+All new layers are built in the same calibrated 1.75\,m character space and
+bound to the same 237-bone skeleton and region IDs as the existing anatomy.
+They pass through bone rest/pose deltas, joint-fold generation, muscle
+activation skin contours, resting muscle-skin adaptation, breathing/heartbeat
+modulation and the biomechanical soft-tissue compliance path (extended to
+deep fat, septa, dermis sublayers, epidermal strata and appendages).
+Articulated pose tests verify finite primitives, stable counts for the new
+layers, retained joint-fold skin additions and no severe intersections.
+Adipose and skin layers remain deterministic kinematic/SDF soft-tissue
+approximations; no full FEM or fluid simulation is introduced.
+
+\section{SDF, rendering and material separation}
+\label{sec:sdf}
+
+The system remains analytic SDF-first: all tissue geometry is expressed as
+capsules, ellipsoids, rounded boxes and superellipse swept lofts in the
+existing \code{CharacterSdfModel} shared CPU/GPU evaluator. No Marching
+Cubes, QEF, Surface Nets, Dual Contouring or triangle-mesh shell replaces the
+hierarchy. Conservative 1-Lipschitz evaluation, tetrahedral normals, smooth
+union per \code{(layer, style, surfaceGroup)} domain and hard minima across
+layers are inherited; the packed GPU word path and v2 skin sidecar remain
+compatible. New surface connectivity groups
+\code{kDeepSubcutaneousFat=36}, \code{kAdiposeSeptum=37},
+\code{kDermisPapillary=38}, \code{kDermisReticular=39},
+\code{kEpidermisStrata=40} and \code{kSkinAppendage=41} prevent cross-domain
+merging.
+
+The Studio skin-editor controls and existing material style mapping separate
+geometry from appearance: epidermal/strata use the procedural epidermis
+material, papillary/reticular dermis and dermal glands use dermis, superficial
+and deep adipose use fat, septa use fascia and hair follicles use hair. The
+procedural skin material sidecar (pore/micro-normal/melanin/roughness/SSS
+parameters, 36 regional texture words and 20 nail frames) is unchanged and
+continues to receive the same skin profile.
+
+\section{Visualization and inspection interface}
+\label{sec:visualization}
+
+Eight modes were appended to the visualization catalogue, bringing the total
+to \textbf{62}: \code{superficial-adipose},
+\code{deep-adipose}, \code{dermis-layers}, \code{epidermis-layers},
+\code{skin-appendages}, \code{adipose-only}, \code{skin-only} and
+\code{skin-cross-section}. Existing \code{Complete}, \code{Skin}, \code{Fat},
+\code{Facial}, \code{Hand}, \code{Foot}, skin-inspection, muscular and
+connective modes are preserved. \code{SkinCrossSection} adds per-layer
+controller cutaway primitives over an abdominal window so the epidermis,
+dermis, epidermal strata, superficial/deep adipose and septa layers can be
+inspected in section; \code{AdiposeOnly} and \code{SkinOnly} provide
+tissue-isolated views, and \code{SuperficialAdipose}/\code{DeepAdipose}
+separate the adipose compartments. The cross-section mask intentionally
+excludes the full muscle/fascia catalogues to keep the close-up GPU field
+responsive on integrated hardware; complete body/layer modes still show
+them. Layer toggles, region visibility, body-type
+presets and the Studio sliders remain available for individual tissue
+selection and adjustable adipose distribution.
+
+\section{Automated validation and measured CPU performance}
+\label{sec:validation}
+
+\code{tests/human_integumentary_system_test.cpp} (runner
+\code{scripts/test_human_integumentary_system.sh}) passes \textbf{33 checks,
+0 failures}: adipose and appendage catalogue validity/uniqueness/coverage,
+six appendage classes and regional density/depth distinctions, 31-layer schema
+and keys, 62-mode layer masks, default/edited control serialization and hash,
+thick/thin epidermal and papillary/reticular dermal partition, deterministic
+body-type presets, finite builder geometry, all 13 integumentary/adipose layer
+presences, appendage regional coverage, regional silhouette expansion without
+bone/muscle scaling, articulated pose stability, SDF/Lipschitz/CPU-GPU packed
+parity and memory budget.
+
+Measured CPU results from
+\fpath{logs/human-integumentary-system/human_integumentary_system_test.log}
+(final run values are recorded in the log; representative values):
+\begin{itemize}
+\item total full-body posed primitives: 3,293;
+\item integumentary/adipose subset: 693 primitives (31 deep fat, 66 septa,
+  12 papillary dermis, 12 reticular dermis, 52 epidermal-stratum primitives,
+  102 appendage primitives, plus superficial fat/epidermis/dermis);
+\item integumentary/adipose packed SDF field: 15,123 vec4 = 241,968\,B;
+\item complete posed anatomy field: 76,661 vec4 = 1,226,576\,B (within the
+  262,144-vec4 / 4\,MiB capacity);
+\item full \code{buildAll}: about 8.5\,ms average; integumentary model build
+  about 0.39\,ms; GPU word pack about 0.02\,ms; deformer posed update about
+  9.6\,ms; integumentary SDF query about 21.9\,$\mu$s (host-clock sensitive).
+\end{itemize}
+The existing suites were updated/re-run for the expanded layer/mode/word
+inventory: \code{human_anatomy_test} (2,638 checks), \code{human_skeleton_cranial_anatomy_test} (590 checks), \code{human_muscular_system_test} (36
+checks), \code{human_connective_tissue_test} (26 checks) and
+\code{human_anatomy_validation_test} (1,147 checks) all pass in the final
+verification batch. The debug build has no new compiler warnings; the only
+warning is the pre-existing unrelated \code{OutfitRuntime.cpp} shadow warning.
+
+\paragraph{GPU validation.}
+Maximum-quality (\code{VULKAN_GRAPHICS_QUALITY=maximum}) headless Vulkan
+runs produced \textbf{107 PNG frames across 27 capture groups} under
+\fpath{logs/human-integumentary-system/captures/} with zero validation
+errors/messages reported in any final render log. Engine-reported
+\code{lastRender} submission times across 90 recorded frames: median
+5.19\,ms, mean 5.00\,ms, minimum 2.04\,ms, maximum 7.89\,ms (host-clock and
+GPU-load sensitive; per-group logs are stored beside each capture directory).
+The runs use the same custom 1.75\,m character, Maximum graphics preset,
+studio lighting, 1280x720 output and validation cameras.
+
+\section{Visual evidence (actual Maximum-quality Vulkan renders)}
+\label{sec:evidence}
+
+All PNGs were rendered by the real Vulkan Engine validation harness and are
+stored under \fpath{logs/human-integumentary-system/captures/}. Exact frame
+indices are listed in each group's directory; representative paths:
+\begin{itemize}
+\item Complete skin anterior/posterior/lateral/three-quarter and face:
+  \fpath{logs/human-integumentary-system/captures/complete_skin/frame_000000.png}..\fpath{frame_000005.png};
+\item Skin-only full body, face/neck and hands/feet, plus complete hands/feet with nails:
+  \fpath{logs/human-integumentary-system/captures/skin_only/frame_000000.png}..\fpath{frame_000005.png},
+  \fpath{logs/human-integumentary-system/captures/face_neck_skin/frame_000000.png}..\fpath{frame_000005.png},
+  \fpath{logs/human-integumentary-system/captures/hands_feet_skin/frame_000000.png}..\fpath{frame_000005.png},
+  \fpath{logs/human-integumentary-system/captures/hands_feet_complete/frame_000000.png}..\fpath{frame_000003.png};
+\item Appendages, superficial adipose, deep adipose and adipose-only:
+  \fpath{logs/human-integumentary-system/captures/skin_appendages/frame_000000.png}..\fpath{frame_000006.png},
+  \fpath{logs/human-integumentary-system/captures/superficial_adipose/frame_000000.png}..\fpath{frame_000007.png},
+  \fpath{logs/human-integumentary-system/captures/deep_adipose/frame_000000.png}..\fpath{frame_000006.png},
+  \fpath{logs/human-integumentary-system/captures/adipose_only/frame_000000.png}..\fpath{frame_000005.png};
+\item Dermis/epidermal strata and cross-section cutaway:
+  \fpath{logs/human-integumentary-system/captures/dermis_layers/frame_000000.png}..\fpath{frame_000004.png},
+  \fpath{logs/human-integumentary-system/captures/epidermis_layers/frame_000000.png}..\fpath{frame_000005.png},
+  \fpath{logs/human-integumentary-system/captures/skin_cross_section/frame_000000.png}..\fpath{frame_000003.png};
+\item Body-composition presets (lean/average/obese, plus obese adipose):
+  \fpath{logs/human-integumentary-system/captures/body_very_lean/},
+  \fpath{logs/human-integumentary-system/captures/body_average/},
+  \fpath{logs/human-integumentary-system/captures/body_obese/},
+  \fpath{logs/human-integumentary-system/captures/body_obese_adipose/},
+  \fpath{logs/human-integumentary-system/captures/body_obese_adipose_deep/};
+\item Articulated poses:
+  \fpath{logs/human-integumentary-system/captures/pose_squat/},
+  \fpath{logs/human-integumentary-system/captures/pose_forward_bend/},
+  \fpath{logs/human-integumentary-system/captures/pose_shoulder_abduction/};
+\item Continuity transition sequence (skeleton, deep muscles, muscles,
+  connective, adipose, skin, complete):
+  \fpath{logs/human-integumentary-system/captures/transition_skeleton/frame_000000.png}
+  through \fpath{logs/human-integumentary-system/captures/transition_complete/frame_000000.png}.
+\end{itemize}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/complete_skin/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/skin_only/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/superficial_adipose/frame_000004.png}
+\caption{Maximum-quality Vulkan renders: complete skin, skin-only surface and
+superficial subcutaneous adipose (same character/scale/camera framing).}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/deep_adipose/frame_000004.png}
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/skin_cross_section/frame_000002.png}
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/skin_appendages/frame_000002.png}
+\caption{Deep adipose compartment view, abdominal skin/adipose cross-section
+cutaway and regional skin-appendage layer.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/body_very_lean/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/body_average/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-integumentary-system/captures/body_obese/frame_000000.png}
+\caption{Deterministic body-composition presets under identical camera and
+lighting: very lean, average and obese.}
+\end{figure}
+
+\section{Anatomical quality matrix and honest limitations}
+\label{sec:quality}
+
+\begin{tabularx}{\textwidth}{Y l Y}
+\toprule
+Requirement & Status & Evidence / limitation \\
+\midrule
+Superficial/deep adipose & Implemented & Separate layers, regional deep compartments (head/neck/trunk/pelvis/limbs/extremities), superficial/deep controls and deterministic presets. \\
+Adipose compartments & Implemented & 33 regional left/right/midline compartments with superficial/deep factor, septa, orientation, compression and fascia boundaries. \\
+Fibrous septa & Implemented & 66 septum primitives in default build; catalogue metadata and global septa density control; approximated planar strips, not microscopic collagen networks. \\
+Dermis & Implemented & Papillary/reticular layers, regional partition helpers, nested dermis shells, deformation and material separation. \\
+Epidermis & Implemented & Basale/spinosum/granulosum/corneum shells plus lucidum on thick palms/soles; regional thickness helpers validated. \\
+Appendages & Implemented foundations & 42 regional follicle/gland/nail descriptors, 102 surface-placed representative primitives (hair shafts, gland domes, nail beds/folds); density/size controls, not per-follicle instanced grooming. \\
+Skin surface continuity & Preserved/validated & Existing anatomical surface/landmarks/openings retained; nested layers conform; intersection and pose suites pass. \\
+Deformation & Implemented kinematic & Bone deltas, muscle contours, joint folds, breathing/heartbeat and soft-tissue compliance; no full FEM/contact solver. \\
+SDF/render & Preserved & Analytic SDFs, conservative Lipschitz, CPU/GPU packed parity, 4 MiB budget; no mesh extraction. \\
+Materials & Implemented & Layer/style mapping, procedural skin v2 sidecar unchanged; no missing geometry masked by textures. \\
+Visualization & Implemented & 8 new modes (62 total), layer-by-layer isolation, appendages, cross-section cutaway and body-type comparisons. \\
+Tests/screenshots & Actual & 33 new CPU checks; existing suites updated/re-run; Maximum Vulkan captures with zero validation errors. \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Honest limitations.}
+(1) The body remains the calibrated stylised analytic-SDF character (the
+queued skeletal Tasks 02--10 were not present in the repository); the
+integumentary system conforms to that actual model. (2) Adipose compartments,
+septa and appendage descriptors are deterministic anatomical approximations,
+not clinical CT/MRI segmentations or microscopic collagen/histology. (3)
+Appendage geometry emits representative regional descriptor primitives driven
+by density controls; individual follicular/gland instancing and hair-strand
+grooming are explicitly out of scope for this foundation. (4) Dermis/epidermis
+strata are nested solid SDF shells for structural distinction and
+layer-isolated rendering, not a full histological simulation. (5) Deformation
+is analytic kinematic/soft-tissue compliance, not nonlinear finite-element
+contact mechanics. (6) Combined-field capacity is 4\,MiB; the complete posed
+model uses about 1.17\,MiB (76,661 vec4 words), leaving headroom for later
+tasks.
+
+\end{document}

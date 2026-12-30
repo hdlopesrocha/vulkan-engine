@@ -316,6 +316,16 @@ void SkinParameters::sanitize() {
     macroColourVariation = clampFinite(macroColourVariation, 0.0f, 1.0f, 0.45f);
     follicleIntensity = clampFinite(follicleIntensity, 0.0f, 1.0f, 0.40f);
     freckleIntensity = clampFinite(freckleIntensity, 0.0f, 1.0f, 0.25f);
+    stratumBasaleFraction = clampFinite(stratumBasaleFraction, 0.02f, 0.6f, 0.13f);
+    stratumSpinosumFraction = clampFinite(stratumSpinosumFraction, 0.10f, 0.8f, 0.42f);
+    stratumGranulosumFraction = clampFinite(stratumGranulosumFraction, 0.02f, 0.4f, 0.10f);
+    stratumCorneumFraction = clampFinite(stratumCorneumFraction, 0.05f, 0.8f, 0.35f);
+    lucidumThicknessMm = clampFinite(lucidumThicknessMm, 0.0f, 0.10f, 0.012f);
+    papillaryDermisFraction = clampFinite(papillaryDermisFraction, 0.05f, 0.8f, 0.25f);
+    hairFollicleDensity = clampFinite(hairFollicleDensity, 0.0f, 1.0f, 0.55f);
+    sebaceousGlandDensity = clampFinite(sebaceousGlandDensity, 0.0f, 1.0f, 0.45f);
+    eccrineGlandDensity = clampFinite(eccrineGlandDensity, 0.0f, 1.0f, 0.55f);
+    apocrineGlandDensity = clampFinite(apocrineGlandDensity, 0.0f, 1.0f, 0.22f);
     for (SkinRegionModifiers& m : region) m.sanitize();
 }
 
@@ -336,7 +346,17 @@ bool SkinParameters::valid() const {
         !eq(copy.fineDetailScale, fineDetailScale) ||
         !eq(copy.macroColourVariation, macroColourVariation) ||
         !eq(copy.follicleIntensity, follicleIntensity) ||
-        !eq(copy.freckleIntensity, freckleIntensity))
+        !eq(copy.freckleIntensity, freckleIntensity) ||
+        !eq(copy.stratumBasaleFraction, stratumBasaleFraction) ||
+        !eq(copy.stratumSpinosumFraction, stratumSpinosumFraction) ||
+        !eq(copy.stratumGranulosumFraction, stratumGranulosumFraction) ||
+        !eq(copy.stratumCorneumFraction, stratumCorneumFraction) ||
+        !eq(copy.lucidumThicknessMm, lucidumThicknessMm) ||
+        !eq(copy.papillaryDermisFraction, papillaryDermisFraction) ||
+        !eq(copy.hairFollicleDensity, hairFollicleDensity) ||
+        !eq(copy.sebaceousGlandDensity, sebaceousGlandDensity) ||
+        !eq(copy.eccrineGlandDensity, eccrineGlandDensity) ||
+        !eq(copy.apocrineGlandDensity, apocrineGlandDensity))
         return false;
     for (size_t i = 0; i < region.size(); ++i) {
         const SkinRegionModifiers& a = region[i];
@@ -533,6 +553,36 @@ float SkinParameters::wrinkleDepthAt(CharacterRegion regionId,
                                      postureStrain);
     const float regionWrinkleValue = regionWrinkle(regionId);
     return field * regionWrinkleValue * 0.0012f;  // metres
+}
+
+float SkinParameters::stratumThicknessMm(CharacterRegion r,
+                                          uint32_t stratum) const {
+    const float sum = std::max(stratumBasaleFraction + stratumSpinosumFraction +
+                               stratumGranulosumFraction + stratumCorneumFraction,
+                               0.05f);
+    const bool thickSkin = r == CharacterRegion::LeftHand ||
+        r == CharacterRegion::RightHand || r == CharacterRegion::LeftFoot ||
+        r == CharacterRegion::RightFoot || r == CharacterRegion::LeftFootToes ||
+        r == CharacterRegion::RightFootToes;
+    float fraction = 0.0f;
+    if (stratum == 0u) fraction = stratumBasaleFraction / sum;
+    else if (stratum == 1u) fraction = stratumSpinosumFraction / sum;
+    else if (stratum == 2u) fraction = stratumGranulosumFraction / sum;
+    else if (stratum == 4u) fraction = stratumCorneumFraction / sum;
+    const float scale = regionThicknessScale(r);
+    if (stratum == 3u)
+        return thickSkin ? lucidumThicknessMm * scale : 0.0f;
+    return epidermisThicknessMm * scale * fraction;
+}
+
+float SkinParameters::papillaryDermisMm(CharacterRegion r) const {
+    return dermisThicknessMm * regionThicknessScale(r) *
+           std::clamp(papillaryDermisFraction, 0.05f, 0.80f);
+}
+
+float SkinParameters::reticularDermisMm(CharacterRegion r) const {
+    return dermisThicknessMm * regionThicknessScale(r) *
+           (1.0f - std::clamp(papillaryDermisFraction, 0.05f, 0.80f));
 }
 
 float SkinParameters::totalThicknessMm(CharacterRegion r) const {

@@ -116,14 +116,26 @@ CharacterMaterialStyle characterMaterialStyleForLayer(
             return CharacterMaterialStyle::Fascia;
         case AnatomicalLayer::LigamentCapsule:
             return CharacterMaterialStyle::Ligament;
-        case AnatomicalLayer::SubcutaneousFat:
-            return CharacterMaterialStyle::Fat;
         case AnatomicalLayer::VisceralFat:
             return CharacterMaterialStyle::VisceralFat;
         case AnatomicalLayer::SkinEpidermis:
             return CharacterMaterialStyle::SkinEpidermis;
         case AnatomicalLayer::SkinDermis:
+        case AnatomicalLayer::SkinDermisPapillary:
+        case AnatomicalLayer::SkinDermisReticular:
+        case AnatomicalLayer::SkinAppendage:
             return CharacterMaterialStyle::SkinDermis;
+        case AnatomicalLayer::SubcutaneousFat:
+        case AnatomicalLayer::DeepSubcutaneousFat:
+            return CharacterMaterialStyle::Fat;
+        case AnatomicalLayer::AdiposeSeptum:
+            return CharacterMaterialStyle::Fascia;
+        case AnatomicalLayer::EpidermisBasale:
+        case AnatomicalLayer::EpidermisSpinosum:
+        case AnatomicalLayer::EpidermisGranulosum:
+        case AnatomicalLayer::EpidermisLucidum:
+        case AnatomicalLayer::EpidermisCorneum:
+            return CharacterMaterialStyle::SkinEpidermis;
         case AnatomicalLayer::FacialFatCartilage:
             return CharacterMaterialStyle::Fat;
         case AnatomicalLayer::Eye: return CharacterMaterialStyle::EyeIris;

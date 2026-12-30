@@ -677,9 +677,9 @@ permanent dentition (optional 20-tooth primary), alveolar/gingival and
 brain/cranial structures. See `docs/specs/human-skeletal-cranial-anatomy.md`
 and `docs/human_skeleton_cranial_anatomy_upgrade.tex` for the full contract.
 
-Visualization modes appended after the 25 baseline modes (54 total; the
-integration task appends `skin-skeleton`, `skin-muscles` and
-`muscles-skeleton`):
+Visualization modes appended after the 25 baseline modes (62 total after
+Tasks 11--13; the integration task appends `skin-skeleton`, `skin-muscles`
+and `muscles-skeleton`):
 `dentition`, `dental-enamel`, `dental-dentin`, `dental-pulp`,
 `dental-cementum`, `dental-ligament`, `brain`, `skull`, `spine`, `rib-cage`,
 `shoulder-girdle`, `pelvis` and `skull-brain`. `characterVisualizationBoneAllowed`
@@ -712,9 +712,28 @@ plus 7 integration views (`brain-posterior`, `shoulder-front/back/side/three-qua
 cementum/ligament`, `brain-superior/anterior/lateral-left/right/oblique/
 in-cranial` and `brainstem-cerebellum`. Set
 `VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom` with any validation render
-command to compare profiles under identical cameras/lighting; combine with
-Task 12 appends eight connective inspection modes after the 46-mode catalogue: `Ligaments`, `Aponeuroses`, `DeepFascia`, `SuperficialFascia`, `ConnectiveTissue`, `ConnectiveAttachments`, `ConnectiveLeftRight` and `ConnectiveIsolation` (`VULKAN_HUMAN_ANATOMY_ISOLATE=<structure-id>`). `VULKAN_HUMAN_ANATOMY_MODE=<mode-key>` (or `VULKAN_HUMAN_ANATOMY_SWEEP`) for
-skeletal/dental/brain inspection captures. The dedicated CPU suite is
+command to compare profiles under identical cameras/lighting.
+Task 12 appends eight connective inspection modes after the 46-mode catalogue:
+`Ligaments`, `Aponeuroses`, `DeepFascia`, `SuperficialFascia`,
+`ConnectiveTissue`, `ConnectiveAttachments`, `ConnectiveLeftRight` and
+`ConnectiveIsolation` (`VULKAN_HUMAN_ANATOMY_ISOLATE=<structure-id>`).
+Task 13 appends eight integumentary/adipose inspection modes to reach 62:
+`SuperficialAdipose`, `DeepAdipose`, `DermisLayers`, `EpidermisLayers`,
+`SkinAppendages`, `AdiposeOnly`, `SkinOnly` and `SkinCrossSection` (the last
+adds controller-side per-layer abdominal cutaway primitives across the
+epidermis/dermis strata, superficial/deep fat and septa; the full
+muscle/fascia catalogues are intentionally omitted from this close-up mode
+to keep it responsive on integrated GPUs).
+`VULKAN_HUMAN_ANATOMY_MODE=<mode-key>` (or `VULKAN_HUMAN_ANATOMY_SWEEP`) selects
+modes for skeletal/dental/brain/connective/integumentary captures, and
+`VULKAN_HUMAN_ANATOMY_BODY_TYPE=<preset-key>` applies a deterministic body
+composition preset before rendering so regional adipose/skin comparisons use
+identical cameras, pose and lighting. The Task 13 CPU suite is
+`scripts/test_human_integumentary_system.sh`
+(`tests/human_integumentary_system_test.cpp`), covering adipose compartment
+and appendage inventories, 31-layer schema, regional thickness, dermal/epidermal
+strata, deterministic presets, deformation, SDF/Lipschitz/CPU-GPU parity and
+measured performance. The dedicated CPU suite is
 `scripts/test_human_skeleton_cranial_anatomy.sh`
 (`tests/human_skeleton_cranial_anatomy_test.cpp`), covering profile
 serialization/migration/presets, complete bone inventory/coverage,

@@ -28,6 +28,18 @@ enum class AnatomicalLayer : uint32_t {
     DentalPulp,
     DentalCementum,
     DentalLigament,
+    // Task 13 integumentary / adipose strata (appended to preserve all
+    // existing layer indices and masks).
+    DeepSubcutaneousFat,
+    AdiposeSeptum,
+    SkinDermisPapillary,
+    SkinDermisReticular,
+    EpidermisBasale,
+    EpidermisSpinosum,
+    EpidermisGranulosum,
+    EpidermisLucidum,
+    EpidermisCorneum,
+    SkinAppendage,
     Count
 };
 

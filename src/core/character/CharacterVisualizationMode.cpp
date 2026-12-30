@@ -130,6 +130,22 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
             return "connective-left-right";
         case CharacterVisualizationMode::ConnectiveIsolation:
             return "connective-isolation";
+        case CharacterVisualizationMode::SuperficialAdipose:
+            return "superficial-adipose";
+        case CharacterVisualizationMode::DeepAdipose:
+            return "deep-adipose";
+        case CharacterVisualizationMode::DermisLayers:
+            return "dermis-layers";
+        case CharacterVisualizationMode::EpidermisLayers:
+            return "epidermis-layers";
+        case CharacterVisualizationMode::SkinAppendages:
+            return "skin-appendages";
+        case CharacterVisualizationMode::AdiposeOnly:
+            return "adipose-only";
+        case CharacterVisualizationMode::SkinOnly:
+            return "skin-only";
+        case CharacterVisualizationMode::SkinCrossSection:
+            return "skin-cross-section";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -225,6 +241,22 @@ const char* characterVisualizationModeDisplayName(
             return "Connective Left/Right Comparison";
         case CharacterVisualizationMode::ConnectiveIsolation:
             return "Isolated Connective Structure";
+        case CharacterVisualizationMode::SuperficialAdipose:
+            return "Superficial Subcutaneous Adipose";
+        case CharacterVisualizationMode::DeepAdipose:
+            return "Deep Subcutaneous Adipose";
+        case CharacterVisualizationMode::DermisLayers:
+            return "Dermis Layers";
+        case CharacterVisualizationMode::EpidermisLayers:
+            return "Epidermal Strata";
+        case CharacterVisualizationMode::SkinAppendages:
+            return "Skin Appendages";
+        case CharacterVisualizationMode::AdiposeOnly:
+            return "Adipose Tissue Only";
+        case CharacterVisualizationMode::SkinOnly:
+            return "Skin Only";
+        case CharacterVisualizationMode::SkinCrossSection:
+            return "Skin and Adipose Cross-Section";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -367,6 +399,55 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
                    anatomicalLayerBit(AnatomicalLayer::FasciaSuperficial) |
                    anatomicalLayerBit(AnatomicalLayer::FasciaDeep) |
                    anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::SuperficialAdipose:
+            return anatomicalLayerBit(AnatomicalLayer::SubcutaneousFat);
+        case CharacterVisualizationMode::DeepAdipose:
+            return anatomicalLayerBit(AnatomicalLayer::DeepSubcutaneousFat) |
+                   anatomicalLayerBit(AnatomicalLayer::AdiposeSeptum);
+        case CharacterVisualizationMode::DermisLayers:
+            return anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermisPapillary) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermisReticular);
+        case CharacterVisualizationMode::EpidermisLayers:
+            return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisBasale) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisSpinosum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisGranulosum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisLucidum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisCorneum);
+        case CharacterVisualizationMode::SkinAppendages:
+            return anatomicalLayerBit(AnatomicalLayer::SkinAppendage) |
+                   anatomicalLayerBit(AnatomicalLayer::HairClothing) |
+                   anatomicalLayerBit(AnatomicalLayer::Nails);
+        case CharacterVisualizationMode::AdiposeOnly:
+            return anatomicalLayerBit(AnatomicalLayer::SubcutaneousFat) |
+                   anatomicalLayerBit(AnatomicalLayer::DeepSubcutaneousFat) |
+                   anatomicalLayerBit(AnatomicalLayer::AdiposeSeptum) |
+                   anatomicalLayerBit(AnatomicalLayer::VisceralFat) |
+                   anatomicalLayerBit(AnatomicalLayer::FacialFatCartilage);
+        case CharacterVisualizationMode::SkinOnly:
+            return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermisPapillary) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermisReticular) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisBasale) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisSpinosum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisGranulosum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisLucidum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisCorneum);
+        case CharacterVisualizationMode::SkinCrossSection:
+            return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermisPapillary) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermisReticular) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisBasale) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisSpinosum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisGranulosum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisLucidum) |
+                   anatomicalLayerBit(AnatomicalLayer::EpidermisCorneum) |
+                   anatomicalLayerBit(AnatomicalLayer::SubcutaneousFat) |
+                   anatomicalLayerBit(AnatomicalLayer::DeepSubcutaneousFat) |
+                   anatomicalLayerBit(AnatomicalLayer::AdiposeSeptum);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;

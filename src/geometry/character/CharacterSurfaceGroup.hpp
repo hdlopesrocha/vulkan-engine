@@ -15,6 +15,12 @@ struct CharacterSurfaceGroupId {
     static constexpr uint32_t kSkinDermis = 2u;
     static constexpr uint32_t kSubcutaneousFat = 3u;
     static constexpr uint32_t kVisceralFat = 4u;
+    static constexpr uint32_t kDeepSubcutaneousFat = 36u;
+    static constexpr uint32_t kAdiposeSeptum = 37u;
+    static constexpr uint32_t kDermisPapillary = 38u;
+    static constexpr uint32_t kDermisReticular = 39u;
+    static constexpr uint32_t kEpidermisStrata = 40u;
+    static constexpr uint32_t kSkinAppendage = 41u;
 
     // Facial / cranium connected structures.
     static constexpr uint32_t kMucosaLip = 5u;

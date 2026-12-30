@@ -29,6 +29,25 @@ const char* anatomicalLayerKey(AnatomicalLayer layer) {
         case AnatomicalLayer::DentalPulp: return "layer.dental.pulp";
         case AnatomicalLayer::DentalCementum: return "layer.dental.cementum";
         case AnatomicalLayer::DentalLigament: return "layer.dental.ligament";
+        case AnatomicalLayer::DeepSubcutaneousFat:
+            return "layer.fat.deep.subcutaneous";
+        case AnatomicalLayer::AdiposeSeptum: return "layer.fat.septum";
+        case AnatomicalLayer::SkinDermisPapillary:
+            return "layer.skin.dermis.papillary";
+        case AnatomicalLayer::SkinDermisReticular:
+            return "layer.skin.dermis.reticular";
+        case AnatomicalLayer::EpidermisBasale:
+            return "layer.skin.epidermis.basale";
+        case AnatomicalLayer::EpidermisSpinosum:
+            return "layer.skin.epidermis.spinosum";
+        case AnatomicalLayer::EpidermisGranulosum:
+            return "layer.skin.epidermis.granulosum";
+        case AnatomicalLayer::EpidermisLucidum:
+            return "layer.skin.epidermis.lucidum";
+        case AnatomicalLayer::EpidermisCorneum:
+            return "layer.skin.epidermis.corneum";
+        case AnatomicalLayer::SkinAppendage:
+            return "layer.skin.appendage";
         case AnatomicalLayer::Count: break;
     }
     return "layer.unknown";
@@ -58,6 +77,20 @@ const char* anatomicalLayerDisplayName(AnatomicalLayer layer) {
         case AnatomicalLayer::DentalPulp: return "Dental Pulp";
         case AnatomicalLayer::DentalCementum: return "Dental Cementum";
         case AnatomicalLayer::DentalLigament: return "Periodontal Ligament";
+        case AnatomicalLayer::DeepSubcutaneousFat:
+            return "Deep Subcutaneous Fat";
+        case AnatomicalLayer::AdiposeSeptum: return "Adipose Fibrous Septa";
+        case AnatomicalLayer::SkinDermisPapillary:
+            return "Dermis Papillary";
+        case AnatomicalLayer::SkinDermisReticular:
+            return "Dermis Reticular";
+        case AnatomicalLayer::EpidermisBasale: return "Epidermis Basale";
+        case AnatomicalLayer::EpidermisSpinosum: return "Epidermis Spinosum";
+        case AnatomicalLayer::EpidermisGranulosum:
+            return "Epidermis Granulosum";
+        case AnatomicalLayer::EpidermisLucidum: return "Epidermis Lucidum";
+        case AnatomicalLayer::EpidermisCorneum: return "Epidermis Corneum";
+        case AnatomicalLayer::SkinAppendage: return "Skin Appendages";
         case AnatomicalLayer::Count: break;
     }
     return "Unknown";
