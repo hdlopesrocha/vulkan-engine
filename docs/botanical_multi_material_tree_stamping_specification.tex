@@ -1,0 +1,1266 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\existing}{\textsc{existing}}
+\newcommand{\proposed}{\textsc{proposed}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Botanical Multi-Material Tree Stamping:\\
+Implementation Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+%=============================================================================
+\section{Scope, evidence boundary and result}
+\label{sec:scope}
+%=============================================================================
+
+This document is the read-only implementation specification for the next
+phase of botanical tree material identity: carrying the six semantic material
+slots of the Step~1 botanical material catalog into the existing live tree SDF
+stamping pipeline. It covers the trunk, branches, roots, exposed roots,
+deadwood and trunk-detail wood while preserving the current geometry contract:
+one tree geometry, one \code{MultiUnionDistanceFunction}, one conservative
+AABB, and exactly one \code{Octree::apply} per stamped tree instance. It does
+not specify or permit per-organ geometry unions, multiple octree applications
+per tree, generated triangle geometry/QEF, or runtime semantic parsing inside
+the per-node paint callback.
+
+No source, shader, asset, test, build script or existing report is modified by
+this task. The only repository file created is this document. No \code{make},
+application launch, GPU run, capture, benchmark or repository test suite was
+executed. All facts about the current implementation were checked read-only
+against the working tree at HEAD \code{dc09c49b}; both the current source and
+the three preceding botanical reports were read, with the current source
+treated as authoritative where they differ.
+
+Evidence labels:
+\begin{itemize}
+  \item \textbf{[C]} verified in the current source tree at the cited path
+        (source line numbers are approximate ranges at HEAD \code{dc09c49b}).
+  \item \textbf{[D]} design decision in this specification, not implemented.
+  \item \textbf{[E]} estimate, target or implementation-time verification
+        criterion; never a measured result.
+\end{itemize}
+
+The preceding reports are
+\fpath{docs/botanical_tree_morphology_runtime_audit.tex},
+\fpath{docs/botanical_tree_material_identity_implementation.tex} and
+\fpath{docs/botanical_semantic_material_catalog_implementation.tex}.
+The Step~1 catalog implementation already exists in
+\fpath{src/world/botanical/} and has standalone CPU tests; it has no live
+stamping consumer yet [C].
+
+%=============================================================================
+\section{Verified current implementation audit}
+\label{sec:audit}
+%=============================================================================
+
+\subsection{Exact generation-to-stamp call path}
+\label{sec:audit-callpath}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.55cm and 0.6cm,
+  box/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,
+              text width=4.15cm,inner sep=4pt},
+  arr/.style={-{Stealth[length=2.2mm]},thick}
+]
+\node[box] (gen) {\code{TreeHandler::generate()}\\calls \code{TreeGenerator::generate()}\\produces \code{nodes}, \code{roots}, \code{detailSegments}};
+\node[box,below=of gen] (seg) {\code{segments()} + \code{rootSegments()} + \code{detailSegments}\\each entry is one \code{TreeSegment};\\no material field on \code{TreeSegment}};
+\node[box,below=of seg] (geom) {\code{TreeHandler::buildGeometry(model)}\\concatenates branches + roots + details, calls \code{TreeGeometry(all, model, radiusFloor)}};
+\node[box,below=of geom] (union) {\code{TreeGeometry}: vector of \code{TaperedCapsuleDistanceFunction}\\one \code{MultiUnionDistanceFunction} over all capsule pointers\\one conservative AABB from capsule bounding spheres};
+\node[box,below=of union] (stamp) {\code{TreeHandler::applyToOctree(...)}\\one \code{octree.apply(AddSignedDistanceOperation(), geometry.sdf(),}\\\code{SimpleBrush(materialIndex), TriplanarMappingPainter(uvScale), ...)}};
+\node[box,below=of stamp] (paint) {\code{Octree::shape()} creates/materializes nodes\\\code{paintNode()} calls \code{painter.paint(*r.node, frame.cube.getCenter())}\\position-aware overload called once per painted node};
+\draw[arr] (gen) -- (seg);
+\draw[arr] (seg) -- (geom);
+\draw[arr] (geom) -- (union);
+\draw[arr] (union) -- (stamp);
+\draw[arr] (stamp) -- (paint);
+\end{tikzpicture}
+\caption{Verified current call path [C]. Every generated tree, including its
+roots and detail capsules, is stamped as one multi-input union through one
+\code{Octree::apply}. The only material information passed is a single raw
+\code{int materialIndex} wrapped in \code{SimpleBrush}.}
+\label{fig:callpath}
+\end{figure}
+
+The current source facts are:
+
+\begin{itemize}[nosep]
+  \item \fpath{src/world/trees/TreeSegmentKind.hpp:5--13} defines exactly eight
+        kinds: \code{Branch}, \code{Trunk}, \code{DeadBranch},
+        \code{BrokenStub}, \code{Buttress}, \code{Knot}, \code{Root},
+        \code{ExposedRoot} [C].
+  \item \fpath{src/world/trees/TreeSegment.hpp:13--23} stores start/end,
+        radii \code{r1}/\code{r2}, \code{depth}, \code{branchOrder},
+        \code{kind}, \code{dead} and \code{exposed}. It has no material field
+        [C].
+  \item \fpath{src/world/trees/TreeHandler.hpp:35--86} implements
+        \code{segments()} from adjacent \code{TreeNode}s
+        (\code{Trunk} when trunk or \code{branchOrder==0}, otherwise
+        \code{Branch}; \code{BrokenStub} when \code{broken};
+        \code{DeadBranch} when \code{dead}) and \code{rootSegments()} from
+        \code{RootNode}s (\code{ExposedRoot} when \code{exposed}, otherwise
+        \code{Root}) [C].
+  \item \fpath{src/world/trees/TreeGenerator.cpp:1163--1237} creates trunk
+        \code{detailSegments} with kinds \code{Buttress} and \code{Knot};
+        \fpath{TreeHandler.hpp:71} exposes them as
+        \code{generator.detailSegments} [C].
+  \item \fpath{src/world/trees/TreeHandler.cpp:27--35} concatenates
+        \code{segments()}, \code{rootSegments()} and
+        \code{generator.detailSegments} into one vector and calls
+        \code{TreeGeometry(all, model, radiusFloorFor(model, params.meshMinSize))}
+        [C].
+  \item \fpath{src/world/trees/TreeGeometry.cpp:9--39}: for each segment with
+        \code{dot(end-start,end-start) > 1e-10}, one
+        \code{TaperedCapsuleDistanceFunction(start, end, max(r1,floor),
+        max(r2,floor), model, 0)} is created; pointers to all capsules feed one
+        \code{MultiUnionDistanceFunction}. The union owns the only AABB [C].
+  \item \fpath{src/world/trees/TreeHandler.cpp:13--22} computes
+        \code{radiusFloorFor(model, meshMinSize) = max(meshMinSize,0.01)*0.5 /
+        max(|scale.x|,|scale.y|,|scale.z|,1e-4)} [C]. The floor raises local
+        normalized-space radii so thin tips survive coarse octree sampling;
+        it never lowers radii [C].
+  \item \fpath{src/world/trees/TreeHandler.cpp:38--54} builds the geometry
+        once, returns immediately if \code{geometry.shapeCount()==0}, and
+        calls \code{octree.apply(AddSignedDistanceOperation(), geometry.sdf(),
+        SimpleBrush(materialIndex), TriplanarMappingPainter(uvScale),
+        max(params.meshMinSize,0.01), simplifier, updateHandler, deleteHandler)}
+        exactly once [C].
+  \item \fpath{src/geometry/octree/Octree.cpp:542--618} implements
+        \code{Octree::apply()} (write lock, memory-budget refinement policy,
+        root expand, shape cache configuration, one root \code{shape()} call)
+        [C].
+  \item \fpath{src/geometry/octree/Octree.cpp:877--882} implements
+        \code{paintNode()}: \code{paintHSV(*r.node, nodeCenter)} first,
+        then \code{coordPainter.textureType()}, \code{paintUV(*r.node)}, and
+        finally \code{painter.paint(*r.node, nodeCenter)} where
+        \code{nodeCenter = frame.cube.getCenter()} [C]. Calls occur at
+        \fpath{Octree.cpp:959,1002,1157} on solid/leaf/promoted surface
+        fast paths; node materialization happens afterwards [C].
+  \item \fpath{src/core/math/BrushPainter.cpp:3--20}: the default
+        position-aware \code{paint(o, nodeCenter)} forwards to
+        \code{paint(o)}, and the default position-aware \code{paintHSV} forwards
+        to \code{paintHSV(o)} [C]. \code{SimpleBrush}
+        (\fpath{src/geometry/brushes/brush/SimpleBrush.cpp:6--17}) overrides only
+        the node-only methods and returns its stored raw integer/HSV verbatim
+        [C]. Therefore an existing \code{SimpleBrush} automatically works on
+        the position-aware path without any change [C].
+\end{itemize}
+
+\subsection{Coordinate systems, capsule representation, radius floor and AABB}
+\label{sec:audit-geometry}
+
+\begin{itemize}[nosep]
+  \item \textbf{Local generator space.} The tree generator works in
+        normalized space (root at origin, $+Y$ up; documented at
+        \fpath{src/world/trees/TreeParameters.hpp:29--33}). Segment endpoints
+        and radii in \code{TreeSegment} are in that normalized space [C].
+  \item \textbf{Model transform.} \code{Transformation} holds
+        \code{scale}, \code{translate} and a quaternion built from yaw/pitch/roll
+        in degrees in $Y X Z$ order
+        (\fpath{src/core/math/geometry/Transformation.cpp:22--45}); call sites
+        construct transforms such as \code{Transformation(glm::vec3(inst.scale),
+        inst.position, yaw, 0, 0)} [C]. The same transform is used by every
+        capsule in \code{TreeGeometry} [C].
+  \item \textbf{Capsule distance metric.}
+        \fpath{src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.cpp:5--23}
+        stores local endpoints \code{a},\code{b}, local radii \code{r1},\code{r2},
+        cached inverse rotation, local axis, squared axis length and
+        \code{m_minScale = min(model.scale.x,y,z)}. Its \code{distance(p)} does:
+        \code{pos = p - model.translate}; \code{pos = inverseRotation * pos};
+        \code{q = pos / model.scale}; \code{pa = q - a};
+        \code{h = clamp(dot(pa,axis)/axisLengthSquared,0,1)};
+        \code{r = mix(r1,r2,h)};
+        \code{d = (length(pa - axis*h) - r) * m_minScale} [C].
+        Material classification must use this exact formula and coordinate
+        convention to agree with the SDF surface; it is not sufficient to
+        measure world-space distances to an independently transformed capsule
+        [D].
+  \item \textbf{Radius floor timing.} The floor is computed from the model
+        scale and \code{params.meshMinSize} in \code{TreeHandler.cpp} and baked
+        into each \code{TreeGeometry} capsule radius at construction; the brush
+        must receive the same segment list, same model and same floor value
+        [C/D].
+  \item \textbf{Capsule filtering.} Segments with squared length
+        $\le 1.0\times10^{-10}$ are skipped by \code{TreeGeometry} entirely;
+        the material lookup must apply the identical skip rule so its capsule
+        indices correspond one-to-one with geometry capsules [C/D].
+  \item \textbf{Conservative AABB.} Each capsule's bounding sphere
+        (\fpath{TaperedCapsuleDistanceFunction.cpp:25--31}) is centered at
+        \code{model.translate + model.quaternion * (model.scale * 0.5*(a+b))}
+        with radius \code{length(model.scale) * (length(b-a)/2 +
+        max(r1,r2)) + bias}. \code{MultiUnionDistanceFunction.cpp:78--105}
+        builds the union AABB as the min/max of these sphere-extents (and a
+        BVH over operand spheres), not a tight oriented capsule box [C]. The
+        AABB is therefore intentionally conservative; a material index may use
+        a separate conservative local-space capsule bound without changing the
+        public \code{TreeGeometry} AABB contract [D].
+  \item \textbf{Non-uniform scale caveat.} The existing tree stamp sites use
+        uniform instance scales in the inspected call sites, but the capsule
+        distance formula is defined for arbitrary \code{model.scale} by
+        dividing by the component scale and multiplying by \code{m_minScale}
+        [C]. A material lookup in local space with the same formula preserves
+        exact ordering even under non-uniform scale because all capsules share
+        the same positive \code{m_minScale} factor [D].
+\end{itemize}
+
+One verified call-site discrepancy is worth recording: \code{TreeHandler::
+applyToOctree} computes the radius floor from \code{params.meshMinSize}, while
+\fpath{src/world/scenes/components/TreeLabValidationScene.cpp:366--376}
+bypasses \code{TreeHandler::applyToOctree}, builds geometry with
+\code{params.meshMinSize} via \code{buildGeometry}, and then calls
+\code{target.apply} directly with an independent world-space \code{minSize}
+(\code{clamp(worldHeight*0.04,0.25,0.65)}) and \code{SimpleBrush(trunkMaterial)}
+[C]. The new semantic stamp overload must use one explicitly passed
+\code{minSize}/floor pair for both geometry and material brush; the direct
+TreeLab path is a follow-on integration site that must use the same pair when
+migrated [D].
+
+\subsection{Current stamping call sites and procedural brush activation}
+\label{sec:audit-callsites}
+
+All live tree stamping call sites found by source inspection at HEAD are
+listed below [C]:
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Current tree stamping call sites and material inputs at HEAD
+\code{dc09c49b} [C].}
+\label{tab:callsites}
+\begin{tabularx}{\textwidth}{L{4.3cm}L{4.2cm}Y}
+\toprule
+File / lines & Path & Material / model input \\
+\midrule
+\fpath{src/world/trees/TreeHandler.cpp:38--54} & \code{TreeHandler::applyToOctree} & \code{SimpleBrush(materialIndex)}; single raw int; one \code{Octree::apply}. \\
+\fpath{src/world/scenes/BiomeForestBuilder.cpp:378--382} & \code{treeHandler.applyToOctree} & \code{unit.trunkMaterial} or family fallback \code{treebiome::trunkMaterial(familyId)}; \code{Simplifier(0.05f)}, UV scale. \\
+\fpath{src/world/scenes/components/MadeiraCinematicScene.cpp:646--648} & \code{model->tree->applyToOctree} & \code{model->trunkMaterial} or \code{treebiome::trunkMaterial(family)}; UV scale $(1,1)$. \\
+\fpath{src/world/scenes/components/DesertBiome.cpp:450--452} & \code{model.tree->applyToOctree} & \code{info.materialIndex}; \code{Simplifier(0.05f)}, UV scale $(1,1)$. \\
+\fpath{src/world/scenes/TestObjectCatalog.hpp:839--842} & \code{handler.applyToOctree} & \code{materialBrush(0, kSceneLayerBark006)} raw texture-pack index; one tree in test box. \\
+\fpath{src/world/scenes/components/TreeLabValidationScene.cpp:366--376} & direct \code{target.apply} after \code{buildGeometry} & \code{SimpleBrush(trunkMaterial)}; bypasses \code{TreeHandler::applyToOctree}. \\
+\fpath{tests/tree_union_test.cpp:312,362,433} and \fpath{tests/plant_test.cpp:338} & legacy \code{applyToOctree} & Fixed raw material ints (e.g. 7, 82) used as regression fixtures. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}[nosep]
+  \item \fpath{src/core/types/BrushIndex.hpp:7--51} defines the octree brush
+        integer encoding: bit~31 \code{0x80000000} (negative in signed
+        \code{int}) marks a procedural lookup; low 31 bits are the base index;
+        \code{makeProceduralBrush(base)} sets the bit; \code{brushBaseIndex}
+        strips it; \code{isValidBrush} excludes \code{DISCARD_BRUSH_INDEX=-1}.
+        Loaded-image layers keep the bit clear [C]. The new pipeline must keep
+        this encoding unchanged [D].
+  \item \textbf{Procedural active-brush registration.} There is no separate
+        material cache in \code{TreeHandler}. Existing scene paths use
+        \code{ProceduralMaterialGenerator::ensureBrush(int, bool)}
+        (\fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp:132--137})
+        to assign cache slots and optionally generate now; the generator's
+        active-scene brush gating is \code{setActiveSceneBrushes(rawBrushes)}
+        and the active lab/SDF queries
+        (\fpath{ProceduralMaterialGenerator.hpp:161--189}) [C]. In the app,
+        \fpath{src/geometry/octree/raymarch/OctreeRaymarchTable.cpp:30--38}
+        collects sorted unique \code{activeBrushIndices} from octree material
+        state and \fpath{src/app/MyApp.hpp:5499--5500} forwards them to
+        \code{proceduralMaterials_->setActiveSceneBrushes(
+        raymarchTable_.activeBrushIndices)} [C]. Therefore a new tree stamp
+        that writes a procedural brush into octree nodes will naturally enter
+        active-brush collection after table rebuild, while scene loaders that
+        want the profile resident before first shading must call
+        \code{ensureBrush} for every distinct resolved procedural brush [D].
+  \item \textbf{Brush-paint timing.} The painter is called during
+        \code{Octree::apply} for painted nodes, before the node is written; the
+        node passed to \code{paint()} is the currently existing/allocated node
+        and \code{nodeCenter} is the cube centre in octree/world coordinates
+        [C]. The material lookup must be a pure function of
+        \code{nodeCenter} (and immutable brush state), with no dependence on
+        node pointer identity, child traversal order, or previous node paint
+        state [D]. \code{Octree::shape} can run children through the thread
+        pool; the painter must be immutable and safe for concurrent calls;
+        a read-only prebuilt spatial index satisfies that [C/D].
+  \item \textbf{Material-boundary interaction with simplification.}
+        \fpath{src/geometry/octree/Simplifier.cpp:48--75} refuses to collapse a
+        cell when surface children have different brush indices (``material
+        boundary: preserve full detail''). Multi-material stamping can
+        therefore retain more detail at organ boundaries than a single-brush
+        stamp; this is expected existing behavior, not a geometry union change
+        [C].
+\end{itemize}
+
+\subsection{Verified defect in the current Step~1 resolution type}
+\label{sec:audit-resolution-defect}
+
+\fpath{src/world/botanical/BotanicalMaterialResolution.hpp:13--32} currently
+stores both \code{int base = -1} and \code{int brush = -1} plus a
+\code{BotanicalMaterialMode mode} and an \code{available} flag [C]. Although
+Step~1 added separate strongly typed \code{BotanicalProceduralBase} and
+\code{BotanicalLegacyImageLayer} classes, the resolution record discards that
+distinction: it stores two untyped integers and relies on
+\code{resolved()} / \code{validateResolution()} to check which domain the
+integers belong to [C]. In particular:
+
+\begin{enumerate}[nosep]
+  \item \code{base} means a procedural catalogue index for
+        \code{BotanicalMaterialMode::Procedural} but a loaded-image layer index
+        for \code{BotanicalMaterialMode::LegacyImage}; there is no type-level
+        barrier against reading it as the wrong domain [C].
+  \item \code{brush} duplicates the encoding decision in a second raw int;
+        callers could read \code{base}/\code{brush} directly and bypass
+        validation, and the \code{resolved()} boolean is not a discriminated
+        sum [C].
+  \item \code{BotanicalMaterialCatalog::verifiedLegacyFallbackBase()}
+        (\fpath{BotanicalMaterialCatalog.hpp:52},
+        \fpath{BotanicalMaterialCatalog.cpp:699--735}) returns raw \code{int}
+        even though it is explicitly an index in the loaded-image domain (or
+        \code{-1}); the generic ``Base'' name invites confusion with
+        \code{BotanicalProceduralBase} [C].
+  \item \code{tests/botanical_material_catalog_test.cpp:695--742}
+        (\code{testBrushEncodingAllResolved}) checks
+        \code{r.base >= 0 && r.base < kProceduralTextureBaseCount} for every
+        resolved mode, including \code{LegacyImage} [C]. That happens to pass
+        for current fallback layers 28 and 32 because the loaded-image count is
+        also 113, but it validates a loaded-image layer against the procedural
+        catalogue bound. Equal counts do not make the domains interchangeable
+        [C].
+  \item The current \code{LegacyImage} validator
+        (\fpath{BotanicalMaterialCatalog.cpp:530--549}) checks loaded-image
+        layer validity via \code{BotanicalLegacyImageLayer::fromIndex}, family
+        via pack names, and MSB-clear encoding; those checks are correct, but
+        the record shape still exposes raw ints before/around validation [C].
+\end{enumerate}
+
+This correction must happen before any runtime stamping integration [D].
+Section~\ref{sec:typed-resolution} defines the replacement record and
+migration.
+
+%=============================================================================
+\section{Corrected typed material resolution boundary}
+\label{sec:typed-resolution}
+%=============================================================================
+
+\subsection{Discriminated domain type}
+\label{sec:typed-domain}
+
+[D] Replace the raw \code{base}/\code{brush}/\code{mode}/\code{available}
+fields of \code{BotanicalMaterialResolution} with a discriminated domain. To
+respect the repository's one-public-type-per-header rule, add:
+
+\begin{itemize}[nosep]
+  \item \fpath{src/world/botanical/BotanicalMaterialDomain.hpp} (new):
+        \begin{lstlisting}
+class BotanicalMaterialDomain {
+public:
+    using Value = std::variant<BotanicalProceduralBase,
+                               BotanicalLegacyImageLayer>;
+    BotanicalMaterialDomain() = default;              // unavailable
+    explicit BotanicalMaterialDomain(BotanicalProceduralBase base);
+    explicit BotanicalMaterialDomain(BotanicalLegacyImageLayer layer);
+    bool hasValue() const;
+    BotanicalMaterialMode mode() const;               // Count if empty
+    const BotanicalProceduralBase* procedural() const;
+    const BotanicalLegacyImageLayer* legacy() const;
+    // No generic integer accessor and no implicit conversion to int.
+    friend bool operator==(const BotanicalMaterialDomain&,
+                           const BotanicalMaterialDomain&) = default;
+private:
+    std::optional<Value> value_;
+};
+        \end{lstlisting}
+        The constructors accept only already constructed/validated
+        \code{BotanicalProceduralBase} or \code{BotanicalLegacyImageLayer}
+        instances; neither type is convertible to the other or to the domain
+        (the existing \code{static_assert}s in the catalog test remain).
+        \code{BotanicalMaterialDomain.cpp} holds the switch/mode helpers
+        [D].
+  \item \fpath{src/world/botanical/BotanicalMaterialResolution.hpp} (modify):
+        \begin{lstlisting}
+struct BotanicalMaterialResolution {
+    std::string semanticId;
+    BotanicalMaterialDomain domain;       // empty = known-but-unavailable
+    std::string profileSpeciesId;
+    std::string fallbackReason;
+    std::string unavailableReason;
+
+    bool available() const { return domain.hasValue(); }
+    bool resolved() const { return available(); }
+    BotanicalMaterialMode mode() const { return domain.mode(); }
+    bool operator==(const BotanicalMaterialResolution&) const = default;
+};
+        \end{lstlisting}
+        Remove the stored \code{mode}, \code{base}, \code{brush} and boolean
+        \code{available} fields. \code{mode()} is derived from the variant,
+        so mode/domain disagreement is unrepresentable [D].
+  \item \fpath{src/world/botanical/BotanicalMaterialCatalog.hpp/.cpp}
+        (modify):
+        \begin{itemize}[nosep]
+          \item \code{resolve} fills \code{domain} using
+                \code{BotanicalProceduralBase::fromIndex} or
+                \code{BotanicalLegacyImageLayer::fromIndex}; it never stores a
+                raw integer in a resolution [D].
+          \item \code{validateResolution} validates the typed domain against
+                the matching catalogue (procedural base family/profile vs
+                loaded-image pack family), reasons, species id and
+                determinism. Remove checks of raw \code{base}/\code{brush};
+                equality with the deterministic expected resolution already
+                rejects tampering [D].
+          \item Replace \code{verifiedLegacyFallbackBase(species, organ)}
+                with
+                \code{static std::optional<BotanicalLegacyImageLayer>
+                verifiedLegacyFallbackLayer(tree::TreeSpeciesId species,
+                std::string_view organ);}
+                The internal verified fallback table may keep a pack name plus
+                raw table constant, but the public result is constructed and
+                validated as \code{BotanicalLegacyImageLayer} and returns
+                \code{std::nullopt} for no verified fallback or invalid
+                species/organ. Do not keep a public raw-integer fallback helper
+                [D].
+          \item Add the \emph{one} explicit conversion operation at the
+                stamping boundary:
+                \begin{lstlisting}
+static bool toOctreeBrush(const BotanicalMaterialResolution& resolution,
+                          int& outBrush, std::string* error = nullptr);
+                \end{lstlisting}
+                It first requires \code{resolution.resolved()}, then
+                \code{validateResolution(resolution, error)} (or an equivalent
+                checked-domain validation), and only then maps:
+                procedural base \code{i} $\rightarrow$
+                \code{makeProceduralBrush(i)}; legacy layer \code{i}
+                $\rightarrow$ \code{i} (MSB clear). Unavailable or invalid
+                records fail with a descriptive error and never emit
+                \code{-1}, \code{DISCARD_BRUSH_INDEX}, or a guessed brush [D].
+                This is the only resolution-to-\code{int} conversion in the
+                codebase; the octree \code{BrushIndex.hpp} encoding itself is
+                unchanged [D].
+        \end{itemize}
+\end{itemize}
+
+\subsection{Migration steps (safe, compile-checked)}
+\label{sec:typed-migration}
+
+\begin{enumerate}[nosep]
+  \item Add \code{BotanicalMaterialDomain.hpp/.cpp}; update
+        \code{BotanicalMaterialResolution.hpp}. Because no runtime consumer
+        reads \code{base}/\code{brush} yet except the catalog test, the
+        compiler flags every obsolete field access [C/D].
+  \item Update \code{BotanicalMaterialCatalog.cpp} resolve/validate paths and
+        replace \code{verifiedLegacyFallbackBase} with the typed optional
+        fallback; update internal tests accordingly [D].
+  \item Update \fpath{tests/botanical_material_catalog_test.cpp}:
+        use \code{r.domain.procedural()->index()} in
+        \code{Procedural} checks, \code{r.domain.legacy()->index()} in
+        \code{LegacyImage} checks, \code{r.mode()}/\code{r.available()}/
+        \code{r.resolved()} elsewhere, and test
+        \code{BotanicalMaterialCatalog::toOctreeBrush} for exact MSB behavior
+        [D].
+  \item Correct \code{testBrushEncodingAllResolved}: remove the blanket
+        \code{r.base < kProceduralTextureBaseCount} check for all modes.
+        Validate procedural bases only through the procedural domain/catalogue
+        and validate legacy layers only through the loaded-image catalogue
+        (\code{BotanicalLegacyImageLayer::fromIndex} / \code{packName} /
+        loaded-image count). Add a test that a legacy layer whose integer is
+        outside the procedural catalogue range is still valid if its
+        loaded-image pack family is valid (or, if the loaded catalogue is
+        smaller, that a procedural-range-only index is rejected by the
+        loaded-image validator); never compare the two domains by integer
+        count [D].
+  \item Add negative tests: no raw fields compile (syntax/type test by
+        construction), \code{toOctreeBrush} rejects unavailable records and
+        tampered resolutions, fallback helper returns typed layer with
+        expected \code{packName}, and legacy domain remains non-convertible
+        to procedural [D].
+  \item Only after this standalone Step~1 correction passes may Step~2
+        \code{TreeHandler} stamping call \code{toOctreeBrush} [D].
+\end{enumerate}
+
+%=============================================================================
+\section{Tree material slots and segment-to-organ mapping}
+\label{sec:slots}
+%=============================================================================
+
+\subsection{\code{TreeMaterialSlot} type and complete mapping}
+\label{sec:slot-type}
+
+[D] Add \fpath{src/world/trees/TreeMaterialSlot.hpp/.cpp} with one public enum
+and pure mapping functions:
+\begin{lstlisting}
+enum class TreeMaterialSlot : std::uint8_t {
+    TrunkBark = 0,
+    BranchBark,
+    RootBark,
+    ExposedRoot,
+    Deadwood,
+    DetailWood,
+    Count
+};
+inline constexpr std::size_t kTreeMaterialSlotCount = 6u;
+TreeMaterialSlot treeMaterialSlotFor(tree::TreeSegmentKind kind);
+const char* treeMaterialSlotName(TreeMaterialSlot slot);
+\end{lstlisting}
+All eight actual \code{TreeSegmentKind} values are mapped with no default
+silent omission (the \code{switch} covers every enumerator and a debug/default
+guard rejects \code{Count}/invalid values rather than inventing Branch; the
+implementation must keep the mapping exhaustive when new kinds are added)
+[D]. The mapping reuses the existing classification and matches the Step~1
+binding slots exactly:
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Complete segment-kind to material-slot mapping [C for kinds, D for
+mapping]. Every actual kind in \code{TreeSegmentKind.hpp} appears.}
+\label{tab:slot-map}
+\begin{tabularx}{\textwidth}{L{3.5cm}L{3.6cm}Y}
+\toprule
+\code{TreeSegmentKind} & \code{TreeMaterialSlot} & \code{BotanicalMaterialBinding} field \\
+\midrule
+\code{Trunk} & \code{TrunkBark} & \code{trunkBark} \\
+\code{Branch} & \code{BranchBark} & \code{branchBark} \\
+\code{Root} & \code{RootBark} & \code{rootBark} \\
+\code{ExposedRoot} & \code{ExposedRoot} & \code{exposedRoot} \\
+\code{DeadBranch} & \code{Deadwood} & \code{deadwood} \\
+\code{BrokenStub} & \code{Deadwood} & \code{deadwood} \\
+\code{Buttress} & \code{DetailWood} & \code{detailWood} \\
+\code{Knot} & \code{DetailWood} & \code{detailWood} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\code{TreeMaterialSlot::Count} is not stored in geometry; it sizes the
+six-slot resolved arrays and is asserted equal to six in tests. The mapping
+uses only the existing \code{TreeSegment::kind}; no generator, growth, leaf
+geometry or serialization field is added by this phase [D].
+
+%=============================================================================
+\section{\code{TreeMaterialBrush}: deterministic per-node material selection}
+\label{sec:brush}
+%=============================================================================
+
+\subsection{Responsibilities and construction}
+\label{sec:brush-api}
+
+[D] Add \fpath{src/world/trees/TreeMaterialBrush.hpp/.cpp}, a
+\code{BrushPainter} implementation used only by the semantic stamp overload.
+It owns immutable state built once per stamped tree:
+\begin{itemize}[nosep]
+  \item the six validated octree brush integers (from the single preflight
+        conversion of all six resolved slots), indexed by
+        \code{TreeMaterialSlot};
+  \item an immutable local-space capsule collection containing, for every
+        non-degenerate segment in the exact concatenation order used by
+        \code{TreeHandler::buildGeometry} (branches, roots, details):
+        \code{a}, \code{b}, floored \code{r1}, floored \code{r2}, slot,
+        original segment index; and the cached model transform/inverse
+        rotation, axis data and \code{m_minScale} needed to reproduce
+        \fpath{TaperedCapsuleDistanceFunction.cpp:5--23} (or calls to the same
+        private distance helper factored into a shared internal function);
+  \item a deterministic bounded spatial index over those capsules (Section
+        \ref{sec:spatial});
+  \item no strings, no catalogue pointers, no mutable per-node cache, no
+        allocation inside \code{paint}.
+\end{itemize}
+
+The \code{TreeMaterialBrush} constructor signature is conceptually:
+\begin{lstlisting}
+TreeMaterialBrush(std::span<const TreeSegment> allSegments,
+                  const Transformation& model,
+                  float radiusFloor,
+                  const std::array<int, kTreeMaterialSlotCount>& slotBrushes,
+                  float meshMinSize, bool buildLookup = true);
+\end{lstlisting}
+It validates that every slot brush is \code{isValidBrush} (and stores
+procedural/legacy encoding unchanged), applies exactly the same skip rule
+\code{dot(end-start,end-start) <= 1e-10f} and floor
+\code{max(r, radiusFloor)} as \code{TreeGeometry::buildCapsules} [C/D].
+Construction is performed once per tree stamp (or once per immutable brush
+plan) before \code{Octree::apply}; never per painted node [D]. It does not
+change the public \code{TreeGeometry} contract or expose geometry internals
+[D].
+
+The position-aware override:
+\begin{lstlisting}
+int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override;
+\end{lstlisting}
+ignores \code{o} beyond interface compatibility, transforms
+\code{nodeCenter} into local tree space exactly as the capsule distance
+function does, queries the spatial index, evaluates exact capsule distances
+and returns the selected slot's stored brush integer [D]. It does not parse
+semantic strings, call the catalog, allocate memory, take locks, or read
+mutable shared state [D]. \code{paintHSV} is left at the base default
+(neutral HSV) unless a later phase explicitly assigns per-material HSV; this
+phase changes only material assignment/brush encoding [D].
+
+\subsection{Capsule distance and deterministic tie-break}
+\label{sec:brush-distance}
+
+For query world/octree point $p = \code{nodeCenter}$:
+\begin{equation}
+q = \frac{\mathrm{inverseRotation}\,(p - \code{translate})}{\code{scale}},
+\end{equation}
+and for capsule $i$ with local endpoints $a_i,b_i$, floored radii
+$r_{1i},r_{2i}$, axis $d_i=b_i-a_i$, $L_i^2 = d_i\cdot d_i$:
+\begin{align}
+\code{pa} &= q-a_i,\\
+h &= \operatorname{clamp}\!\left(\frac{\code{pa}\cdot d_i}{L_i^2},0,1\right),\\
+r &= \operatorname{mix}(r_{1i},r_{2i},h),\\
+\tilde d_i &= \|\code{pa}-d_i h\| - r,\\
+d_i(p) &= \tilde d_i \cdot m_{\min}.
+\end{align}
+All capsules in one tree share the same positive $m_{\min}$; comparing
+$\tilde d_i$ or $d_i$ yields the same strict ordering, but the implementation
+evaluates the same product/formula as the geometry distance to keep any
+future diagnostics bit-consistent [D].
+
+Select the lexicographically smallest tuple
+\begin{equation}
+\bigl(d_i(p),\; \code{slotPriority}(s_i),\; \code{segmentIndex}_i\bigr),
+\end{equation}
+where \code{slotPriority} is a fixed total order chosen to prefer specific
+over shared surfaces. This specification fixes the order (0 best):
+\begin{center}
+\scriptsize
+\begin{tabular}{llllll}
+\code{Deadwood} & \code{DetailWood} & \code{TrunkBark} &
+\code{RootBark} & \code{ExposedRoot} & \code{BranchBark}
+\end{tabular}
+\end{center}
+matching the identity report's proposed order [D]. Implementation must encode
+this as a constant array/key rather than branch-order-dependent logic.
+Comparison uses exact scalar distance comparisons; equal distances use slot
+priority, then the stable original segment index in the canonical
+branches$\to$roots$\to$details order [D]. Because the tuple is a total order
+over immutable capsule identity, repeated runs and spatial-index traversal
+order produce the same answer; only a permutation that changes the
+\code{segmentIndex} of two same-distance, same-slot capsules can change the
+selected index (the returned brush is identical when both share a slot)
+[D].
+
+\subsection{No fallback distance}
+\label{sec:brush-empty}
+The tree is stamped only when \code{geometry.shapeCount() > 0}, so a
+non-empty surface node has at least one capsule; if a query is outside every
+capsule's bound (e.g.\ a coarse node centre with no candidate), the nearest
+capsule query must still return the global nearest capsule by the same tuple,
+not an arbitrary slot or invalid brush. If the capsule set is empty the
+semantic stamp follows the existing early return before \code{Octree::apply};
+\code{TreeMaterialBrush::paint} therefore never returns
+\code{DISCARD_BRUSH_INDEX} on a stamped node [D].
+
+%=============================================================================
+\section{Bounded deterministic spatial lookup}
+\label{sec:spatial}
+%=============================================================================
+
+\subsection{Selected structure: local-space deterministic AABB BVH}
+\label{sec:spatial-bvh}
+
+[D] Build a compact binary AABB hierarchy over the tree capsules in local
+normalized space, constructed once per \code{TreeMaterialBrush} (once per
+stamped tree instance). Rationale: the query is an exact nearest-capsule
+selection, not a fixed-radius point query; an AABB hierarchy prunes with a
+conservative box-distance lower bound analogous to the existing
+\code{MultiUnionDistanceFunction} BVH, handles overlapping capsules and
+extreme aspect ratios without grid cell-size tuning or neighbor-ring
+expansion, and guarantees exact agreement with brute force when prune
+comparison is conservative [C/D]. A uniform grid was considered and rejected
+as the primary structure because nearest-neighbor queries with arbitrary
+leaf-size/node-centre offsets need expanding rings and careful cell
+dimensions; an existing point-oriented \code{TreeSpatialGrid} is not directly
+suitable for segment bounds [C/D].
+
+Per capsule $i$ local conservative bounds:
+\begin{equation}
+\code{aabb}_i =
+\bigl[\min(a_i,b_i) - \rho_i\mathbf{1},\;
+      \max(a_i,b_i) + \rho_i\mathbf{1}\bigr],
+\qquad \rho_i=\max(r_{1i},r_{2i}).
+\end{equation}
+These bounds enclose the capsule in local space and use the same floored
+radii and model/coordinate convention as \code{TreeGeometry} [D]. The model
+transform is applied to the query point, never by transforming all capsule
+bounds per node [D].
+
+Build:
+\begin{enumerate}[nosep]
+  \item Collect finite capsule records; any non-finite segment fails
+        validation at brush construction (deterministic error) rather than
+        entering a broken tree [D].
+  \item Recursively split by the largest extent axis of the node bounds,
+        median on capsule bound-centre coordinate; ties break on original
+        segment index. Use a deterministic sort/selection comparator with
+        index tie-break (do not rely on \code{std::nth_element} equal-key
+        order) [D].
+  \item Leaf capacity small and fixed (e.g.\ 4 or 8 capsules); nodes store
+        child indices or contiguous leaf range into a preallocated order
+        array. Build order is deterministic and allocation is bounded
+        $O(N)$ nodes [D].
+  \item Store the subtree bounds as the union of capsule bounds; no
+        per-query heap allocation; traversal stack is a fixed
+        \code{std::array} sized for the worst-case tree depth (fall back to
+        an explicit heap only if depth exceeds capacity, or choose a
+        balanced median split with bounded depth $O(\log N)$) [D].
+\end{enumerate}
+
+\subsection{Query algorithm, overlap and exactness}
+\label{sec:spatial-query}
+
+\begin{enumerate}[nosep]
+  \item Transform $p$ once to local $q$ (same formula as
+        Section~\ref{sec:brush-distance}). Initialise \code{bestDistance =
+        +infinity}, \code{bestKey = invalid}.
+  \item Traverse the BVH from root with a fixed stack. For each node compute
+        \code{boxDistance(q, node.bounds)} (Euclidean distance to the AABB,
+        negative inside as in
+        \fpath{MultiUnionDistanceFunction.cpp:16--23}). Prune a subtree only
+        when its lower bound is strictly greater than the current best
+        distance; if the lower bound equals the best distance, visit it so
+        equal-distance capsules with a better slot priority/segment index can
+        win [D].
+  \item At a leaf, evaluate the exact capsule distance formula for each
+        candidate and update the tuple if smaller. Capsules spanning multiple
+        spatial regions or overlapping multiple leaf bounds are kept once in
+        the capsule array; the hierarchy stores each capsule once, so
+        overlapping capsules simply share a leaf/ancestor region and never
+        duplicate candidates [D].
+  \item Return \code{slotBrushes[bestSlot]}. Generate a deterministic
+        record of visited nodes and distance evaluations for tests/stress
+        reporting (Section~\ref{sec:tests}) [D].
+\end{enumerate}
+
+Because the BVH is a hierarchy over all capsules, a query can never return
+\code{empty} due to being far outside a grid cell. The only correctness
+requirement is the conservative bound/prune test; brute-force parity tests
+(Section~\ref{sec:tests}) are mandatory [D]. For floating-point safety, the
+prune margin is `\code{boxDistance} > \code{bestDistance}` with expansion or
+a tiny positive tolerance if implementation-time parity tests show rounding
+at the boundary; test probes include box-face/equal-distance ties [E].
+
+\subsection{Construction cost, memory and query complexity}
+\label{sec:spatial-complexity}
+
+For $N$ non-degenerate capsules (branches/roots/details), $S$ nodes in the
+tree (e.g.\ a generated mature tree commonly has $N$ in the hundreds to
+$\sim1500$ by \code{TreeParameters::maxNodes=1500} [C]):
+\begin{itemize}
+  \item Build assignment: sort/median build is $O(N\log N)$ time and
+        $O(N)$ memory (capsule records + BVH nodes + index order); call it once
+        per stamped tree instance outside \code{Octree::apply} [D/E]. For
+        $N\sim200$--$1500$, build is small relative to the octree traversal
+        [E], but no measured time is claimed here.
+  \item Query: expected $O(\log N + k)$ visited nodes for spatially compact
+        trees, where $k$ is capsules examined near the query; worst case
+        $O(N)$ if tree bounds overlap heavily or all capsules are near the
+        point, still bounded by $N$ and deterministic. Each visited leaf
+        evaluates few exact capsule distances [D/E].
+  \item Per painted node: no allocation, no string/catalog lookup, no
+        geometry rebuild; only a local point transform and bounded tree
+        traversal [D].
+  \item Sharing opportunity (not required in this phase): because capsule
+        records/index are in tree-local space, a future model-level immutable
+        brush could be reused across instances with identical radius floor
+        and segment array, but this phase builds once per stamped tree to keep
+        the API and lifetime simple [D].
+\end{itemize}
+
+\subsection{Coordinate-space and conservative-bounds sharing}
+\label{sec:spatial-bounds}
+
+The spatial index uses the same local normalized capsule endpoints and floored
+radii as \code{TreeGeometry}; its query point is transformed with the same
+inverse rotation/scale translation formula as
+\code{TaperedCapsuleDistanceFunction::distance}. Its capsule bounds are local
+off-axis AABBs intended only as a conservative pruning enclosure, not the
+public \code{TreeGeometry::bounds()} (which is the conservative sphere-based
+union AABB of \code{MultiUnionDistanceFunction}) [C/D]. No new geometry
+representation is created for the octree SDF; the index is private to the
+material brush and does not alter \code{TreeGeometry} or its AABB [D].
+
+%=============================================================================
+\section{Preflight, unavailable slots and legacy compatibility}
+\label{sec:preflight}
+%=============================================================================
+
+\subsection{Preflight before any octree mutation}
+\label{sec:preflight-order}
+
+[D] Add a semantic stamp entry point to \code{TreeHandler} while preserving
+the existing legacy overload signature and exact behavior:
+
+\begin{lstlisting}
+// New semantic overload (returns false without touching the octree on any
+// binding/resolution/preflight error).
+bool applyToOctree(Octree& octree,
+                   Octree::OctreeNodeDataHandler& updateHandler,
+                   Octree::OctreeNodeDataHandler& deleteHandler,
+                   const Transformation& model,
+                   const BotanicalMaterialBinding& binding,
+                   const Simplifier& simplifier,
+                   glm::vec2 uvScale = glm::vec2(0.01f),
+                   std::string* error = nullptr) const;
+\end{lstlisting}
+
+The method performs this exact order [D]:
+\begin{enumerate}[nosep]
+  \item Validate the binding shape: either all six slots populated or
+        explicitly reject; each key must validate through
+        \code{BotanicalMaterialBinding::validate}/\code{BotanicalMaterialCatalog}
+        [C/D].
+  \item Resolve all six slots via
+        \code{BotanicalMaterialCatalog::resolve} into an array of six
+        \code{BotanicalMaterialResolution} records. Do not short-circuit on
+        the first available slot; collect all unresolved/invalid slots for a
+        descriptive error [D].
+  \item Convert each resolved slot to an octree brush through the one
+        explicit validated operation
+        \code{BotanicalMaterialCatalog::toOctreeBrush(resolution, brush,
+        error)}. Any unavailable record (known-but-unavailable or unknown
+        id), wrong family, invalid resolution or conversion failure returns
+        false \emph{before} constructing/stamping geometry and before calling
+        \code{Octree::apply} [D].
+  \item Only after all six brushes are validated, collect the flat segment
+        list once, compute the radius floor once, build the single
+        \code{TreeGeometry}, select the single-brush fast path or construct
+        \code{TreeMaterialBrush}, and issue the one \code{Octree::apply}
+        [D].
+\end{enumerate}
+
+The failure message must identify the species (slug/id derivable from the
+canonical key and binding context), semantic key, organ slot, and resolution
+reason; for example:
+\begin{quote}\small
+\code{tree stamp preflight failed: slot 'trunkBark' semantic key
+'bark.fagus-sylvatica' (species 'fagus-sylvatica') unavailable:
+missing-botanical-profile; no-verified-legacy-bark-fallback}
+\end{quote}
+The error is returned/logged without partially mutating the octree or creating
+geometry nodes [D]. Existing legacy overload
+\code{applyToOctree(..., int materialIndex, ...)} remains byte-for-byte
+compatible in behavior: it still stamps one union with
+\code{SimpleBrush(materialIndex)} and accepts any existing legacy raw value
+(including procedural-encoded ints supplied by old callers) [C/D].
+
+\subsection{Explicit validated binding override}
+\label{sec:override}
+
+The new overload accepts an explicit \code{BotanicalMaterialBinding} (for
+example from a v3 document or scene binding) instead of silently deriving a
+default. A caller may supply a complete validated binding that chooses a
+different canonical semantic key for a slot (including an explicitly chosen
+verified key from another species) to work around an unavailable species
+profile; this is an explicit caller choice, never automatic substitution
+[D]. All six keys still pass \code{validateBinding} (organ family and grammar)
+and each resolves through the catalog before any stamp [D]. If an
+unavailable slot has no validated override, preflight fails as above; it never
+maps the slot to \code{-1}, \code{DISCARD_BRUSH_INDEX}, an arithmetic base, or
+another species' material implicitly [D]. For key-only legacy documents (v1/v2
+or callers with no binding), the preserved legacy overload remains the
+compatibility route; migrating those callers to new semantic defaults is a
+later scene/document step, not silently performed here [D].
+
+%=============================================================================
+\section{Single-brush fast path versus multi-material stamping}
+\label{sec:stamp-flow}
+%=============================================================================
+
+\subsection{Flow and geometry invariance}
+\label{sec:stamp-flow-detail}
+
+After preflight:
+\begin{enumerate}[nosep]
+  \item Collect \code{all = segments() + rootSegments() + detailSegments}
+        once; compute \code{floor = radiusFloorFor(model, params.meshMinSize)}
+        and \code{minSize = max(params.meshMinSize, 0.01f)} once [C/D].
+  \item Build exactly one \code{TreeGeometry geometry(all, model, floor)}; if
+        \code{geometry.shapeCount()==0} return true/no-op as legacy does
+        [C/D].
+  \item If all six resolved brush integers are equal (including their MSB
+        encoding), choose the existing \code{SimpleBrush(brushes[0])} fast
+        path: zero spatial index, zero per-node lookup, identical behavior to
+        the legacy single-brush stamp [D].
+  \item Otherwise construct one \code{TreeMaterialBrush(all, model, floor,
+        brushes, minSize)} from the same \code{all}, model, floor and
+        \code{minSize}; its capsule skip/floor rules therefore match
+        \code{geometry} exactly [D].
+  \item Issue one
+        \code{octree.apply(AddSignedDistanceOperation(), geometry.sdf(),
+        painter, TriplanarMappingPainter(uvScale), minSize, simplifier,
+        updateHandler, deleteHandler)} with the chosen painter; never split
+        organs, never call apply more than once, never generate triangles/QEF
+        [D].
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.45cm and 0.5cm,
+  box/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,
+              text width=3.6cm,inner sep=3.5pt},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[box] (bind) {\code{BotanicalMaterialBinding}\\six semantic keys};
+\node[box,right=of bind] (res) {\code{resolve} $\times 6$\\typed \code{BotanicalMaterialResolution} array};
+\node[box,right=of res] (brush) {\code{toOctreeBrush} $\times 6$\\single validated conversion\\fail before octree if any unavailable};
+\node[box,below=of brush] (eq) {all six brush ints equal?};
+\node[box,left=of eq] (simple) {\code{SimpleBrush(brushes[0])}\\fast path};
+\node[box,right=of eq] (multi) {\code{TreeMaterialBrush}\\same segments/model/floor\\local BVH built once};
+\node[box,below=of eq] (apply) {one \code{TreeGeometry} + one \code{MultiUnionDistanceFunction} + one AABB\\one \code{Octree::apply}};
+\draw[arr] (bind) -- (res);
+\draw[arr] (res) -- (brush);
+\draw[arr] (brush) -- (eq);
+\draw[arr] (eq) -- node[above,font=\tiny]{yes} (simple);
+\draw[arr] (eq) -- node[above,font=\tiny]{no} (multi);
+\draw[arr] (simple) |- (apply);
+\draw[arr] (multi) |- (apply);
+\end{tikzpicture}
+\caption{Semantic stamp flow with preflight failure before any octree
+modification, single-brush fast path and multi-material position-aware brush
+sharing one geometry/union/AABB and one \code{Octree::apply} [D].}
+\label{fig:stampflow}
+\end{figure}
+
+\paragraph{Verified reachability note on the fast path.}
+At current catalog contents, all six organ slots cannot resolve to the same
+brush integer under \code{validateBinding} organ rules: available bark/
+root-bark resolutions have bases/load layers $\{26,27,28,29,30,31,33\}$ while
+every wood slot resolves to brush 32 with either procedural MSB or legacy MSB
+clear [C]. Therefore the all-six-equal branch is retained and unit-tested via
+a narrow test seam/internal helper taking an already validated six-slot brush
+array (Section~\ref{sec:tests}), and will become reachable when a future
+profile/fallback or explicit override yields a shared brush integer; the
+semantic overload's default path with current catalogs is multi-material [C/D].
+
+\subsection{Procedural brush activation}
+\label{sec:activation}
+
+[D] \code{TreeHandler} remains Vulkan-free and does not include
+\code{ProceduralMaterialGenerator}. To let scene loaders activate every
+resolved procedural brush without duplicating resolution logic, expose a
+small pure preflight helper on \code{TreeHandler} (or reuse the same
+internal function):
+\begin{lstlisting}
+static bool resolveMaterialBinding(
+    const BotanicalMaterialBinding& binding,
+    std::array<BotanicalMaterialResolution, kTreeMaterialSlotCount>& out,
+    std::string* error = nullptr);
+\end{lstlisting}
+Scene integration (later phase) calls this helper, then for each distinct
+resolved slot whose brush is procedural
+(\code{isProceduralBrush(brush)} via \code{toOctreeBrush}) calls the existing
+\code{proceduralMaterials_->ensureBrush(brush)} mechanism before stamping,
+and the existing raymarch-table/active-scene-brush path
+(\code{OctreeRaymarchTable::activeBrushIndices} $\to$
+\code{setActiveSceneBrushes}) carries the resulting node brushes into the
+generator; there is no parallel tree-material cache [C/D]. The immutable
+catalog and deterministic resolve make repeated preflight identical to the
+preflight inside the stamp call; no mutable global cache is added [D].
+Legacy loaded-image brushes (MSB clear) need no generator activation [C/D].
+
+%=============================================================================
+\section{Exact implementation file plan for the next phase}
+\label{sec:file-plan}
+%=============================================================================
+
+The following is the complete focused Step~2 implementation file list [D].
+It intentionally excludes tree growth/leaf geometry changes, bark shader
+recipes, document v3 migration/assets, forest ecology, general cache redesign,
+and broad scene migrations (those remain later steps).
+
+\paragraph{Create}
+\begin{itemize}[nosep]
+  \item \fpath{src/world/botanical/BotanicalMaterialDomain.hpp/.cpp}:
+        discriminated procedural/legacy domain value (Section~\ref{sec:typed-domain}).
+  \item \fpath{src/world/trees/TreeMaterialSlot.hpp/.cpp}: slot enum +
+        complete \code{TreeSegmentKind} mapping.
+  \item \fpath{src/world/trees/TreeMaterialBrush.hpp/.cpp}: validated
+        six-slot brush, exact capsule classifier, local AABB BVH, lookup
+        statistics accessor (see tests below).
+  \item \fpath{src/world/trees/TreeMaterialLookupStats.hpp} (if stats are
+        exposed as a distinct POD type; otherwise keep stats methods returning
+        scalar counters to preserve one-type-per-header): visited nodes,
+        evaluated capsules, build capsule count.
+  \item \fpath{tests/tree_material_stamp_test.cpp}: standalone CPU contract
+        tests in Section~\ref{sec:tests}.
+  \item \fpath{scripts/test_tree_material_stamp.sh}: CPU compiler/runner
+        modeled on \fpath{scripts/test_tree_union.sh} plus the botanical
+        catalog/brush sources and new test; no Vulkan/GPU/bin/app.
+\end{itemize}
+
+\paragraph{Modify}
+\begin{itemize}[nosep]
+  \item \fpath{src/world/botanical/BotanicalMaterialResolution.hpp}: replace
+        raw fields with \code{BotanicalMaterialDomain}.
+  \item \fpath{src/world/botanical/BotanicalMaterialCatalog.hpp/.cpp}:
+        typed resolve/validate, typed
+        \code{verifiedLegacyFallbackLayer}, single validated
+        \code{toOctreeBrush}.
+  \item \fpath{tests/botanical_material_catalog_test.cpp}: migrate field
+        access, correct \code{testBrushEncodingAllResolved} domain validation
+        and fallback tests.
+  \item \fpath{src/world/trees/TreeHandler.hpp/.cpp}: add semantic stamp
+        overload, shared preflight/resolve helper, single flat-segment/floor
+        path, preserved legacy overload unchanged; add the private/internal
+        test seam for validated six-slot brushes only if needed for fast-path
+        test, with no public raw-int bypass.
+\end{itemize}
+
+\paragraph{Documentation in the implementation change (not this task)}
+Update \fpath{src/world/botanical/README.md/API.md},
+\fpath{src/world/trees/README.md/API.md}, the relevant handbook chapter/API
+references and any \fpath{docs/specs/} references to the new types/overloads
+per repository rules; keep this specification as the Step~2 architectural
+record and do not rewrite other reports in this task [D].
+
+%=============================================================================
+\section{CPU test matrix, validation and measurable acceptance}
+\label{sec:tests}
+%=============================================================================
+
+All tests are standalone CPU-only compiled tests (no Vulkan device, GPU,
+\code{make}, \code{bin/}, or app) using a new script
+\fpath{scripts/test_tree_material_stamp.sh} plus the updated catalog test
+script [D]. The test binary must run deterministically on repeated invocation
+and print explicit candidate/lookup counts for the stress case; no performance
+number in this report is presented as measured [E].
+
+\begin{longtable}{@{}p{0.55cm}p{4.25cm}p{9.0cm}@{}}
+\caption{Required standalone CPU test cases and acceptance criteria [D/E].}
+\label{tab:tests}\\
+\toprule
+\# & Test & Required assertions \\
+\midrule
+\endfirsthead
+\toprule
+\# & Test & Required assertions \\
+\midrule
+\endhead
+1 & All eight \code{TreeSegmentKind} mappings &
+\code{TreeMaterialSlot} test asserts Trunk$\to$TrunkBark,
+Branch$\to$BranchBark, Root$\to$RootBark,
+ExposedRoot$\to$ExposedRoot, DeadBranch/BrokenStub$\to$Deadwood,
+Buttress/Knot$\to$DetailWood; exhaustive switch/enum count check. \\
+2 & Trunk vs branch classification &
+Generate (or construct) a tree with trunk and lateral branch; probe near a
+trunk capsule away from branches returns TrunkBark brush; probe near a distal
+branch returns BranchBark brush using the exact model/floor. \\
+3 & Six distinct material slots &
+With \code{TreeMaterialBrush} test seam and six distinct valid brush integers
+(or catalog-resolved brushes where distinct), probes at known capsules of
+each organ return that organ's slot brush; semantic stamp test covers every
+available slot and explicitly records that current wood slots share only two
+brush encodings. \\
+4 & Probes at known capsule positions &
+Construct capsules with known endpoints/radii/model; probe midpoint, endpoint
+and offset surface points; expected nearest capsule/slot matches analytical
+calculation for both local and rotated/translated model. \\
+5 & Overlapping capsules tie-break &
+Two/three overlapping capsules with equal distance at probe; assert fixed
+slot priority and segment-index tie-break; reverse insertion order across
+different slots still selects priority winner. \\
+6 & Tree transforms/coordinate spaces &
+Stamps/probes with yaw rotation, translation, uniform scale and a non-uniform
+scale; brush result agrees with brute-force capsule formula identical to
+\code{TreeGeometry} and geometry AABB contains all surfaces; node centers
+supplied in world/octree space are inverse-transformed correctly. \\
+7 & Radius floor consistency &
+Compute \code{radiusFloorFor(model, meshMinSize)}; thin/tip segments below
+floor classify exactly as \code{TreeGeometry} floored capsules; floor never
+lowers radii; model scale changes floor as formula requires. \\
+8 & Spatial-index parity vs brute force &
+Random/structured capsule set (including overlapping, long capsules,
+near-degenerate filtered segments and equal-distance cases); compare BVH query
+to brute-force tuple for all probes; assert identical slot/index/distance and
+no capsule missed; test box-face/equal-distance boundaries. \\
+9 & Single-brush fast path equivalence &
+Compare single-brush path (via validated six-slot all-equal test seam) against
+legacy \code{SimpleBrush(brush)} stamp: identical node brush values, same
+geometry shape count/bounds, no lookup index required; also assert
+\code{TreeMaterialBrush} equality branch behavior when added later. \\
+10 & Multi-material one geometry/one union/one apply &
+Verify semantic stamp builds one \code{TreeGeometry} (shape count equal to
+non-degenerate all-segment count, one union AABB containing all capsule
+surfaces), produces at least two brush values in octree nodes, and matches a
+manual reference call using the same geometry and one \code{Octree::apply};
+source-level acceptance confirms the semantic overload contains exactly one
+\code{octree.apply} site (the shared helper does not loop over slots). \\
+11 & Unavailable preflight before octree modification &
+Stamp with default \code{fagus-sylvatica} binding (bark/root-bark unavailable)
+into a pre-populated/probe octree; result false with error containing species
+slug, semantic key \code{bark.fagus-sylvatica}, organ slot \code{trunkBark}
+and reason; snapshot node count/brush/SDF before/after is unchanged; no
+geometry partial stamp. Also test partial binding rejection and unknown key. \\
+12 & Legacy overload exact behavior &
+Call existing \code{applyToOctree(..., int materialIndex, ...)} with raw
+loaded and procedural-encoded values (e.g.\ 82, 7, \code{makeProceduralBrush(30)});
+all stamped node brushes equal the supplied int; existing tree union tests
+remain unchanged. \\
+13 & Procedural + legacy MSB correctness &
+Use catalog-resolved mixed binding (procedural cork/holm/olive and legacy
+eucalyptus/wood) plus \code{toOctreeBrush} checks: procedural nodes have MSB
+set and decode to procedural base; legacy nodes have MSB clear and equal raw
+loaded layer; unavailable slot rejected; \code{toOctreeBrush} is the single
+conversion path. \\
+14 & Deterministic repeated runs/insertion orders &
+Repeated brush construction/stamp over the same input yields bit-identical
+node brushes and lookup tuples; BVH build with reordered equal-centre
+capsules still selects by priority/index tuple where indices are preserved;
+permuting segments with same-slot identical distances may change segment
+index selection as documented, but repeated runs and cross-slot ties are
+stable. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Stress test (CPU only).}
+Build a realistic large generated tree (e.g.\ default mature tree parameters
+with a node cap near the existing \code{maxNodes=1500} safety cap [C], or a
+deterministic synthetic segment set of similar count), build one
+\code{TreeMaterialBrush}, and query every painted/octree-node-center position
+from a stamp or a dense probe set. Record and print: segment/capsule count,
+BVH node/leaf count, number of probes, total visited nodes, total exact
+distance evaluations, median/95th-percentile/maximum candidates evaluated per
+probe, build time per tree and query time per probe (wall-clock measured only
+in the actual implementation run) [E].
+
+Measurable implementation acceptance targets (to be measured, not claimed
+here) [E]:
+\begin{itemize}[nosep]
+  \item 100\% parity with brute-force reference on all test and stress probes
+        (same slot/index/distance tuple).
+  \item All 14 test categories pass with zero compiler warnings
+        (\code{-Wall -Wextra}, and repository warning policy).
+  \item Single-brush fast path constructs no spatial index and matches legacy
+        node brushes exactly.
+  \item No per-node heap allocation/string/catalog lookup (source inspection
+        plus instrumentation); all allocations occur during brush construction
+        or octree existing paths.
+  \item Bounded lookup evidence: on the stress tree with $N\ge 200$ capsules,
+        report the actual candidate counts and verify queries do not
+        degenerate to all-capsule scans on typical probes; a practical target
+        is median evaluated capsules $\le 16$ and 95th percentile $\le 64$ for
+        a compact generated tree, with any exceeded target investigated by
+        leaf-capacity/split-axis adjustment and reported honestly (target is
+        not a measured result).
+\end{itemize}
+
+%=============================================================================
+\section{Risks, compatibility and explicit exclusions}
+\label{sec:risks}
+%=============================================================================
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Risks and mitigations [D/E].}
+\label{tab:risks}
+\begin{tabularx}{\textwidth}{L{4.0cm}Y}
+\toprule
+Risk & Mitigation / compatibility strategy \\
+\midrule
+Distance/floor drift between \code{TreeGeometry} and \code{TreeMaterialBrush} &
+Build both from the same \code{all} segment vector, same model and same
+\code{radiusFloorFor} value computed once; centralize skip/floor/distance
+formula; test radius-floor and model-transform parity. \\
+Complexity increase in \code{TreeHandler} &
+Keep legacy overload untouched; semantic overload preflights then chooses
+either \code{SimpleBrush} or one \code{TreeMaterialBrush}; no second
+geometry/octree path. \\
+Fast path unreachable with current catalog &
+Retain branch and validate via narrow test seam; document current
+bark/wood brush reachability limitation; do not fake a catalog entry. \\
+Multi-material simplification changes detail vs single brush &
+Expected existing \code{Simplifier} material-boundary guard; tests compare
+geometry/AABB and one apply; note visual/detail behavior is intentional and
+not a geometry contract change. \\
+Non-uniform model scale differences &
+Replicate exact \code{TaperedCapsuleDistanceFunction} local formula and
+\code{m_minScale}; add non-uniform transform test; never use independent
+world-space capsule distance. \\
+Unavailable species keys in new scenes &
+Preflight returns descriptive error with species/key/slot and zero octree
+mutation; caller must supply explicit validated binding override or keep
+legacy overload; no silent fallback/other-species substitution. \\
+Floating-point BVH pruning tie/boundary errors &
+Use conservative capsule bounds, prune only on strict greater than best with
+equal-boundary visitation, deterministic comparator tie-break; brute-force
+parity tests including box-face/equal ties. \\
+Thread safety / determinism in concurrent octree workers &
+Brush is immutable after construction; no mutable global state; read-only
+BVH query with fixed stack; repeated-run/insertion-order tests. \\
+Keypath/document/cache scope creep &
+This phase only adds focused types/overload/tests; v3 documents, assets,
+scene call-site migration and generator activation calls stay explicit later
+steps. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Preserved compatibility.}
+Existing \code{SimpleBrush}, \code{BrushPainter} default forwarding,
+\code{BrushIndex.hpp} octree encoding, \code{Octree::apply} signature/behavior,
+\code{TreeGeometry} public contract, legacy \code{TreeHandler::applyToOctree}
+overload and all current v1/v2 callers remain unchanged [C/D]. Trees with
+no segments still skip stamping exactly as before [C]. Loaded-image legacy
+brushes remain MSB-clear; procedural brushes set MSB only through
+\code{makeProceduralBrush} at the single validated conversion [C/D].
+
+\paragraph{Explicit exclusions.}
+Tree growth algorithms, leaf/foliage geometry, bark/wood shader recipes,
+document v3 serialization/assets regeneration, forest ecology, general
+cache redesign, and broad scene/call-site migration are excluded from this
+focused Step~2 plan [D]. This task itself is read-only and implements none of
+the above.
+
+%=============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+%=============================================================================
+
+The current tree path is a clean single-union/single-apply design with one
+raw material integer and a single \code{SimpleBrush}, while the Step~1
+botanical catalog already provides six semantic slots but currently carries
+raw \code{base}/\code{brush} integers in \code{BotanicalMaterialResolution}
+and has a domain-confused test assertion. The next phase should first replace
+that record with a discriminated procedural/legacy domain and a single
+validated \code{toOctreeBrush} conversion, then add \code{TreeMaterialSlot},
+immutable local-space \code{TreeMaterialBrush} with deterministic AABB-BVH
+lookup and tie-break, preflight-before-mutation semantic stamping, preserved
+legacy overload and the CPU test matrix above. This preserves one geometry,
+one multi-input union, one conservative AABB and exactly one
+\code{Octree::apply} per tree while making organ-level material identity
+truthful and bounded.
+
+\end{document}
