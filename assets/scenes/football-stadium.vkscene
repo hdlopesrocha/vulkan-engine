@@ -1087,6 +1087,10 @@
         0.96,
         0.88
       ]
+    },
+    "cinematicToneMapping": {
+      "enabled": true,
+      "exposure": 0.75
     }
   },
   "proceduralSeeds": {

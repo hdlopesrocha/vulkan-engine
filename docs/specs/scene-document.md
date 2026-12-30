@@ -150,7 +150,8 @@ one `<scene-type>.vkscene` file per built-in scene (thirty-eight files: `empty`,
   (`applyVolumetricSunlight()`), and `initialEnvironment.cinematicToneMapping`
   (`{enabled, exposure}`) which the active document's post composite reads to
   enable opt-in ACES filmic exposure/tone mapping (default disabled; both
-  wall-destruction scenes enable it at exposure 0.68).
+  wall-destruction scenes enable it at exposure 0.68 and `football-stadium`
+  enables it at exposure 0.75).
 - `sceneConfiguration.pitchGrass` is an optional object enabling the dedicated
   football-pitch SDF grass (`SdfPitchGrass` / `SdfVegetationSceneBuilder::buildFootballPitchScene()`),
   used by `football-stadium.vkscene`: `enabled` (default true when present),
