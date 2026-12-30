@@ -5158,6 +5158,13 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
         modeKey != humanCharacterAppliedModeKey_) {
         CharacterVisualizationMode mode;
         if (characterVisualizationModeFromKey(modeKey.c_str(), mode)) {
+            if (!sweepActive) {
+                if (const char* isolate = std::getenv(
+                        "VULKAN_HUMAN_ANATOMY_ISOLATE");
+                    isolate && *isolate)
+                    humanCharacterController_.editProfile()
+                        .isolatedConnectiveStructure = isolate;
+            }
             humanCharacterController_.setVisualizationMode(mode);
             humanCharacterAppliedModeKey_ = modeKey;
         }

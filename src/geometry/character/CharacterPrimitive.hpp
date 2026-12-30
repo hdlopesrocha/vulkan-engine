@@ -57,6 +57,10 @@ struct CharacterPrimitive {
     uint32_t depthLayer = 0;  // muscle depth: 0 superficial, 1 intermediate, 2 deep
     // Muscle fibre pennation angle (degrees) for fibre-direction inspection.
     float fiberAngleDeg = 0.0f;
+    // Connective-tissue inspection metadata (CPU only, not GPU packed).
+    uint32_t connectiveClass = 0u;
+    glm::vec3 attachmentA{0.0f};
+    glm::vec3 attachmentB{0.0f};
     // Compact semantic sub-id within a shared surface group (currently the
     // 0..19 posed nail digit frame for nail plates/cuticles; 0 elsewhere),
     // packed into GPU word 4 .w (`boundsMinGroup.w`) without changing record

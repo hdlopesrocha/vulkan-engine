@@ -1,6 +1,7 @@
 #include "src/core/character/TendonCatalogue.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -89,6 +90,58 @@ CharacterBoneId mirrorBone(CharacterBoneId bone) {
         case CharacterBoneId::LeftToe5Proximal: return CharacterBoneId::RightToe5Proximal;
         case CharacterBoneId::LeftToe5Middle: return CharacterBoneId::RightToe5Middle;
         case CharacterBoneId::LeftToe5Distal: return CharacterBoneId::RightToe5Distal;
+        case CharacterBoneId::LeftIlium: return CharacterBoneId::RightIlium;
+        case CharacterBoneId::RightIlium: return CharacterBoneId::LeftIlium;
+        case CharacterBoneId::LeftIschium: return CharacterBoneId::RightIschium;
+        case CharacterBoneId::RightIschium: return CharacterBoneId::LeftIschium;
+        case CharacterBoneId::LeftPubis: return CharacterBoneId::RightPubis;
+        case CharacterBoneId::RightPubis: return CharacterBoneId::LeftPubis;
+        case CharacterBoneId::LeftZygomatic: return CharacterBoneId::RightZygomatic;
+        case CharacterBoneId::LeftMaxilla: return CharacterBoneId::RightMaxilla;
+        case CharacterBoneId::LeftNasal: return CharacterBoneId::RightNasal;
+        case CharacterBoneId::LeftLacrimal: return CharacterBoneId::RightLacrimal;
+        case CharacterBoneId::LeftPalatine: return CharacterBoneId::RightPalatine;
+        case CharacterBoneId::LeftInferiorNasalConcha: return CharacterBoneId::RightInferiorNasalConcha;
+        case CharacterBoneId::LeftTemporal: return CharacterBoneId::RightTemporal;
+        case CharacterBoneId::LeftParietal: return CharacterBoneId::RightParietal;
+        case CharacterBoneId::LeftRib1: return CharacterBoneId::RightRib1;
+        case CharacterBoneId::RightRib1: return CharacterBoneId::LeftRib1;
+        case CharacterBoneId::LeftRib2: return CharacterBoneId::RightRib2;
+        case CharacterBoneId::RightRib2: return CharacterBoneId::LeftRib2;
+        case CharacterBoneId::LeftRib3: return CharacterBoneId::RightRib3;
+        case CharacterBoneId::RightRib3: return CharacterBoneId::LeftRib3;
+        case CharacterBoneId::LeftRib4: return CharacterBoneId::RightRib4;
+        case CharacterBoneId::RightRib4: return CharacterBoneId::LeftRib4;
+        case CharacterBoneId::LeftRib5: return CharacterBoneId::RightRib5;
+        case CharacterBoneId::RightRib5: return CharacterBoneId::LeftRib5;
+        case CharacterBoneId::LeftRib6: return CharacterBoneId::RightRib6;
+        case CharacterBoneId::RightRib6: return CharacterBoneId::LeftRib6;
+        case CharacterBoneId::LeftRib7: return CharacterBoneId::RightRib7;
+        case CharacterBoneId::RightRib7: return CharacterBoneId::LeftRib7;
+        case CharacterBoneId::LeftRib8: return CharacterBoneId::RightRib8;
+        case CharacterBoneId::RightRib8: return CharacterBoneId::LeftRib8;
+        case CharacterBoneId::LeftRib9: return CharacterBoneId::RightRib9;
+        case CharacterBoneId::RightRib9: return CharacterBoneId::LeftRib9;
+        case CharacterBoneId::LeftRib10: return CharacterBoneId::RightRib10;
+        case CharacterBoneId::RightRib10: return CharacterBoneId::LeftRib10;
+        case CharacterBoneId::LeftRib11: return CharacterBoneId::RightRib11;
+        case CharacterBoneId::RightRib11: return CharacterBoneId::LeftRib11;
+        case CharacterBoneId::LeftRib12: return CharacterBoneId::RightRib12;
+        case CharacterBoneId::RightRib12: return CharacterBoneId::LeftRib12;
+        case CharacterBoneId::LeftCalcaneus: return CharacterBoneId::RightCalcaneus;
+        case CharacterBoneId::RightCalcaneus: return CharacterBoneId::LeftCalcaneus;
+        case CharacterBoneId::LeftTalus: return CharacterBoneId::RightTalus;
+        case CharacterBoneId::RightTalus: return CharacterBoneId::LeftTalus;
+        case CharacterBoneId::LeftNavicular: return CharacterBoneId::RightNavicular;
+        case CharacterBoneId::RightNavicular: return CharacterBoneId::LeftNavicular;
+        case CharacterBoneId::LeftCuboid: return CharacterBoneId::RightCuboid;
+        case CharacterBoneId::RightCuboid: return CharacterBoneId::LeftCuboid;
+        case CharacterBoneId::LeftMedialCuneiform: return CharacterBoneId::RightMedialCuneiform;
+        case CharacterBoneId::RightMedialCuneiform: return CharacterBoneId::LeftMedialCuneiform;
+        case CharacterBoneId::LeftIntermediateCuneiform: return CharacterBoneId::RightIntermediateCuneiform;
+        case CharacterBoneId::RightIntermediateCuneiform: return CharacterBoneId::LeftIntermediateCuneiform;
+        case CharacterBoneId::LeftLateralCuneiform: return CharacterBoneId::RightLateralCuneiform;
+        case CharacterBoneId::RightLateralCuneiform: return CharacterBoneId::LeftLateralCuneiform;
         default: return bone;
     }
 }
@@ -117,6 +170,119 @@ std::vector<glm::vec3> makePath(const glm::vec3& origin,
         path.push_back(p);
     }
     return path;
+}
+
+std::string tendonSide(const std::string& id) {
+    if (id.size() >= 5 && id.compare(id.size() - 5, 5, ".left") == 0)
+        return "left";
+    if (id.size() >= 6 && id.compare(id.size() - 6, 6, ".right") == 0)
+        return "right";
+    return "midline";
+}
+
+std::vector<std::string> splitNames(const std::string& text) {
+    std::vector<std::string> out;
+    std::string current;
+    for (char c : text) {
+        if (c == ';' || c == ',' || c == ' ') {
+            if (!current.empty()) out.push_back(current);
+            current.clear();
+        } else {
+            current.push_back(c);
+        }
+    }
+    if (!current.empty()) out.push_back(current);
+    return out;
+}
+
+std::vector<std::string> tendonMuscles(const std::string& relatedMuscle) {
+    if (relatedMuscle == "gastrocnemius_soleus")
+        return {"gastrocnemius_medialis", "gastrocnemius_lateralis", "soleus"};
+    if (relatedMuscle == "quadriceps")
+        return {"rectus_femoris", "vastus_lateralis", "vastus_medialis",
+                "vastus_intermedius"};
+    if (relatedMuscle == "triceps_brachii")
+        return {"triceps_long_head", "triceps_lateral_head", "triceps_medial_head"};
+    if (relatedMuscle == "plantar_fascia")
+        return {"flexor_digitorum_brevis", "abductor_hallucis"};
+    auto names = splitNames(relatedMuscle);
+    if (names.empty()) names.push_back("skeletal_muscle");
+    return names;
+}
+
+std::string tendonPassage(const std::string& id) {
+    if (id.find("flexor_carpi_ulnaris") != std::string::npos)
+        return "cubital tunnel";
+    if (id.find("finger_flexor") != std::string::npos ||
+        id.find("wrist_flexor") != std::string::npos ||
+        id.find("flexor_carpi") != std::string::npos ||
+        id.find("palmaris_longus") != std::string::npos ||
+        id.find("flexor_digitorum") != std::string::npos ||
+        id.find("flexor_pollicis_longus") != std::string::npos)
+        return "carpal tunnel";
+    if (id.find("finger_extensor") != std::string::npos ||
+        id.find("wrist_extensor") != std::string::npos ||
+        id.find("extensor_") != std::string::npos ||
+        id.find("abductor_pollicis_longus") != std::string::npos ||
+        id.find("extensor_indicis") != std::string::npos)
+        return "wrist extensor compartment";
+    if (id.find("biceps_long_head") != std::string::npos)
+        return "bicipital groove";
+    if (id.find("biceps") != std::string::npos ||
+        id.find("triceps") != std::string::npos)
+        return "cubital fossa / olecranon";
+    if (id.find("supraspinatus") != std::string::npos ||
+        id.find("infraspinatus") != std::string::npos ||
+        id.find("subscapularis") != std::string::npos ||
+        id.find("teres_minor") != std::string::npos)
+        return "subacromial space";
+    if (id.find("achilles") != std::string::npos)
+        return "posterior ankle";
+    if (id.find("patellar") != std::string::npos ||
+        id.find("quadriceps") != std::string::npos)
+        return "knee extensor mechanism";
+    if (id.find("plantar") != std::string::npos)
+        return "plantar foot";
+    if (id.find("tibialis_posterior") != std::string::npos ||
+        id.find("flexor_hallucis") != std::string::npos ||
+        id.find("flexor_digitorum_longus") != std::string::npos)
+        return "tarsal tunnel";
+    if (id.find("fibularis") != std::string::npos ||
+        id.find("peroneus") != std::string::npos)
+        return "lateral ankle compartment";
+    if (id.find("iliopsoas") != std::string::npos ||
+        id.find("iliacus") != std::string::npos)
+        return "femoral triangle";
+    if (id.find("adductor_magnus") != std::string::npos)
+        return "adductor canal";
+    if (id.find("semitendinosus") != std::string::npos ||
+        id.find("semimembranosus") != std::string::npos ||
+        id.find("biceps_femoris") != std::string::npos ||
+        id.find("plantaris") != std::string::npos)
+        return "popliteal fossa";
+    if (id.find("rectus_tendinous") != std::string::npos)
+        return "rectus sheath";
+    if (id.find("piriformis") != std::string::npos)
+        return "greater sciatic foramen";
+    if (id.find("obturator_internus") != std::string::npos)
+        return "lesser sciatic foramen";
+    if (id.find("gluteus") != std::string::npos)
+        return "peritrochanteric space";
+    return "musculotendinous insertion";
+}
+
+std::string tendonGeometryKind(const std::string& id, bool wrapsJoint) {
+    if (id.find("finger_") != std::string::npos) return "flattened_cord";
+    if (id.find("achilles") != std::string::npos ||
+        id.find("patellar") != std::string::npos ||
+        id.find("quadriceps") != std::string::npos ||
+        (id.find("biceps") != std::string::npos &&
+         id.find("head") == std::string::npos))
+        return "flattened_cord";
+    if (id.find("oblique") != std::string::npos ||
+        id.find("intersection") != std::string::npos)
+        return "flat_tendon";
+    return wrapsJoint ? "flattened_cord" : "cord";
 }
 
 void addOne(std::vector<TendonDefinition>& out, const std::string& id,
@@ -160,6 +326,27 @@ void addOne(std::vector<TendonDefinition>& out, const std::string& id,
     def.restTension = restTension;
     def.stretchStiffness = stiffness;
     def.wrapsJoint = wrapsJoint;
+    def.classification = ConnectiveTissueClass::Tendon;
+    def.side = tendonSide(id);
+    def.attachmentDescription =
+        std::string("proximal attachment at ") +
+        characterBoneDisplayName(originBone) + " to distal attachment at " +
+        characterBoneDisplayName(insertionBone);
+    def.associatedBones.push_back(originBone);
+    if (insertionBone != originBone) def.associatedBones.push_back(insertionBone);
+    def.associatedMuscles = tendonMuscles(relatedMuscle);
+    def.geometryKind = tendonGeometryKind(id, wrapsJoint);
+    def.fiberOrientation =
+        def.geometryKind == "flat_tendon" || def.geometryKind == "flattened_cord"
+            ? "parallel longitudinal collagen bundles in a flattened cross-section"
+            : "longitudinal collagen bundles following the centreline";
+    def.passage = tendonPassage(id);
+    def.deformationBehavior =
+        "bone-fixed proximal/distal endpoints; glissile along the wrapped "
+        "trajectory with tension-scaled cross-section and preserved attachment";
+    def.flattening = 0.72f;
+    def.proximalScale = 1.12f;
+    def.distalScale = 0.82f;
     out.push_back(std::move(def));
 }
 
@@ -271,10 +458,7 @@ void addFingerTendons(std::vector<TendonDefinition>& out,
     const char* sideTag = leftSide ? "Left" : "Right";
     for (const DigitBones& digit : leftDigits) {
         const auto worldOf = [&](CharacterBoneId bone) {
-            glm::vec3 p = glm::vec3(
-                restWorld[static_cast<size_t>(bone)][3]);
-            if (!leftSide) p = mirrorPoint(p);
-            return p;
+            return glm::vec3(restWorld[static_cast<size_t>(bone)][3]);
         };
         const auto mirrorIf = [&](CharacterBoneId bone) {
             return leftSide ? bone : mirrorBone(bone);
@@ -331,6 +515,53 @@ void addFingerTendons(std::vector<TendonDefinition>& out,
                     origin, distal, insertion, path,
                     thumb ? 0.0032f : 0.0025f, 0.18f, 1.0f, true);
         }
+    }
+}
+
+void addBilateralTendonExplicit(
+    std::vector<TendonDefinition>& out, const char* base, const char* display,
+    const char* relatedMuscle, CharacterRegion regionLeft,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    CharacterBoneId originBoneLeft, const glm::vec3& originWorld,
+    CharacterBoneId insertionBoneLeft, const glm::vec3& insertionWorld,
+    const std::vector<glm::vec3>& guides, float radius, float restTension,
+    float stiffness, bool wrapsJoint, const char* passage,
+    const char* geometryKind) {
+    std::vector<glm::vec3> leftPath;
+    leftPath.push_back(originWorld);
+    for (const glm::vec3& g : guides) leftPath.push_back(g);
+    leftPath.push_back(insertionWorld);
+    const std::string leftId = std::string("tendon.") + base + ".left";
+    const std::string rightId = std::string("tendon.") + base + ".right";
+    addOne(out, leftId, std::string(display) + " Left", relatedMuscle,
+           regionLeft, restWorld, originBoneLeft, originWorld,
+           insertionBoneLeft, insertionWorld, leftPath, radius, restTension,
+           stiffness, wrapsJoint);
+    if (!out.empty()) {
+        out.back().passage = passage;
+        out.back().geometryKind = geometryKind;
+        out.back().fiberOrientation =
+            std::string(geometryKind) == "flattened_cord" ||
+                    std::string(geometryKind) == "flat_tendon"
+                ? "parallel longitudinal collagen bundles in a flattened cross-section"
+                : "longitudinal collagen bundles following the centreline";
+    }
+    std::vector<glm::vec3> rightPath;
+    rightPath.reserve(leftPath.size());
+    for (const glm::vec3& p : leftPath) rightPath.push_back(mirrorPoint(p));
+    addOne(out, rightId, std::string(display) + " Right", relatedMuscle,
+           mirrorRegion(regionLeft), restWorld,
+           mirrorBone(originBoneLeft), mirrorPoint(originWorld),
+           mirrorBone(insertionBoneLeft), mirrorPoint(insertionWorld),
+           rightPath, radius, restTension, stiffness, wrapsJoint);
+    if (!out.empty()) {
+        out.back().passage = passage;
+        out.back().geometryKind = geometryKind;
+        out.back().fiberOrientation =
+            std::string(geometryKind) == "flattened_cord" ||
+                    std::string(geometryKind) == "flat_tendon"
+                ? "parallel longitudinal collagen bundles in a flattened cross-section"
+                : "longitudinal collagen bundles following the centreline";
     }
 }
 
@@ -409,6 +640,321 @@ std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
                  CharacterBoneId::LeftTarsals, {0.09f, 0.038f, -0.052f},
                  CharacterBoneId::LeftMetatarsal3, {0.096f, 0.026f, 0.05f},
                  {0.0f, -0.022f, 0.0f}, 0.0060f, 0.55f, 1.5f, false);
+
+
+    // ── Task 12 comprehensive tendon additions ──────────────────────
+    addBilateralTendonExplicit(out, "temporalis_tendon", "Temporalis Tendon", "temporalis",
+        CharacterRegion::Face, restWorld,
+        CharacterBoneId::Skull, {0.0550f, 1.7400f, 0.0300f},
+        CharacterBoneId::Mandible, {0.0400f, 1.6900f, 0.0200f},
+        {{0.0500f, 1.7200f, 0.0260f}}, 0.0045f, 0.35f, 1.25f, true,
+        "temporal fossa", "flattened_cord");
+    addBilateralTendonExplicit(out, "masseteric_tendon", "Masseteric Tendon", "masseter",
+        CharacterRegion::Face, restWorld,
+        CharacterBoneId::LeftZygomatic, {0.0600f, 1.7400f, 0.0350f},
+        CharacterBoneId::Mandible, {0.0480f, 1.6850f, 0.0220f},
+        {{0.0550f, 1.7100f, 0.0300f}}, 0.0050f, 0.35f, 1.25f, true,
+        "masseteric space", "flattened_cord");
+    addBilateralTendonExplicit(out, "sternocleidomastoid_sternal_tendon", "SCM Sternal Tendon", "sternocleidomastoid",
+        CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Sternum, {0.0250f, 1.4700f, 0.0720f},
+        CharacterBoneId::Skull, {0.0550f, 1.6600f, 0.0050f},
+        {{0.0400f, 1.5600f, 0.0350f}}, 0.0050f, 0.32f, 1.20f, true,
+        "carotid triangle", "cord");
+    addBilateralTendonExplicit(out, "sternocleidomastoid_clavicular_tendon", "SCM Clavicular Tendon", "sternocleidomastoid",
+        CharacterRegion::Neck, restWorld,
+        CharacterBoneId::LeftClavicle, {0.0600f, 1.5000f, 0.0400f},
+        CharacterBoneId::Skull, {0.0620f, 1.6600f, 0.0050f},
+        {{0.0610f, 1.5800f, 0.0220f}}, 0.0042f, 0.30f, 1.15f, true,
+        "carotid triangle", "cord");
+    addBilateralTendonExplicit(out, "digastric_tendon", "Digastric Intermediate Tendon", "digastricus",
+        CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Hyoid, {0.0180f, 1.5850f, 0.0350f},
+        CharacterBoneId::Mandible, {0.0300f, 1.6150f, 0.0550f},
+        {{0.0240f, 1.6000f, 0.0450f}}, 0.0028f, 0.22f, 1.05f, true,
+        "submandibular triangle", "cord");
+    addBilateralTendonExplicit(out, "scalenus_anterior_tendon", "Scalenus Anterior Tendon", "scalenus_anterior",
+        CharacterRegion::Neck, restWorld,
+        CharacterBoneId::LeftRib1, {0.0550f, 1.4700f, 0.0200f},
+        CharacterBoneId::Cervical3, {0.0180f, 1.5550f, -0.0100f},
+        {{0.0400f, 1.5200f, 0.0050f}}, 0.0035f, 0.25f, 1.10f, true,
+        "interscalene triangle", "cord");
+    addBilateralTendonExplicit(out, "levator_scapulae_tendon", "Levator Scapulae Tendon", "levator_scapulae",
+        CharacterRegion::Neck, restWorld,
+        CharacterBoneId::LeftScapula, {0.1150f, 1.4700f, -0.0750f},
+        CharacterBoneId::Cervical2, {0.0220f, 1.5600f, -0.0400f},
+        {{0.0750f, 1.5200f, -0.0600f}}, 0.0045f, 0.28f, 1.10f, true,
+        "posterior triangle", "flattened_cord");
+    addBilateralTendonExplicit(out, "longus_colli_tendon", "Longus Colli Tendon", "longus_colli",
+        CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Thoracic2, {0.0220f, 1.3700f, -0.0350f},
+        CharacterBoneId::Cervical5, {0.0180f, 1.4900f, -0.0100f},
+        {{0.0200f, 1.4300f, -0.0250f}}, 0.0030f, 0.22f, 1.05f, true,
+        "prevertebral space", "cord");
+    addBilateralTendonExplicit(out, "biceps_short_head", "Biceps Short Head Tendon", "biceps_short_head",
+        CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1660f, 1.4860f, 0.0260f},
+        CharacterBoneId::LeftHumerus, {0.2030f, 1.3900f, 0.0380f},
+        {{0.1900f, 1.4450f, 0.0340f}}, 0.0045f, 0.30f, 1.25f, true,
+        "bicipital groove", "cord");
+    addBilateralTendonExplicit(out, "common_flexor_tendon", "Common Flexor Tendon", "forearm_flexor_carpi_radialis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftUlna, {0.1900f, 1.1700f, 0.0120f},
+        CharacterBoneId::LeftHumerus, {0.1850f, 1.1980f, 0.0100f},
+        {{0.1880f, 1.1850f, 0.0110f}}, 0.0060f, 0.32f, 1.30f, true,
+        "cubital fossa", "flattened_cord");
+    addBilateralTendonExplicit(out, "common_extensor_tendon", "Common Extensor Tendon", "forearm_extensor_digitorum",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2350f, 1.1700f, -0.0120f},
+        CharacterBoneId::LeftHumerus, {0.2350f, 1.2050f, -0.0120f},
+        {{0.2360f, 1.1880f, -0.0120f}}, 0.0055f, 0.30f, 1.28f, true,
+        "lateral epicondyle", "flattened_cord");
+    addBilateralTendonExplicit(out, "brachioradialis_tendon", "Brachioradialis Tendon", "brachioradialis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2280f, 0.9800f, 0.0100f},
+        CharacterBoneId::LeftHumerus, {0.2380f, 1.2500f, 0.0150f},
+        {{0.2400f, 1.1300f, 0.0200f}, {0.2320f, 1.0400f, 0.0140f}}, 0.0038f, 0.26f, 1.15f, true,
+        "radial tunnel", "flattened_cord");
+    addBilateralTendonExplicit(out, "flexor_carpi_radialis_tendon", "Flexor Carpi Radialis Tendon", "forearm_flexor_carpi_radialis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftMetacarpal2, {0.2290f, 0.9400f, 0.0080f},
+        CharacterBoneId::LeftHumerus, {0.1880f, 1.1900f, 0.0120f},
+        {{0.2080f, 1.0400f, 0.0180f}, {0.2220f, 0.9750f, 0.0120f}}, 0.0035f, 0.25f, 1.15f, true,
+        "carpal tunnel", "flattened_cord");
+    addBilateralTendonExplicit(out, "flexor_carpi_ulnaris_tendon", "Flexor Carpi Ulnaris Tendon", "forearm_flexor_carpi_ulnaris",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftCarpals, {0.1950f, 0.9450f, -0.0060f},
+        CharacterBoneId::LeftHumerus, {0.1880f, 1.1900f, -0.0100f},
+        {{0.1940f, 1.0300f, -0.0060f}, {0.1920f, 0.9750f, -0.0040f}}, 0.0035f, 0.25f, 1.15f, true,
+        "cubital tunnel", "flattened_cord");
+    addBilateralTendonExplicit(out, "palmaris_longus_tendon", "Palmaris Longus Tendon", "palmaris_longus",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftCarpals, {0.2050f, 0.9500f, 0.0140f},
+        CharacterBoneId::LeftHumerus, {0.1900f, 1.1900f, 0.0140f},
+        {{0.2020f, 1.0500f, 0.0220f}, {0.2050f, 0.9800f, 0.0180f}}, 0.0028f, 0.22f, 1.10f, true,
+        "carpal tunnel", "cord");
+    addBilateralTendonExplicit(out, "flexor_digitorum_superficialis_tendon", "Flexor Digitorum Superficialis Tendon", "forearm_flexor_digitorum_superficialis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftCarpals, {0.2050f, 0.9500f, 0.0040f},
+        CharacterBoneId::LeftHumerus, {0.1900f, 1.1850f, 0.0000f},
+        {{0.2040f, 1.0500f, 0.0160f}, {0.2080f, 0.9780f, 0.0080f}}, 0.0045f, 0.26f, 1.18f, true,
+        "carpal tunnel", "flattened_cord");
+    addBilateralTendonExplicit(out, "flexor_digitorum_profundus_tendon", "Flexor Digitorum Profundus Tendon", "forearm_flexor_digitorum_profundus",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftCarpals, {0.2050f, 0.9520f, 0.0080f},
+        CharacterBoneId::LeftUlna, {0.1950f, 1.1800f, 0.0020f},
+        {{0.2060f, 1.0500f, 0.0140f}, {0.2100f, 0.9780f, 0.0100f}}, 0.0045f, 0.26f, 1.20f, true,
+        "carpal tunnel", "flattened_cord");
+    addBilateralTendonExplicit(out, "flexor_pollicis_longus_tendon", "Flexor Pollicis Longus Tendon", "forearm_flexor_pollicis_longus",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftThumbDistal, {0.2530f, 0.8770f, 0.0260f},
+        CharacterBoneId::LeftRadius, {0.2140f, 1.1750f, 0.0060f},
+        {{0.2320f, 1.0200f, 0.0220f}, {0.2460f, 0.9350f, 0.0240f}}, 0.0032f, 0.28f, 1.30f, true,
+        "carpal tunnel", "cord");
+    addBilateralTendonExplicit(out, "extensor_carpi_radialis_longus_tendon", "Extensor Carpi Radialis Longus Tendon", "forearm_extensor_carpi_radialis_longus",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftMetacarpal2, {0.2290f, 0.9400f, 0.0040f},
+        CharacterBoneId::LeftHumerus, {0.2260f, 1.2620f, -0.0100f},
+        {{0.2320f, 1.0400f, -0.0180f}, {0.2300f, 0.9750f, -0.0080f}}, 0.0038f, 0.24f, 1.12f, true,
+        "wrist extensor compartment", "flattened_cord");
+    addBilateralTendonExplicit(out, "extensor_carpi_radialis_brevis_tendon", "Extensor Carpi Radialis Brevis Tendon", "forearm_extensor_carpi_radialis_brevis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftMetacarpal3, {0.2120f, 0.9400f, 0.0040f},
+        CharacterBoneId::LeftHumerus, {0.2280f, 1.2320f, -0.0120f},
+        {{0.2200f, 1.0400f, -0.0180f}, {0.2160f, 0.9750f, -0.0060f}}, 0.0035f, 0.24f, 1.12f, true,
+        "wrist extensor compartment", "flattened_cord");
+    addBilateralTendonExplicit(out, "forearm_extensor_digitorum", "Extensor Digitorum Tendon", "forearm_extensor_digitorum",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftCarpals, {0.2050f, 0.9550f, -0.0140f},
+        CharacterBoneId::LeftHumerus, {0.2280f, 1.1900f, -0.0160f},
+        {{0.2180f, 1.0400f, -0.0280f}, {0.2080f, 0.9750f, -0.0200f}}, 0.0050f, 0.22f, 1.12f, true,
+        "wrist extensor compartment", "flattened_cord");
+    addBilateralTendonExplicit(out, "extensor_carpi_ulnaris_tendon", "Extensor Carpi Ulnaris Tendon", "forearm_extensor_carpi_ulnaris",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftMetacarpal5, {0.1780f, 0.9420f, 0.0000f},
+        CharacterBoneId::LeftHumerus, {0.2150f, 1.1900f, -0.0220f},
+        {{0.1900f, 1.0400f, -0.0180f}, {0.1800f, 0.9750f, -0.0080f}}, 0.0036f, 0.22f, 1.12f, true,
+        "wrist extensor compartment", "flattened_cord");
+    addBilateralTendonExplicit(out, "extensor_digiti_minimi_tendon", "Extensor Digiti Minimi Tendon", "forearm_extensor_digiti_minimi",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftMetacarpal5, {0.1780f, 0.9420f, 0.0000f},
+        CharacterBoneId::LeftHumerus, {0.2250f, 1.2220f, -0.0180f},
+        {{0.1940f, 1.0500f, -0.0260f}, {0.1800f, 0.9800f, -0.0120f}}, 0.0028f, 0.20f, 1.08f, true,
+        "wrist extensor compartment", "cord");
+    addBilateralTendonExplicit(out, "extensor_pollicis_longus_tendon", "Extensor Pollicis Longus Tendon", "forearm_extensor_pollicis_longus",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftThumbDistal, {0.2530f, 0.8770f, 0.0260f},
+        CharacterBoneId::LeftUlna, {0.2030f, 1.1500f, -0.0180f},
+        {{0.2240f, 1.0100f, -0.0120f}, {0.2460f, 0.9300f, 0.0040f}}, 0.0032f, 0.24f, 1.18f, true,
+        "wrist extensor compartment", "cord");
+    addBilateralTendonExplicit(out, "extensor_pollicis_brevis_tendon", "Extensor Pollicis Brevis Tendon", "forearm_extensor_pollicis_brevis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftThumbProximal, {0.2460f, 0.9050f, 0.0220f},
+        CharacterBoneId::LeftRadius, {0.2220f, 1.1600f, -0.0160f},
+        {{0.2360f, 1.0200f, -0.0060f}, {0.2440f, 0.9350f, 0.0140f}}, 0.0030f, 0.22f, 1.15f, true,
+        "wrist extensor compartment", "cord");
+    addBilateralTendonExplicit(out, "extensor_indicis_tendon", "Extensor Indicis Tendon", "extensor_indicis",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftIndexMiddle, {0.2290f, 0.9000f, 0.0060f},
+        CharacterBoneId::LeftUlna, {0.2020f, 1.1000f, -0.0200f},
+        {{0.2080f, 1.0300f, -0.0160f}, {0.2240f, 0.9520f, -0.0020f}}, 0.0028f, 0.20f, 1.10f, true,
+        "wrist extensor compartment", "cord");
+    addBilateralTendonExplicit(out, "abductor_pollicis_longus_tendon", "Abductor Pollicis Longus Tendon", "abductor_pollicis_longus",
+        CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftMetacarpal1, {0.2350f, 0.9450f, 0.0160f},
+        CharacterBoneId::LeftRadius, {0.2050f, 1.1400f, -0.0200f},
+        {{0.2200f, 1.0600f, -0.0100f}, {0.2330f, 0.9800f, 0.0060f}}, 0.0032f, 0.22f, 1.12f, true,
+        "radial wrist compartment", "flattened_cord");
+    addBilateralTendonExplicit(out, "rectus_tendinous_intersection_superior", "Rectus Tendinous Intersection Superior", "rectus_abdominis",
+        CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::Pelvis, {0.0200f, 1.2900f, 0.0900f},
+        CharacterBoneId::LeftRibsLower, {0.0750f, 1.3000f, 0.0840f},
+        {{0.0480f, 1.2960f, 0.0880f}}, 0.0030f, 0.30f, 1.20f, false,
+        "rectus sheath", "flat_tendon");
+    addBilateralTendonExplicit(out, "rectus_tendinous_intersection_middle", "Rectus Tendinous Intersection Middle", "rectus_abdominis",
+        CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::Pelvis, {0.0200f, 1.1700f, 0.0890f},
+        CharacterBoneId::LeftRibsLower, {0.0750f, 1.1800f, 0.0840f},
+        {{0.0480f, 1.1760f, 0.0870f}}, 0.0030f, 0.30f, 1.20f, false,
+        "rectus sheath", "flat_tendon");
+    addBilateralTendonExplicit(out, "rectus_tendinous_intersection_inferior", "Rectus Tendinous Intersection Inferior", "rectus_abdominis",
+        CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::Pelvis, {0.0200f, 1.0500f, 0.0840f},
+        CharacterBoneId::LeftRibsLower, {0.0750f, 1.0600f, 0.0800f},
+        {{0.0480f, 1.0560f, 0.0820f}}, 0.0030f, 0.30f, 1.20f, false,
+        "rectus sheath", "flat_tendon");
+    addBilateralTendonExplicit(out, "iliopsoas_tendon", "Iliopsoas Tendon", "iliopsoas",
+        CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::Lumbar3, {0.0280f, 1.2080f, 0.0000f},
+        CharacterBoneId::LeftFemur, {0.0940f, 0.9000f, 0.0100f},
+        {{0.0500f, 1.1000f, 0.0200f}, {0.0780f, 0.9600f, 0.0160f}}, 0.0065f, 0.35f, 1.30f, true,
+        "femoral triangle", "flattened_cord");
+    addBilateralTendonExplicit(out, "gluteus_medius_tendon", "Gluteus Medius Tendon", "gluteus_medius",
+        CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::LeftIlium, {0.1150f, 1.0000f, -0.0320f},
+        CharacterBoneId::LeftFemur, {0.1180f, 0.9200f, -0.0120f},
+        {{0.1180f, 0.9550f, -0.0200f}}, 0.0065f, 0.34f, 1.30f, true,
+        "peritrochanteric space", "flattened_cord");
+    addBilateralTendonExplicit(out, "gluteus_minimus_tendon", "Gluteus Minimus Tendon", "gluteus_minimus",
+        CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::LeftIlium, {0.0920f, 0.9900f, -0.0200f},
+        CharacterBoneId::LeftFemur, {0.1070f, 0.9300f, 0.0000f},
+        {{0.1000f, 0.9550f, -0.0080f}}, 0.0058f, 0.32f, 1.28f, true,
+        "peritrochanteric space", "flattened_cord");
+    addBilateralTendonExplicit(out, "gluteus_maximus_tendon", "Gluteus Maximus Tendon", "gluteus_maximus",
+        CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0720f, 0.9400f, -0.0820f},
+        CharacterBoneId::LeftFemur, {0.1080f, 0.8650f, -0.0300f},
+        {{0.0950f, 0.9000f, -0.0550f}}, 0.0080f, 0.36f, 1.32f, true,
+        "deep gluteal space", "flattened_cord");
+    addBilateralTendonExplicit(out, "piriformis_tendon", "Piriformis Tendon", "piriformis",
+        CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0450f, 0.9450f, -0.0700f},
+        CharacterBoneId::LeftFemur, {0.1280f, 0.9250f, -0.0120f},
+        {{0.0950f, 0.9360f, -0.0400f}}, 0.0045f, 0.28f, 1.18f, true,
+        "greater sciatic foramen", "cord");
+    addBilateralTendonExplicit(out, "obturator_internus_tendon", "Obturator Internus Tendon", "obturator_internus",
+        CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::LeftIschium, {0.0450f, 0.9000f, -0.0300f},
+        CharacterBoneId::LeftFemur, {0.1260f, 0.9250f, -0.0150f},
+        {{0.0880f, 0.9160f, -0.0360f}, {0.1120f, 0.9220f, -0.0220f}}, 0.0045f, 0.28f, 1.18f, true,
+        "lesser sciatic foramen", "cord");
+    addBilateralTendonExplicit(out, "adductor_magnus_tendon", "Adductor Magnus Tendon", "adductor_magnus",
+        CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIschium, {0.0450f, 0.9200f, -0.0300f},
+        CharacterBoneId::LeftFemur, {0.0760f, 0.6000f, -0.0100f},
+        {{0.0620f, 0.8200f, -0.0260f}, {0.0720f, 0.7000f, -0.0180f}}, 0.0060f, 0.30f, 1.25f, true,
+        "adductor canal", "flattened_cord");
+    addBilateralTendonExplicit(out, "rectus_femoris_tendon", "Rectus Femoris Tendon", "rectus_femoris",
+        CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::Pelvis, {0.0750f, 0.9750f, 0.0380f},
+        CharacterBoneId::LeftPatella, {0.0900f, 0.5100f, 0.0500f},
+        {{0.0860f, 0.8000f, 0.0640f}, {0.0900f, 0.6000f, 0.0540f}}, 0.0070f, 0.36f, 1.35f, true,
+        "anterior thigh compartment", "flattened_cord");
+    addBilateralTendonExplicit(out, "biceps_femoris_tendon", "Biceps Femoris Tendon", "biceps_femoris_long_head",
+        CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIschium, {0.0500f, 0.9250f, -0.0550f},
+        CharacterBoneId::LeftFibula, {0.1100f, 0.4800f, -0.0060f},
+        {{0.1000f, 0.7600f, -0.0780f}, {0.1180f, 0.5800f, -0.0400f}}, 0.0065f, 0.34f, 1.32f, true,
+        "popliteal fossa", "cord");
+    addBilateralTendonExplicit(out, "semitendinosus_tendon", "Semitendinosus Tendon", "semitendinosus",
+        CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIschium, {0.0500f, 0.9200f, -0.0550f},
+        CharacterBoneId::LeftTibia, {0.0700f, 0.4820f, 0.0120f},
+        {{0.0700f, 0.7600f, -0.0880f}, {0.0720f, 0.5800f, -0.0500f}}, 0.0058f, 0.32f, 1.28f, true,
+        "popliteal fossa", "cord");
+    addBilateralTendonExplicit(out, "semimembranosus_tendon", "Semimembranosus Tendon", "semimembranosus",
+        CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIschium, {0.0600f, 0.9200f, -0.0600f},
+        CharacterBoneId::LeftTibia, {0.0780f, 0.4920f, -0.0200f},
+        {{0.0840f, 0.7600f, -0.0860f}, {0.0820f, 0.5800f, -0.0520f}}, 0.0060f, 0.32f, 1.28f, true,
+        "popliteal fossa", "flattened_cord");
+    addBilateralTendonExplicit(out, "pes_anserinus_tendon", "Pes Anserinus Tendon", "sartorius",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0620f, 0.4820f, 0.0120f},
+        CharacterBoneId::LeftTibia, {0.0700f, 0.4450f, 0.0350f},
+        {{0.0660f, 0.4650f, 0.0250f}}, 0.0058f, 0.30f, 1.25f, true,
+        "pes anserinus", "flattened_cord");
+    addBilateralTendonExplicit(out, "plantaris_tendon", "Plantaris Tendon", "plantaris",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftFemur, {0.1000f, 0.5050f, -0.0300f},
+        CharacterBoneId::LeftTarsals, {0.0900f, 0.0560f, -0.0560f},
+        {{0.0950f, 0.3600f, -0.0620f}, {0.0920f, 0.1800f, -0.0600f}}, 0.0028f, 0.22f, 1.12f, true,
+        "popliteal fossa", "cord");
+    addBilateralTendonExplicit(out, "tibialis_anterior_tendon", "Tibialis Anterior Tendon", "tibialis_anterior",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftMetatarsal1, {0.0760f, 0.0460f, 0.0180f},
+        CharacterBoneId::LeftTibia, {0.1020f, 0.4500f, 0.0220f},
+        {{0.0880f, 0.2200f, 0.0240f}, {0.0780f, 0.1000f, 0.0200f}}, 0.0048f, 0.30f, 1.25f, true,
+        "anterior tarsal tunnel", "flattened_cord");
+    addBilateralTendonExplicit(out, "tibialis_posterior_tendon", "Tibialis Posterior Tendon", "tibialis_posterior",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTarsals, {0.0860f, 0.0620f, -0.0120f},
+        CharacterBoneId::LeftTibia, {0.0960f, 0.4400f, -0.0260f},
+        {{0.0860f, 0.2500f, -0.0360f}, {0.0800f, 0.1200f, -0.0260f}}, 0.0045f, 0.30f, 1.28f, true,
+        "tarsal tunnel", "cord");
+    addBilateralTendonExplicit(out, "fibularis_longus_tendon", "Fibularis Longus Tendon", "peroneus_longus",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftMetatarsal1, {0.0720f, 0.0460f, 0.0140f},
+        CharacterBoneId::LeftFibula, {0.1220f, 0.4500f, -0.0040f},
+        {{0.1260f, 0.2400f, 0.0000f}, {0.1020f, 0.0750f, 0.0060f}}, 0.0040f, 0.28f, 1.20f, true,
+        "lateral ankle compartment", "cord");
+    addBilateralTendonExplicit(out, "fibularis_brevis_tendon", "Fibularis Brevis Tendon", "peroneus_brevis",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftMetatarsal5, {0.1210f, 0.0400f, -0.0020f},
+        CharacterBoneId::LeftFibula, {0.1200f, 0.3700f, -0.0060f},
+        {{0.1280f, 0.2000f, -0.0100f}, {0.1270f, 0.1000f, -0.0040f}}, 0.0038f, 0.28f, 1.20f, true,
+        "lateral ankle compartment", "cord");
+    addBilateralTendonExplicit(out, "flexor_hallucis_longus_tendon", "Flexor Hallucis Longus Tendon", "flexor_hallucis_longus",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftHalluxDistal, {0.0860f, 0.0350f, 0.0720f},
+        CharacterBoneId::LeftFibula, {0.1120f, 0.4200f, -0.0220f},
+        {{0.0780f, 0.1800f, -0.0300f}, {0.0820f, 0.0800f, 0.0080f}, {0.0850f, 0.0450f, 0.0500f}}, 0.0042f, 0.30f, 1.30f, true,
+        "tarsal tunnel", "cord");
+    addBilateralTendonExplicit(out, "flexor_digitorum_longus_tendon", "Flexor Digitorum Longus Tendon", "flexor_digitorum_longus",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftToe5Distal, {0.0900f, 0.0300f, 0.1000f},
+        CharacterBoneId::LeftTibia, {0.0920f, 0.4400f, -0.0200f},
+        {{0.0760f, 0.2200f, -0.0320f}, {0.0780f, 0.1000f, -0.0020f}, {0.0860f, 0.0550f, 0.0550f}}, 0.0040f, 0.30f, 1.28f, true,
+        "tarsal tunnel", "cord");
+    addBilateralTendonExplicit(out, "extensor_hallucis_longus_tendon", "Extensor Hallucis Longus Tendon", "extensor_hallucis_longus",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftHalluxDistal, {0.0860f, 0.0350f, 0.0750f},
+        CharacterBoneId::LeftFibula, {0.1120f, 0.4300f, 0.0120f},
+        {{0.0980f, 0.2500f, 0.0260f}, {0.0900f, 0.1200f, 0.0400f}, {0.0860f, 0.0600f, 0.0680f}}, 0.0038f, 0.26f, 1.22f, true,
+        "dorsal ankle", "cord");
+    addBilateralTendonExplicit(out, "extensor_digitorum_longus_tendon", "Extensor Digitorum Longus Tendon", "extensor_digitorum_longus",
+        CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftMetatarsal3, {0.0900f, 0.0400f, 0.0200f},
+        CharacterBoneId::LeftTibia, {0.1040f, 0.4560f, 0.0200f},
+        {{0.1040f, 0.2600f, 0.0260f}, {0.0980f, 0.1200f, 0.0220f}}, 0.0045f, 0.26f, 1.22f, true,
+        "dorsal ankle", "flattened_cord");
+    addBilateralTendonExplicit(out, "extensor_digitorum_brevis_tendon", "Extensor Digitorum Brevis Tendon", "extensor_digitorum_brevis",
+        CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftToe3Middle, {0.0980f, 0.0350f, 0.0750f},
+        CharacterBoneId::LeftCalcaneus, {0.0980f, 0.0600f, -0.0150f},
+        {{0.1000f, 0.0480f, 0.0200f}, {0.0990f, 0.0400f, 0.0520f}}, 0.0030f, 0.22f, 1.10f, true,
+        "dorsal foot", "cord");
 
     addFingerTendons(out, restWorld, true);
     addFingerTendons(out, restWorld, false);

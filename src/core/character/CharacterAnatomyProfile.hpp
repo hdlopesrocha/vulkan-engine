@@ -65,6 +65,8 @@ public:
     CharacterVisualizationMode visualizationMode =
         CharacterVisualizationMode::Complete;
     uint32_t visibleLayerMask = kAllAnatomicalLayersMask;
+    // Task 12: tendon/fascia/ligament id isolated by ConnectiveIsolation mode.
+    std::string isolatedConnectiveStructure;
 
     CharacterInteractionProfile interaction;
     CharacterSocialProfile social;

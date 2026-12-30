@@ -81,4 +81,4 @@ static_assert(sizeof(DynamicSdfParamsGpu) == 16,
 
 inline constexpr uint32_t kDynamicSdfMaxBodies = 2048u;
 inline constexpr uint32_t kDynamicSdfMaxPlanes = 8192u;
-inline constexpr uint32_t kCharacterSdfMaxWords = 65536u;
+inline constexpr uint32_t kCharacterSdfMaxWords = 262144u;

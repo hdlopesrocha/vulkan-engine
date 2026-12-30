@@ -58,6 +58,15 @@ enum class CharacterVisualizationMode : uint32_t {
     MuscleFibers,
     MuscleLeftRight,
     MuscleContraction,
+    // Connective tissue inspection modes (Task 12).
+    Ligaments,
+    Aponeuroses,
+    DeepFascia,
+    SuperficialFascia,
+    ConnectiveTissue,
+    ConnectiveAttachments,
+    ConnectiveLeftRight,
+    ConnectiveIsolation,
     Count
 };
 

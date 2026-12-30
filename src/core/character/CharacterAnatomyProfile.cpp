@@ -398,6 +398,10 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
         if (error) *error = "invalid visualization mode";
         return false;
     }
+    if (isolatedConnectiveStructure.size() > 160u) {
+        if (error) *error = "isolated connective structure id too long";
+        return false;
+    }
     return true;
 }
 
@@ -811,6 +815,8 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
          characterVisualizationModeKey(visualizationMode));
     setN(out, "visibleLayerMask",
          static_cast<float>(visibleLayerMask));
+    if (!isolatedConnectiveStructure.empty())
+        setS(out, "isolatedConnectiveStructure", isolatedConnectiveStructure.c_str());
     return out;
 }
 
@@ -1245,6 +1251,9 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
     if (readN(node, "visibleLayerMask", maskValue) && maskValue >= 0.0f)
         loaded.visibleLayerMask = static_cast<uint32_t>(maskValue) &
                                   kAllAnatomicalLayersMask;
+    std::string isolatedId;
+    if (readS(node, "isolatedConnectiveStructure", isolatedId))
+        loaded.isolatedConnectiveStructure = isolatedId;
     if (!loaded.validate(error)) return false;
     *this = std::move(loaded);
     return true;

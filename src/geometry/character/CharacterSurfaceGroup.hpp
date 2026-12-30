@@ -53,16 +53,27 @@ struct CharacterSurfaceGroupId {
     static constexpr uint32_t kEarCanalRight = 28u;
 
     // Range bases for per-structure / per-digit domains.
-    static constexpr uint32_t kBoneBase = 100u;       // + bone index (133)
-    static constexpr uint32_t kMuscleBase = 300u;     // + catalogue index
-    static constexpr uint32_t kTendonBase = 600u;     // + catalogue index
-    static constexpr uint32_t kFasciaBase = 800u;     // + catalogue index
-    static constexpr uint32_t kLigamentBase = 1000u;  // + structure index
-    static constexpr uint32_t kNailBase = 1100u;      // fingers: + side*5 + digit
-    static constexpr uint32_t kNailFootBase = 1110u;  // toes: + side*5 + digit
-    static constexpr uint32_t kHandFasciaBase = 1200u;  // + side
-    static constexpr uint32_t kFootFasciaBase = 1210u;  // + side
-    static constexpr uint32_t kFacialFatBase = 1300u;   // + region
+    // Ranges are spaced for the expanded anatomical catalogues (237 bones,
+    // 358 muscles, 150 tendons, 282 fascia/ligament structures) so no two
+    // tissue catalogues collide.
+    static constexpr uint32_t kBoneBase = 100u;       // + bone index (237)
+    static constexpr uint32_t kMuscleBase = 400u;     // + catalogue index (358)
+    static constexpr uint32_t kTendonBase = 800u;     // + catalogue index (150)
+    static constexpr uint32_t kFasciaBase = 1000u;    // + catalogue index (282)
+    static constexpr uint32_t kLigamentBase = 1400u;  // + structure index (282)
+    static constexpr uint32_t kNailBase = 1800u;      // fingers: + side*5 + digit
+    static constexpr uint32_t kNailFootBase = 1810u;  // toes: + side*5 + digit
+    static constexpr uint32_t kHandFasciaBase = 1900u;  // + side
+    static constexpr uint32_t kFootFasciaBase = 1910u;  // + side
+    static constexpr uint32_t kFacialFatBase = 1950u;   // + region
+
+    // Static body-detail tendon/muscle/fascia/ligament primitives created
+    // before the dynamic catalogue keep their own domain so they never merge
+    // with dynamic catalogue index 0.
+    static constexpr uint32_t kStaticTendon = 2000u;
+    static constexpr uint32_t kStaticMuscle = 2001u;
+    static constexpr uint32_t kStaticFascia = 2002u;
+    static constexpr uint32_t kStaticLigament = 2003u;
 
     // Internal cranial/brain structure domains.
     static constexpr uint32_t kBrainCerebrum = 3000u;

@@ -863,8 +863,8 @@ static void testSdfLipschitzParityPerformance() {
     CharacterSdfPackedField fullField;
     fullModel.packGpuWords(fullWords, fullField);
     check(fullField.valid &&
-              fullWords.size() * sizeof(glm::vec4) < 1024u * 1024u,
-          "complete posed anatomy field fits combined-field 1 MiB word budget");
+              fullWords.size() * sizeof(glm::vec4) < 4u * 1024u * 1024u,
+          "complete posed anatomy field fits the expanded combined-field 4 MiB word budget");
 
     // SDF sample timing at deterministic body probes.
     std::vector<glm::vec3> probes;

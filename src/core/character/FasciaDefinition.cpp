@@ -14,5 +14,17 @@ bool FasciaDefinition::valid() const {
             return false;
         }
     }
+    if (static_cast<uint32_t>(classification) >=
+        static_cast<uint32_t>(ConnectiveTissueClass::Count))
+        return false;
+    if (side.empty() || attachmentDescription.empty() ||
+        associatedBones.empty() || associatedMuscles.empty() ||
+        fiberOrientation.empty() || geometryKind.empty() || passage.empty() ||
+        deformationBehavior.empty())
+        return false;
+    for (CharacterBoneId bone : associatedBones)
+        if (bone == CharacterBoneId::Count) return false;
+    if (!std::isfinite(curvature) || curvature < 0.0f || curvature > 1.0f)
+        return false;
     return boneA != CharacterBoneId::Count && boneB != CharacterBoneId::Count;
 }

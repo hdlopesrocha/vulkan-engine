@@ -114,6 +114,22 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
             return "muscle-left-right";
         case CharacterVisualizationMode::MuscleContraction:
             return "muscle-contraction";
+        case CharacterVisualizationMode::Ligaments:
+            return "ligaments";
+        case CharacterVisualizationMode::Aponeuroses:
+            return "aponeuroses";
+        case CharacterVisualizationMode::DeepFascia:
+            return "deep-fascia";
+        case CharacterVisualizationMode::SuperficialFascia:
+            return "superficial-fascia";
+        case CharacterVisualizationMode::ConnectiveTissue:
+            return "connective-tissue";
+        case CharacterVisualizationMode::ConnectiveAttachments:
+            return "connective-attachments";
+        case CharacterVisualizationMode::ConnectiveLeftRight:
+            return "connective-left-right";
+        case CharacterVisualizationMode::ConnectiveIsolation:
+            return "connective-isolation";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -193,6 +209,22 @@ const char* characterVisualizationModeDisplayName(
             return "Left/Right Muscle Comparison";
         case CharacterVisualizationMode::MuscleContraction:
             return "Muscle Contraction/Relaxation";
+        case CharacterVisualizationMode::Ligaments:
+            return "Ligaments";
+        case CharacterVisualizationMode::Aponeuroses:
+            return "Aponeuroses";
+        case CharacterVisualizationMode::DeepFascia:
+            return "Deep Fascia";
+        case CharacterVisualizationMode::SuperficialFascia:
+            return "Superficial Fascia";
+        case CharacterVisualizationMode::ConnectiveTissue:
+            return "Connective Tissue";
+        case CharacterVisualizationMode::ConnectiveAttachments:
+            return "Connective Attachments";
+        case CharacterVisualizationMode::ConnectiveLeftRight:
+            return "Connective Left/Right Comparison";
+        case CharacterVisualizationMode::ConnectiveIsolation:
+            return "Isolated Connective Structure";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -320,6 +352,21 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::MuscleLeftRight:
         case CharacterVisualizationMode::MuscleContraction:
             return anatomicalLayerBit(AnatomicalLayer::Muscle);
+        case CharacterVisualizationMode::Ligaments:
+            return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::Aponeuroses:
+        case CharacterVisualizationMode::DeepFascia:
+            return anatomicalLayerBit(AnatomicalLayer::FasciaDeep);
+        case CharacterVisualizationMode::SuperficialFascia:
+            return anatomicalLayerBit(AnatomicalLayer::FasciaSuperficial);
+        case CharacterVisualizationMode::ConnectiveTissue:
+        case CharacterVisualizationMode::ConnectiveAttachments:
+        case CharacterVisualizationMode::ConnectiveLeftRight:
+        case CharacterVisualizationMode::ConnectiveIsolation:
+            return anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaSuperficial) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;

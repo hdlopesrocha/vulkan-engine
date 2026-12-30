@@ -1,0 +1,304 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Tendon, Ligament and Fascial System Anatomical Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Human Tendon, Ligament and Fascial System Anatomical Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Repository investigation and dependency status}
+\label{sec:investigation}
+
+The starting repository state was verified directly rather than inferred from
+queued reports. Task 11 had been completed in commit \code{ff8a92e1}: 358
+individually represented muscles, 41 populated compartments, attachment
+metadata and posed SDF deformation. The skeletal system is the actual
+calibrated 1.75\,m analytic-SDF skeleton (237 stable bone IDs), not the
+queued and unimplemented Tasks 02--10 skeletal reconstructions; the untracked
+\fpath{docs/human_skeletal_anatomy_complete_audit.tex} was preserved. The
+existing connective foundation contained 46 tendons (including 20 finger
+tendon bundles) and 64 fascia/ligament entries, with generic sinusoidal paths
+for many small structures, single-radius cords, flat box sheets and no
+per-structure classification or passage metadata.
+
+\paragraph{Starting gaps addressed.}
+The audit identified: (i) missing head/neck, trunk, pelvic, lower-limb and
+hand tendon identities; (ii) missing major craniovertebral, spinal,
+shoulder, elbow/wrist, pelvic/hip, knee and ankle/foot ligaments; (iii)
+missing aponeuroses, deep/superficial fascia sheets and septa; (iv) no
+distinction between tendon, ligament, aponeurosis, septa, retinacula,
+capsules and sheaths; (v) no anatomical passage catalogue/clearance tests;
+(vi) no connective inspection modes or attachment markers; and (vii) surface
+group range collisions once muscle/tendon/fascia catalogues expanded
+(formerly muscle groups 300+, tendon 600+, fascia 800+, ligament 1000+
+overlapped; bases were respaced and static detail tendons/muscles/fascia/
+ligaments given dedicated groups).
+
+\section{Complete connective-tissue inventory}
+\label{sec:inventory}
+
+\code{TendonCatalogue::createDefaultHuman()} now returns \textbf{150}
+individually identifiable tendons (75 mirrored pairs): the original 46 plus
+104 new entries (52 bilateral bases): temporalis, masseteric, sternal and
+clavicular SCM, digastric, scalenus anterior, levator scapulae and longus
+colli tendons; biceps short head, common flexor/extensor origins,
+brachioradialis, FCR/FCU/palmaris/FDS/FDP/FPL and ECRL/ECRB/ED/ECU/EDM/EPL/
+EPB/indicis/APL tendons; three rectus abdominis tendinous intersections per
+side; iliopsoas, gluteus medius/minimus/maximus, piriformis, obturator
+internus and adductor magnus tendons; rectus femoris, biceps femoris,
+semitendinosus, semimembranosus, pes anserinus, plantaris, tibialis
+anterior/posterior, fibularis longus/brevis, FHL/FDL, EHL/EDL and extensor
+digitorum brevis tendons. Finger flexor and extensor tendons remain
+individually present per digit and side.
+
+\code{FasciaCatalogue::createDefaultHuman()} now returns \textbf{282}
+individually identifiable structures (133 mirrored pairs + 16 midline):
+\begin{itemize}
+\item \textbf{9 classification classes:} tendon, ligament, aponeurosis,
+  superficial fascia, deep fascia, intermuscular septum, retinaculum, joint
+  capsule and tendon sheath, all represented in the expanded catalogue.
+\item \textbf{Craniovertebral and spinal:} anterior/posterior longitudinal
+  ligaments, ligamentum flavum, interspinous, supraspinous, intertransverse
+  cervical, nuchal, transverse atlas, alar, apical dens, atlanto-occipital,
+  atlanto-axial, tectorial membrane, costovertebral, costotransverse and
+  radiate rib ligaments.
+\item \textbf{Shoulder:} acromioclavicular, conoid and trapezoid
+  coracoclavicular, coracoacromial, coracohumeral, glenohumeral
+  superior/middle/inferior, transverse humeral, sternoclavicular
+  anterior/posterior, costoclavicular and interclavicular ligaments.
+\item \textbf{Elbow/wrist:} ulnar collateral anterior/posterior, radial
+  collateral, annular radius, quadrate, forearm interosseous membrane,
+  palmar/dorsal radiocarpal and palmar/dorsal intercarpal ligaments, plus
+  flexor/extensor retinacula and carpal/achilles tendon sheaths.
+\item \textbf{Pelvis/hip:} anterior/posterior/interosseous sacroiliac,
+  sacrotuberous, sacrospinous, iliolumbar, inguinal, iliofemoral,
+  pubofemoral, ischiofemoral, ligament of the head of femur, transverse
+  acetabular and hip capsule.
+\item \textbf{Knee:} ACL, PCL, MCL, LCL, patellar ligament, oblique and
+  arcuate popliteal, transverse knee, medial/lateral meniscal attachments,
+  meniscofemoral and knee capsule.
+\item \textbf{Ankle/foot:} deltoid bundles (tibionavicular, tibiocalcaneal,
+  anterior/posterior tibiotalar), anterior/posterior talofibular,
+  calcaneofibular, anterior/posterior distal tibiofibular syndesmosis, leg
+  interosseous membrane, spring, long/short plantar, talocalcaneal
+  interosseous, dorsal talonavicular/calcaneocuboid, Lisfranc, plantar
+  tarsometatarsal, deep transverse metatarsal, five plantar plates per foot
+  and ankle capsule.
+\item \textbf{Fascia/aponeuroses:} epicranial aponeurosis, temporal fascia,
+  investing/pretracheal/prevertebral deep cervical fascia, axillary,
+  pectoral and clavipectoral/endothoracic fascia, thoracolumbar fascia,
+  rectus sheath, linea alba, external/internal oblique and transversus
+  abdominis aponeuroses, transversalis fascia, iliac, pelvic, gluteal, fascia
+  lata, iliotibial tract, crural fascia, arm/thigh/leg intermuscular septa,
+  antebrachial fascia, palmar and plantar aponeuroses, dorsal hand/foot
+  fascia and deep plantar fascia, plus regional superficial fascia sheets.
+\end{itemize}
+
+\section{Per-structure attachment architecture}
+\label{sec:attachments}
+
+Every tendon and fascia/ligament record carries a unique id and display name,
+explicit left/right/midline side, classification, attachment description,
+skeletal bone anchors/local points, associated bone and muscle lists, fibre
+or sheet orientation, geometry representation, resting dimensions, an
+anatomical passage label and a deterministic deformation behavior. Origins
+and insertions are distinguished by active/associative architecture:
+muscle-to-bone tendons, bone-to-bone ligaments and capsules, muscle-associated
+aponeuroses, fascial sheets, septa, retinacula and sheaths. All catalogue
+muscle references resolve to Task 11 muscle bases, and every path endpoint
+matches its skeletal local attachment in the automated tests.
+
+\section{Geometry and SDF methodology}
+\label{sec:geometry}
+
+The existing analytic SDF/raymarch pipeline is preserved:
+\begin{itemize}
+\item \textbf{Tendons} are swept variable-cross-section tubes with explicit
+  multi-point routes, proximal/distal taper scales (defaults 1.12/0.82),
+  flattening ratios (0.72) and joint wrapping. Perimeter/wrist/ankle/finger
+  paths wrap around the existing skeletal joints.
+\item \textbf{Narrow ligaments} use flat elliptical swept bundles (aspect
+  ratio bounded to avoid the far-field frame-twist Lipschitz issue found
+  during validation); \textbf{broad ligaments and muscle tendons} use thin
+  curved plates or thin rounded sheets with bevel and curvature.
+\item \textbf{Aponeuroses/fascia/septa/retinacula} use thin doubly curved
+  \code{CurvedPlate} segments (width/thickness aspect \(>4\), curvature
+  0.12, bevel clamped to thickness) or thin sheets; they are not thick solid
+  slabs. Multiple path segments share one surface group so each structure is
+  a continuous smooth-unioned domain, while distinct structures remain
+  hard-separated.
+\item All structures use the shared conservative SDF metric/BVH, packed into
+  the existing combined-field GPU word buffer. The combined-field capacity was
+  expanded from 65,536 to 262,144 vec4 words (4\,MiB per slot) because the
+  complete anatomical model now packs 72,008 words (1,152,128\,B), still
+  below the expanded 4\,MiB budget.
+\end{itemize}
+No Marching Cubes, QEF, Surface Nets, Dual Contouring or triangle conversion
+was introduced.
+
+\section{Articulation, deformation and passages}
+\label{sec:deformation}
+
+Tendons and ligaments blend their attachment frames between origin and
+insertion bone deltas; cord sheaths elongate/compress with articulation while
+cross-sections respond to tension; fascia/aponeuroses follow their skeletal
+anchors and bend with joints; retinacula and sheaths preserve tendon routing.
+The automated tests verify exact tendon endpoint following through shoulder,
+elbow, spine, knee and ankle poses, finite geometry with constant structure
+counts and no implausible cross-section inflation.
+
+Eleven major passages are catalogued in
+\code{AnatomicalPassageCatalogue}: carpal tunnel, cubital tunnel, flexor and
+extensor retinacular regions, axillary passage, inguinal canal, femoral
+triangle, adductor canal, popliteal fossa, tarsal tunnel and plantar tendon
+passages, each with centre/axis/radius/length/boundaries and passing
+structures. Clearance tests evaluate the fascia/ligament SDF at every passage
+centre and confirm no generic sheet fills the passage core.
+
+\section{Visualization}
+\label{sec:visualization}
+
+The visualization catalogue now has 54 modes (46 previous + 8 connective):
+\code{ligaments}, \code{aponeuroses}, \code{deep-fascia},
+\code{superficial-fascia}, \code{connective-tissue},
+\code{connective-attachments}, \code{connective-left-right} and
+\code{connective-isolation}. Attachments mode generates posed attachment
+marker spheres from the actual endpoints of tendon/fascia/ligament
+primitives; left/right mode shows left tendon/ligament versus right
+fascia/aponeurosis; isolation mode filters to a selected tendon/fascia id
+(UI selection button, profile field \code{isolatedConnectiveStructure},
+\code{VULKAN_HUMAN_ANATOMY_ISOLATE=<id>}). Existing Skeleton, Muscles,
+Tendons, Fascia and region/layer controls remain available.
+
+\section{Automated validation and measured CPU performance}
+\label{sec:validation}
+
+\code{tests/human_connective_tissue_test.cpp} (runner
+\code{scripts/test_human_connective_tissue.sh}) passes \textbf{26 checks, 0
+failures}: catalogue validation, exact inventory counts, required named
+structures, unique IDs, all nine classes represented, metadata and skeletal/
+muscle reference validation, bilateral path/metadata mirroring, connective
+visualization masks, curved thin sheet/cord geometry, articulated tendon
+attachment following, passage clearance, connective SDF Lipschitz/CPU-GPU
+packed parity/normals, expanded memory budget and timings.
+
+Measured CPU results from
+\fpath{logs/human-connective-tissue/human_connective_tissue_test.log}:
+\begin{itemize}
+\item catalogue creation (tendons + fascia): 0.733\,ms average;
+\item full \code{buildAll}: 6.017\,ms average;
+\item connective-only SDF model build: 0.367\,ms; GPU packing: 0.037\,ms;
+\item deformer posed update: 8.968\,ms;
+\item connective SDF query average: 6.66\,$\mu$s;
+\item connective primitives: 858 (162 tendon, 278 fascia/aponeurosis, 418
+  ligament/capsule); connective packed field: 17,762 vec4 = 284,192\,B;
+\item complete posed anatomy field: 72,008 vec4 = 1,152,128\,B (3,018
+  primitives), within the expanded 4\,MiB capacity; full model build+pack
+  about 2.2\,ms in the skeleton suite.
+\end{itemize}
+Existing suite updates: \code{human_anatomy_test} 2,612 checks passed;
+\code{human_skeleton_cranial_anatomy_test} and validation scene suite were
+updated for the 54-mode catalogue and expanded budgets and re-run.
+
+Maximum-quality GPU validation produced 69 PNG frames across 16 headless
+Vulkan runs with 0 validation messages/errors. Engine-reported per-frame
+submission times (\code{lastRender}) across 48 recorded frames: median
+3.82\,ms, mean 4.43\,ms, minimum 2.29\,ms, maximum 8.15\,ms; per-group render
+logs are stored alongside each capture directory.
+
+\section{Visual evidence (actual Maximum-quality Vulkan renders)}
+\label{sec:evidence}
+
+All evidence under \fpath{logs/human-connective-tissue/captures/} is produced
+by the real Vulkan Engine headless validation harness in Maximum quality
+(custom 1.75\,m character, studio lighting, 1280x720 PNG, no painted or
+external substitutes). Paths:
+\begin{itemize}
+\item Complete connective tissue anterior/posterior/lateral/three-quarter:
+  \fpath{logs/human-connective-tissue/captures/complete_connective/frame_000000.png}..\fpath{frame_000005.png};
+\item Tendon system: \fpath{logs/human-connective-tissue/captures/tendons/frame_000000.png}..\fpath{frame_000006.png};
+\item Ligament system: \fpath{logs/human-connective-tissue/captures/ligaments/frame_000000.png}..\fpath{frame_000007.png};
+\item Superficial fascia, deep fascia and aponeuroses:
+  \fpath{logs/human-connective-tissue/captures/superficial_fascia/frame_000000.png}..\fpath{frame_000004.png},
+  \fpath{logs/human-connective-tissue/captures/deep_fascia/frame_000000.png}..\fpath{frame_000005.png},
+  \fpath{logs/human-connective-tissue/captures/aponeuroses/frame_000000.png}..\fpath{frame_000005.png};
+\item Attachment markers and left/right comparison:
+  \fpath{logs/human-connective-tissue/captures/attachments/frame_000000.png}..\fpath{frame_000003.png},
+  \fpath{logs/human-connective-tissue/captures/left_right/frame_000000.png}..\fpath{frame_000003.png};
+\item Isolated Achilles tendon and isolated ACL:
+  \fpath{logs/human-connective-tissue/captures/isolate_achilles/frame_000000.png}..\fpath{frame_000002.png},
+  \fpath{logs/human-connective-tissue/captures/isolate_acl/frame_000000.png}..\fpath{frame_000002.png};
+\item Articulated poses (shoulder, elbow, forearm, squat, forward bend,
+  ankle): \fpath{logs/human-connective-tissue/captures/pose_*/frame_*.png}.
+\end{itemize}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-connective-tissue/captures/tendons/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-connective-tissue/captures/ligaments/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-connective-tissue/captures/deep_fascia/frame_000000.png}
+\caption{Maximum-quality Vulkan renders: tendon system, ligament system and
+deep fascial/aponeurotic sheets.}
+\end{figure}
+
+\section{Anatomical quality matrix and honest limitations}
+\label{sec:quality}
+
+\begin{tabularx}{\textwidth}{Y l Y}
+\toprule
+Requirement & Status & Evidence / limitation \\
+\midrule
+Tendon inventory & Implemented & 150 tendons; explicit routes, taper/flattening/aspect controls, attachments; finger bundles preserved. \\
+Ligament inventory & Implemented & 282 fascia/ligament structures including all prompted craniovertebral, spinal, shoulder, elbow/wrist, pelvic, knee, ankle/foot ligaments. \\
+Aponeuroses/fascia & Implemented & 9 classes, curved thin plates/cords, superficial/deep layers, aponeuroses, septa, retinacula, sheaths, capsules. \\
+Attachment metadata & Implemented & side/class/bones/muscles/orientation/geometry/passage/deformation fields validated; endpoints match skeleton. \\
+Geometry/SDF & Preserved & Analytic SDF tubes/curved plates; conservative Lipschitz; CPU/GPU packed parity; no mesh conversion. \\
+Articulation & Kinematic & Two-bone frame blending, glissile cord tension, sheet bending; not FEM/contact simulation. \\
+Passages & Validated & 11 passages catalogued and clearance-tested against generic fascia/ligament fill. \\
+Visualization & Implemented & 8 new modes, attachment markers, isolation and left/right comparison. \\
+Screenshots & Actual Maximum Vulkan & Captures under \fpath{logs/human-connective-tissue/captures/}; validation logs checked for validation errors. \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Limitations.}
+(1) Structures are procedural landmark-derived SDF approximations calibrated
+to the existing 1.75\,m skeleton, not specimen scans. (2) The skeleton remains
+the stylised analytic skeleton (Tasks 02--10 not implemented); connective
+attachments conform to it. (3) Direct fibre-level collagen architecture is
+represented by orientation metadata and cross-section/bundle geometry, not
+microscopic fibre simulation. (4) Tendon/ligament mechanics are deterministic
+kinematic blending with approximate tension/bending; no force-based tearing,
+slipping or FEM. (5) Nerves and vessels are listed as passing structures but
+not yet reconstructed as geometry (outside Task 12 scope). (6) Combined-field
+word capacity was expanded to 4\,MiB; the model uses about 27\% of it.
+
+\end{document}

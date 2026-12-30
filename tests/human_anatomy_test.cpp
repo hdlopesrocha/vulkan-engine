@@ -2954,8 +2954,8 @@ static void testMorphologyAndAnatomicalContinuity() {
     std::vector<glm::vec4> words;
     CharacterSdfPackedField field;
     model.packGpuWords(words, field);
-    check(field.valid && words.size() * sizeof(glm::vec4) < 1024u * 1024u,
-          "character word buffer fits the 1 MiB GPU budget");
+    check(field.valid && words.size() * sizeof(glm::vec4) < 4u * 1024u * 1024u,
+          "character word buffer fits the expanded 4 MiB GPU budget");
 
     CharacterAnatomyDeformer deformer;
     deformer.configure(skeleton, base);

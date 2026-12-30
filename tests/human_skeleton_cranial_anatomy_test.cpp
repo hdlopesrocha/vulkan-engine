@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 46,
+              kCharacterVisualizationModeCount == 54,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
@@ -1784,8 +1784,8 @@ void testBuilderBudgetsParityAndPerformance() {
     const auto primsAgain = CharacterAnatomyBuilder::buildAll(sk, profile);
     check(samePrimitives(prims, primsAgain),
           "complete anatomy build is deterministic");
-    check(prims.size() < 2800 && prims.size() > 1500,
-          "complete primitive collection stays within 2800-primitive budget (" +
+    check(prims.size() < 3500 && prims.size() > 1500,
+          "complete primitive collection stays within 3500-primitive budget (" +
               std::to_string(prims.size()) + ")");
     bool allFinite = true;
     for (const auto& p : prims)
@@ -1802,9 +1802,9 @@ void testBuilderBudgetsParityAndPerformance() {
     const float modelMs = std::chrono::duration<float, std::milli>(
                               modelEnd - modelStart).count();
     check(field.valid && field.primitiveCount == prims.size() &&
-              words.size() <= 65536u &&
-              words.size() * sizeof(glm::vec4) <= 1024u * 1024u,
-          "packed character word buffer fits 65,536 vec4 / 1 MiB budget (" +
+              words.size() <= 262144u &&
+              words.size() * sizeof(glm::vec4) <= 4u * 1024u * 1024u,
+          "packed character word buffer fits 262,144 vec4 / 4 MiB budget (" +
               std::to_string(words.size()) + " words)");
     // Primitive word 3.w packs style + 64 * layer so all 35 styles (including
     // styles 32..34) survive packing; the legacy 5-bit field wrapped those.

@@ -367,6 +367,28 @@ CharacterPrimitive boxPrimitive(const glm::vec3& center,
                          bevel);
 }
 
+CharacterPrimitive curvedPlatePrimitive(const glm::vec3& center,
+                                        float halfWidth, float halfLength,
+                                        float halfThickness,
+                                        const glm::vec2& curvature,
+                                        const glm::quat& rotation,
+                                        CharacterMaterialStyle style,
+                                        AnatomicalLayer layer,
+                                        CharacterRegion region,
+                                        CharacterBoneId bone,
+                                        float blendRadius = 0.0f) {
+    CharacterPrimitive p = makePrimitive(
+        CharacterPrimitiveKind::CurvedPlate, center, rotation,
+        {std::max(halfWidth, 1.0e-4f), std::max(halfLength, 1.0e-4f),
+         std::max(halfThickness, 2.0e-4f)},
+        style, layer, region, bone, blendRadius);
+    p.curvature = glm::clamp(curvature, 0.0f, 0.45f);
+    p.profilePower = 2.35f;
+    p.sweepCapScale = 1.0f;
+    p.bevel = std::clamp(halfThickness * 0.45f, 0.00015f, 0.0007f);
+    return p;
+}
+
 CharacterPrimitive spherePrimitive(const glm::vec3& center, float radius,
                                    CharacterMaterialStyle style,
                                    AnatomicalLayer layer,
@@ -2527,9 +2549,9 @@ private:
                 return CharacterSurfaceGroupId::bone(
                     static_cast<uint32_t>(p.bone));
             case AnatomicalLayer::Muscle:
-                return CharacterSurfaceGroupId::muscle(0u);
+                return CharacterSurfaceGroupId::kStaticMuscle;
             case AnatomicalLayer::Tendon:
-                return CharacterSurfaceGroupId::tendon(0u);
+                return CharacterSurfaceGroupId::kStaticTendon;
             case AnatomicalLayer::FasciaSuperficial:
             case AnatomicalLayer::FasciaDeep:
                 if (p.region == CharacterRegion::LeftHand ||
@@ -2540,9 +2562,9 @@ private:
                     p.region == CharacterRegion::RightFoot)
                     return CharacterSurfaceGroupId::kFootFasciaBase +
                            (characterRegionIsLeft(p.region) ? 0u : 1u);
-                return CharacterSurfaceGroupId::fascia(0u);
+                return CharacterSurfaceGroupId::kStaticFascia;
             case AnatomicalLayer::LigamentCapsule:
-                return CharacterSurfaceGroupId::ligament(0u);
+                return CharacterSurfaceGroupId::kStaticLigament;
             case AnatomicalLayer::FacialFatCartilage:
                 if (p.style == CharacterMaterialStyle::Cartilage)
                     return CharacterSurfaceGroupId::kFacialCartilage;
@@ -6463,9 +6485,12 @@ private:
                 sample.position = p;
                 // Tendon cords are slightly flattened; proximal end is thicker
                 // and blends into the muscle belly while the insertion tapers.
-                const float taper = glm::mix(1.12f, 0.82f, t * t);
-                sample.radii = glm::vec2(radius * 1.12f * taper,
-                                         radius * 0.72f * taper);
+                const float prox = std::clamp(def.proximalScale, 0.3f, 2.5f);
+                const float dist = std::clamp(def.distalScale, 0.3f, 2.5f);
+                const float flatten = std::clamp(def.flattening, 0.2f, 1.8f);
+                const float taper = glm::mix(prox, dist, t * t);
+                sample.radii = glm::vec2(radius * taper * 1.12f,
+                                         radius * taper * flatten);
                 sample.normal = radialNormal(def.region, p);
                 stations.push_back(sample);
             }
@@ -6474,6 +6499,10 @@ private:
                 AnatomicalLayer::Tendon, def.region, def.originBone, 0.0012f);
             tendonPrim.surfaceGroup = CharacterSurfaceGroupId::tendon(
                 static_cast<uint32_t>(tendonIndex));
+            tendonPrim.connectiveClass =
+                static_cast<uint32_t>(def.classification);
+            tendonPrim.attachmentA = posedOrigin;
+            tendonPrim.attachmentB = posedInsertion;
             out.push_back(std::move(tendonPrim));
         }
     }
@@ -6531,7 +6560,9 @@ private:
         for (size_t i = 0; i < smoothPath.size(); ++i) {
             const float t = static_cast<float>(i) /
                             static_cast<float>(smoothPath.size() - 1);
-            const float taper = glm::mix(1.08f, 0.72f, t);
+            const float taper = glm::mix(
+                std::clamp(def.proximalScale, 0.4f, 2.0f) * 0.96f,
+                std::clamp(def.distalScale, 0.4f, 2.0f) * 0.88f, t);
             CharacterSweepSample sample;
             sample.position = smoothPath[i];
             sample.radii = glm::vec2(radius * 1.15f * taper,
@@ -6539,10 +6570,14 @@ private:
             sample.normal = normal;
             stations.push_back(sample);
         }
-        out.push_back(sweptTubePrimitive(
+        CharacterPrimitive fingerPrim = sweptTubePrimitive(
             std::move(stations), CharacterMaterialStyle::Tendon,
             AnatomicalLayer::Tendon, def.region,
-            flexor ? d.metacarpal : d.distal, 0.0012f));
+            flexor ? d.metacarpal : d.distal, 0.0012f);
+        fingerPrim.connectiveClass = static_cast<uint32_t>(def.classification);
+        fingerPrim.attachmentA = path.front();
+        fingerPrim.attachmentB = path.back();
+        out.push_back(std::move(fingerPrim));
     }
 
     // ── Dynamic fascia/ligaments ───────────────────────────────────────
@@ -6557,6 +6592,7 @@ private:
                       static_cast<uint32_t>(fasciaIndex));
             if (!includes(def.region)) continue;
             if (def.restPath.size() < 2) continue;
+            const size_t outputStart = out.size();
             const size_t samples = def.restPath.size();
             std::vector<glm::vec3> path(samples);
             for (size_t i = 0; i < samples; ++i) {
@@ -6568,30 +6604,86 @@ private:
             const float fScale = geometryScale();
             const float fWidth = def.width * fScale;
             const float fThickness = def.thickness * fScale;
-            const bool sheet = fWidth >= fThickness * 4.0f;
+            const float aspectRatio =
+                fWidth / std::max(fThickness, 1.0e-5f);
+            const bool cordType =
+                (def.classification == ConnectiveTissueClass::Ligament ||
+                 def.classification == ConnectiveTissueClass::JointCapsule ||
+                 def.classification == ConnectiveTissueClass::TendonSheath ||
+                 def.geometryKind == "ligament_bundle" ||
+                 def.geometryKind == "capsule" ||
+                 def.geometryKind == "cord" ||
+                 def.geometryKind == "sheath") &&
+                aspectRatio <= 3.5f;
+            const bool sheet = !cordType &&
+                (fWidth >= fThickness * 4.0f ||
+                 def.geometryKind == "sheet" ||
+                 def.geometryKind == "aponeurosis" ||
+                 def.geometryKind == "septum" ||
+                 def.geometryKind == "retinaculum");
             const CharacterMaterialStyle style =
                 def.layer == AnatomicalLayer::LigamentCapsule
                     ? CharacterMaterialStyle::Ligament
                     : CharacterMaterialStyle::Fascia;
-            for (size_t i = 0; i + 1 < samples; ++i) {
-                const glm::vec3 a = path[i];
-                const glm::vec3 b = path[i + 1];
-                const glm::vec3 delta = b - a;
-                const float len = glm::length(delta);
-                if (len < 1.0e-5f) continue;
-                if (sheet) {
-                    const glm::quat rot = rotationFromYTo(delta);
+            if (cordType) {
+                std::vector<CharacterSweepSample> stations;
+                stations.reserve(samples);
+                for (size_t i = 0; i < samples; ++i) {
+                    const float t = static_cast<float>(i) /
+                                    static_cast<float>(samples - 1);
+                    const float taper = 1.0f + 0.06f *
+                        std::sin(kPi * t);
+                    CharacterSweepSample sample;
+                    sample.position = path[i];
+                    sample.radii = glm::vec2(
+                        std::max(fWidth * 0.5f * taper, 0.0009f),
+                        std::max(fThickness * 0.5f * taper, 0.00065f));
+                    sample.normal = radialNormal(def.region, path[i]);
+                    stations.push_back(sample);
+                }
+                if (stations.size() >= 2u) {
+                    CharacterPrimitive cord = sweptTubePrimitive(
+                        std::move(stations), style, def.layer, def.region,
+                        def.boneA, 0.0013f);
+                    cord.surfaceGroup = groupId;
+                    out.push_back(std::move(cord));
+                }
+            } else if (sheet) {
+                for (size_t i = 0; i + 1 < samples; ++i) {
+                    const glm::vec3 a = path[i];
+                    const glm::vec3 b = path[i + 1];
+                    const glm::vec3 delta = b - a;
+                    const float len = glm::length(delta);
+                    if (len < 1.0e-5f) continue;
                     const glm::vec3 center = (a + b) * 0.5f;
-                    CharacterPrimitive sheetPrimitive = boxPrimitive(
+                    const glm::vec3 y = glm::normalize(delta);
+                    glm::vec3 z = radialNormal(def.region, center);
+                    z -= y * glm::dot(z, y);
+                    if (glm::length(z) < 1.0e-4f)
+                        z = glm::vec3(0.0f, 0.0f, 1.0f);
+                    z = glm::normalize(z);
+                    glm::vec3 x = glm::cross(y, z);
+                    if (glm::length(x) < 1.0e-4f)
+                        x = glm::vec3(1.0f, 0.0f, 0.0f);
+                    x = glm::normalize(x);
+                    const glm::quat rot = glm::normalize(glm::quat_cast(
+                        glm::mat3(x, y, z)));
+                    const float curve = std::clamp(def.curvature, 0.0f, 0.45f);
+                    CharacterPrimitive sheetPrimitive = curvedPlatePrimitive(
                         center,
-                        {std::max(fWidth * 0.5f, 0.002f),
-                         std::max(len * 0.5f, 0.002f),
-                         std::max(fThickness * 0.5f, 0.0007f)},
-                        std::min(fThickness * 0.5f, 0.001f), style,
-                        def.layer, def.region, def.boneA, rot, 0.0015f);
+                        std::max(fWidth * 0.5f, 0.002f),
+                        std::max(len * 0.5f * 1.02f, 0.002f),
+                        std::max(fThickness * 0.5f, 0.0006f),
+                        {curve, curve * 0.55f}, rot, style, def.layer,
+                        def.region, def.boneA, 0.0015f);
                     sheetPrimitive.surfaceGroup = groupId;
                     out.push_back(std::move(sheetPrimitive));
-                } else {
+                }
+            } else {
+                for (size_t i = 0; i + 1 < samples; ++i) {
+                    const glm::vec3 a = path[i];
+                    const glm::vec3 b = path[i + 1];
+                    if (glm::length(b - a) < 1.0e-5f) continue;
                     const float r = std::max(fThickness * 1.4f,
                                              fWidth * 0.35f);
                     CharacterPrimitive cord = capsulePrimitive(
@@ -6600,6 +6692,12 @@ private:
                     cord.surfaceGroup = groupId;
                     out.push_back(std::move(cord));
                 }
+            }
+            for (size_t oi = outputStart; oi < out.size(); ++oi) {
+                out[oi].connectiveClass =
+                    static_cast<uint32_t>(def.classification);
+                out[oi].attachmentA = path.front();
+                out[oi].attachmentB = path.back();
             }
         }
     }

@@ -11,8 +11,8 @@ and the headless/interactive hooks.
 
 The validation scene renders the character through one 192 B `DynamicSdfBodyGpu`
 `kCharacterField = 12` record (body budgets/capacities preserved) plus the
-set-2 binding-7 combined-field word buffer (`kCharacterSdfMaxWords = 65536`
-vec4 = 1 MiB per slot). `HumanCharacterStudioController` filters the active
+set-2 binding-7 combined-field word buffer (`kCharacterSdfMaxWords = 262144`
+vec4 = 4 MiB per slot). `HumanCharacterStudioController` filters the active
 visualization mode/layer/region primitives, builds the shared
 `CharacterSdfModel` (ordered polynomial smooth union per
 `(layer, style, surfaceGroup)` domain, hard minimum across domains,
@@ -677,7 +677,7 @@ permanent dentition (optional 20-tooth primary), alveolar/gingival and
 brain/cranial structures. See `docs/specs/human-skeletal-cranial-anatomy.md`
 and `docs/human_skeleton_cranial_anatomy_upgrade.tex` for the full contract.
 
-Visualization modes appended after the 25 baseline modes (46 total; the
+Visualization modes appended after the 25 baseline modes (54 total; the
 integration task appends `skin-skeleton`, `skin-muscles` and
 `muscles-skeleton`):
 `dentition`, `dental-enamel`, `dental-dentin`, `dental-pulp`,
@@ -713,7 +713,7 @@ cementum/ligament`, `brain-superior/anterior/lateral-left/right/oblique/
 in-cranial` and `brainstem-cerebellum`. Set
 `VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom` with any validation render
 command to compare profiles under identical cameras/lighting; combine with
-`VULKAN_HUMAN_ANATOMY_MODE=<mode-key>` (or `VULKAN_HUMAN_ANATOMY_SWEEP`) for
+Task 12 appends eight connective inspection modes after the 46-mode catalogue: `Ligaments`, `Aponeuroses`, `DeepFascia`, `SuperficialFascia`, `ConnectiveTissue`, `ConnectiveAttachments`, `ConnectiveLeftRight` and `ConnectiveIsolation` (`VULKAN_HUMAN_ANATOMY_ISOLATE=<structure-id>`). `VULKAN_HUMAN_ANATOMY_MODE=<mode-key>` (or `VULKAN_HUMAN_ANATOMY_SWEEP`) for
 skeletal/dental/brain inspection captures. The dedicated CPU suite is
 `scripts/test_human_skeleton_cranial_anatomy.sh`
 (`tests/human_skeleton_cranial_anatomy_test.cpp`), covering profile

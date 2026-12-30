@@ -732,6 +732,9 @@ void HumanCharacterStudioWidget::renderTendonFasciaEditor() {
                     "Wraps joint: %s", t.radius, t.restTension,
                     t.stretchStiffness, t.wrapsJoint ? "yes" : "no");
         ImGui::TextDisabled("Trajectory samples: %zu", t.restPath.size());
+        ImGui::Text("Class: %s  Geometry: %s  Passage: %s",
+                    connectiveTissueClassName(t.classification),
+                    t.geometryKind.c_str(), t.passage.c_str());
     }
     ImGui::Separator();
     if (!fascia.empty()) {
@@ -755,8 +758,27 @@ void HumanCharacterStudioWidget::renderTendonFasciaEditor() {
         ImGui::Text("Thickness: %.4f m  Width: %.3f m  Stiffness: %.2f  "
                     "Wraps joint: %s", f.thickness, f.width, f.stiffness,
                     f.wrapsJoint ? "yes" : "no");
+        ImGui::Text("Class: %s  Geometry: %s  Passage: %s",
+                    connectiveTissueClassName(f.classification),
+                    f.geometryKind.c_str(), f.passage.c_str());
     }
     ImGui::Separator();
+    if (ImGui::Button("Isolate Selected Connective Structure")) {
+        CharacterAnatomyProfile& editable = controller_->editProfile();
+        if (!tendons.empty())
+            editable.isolatedConnectiveStructure =
+                tendons[static_cast<size_t>(std::clamp(
+                    selectedTendon_, 0, static_cast<int>(tendons.size()) - 1))].id;
+        editable.visualizationMode =
+            CharacterVisualizationMode::ConnectiveIsolation;
+        controller_->commitAnatomyEdit(0);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Show All Connective Tissue")) {
+        controller_->editProfile().visualizationMode =
+            CharacterVisualizationMode::ConnectiveTissue;
+        controller_->commitAnatomyEdit(0);
+    }
     if (ImGui::Button("Toggle Tendon Layer")) {
         controller_->setLayerVisible(AnatomicalLayer::Tendon,
             !controller_->isLayerVisible(AnatomicalLayer::Tendon));

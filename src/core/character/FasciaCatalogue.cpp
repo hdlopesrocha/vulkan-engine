@@ -1,5 +1,7 @@
 #include "src/core/character/FasciaCatalogue.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -66,6 +68,58 @@ CharacterBoneId mirrorBone(CharacterBoneId bone) {
         case CharacterBoneId::LeftToe5Proximal: return CharacterBoneId::RightToe5Proximal;
         case CharacterBoneId::LeftToe5Middle: return CharacterBoneId::RightToe5Middle;
         case CharacterBoneId::LeftToe5Distal: return CharacterBoneId::RightToe5Distal;
+        case CharacterBoneId::LeftIlium: return CharacterBoneId::RightIlium;
+        case CharacterBoneId::RightIlium: return CharacterBoneId::LeftIlium;
+        case CharacterBoneId::LeftIschium: return CharacterBoneId::RightIschium;
+        case CharacterBoneId::RightIschium: return CharacterBoneId::LeftIschium;
+        case CharacterBoneId::LeftPubis: return CharacterBoneId::RightPubis;
+        case CharacterBoneId::RightPubis: return CharacterBoneId::LeftPubis;
+        case CharacterBoneId::LeftZygomatic: return CharacterBoneId::RightZygomatic;
+        case CharacterBoneId::LeftMaxilla: return CharacterBoneId::RightMaxilla;
+        case CharacterBoneId::LeftNasal: return CharacterBoneId::RightNasal;
+        case CharacterBoneId::LeftLacrimal: return CharacterBoneId::RightLacrimal;
+        case CharacterBoneId::LeftPalatine: return CharacterBoneId::RightPalatine;
+        case CharacterBoneId::LeftInferiorNasalConcha: return CharacterBoneId::RightInferiorNasalConcha;
+        case CharacterBoneId::LeftTemporal: return CharacterBoneId::RightTemporal;
+        case CharacterBoneId::LeftParietal: return CharacterBoneId::RightParietal;
+        case CharacterBoneId::LeftRib1: return CharacterBoneId::RightRib1;
+        case CharacterBoneId::RightRib1: return CharacterBoneId::LeftRib1;
+        case CharacterBoneId::LeftRib2: return CharacterBoneId::RightRib2;
+        case CharacterBoneId::RightRib2: return CharacterBoneId::LeftRib2;
+        case CharacterBoneId::LeftRib3: return CharacterBoneId::RightRib3;
+        case CharacterBoneId::RightRib3: return CharacterBoneId::LeftRib3;
+        case CharacterBoneId::LeftRib4: return CharacterBoneId::RightRib4;
+        case CharacterBoneId::RightRib4: return CharacterBoneId::LeftRib4;
+        case CharacterBoneId::LeftRib5: return CharacterBoneId::RightRib5;
+        case CharacterBoneId::RightRib5: return CharacterBoneId::LeftRib5;
+        case CharacterBoneId::LeftRib6: return CharacterBoneId::RightRib6;
+        case CharacterBoneId::RightRib6: return CharacterBoneId::LeftRib6;
+        case CharacterBoneId::LeftRib7: return CharacterBoneId::RightRib7;
+        case CharacterBoneId::RightRib7: return CharacterBoneId::LeftRib7;
+        case CharacterBoneId::LeftRib8: return CharacterBoneId::RightRib8;
+        case CharacterBoneId::RightRib8: return CharacterBoneId::LeftRib8;
+        case CharacterBoneId::LeftRib9: return CharacterBoneId::RightRib9;
+        case CharacterBoneId::RightRib9: return CharacterBoneId::LeftRib9;
+        case CharacterBoneId::LeftRib10: return CharacterBoneId::RightRib10;
+        case CharacterBoneId::RightRib10: return CharacterBoneId::LeftRib10;
+        case CharacterBoneId::LeftRib11: return CharacterBoneId::RightRib11;
+        case CharacterBoneId::RightRib11: return CharacterBoneId::LeftRib11;
+        case CharacterBoneId::LeftRib12: return CharacterBoneId::RightRib12;
+        case CharacterBoneId::RightRib12: return CharacterBoneId::LeftRib12;
+        case CharacterBoneId::LeftCalcaneus: return CharacterBoneId::RightCalcaneus;
+        case CharacterBoneId::RightCalcaneus: return CharacterBoneId::LeftCalcaneus;
+        case CharacterBoneId::LeftTalus: return CharacterBoneId::RightTalus;
+        case CharacterBoneId::RightTalus: return CharacterBoneId::LeftTalus;
+        case CharacterBoneId::LeftNavicular: return CharacterBoneId::RightNavicular;
+        case CharacterBoneId::RightNavicular: return CharacterBoneId::LeftNavicular;
+        case CharacterBoneId::LeftCuboid: return CharacterBoneId::RightCuboid;
+        case CharacterBoneId::RightCuboid: return CharacterBoneId::LeftCuboid;
+        case CharacterBoneId::LeftMedialCuneiform: return CharacterBoneId::RightMedialCuneiform;
+        case CharacterBoneId::RightMedialCuneiform: return CharacterBoneId::LeftMedialCuneiform;
+        case CharacterBoneId::LeftIntermediateCuneiform: return CharacterBoneId::RightIntermediateCuneiform;
+        case CharacterBoneId::RightIntermediateCuneiform: return CharacterBoneId::LeftIntermediateCuneiform;
+        case CharacterBoneId::LeftLateralCuneiform: return CharacterBoneId::RightLateralCuneiform;
+        case CharacterBoneId::RightLateralCuneiform: return CharacterBoneId::LeftLateralCuneiform;
         default: return bone;
     }
 }
@@ -90,6 +144,164 @@ std::vector<glm::vec3> makePath(const glm::vec3& a, const glm::vec3& b,
         path.push_back(glm::mix(a, b, t) + bow * std::sin(glm::pi<float>() * t));
     }
     return path;
+}
+
+std::string fasciaSide(const std::string& id) {
+    if (id.size() >= 5 && id.compare(id.size() - 5, 5, ".left") == 0) return "left";
+    if (id.size() >= 6 && id.compare(id.size() - 6, 6, ".right") == 0) return "right";
+    return "midline";
+}
+
+std::vector<std::string> splitFasciaNames(const std::string& text) {
+    std::vector<std::string> out;
+    std::string current;
+    for (char c : text) {
+        if (c == ';' || c == ',' || c == ' ') {
+            if (!current.empty()) out.push_back(current);
+            current.clear();
+        } else {
+            current.push_back(c);
+        }
+    }
+    if (!current.empty()) out.push_back(current);
+    return out;
+}
+
+std::vector<std::string> defaultRegionMuscles(CharacterRegion region) {
+    switch (region) {
+        case CharacterRegion::Head:
+        case CharacterRegion::Face:
+            return {"frontalis", "occipitalis", "orbicularis_oculi"};
+        case CharacterRegion::Neck:
+            return {"sternocleidomastoid", "scalenus_anterior", "longus_colli"};
+        case CharacterRegion::Thorax:
+            return {"pectoralis_major", "latissimus_dorsi", "serratus_anterior",
+                    "intercostales_interni"};
+        case CharacterRegion::Abdomen:
+            return {"rectus_abdominis", "obliques_external",
+                    "transversus_abdominis"};
+        case CharacterRegion::Pelvis:
+            return {"gluteus_maximus", "piriformis", "obturator_internus"};
+        case CharacterRegion::LeftUpperArm:
+        case CharacterRegion::RightUpperArm:
+            return {"deltoid_lateral", "biceps_long_head", "triceps_long_head",
+                    "supraspinatus"};
+        case CharacterRegion::LeftForearm:
+        case CharacterRegion::RightForearm:
+            return {"forearm_flexor_digitorum_superficialis",
+                    "forearm_extensor_digitorum", "brachioradialis"};
+        case CharacterRegion::LeftHand:
+        case CharacterRegion::RightHand:
+        case CharacterRegion::LeftThumb:
+        case CharacterRegion::RightThumb:
+        case CharacterRegion::LeftIndexFinger:
+        case CharacterRegion::RightIndexFinger:
+        case CharacterRegion::LeftMiddleFinger:
+        case CharacterRegion::RightMiddleFinger:
+        case CharacterRegion::LeftRingFinger:
+        case CharacterRegion::RightRingFinger:
+        case CharacterRegion::LeftLittleFinger:
+        case CharacterRegion::RightLittleFinger:
+            return {"abductor_pollicis_brevis", "lumbrical_1",
+                    "dorsal_interossei_1"};
+        case CharacterRegion::LeftThigh:
+        case CharacterRegion::RightThigh:
+            return {"rectus_femoris", "vastus_lateralis", "adductor_magnus",
+                    "biceps_femoris_long_head"};
+        case CharacterRegion::LeftLowerLeg:
+        case CharacterRegion::RightLowerLeg:
+            return {"tibialis_anterior", "gastrocnemius_medialis", "soleus",
+                    "tibialis_posterior"};
+        case CharacterRegion::LeftFoot:
+        case CharacterRegion::RightFoot:
+        case CharacterRegion::LeftFootToes:
+        case CharacterRegion::RightFootToes:
+            return {"extensor_digitorum_brevis", "abductor_hallucis",
+                    "flexor_digitorum_brevis"};
+        default:
+            return {"rectus_abdominis"};
+    }
+}
+
+ConnectiveTissueClass inferClassification(const std::string& id,
+                                          AnatomicalLayer layer) {
+    if (layer == AnatomicalLayer::FasciaSuperficial)
+        return ConnectiveTissueClass::FasciaSuperficial;
+    if (layer == AnatomicalLayer::LigamentCapsule) {
+        if (id.find("capsule") != std::string::npos)
+            return ConnectiveTissueClass::JointCapsule;
+        return ConnectiveTissueClass::Ligament;
+    }
+    if (id.find("retinaculum") != std::string::npos)
+        return ConnectiveTissueClass::Retinaculum;
+    if (id.find("septum") != std::string::npos)
+        return ConnectiveTissueClass::IntermuscularSeptum;
+    if (id.find("sheath") != std::string::npos)
+        return ConnectiveTissueClass::TendonSheath;
+    if (id.find("aponeurosis") != std::string::npos ||
+        id.find("rectus_sheath") != std::string::npos ||
+        id.find("iliotibial") != std::string::npos)
+        return ConnectiveTissueClass::Aponeurosis;
+    return ConnectiveTissueClass::FasciaDeep;
+}
+
+std::string fasciaGeometryKind(ConnectiveTissueClass cls, float width,
+                               float thickness) {
+    switch (cls) {
+        case ConnectiveTissueClass::Ligament: return "ligament_bundle";
+        case ConnectiveTissueClass::JointCapsule: return "capsule";
+        case ConnectiveTissueClass::IntermuscularSeptum: return "septum";
+        case ConnectiveTissueClass::Retinaculum: return "retinaculum";
+        case ConnectiveTissueClass::TendonSheath: return "sheath";
+        case ConnectiveTissueClass::Aponeurosis: return "aponeurosis";
+        case ConnectiveTissueClass::FasciaSuperficial: return "sheet";
+        case ConnectiveTissueClass::FasciaDeep:
+            return width >= thickness * 4.0f ? "sheet" : "cord";
+        default: return "sheet";
+    }
+}
+
+std::string fasciaPassage(const std::string& id) {
+    if (id.find("carpal") != std::string::npos ||
+        id.find("flexor_retinaculum") != std::string::npos ||
+        id.find("palmar") != std::string::npos ||
+        id.find("intercarpal_palmar") != std::string::npos)
+        return "carpal tunnel";
+    if (id.find("extensor_retinaculum") != std::string::npos ||
+        id.find("dorsal_hand") != std::string::npos)
+        return "wrist extensor compartment";
+    if (id.find("inguinal") != std::string::npos) return "inguinal canal";
+    if (id.find("iliopsoas") != std::string::npos ||
+        id.find("iliac_fascia") != std::string::npos)
+        return "femoral triangle";
+    if (id.find("popliteal") != std::string::npos ||
+        id.find("arcuate") != std::string::npos)
+        return "popliteal fossa";
+    if (id.find("tarsal") != std::string::npos ||
+        id.find("tibialis_posterior") != std::string::npos ||
+        id.find("flexor_hallucis") != std::string::npos ||
+        id.find("flexor_digitorum") != std::string::npos)
+        return "tarsal tunnel";
+    if (id.find("axillary") != std::string::npos ||
+        id.find("clavipectoral") != std::string::npos ||
+        id.find("costocoracoid") != std::string::npos)
+        return "axillary passage";
+    if (id.find("plantar") != std::string::npos) return "plantar foot";
+    if (id.find("achilles") != std::string::npos) return "posterior ankle";
+    if (id.find("shoulder") != std::string::npos ||
+        id.find("glenohumeral") != std::string::npos ||
+        id.find("coraco") != std::string::npos)
+        return "shoulder joint space";
+    if (id.find("sacrotuberous") != std::string::npos ||
+        id.find("sacrospinous") != std::string::npos ||
+        id.find("piriformis") != std::string::npos)
+        return "sciatic foramina";
+    if (id.find("adductor") != std::string::npos)
+        return "adductor canal";
+    if (id.find("cubital") != std::string::npos ||
+        id.find("ulnar_collateral") != std::string::npos)
+        return "cubital tunnel";
+    return "anatomical compartment boundary";
 }
 
 void addOne(std::vector<FasciaDefinition>& out, const std::string& id,
@@ -126,6 +338,32 @@ void addOne(std::vector<FasciaDefinition>& out, const std::string& id,
     def.width = width * scale;
     def.stiffness = stiffness;
     def.wrapsJoint = wrapsJoint;
+    def.classification = inferClassification(id, layer);
+    def.side = fasciaSide(id);
+    def.attachmentDescription =
+        std::string("attachment from ") + characterBoneDisplayName(boneA) +
+        " to " + characterBoneDisplayName(boneB) + " over the " +
+        characterRegionDisplayName(region) + " region";
+    def.associatedBones.push_back(boneA);
+    if (boneB != boneA) def.associatedBones.push_back(boneB);
+    def.associatedMuscles = defaultRegionMuscles(region);
+    def.geometryKind = fasciaGeometryKind(def.classification, def.width,
+                                          def.thickness);
+    def.fiberOrientation =
+        (def.geometryKind == "ligament_bundle" ||
+         def.geometryKind == "capsule")
+            ? "linear/slightly oblique collagen bundles between attachment footprints"
+            : "in-plane collagen sheet with compartment-specific fibre direction";
+    def.passage = fasciaPassage(id);
+    def.deformationBehavior =
+        (def.classification == ConnectiveTissueClass::Ligament ||
+         def.classification == ConnectiveTissueClass::JointCapsule)
+            ? "two-bone attachment blending; tension-preserving stabilisation through joint rotation"
+            : "bone-attached sheet with sliding/intermuscular constraint, thickness-preserving bending and joint-following deformation";
+    def.curvature = (def.geometryKind == "sheet" ||
+                     def.geometryKind == "aponeurosis" ||
+                     def.geometryKind == "septum" ||
+                     def.geometryKind == "retinaculum") ? 0.12f : 0.04f;
     out.push_back(std::move(def));
 }
 
@@ -165,6 +403,116 @@ void addLigamentBilateral(std::vector<FasciaDefinition>& out, const char* base,
                  regionLeft, restWorld, boneALeft, pointAWorld, boneBLeft,
                  pointBWorld, glm::vec3(0.0f), thickness, width, stiffness,
                  true);
+}
+
+void addStructureBilateralExplicit(
+    std::vector<FasciaDefinition>& out, const char* base, const char* display,
+    AnatomicalLayer layer, CharacterRegion regionLeft,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    CharacterBoneId boneALeft, const glm::vec3& pointAWorld,
+    CharacterBoneId boneBLeft, const glm::vec3& pointBWorld,
+    const std::vector<glm::vec3>& guides, float thickness, float width,
+    float stiffness, bool wrapsJoint, const char* classificationName,
+    const char* geometryKind, const char* passage, const char* muscles,
+    float curvature) {
+    ConnectiveTissueClass cls = ConnectiveTissueClass::FasciaDeep;
+    if (std::string(classificationName) == "Ligament")
+        cls = ConnectiveTissueClass::Ligament;
+    else if (std::string(classificationName) == "Aponeurosis")
+        cls = ConnectiveTissueClass::Aponeurosis;
+    else if (std::string(classificationName) == "FasciaSuperficial")
+        cls = ConnectiveTissueClass::FasciaSuperficial;
+    else if (std::string(classificationName) == "IntermuscularSeptum")
+        cls = ConnectiveTissueClass::IntermuscularSeptum;
+    else if (std::string(classificationName) == "Retinaculum")
+        cls = ConnectiveTissueClass::Retinaculum;
+    else if (std::string(classificationName) == "JointCapsule")
+        cls = ConnectiveTissueClass::JointCapsule;
+    else if (std::string(classificationName) == "TendonSheath")
+        cls = ConnectiveTissueClass::TendonSheath;
+    std::vector<glm::vec3> leftPath;
+    leftPath.push_back(pointAWorld);
+    for (const glm::vec3& g : guides) leftPath.push_back(g);
+    leftPath.push_back(pointBWorld);
+    addOne(out, std::string("fascia.") + base + ".left",
+           std::string(display) + " Left", layer, regionLeft, restWorld,
+           boneALeft, pointAWorld, boneBLeft, pointBWorld, leftPath,
+           thickness, width, stiffness, wrapsJoint);
+    auto applyExplicit = [&](FasciaDefinition& def) {
+        def.classification = cls;
+        def.geometryKind = geometryKind;
+        def.passage = passage;
+        def.associatedMuscles = splitFasciaNames(muscles);
+        def.curvature = curvature;
+        def.attachmentDescription =
+            std::string("attachment from ") +
+            characterBoneDisplayName(def.boneA) + " to " +
+            characterBoneDisplayName(def.boneB) + " (" + geometryKind + ")";
+        def.fiberOrientation =
+            cls == ConnectiveTissueClass::Ligament
+                ? "parallel/oblique collagen bundles along the ligament vector"
+                : "in-plane sheet fibres with regional orientation";
+        def.deformationBehavior =
+            cls == ConnectiveTissueClass::Ligament
+                ? "two-bone attachment blending; stabilising tension across the joint"
+                : "bone-attached connective sheet with joint-following deformation and sliding constraint";
+    };
+    if (!out.empty()) applyExplicit(out.back());
+    std::vector<glm::vec3> rightPath;
+    rightPath.reserve(leftPath.size());
+    for (const glm::vec3& p : leftPath) rightPath.push_back(mirrorPoint(p));
+    addOne(out, std::string("fascia.") + base + ".right",
+           std::string(display) + " Right", layer, mirrorRegion(regionLeft),
+           restWorld, mirrorBone(boneALeft), mirrorPoint(pointAWorld),
+           mirrorBone(boneBLeft), mirrorPoint(pointBWorld), rightPath,
+           thickness, width, stiffness, wrapsJoint);
+    if (!out.empty()) applyExplicit(out.back());
+}
+
+void addStructureMidlineExplicit(
+    std::vector<FasciaDefinition>& out, const char* id, const char* display,
+    AnatomicalLayer layer, CharacterRegion region,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    CharacterBoneId boneA, const glm::vec3& pointAWorld,
+    CharacterBoneId boneB, const glm::vec3& pointBWorld,
+    const std::vector<glm::vec3>& guides, float thickness, float width,
+    float stiffness, bool wrapsJoint, const char* classificationName,
+    const char* geometryKind, const char* passage, const char* muscles,
+    float curvature) {
+    ConnectiveTissueClass cls = ConnectiveTissueClass::Ligament;
+    if (std::string(classificationName) == "Aponeurosis")
+        cls = ConnectiveTissueClass::Aponeurosis;
+    else if (std::string(classificationName) == "FasciaDeep")
+        cls = ConnectiveTissueClass::FasciaDeep;
+    else if (std::string(classificationName) == "FasciaSuperficial")
+        cls = ConnectiveTissueClass::FasciaSuperficial;
+    std::vector<glm::vec3> path;
+    path.push_back(pointAWorld);
+    for (const glm::vec3& g : guides) path.push_back(g);
+    path.push_back(pointBWorld);
+    addOne(out, id, display, layer, region, restWorld, boneA, pointAWorld,
+           boneB, pointBWorld, path, thickness, width, stiffness, wrapsJoint);
+    if (!out.empty()) {
+        FasciaDefinition& def = out.back();
+        def.classification = cls;
+        def.geometryKind = geometryKind;
+        def.side = "midline";
+        def.passage = passage;
+        def.associatedMuscles = splitFasciaNames(muscles);
+        def.curvature = curvature;
+        def.attachmentDescription =
+            std::string("midline attachment spanning ") +
+            characterBoneDisplayName(boneA) + " to " +
+            characterBoneDisplayName(boneB) + " (" + geometryKind + ")";
+        def.fiberOrientation =
+            cls == ConnectiveTissueClass::Ligament
+                ? "longitudinal ligament fibres along the vertebral / midline axis"
+                : "in-plane aponeurotic fibres crossing the midline";
+        def.deformationBehavior =
+            cls == ConnectiveTissueClass::Ligament
+                ? "multi-bone attachment blending across the articulated spine"
+                : "broad sheet attached to skeleton/muscular aponeurosis; tension-preserving bending";
+    }
 }
 
 }  // namespace
@@ -383,6 +731,704 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
                0.0012f, 0.010f, 1.25f, true);
     }
 
+
+    // ── Task 12 comprehensive fascia / aponeurosis / ligament additions ──
+    addStructureBilateralExplicit(out, "superficial_fascia_neck", "Superficial Fascia Neck",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0450f, 1.6600f, 0.0050f}, CharacterBoneId::LeftClavicle, {0.0550f, 1.5100f, 0.0350f},
+        {{0.0500f, 1.5800f, 0.0200f}}, 0.0015f, 0.0550f, 0.30f,
+        false, "SuperficialFascia", "sheet", "carotid triangle",
+        "platysma;sternocleidomastoid", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_thorax", "Superficial Fascia Thorax",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftClavicle, {0.0700f, 1.5000f, 0.0600f}, CharacterBoneId::Sternum, {0.0200f, 1.3000f, 0.1000f},
+        {{0.0450f, 1.4000f, 0.0950f}}, 0.0016f, 0.0750f, 0.32f,
+        false, "SuperficialFascia", "sheet", "pectoral region",
+        "pectoralis_major", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_back", "Superficial Fascia Back",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Thoracic3, {0.0350f, 1.4000f, -0.0850f}, CharacterBoneId::Lumbar3, {0.0400f, 1.1600f, -0.0800f},
+        {{0.0380f, 1.2800f, -0.0850f}}, 0.0016f, 0.0850f, 0.32f,
+        false, "SuperficialFascia", "sheet", "posterior thorax",
+        "latissimus_dorsi;trapezius", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_forearm", "Superficial Fascia Forearm",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftElbow, {0.2050f, 1.2000f, 0.0000f}, CharacterBoneId::LeftWrist, {0.2050f, 0.9500f, 0.0000f},
+        {{0.2150f, 1.0800f, 0.0080f}}, 0.0014f, 0.0500f, 0.30f,
+        false, "SuperficialFascia", "sheet", "forearm compartment",
+        "forearm_flexor_digitorum_superficialis", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_hand", "Superficial Fascia Hand",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftCarpals, {0.2050f, 0.9450f, 0.0000f}, CharacterBoneId::LeftMetacarpal3, {0.2120f, 0.8950f, 0.0000f},
+        {{0.2090f, 0.9200f, 0.0040f}}, 0.0012f, 0.0400f, 0.28f,
+        false, "SuperficialFascia", "sheet", "dorsal hand",
+        "forearm_extensor_digitorum", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_gluteal", "Superficial Fascia Gluteal",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0700f, 0.9600f, -0.0750f}, CharacterBoneId::LeftFemur, {0.1100f, 0.8700f, -0.0350f},
+        {{0.0950f, 0.9200f, -0.0600f}}, 0.0018f, 0.0750f, 0.34f,
+        false, "SuperficialFascia", "sheet", "gluteal region",
+        "gluteus_maximus", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_lower_leg", "Superficial Fascia Lower Leg",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftKnee, {0.0950f, 0.4900f, 0.0000f}, CharacterBoneId::LeftAnkle, {0.0950f, 0.1000f, -0.0100f},
+        {{0.1000f, 0.3000f, -0.0200f}}, 0.0015f, 0.0520f, 0.30f,
+        false, "SuperficialFascia", "sheet", "crural region",
+        "soleus", 0.12f);
+    addStructureBilateralExplicit(out, "superficial_fascia_foot", "Superficial Fascia Foot",
+        AnatomicalLayer::FasciaSuperficial, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTarsals, {0.0900f, 0.0550f, 0.0000f}, CharacterBoneId::LeftMetatarsal3, {0.0960f, 0.0300f, 0.0450f},
+        {{0.0940f, 0.0450f, 0.0250f}}, 0.0012f, 0.0450f, 0.28f,
+        false, "SuperficialFascia", "sheet", "dorsal foot",
+        "extensor_digitorum_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "temporal_fascia", "Temporal Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Face, restWorld,
+        CharacterBoneId::Skull, {0.0600f, 1.7800f, 0.0200f}, CharacterBoneId::Mandible, {0.0500f, 1.7000f, 0.0200f},
+        {{0.0580f, 1.7400f, 0.0200f}}, 0.0015f, 0.0500f, 1.05f,
+        true, "DeepFascia", "sheet", "temporal fossa",
+        "temporalis", 0.12f);
+    addStructureBilateralExplicit(out, "deep_cervical_fascia_investing", "Deep Cervical Fascia Investing",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0400f, 1.6800f, 0.0000f}, CharacterBoneId::LeftClavicle, {0.0600f, 1.5000f, 0.0300f},
+        {{0.0520f, 1.5800f, 0.0180f}}, 0.0018f, 0.0600f, 1.20f,
+        true, "DeepFascia", "sheet", "carotid triangle",
+        "sternocleidomastoid;trapezius", 0.12f);
+    addStructureBilateralExplicit(out, "axillary_fascia", "Axillary Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1400f, 1.4300f, -0.0200f}, CharacterBoneId::LeftHumerus, {0.2000f, 1.3800f, 0.0200f},
+        {{0.1700f, 1.4050f, 0.0020f}}, 0.0018f, 0.0600f, 1.10f,
+        true, "DeepFascia", "sheet", "axillary passage",
+        "pectoralis_minor;latissimus_dorsi", 0.12f);
+    addStructureBilateralExplicit(out, "pectoral_fascia", "Pectoral Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftClavicle, {0.0750f, 1.5000f, 0.0600f}, CharacterBoneId::Sternum, {0.0200f, 1.3600f, 0.1000f},
+        {{0.0480f, 1.4300f, 0.0900f}}, 0.0018f, 0.0850f, 1.15f,
+        true, "DeepFascia", "sheet", "pectoral region",
+        "pectoralis_major", 0.12f);
+    addStructureBilateralExplicit(out, "clavipectoral_fascia", "Clavipectoral Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftClavicle, {0.0900f, 1.4900f, 0.0400f}, CharacterBoneId::LeftRibsUpper, {0.0800f, 1.3800f, 0.0700f},
+        {{0.0860f, 1.4300f, 0.0600f}}, 0.0016f, 0.0550f, 1.10f,
+        true, "DeepFascia", "sheet", "axillary passage",
+        "pectoralis_minor;subclavius", 0.12f);
+    addStructureBilateralExplicit(out, "endothoracic_fascia", "Endothoracic Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftRibsUpper, {0.1200f, 1.3800f, 0.0100f}, CharacterBoneId::Sternum, {0.0250f, 1.3000f, 0.0900f},
+        {{0.0750f, 1.3400f, 0.0500f}}, 0.0014f, 0.1000f, 1.05f,
+        true, "DeepFascia", "sheet", "pleural space",
+        "intercostales_interni", 0.12f);
+    addStructureBilateralExplicit(out, "external_oblique_aponeurosis", "External Oblique Aponeurosis",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::LeftRibsLower, {0.1000f, 1.3000f, 0.0400f}, CharacterBoneId::Pelvis, {0.0800f, 0.9800f, 0.0700f},
+        {{0.0920f, 1.1400f, 0.0700f}}, 0.0016f, 0.0700f, 1.10f,
+        false, "Aponeurosis", "aponeurosis", "lateral abdominal wall",
+        "obliques_external", 0.12f);
+    addStructureBilateralExplicit(out, "internal_oblique_aponeurosis", "Internal Oblique Aponeurosis",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::LeftIlium, {0.0700f, 1.0000f, 0.0400f}, CharacterBoneId::LeftRibsLower, {0.0800f, 1.2800f, 0.0600f},
+        {{0.0760f, 1.1400f, 0.0620f}}, 0.0016f, 0.0680f, 1.12f,
+        false, "Aponeurosis", "aponeurosis", "lateral abdominal wall",
+        "obliques_internal", 0.12f);
+    addStructureBilateralExplicit(out, "transversus_abdominis_aponeurosis", "Transversus Abdominis Aponeurosis",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::Pelvis, {0.0600f, 1.0000f, 0.0500f}, CharacterBoneId::Sternum, {0.0200f, 1.3000f, 0.0850f},
+        {{0.0450f, 1.1500f, 0.0780f}}, 0.0016f, 0.0820f, 1.15f,
+        false, "Aponeurosis", "aponeurosis", "rectus sheath",
+        "transversus_abdominis", 0.12f);
+    addStructureBilateralExplicit(out, "transversalis_fascia", "Transversalis Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::Pelvis, {0.0800f, 0.9800f, 0.0200f}, CharacterBoneId::LeftRibsLower, {0.0900f, 1.3200f, 0.0400f},
+        {{0.0860f, 1.1500f, 0.0360f}}, 0.0015f, 0.0800f, 1.08f,
+        false, "DeepFascia", "sheet", "preperitoneal space",
+        "transversus_abdominis", 0.12f);
+    addStructureBilateralExplicit(out, "iliac_fascia", "Iliac Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::Pelvis, {0.0600f, 0.9700f, 0.0200f}, CharacterBoneId::LeftFemur, {0.0900f, 0.9000f, 0.0200f},
+        {{0.0740f, 0.9350f, 0.0240f}}, 0.0016f, 0.0600f, 1.05f,
+        false, "DeepFascia", "sheet", "femoral triangle",
+        "iliopsoas", 0.12f);
+    addStructureBilateralExplicit(out, "pelvic_fascia", "Pelvic Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0250f, 0.9500f, -0.0500f}, CharacterBoneId::LeftPubis, {0.0450f, 0.9000f, 0.0200f},
+        {{0.0400f, 0.9250f, -0.0100f}}, 0.0016f, 0.0700f, 1.10f,
+        false, "DeepFascia", "sheet", "pelvic cavity",
+        "obturator_internus;piriformis", 0.12f);
+    addStructureBilateralExplicit(out, "gluteal_fascia", "Gluteal Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0600f, 0.9600f, -0.0700f}, CharacterBoneId::LeftFemur, {0.1100f, 0.8700f, -0.0400f},
+        {{0.0880f, 0.9150f, -0.0600f}}, 0.0018f, 0.0800f, 1.20f,
+        true, "DeepFascia", "sheet", "gluteal region",
+        "gluteus_maximus;gluteus_medius", 0.12f);
+    addStructureBilateralExplicit(out, "iliotibial_tract", "Iliotibial Tract",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIlium, {0.1200f, 0.9900f, 0.0200f}, CharacterBoneId::LeftTibia, {0.1080f, 0.5200f, 0.0100f},
+        {{0.1320f, 0.8000f, 0.0300f}, {0.1200f, 0.6400f, 0.0200f}}, 0.0020f, 0.0380f, 1.35f,
+        true, "Aponeurosis", "aponeurosis", "lateral thigh",
+        "tensor_fasciae_latae;gluteus_maximus", 0.12f);
+    addStructureBilateralExplicit(out, "crural_fascia", "Crural Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftKnee, {0.1000f, 0.5000f, 0.0200f}, CharacterBoneId::LeftAnkle, {0.0900f, 0.1000f, -0.0100f},
+        {{0.1020f, 0.3000f, 0.0060f}}, 0.0017f, 0.0620f, 1.20f,
+        true, "DeepFascia", "sheet", "crural compartment",
+        "tibialis_anterior;gastrocnemius_medialis", 0.12f);
+    addStructureBilateralExplicit(out, "medial_arm_septum", "Medial Intermuscular Septum Arm",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.1850f, 1.4400f, 0.0000f}, CharacterBoneId::LeftHumerus, {0.1900f, 1.2200f, 0.0000f},
+        {{0.1860f, 1.3300f, 0.0000f}}, 0.0015f, 0.0280f, 1.10f,
+        false, "IntermuscularSeptum", "septum", "flexor compartment",
+        "biceps_brachii;triceps_medial_head", 0.12f);
+    addStructureBilateralExplicit(out, "posterior_arm_septum", "Posterior Intermuscular Septum Arm",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.2150f, 1.4400f, -0.0200f}, CharacterBoneId::LeftHumerus, {0.2150f, 1.2200f, -0.0200f},
+        {{0.2150f, 1.3300f, -0.0200f}}, 0.0015f, 0.0260f, 1.10f,
+        false, "IntermuscularSeptum", "septum", "extensor compartment",
+        "triceps_lateral_head", 0.12f);
+    addStructureBilateralExplicit(out, "medial_thigh_septum", "Medial Intermuscular Septum Thigh",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftFemur, {0.0600f, 0.9000f, 0.0000f}, CharacterBoneId::LeftFemur, {0.0700f, 0.5600f, 0.0000f},
+        {{0.0650f, 0.7300f, 0.0000f}}, 0.0017f, 0.0320f, 1.18f,
+        false, "IntermuscularSeptum", "septum", "adductor compartment",
+        "vastus_medialis;adductor_magnus", 0.12f);
+    addStructureBilateralExplicit(out, "posterior_thigh_septum", "Posterior Intermuscular Septum Thigh",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftFemur, {0.0800f, 0.9000f, -0.0300f}, CharacterBoneId::LeftFemur, {0.0850f, 0.5600f, -0.0300f},
+        {{0.0820f, 0.7300f, -0.0300f}}, 0.0017f, 0.0320f, 1.20f,
+        false, "IntermuscularSeptum", "septum", "posterior thigh",
+        "biceps_femoris_long_head;semitendinosus", 0.12f);
+    addStructureBilateralExplicit(out, "transverse_intermuscular_septum", "Transverse Intermuscular Septum Thigh",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftFemur, {0.0900f, 0.8200f, -0.0400f}, CharacterBoneId::LeftFemur, {0.1000f, 0.6000f, -0.0400f},
+        {{0.0950f, 0.7100f, -0.0400f}}, 0.0015f, 0.0280f, 1.10f,
+        false, "IntermuscularSeptum", "septum", "posterior thigh",
+        "vastus_intermedius;biceps_femoris_short_head", 0.12f);
+    addStructureBilateralExplicit(out, "anterior_leg_septum", "Anterior Intermuscular Septum Leg",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.1050f, 0.4600f, 0.0100f}, CharacterBoneId::LeftTibia, {0.0950f, 0.1200f, 0.0000f},
+        {{0.1000f, 0.2900f, 0.0060f}}, 0.0015f, 0.0260f, 1.15f,
+        false, "IntermuscularSeptum", "septum", "anterior leg",
+        "tibialis_anterior;extensor_digitorum_longus", 0.12f);
+    addStructureBilateralExplicit(out, "posterior_leg_septum", "Posterior Intermuscular Septum Leg",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0980f, 0.4500f, -0.0200f}, CharacterBoneId::LeftTibia, {0.0900f, 0.1000f, -0.0150f},
+        {{0.0940f, 0.2800f, -0.0180f}}, 0.0015f, 0.0260f, 1.15f,
+        false, "IntermuscularSeptum", "septum", "deep posterior leg",
+        "soleus;tibialis_posterior", 0.12f);
+    addStructureBilateralExplicit(out, "antebrachial_fascia", "Antebrachial Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.2050f, 1.2000f, 0.0000f}, CharacterBoneId::LeftCarpals, {0.2050f, 0.9500f, 0.0000f},
+        {{0.2150f, 1.0800f, 0.0060f}}, 0.0015f, 0.0520f, 1.15f,
+        true, "DeepFascia", "sheet", "forearm compartments",
+        "forearm_flexor_digitorum_superficialis", 0.12f);
+    addStructureBilateralExplicit(out, "dorsal_hand_fascia", "Dorsal Hand Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftCarpals, {0.2050f, 0.9450f, -0.0100f}, CharacterBoneId::LeftMetacarpal3, {0.2120f, 0.9000f, -0.0100f},
+        {{0.2090f, 0.9220f, -0.0100f}}, 0.0012f, 0.0420f, 1.00f,
+        false, "DeepFascia", "sheet", "dorsal hand",
+        "forearm_extensor_digitorum", 0.12f);
+    addStructureBilateralExplicit(out, "dorsal_foot_fascia", "Dorsal Foot Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTarsals, {0.0900f, 0.0550f, -0.0050f}, CharacterBoneId::LeftMetatarsal3, {0.0960f, 0.0300f, 0.0450f},
+        {{0.0940f, 0.0420f, 0.0200f}}, 0.0012f, 0.0460f, 1.00f,
+        false, "DeepFascia", "sheet", "dorsal foot",
+        "extensor_digitorum_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "plantar_fascia_deep", "Deep Plantar Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftCalcaneus, {0.0950f, 0.0320f, -0.0300f}, CharacterBoneId::LeftMetatarsal3, {0.0960f, 0.0260f, 0.0520f},
+        {{0.0950f, 0.0280f, 0.0100f}}, 0.0015f, 0.0550f, 1.25f,
+        true, "DeepFascia", "sheet", "plantar foot",
+        "flexor_digitorum_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "alar_ligament", "Alar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0100f, 1.6400f, 0.0080f}, CharacterBoneId::Cervical2, {0.0060f, 1.6100f, 0.0100f},
+        {{0.0080f, 1.6250f, 0.0100f}}, 0.0014f, 0.0080f, 1.55f,
+        true, "Ligament", "ligament", "craniovertebral junction",
+        "longus_capitis", 0.12f);
+    addStructureBilateralExplicit(out, "atlanto_occipital_ligament", "Atlanto-Occipital Membrane",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0250f, 1.6400f, -0.0100f}, CharacterBoneId::Cervical1, {0.0250f, 1.6150f, -0.0100f},
+        {{0.0250f, 1.6280f, -0.0100f}}, 0.0014f, 0.0220f, 1.40f,
+        true, "Ligament", "ligament", "foramen magnum",
+        "longus_capitis", 0.12f);
+    addStructureBilateralExplicit(out, "atlantoaxial_ligament", "Atlanto-Axial Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Cervical1, {0.0300f, 1.6100f, -0.0080f}, CharacterBoneId::Cervical2, {0.0300f, 1.5900f, -0.0080f},
+        {{0.0300f, 1.6000f, -0.0080f}}, 0.0014f, 0.0200f, 1.45f,
+        true, "Ligament", "ligament", "atlantoaxial joint",
+        "longus_colli", 0.12f);
+    addStructureBilateralExplicit(out, "intertransverse_cervical", "Intertransverse Ligament Cervical",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Cervical2, {0.0280f, 1.5950f, -0.0200f}, CharacterBoneId::Cervical3, {0.0280f, 1.5600f, -0.0200f},
+        {{0.0280f, 1.5780f, -0.0200f}}, 0.0012f, 0.0080f, 1.30f,
+        true, "Ligament", "ligament", "cervical spine",
+        "longus_colli;scalenus_medius", 0.12f);
+    addStructureBilateralExplicit(out, "costovertebral_ligament", "Costovertebral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftRib1, {0.0550f, 1.4700f, 0.0100f}, CharacterBoneId::Thoracic1, {0.0500f, 1.4900f, -0.0100f},
+        {{0.0530f, 1.4800f, 0.0020f}}, 0.0014f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "costovertebral joint",
+        "intercostales_interni", 0.12f);
+    addStructureBilateralExplicit(out, "costotransverse_ligament", "Costotransverse Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftRib1, {0.0700f, 1.4650f, -0.0050f}, CharacterBoneId::Thoracic1, {0.0650f, 1.4900f, -0.0200f},
+        {{0.0680f, 1.4780f, -0.0120f}}, 0.0013f, 0.0100f, 1.45f,
+        true, "Ligament", "ligament", "costotransverse joint",
+        "intercostales_externi", 0.12f);
+    addStructureBilateralExplicit(out, "radiate_rib_ligament", "Radiate Rib Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftRib1, {0.0500f, 1.4650f, 0.0180f}, CharacterBoneId::Thoracic1, {0.0350f, 1.4900f, 0.0120f},
+        {{0.0430f, 1.4780f, 0.0150f}}, 0.0014f, 0.0140f, 1.35f,
+        true, "Ligament", "ligament", "costovertebral joint",
+        "intercostales_interni", 0.12f);
+    addStructureBilateralExplicit(out, "acromioclavicular_ligament", "Acromioclavicular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1700f, 1.5050f, -0.0300f}, CharacterBoneId::LeftClavicle, {0.1500f, 1.5050f, -0.0100f},
+        {{0.1600f, 1.5050f, -0.0200f}}, 0.0020f, 0.0180f, 1.55f,
+        true, "Ligament", "ligament", "acromioclavicular joint",
+        "deltoid_lateral;trapezius", 0.12f);
+    addStructureBilateralExplicit(out, "coracoclavicular_conoid", "Coracoclavicular Conoid Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1650f, 1.4850f, 0.0200f}, CharacterBoneId::LeftClavicle, {0.1400f, 1.5050f, -0.0050f},
+        {{0.1530f, 1.4950f, 0.0080f}}, 0.0018f, 0.0140f, 1.60f,
+        true, "Ligament", "ligament", "coracoclavicular ligament",
+        "pectoralis_minor", 0.12f);
+    addStructureBilateralExplicit(out, "coracoclavicular_trapezoid", "Coracoclavicular Trapezoid Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1650f, 1.4800f, 0.0100f}, CharacterBoneId::LeftClavicle, {0.1200f, 1.5000f, -0.0050f},
+        {{0.1430f, 1.4900f, 0.0030f}}, 0.0018f, 0.0180f, 1.60f,
+        true, "Ligament", "ligament", "coracoclavicular ligament",
+        "pectoralis_minor", 0.12f);
+    addStructureBilateralExplicit(out, "coracoacromial_ligament", "Coracoacromial Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1650f, 1.4850f, 0.0250f}, CharacterBoneId::LeftScapula, {0.1750f, 1.5050f, -0.0200f},
+        {{0.1700f, 1.4950f, 0.0020f}}, 0.0018f, 0.0180f, 1.55f,
+        true, "Ligament", "ligament", "subacromial space",
+        "deltoid_lateral", 0.12f);
+    addStructureBilateralExplicit(out, "coracohumeral_ligament", "Coracohumeral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1650f, 1.4850f, 0.0250f}, CharacterBoneId::LeftHumerus, {0.2050f, 1.4650f, 0.0150f},
+        {{0.1850f, 1.4750f, 0.0200f}}, 0.0016f, 0.0140f, 1.50f,
+        true, "Ligament", "ligament", "rotator interval",
+        "supraspinatus;subscapularis", 0.12f);
+    addStructureBilateralExplicit(out, "glenohumeral_superior_ligament", "Superior Glenohumeral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1750f, 1.4850f, 0.0100f}, CharacterBoneId::LeftHumerus, {0.2080f, 1.4680f, 0.0150f},
+        {{0.1900f, 1.4770f, 0.0120f}}, 0.0015f, 0.0100f, 1.50f,
+        true, "Ligament", "ligament", "glenohumeral joint",
+        "supraspinatus;subscapularis", 0.12f);
+    addStructureBilateralExplicit(out, "glenohumeral_middle_ligament", "Middle Glenohumeral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1720f, 1.4620f, 0.0200f}, CharacterBoneId::LeftHumerus, {0.2050f, 1.4550f, 0.0150f},
+        {{0.1880f, 1.4580f, 0.0180f}}, 0.0015f, 0.0100f, 1.50f,
+        true, "Ligament", "ligament", "glenohumeral joint",
+        "subscapularis", 0.12f);
+    addStructureBilateralExplicit(out, "glenohumeral_inferior_ligament", "Inferior Glenohumeral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftScapula, {0.1700f, 1.4450f, 0.0220f}, CharacterBoneId::LeftHumerus, {0.2050f, 1.4350f, 0.0100f},
+        {{0.1870f, 1.4400f, 0.0160f}}, 0.0016f, 0.0160f, 1.50f,
+        true, "Ligament", "ligament", "glenohumeral joint",
+        "teres_major;subscapularis", 0.12f);
+    addStructureBilateralExplicit(out, "transverse_humeral_ligament", "Transverse Humeral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.1950f, 1.4650f, 0.0250f}, CharacterBoneId::LeftHumerus, {0.2050f, 1.4400f, 0.0150f},
+        {{0.2000f, 1.4520f, 0.0200f}}, 0.0015f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "bicipital groove",
+        "biceps_long_head", 0.12f);
+    addStructureBilateralExplicit(out, "sternoclavicular_anterior_ligament", "Sternoclavicular Anterior Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sternum, {0.0150f, 1.5050f, 0.0600f}, CharacterBoneId::LeftClavicle, {0.0600f, 1.5050f, 0.0450f},
+        {{0.0380f, 1.5050f, 0.0530f}}, 0.0018f, 0.0160f, 1.50f,
+        true, "Ligament", "ligament", "sternoclavicular joint",
+        "sternocleidomastoid;pectoralis_major_clavicular", 0.12f);
+    addStructureBilateralExplicit(out, "sternoclavicular_posterior_ligament", "Sternoclavicular Posterior Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sternum, {0.0150f, 1.5050f, 0.0480f}, CharacterBoneId::LeftClavicle, {0.0600f, 1.5050f, 0.0320f},
+        {{0.0380f, 1.5050f, 0.0400f}}, 0.0018f, 0.0140f, 1.50f,
+        true, "Ligament", "ligament", "sternoclavicular joint",
+        "sternocleidomastoid", 0.12f);
+    addStructureBilateralExplicit(out, "costoclavicular_ligament", "Costoclavicular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::LeftRib1, {0.0450f, 1.4750f, 0.0350f}, CharacterBoneId::LeftClavicle, {0.0750f, 1.4950f, 0.0350f},
+        {{0.0600f, 1.4850f, 0.0350f}}, 0.0018f, 0.0160f, 1.50f,
+        true, "Ligament", "ligament", "costoclavicular space",
+        "subclavius", 0.12f);
+    addStructureBilateralExplicit(out, "interclavicular_ligament", "Interclavicular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sternum, {0.0150f, 1.5150f, 0.0400f}, CharacterBoneId::LeftClavicle, {0.0700f, 1.5100f, 0.0350f},
+        {{0.0430f, 1.5120f, 0.0380f}}, 0.0018f, 0.0160f, 1.45f,
+        true, "Ligament", "ligament", "jugular notch",
+        "sternocleidomastoid", 0.12f);
+    addStructureBilateralExplicit(out, "ulnar_collateral_anterior_ligament", "Anterior Ulnar Collateral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.1850f, 1.2100f, 0.0120f}, CharacterBoneId::LeftUlna, {0.1900f, 1.1900f, 0.0100f},
+        {{0.1880f, 1.2000f, 0.0110f}}, 0.0015f, 0.0100f, 1.55f,
+        true, "Ligament", "ligament", "cubital tunnel",
+        "forearm_flexor_carpi_ulnaris", 0.12f);
+    addStructureBilateralExplicit(out, "ulnar_collateral_posterior_ligament", "Posterior Ulnar Collateral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.1880f, 1.2080f, -0.0100f}, CharacterBoneId::LeftUlna, {0.1880f, 1.1920f, -0.0080f},
+        {{0.1880f, 1.2000f, -0.0090f}}, 0.0014f, 0.0090f, 1.50f,
+        true, "Ligament", "ligament", "cubital tunnel",
+        "triceps_medial_head", 0.12f);
+    addStructureBilateralExplicit(out, "radial_collateral_ligament", "Radial Collateral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftHumerus, {0.2260f, 1.2080f, 0.0000f}, CharacterBoneId::LeftRadius, {0.2250f, 1.1900f, 0.0060f},
+        {{0.2260f, 1.1990f, 0.0030f}}, 0.0016f, 0.0120f, 1.55f,
+        true, "Ligament", "ligament", "elbow joint",
+        "supinator", 0.12f);
+    addStructureBilateralExplicit(out, "annular_radius_ligament", "Annular Ligament of Radius",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2180f, 1.2000f, 0.0040f}, CharacterBoneId::LeftUlna, {0.2050f, 1.1950f, 0.0060f},
+        {{0.2120f, 1.1980f, 0.0050f}}, 0.0016f, 0.0150f, 1.60f,
+        true, "Ligament", "ligament", "proximal radioulnar joint",
+        "supinator", 0.12f);
+    addStructureBilateralExplicit(out, "quadrate_ligament", "Quadrate Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2150f, 1.0320f, 0.0060f}, CharacterBoneId::LeftUlna, {0.1950f, 1.0340f, 0.0040f},
+        {{0.2050f, 1.0330f, 0.0050f}}, 0.0012f, 0.0120f, 1.35f,
+        true, "Ligament", "ligament", "distal radioulnar joint",
+        "pronator_quadratus", 0.12f);
+    addStructureBilateralExplicit(out, "interosseous_membrane_forearm", "Forearm Interosseous Membrane",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2200f, 1.1600f, 0.0020f}, CharacterBoneId::LeftUlna, {0.1970f, 1.1600f, 0.0020f},
+        {{0.2080f, 1.1600f, 0.0020f}}, 0.0012f, 0.0300f, 1.45f,
+        true, "Ligament", "membrane", "forearm compartments",
+        "forearm_flexor_digitorum_profundus;supinator", 0.12f);
+    addStructureBilateralExplicit(out, "radiocarpal_palmar_ligament", "Palmar Radiocarpal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2150f, 0.9850f, 0.0120f}, CharacterBoneId::LeftCarpals, {0.2050f, 0.9500f, 0.0100f},
+        {{0.2100f, 0.9680f, 0.0110f}}, 0.0014f, 0.0160f, 1.40f,
+        true, "Ligament", "ligament", "radiocarpal joint",
+        "forearm_flexor_carpi_radialis", 0.12f);
+    addStructureBilateralExplicit(out, "radiocarpal_dorsal_ligament", "Dorsal Radiocarpal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2180f, 0.9850f, -0.0100f}, CharacterBoneId::LeftCarpals, {0.2050f, 0.9500f, -0.0080f},
+        {{0.2110f, 0.9680f, -0.0090f}}, 0.0014f, 0.0140f, 1.40f,
+        true, "Ligament", "ligament", "radiocarpal joint",
+        "forearm_extensor_digitorum", 0.12f);
+    addStructureBilateralExplicit(out, "intercarpal_dorsal_ligament", "Dorsal Intercarpal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftCarpals, {0.1900f, 0.9450f, -0.0100f}, CharacterBoneId::LeftCarpals, {0.2250f, 0.9400f, -0.0100f},
+        {{0.2080f, 0.9430f, -0.0100f}}, 0.0012f, 0.0140f, 1.35f,
+        true, "Ligament", "ligament", "midcarpal joint",
+        "forearm_extensor_digitorum", 0.12f);
+    addStructureBilateralExplicit(out, "intercarpal_palmar_ligament", "Palmar Intercarpal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftCarpals, {0.1900f, 0.9430f, 0.0140f}, CharacterBoneId::LeftCarpals, {0.2250f, 0.9400f, 0.0140f},
+        {{0.2080f, 0.9420f, 0.0140f}}, 0.0012f, 0.0160f, 1.35f,
+        true, "Ligament", "ligament", "carpal tunnel",
+        "forearm_flexor_digitorum_profundus", 0.12f);
+    addStructureBilateralExplicit(out, "sacroiliac_anterior_ligament", "Anterior Sacroiliac Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0500f, 0.9550f, -0.0300f}, CharacterBoneId::LeftIlium, {0.0700f, 0.9800f, -0.0200f},
+        {{0.0600f, 0.9680f, -0.0250f}}, 0.0018f, 0.0220f, 1.55f,
+        true, "Ligament", "ligament", "sacroiliac joint",
+        "psoas_major", 0.12f);
+    addStructureBilateralExplicit(out, "sacroiliac_posterior_ligament", "Posterior Sacroiliac Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0500f, 0.9550f, -0.0650f}, CharacterBoneId::LeftIlium, {0.0800f, 0.9850f, -0.0550f},
+        {{0.0650f, 0.9700f, -0.0600f}}, 0.0018f, 0.0220f, 1.55f,
+        true, "Ligament", "ligament", "sacroiliac joint",
+        "gluteus_maximus", 0.12f);
+    addStructureBilateralExplicit(out, "sacroiliac_interosseous_ligament", "Interosseous Sacroiliac Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0450f, 0.9500f, -0.0450f}, CharacterBoneId::LeftIlium, {0.0600f, 0.9750f, -0.0350f},
+        {{0.0530f, 0.9630f, -0.0400f}}, 0.0016f, 0.0180f, 1.60f,
+        true, "Ligament", "ligament", "sacroiliac joint",
+        "iliopsoas", 0.12f);
+    addStructureBilateralExplicit(out, "sacrotuberous_ligament", "Sacrotuberous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0400f, 0.9350f, -0.0700f}, CharacterBoneId::LeftIschium, {0.0450f, 0.8850f, -0.0550f},
+        {{0.0430f, 0.9100f, -0.0630f}}, 0.0020f, 0.0200f, 1.65f,
+        true, "Ligament", "ligament", "greater sciatic foramen",
+        "piriformis;gluteus_maximus", 0.12f);
+    addStructureBilateralExplicit(out, "sacrospinous_ligament", "Sacrospinous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Sacrum, {0.0350f, 0.9150f, -0.0550f}, CharacterBoneId::LeftIschium, {0.0500f, 0.9000f, -0.0400f},
+        {{0.0430f, 0.9080f, -0.0480f}}, 0.0018f, 0.0180f, 1.65f,
+        true, "Ligament", "ligament", "lesser sciatic foramen",
+        "obturator_internus", 0.12f);
+    addStructureBilateralExplicit(out, "iliolumbar_ligament", "Iliolumbar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::Lumbar3, {0.0250f, 1.0000f, -0.0650f}, CharacterBoneId::LeftIlium, {0.0600f, 0.9950f, -0.0450f},
+        {{0.0430f, 0.9970f, -0.0550f}}, 0.0018f, 0.0160f, 1.55f,
+        true, "Ligament", "ligament", "lumbosacral junction",
+        "quadratus_lumborum", 0.12f);
+    addStructureBilateralExplicit(out, "inguinal_ligament", "Inguinal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+        CharacterBoneId::LeftIlium, {0.1050f, 0.9950f, 0.0250f}, CharacterBoneId::LeftPubis, {0.0250f, 0.9050f, 0.0400f},
+        {{0.0700f, 0.9500f, 0.0320f}}, 0.0018f, 0.0200f, 1.50f,
+        true, "Ligament", "ligament", "inguinal canal",
+        "iliopsoas;rectus_abdominis", 0.12f);
+    addStructureBilateralExplicit(out, "iliofemoral_ligament", "Iliofemoral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIlium, {0.0950f, 0.9850f, 0.0200f}, CharacterBoneId::LeftFemur, {0.1050f, 0.9050f, 0.0200f},
+        {{0.1000f, 0.9450f, 0.0200f}}, 0.0020f, 0.0220f, 1.65f,
+        true, "Ligament", "ligament", "hip joint",
+        "iliopsoas;rectus_femoris", 0.12f);
+    addStructureBilateralExplicit(out, "pubofemoral_ligament", "Pubofemoral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftPubis, {0.0400f, 0.9150f, 0.0250f}, CharacterBoneId::LeftFemur, {0.0950f, 0.9000f, 0.0250f},
+        {{0.0680f, 0.9080f, 0.0250f}}, 0.0018f, 0.0180f, 1.60f,
+        true, "Ligament", "ligament", "hip joint",
+        "pectineus;obturator_externus", 0.12f);
+    addStructureBilateralExplicit(out, "ischiofemoral_ligament", "Ischiofemoral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIschium, {0.0450f, 0.9100f, -0.0350f}, CharacterBoneId::LeftFemur, {0.1050f, 0.9150f, -0.0200f},
+        {{0.0750f, 0.9120f, -0.0280f}}, 0.0018f, 0.0200f, 1.60f,
+        true, "Ligament", "ligament", "hip joint",
+        "quadratus_femoris;obturator_externus", 0.12f);
+    addStructureBilateralExplicit(out, "ligamentum_teres_femur", "Ligament of Head of Femur",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftPubis, {0.0350f, 0.9050f, 0.0200f}, CharacterBoneId::LeftFemur, {0.0950f, 0.9150f, 0.0100f},
+        {{0.0650f, 0.9100f, 0.0150f}}, 0.0012f, 0.0100f, 1.30f,
+        true, "Ligament", "ligament", "hip joint",
+        "iliopsoas", 0.12f);
+    addStructureBilateralExplicit(out, "transverse_acetabular_ligament", "Transverse Acetabular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftIschium, {0.0450f, 0.9000f, 0.0050f}, CharacterBoneId::LeftPubis, {0.0350f, 0.9000f, 0.0200f},
+        {{0.0400f, 0.9000f, 0.0120f}}, 0.0014f, 0.0140f, 1.45f,
+        true, "Ligament", "ligament", "acetabular notch",
+        "obturator_externus", 0.12f);
+    addStructureBilateralExplicit(out, "patellar_ligament", "Patellar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftPatella, {0.0900f, 0.5000f, 0.0550f}, CharacterBoneId::LeftTibia, {0.0900f, 0.4400f, 0.0450f},
+        {{0.0900f, 0.4700f, 0.0510f}}, 0.0028f, 0.0260f, 1.65f,
+        true, "Ligament", "ligament", "knee extensor mechanism",
+        "rectus_femoris", 0.12f);
+    addStructureBilateralExplicit(out, "oblique_popliteal_ligament", "Oblique Popliteal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+        CharacterBoneId::LeftTibia, {0.0700f, 0.5000f, -0.0300f}, CharacterBoneId::LeftFemur, {0.1000f, 0.5250f, -0.0300f},
+        {{0.0850f, 0.5120f, -0.0320f}}, 0.0016f, 0.0200f, 1.45f,
+        true, "Ligament", "ligament", "popliteal fossa",
+        "semimembranosus", 0.12f);
+    addStructureBilateralExplicit(out, "arcuate_popliteal_ligament", "Arcuate Popliteal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftFibula, {0.1150f, 0.4900f, -0.0250f}, CharacterBoneId::LeftFemur, {0.1050f, 0.5250f, -0.0300f},
+        {{0.1100f, 0.5070f, -0.0280f}}, 0.0016f, 0.0160f, 1.45f,
+        true, "Ligament", "ligament", "popliteal fossa",
+        "biceps_femoris_long_head", 0.12f);
+    addStructureBilateralExplicit(out, "transverse_knee_ligament", "Transverse Knee Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0700f, 0.5000f, 0.0350f}, CharacterBoneId::LeftTibia, {0.1050f, 0.5000f, 0.0350f},
+        {{0.0880f, 0.5000f, 0.0400f}}, 0.0014f, 0.0120f, 1.35f,
+        true, "Ligament", "ligament", "knee menisci",
+        "rectus_femoris", 0.12f);
+    addStructureBilateralExplicit(out, "medial_meniscus_anterior_attachment", "Medial Meniscus Anterior Attachment",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0700f, 0.5000f, 0.0400f}, CharacterBoneId::LeftTibia, {0.0900f, 0.4950f, 0.0500f},
+        {{0.0800f, 0.4970f, 0.0450f}}, 0.0014f, 0.0100f, 1.30f,
+        true, "Ligament", "ligament", "knee meniscus",
+        "semimembranosus", 0.12f);
+    addStructureBilateralExplicit(out, "lateral_meniscus_anterior_attachment", "Lateral Meniscus Anterior Attachment",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.1100f, 0.5000f, 0.0400f}, CharacterBoneId::LeftFibula, {0.1180f, 0.4920f, 0.0300f},
+        {{0.1140f, 0.4960f, 0.0350f}}, 0.0014f, 0.0100f, 1.30f,
+        true, "Ligament", "ligament", "knee meniscus",
+        "biceps_femoris_short_head", 0.12f);
+    addStructureBilateralExplicit(out, "meniscofemoral_ligament", "Meniscofemoral Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0850f, 0.5000f, -0.0200f}, CharacterBoneId::LeftFemur, {0.0950f, 0.5250f, -0.0200f},
+        {{0.0900f, 0.5120f, -0.0200f}}, 0.0013f, 0.0100f, 1.35f,
+        true, "Ligament", "ligament", "knee meniscus",
+        "semimembranosus", 0.12f);
+    addStructureBilateralExplicit(out, "tibionavicular_ligament", "Tibionavicular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTibia, {0.0750f, 0.0950f, 0.0100f}, CharacterBoneId::LeftNavicular, {0.0850f, 0.0700f, 0.0200f},
+        {{0.0800f, 0.0820f, 0.0150f}}, 0.0014f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "medial ankle",
+        "tibialis_posterior", 0.12f);
+    addStructureBilateralExplicit(out, "tibiocalcaneal_ligament", "Tibiocalcaneal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTibia, {0.0720f, 0.0900f, -0.0050f}, CharacterBoneId::LeftCalcaneus, {0.0850f, 0.0650f, -0.0200f},
+        {{0.0780f, 0.0770f, -0.0120f}}, 0.0014f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "medial ankle",
+        "tibialis_posterior", 0.12f);
+    addStructureBilateralExplicit(out, "anterior_tibiotalar_ligament", "Anterior Tibiotalar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTibia, {0.0880f, 0.1100f, 0.0100f}, CharacterBoneId::LeftTalus, {0.0950f, 0.0800f, 0.0200f},
+        {{0.0920f, 0.0950f, 0.0150f}}, 0.0014f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "ankle joint",
+        "tibialis_anterior", 0.12f);
+    addStructureBilateralExplicit(out, "posterior_tibiotalar_ligament", "Posterior Tibiotalar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTibia, {0.0900f, 0.0950f, -0.0150f}, CharacterBoneId::LeftTalus, {0.0980f, 0.0700f, -0.0250f},
+        {{0.0940f, 0.0820f, -0.0200f}}, 0.0014f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "ankle joint",
+        "flexor_hallucis_longus", 0.12f);
+    addStructureBilateralExplicit(out, "anterior_talofibular_ligament", "Anterior Talofibular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftFibula, {0.1150f, 0.0850f, -0.0050f}, CharacterBoneId::LeftTalus, {0.1000f, 0.0700f, 0.0100f},
+        {{0.1080f, 0.0770f, 0.0020f}}, 0.0014f, 0.0100f, 1.45f,
+        true, "Ligament", "ligament", "lateral ankle",
+        "peroneus_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "posterior_talofibular_ligament", "Posterior Talofibular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftFibula, {0.1180f, 0.0850f, -0.0200f}, CharacterBoneId::LeftTalus, {0.1020f, 0.0680f, -0.0180f},
+        {{0.1100f, 0.0760f, -0.0190f}}, 0.0014f, 0.0100f, 1.45f,
+        true, "Ligament", "ligament", "lateral ankle",
+        "flexor_hallucis_longus", 0.12f);
+    addStructureBilateralExplicit(out, "calcaneofibular_ligament", "Calcaneofibular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftFibula, {0.1200f, 0.0800f, -0.0100f}, CharacterBoneId::LeftCalcaneus, {0.1100f, 0.0450f, -0.0250f},
+        {{0.1150f, 0.0620f, -0.0180f}}, 0.0014f, 0.0100f, 1.45f,
+        true, "Ligament", "ligament", "lateral ankle",
+        "peroneus_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "anterior_tibiofibular_syndesmosis", "Anterior Inferior Tibiofibular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0950f, 0.1000f, 0.0100f}, CharacterBoneId::LeftFibula, {0.1150f, 0.0950f, 0.0050f},
+        {{0.1050f, 0.0980f, 0.0080f}}, 0.0015f, 0.0140f, 1.55f,
+        true, "Ligament", "ligament", "tibiofibular syndesmosis",
+        "tibialis_anterior", 0.12f);
+    addStructureBilateralExplicit(out, "posterior_tibiofibular_syndesmosis", "Posterior Inferior Tibiofibular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0950f, 0.0900f, -0.0150f}, CharacterBoneId::LeftFibula, {0.1150f, 0.0850f, -0.0150f},
+        {{0.1050f, 0.0880f, -0.0150f}}, 0.0015f, 0.0140f, 1.55f,
+        true, "Ligament", "ligament", "tibiofibular syndesmosis",
+        "flexor_hallucis_longus", 0.12f);
+    addStructureBilateralExplicit(out, "interosseous_membrane_leg", "Leg Interosseous Membrane",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
+        CharacterBoneId::LeftTibia, {0.0900f, 0.4300f, 0.0000f}, CharacterBoneId::LeftFibula, {0.1200f, 0.4300f, 0.0000f},
+        {{0.1050f, 0.4300f, 0.0000f}}, 0.0012f, 0.0240f, 1.45f,
+        true, "Ligament", "membrane", "crural compartments",
+        "tibialis_posterior;extensor_digitorum_longus", 0.12f);
+    addStructureBilateralExplicit(out, "spring_ligament", "Plantar Calcaneonavicular (Spring) Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftCalcaneus, {0.0850f, 0.0350f, -0.0100f}, CharacterBoneId::LeftNavicular, {0.0800f, 0.0500f, 0.0300f},
+        {{0.0820f, 0.0420f, 0.0120f}}, 0.0016f, 0.0180f, 1.55f,
+        true, "Ligament", "ligament", "talocalcaneonavicular joint",
+        "tibialis_posterior", 0.12f);
+    addStructureBilateralExplicit(out, "long_plantar_ligament", "Long Plantar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftCalcaneus, {0.0950f, 0.0300f, -0.0200f}, CharacterBoneId::LeftCuboid, {0.1050f, 0.0300f, 0.0200f},
+        {{0.1000f, 0.0280f, 0.0000f}}, 0.0015f, 0.0180f, 1.50f,
+        true, "Ligament", "ligament", "plantar foot",
+        "flexor_digitorum_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "short_plantar_ligament", "Short Plantar Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftCalcaneus, {0.0980f, 0.0300f, -0.0100f}, CharacterBoneId::LeftCuboid, {0.1050f, 0.0300f, 0.0200f},
+        {{0.1010f, 0.0290f, 0.0050f}}, 0.0014f, 0.0160f, 1.45f,
+        true, "Ligament", "ligament", "plantar foot",
+        "flexor_digitorum_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "talocalcaneal_interosseous_ligament", "Talocalcaneal Interosseous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTalus, {0.0950f, 0.0600f, -0.0050f}, CharacterBoneId::LeftCalcaneus, {0.0950f, 0.0450f, -0.0100f},
+        {{0.0950f, 0.0520f, -0.0080f}}, 0.0014f, 0.0120f, 1.45f,
+        true, "Ligament", "ligament", "subtalar joint",
+        "flexor_hallucis_longus", 0.12f);
+    addStructureBilateralExplicit(out, "dorsal_talonavicular_ligament", "Dorsal Talonavicular Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftTalus, {0.0900f, 0.0650f, 0.0300f}, CharacterBoneId::LeftNavicular, {0.0880f, 0.0600f, 0.0450f},
+        {{0.0890f, 0.0620f, 0.0380f}}, 0.0013f, 0.0120f, 1.40f,
+        true, "Ligament", "ligament", "midtarsal joint",
+        "tibialis_anterior", 0.12f);
+    addStructureBilateralExplicit(out, "dorsal_calcaneocuboid_ligament", "Dorsal Calcaneocuboid Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftCalcaneus, {0.1080f, 0.0550f, 0.0200f}, CharacterBoneId::LeftCuboid, {0.1100f, 0.0500f, 0.0400f},
+        {{0.1090f, 0.0520f, 0.0300f}}, 0.0013f, 0.0120f, 1.40f,
+        true, "Ligament", "ligament", "midtarsal joint",
+        "extensor_digitorum_brevis", 0.12f);
+    addStructureBilateralExplicit(out, "lisfranc_ligament", "Lisfranc Tarsometatarsal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftMedialCuneiform, {0.0750f, 0.0400f, 0.0500f}, CharacterBoneId::LeftMetatarsal2, {0.0850f, 0.0380f, 0.0600f},
+        {{0.0800f, 0.0390f, 0.0550f}}, 0.0014f, 0.0100f, 1.45f,
+        true, "Ligament", "ligament", "midfoot",
+        "tibialis_anterior", 0.12f);
+    addStructureBilateralExplicit(out, "plantar_tarsometatarsal_ligament", "Plantar Tarsometatarsal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot, restWorld,
+        CharacterBoneId::LeftMedialCuneiform, {0.0750f, 0.0280f, 0.0500f}, CharacterBoneId::LeftMetatarsal2, {0.0850f, 0.0270f, 0.0600f},
+        {{0.0800f, 0.0270f, 0.0550f}}, 0.0013f, 0.0120f, 1.40f,
+        true, "Ligament", "ligament", "plantar foot",
+        "flexor_hallucis_longus", 0.12f);
+    addStructureBilateralExplicit(out, "deep_transverse_metatarsal_ligament", "Deep Transverse Metatarsal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFootToes, restWorld,
+        CharacterBoneId::LeftMetatarsal2, {0.0850f, 0.0260f, 0.0750f}, CharacterBoneId::LeftMetatarsal3, {0.0980f, 0.0260f, 0.0750f},
+        {{0.0910f, 0.0260f, 0.0750f}}, 0.0012f, 0.0100f, 1.35f,
+        true, "Ligament", "ligament", "forefoot",
+        "lumbricals_pedis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.epicranial_aponeurosis", "Epicranial Aponeurosis",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Head, restWorld,
+        CharacterBoneId::Skull, {0.0000f, 1.8350f, 0.0700f}, CharacterBoneId::Skull, {0.0000f, 1.8200f, -0.0750f},
+        {{0.0000f, 1.8550f, 0.0300f}, {0.0000f, 1.8550f, -0.0300f}}, 0.0016f, 0.0900f, 1.20f,
+        false, "Aponeurosis", "aponeurosis", "scalp",
+        "frontalis;occipitalis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.linea_alba", "Linea Alba",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Abdomen, restWorld,
+        CharacterBoneId::Pelvis, {0.0000f, 0.9800f, 0.0950f}, CharacterBoneId::Sternum, {0.0000f, 1.3600f, 0.1000f},
+        {{0.0000f, 1.1700f, 0.0980f}}, 0.0018f, 0.0140f, 1.35f,
+        false, "Aponeurosis", "aponeurosis", "anterior abdominal midline",
+        "rectus_abdominis;obliques_external", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.all_spine", "Anterior Longitudinal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sacrum, {0.0000f, 0.9600f, -0.0400f}, CharacterBoneId::Cervical1, {0.0000f, 1.6200f, -0.0300f},
+        {{0.0000f, 1.2000f, -0.0400f}, {0.0000f, 1.4300f, -0.0400f}}, 0.0020f, 0.0200f, 1.65f,
+        true, "Ligament", "ligament", "anterior vertebral canal",
+        "longus_colli;iliopsoas", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.pll_spine", "Posterior Longitudinal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sacrum, {0.0000f, 0.9600f, -0.0480f}, CharacterBoneId::Cervical1, {0.0000f, 1.6200f, -0.0380f},
+        {{0.0000f, 1.2000f, -0.0480f}, {0.0000f, 1.4300f, -0.0480f}}, 0.0018f, 0.0140f, 1.65f,
+        true, "Ligament", "ligament", "vertebral canal",
+        "multifidus", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.ligamentum_flavum", "Ligamentum Flavum",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sacrum, {0.0000f, 0.9700f, -0.0560f}, CharacterBoneId::Cervical1, {0.0000f, 1.6150f, -0.0460f},
+        {{0.0000f, 1.2000f, -0.0560f}, {0.0000f, 1.4300f, -0.0560f}}, 0.0017f, 0.0220f, 1.60f,
+        true, "Ligament", "ligament", "vertebral canal",
+        "rotatores;multifidus", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.supraspinous_ligament", "Supraspinous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sacrum, {0.0000f, 0.9600f, -0.0660f}, CharacterBoneId::Cervical2, {0.0000f, 1.6000f, -0.0600f},
+        {{0.0000f, 1.2000f, -0.0660f}, {0.0000f, 1.4300f, -0.0660f}}, 0.0018f, 0.0160f, 1.55f,
+        true, "Ligament", "ligament", "posterior spine",
+        "spinalis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.interspinous_ligament", "Interspinous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sacrum, {0.0000f, 0.9700f, -0.0630f}, CharacterBoneId::Cervical2, {0.0000f, 1.6000f, -0.0570f},
+        {{0.0000f, 1.2000f, -0.0630f}, {0.0000f, 1.4300f, -0.0630f}}, 0.0016f, 0.0180f, 1.50f,
+        true, "Ligament", "ligament", "posterior spine",
+        "spinalis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.nuchal_ligament", "Nuchal Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0000f, 1.6800f, -0.0400f}, CharacterBoneId::Cervical2, {0.0000f, 1.6000f, -0.0550f},
+        {{0.0000f, 1.6400f, -0.0480f}}, 0.0020f, 0.0240f, 1.50f,
+        true, "Ligament", "ligament", "posterior neck",
+        "trapezius;splenius_capitis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.transverse_atlas_ligament", "Transverse Ligament of Atlas",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Cervical1, {0.0000f, 1.6050f, -0.0050f}, CharacterBoneId::Cervical1, {0.0000f, 1.6000f, 0.0200f},
+        {{0.0000f, 1.6030f, 0.0080f}}, 0.0018f, 0.0180f, 1.60f,
+        true, "Ligament", "ligament", "craniovertebral junction",
+        "longus_capitis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.apical_dens_ligament", "Apical Ligament of Dens",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Cervical2, {0.0000f, 1.6100f, 0.0100f}, CharacterBoneId::Skull, {0.0000f, 1.6500f, 0.0100f},
+        {{0.0000f, 1.6300f, 0.0100f}}, 0.0013f, 0.0080f, 1.35f,
+        true, "Ligament", "ligament", "craniovertebral junction",
+        "longus_capitis", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.tectorial_membrane", "Tectorial Membrane",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Cervical2, {0.0000f, 1.5950f, -0.0180f}, CharacterBoneId::Skull, {0.0000f, 1.6500f, -0.0180f},
+        {{0.0000f, 1.6250f, -0.0180f}}, 0.0017f, 0.0220f, 1.50f,
+        true, "Ligament", "membrane", "craniovertebral junction",
+        "longus_colli", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.pretracheal_fascia", "Pretracheal Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0000f, 1.6000f, 0.0500f}, CharacterBoneId::Sternum, {0.0000f, 1.4700f, 0.0700f},
+        {{0.0000f, 1.5350f, 0.0600f}}, 0.0016f, 0.0500f, 1.10f,
+        true, "DeepFascia", "sheet", "visceral neck space",
+        "sternothyroideus;sternohyoideus", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.prevertebral_fascia", "Prevertebral Fascia",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Neck, restWorld,
+        CharacterBoneId::Skull, {0.0000f, 1.6600f, -0.0300f}, CharacterBoneId::Thoracic2, {0.0000f, 1.3800f, -0.0600f},
+        {{0.0000f, 1.5300f, -0.0450f}, {0.0000f, 1.4500f, -0.0500f}}, 0.0016f, 0.0700f, 1.15f,
+        true, "DeepFascia", "sheet", "prevertebral space",
+        "longus_capitis;longus_colli", 0.12f);
+    addStructureMidlineExplicit(out, "fascia.clavipectoral_coracoid_band", "Costocoracoid Membrane",
+        AnatomicalLayer::FasciaDeep, CharacterRegion::Thorax, restWorld,
+        CharacterBoneId::Sternum, {0.0000f, 1.4800f, 0.0600f}, CharacterBoneId::Sternum, {0.0000f, 1.4900f, 0.0450f},
+        {{0.0000f, 1.4860f, 0.0520f}}, 0.0013f, 0.0400f, 1.05f,
+        true, "DeepFascia", "sheet", "axillary passage",
+        "pectoralis_minor", 0.12f);
     return out;
 }
 

@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <set>
 #include <string>
 
 #include <glm/gtc/quaternion.hpp>
@@ -27,6 +28,9 @@
 #include "src/core/character/AnatomicalLandmarkCatalogue.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
 #include "src/core/character/CharacterBoneId.hpp"
+#include "src/core/character/ConnectiveTissueClass.hpp"
+#include "src/core/character/TendonCatalogue.hpp"
+#include "src/core/character/FasciaCatalogue.hpp"
 #include "src/core/character/PosePresetCatalogue.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/core/voice/ScriptedDialogueController.hpp"
@@ -446,6 +450,51 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
         if (mode == CharacterVisualizationMode::MuscleFibers &&
             prim.layer != AnatomicalLayer::Muscle)
             continue;
+        if (mode == CharacterVisualizationMode::Aponeuroses &&
+            (prim.layer != AnatomicalLayer::FasciaDeep ||
+             prim.connectiveClass !=
+                 static_cast<uint32_t>(ConnectiveTissueClass::Aponeurosis)))
+            continue;
+        if (mode == CharacterVisualizationMode::ConnectiveLeftRight) {
+            const bool leftSide = prim.center.x >= 0.0f;
+            const auto cls = static_cast<ConnectiveTissueClass>(
+                prim.connectiveClass);
+            const bool leftGroup =
+                cls == ConnectiveTissueClass::Tendon ||
+                cls == ConnectiveTissueClass::Ligament ||
+                cls == ConnectiveTissueClass::JointCapsule;
+            if (leftSide != leftGroup) continue;
+        }
+        if (mode == CharacterVisualizationMode::ConnectiveIsolation &&
+            !profile.isolatedConnectiveStructure.empty()) {
+            uint32_t targetGroup = 0u;
+            bool resolved = false;
+            const auto tendons = TendonCatalogue::createDefaultHuman();
+            for (size_t ti = 0; ti < tendons.size(); ++ti) {
+                if (tendons[ti].id == profile.isolatedConnectiveStructure) {
+                    targetGroup = CharacterSurfaceGroupId::tendon(
+                        static_cast<uint32_t>(ti));
+                    resolved = true;
+                    break;
+                }
+            }
+            if (!resolved) {
+                const auto fascia = FasciaCatalogue::createDefaultHuman();
+                for (size_t fi = 0; fi < fascia.size(); ++fi) {
+                    if (fascia[fi].id != profile.isolatedConnectiveStructure)
+                        continue;
+                    targetGroup =
+                        fascia[fi].layer == AnatomicalLayer::LigamentCapsule
+                            ? CharacterSurfaceGroupId::ligament(
+                                  static_cast<uint32_t>(fi))
+                            : CharacterSurfaceGroupId::fascia(
+                                  static_cast<uint32_t>(fi));
+                    resolved = true;
+                    break;
+                }
+            }
+            if (resolved && prim.surfaceGroup != targetGroup) continue;
+        }
         visible.push_back(prim);
         switch (prim.kind) {
             case CharacterPrimitiveKind::TaperedCapsule: ++capsuleCount; break;
@@ -568,6 +617,42 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                     ++capsuleCount;
                 }
             }
+        }
+    }
+    // Connective tissue origin/insertion attachment markers (deduplicated per
+    // tendon/fascia/ligament surface group).
+    if (mode == CharacterVisualizationMode::ConnectiveAttachments) {
+        std::set<uint32_t> seenGroups;
+        const size_t baseVisible = visible.size();
+        for (size_t i = 0; i < baseVisible; ++i) {
+            const CharacterPrimitive& prim = visible[i];
+            if (prim.layer != AnatomicalLayer::Tendon &&
+                prim.layer != AnatomicalLayer::FasciaSuperficial &&
+                prim.layer != AnatomicalLayer::FasciaDeep &&
+                prim.layer != AnatomicalLayer::LigamentCapsule)
+                continue;
+            if (!seenGroups.insert(prim.surfaceGroup).second) continue;
+            const auto addAttachment = [&](const glm::vec3& point,
+                                           CharacterMaterialStyle style,
+                                           uint32_t groupOffset) {
+                if (glm::length(point) < 1.0e-5f) return;
+                CharacterPrimitive marker;
+                marker.kind = CharacterPrimitiveKind::Sphere;
+                marker.center = point;
+                marker.radii = glm::vec3(0.0045f);
+                marker.style = style;
+                marker.layer = prim.layer;
+                marker.bone = prim.bone;
+                marker.region = prim.region;
+                marker.blendRadius = 0.0006f;
+                marker.surfaceGroup =
+                    0x7400u + groupOffset +
+                    static_cast<uint32_t>(i * 2u);
+                visible.push_back(marker);
+                ++ellipsoidCount;
+            };
+            addAttachment(prim.attachmentA, CharacterMaterialStyle::Bone, 0u);
+            addAttachment(prim.attachmentB, CharacterMaterialStyle::Tendon, 1u);
         }
     }
     // Visualization-only cutaway windows for combined modes. The default
