@@ -21,9 +21,10 @@
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\code}[1]{\texttt{\detokenize{#1}}}
-\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
 \setlist[itemize]{leftmargin=1.4em}
 \setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
 
 \title{Vulkan Engine --- Complete Football Stadium Complex:\\
 Interior Facilities, VIP Hospitality, Connectivity, Site Plan, Lighting and Rainbow Seating}
@@ -38,78 +39,764 @@ Interior Facilities, VIP Hospitality, Connectivity, Site Plan, Lighting and Rain
 \section{Executive summary}
 This report documents the expansion and validation of the built-in procedural
 SDF/octree Football Stadium scene into a complete, physically connected sports
-complex. It records the inspected baseline, the architectural and site-plan
-implementation, the generic connectivity/accessibility/wayfinding validation
-framework, the continuous rainbow seating shading change (with exact seat and
-impostor count preservation), automated test results, fixed-camera rendered
-review, and measured performance. Status and evidence in this report are
-filled in from actual repository runs; unverified or tool-limited items are
-marked explicitly rather than claimed as complete.
+complex. The work adds the public concourse and room programme, ticket office,
+cafeteria with kitchen/serving/storage, back-of-house service wing, VIP
+hospitality at ground/L1/L2, accessible vertical circulation and three lifts,
+wayfinding, a 640\,m forest/road/parking site plan, exterior and interior
+lighting, and continuous circumferential rainbow seating. All geometry remains
+authored through the existing generic \code{.vkscene}/\code{.vkmodel} scene
+program pipeline; no stadium-specific C++ loader, external mesh or parallel
+renderer was introduced.
+
+The final state is verified by a reusable, geometry-backed connectivity,
+accessibility and site validator and by the stadium CPU tests. The validator
+checks 512 conditions against the real scene SDF with 0 issues: 122
+geometry-validated graph edges, 59 validated routes, 52 validated signs, 20
+lighting zones and 4 explicitly recorded legacy steep-stair exceptions. The
+final scene fits the 7,340,032-node table budget at 6,547,218 nodes
+(6,176,577 opaque + 370,641 seats; 792,814 nodes headroom), with the seat
+placement hash unchanged at \code{a4ea70222ff621a9}. Fixed-camera day/night review captures (50 cameras $\times$ 2 looks = 100
+Maximum 1280$\times$720 PNGs), validation-clean logs and fresh capture-session
+performance telemetry are reported in Sections~\ref{sec:lighting},
+\ref{sec:visual}, \ref{sec:perf} and \ref{sec:validation}; remaining
+limitations (including the RADV procedural-shading compatibility path) are
+stated explicitly in Section~\ref{sec:limitations}.
 
 \section{Repository revision, constraints and test environment}
-Baseline revision: \code{90ebc502} (\code{docs: add Brush Showcase report,
-specification and handbook updates}) on the shared worktree. Hard invariants:
-no people or human figures; no vehicles of any kind, including in parking; no
-new stadium seat geometry, seat impostors, impostor instances, definitions or
-atlases; all geometry remains data-driven through \code{.vkscene}/\code{.vkmodel}
-scene programs and the existing CPU SDF/octree pipeline; no stadium-specific
-C++ scene loader.
+\label{sec:revision}
+The baseline audit was taken on the shared worktree at revision \code{90ebc502}
+(\code{docs: add Brush Showcase report, specification and handbook updates}),
+with the complete expansion developed and tested in the shared worktree on
+29 December 2026. Hard constraints retained throughout the work:
+\begin{itemize}
+\item no people, human figures, silhouettes, vehicles or vehicle placeholders;
+  the parking facility is intentionally completely empty;
+\item no new stadium seat geometry, seat impostors, impostor instances,
+  definitions or atlases, and no change to seat placement (6,000 real SDF
+  seats and 6,000 impostor instances remain on the named Seats layer);
+\item all geometry is data-driven through \code{.vkscene} scene documents and
+  nine \code{.vkmodel} scene programs using the existing CPU SDF/octree and
+  GPU raymarch pipeline; no stadium-specific C++ scene loader was added;
+\item no new composite brushes: the reusable brush catalog remains eight
+  graphs and \path{sceneConfiguration.compositeBrushes} remains size 8.
+\end{itemize}
+Host: AMD Rembrandt/Radeon 680M integrated GPU, 16 CPU threads, 27\,GB RAM,
+Linux, debug Vulkan build (\code{make -j8 debug}) using Khronos validation.
+GPU runs use the shared \code{flock} serialization and the Maximum graphics
+quality preset (\code{VULKAN_GRAPHICS_QUALITY=maximum}). The fixed-camera
+captures are 1280$\times$720 PNG frames.
 
 \section{Baseline scene inventory and measurements}
-Baseline architecture (audited before edits): 105$\times$68\,m pitch, connected
-two-tier rounded bowl, nine categorized stadium model programs, shared 380\,m
-root cube, 6,000 real SDF seats plus 6,000 impostor instances sharing one atlas
-(19,922,944 bytes) with one shared canonical seat impostor definition, 15
-authored lights (4 directional, 11 point), eight embedded composite brush
-graphs, existing perimeter/main/secondary entrance tunnels and stairs, four
-signage/scoreboard elements, six small facade service blocks, 12 simple SDF
-trees, 24 shrubs, eight flower beds, and no parking, road network, interior
-rooms, or accessible vertical circulation.
+\label{sec:baseline}
+The pre-expansion audit recorded:
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{L{5.0cm}Y}
+\toprule
+Property & Baseline audit result \\
+\midrule
+Pitch and bowl & 105$\times$68\,m pitch, connected two-tier rounded bowl,
+nine categorized stadium model programs, shared 380\,m root cube \\
+Seat system & 6,000 real SDF seats + 6,000 impostor instances sharing one
+shared canonical \code{stadium-seat} impostor definition and one
+19,922,944-byte atlas at 15\,m hand-off; placement hash
+\code{a4ea70222ff621a9} \\
+Composite brushes & 8 reusable graphs (\code{stadium-seat}, \code{goal-frame},
+\code{scoreboard}, \code{roof-support}, \code{advertising-board},
+\code{handrail}, \code{floodlight}, \code{bench}) \\
+Authored lights & 15 (4 directional, 11 point) \\
+Octree population (audit probe) & 4,040,161 opaque nodes + 372,369 seat nodes
+(measured before the expansion geometry and root expansion fix) \\
+Entrances & main/secondary/perimeter entrance tunnels and stairs, upper
+stair-top portals \\
+Architecture & no interior rooms, concourse programme, facilities, ticket
+office, cafeteria, back-of-house or VIP upper hospitality \\
+Site & no parking facility, connected road network, forest trail or exterior
+lighting plan \\
+Seating finish & static red/blue/white/gold material assignment rather than a
+continuous circumferential rainbow \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
 \section{Initial gap analysis}
-To be completed from the audited scene and rendered baseline views.
+The baseline stadium was a convincing exterior bowl and pitch but not a
+complete, navigable complex. The missing pieces were:
+\begin{itemize}
+\item a carved under-stand public concourse with toilets (including accessible
+  and family/changing provision), medical/first-aid rooms, food kiosks,
+  information and media rooms;
+\item a ticket office with staff area and accessible ramps;
+\item a cafeteria with dining, serving line, kitchen and storage, connected
+  to the gate-2 link corridor;
+\item a back-of-house wing with electrical, plant, maintenance, equipment,
+  cleaning, waste, security, operations, media, staff, IT and emergency rooms
+  around a service corridor;
+\item VIP ground reception and accessible WC, L1 restaurant/kitchen, L2
+  panoramic lounge, pantry, coat room, private dining, accessible WC, a
+  passenger lift, a service lift, and a code-checked stair core;
+\item accessible vertical circulation to the upper concourse and upper
+  portals (a public lift tower, platform and upper portal connection) without
+  blocking the existing preserved terraces;
+\item continuous wayfinding, lighting coverage, a connected road/parking
+  campus and a forest trail around the 640\,m site, all with no vehicles or
+  people;
+\item a reusable, scene-agnostic validation framework able to prove physical
+  connectivity, clearances, accessibility, signage, empty parking bays, road
+  clearances, lighting geometry and root bounds against the real SDF;
+\item an appearance-only continuous rainbow seating system that keeps every
+  seat transform, count, impostor definition and atlas unchanged.
+\end{itemize}
 
 \section{Architectural organization and spaces}
-To be completed.
+\label{sec:spaces}
+The complex is organized around the retained stadium bowl and pitch, with
+carved under-stand space, three exterior hospitality/service wings on the
+south side, a back-of-house wing on the west side and a public upper lift
+tower on the north side. The authored connectivity model declares 81 spaces
+(39 public, 18 VIP, 16 staff, 6 exterior, 2 service), including:
+\begin{itemize}
+\item \textbf{Public concourse and entrances:} concourse ring, main tunnel and
+  main access hall with turnstile/accessible lane, six ground perimeter gate
+  tunnels, secondary east/west wing tunnels and exit descents, upper portals
+  and upper concourse.
+\item \textbf{Public rooms:} six general toilet rooms (men/women), six
+  accessible toilet/changing rooms including family-WC provision, two medical
+  rooms, two food kiosks, information, media and accessible changing place.
+\item \textbf{Ticket office:} ticket hall and ticket staff office with
+  internal door, south/east public doors, staff west door, three ramps and
+  facade/canopy signage.
+\item \textbf{Cafeteria:} dining hall, kitchen, storage, serving counter with
+  accessible lowered bay, servery equipment, kitchen cooking/prep line,
+  storage racks, link corridor and exterior canopies/ramps.
+\item \textbf{Back-of-house wing:} 12 service rooms (six west: electrical,
+  plant, maintenance, equipment, cleaning, waste; six east: security,
+  operations, media, staff, IT, emergency) opening onto a central staff
+  corridor and connected to gate-7 via a widened link corridor.
+\item \textbf{VIP hospitality:} ground reception, service lobby, accessible
+  WC, L1 restaurant and service kitchen, L2 panoramic lounge, pantry, coat
+  room, two private dining rooms, accessible WC, stair landings at all three
+  storeys, a passenger lift, a service lift and a service core.
+\item \textbf{Accessible vertical circulation:} the public upper lift tower
+  (ground and upper levels, hollow shaft and cabin), a protected upper
+  platform, upper portal tunnel and upper concourse ramp; two new VIP stair
+  flights with continuous handrails; preserved existing terrace stairs are
+  explicitly tracked as legacy exceptions.
+\item \textbf{Exterior:} arrival/assembly plaza, parking promenade,
+  accessible parking row, 700+ bay parking lot (all bays empty), forest trail
+  and assembly point.
+\end{itemize}
+The geometry was authored as procedural SDF stamps in
+\fpath{assets/models/stadium/stadium-facilities.vkmodel},
+\fpath{stadium-entrances.vkmodel}, \fpath{stadium-landscaping.vkmodel} and the
+other stadium models. Major integration corrections found by geometry
+validation included shifting the back-of-house wing 12\,m west to clear the
+west gate stair, shifting the cafeteria pavilion 8\,m east to clear the west
+secondary exit stair, adding a ground-level passage through the north glass
+pavilion for gate 5, moving the public upper lift tower west to clear an
+existing roof-support base while keeping all 16 main roof supports, and
+relocating the ticket/facade signage clear of the canopies.
 
 \section{Physical connectivity model and geometry validation}
-To be completed.
+\label{sec:connectivity}
+The reusable module \fpath{src/world/architecture/} defines a JSON
+\code{architecture-connectivity} version-1 model and a geometry-backed
+validator. The model is scene-agnostic: the stadium supplies only
+\fpath{assets/scenes/football-stadium-architecture.json} and a test runner;
+there are no stadium-specific constants or loaders in C++. The validator
+accepts a signed-distance probe of the loaded real scene octree and samples
+spaces, portals, corridors, stairs, ramps, lifts, signs, routes, roads,
+parking bays/aisles, pedestrian paths, lighting fixtures and root bounds.
+Only edges that pass the geometry probe enter the full and accessible
+journey graphs; route and sign reachability is computed on those graphs.
+Failures are data records \code{\{id,type,attempted,reason\}} rather than
+fatal diagnostics. Portal and ramp samples keep a body-width jamb inset
+inside declared clear widths to avoid reading discretized SDF boundary cells
+as blocked.
+
+\begin{center}
+\small
+\begin{tabular}{lr}
+\toprule
+Final architecture model / validator result & Value \\
+\midrule
+Spaces / portals / corridors & 81 / 78 / 2 \\
+Stairs / ramps / lifts & 8 / 22 / 3 \\
+Signs / required routes & 52 / 59 \\
+Site roads / parking sections / pedestrian paths & 14 / 5 / 5 \\
+Lighting zones / fixtures declared & 20 / 86 \\
+Validator checks & 512 \\
+Validator issues & 0 \\
+Geometry-validated graph edges & 122 \\
+Geometry-validated routes & 59 \\
+Legacy stair exceptions (explicit) & 4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+All eight stairs are data-checked against either the standard design target or
+the explicit \code{existing-terrace} profile; the two VIP storey stairs and
+both secondary exit descents use standard profiles, while the preserved broad
+wing stairs and gate east/west stairs are counted as four legacy steep-stair
+exceptions (width, handrails and clear body space are still validated). The
+earlier north gate stair was removed from the model when the public upper lift
+platform replaced that conflict; the upper concourse and portals remain
+connected by the public lift.
 
 \section{Visitor, VIP, staff/service and emergency journeys}
-To be completed.
+The 59 declared routes cover public, VIP, staff, service and emergency use.
+All 59 are connected in the geometry-validated graph (44 accessible journeys
+and 15 non-accessible service/legacy-stair/general-toilet journeys). Public
+journeys include main entrance via access hall and tunnel, concourse ring,
+ticket office and ticket-to-concourse return, cafeteria (exterior, gate-2 link
+and return), medical east/west, all accessible WCs/changing, general
+men's/women's toilets, information, lower east/west wing seating access, gates
+4/5/6/8/9, upper concourse/upper portals via the public lift, parking row,
+promenade, arrival assembly and forest trail. VIP journeys cover the VIP
+entrance, reception, ground accessible WC, restaurant, lounge/bar, upper WC
+and VIP passenger and service lifts; VIP stairs are additionally validated for
+full non-accessible circulation. Staff/service journeys cover ticket staff,
+the BOH wing (from both exterior service ramps and the concourse link),
+cafeteria kitchen/storage and VIP service core including the service-lift
+kitchen (L1) and pantry (L2) access. Emergency journeys cover BOH
+north/south exits, main concourse, ticket, cafeteria to assembly, east/west
+secondary wings and VIP lounge to exterior. The two exterior BOH exits have
+2.0\,m clear door/ramp declarations and direct 0.15\,m ramps; the north/south
+emergency doors, cafeteria service doors and VIP service door are all
+validated as usable edges.
 
 \section{Accessibility targets, measurements and route results}
-To be completed. Design targets are documented as project design targets, not
-certified legal compliance.
+\label{sec:accessibility}
+The following project design targets are declared in the JSON model and
+enforced by the validator where applicable. They are project design targets,
+not a claim of certified legal/code compliance.
+\begin{center}
+\small
+\begin{tabular}{lr}
+\toprule
+Design target & Declared value \\
+\midrule
+Minimum corridor / accessible corridor width & 1.2\,m / 1.8\,m \\
+Minimum door / accessible door clear width & 0.9\,m / 1.0\,m \\
+Maximum ramp slope / minimum ramp landing & 0.05 / 1.5\,m \\
+Minimum stair clear width / handrail height & 1.0\,m / 0.90--1.05\,m \\
+Standard stair rise / run & 0.10--0.22\,m / 0.22--0.40\,m \\
+Guardrail target height & 1.1\,m \\
+Accessible WC turning diameter target & 1.5\,m \\
+SDF probe clearance & 0.02\,m \\
+\bottomrule
+\end{tabular}
+\end{center}
+Actual declared clearances in the validated model range from 1.0 to 2.6\,m
+for portals, 1.2 to 3.8\,m for ramps (17 of 22 ramps accessible), and 2.4\,m
+for the validated corridors. The accessible route set (44 routes) is
+step-free: it uses the public upper lift tower for the upper concourse and
+portals, the VIP passenger/service lifts for upper VIP levels, and ramps or
+level portals at all ground accessible rooms. The validator confirms every
+accessible route and every accessible parking section reaches an entrance in
+the accessible graph. The accessible WC rooms are bounded and probed for
+empty turning/approach space, but the validator does not perform a swept
+1.5\,m turning-circle simulation; this is recorded as a limitation in
+Section~\ref{sec:limitations}.
 
 \section{Wayfinding and signage system}
-To be completed.
+The connectivity document validates 52 authored sign boards (31 accessible,
+21 general), each checked for reachable target, clear front visibility and
+mounting near its declared space. They include overhead/ring direction signs,
+section markers, room/door boards, ticket office facade and interior boards,
+cafeteria and VIP boards, BOH corridor directional boards, parking section
+and accessible-parking signs, forest trail and assembly signs, upper lift
+and upper portal direction signs, and the ground VIP accessible-WC board.
+Additional geometry-authored gate numbers, exit boards, labels and scoreboard
+text remain in the model programs; the 52 validated boards are the tracked
+wayfinding contract used by route/sign validation. Sign normals and positions
+were matched to wall faces and canopy-free fronts in the model (east/west room
+signs face inward, the ticket facade sign was moved clear of the canopy, the
+VIP service sign was moved to the new south-wall service door, and the
+parking Section D sign was assigned to the promenade space where it is
+mounted).
 
 \section{Architectural language and material refinement}
-To be completed.
+All architecture uses the existing procedural material system (concrete,
+paving, interior wall finishes, tile, dark/stainless metal, wood finishes,
+glass, screens, emergency/signage colours, artificial warm/emissive lamps)
+with HSV tints and the shared generic brush/procedural pipeline. The nine
+stadium model programs together contain 7,599 executed stamps in the final
+load log, including 3,110 facilities stamps, 2,114 landscaping stamps, 1,033
+main bowl stamps, 960 seat stamps, 314 entrance stamps and the goals,
+advertising, scoreboards and floodlights programs. Interiors add doors with
+frames and panels, wet-area ceramics/mirrors/grab rails, counters and
+kitchens, seating/tables/benches, lockers/shelving, lift cabins/shafts and
+stair treads/stringers/handrails. No external meshes, downloaded assets,
+people or vehicles are used. The original bowl, terraces, roof supports,
+goals, floodlights, seats and pitch grass remain the same authored system;
+the new wings are integrated as SDF geometry and validated against the same
+octree.
 
 \section{Forest, roads, parking and pedestrian site plan}
-To be completed.
+\label{sec:site}
+The site plan expands the scene to the 640\,m campus (forest bounds
+$[-310,310]^2$ in XZ; shared root cube $[-760,+760]^3$, length 1520\,m). It
+contains 14 connected roads (ring boulevards, arrival loop/connectors, west
+service road, north service road and parking entry/exit; total centreline
+length 3,372\,m), 5 pedestrian paths, a connected sidewalk/kerb/drain/trail
+network and 5 parking sections. The parking facility has 700+ marked bays
+including an 8-bay accessible row and staff section; all bays and aisles are
+empty and sample-checked at multiple heights for absence of people, vehicles,
+vegetation or buildings. The validator checks 40 bay samples and 28 aisle
+samples across the 5 sections, plus accessible/parking-to-entrance pedestrian
+reachability.
+
+The deterministic forest uses hash/noise placement with explicit exclusions
+around the built stadium, wings, roads, parking, plazas, service corridor,
+signs and trail. It includes broadleaf and conifer tree groves, understorey
+shrubs, groundcover/ferns, rocks, fallen logs, soil patches, a forest trail
+with bollard lights and a trail bridge/clearing, plus ornamental plaza trees
+and lawn beds. No trees are placed inside the stadium/building envelopes or
+paved areas; the `canPlant` exclusion box covering the stadium and the west
+road/trail corridor were kept aligned after the BOH, cafeteria and service
+road shifts.
 
 \section{Continuous rainbow seating}
-To be completed.
+\label{sec:rainbow}
+Seat appearance is changed without changing any seat geometry, count,
+instance definition, atlas or transform. A reusable
+\code{ContourRainbowConfig}/\code{ContourRainbow} helper maps world XZ onto
+the rounded-rectangle reference contour ($\text{halfExtents}=(62,43.5)$,
+corner radius $18$\,m), computes normalized arc-length $s\in[0,1)$ around
+the full perimeter (length $391.097$\,m) and maps $h=(360s)\bmod 360^\circ$
+continuously through red$\to$orange$\to$yellow$\to$green$\to$cyan$\to$blue$\to$violet$\to$red. The coordinate is independent of row/tier offset, so
+matching circumferential positions on lower and upper tiers receive the same
+hue. \code{ContourRainbowBrushPainter} writes the per-node HSV hue delta
+from the Sapphire source base ($220^\circ$) with saturation 0.58 and value
+0.50; the impostor emitter computes RGB at the same contour coordinate with
+saturation 0.85 and value 0.80. For finite-repetition seat cells both paths
+snap to the lattice cell centre, giving one constant tint per seat while the
+hue stays continuous around the loop. The only seat-model appearance changes
+are one new \code{seatRainbow} material with \code{contourRainbow} and using
+it in \code{seatRun}; the canonical seat impostor definition bounds, seed,
+hand-off distance, 6,000 instance positions/yaws/scales and one 19,922,944
+byte atlas are unchanged. The placement checksum remains
+\code{a4ea70222ff621a9}, and the scene test additionally checks all twelve
+colour sectors in both impostor and SDF leaf HSV data plus radial tier
+consistency and periodic contour samples.
 
 \section{Lighting coverage and day/night review}
-To be completed.
+\label{sec:lighting}
+The scene authors 36 lights: 4 directional (spring sun, sky fill and three
+low-intensity field-focus lights) and 32 point lights covering the roof,
+entrance corridor, concourse ring, ticket hall, cafeteria/kitchen, BOH
+corridor, medical, toilets, VIP reception/restaurant/lounge/service/stair
+core/plaza, parking, arrival plaza, west service road and forest trail.
+The architecture model declares 20 required lighting zones with 86 fixture
+entries; solid-geometry fixture housings are checked against the SDF (including
+the shifted west service-road lamp heads) and every declared fixture entry is
+checked for a finite in-root position. Day and night fixed-camera hits are captured in
+Section~\ref{sec:visual} to review interior/exterior readability under the
+Maximum preset; the night pass selects the engine Night look with moonlight
+enabled and the authored interior/exterior lamps active.
 
 \section{Automated validation inventory and results}
-To be completed.
+\label{sec:validation}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{L{5.1cm}Y}
+\toprule
+Validation & Result / evidence \\
+\midrule
+Architecture connectivity & \fpath{scripts/test_football_stadium_architecture.sh}:
+512 checks, 0 issues, 122 edges, 59 routes, 52 signs, 20 lighting zones,
+4 legacy stair exceptions; real scene 6,176,577 opaque + 370,641 seat nodes;
+log \fpath{logs/football-stadium-complex/architecture_test.log}. \\
+SDF fields/composite brushes/impostor baker & \fpath{scripts/test_football_stadium_sdf.sh}:
+171 checks, 0 failures; 8 document brushes; generic atlas bake passes. \\
+Pitch grass & \fpath{scripts/test_football_stadium_pitch.sh}: 126 checks,
+0 failures. \\
+Scene program engine & \fpath{scripts/test_scene_program.sh}:
+176 checks, 0 failures (log \fpath{logs/football-stadium-complex/scene_program_test_final.log}). \\
+Football stadium integration & \fpath{scripts/test_football_stadium_scene.sh}:
+98 checks, 0 failures (log \fpath{logs/football-stadium-complex/cpu_scene_test_final.log}). \\
+Stadium human-walk compatibility & \fpath{scripts/test_stadium_human_walk.sh}:
+91 checks, 0 failures (log \fpath{logs/football-stadium-complex/cpu_human_walk_test_final.log}; standalone runner link dependencies updated for current HEAD). \\
+Model/seat invariants & 9 stadium models; 8 composite-brush references;
+main model excludes \code{lineX}, \code{lineZ}, \code{torus}; 6,000 real +
+6,000 impostor seats; one shared 19,922,944-byte atlas; placement hash
+\code{a4ea70222ff621a9}. \\
+Debug build & PASS: exit 0, linked \code{bin/app} with staged assets; the stadium, architecture and rainbow files compiled with zero warnings (three unrelated concurrent-worktree clothing \code{-Wshadow} warnings remain in \fpath{logs/football-stadium-complex/debug_build.log}). \\
+Maximum GPU validation & PASS (compatibility path): both Maximum fixed-camera sessions (day and night, 50 views each) exited 0 with zero Khronos validation errors, VUIDs or device-loss messages in \fpath{logs/football-stadium-complex/renders/{day,night}/server.log}; renders were captured with \code{VULKAN_DISABLE_}\allowbreak\code{PROCEDURAL_SHADING=1} because the live procedural shade module crashes RADV Mesa 25.2 during cold compilation. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Reproduction commands}
+\begin{lstlisting}
+scripts/test_football_stadium_sdf.sh
+scripts/test_football_stadium_pitch.sh
+scripts/test_football_stadium_architecture.sh
+scripts/test_scene_program.sh
+scripts/test_football_stadium_scene.sh
+scripts/test_stadium_human_walk.sh
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock scripts/render_football_stadium_complex.sh
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock scripts/bench_football_stadium_complex.sh
+\end{lstlisting}
 
 \section{Fixed-camera visual review}
-To be completed.
+\label{sec:visual}
+The review harness defines 50 fixed cameras shared by the day and night passes
+(\fpath{scripts/capture_football_stadium_views.py}, driven by
+\fpath{scripts/render_football_stadium_complex.sh}) and captures each through
+the Maximum-quality headless agent server \code{GET /render} at
+1280$\times$720 PNG with a per-view SHA-256 manifest. Day uses the engine's
+Afternoon / Partly Cloudy look with clouds enabled; night uses Night / Clear
+with moonlight enabled (intensity 1.5) and clouds enabled so both authored
+interior/exterior lamps and the moonlit sky are exercised. All 100 raw PNGs,
+server logs and manifests stay under
+\fpath{logs/football-stadium-complex/renders/{day,night}/}; the compact JPEG
+contact sheets and paired day/night figures committed with this report live
+under \fpath{docs/reports/figures/football_stadium_complex/}.
+
+\begin{center}
+\scriptsize
+\begin{tabularx}{\linewidth}{L{0.8cm}L{5.1cm}Y}
+\toprule
+\# & Required review category & Captured fixed camera(s), both day and night \\
+\midrule
+1 & High aerial overview of stadium/forest/roads/parking & \code{aerial_site_overview}, \code{aerial_southeast}, \code{aerial_northwest}, \code{aerial_southwest}, \code{aerial_northeast} \\
+2 & Main facade and entrance plaza & \code{main_entrance_south}, \code{arrival_plaza_north} \\
+3 & Main pedestrian approach, signage and entrance & \code{main_approach_pedestrian}, \code{main_ramp_entrance} \\
+4 & Road junction and parking entrance & \code{parking_road_junction} \\
+5 & Wide empty parking bays, paths, signs and lighting & \code{parking_east_empty}, \code{parking_accessible_promenade} \\
+6 & Forest edge and forest-parking-road transition & \code{forest_edge_parking_roads}, \code{forest_trail} \\
+7 & VIP exterior entrance and approach & \code{vip_facade}, \code{vip_exterior_approach} \\
+8 & Main entrance, ticketing and access control & \code{main_access_hall}, \code{ticket_facade}, \code{ticket_hall} \\
+9 & Main public concourse & \code{concourse_south_ring}, \code{concourse_north_facilities}, \code{concourse_east_doors}, \code{concourse_west_doors} \\
+10 & Typical public toilet and accessible facilities & \code{public_toilet_e}, \code{accessible_toilet_e} \\
+11 & Cafeteria and food service & \code{cafeteria_exterior}, \code{cafeteria_interior} \\
+12 & Main stair and ramp circulation & \code{main_ramp_entrance}, \code{vip_stair_core} \\
+13 & Lift lobby and floor connection & \code{upper_lift_north_facade}, \code{upper_lift_top_lobby} \\
+14 & VIP reception & \code{vip_reception} \\
+15 & VIP lounge and panoramic pitch view & \code{vip_l2_lounge}, \code{vip_l2_panoramic_pitch} \\
+16 & VIP restaurant/bar & \code{vip_l1_restaurant}, \code{vip_l2_partition} \\
+17 & Medical and operations areas & \code{medical_east}, \code{boh_operations} \\
+18 & Representative service/technical area & \code{boh_technical_plant}, \code{boh_corridor}, \code{boh_service_exterior} \\
+19 & Full seating bowl rainbow progression & \code{bowl_rainbow_overview}, \code{bowl_rainbow_south} \\
+20 & Each rounded corner & \code{bowl_rainbow_corner_se}, \code{bowl_rainbow_corner_sw}, \code{bowl_rainbow_corner_ne}, \code{bowl_rainbow_corner_nw}, \code{bowl_rainbow_corner} \\
+21 & Same circumferential positions on lower and upper tiers & \code{bowl_rainbow_tiers_same_contour} \\
+22 & Near-field SDF seats and far-field impostors & \code{seat_lod_near_transition}, \code{seat_lod_far_transition} \\
+23 & Representative interior at night & All 50 night views, including \code{vip_reception}, \code{cafeteria_interior}, \code{main_access_hall}, \code{public_toilet_e}, \code{vip_l2_lounge} \\
+24 & Exterior entrance/plaza at night & \code{main_entrance_south}, \code{arrival_plaza_north}, \code{main_approach_pedestrian}, \code{main_ramp_entrance} \\
+25 & Parking and pedestrian routes at night & \code{parking_east_empty}, \code{parking_road_junction}, \code{parking_accessible_promenade} \\
+26 & Forest-edge pedestrian route at night & \code{forest_trail}, \code{forest_edge_parking_roads} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/day_exterior_site.jpg}
+\caption{Day exterior/site contact sheet: 20 fixed cameras covering the aerial bowl/site overview, main entrance and pedestrian approach, ticket/cafeteria/VIP/lift facades, parking rows (empty), road junction and forest edge/trail.}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/night_exterior_site.jpg}
+\caption{Night exterior/site contact sheet for the same 20 cameras: the fixed Night look shows the dark starry sky, moonlit skyline and warm lit entrances/facade lamps while mark bays, roads and forest remain readable.}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/day_interior_facilities.jpg}
+\caption{Day interior/facilities contact sheet: access hall/turnstiles, ticket hall, concourse ring and gates, public and accessible toilet rooms, cafeteria counters/tables, medical room, BOH corridor/operations/plant, VIP reception/restaurant/lounge/panoramic pitch view/stair core and upper lift lobby.}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/night_interior_facilities.jpg}
+\caption{Night interior/facilities contact sheet: the same 20 cameras show the interiors remaining lit by the authored interior point-light programme and glazing/doors to the night exterior.}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/day_seating_rainbow.jpg}
+\caption{Seating bowl rainbow contact sheet: full bowl progression, four rounded corners, straight sides, same-contour lower/upper tiers and near/far LOD transition. Colours progress continuously through the full red--orange--yellow--green--cyan--blue--violet--red period with no seam at the corners or tiers.}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/night_seating_rainbow.jpg}
+\caption{Seating bowl rainbow at night: the same ten cameras under the Night look confirm the rainbow hue mapping remains coherent under roof/field lighting.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_main_entrance_south.jpg}
+\caption{Main entrance south: day (left) and night (right) with the readable ENTRANCE sign and lit portal.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_aerial_site_overview.jpg}
+\caption{Aerial site overview: day (left) and night (right), showing the 640\,m site plan, roads, forest, parking and rainbow bowl.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_cafeteria_interior.jpg}
+\caption{Cafeteria interior day/night: tables, chairs, serving counters and kitchen opening.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_vip_l2_panoramic_pitch.jpg}
+\caption{VIP L2 panoramic pitch view day/night: lounge furniture, columns, glazing and the rainbow stands beyond.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_parking_east_empty.jpg}
+\caption{East parking rows day/night: marked bays and access aisles are completely empty of vehicles/people; exterior lighting is visible in the night frame.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_forest_trail.jpg}
+\caption{Forest trail day/night: deterministic trees, understorey, trail lighting and forest-edge transition.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_bowl_rainbow_overview.jpg}
+\caption{Rainbow seating bowl overview day/night.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_bowl_rainbow_corner_se.jpg}
+\caption{Southeast rounded corner day/night: continuous hue through the arc and both tiers.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/pair_seat_lod_near_transition.jpg}
+\caption{Near-field seat LOD day/night: individual seat silhouettes and per-seat rainbow tint are consistent with the impostor band beyond.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/football_stadium_complex/single_day_main_approach_pedestrian.jpg}
+\caption{Day pedestrian approach: entrance, INFO and TICKETS wayfinding boards are legible on the south facade; the plaza paving texture shows the remaining strong procedural repetition noted in the limitations.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/football_stadium_complex/single_night_main_entrance_south.jpg}
+\caption{Night main entrance: ENTRANCE sign and portal under authored lamps and moonlit sky.}
+\end{figure}
+
+Visual inspection was performed on all six contact sheets (every one of the 100 fixed
+cameras) and on the full-resolution paired/key frames, not merely on file
+generation. The first capture pass exposed four defects, corrected before the
+final pass:
+\begin{itemize}
+\item \textbf{Night look did not differ from day} because, with a bound climate
+  profile, the headless \code{VULKAN_TIME}/\code{VULKAN_WEATHER} overrides
+  were applied before the scene's authored \code{initialEnvironment} and the
+  profile clock remained on the afternoon seed. The generic profile-mode
+  environment override path now maps \code{VULKAN_TIME} onto the simulation
+  clock and \code{VULKAN_WEATHER} onto the manual preset, and the capture
+  harness pauses the simulation (\code{VULKAN_SIM_PAUSED=1}). The final night
+  frames show a dark starry sky, moon and warm exterior/interior lamps while
+  day frames retain the blue daylight sky.
+\item \textbf{Highlight clipping}: the stadium now opts into the existing ACES
+  filmic tone mapping (\code{initialEnvironment.cinematicToneMapping}, exposure
+  0.75), reducing glare on white walls, plaza paving and the roof.
+\item \textbf{Several interior cameras faced blank walls or doors}: toilet,
+  medical, BOH operations/plant, VIP reception and restaurant cameras were
+  re-aimed from/to the actual fixtures. The final views show toilet stalls and
+  sinks, the accessible WC fixture, the medical exam bed/chair and wall
+  equipment, the operations console/screens, plant/electrical equipment and the
+  VIP reception desk/kiosk area.
+\item \textbf{Seating rainbow continuity} was checked on all four rounded
+  corners, the straight runs, both tiers at the same contour position, the
+  periodic wrap and the near/far impostor transition; no hue seam, tier offset
+  or near/far colour pop was visible. The night pass preserves the same
+  progression.
+\end{itemize}
+The final 100 frames show no people, spectators, staff, vehicles or placeholders;
+parking bays/aisles are empty and legible; the site plan shows connected roads,
+parking rows, forest edge/trail and lighting; and the entrance/INFO/TICKETS/VIP
+signage is readable where framed at close range.
+
+\textbf{Residual visual limitations.} The Maximum captures use the engine's
+\code{VULKAN_DISABLE_}\allowbreak\code{PROCEDURAL_SHADING=1} compatibility switch (see
+Section~\ref{sec:limitations}) so surfaces use the flat/baked-procedural
+shading module rather than the live procedural shade module; consequently
+large paving/floor and wall patterns still show strong tiling/moir\'e and some
+high-key brightness remains at exposure 0.75. Furniture/fixtures are simplified
+procedural boxes and some rooms (medical/operations/plant/VIP reception) remain
+sparse in silhouette; the VIP L1 restaurant camera is partly framed through
+interior planting; the forest uses stylized low-detail SDF trees rather than
+dense natural silhouettes; and distant signs are too small to read even though
+their geometry/orientation is validated. These limitations are recorded rather
+than hidden; the day/night pair images document them explicitly.
 
 \section{Performance comparison}
-To be completed.
+\label{sec:perf}
+The scene remains within the 7,340,032-node raymarch-table budget. Comparing the
+pre-expansion audit probe with the final built scene (both debug CPU builds on
+this host) shows:
+
+\begin{center}
+\small
+\begin{tabular}{@{}L{5.6cm}rr@{}}
+\toprule
+Measured inventory & Audit (90ebc502) & Final complex \\
+\midrule
+Scene + nine model documents & 336.8\,KiB & 1,623.0\,KiB \\
+Geometry architecture JSON & --- & 158,166\,B \\
+Executed program stamps & 2,255 & 7,599 \\
+Authored lights (directional / point) & 15 (4 / 11) & 36 (4 / 32) \\
+Opaque octree nodes & 4,040,161 & 6,176,577 \\
+Seat octree nodes (id-25 layer) & 372,369 & 370,641 \\
+Total nodes / 7,340,032 budget & 4,412,530 (60.1\%) & 6,547,218 (89.2\%; 792,814 free) \\
+Real SDF seats / impostor instances & 6,000 / 6,000 & 6,000 / 6,000 \\
+Canonical seat placement hash & \code{a4ea70222ff621a9} & \code{a4ea70222ff621a9} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The seat geometry, instance transform set, canvases/atlas and canonical
+impostor definition are unchanged; the 1,728-node seat-tree difference is an
+octree-subdivision effect of the enlarged shared $[-760,+760]^3$ root cube
+(with the same placement hash), not a seat placement or geometry change.
+The CPU architecture test measured the final complete scene load at 35.60\,s
+in the debug build while building 6,547,218 nodes and validating 512 geometry
+checks (\fpath{logs/football-stadium-complex/architecture_test.log}).
+
+Fresh locked Maximum measurements were taken from the two independent
+day/night headless agent-server capture sessions at 1280$\times$720 (50 fixed
+views each, debug build, \code{VULKAN_DISABLE_}\allowbreak\code{PROCEDURAL_SHADING=1}
+compatibility path):
+\begin{center}
+\small
+\begin{tabular}{@{}L{5.6cm}rr@{}}
+\toprule
+Measurement & Day capture & Night capture \\
+\midrule
+Scene load (debug ``-O0'', background CPU build) & 707.23\,s & 716.12\,s \\
+Raymarch table nodes across 2 terrain layers & 4,016,331 & 4,016,331 \\
+\ \ (opaque / seat slices) & (3,826,108 / 190,223) & (3,826,108 / 190,223) \\
+Table build time & 7,568.8\,ms & 7,266.5\,ms \\
+Node gather / upload (revision 1) & 367.7\,MB / 159.4\,ms & 367.7\,MB / 156.2\,ms \\
+Sampled placement samples & 48,746 in 3,471.9\,ms & 48,746 in 3,513.7\,ms \\
+Observed \code{[gpu] total} frame telemetry & 2.52--4.01\,s (3 samples) & 2.91--5.19\,s (3 steady samples) \\
+50-view \code{/render} request latency, median (p95) & 8.48\,s (13.20\,s) & 8.56\,s (14.12\,s) \\
+All 50 captures wall time & 435.3\,s & 431.6\,s \\
+Validation errors / VUID / device-lost & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The debug ``-O0'' scene-load times are dominated by CPU scene-program/octree
+construction under shared-host load; the ``-O2'' architecture test loads the
+same final scene in 35.60\,s (Section~\ref{sec:validation}). The raymarch table
+contains the traversed opaque/seat slices (4,016,331 nodes, 367.7\,MB gathered)
+while the full CPU octree node population reported by the scene test is
+6,547,218 nodes. Per-request ``/render'' latency includes frame rendering,
+readback and PNG encoding; the server's three steady \code{[gpu] total}
+telemetry lines per mode give 2.5--4.0\,s (day) and 2.9--5.2\,s (night) frame
+totals on the debug Maximum build. A focused \code{scripts/bench_football_stadium_complex.sh}
+steady-frame harness is provided for a dedicated benchmark run, but the table
+above reports only the measured capture-session evidence actually collected.
+
+The historical 21 December 2026 stadium report recorded 1,714,916 table nodes
+and a 4.92\,s/frame throughput for a 120-frame 1920$\times$1080 Custom-quality
+capture-ring encode on an earlier scene revision; because the revision,
+resolution, quality settings and workload differ, that figure is a historical
+reference only and is not presented as a same-run A/B speedup or regression.
 
 \section{Known limitations and unresolved issues}
-To be completed.
+\label{sec:limitations}
+\begin{itemize}
+\item The accessibility targets are declared project design targets, not a
+  certified building-code/ADA compliance audit. The validator samples
+  geometry along the declared routes; it does not simulate a swept 1.5\,m
+  turning circle inside accessible WCs, a dynamic occupant path, or a
+  separate swept guardrail-height check (the 1.1\,m guardrail target is
+  declared for authoring; stair handrails and clear body spaces are checked).
+\item The connectivity journeys validate from the plaza through entrances,
+  concourse, ticket/cafeteria/VIP spaces, general and accessible toilets and
+  the lower/upper wing and portal seating access points; individual seat-row
+  treads and seat aisles are validated by the authored bowl geometry, the
+  scene geometry checks and the seat placement/rainbow tests rather than by
+  per-seat walkable path routes.
+\item Four preserved stadium stairs (two broad existing wing stairs and the
+  east/west gate stairs) remain steeper than the standard design stair
+  target and are explicitly counted as \code{existing-terrace} legacy
+  exceptions. Their width, continuous handrails and clear body space are
+  still checked; the north gate stair was removed to make room for the
+  public lift platform, so upper access relies on the validated public lift.
+\item The forest is a deterministic procedural landscape composition for
+  visual/architectural purposes, not an ecological simulation; parking bays
+  are intentionally empty and the scene contains no people or vehicles by
+  requirement.
+\item The exact historical baseline GPU measurement in the 21 December 2026
+  stadium report used a different scene revision and offline animation
+  workload, so it is shown as a historical reference rather than a clean
+  same-run A/B; the current performance table reports fresh measurements and
+  node/load counts.
+\item No fixed-camera baseline image set from the pre-expansion audit was
+  available, so the visual review documents the final state and corrections
+  made after inspecting the new captures; before/after comparisons are
+  quantitative (inventory, data size, stamp/light/octree-node counts and the
+  historical report reference) rather than paired same-camera images.
+\item Fresh Maximum captures and telemetry ran with the engine's
+  \code{VULKAN_DISABLE_}\allowbreak\code{PROCEDURAL_SHADING=1} compatibility switch because
+  the live procedural shade SPIR-V module (1,782,164-byte base module) crashes
+  the RADV Mesa 25.2 compiler during cold compilation on this Rembrandt host;
+  maximum shadows/reflections/refractions/GI/clouds, procedural texture layers
+  and ACES tone mapping remain active, but the live procedural shade module
+  itself was not visually validated in this session. Shared-worktree
+  \code{RaymarchDynamic*} shader edits also had to be reverted by their owner
+  before the committed RADV-safe baseline could be used.
+\item The fixed-camera review still shows procedural paving/floor tiling and
+  moir\'e, simple box furniture/fixtures, a partly planted VIP L1 dining view,
+  stylized sparse-detail forest trees and small distant sign text; these are
+  visual-quality limitations of the current procedural asset art rather than
+  connectivity failures.
+\end{itemize}
 
 \section{Acceptance checklist}
-To be completed with PASS/PARTIAL/FAIL/NOT TESTABLE evidence.
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{L{5.6cm}L{1.7cm}Y}
+\toprule
+Requirement & Status & Evidence \\
+\midrule
+Public interior facilities, ticket, cafeteria, BOH, VIP, lifts/stairs &
+PASS & Authored model programs; 81 spaces and 512-check geometry validation. \\
+Forest, roads, empty parking, lighting & PASS & 14 roads, 5 parking sections,
+20 lighting zones, deterministic forest and trail; validator 0 issues. \\
+Connectivity/accessibility/site validator reusable & PASS & Generic
+\fpath{src/world/architecture/} module, JSON stadium instantiation and CPU
+test; no stadium-specific C++ loader. \\
+Continuous rainbow seating, unchanged seat count/placement & PASS & Shared
+contour config/math/brush/impostor tint; placement hash
+\code{a4ea70222ff621a9}; scene test checks 12 hue sectors. \\
+No people/vehicles; parking empty & PASS & No human/vehicle geometry/instances;
+parking bay/aisle SDF emptiness checks. \\
+No new composite brushes or seat geometry/impostors & PASS & 8 brushes in
+catalog; 9 models; seat model appearance-only diff; 6,000/6,000 seats. \\
+>=26 fixed-camera day/night renders & PASS (with noted visual limitations) & 50 cameras $\times$ day/night = 100 1280$\times$720 PNGs under \fpath{logs/football-stadium-complex/renders/}; six contact sheets, nine paired comparisons and representative full frames under \fpath{docs/reports/figures/football_stadium_complex/}; inspected; QA flags 0 dark/flat frames. \\
+Fixed-camera visual review inspected & PASS (limitations noted) & All six contact sheets and paired/key frames inspected; defects found (night equality, exposure, camera aim) fixed and re-captured; residual moir\'e/sparse-detail limitations documented in Section~\ref{sec:limitations}. \\
+CPU test suite & PASS & SDF 171, pitch 126, architecture 512/0,
+scene 98/0, human-walk 91/0 \\
+Report PDF with author/URL metadata & PASS & \fpath{docs/reports/football_stadium_complex.tex}
+compiled under \fpath{logs/reports/football-stadium-complex/}. \\
+Maximum GPU validation & PASS (compatibility path) & Both Maximum fixed-camera sessions (day and night, 50 views each) exited 0 with zero Khronos validation errors, VUIDs or device-loss messages in \fpath{logs/football-stadium-complex/renders/{day,night}/server.log}; renders used \code{VULKAN_DISABLE_}\allowbreak\code{PROCEDURAL_SHADING=1} (see limitations). \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
 \end{document}
