@@ -48,6 +48,25 @@ const char* anatomicalLayerKey(AnatomicalLayer layer) {
             return "layer.skin.epidermis.corneum";
         case AnatomicalLayer::SkinAppendage:
             return "layer.skin.appendage";
+        case AnatomicalLayer::TracheaBronchi: return "layer.airway.trachea_bronchi";
+        case AnatomicalLayer::Bronchioles: return "layer.airway.bronchioles";
+        case AnatomicalLayer::Alveoli: return "layer.lung.alveoli";
+        case AnatomicalLayer::LungParenchyma: return "layer.lung.parenchyma";
+        case AnatomicalLayer::Pleura: return "layer.lung.pleura";
+        case AnatomicalLayer::HeartMyocardium: return "layer.heart.myocardium";
+        case AnatomicalLayer::HeartEndocardium: return "layer.heart.endocardium";
+        case AnatomicalLayer::HeartEpicardium: return "layer.heart.epicardium";
+        case AnatomicalLayer::Pericardium: return "layer.heart.pericardium";
+        case AnatomicalLayer::HeartValve: return "layer.heart.valve";
+        case AnatomicalLayer::HeartConduction: return "layer.heart.conduction";
+        case AnatomicalLayer::CoronaryArtery: return "layer.vessel.coronary_artery";
+        case AnatomicalLayer::CoronaryVein: return "layer.vessel.coronary_vein";
+        case AnatomicalLayer::PulmonaryArtery: return "layer.vessel.pulmonary_artery";
+        case AnatomicalLayer::PulmonaryVein: return "layer.vessel.pulmonary_vein";
+        case AnatomicalLayer::SystemicArtery: return "layer.vessel.systemic_artery";
+        case AnatomicalLayer::SystemicVein: return "layer.vessel.systemic_vein";
+        case AnatomicalLayer::CirculationFlow:
+            return "layer.circulation.flow";
         case AnatomicalLayer::Count: break;
     }
     return "layer.unknown";
@@ -91,6 +110,25 @@ const char* anatomicalLayerDisplayName(AnatomicalLayer layer) {
         case AnatomicalLayer::EpidermisLucidum: return "Epidermis Lucidum";
         case AnatomicalLayer::EpidermisCorneum: return "Epidermis Corneum";
         case AnatomicalLayer::SkinAppendage: return "Skin Appendages";
+        case AnatomicalLayer::TracheaBronchi: return "Trachea and Bronchi";
+        case AnatomicalLayer::Bronchioles: return "Bronchioles";
+        case AnatomicalLayer::Alveoli: return "Alveoli and Capillaries";
+        case AnatomicalLayer::LungParenchyma: return "Lung Parenchyma";
+        case AnatomicalLayer::Pleura: return "Pleura";
+        case AnatomicalLayer::HeartMyocardium: return "Heart Myocardium";
+        case AnatomicalLayer::HeartEndocardium: return "Heart Endocardium";
+        case AnatomicalLayer::HeartEpicardium: return "Heart Epicardium";
+        case AnatomicalLayer::Pericardium: return "Pericardium";
+        case AnatomicalLayer::HeartValve: return "Heart Valves";
+        case AnatomicalLayer::HeartConduction: return "Cardiac Conduction";
+        case AnatomicalLayer::CoronaryArtery: return "Coronary Arteries";
+        case AnatomicalLayer::CoronaryVein: return "Coronary Veins";
+        case AnatomicalLayer::PulmonaryArtery: return "Pulmonary Arteries";
+        case AnatomicalLayer::PulmonaryVein: return "Pulmonary Veins";
+        case AnatomicalLayer::SystemicArtery: return "Systemic Arteries";
+        case AnatomicalLayer::SystemicVein: return "Systemic Veins";
+        case AnatomicalLayer::CirculationFlow:
+            return "Circulation Flow Markers";
         case AnatomicalLayer::Count: break;
     }
     return "Unknown";

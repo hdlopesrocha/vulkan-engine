@@ -264,7 +264,7 @@ bool CharacterInstance::updateAnatomy(const MuscleActivationState* activation,
 }
 
 float CharacterInstance::evaluateAnatomySdf(const glm::vec3& worldPoint,
-                                            uint32_t layerMask) const {
+                                            uint64_t layerMask) const {
     if (!initialized()) return 1.0e30f;
     return anatomyDeformer_.evaluateSdf(worldPoint, layerMask);
 }
@@ -277,7 +277,7 @@ float CharacterInstance::evaluateAnatomyLayerSdf(
 
 bool CharacterInstance::evaluateAnatomyNormal(const glm::vec3& worldPoint,
                                               glm::vec3& outNormal,
-                                              uint32_t layerMask) const {
+                                              uint64_t layerMask) const {
     if (!initialized()) return false;
     return anatomyDeformer_.evaluateNormal(worldPoint, outNormal, layerMask);
 }

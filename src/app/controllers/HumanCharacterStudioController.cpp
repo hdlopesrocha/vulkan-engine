@@ -24,6 +24,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 
+#include "src/core/character/CardiopulmonaryCatalogue.hpp"
 #include "src/core/character/FacialAction.hpp"
 #include "src/core/character/AnatomicalLandmarkCatalogue.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
@@ -406,7 +407,7 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               PackedCharacterBodyInfo* outInfo,
                               int inspectedBone = -1) {
     if (!instance.initialized()) return false;
-    const uint32_t layerMask = profile.effectiveLayerMask();
+    const uint64_t layerMask = profile.effectiveLayerMask();
     const CharacterVisualizationMode mode = profile.visualizationMode;
     const CharacterAnatomyDeformer& deformer =
         instance.anatomyDeformer();
@@ -432,6 +433,18 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             static_cast<uint32_t>(prim.bone) !=
                 static_cast<uint32_t>(inspectedBone))
             continue;
+        if (!profile.isolatedCardiopulmonaryStructure.empty() &&
+            prim.layer >= AnatomicalLayer::TracheaBronchi) {
+            static const std::vector<CardiopulmonaryStructure> cpStructures =
+                CardiopulmonaryCatalogue::createDefaultHuman();
+            const int cpIndex = CardiopulmonaryCatalogue::indexOf(
+                cpStructures, profile.isolatedCardiopulmonaryStructure.c_str());
+            const uint32_t cpGroup = cpIndex >= 0
+                ? CharacterSurfaceGroupId::kCardiopulmonaryBase +
+                      static_cast<uint32_t>(cpIndex)
+                : 0u;
+            if (prim.surfaceGroup != cpGroup) continue;
+        }
         if (mode == CharacterVisualizationMode::DeepMuscles &&
             (prim.layer != AnatomicalLayer::Muscle || prim.depthLayer == 0u))
             continue;
@@ -757,6 +770,50 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             cutaway.subtractive = true;
             visible.push_back(cutaway);
         }
+    } else if (mode == CharacterVisualizationMode::CardiopulmonaryCrossSection) {
+        static const std::vector<CardiopulmonaryStructure> cpStructures =
+            CardiopulmonaryCatalogue::createDefaultHuman();
+        struct CpCut {
+            const char* id;
+            CharacterMaterialStyle style;
+            AnatomicalLayer layer;
+        };
+        const CpCut cuts[] = {
+            {"pericardium.fibrous", CharacterMaterialStyle::Pericardium,
+             AnatomicalLayer::Pericardium},
+            {"pericardium.serous_parietal", CharacterMaterialStyle::Pericardium,
+             AnatomicalLayer::Pericardium},
+            {"heart.wall.epicardium", CharacterMaterialStyle::Epicardium,
+             AnatomicalLayer::HeartEpicardium},
+            {"heart.wall.myocardium", CharacterMaterialStyle::Myocardium,
+             AnatomicalLayer::HeartMyocardium},
+            {"lung.right.middle", CharacterMaterialStyle::LungParenchyma,
+             AnatomicalLayer::LungParenchyma},
+            {"lung.right.upper", CharacterMaterialStyle::LungParenchyma,
+             AnatomicalLayer::LungParenchyma},
+            {"lung.left.upper", CharacterMaterialStyle::LungParenchyma,
+             AnatomicalLayer::LungParenchyma},
+            {"lung.left.lingula", CharacterMaterialStyle::LungParenchyma,
+             AnatomicalLayer::LungParenchyma}};
+        for (const CpCut& cut : cuts) {
+            const int idx = CardiopulmonaryCatalogue::indexOf(cpStructures, cut.id);
+            if (idx < 0) continue;
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::Ellipsoid;
+            cutaway.center = {0.010f * statureScale, 1.325f * statureScale,
+                              0.085f * statureScale};
+            cutaway.radii = {0.060f * statureScale, 0.088f * statureScale,
+                             0.070f * statureScale};
+            cutaway.style = cut.style;
+            cutaway.layer = cut.layer;
+            cutaway.bone = CharacterBoneId::Chest;
+            cutaway.region = CharacterRegion::Thorax;
+            cutaway.blendRadius = 0.0020f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::kCardiopulmonaryBase +
+                                   static_cast<uint32_t>(idx);
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
     }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
@@ -1006,6 +1063,44 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                 std::cerr << "[HumanCharacter] body-type override failed: "
                           << profileError << std::endl;
             }
+        }
+    }
+    bool cardioEnvApplied = false;
+    if (const char* phaseEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_CARDIAC_PHASE")) {
+        editProfile_.cardiopulmonary.cardiacPhaseOffset =
+            static_cast<float>(std::atof(phaseEnv));
+        cardioEnvApplied = true;
+    }
+    if (const char* phaseEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE")) {
+        editProfile_.cardiopulmonary.respiratoryPhaseOffset =
+            static_cast<float>(std::atof(phaseEnv));
+        cardioEnvApplied = true;
+    }
+    if (const char* lodEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_ALVEOLAR_LOD")) {
+        editProfile_.cardiopulmonary.alveolarLod =
+            static_cast<float>(std::atof(lodEnv));
+        cardioEnvApplied = true;
+    }
+    if (const char* flowEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_FLOW_SPEED")) {
+        editProfile_.cardiopulmonary.flowSpeed =
+            static_cast<float>(std::atof(flowEnv));
+        cardioEnvApplied = true;
+    }
+    if (const char* isolateEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_CARDIO_ISOLATE")) {
+        editProfile_.isolatedCardiopulmonaryStructure = isolateEnv;
+        cardioEnvApplied = true;
+    }
+    if (cardioEnvApplied) {
+        std::string profileError;
+        if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                          kAllCharacterRegionsMask)) {
+            std::cerr << "[HumanCharacter] cardiopulmonary override failed: "
+                      << profileError << std::endl;
         }
     }
     // Load furniture, walls/benches and dynamic interaction props from the
@@ -4059,11 +4154,11 @@ bool HumanCharacterStudioController::setVisualizationMode(
 }
 
 bool HumanCharacterStudioController::setVisualizationLayers(
-    CharacterVisualizationMode mode, uint32_t additionalLayerMask) {
+    CharacterVisualizationMode mode, uint64_t additionalLayerMask) {
     if (!configured_) return false;
     if (static_cast<uint32_t>(mode) >= kCharacterVisualizationModeCount)
         return false;
-    const uint32_t modeMask = characterVisualizationLayerMask(mode);
+    const uint64_t modeMask = characterVisualizationLayerMask(mode);
     editProfile_.visualizationMode = mode;
     editProfile_.visibleLayerMask = (additionalLayerMask == 0u
         ? modeMask

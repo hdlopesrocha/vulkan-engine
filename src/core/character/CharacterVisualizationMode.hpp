@@ -76,6 +76,27 @@ enum class CharacterVisualizationMode : uint32_t {
     AdiposeOnly,
     SkinOnly,
     SkinCrossSection,
+    // Task 14 cardiopulmonary / vascular inspection modes.
+    Cardiopulmonary,
+    HeartOnly,
+    HeartExternal,
+    HeartChambers,
+    HeartValves,
+    HeartLayers,
+    HeartConduction,
+    CoronaryArteries,
+    CoronaryVeins,
+    CoronaryCirculation,
+    PulmonaryCirculation,
+    SystemicArteries,
+    SystemicVeins,
+    LungsOnly,
+    LungLobes,
+    BronchialTree,
+    AlveoliInspection,
+    PleuraPericardium,
+    CardiopulmonaryCrossSection,
+    Circulation,
     Count
 };
 
@@ -87,7 +108,7 @@ const char* characterVisualizationModeDisplayName(
     CharacterVisualizationMode mode);
 bool characterVisualizationModeFromKey(const char* key,
                                        CharacterVisualizationMode& out);
-uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode);
+uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode);
 // Compact shader inspection id: 0 = normal shaded skin, 1..7 = the appended
 // SkinAlbedo..SkinRegions diagnostic modes.
 // Mode-specific bone subset filter for regional skeletal inspection modes

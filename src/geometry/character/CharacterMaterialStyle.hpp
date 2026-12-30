@@ -43,6 +43,26 @@ enum class CharacterMaterialStyle : uint32_t {
     PeriodontalLigament = 32,
     AlveolarBone = 33,
     NucleusPulposus = 34,
+    // Task 14 cardiopulmonary / vascular materials (appended).
+    LungParenchyma = 35,
+    Bronchus = 36,
+    Bronchiole = 37,
+    Alveolus = 38,
+    Pleura = 39,
+    Myocardium = 40,
+    Endocardium = 41,
+    Epicardium = 42,
+    Pericardium = 43,
+    HeartValve = 44,
+    Conduction = 45,
+    CoronaryArtery = 46,
+    CoronaryVein = 47,
+    PulmonaryArtery = 48,
+    PulmonaryVein = 49,
+    SystemicArtery = 50,
+    SystemicVein = 51,
+    Capillary = 52,
+    FlowMarker = 53,
     Count
 };
 
@@ -53,4 +73,9 @@ const char* characterMaterialStyleKey(CharacterMaterialStyle style);
 const char* characterMaterialStyleDisplayName(CharacterMaterialStyle style);
 bool characterMaterialStyleFromKey(const char* key,
                                    CharacterMaterialStyle& out);
+// Maps a CPU/UI/SDF material style to the compact 0..34 GPU palette style
+// used by the flat solid-shade shader. Task 14 styles (35..53) alias existing
+// tissue families so the flat RADV cold-compile SPIR-V stays unchanged; the
+// packed group layer/style word stores the true CPU style for attribution.
+CharacterMaterialStyle characterMaterialShaderStyle(CharacterMaterialStyle style);
 CharacterMaterialStyle characterMaterialStyleForLayer(AnatomicalLayer layer);

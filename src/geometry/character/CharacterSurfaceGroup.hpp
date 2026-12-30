@@ -73,6 +73,10 @@ struct CharacterSurfaceGroupId {
     static constexpr uint32_t kFootFasciaBase = 1910u;  // + side
     static constexpr uint32_t kFacialFatBase = 1950u;   // + region
 
+    // Task 14 cardiopulmonary / vascular structure groups.
+    static constexpr uint32_t kCardiopulmonaryBase = 4000u;
+    static constexpr uint32_t kCirculationFlow = 3900u;
+
     // Static body-detail tendon/muscle/fascia/ligament primitives created
     // before the dynamic catalogue keep their own domain so they never merge
     // with dynamic catalogue index 0.

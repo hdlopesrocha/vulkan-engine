@@ -6,6 +6,7 @@
 
 #include "src/core/character/BodyProportions.hpp"
 #include "src/core/character/BodyTypePreset.hpp"
+#include "src/core/character/CardiopulmonaryProfile.hpp"
 #include "src/core/character/CharacterBiomechanicsProfile.hpp"
 #include "src/core/character/CharacterDentalProfile.hpp"
 #include "src/core/character/CharacterInteractionProfile.hpp"
@@ -42,6 +43,7 @@ public:
     SkeletalMorphology skeletal;
     CharacterDentalProfile dental;
     CharacterBiomechanicsProfile biomechanics;
+    CardiopulmonaryProfile cardiopulmonary;
     CharacterMovementProfile movement;
 
     std::map<std::string, float> muscleVolumeOverrides;
@@ -64,9 +66,11 @@ public:
 
     CharacterVisualizationMode visualizationMode =
         CharacterVisualizationMode::Complete;
-    uint32_t visibleLayerMask = kAllAnatomicalLayersMask;
+    uint64_t visibleLayerMask = kAllAnatomicalLayersMask;
     // Task 12: tendon/fascia/ligament id isolated by ConnectiveIsolation mode.
     std::string isolatedConnectiveStructure;
+    // Task 14: optional cardiopulmonary structure id for isolated inspection.
+    std::string isolatedCardiopulmonaryStructure;
 
     CharacterInteractionProfile interaction;
     CharacterSocialProfile social;
@@ -85,7 +89,7 @@ public:
                                     float fallback) const;
     bool layerVisible(AnatomicalLayer layer) const;
     void setLayerVisible(AnatomicalLayer layer, bool visible);
-    uint32_t effectiveLayerMask() const;
+    uint64_t effectiveLayerMask() const;
 
     geojson::Value toJson() const;
     bool fromJson(const geojson::Value& node, std::string* error = nullptr);

@@ -174,3 +174,12 @@ Run `VULKAN_ANIMATION_AUTOTEST=football_stadium VULKAN_ANIMATION_OUTPUT=<absolut
 | `test_cloud_world_interaction.sh` | Cloud/world interaction Phase 6 CPU/static acceptance (`tests/cloud_world_interaction_test.cpp`, optical-depth shadow/spatial precip/wetness material checks, GLSL compilation, optional `CLOUD_WORLD_RUN_GPU=1` captures under `logs/cloud-environment/`). |
 | `test_weather_climate_lab.sh` | Weather & Climate Lab Phase 7 CPU/static acceptance (`tests/weather_lab_test.cpp`, region forcing/diagnostics/checkpoint/experiment/JSON scenario checks, GLSL compilation, optional `WEATHER_LAB_RUN_GPU=1` scene capture note under `logs/weather-lab/`). |
 - `scripts/capture_clothes_lab_angles.sh` — reproducible multi-angle Clothes Lab still capture from `assets/scenes/clothes-lab-showcase.vkscene` via the agent server `/render` endpoint under the shared build/GPU lock; writes front, three-quarter, side, back, close-up torso and footwear 1280×720 Maximum PNGs plus `manifest.tsv` under `logs/clothes-lab/screenshots/`.
+
+
+## Stadium procedural material review scripts
+
+| Script | Purpose |
+|---|---|
+| `capture_stadium_materials_views.py` | Targeted Maximum-quality stadium material review capture: 17 fixed authored cameras shared with the stadium-complex baseline plus 11 material close-ups (goal/net, scoreboard/advertising LEDs, VIP glazing, roof acrylic inside/rim, concrete/steel bowl, rail walkway, interior, floodlit corner). Waits for `contentReady` plus a probe frame after the asynchronous octree table publish, writes PNGs, manifest with SHA-256/timing and supports day/night server runs. |
+| `render_stadium_materials_review.sh` | Launches one headless Maximum agent-server per lighting mode (`VULKAN_DISABLE_PROCEDURAL_SHADING=1`, paused weather: day Afternoon/PartlyCloudy, night Night/Clear/moonlight), runs `capture_stadium_materials_views.py`, rejects validation/device errors and keeps logs under `logs/stadium-procedural-materials/renders/<mode>/`; run under the shared build/GPU lock. |
+| `test_stadium_procedural_materials.sh` | CPU contract suite (1,490 checks): stadium profile loader/slots/names, 288-byte packing, active-base set, weathering control packing, spot/PBR/reflection formulas and material property expectations; writes `logs/stadium-procedural-materials/cpu_material_test.log`. |

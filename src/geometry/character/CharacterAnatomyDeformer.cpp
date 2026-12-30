@@ -730,7 +730,7 @@ bool CharacterAnatomyDeformer::update(const SkeletonPose& pose,
 }
 
 float CharacterAnatomyDeformer::evaluateSdf(const glm::vec3& point,
-                                             uint32_t layerMask) const {
+                                             uint64_t layerMask) const {
     if (!model_.valid() || layerMask == 0u) return 1.0e30f;
     return model_.evaluate(point, layerMask);
 }
@@ -753,7 +753,7 @@ void CharacterAnatomyDeformer::evaluateLayerDistances(
 
 bool CharacterAnatomyDeformer::evaluateNormal(const glm::vec3& point,
                                               glm::vec3& outNormal,
-                                              uint32_t layerMask) const {
+                                              uint64_t layerMask) const {
     if (!model_.valid() || layerMask == 0u) return false;
     return model_.evaluateNormal(point, outNormal, layerMask, 0.0007f);
 }

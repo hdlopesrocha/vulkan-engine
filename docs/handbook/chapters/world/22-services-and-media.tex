@@ -968,6 +968,42 @@ cranial and profile upgrade is reported in
 \fpath{docs/specs/human-anatomy-validation.md} and
 \fpath{docs/human_anatomy_quality_upgrade.tex}.
 
+\paragraph{Cardiopulmonary and major vascular reconstruction.}
+The Task 14 upgrade (\fpath{docs/human_cardiopulmonary_system_anatomical_reconstruction.tex})
+adds the complete heart, pulmonary and major systemic circulation as analytic
+SDF geometry while preserving the 64-bit anatomical layer mask and combined
+character field. It appends 18 layers (49 total) and 20 visualization modes
+(82 total): trachea/bronchi, bronchioles, alveoli, lung parenchyma, pleura,
+myocardium, endocardium, epicardium, pericardium, heart valves, conduction,
+coronary arteries/veins, pulmonary arteries/veins, systemic arteries/veins and
+circulation-flow markers. \code{CardiopulmonaryCatalogue} defines 216
+connected structures with explicit parent/inlet/outlet links
+(\code{CardiopulmonaryStructureKind}): right three-lobe/left two-lobe plus
+lingula lungs with fissures and pleura, the tracheobronchial-to-alveolar
+hierarchy with alveolar LOD, four heart chambers/auricles with layered walls,
+fibrous skeleton, four valves/annuli/leaflets/chordae/papillary support,
+SA/AV/bundle-branch/Purkinje conduction, right-dominant coronary arterial and
+venous trees with coronary sinus, and connected pulmonary/systemic arterial
+and venous trees. The builder emits 378 cardiopulmonary/vascular primitives
+with deterministic cardiac contraction/relaxation, valve excursion, lung
+expansion, pleural sliding and flow-marker motion driven by
+\code{CardiopulmonaryProfile} (phase offsets, contraction/expansion/valve
+scales, flow speed, alveolar LOD) alongside the existing heartbeat and
+breathing rates. The studio adds a 24th non-tabbed section with animation,
+isolation and cross-section controls; headless capture overrides are
+\code{VULKAN_HUMAN_ANATOMY_CARDIAC_PHASE}, \code{RESPIRATORY_PHASE},
+\code{ALVEOLAR_LOD}, \code{FLOW_SPEED} and \code{CARDIO_ISOLATE}. The CPU/UI/SDF material enum supports 54 styles (0--53); `characterMaterialShaderStyle()`
+maps styles 35--53 to existing 0--34 GPU palette/shading families when groups
+are packed, storing the true style in the packed layer/style word so the CPU
+mirror decodes exact attribution while the flat solid-shade SPIR-V stays
+byte-identical to the 1,591,668 B baseline below the RADV cold-compile crash
+size. CPU coverage in
+\fpath{tests/human_cardiopulmonary_system_test.cpp} (38 checks) verifies
+connectivity, lobar/chamber/valve/conduction/coronary/vessel geometry,
+thoracic containment, animation, LOD, layer/mode schema, serialization,
+SDF/Lipschitz and CPU/GPU packed parity; Maximum-mode screenshots and measured
+CPU timings are archived under \fpath{logs/human-cardiopulmonary/}.
+
 \paragraph{Procedural locomotion, balance, gait and full-body animation.}
 The opt-in locomotion upgrade (report
 \fpath{docs/human_locomotion_animation_upgrade.tex}) preserves all earlier

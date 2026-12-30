@@ -74,12 +74,12 @@ public:
                        float timeSeconds = 0.0f, float breathing = -1.0f,
                        bool forceAll = false);
     float evaluateAnatomySdf(const glm::vec3& worldPoint,
-                             uint32_t layerMask = kAllAnatomicalLayersMask) const;
+                             uint64_t layerMask = kAllAnatomicalLayersMask) const;
     float evaluateAnatomyLayerSdf(const glm::vec3& worldPoint,
                                   AnatomicalLayer layer) const;
     bool evaluateAnatomyNormal(const glm::vec3& worldPoint,
                                glm::vec3& outNormal,
-                               uint32_t layerMask = kAllAnatomicalLayersMask) const;
+                               uint64_t layerMask = kAllAnatomicalLayersMask) const;
     float conservativeAnatomyStep(float approximateDistance, float errorBound,
                                   float lipschitzBound) const;
 

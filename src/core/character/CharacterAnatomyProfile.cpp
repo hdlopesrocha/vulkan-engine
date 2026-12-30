@@ -266,6 +266,7 @@ void CharacterAnatomyProfile::sanitize() {
     skeletal.sanitize();
     dental.sanitize();
     biomechanics.sanitize();
+    cardiopulmonary.sanitize();
     movement.sanitize();
     interaction.sanitize();
     social.sanitize();
@@ -360,6 +361,10 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
         if (error) *error = "biomechanics parameters out of range";
         return false;
     }
+    if (!cardiopulmonary.valid()) {
+        if (error) *error = "cardiopulmonary parameters out of range";
+        return false;
+    }
     if (!movement.valid()) {
         if (error) *error = "movement parameters out of range";
         return false;
@@ -398,8 +403,16 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
         if (error) *error = "invalid visualization mode";
         return false;
     }
+    if (!(copy.cardiopulmonary == cardiopulmonary)) {
+        if (error) *error = "cardiopulmonary parameters out of range";
+        return false;
+    }
     if (isolatedConnectiveStructure.size() > 160u) {
         if (error) *error = "isolated connective structure id too long";
+        return false;
+    }
+    if (isolatedCardiopulmonaryStructure.size() > 160u) {
+        if (error) *error = "isolated cardiopulmonary structure id too long";
         return false;
     }
     return true;
@@ -429,7 +442,7 @@ bool CharacterAnatomyProfile::layerVisible(AnatomicalLayer layer) const {
 
 void CharacterAnatomyProfile::setLayerVisible(AnatomicalLayer layer,
                                               bool visible) {
-    const uint32_t bit = anatomicalLayerBit(layer);
+    const uint64_t bit = anatomicalLayerBit(layer);
     if (visible)
         visibleLayerMask |= bit;
     else
@@ -437,7 +450,7 @@ void CharacterAnatomyProfile::setLayerVisible(AnatomicalLayer layer,
     visibleLayerMask &= kAllAnatomicalLayersMask;
 }
 
-uint32_t CharacterAnatomyProfile::effectiveLayerMask() const {
+uint64_t CharacterAnatomyProfile::effectiveLayerMask() const {
     return characterVisualizationLayerMask(visualizationMode) &
            visibleLayerMask & kAllAnatomicalLayersMask;
 }
@@ -734,6 +747,20 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
          biomechanics.articulationCouplingEnabled);
     documentJsonSetMember(out, "biomechanics", std::move(bio));
 
+    geojson::Value cp = object();
+    setB(cp, "cardiacAnimationEnabled", cardiopulmonary.cardiacAnimationEnabled);
+    setB(cp, "respiratoryAnimationEnabled", cardiopulmonary.respiratoryAnimationEnabled);
+    setB(cp, "circulationFlowEnabled", cardiopulmonary.circulationFlowEnabled);
+    setN(cp, "cardiacPhaseOffset", cardiopulmonary.cardiacPhaseOffset);
+    setN(cp, "respiratoryPhaseOffset", cardiopulmonary.respiratoryPhaseOffset);
+    setN(cp, "cardiacContractionScale", cardiopulmonary.cardiacContractionScale);
+    setN(cp, "respiratoryExpansionScale", cardiopulmonary.respiratoryExpansionScale);
+    setN(cp, "valveExcursionScale", cardiopulmonary.valveExcursionScale);
+    setN(cp, "flowSpeed", cardiopulmonary.flowSpeed);
+    setN(cp, "flowPulseDensity", cardiopulmonary.flowPulseDensity);
+    setN(cp, "alveolarLod", cardiopulmonary.alveolarLod);
+    documentJsonSetMember(out, "cardiopulmonary", std::move(cp));
+
     geojson::Value move = object();
     setN(move, "walkSpeed", movement.walkSpeed);
     setN(move, "runSpeed", movement.runSpeed);
@@ -830,6 +857,9 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
                           num(static_cast<double>(visibleLayerMask)));
     if (!isolatedConnectiveStructure.empty())
         setS(out, "isolatedConnectiveStructure", isolatedConnectiveStructure.c_str());
+    if (!isolatedCardiopulmonaryStructure.empty())
+        setS(out, "isolatedCardiopulmonaryStructure",
+             isolatedCardiopulmonaryStructure.c_str());
     return out;
 }
 
@@ -1067,6 +1097,21 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
         readB(*bio, "articulationCouplingEnabled",
               b.articulationCouplingEnabled);
     }
+    if (const geojson::Value* cp = documentJsonMember(node, "cardiopulmonary");
+        cp && cp->isObject()) {
+        auto& c = loaded.cardiopulmonary;
+        readB(*cp, "cardiacAnimationEnabled", c.cardiacAnimationEnabled);
+        readB(*cp, "respiratoryAnimationEnabled", c.respiratoryAnimationEnabled);
+        readB(*cp, "circulationFlowEnabled", c.circulationFlowEnabled);
+        readN(*cp, "cardiacPhaseOffset", c.cardiacPhaseOffset);
+        readN(*cp, "respiratoryPhaseOffset", c.respiratoryPhaseOffset);
+        readN(*cp, "cardiacContractionScale", c.cardiacContractionScale);
+        readN(*cp, "respiratoryExpansionScale", c.respiratoryExpansionScale);
+        readN(*cp, "valveExcursionScale", c.valveExcursionScale);
+        readN(*cp, "flowSpeed", c.flowSpeed);
+        readN(*cp, "flowPulseDensity", c.flowPulseDensity);
+        readN(*cp, "alveolarLod", c.alveolarLod);
+    }
     if (const geojson::Value* move = documentJsonMember(node, "movement");
         move && move->isObject()) {
         auto& m = loaded.movement;
@@ -1276,11 +1321,13 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
     double maskValue = 0.0;
     if (documentJsonReadNumber(node, "visibleLayerMask", maskValue) &&
         maskValue >= 0.0)
-        loaded.visibleLayerMask = static_cast<uint32_t>(maskValue) &
+        loaded.visibleLayerMask = static_cast<uint64_t>(maskValue) &
                                   kAllAnatomicalLayersMask;
     std::string isolatedId;
     if (readS(node, "isolatedConnectiveStructure", isolatedId))
         loaded.isolatedConnectiveStructure = isolatedId;
+    if (readS(node, "isolatedCardiopulmonaryStructure", isolatedId))
+        loaded.isolatedCardiopulmonaryStructure = isolatedId;
     if (!loaded.validate(error)) return false;
     *this = std::move(loaded);
     return true;

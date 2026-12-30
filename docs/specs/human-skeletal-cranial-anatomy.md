@@ -223,12 +223,15 @@ profile/mode/pose group with clean PNG frames, manifest, project and render
 log) using identical cameras/lighting per profile and mode.
 
 Rendering integration keeps the frozen `OCTREE_WATER_SHADE_PASS` branch
-byte-identical to the baseline water SPIR-V. The 35-entry material style enum
+byte-identical to the baseline water SPIR-V. The material style enum (0--34 in Task 13; extended to 0--53 by Task 14)
 is packed as `style + 64 * layer` in combined-field primitive word 3 `.w`
-(group style/layer remain unpacked floats). New brain/dental styles 27--34
-reuse existing cartilage, bone, teeth, gums and fibrous-tissue shading
-families with compact albedo entries; the flat solid-shade SPIR-V is
-1,591,668 B (baseline 1,590,660 B, below the 1,594,524 B RADV cold-compile
-crash size) and cold-compiles successfully. Hard budgets remain:
+(group style/layer remain unpacked floats). Task 14 CPU styles 35--53 are
+mapped by `characterMaterialShaderStyle()` to the existing 0--34 GPU palette
+and shading families at group packing time; group meta.x carries that
+compact GPU style, while meta.y carries `layer + 64 * trueStyle` so the CPU
+mirror decodes the true style back with exact attribution parity. The flat
+solid-shade SPIR-V therefore stays byte-identical to the 1,591,668 B baseline
+below the 1,594,524 B RADV cold-compile crash size and cold-compiles
+successfully. Hard budgets remain:
 combined-field packed words <= 65,536 vec4 (1 MiB) and total primitive
 collection < 2,400.

@@ -13,6 +13,7 @@
 
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/core/character/AnatomicalLandmarkCatalogue.hpp"
+#include "src/core/character/CardiopulmonaryCatalogue.hpp"
 #include "src/core/character/AnatomicalLayer.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
 #include "src/core/character/CharacterBoneId.hpp"
@@ -77,6 +78,7 @@ const char* kSections[] = {
     "Anatomy Explorer",
     "Validation Cameras",
     "Skeletal Profile, Dentition & Brain",
+    "Cardiopulmonary",
     "Character Diagnostics",
 };
 
@@ -209,7 +211,8 @@ void HumanCharacterStudioWidget::render() {
         case 20: renderAnatomyExplorer(); break;
         case 21: renderValidationCameras(); break;
         case 22: renderSkeletalAnatomyEditor(); break;
-        case 23: renderDiagnostics(); break;
+        case 23: renderCardiopulmonaryEditor(); break;
+        case 24: renderDiagnostics(); break;
         default: renderDiagnostics(); break;
     }
 }
@@ -245,10 +248,10 @@ void HumanCharacterStudioWidget::renderOverview() {
     ImGui::Text("Surface groups: %u   Active domains: %u",
                 diag.surfaceGroupCount, diag.activeSdfDomainCount);
     ImGui::Text("GPU snapshot: %u bytes", diag.gpuUploadBytes);
-    ImGui::Text("Visualization: %s (mask 0x%X)",
+    ImGui::Text("Visualization: %s (mask 0x%llX)",
                 characterVisualizationModeDisplayName(
                     profile.visualizationMode),
-                diag.activeLayerMask);
+                static_cast<unsigned long long>(diag.activeLayerMask));
     ImGui::Text("Deformer version %llu   Updates %llu   Region rebuilds %llu",
                 static_cast<unsigned long long>(diag.deformerVersion),
                 static_cast<unsigned long long>(diag.deformerUpdateCount),
@@ -280,9 +283,10 @@ void HumanCharacterStudioWidget::renderVisualizationModes() {
         }
         ImGui::EndCombo();
     }
-    ImGui::TextDisabled("Layer mask 0x%X",
-                        characterVisualizationLayerMask(
-                            profile.visualizationMode));
+    ImGui::TextDisabled("Layer mask 0x%llX",
+                        static_cast<unsigned long long>(
+                            characterVisualizationLayerMask(
+                                profile.visualizationMode)));
     if (changedMask) controller_->commitAnatomyEdit(0);
     if (ImGui::SliderFloat("Anatomical Detail Level", &profile.anatomyDetail,
                            0.25f, 1.0f)) {
@@ -3320,6 +3324,102 @@ void HumanCharacterStudioWidget::renderValidationCameras() {
     }
 }
 
+void HumanCharacterStudioWidget::renderCardiopulmonaryEditor() {
+    CharacterAnatomyProfile& profile = controller_->editProfile();
+    CardiopulmonaryProfile& cp = profile.cardiopulmonary;
+    bool changed = false;
+    bool phaseChanged = false;
+    ImGui::TextDisabled("Task 14 cardiopulmonary system: heart/chambers, "
+                        "valves/conduction/coronaries, lungs/airways/alveoli, "
+                        "pulmonary and systemic circulation");
+    struct CpModeButton { const char* label; CharacterVisualizationMode mode; };
+    const CpModeButton buttons[] = {
+        {"Complete Cardiopulmonary", CharacterVisualizationMode::Cardiopulmonary},
+        {"Heart Only", CharacterVisualizationMode::HeartOnly},
+        {"Heart External", CharacterVisualizationMode::HeartExternal},
+        {"Heart Chambers", CharacterVisualizationMode::HeartChambers},
+        {"Heart Valves", CharacterVisualizationMode::HeartValves},
+        {"Heart Wall Layers", CharacterVisualizationMode::HeartLayers},
+        {"Conduction", CharacterVisualizationMode::HeartConduction},
+        {"Coronary Arteries", CharacterVisualizationMode::CoronaryArteries},
+        {"Coronary Veins", CharacterVisualizationMode::CoronaryVeins},
+        {"Coronary Circuit", CharacterVisualizationMode::CoronaryCirculation},
+        {"Pulmonary Circuit", CharacterVisualizationMode::PulmonaryCirculation},
+        {"Systemic Arteries", CharacterVisualizationMode::SystemicArteries},
+        {"Systemic Veins", CharacterVisualizationMode::SystemicVeins},
+        {"Lungs Only", CharacterVisualizationMode::LungsOnly},
+        {"Lung Lobes", CharacterVisualizationMode::LungLobes},
+        {"Bronchial Tree", CharacterVisualizationMode::BronchialTree},
+        {"Alveoli", CharacterVisualizationMode::AlveoliInspection},
+        {"Pleura / Pericardium", CharacterVisualizationMode::PleuraPericardium},
+        {"Cross-Section",
+         CharacterVisualizationMode::CardiopulmonaryCrossSection},
+        {"Circulation Flow", CharacterVisualizationMode::Circulation}};
+    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
+        if (ImGui::Button(buttons[i].label))
+            controller_->setVisualizationLayers(buttons[i].mode, 0u);
+        if (i + 1u < sizeof(buttons) / sizeof(buttons[0]) && (i % 4u) != 3u)
+            ImGui::SameLine();
+    }
+    ImGui::Separator();
+    ImGui::Text("Cardiac and respiratory mechanics");
+    changed |= ImGui::Checkbox("Cardiac Animation",
+                               &cp.cardiacAnimationEnabled);
+    changed |= ImGui::Checkbox("Respiratory Animation",
+                               &cp.respiratoryAnimationEnabled);
+    changed |= ImGui::Checkbox("Circulation Flow Markers",
+                               &cp.circulationFlowEnabled);
+    changed |= ImGui::SliderFloat("Heart Rate (Hz)",
+                                  &profile.heartbeatRateHz, 0.4f, 3.0f);
+    changed |= ImGui::SliderFloat("Breathing Rate (Hz)",
+                                  &profile.breathingRateHz, 0.05f, 1.0f);
+    phaseChanged |= ImGui::SliderFloat("Cardiac Phase",
+                                       &cp.cardiacPhaseOffset, 0.0f, 1.0f);
+    phaseChanged |= ImGui::SliderFloat("Respiratory Phase",
+                                       &cp.respiratoryPhaseOffset, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Cardiac Contraction",
+                                  &cp.cardiacContractionScale, 0.0f, 1.5f);
+    changed |= ImGui::SliderFloat("Respiratory Expansion",
+                                  &cp.respiratoryExpansionScale, 0.0f, 1.5f);
+    changed |= ImGui::SliderFloat("Valve Excursion",
+                                  &cp.valveExcursionScale, 0.0f, 1.5f);
+    changed |= ImGui::SliderFloat("Circulation Flow Speed",
+                                  &cp.flowSpeed, 0.05f, 4.0f);
+    changed |= ImGui::SliderFloat("Flow Marker Density",
+                                  &cp.flowPulseDensity, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Alveolar Detail LOD",
+                                  &cp.alveolarLod, 0.25f, 1.0f);
+    if (changed || phaseChanged) {
+        profile.sanitize();
+        controller_->commitAnatomyEdit(kAllCharacterRegionsMask);
+    }
+    ImGui::Separator();
+    ImGui::Text("Individual structure selection");
+    static const std::vector<CardiopulmonaryStructure> structures =
+        CardiopulmonaryCatalogue::createDefaultHuman();
+    const std::string current = profile.isolatedCardiopulmonaryStructure.empty()
+        ? std::string("None") : profile.isolatedCardiopulmonaryStructure;
+    if (ImGui::BeginCombo("Isolated Structure", current.c_str())) {
+        if (ImGui::Selectable("None",
+                              profile.isolatedCardiopulmonaryStructure.empty())) {
+            profile.isolatedCardiopulmonaryStructure.clear();
+            controller_->commitAnatomyEdit(0);
+        }
+        for (const CardiopulmonaryStructure& s : structures) {
+            if (ImGui::Selectable(s.displayName.c_str(),
+                                  profile.isolatedCardiopulmonaryStructure == s.id)) {
+                profile.isolatedCardiopulmonaryStructure = s.id;
+                controller_->commitAnatomyEdit(0);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled("%zu cardiopulmonary structures catalogued; "
+                        "layer checkboxes in Visualization Modes control each "
+                        "tissue independently.",
+                        structures.size());
+}
+
 void HumanCharacterStudioWidget::renderDiagnostics() {
     const CharacterDiagnostics& d = controller_->diagnostics();
     ImGui::Text("Configured: %s", d.configured ? "yes" : "no");
@@ -3359,8 +3459,9 @@ void HumanCharacterStudioWidget::renderDiagnostics() {
                 d.candidatePrimitiveAverage, d.bvhTraversalAverage);
     ImGui::Text("Avg SDF query: %.4f ms   Normal eval: %.4f ms",
                 d.sdfQueryAverageMs, d.normalEvaluationMs);
-    ImGui::TextDisabled("Visualization mode %u  active layer mask 0x%X",
-                        d.currentVisualizationMode, d.activeLayerMask);
+    ImGui::TextDisabled("Visualization mode %u  active layer mask 0x%llX",
+                        d.currentVisualizationMode,
+                        static_cast<unsigned long long>(d.activeLayerMask));
     ImGui::Separator();
     ImGui::Text("Primitives by tissue layer");
     for (size_t i = 0; i < kAnatomicalLayerCount; ++i) {

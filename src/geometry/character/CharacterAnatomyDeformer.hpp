@@ -68,14 +68,14 @@ public:
     // Layered SDF evaluation in character space (rest-walk metres, root at
     // pose root). Smooth union within a layer, hard min across layers.
     float evaluateSdf(const glm::vec3& point,
-                      uint32_t layerMask = kAllAnatomicalLayersMask) const;
+                      uint64_t layerMask = kAllAnatomicalLayersMask) const;
     float evaluateLayerSdf(const glm::vec3& point,
                            AnatomicalLayer layer) const;
     void evaluateLayerDistances(
         const glm::vec3& point,
         std::array<float, kAnatomicalLayerCount>& outDistances) const;
     bool evaluateNormal(const glm::vec3& point, glm::vec3& outNormal,
-                        uint32_t layerMask = kAllAnatomicalLayersMask) const;
+                        uint64_t layerMask = kAllAnatomicalLayersMask) const;
     static float conservativeStep(float approximateDistance, float errorBound,
                                   float lipschitzBound);
 

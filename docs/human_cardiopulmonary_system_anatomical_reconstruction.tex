@@ -1,0 +1,497 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Cardiopulmonary and Major Vascular System Anatomical Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Human Cardiopulmonary and Major Vascular System Anatomical Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Repository investigation and dependency status}
+\label{sec:investigation}
+
+Work started from the committed Task 13 state (\code{4ba18019}) and inspected
+the actual repository rather than relying on queued reports. The multilayer
+character already provided a calibrated 1.75\,m analytic-SDF skeleton,
+musculature (358 muscles), connective tissues (150 tendons, 282
+fascia/ligament structures), adipose/integumentary layers (49 layers after
+Task 13) and an animated combined-field GPU path. No prior heart, lung,
+airway, alveolar, coronary, pulmonary or systemic-vessel tissue system existed.
+The queued Tasks 02--10 skeletal reconstructions remain absent from this
+repository; the actual stylised calibration skeleton was retained and the
+untracked \fpath{docs/human_skeletal_anatomy_complete_audit.tex} was preserved
+untouched.
+
+\paragraph{Starting gaps addressed.}
+(i) No four-chamber heart, wall layers, pericardium, valves/chordae/papillary
+support, fibrous skeleton or cardiac conduction system existed;
+(ii) lungs were absent (only generic thoracic skin/fat/muscle);
+(iii) no tracheobronchial/alveolar hierarchy existed; (iv) no coronary,
+pulmonary or systemic vascular trees existed; (v) no cardiac/respiratory
+deterministic viscera mechanics existed; (vi) the layer mask was 32-bit and
+had reached 31 layers, so it was widened to 64-bit before appending 18
+cardiopulmonary/vascular layers; and (vii) no cardiopulmonary catalogue,
+connectivity validation, visualization modes, controls, tests or Maximum-mode
+captures existed.
+
+\section{Complete cardiopulmonary and vascular inventory}
+\label{sec:inventory}
+
+\subsection{Anatomical layers and materials}
+
+The layer enum now has \textbf{49} layers (previous 31 preserved, plus 18
+appended layers; all masks are \code{uint64\_t}):
+
+\begin{longtable}{p{4.0cm}p{4.8cm}p{5.5cm}}
+\toprule
+Layer enum & Stable key & Representation / material \\
+\midrule
+\code{TracheaBronchi} & \code{layer.airway.trachea_bronchi} & Trachea, carina, cartilaginous rings, main/lobar/segmental/subsegmental bronchi; \code{Bronchus} material. \\
+\code{Bronchioles} & \code{layer.airway.bronchioles} & Terminal and respiratory bronchioles; \code{Bronchiole} material. \\
+\code{Alveoli} & \code{layer.lung.alveoli} & Alveolar ducts, sacs, representative alveoli, septa and capillary loops; \code{Alveolus}/\code{Capillary} materials. \\
+\code{LungParenchyma} & \code{layer.lung.parenchyma} & Right upper/middle/lower and left upper/lower/lingular lobes plus pleural fissure plates; \code{LungParenchyma}/\code{Pleura} materials. \\
+\code{Pleura} & \code{layer.lung.pleura} & Hollow visceral pleural shells around each lobe. \\
+\code{HeartMyocardium} & \code{layer.heart.myocardium} & Outer chamber walls with carved cavities, septum, moderator band, trabeculae, pectinate muscles and papillary muscles; \code{Myocardium}. \\
+\code{HeartEndocardium} & \code{layer.heart.endocardium} & Four inner chamber casts/endocardial linings, auricles, atrial septum and fossa ovalis; \code{Endocardium}. \\
+\code{HeartEpicardium} & \code{layer.heart.epicardium} & Outer epicardial surface shell; \code{Epicardium}. \\
+\code{Pericardium} & \code{layer.heart.pericardium} & Fibrous outer sac and parietal serous sac with cavity cuts; \code{Pericardium}. \\
+\code{HeartValve} & \code{layer.heart.valve} & Tricuspid/pulmonary/mitral/aortic leaflets, annuli, fibrous skeleton, chordae tendineae; \code{HeartValve}. \\
+\code{HeartConduction} & \code{layer.heart.conduction} & SA/AV nodes, His bundle, right/left bundle branches and Purkinje arborization; \code{Conduction}. \\
+\code{CoronaryArtery} & \code{layer.vessel.coronary_artery} & LCA, LAD, circumflex, RCA, diagonal, marginal, septal, PDA and PLV; \code{CoronaryArtery}. \\
+\code{CoronaryVein} & \code{layer.vessel.coronary_vein} & Great/middle/small cardiac veins and coronary sinus; \code{CoronaryVein}. \\
+\code{PulmonaryArtery} & \code{layer.vessel.pulmonary_artery} & Pulmonary trunk, right/left pulmonary arteries, lobar branches, arterioles and alveolar capillaries; \code{PulmonaryArtery}/\code{Capillary}. \\
+\code{PulmonaryVein} & \code{layer.vessel.pulmonary_vein} & Venules and four pulmonary veins; \code{PulmonaryVein}. \\
+\code{SystemicArtery} & \code{layer.vessel.systemic_artery} & Aortic root/ascending/arch/thoracic/abdominal aorta, brachiocephalic, carotid, subclavian/axillary/brachial/radial/ulnar, celiac, SMA, renal, common/internal/external iliac, femoral, popliteal and tibial arteries. \\
+\code{SystemicVein} & \code{layer.vessel.systemic_vein} & SVC/IVC, brachiocephalic, internal/external jugular, subclavian, cephalic/basilic/brachial, azygos, hepatic, renal, common/internal/external iliac, femoral, popliteal and great saphenous veins. \\
+\code{CirculationFlow} & \code{layer.circulation.flow} & Animated circulation-flow pulse markers along representative pulmonary/aortic/caval routes. \\
+\bottomrule
+\end{longtable}
+
+Material styles were appended to the CPU/UI/SDF enum (values 35--53; 54
+total): \code{LungParenchyma}, \code{Bronchus}, \code{Bronchiole},
+\code{Alveolus}, \code{Pleura}, \code{Myocardium}, \code{Endocardium},
+\code{Epicardium}, \code{Pericardium}, \code{HeartValve},
+\code{Conduction}, \code{CoronaryArtery}, \code{CoronaryVein},
+\code{PulmonaryArtery}, \code{PulmonaryVein}, \code{SystemicArtery},
+\code{SystemicVein}, \code{Capillary} and \code{FlowMarker}. To keep the
+flat solid-shade SPIR-V below the RADV cold-compile crash limit and avoid
+reintroducing the driver segfault observed while extending
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl},
+\code{characterMaterialShaderStyle()} maps these CPU styles onto existing
+0--34 GPU palette/shading families when groups are packed (myocardium to
+muscle; endocardium, arteries, pulmonary veins and capillaries to gums;
+epicardium to visceral fat; pericardium to fascia; heart valves to teeth;
+conduction and flow markers to fat; veins and pulmonary artery to the blue
+shirt palette; bronchi/bronchioles to tendon; lung/alveoli to brain pink-tan;
+pleura to cartilage). The true CPU style is preserved in the packed group
+layer/style word and restored by the CPU mirror for exact attribution parity,
+while the flat shader SPIR-V stays byte-identical to the 1,591,668\,B baseline
+(below the 1,594,524\,B RADV cold-compile crash size).
+
+\subsection{Structure catalogue and connectivity}
+
+\code{CardiopulmonaryCatalogue::createDefaultHuman()} returns \textbf{216}
+identified structures with unique IDs, kinds, layer/region/bone/side/deep/
+wall-thickness metadata and explicit \code{parentId}, \code{inletId} and
+\code{outletId} references. \code{validate()} checks every ID and every
+connectivity reference. The catalogue covers:
+\begin{itemize}
+\item six heart chambers/auricles (RA/RV/LA/LV, right/left auricle);
+\item heart wall layers (endocardium, myocardium, epicardium), fibrous/serous
+  pericardium/cavity/visceral serous pericardium;
+\item tricuspid/pulmonary/mitral/aortic valves with annuli and interconnected
+  fibrous skeleton; interventricular/interatrial septum, fossa ovalis, crista
+  terminalis, moderator band, trabeculae, pectinate muscles, papillary
+  muscles and chordae;
+\item SA/AV nodes, AV bundle of His, right/left bundle branches and Purkinje
+  network;
+\item LCA, LAD, circumflex, diagonal, obtuse marginal, septal perforators,
+  RCA, PDA, PLV, great/middle/small cardiac veins and coronary sinus;
+\item right upper/middle/lower and left upper/lower/lingula lobes, right
+  horizontal/oblique and left oblique fissures;
+\item trachea, carina, right/left main bronchi, five lobar bronchi, 18
+  anatomically named bronchopulmonary segmental bronchi, five subsegmental
+  bronchi, ten terminal/respiratory bronchioles, alveolar ducts/sacs,
+  representative alveoli, alveolar septa and alveolar-capillary beds;
+\item pleural shells for each lobe;
+\item pulmonary trunk, right/left arteries, five lobar branches, arterioles,
+  alveolar capillaries, venules and four pulmonary veins;
+\item systemic aorta/arch/great-vessel branches, head-neck, upper-limb,
+  visceral, renal, pelvic and lower-limb arteries; SVC/IVC, jugular,
+  brachiocephalic, upper-limb, azygos, hepatic, renal, pelvic and lower-limb
+  veins with deep/superficial flags; systemic capillary beds.
+\end{itemize}
+
+The automated test verifies an explicit circulation chain from RA through the
+tricuspid valve and RV, pulmonary valve and trunk, pulmonary arteries,
+arterioles, alveolar capillaries and venules, pulmonary veins and LA, mitral
+valve and LV, aortic valve/root/ascending/arch/descending aorta, systemic
+iliac/femoral arteries and capillaries, femoral/external-iliac/common-iliac
+veins, IVC and back to the RA, as well as the trachea$\rightarrow$carina$\rightarrow$main/lobar/segmental$\rightarrow$bronchiole$\rightarrow$alveolar
+hierarchy.
+
+\section{Heart, pericardium, valves and conduction}
+\label{sec:heart}
+
+The heart is placed inside the middle mediastinum with its base superior and
+posterior and left ventricular apex directed inferiorly/left/anteriorly
+(+X, +Y, +Z convention; character left is +X). Four chamber wall masses are
+built as one smooth-unioned \code{HeartMyocardium} domain with four
+subtractive chamber-lumen cuts so the cavity/wall distinction is genuine SDF
+geometry rather than overlapping solid balloons. The left ventricular outer
+wall/cavity pair is substantially thicker than the right ventricular and
+atrial walls (catalogue wall thickness defaults 11\,mm LV, 4.5\,mm RV,
+3\,mm LA, 2\,mm RA), preserving the right/left heart differences. Separate
+endocardial casts/groups, auricles, interventricular and interatrial septa,
+fossa ovalis, crista terminalis, moderator band, trabeculae carneae,
+pectinate muscles and papillary muscles complete the four-chamber structure.
+
+The \code{HeartEpicardium} layer wraps the myocardial outer masses; the
+\code{Pericardium} layer builds a fibrous outer shell and a parietal serous
+shell, each with an internal cavity cut so the pericardial cavity is a real
+hollow space in the SDF. \code{HeartValve} geometry contains four annulus
+rings (eight capsule segments each), the central fibrous body, curved
+leaflets/cusps for tricuspid (3), mitral (2), aortic (3) and pulmonary (3),
+and chordae tendineae connecting papillary tips to AV leaflet margins. The
+conduction system has explicit SA/AV node ellipsoids, His bundle, right/left
+bundle branches and Purkinje arborization geometry.
+
+\paragraph{Coronary circulation.}
+The coronary arteries and veins follow curved heart-surface routes: LCA from
+the left aortic sinus to LAD and circumflex, diagonal/marginal/septal
+branches, RCA in the right atrioventricular groove to PDA/PLV, and the great,
+middle and small cardiac veins draining into the coronary sinus at the right
+atrium. The right-dominant coronary pattern is the documented default;
+variants are representable by editing the catalogue/geometry fields but are
+not procedurally randomised.
+
+\section{Lungs, airway hierarchy and alveoli}
+\label{sec:lungs}
+
+The right lung has three lobes (upper, middle, lower) separated by horizontal
+and oblique fissure plates; the left has upper and lower lobes plus a
+distinct lingula, with the oblique fissure and a narrower medial/anterior
+contour providing the cardiac notch. Fissures use thin \code{CurvedPlate}
+geometry; visceral pleura wraps each lobe as a thin hollow shell (outer lobe
+ellipsoid minus inner cut). All lung positions lie within the thoracic cage
+bounds and leave the mediastinum/heart space.
+
+The airway hierarchy starts with a sampled swept trachea descending from the
+neck (with six representative cartilaginous rings), a carina bulge, shorter/wider
+right and longer/more horizontal left main bronchi, five lobar bronchi, 18
+segmental branches to anatomically grounded lobe targets, five subsegmental
+bronchi, terminal and respiratory bronchioles, alveolar ducts, sacs and
+representative alveolar clusters. Alveolar geometry contains individual
+alveoli, thin septal plates and paired curved capillary segments at the
+alveolar-capillary interface. Alveolar detail is scaled by
+\code{cardiopulmonary.alveolarLod} (0.25--1.0), reducing emitted alveolar
+primitives for coarse LOD; the 49-layer/82-mode design keeps microscopic
+detail below pixel resolution without exploding GPU domains.
+
+\section{Pulmonary and systemic circulation}
+\label{sec:circulation}
+
+The pulmonary trunk leaves the pulmonary valve, bifurcates into right and left
+pulmonary arteries, gives lobar branches to each lobe, and continues as
+arteriolar/capillary/venular networks connected to four pulmonary veins that
+enter the posterior left atrium. The systemic arterial tree leaves the aortic
+root/ascending/arch and supplies brachiocephalic, right/left carotid and
+subclavian-axillary-brachial-radial/ulnar upper-limb routes, descending
+thoracic/abdominal aorta, celiac/SMA/renal visceral branches, common/internal/
+external iliac, femoral, popliteal and tibial lower-limb routes. The systemic
+venous tree returns through upper-limb cephalic/basilic/brachial and jugular
+veins to brachiocephalic/SVC, lower-limb great saphenous/femoral/popliteal
+and iliac veins to IVC, plus azygos, hepatic and renal drainage. Deep versus
+superficial identity is recorded in the catalogue.
+
+\paragraph{Circulation visualization.}
+A dedicated \code{Circulation} mode displays pulmonary arteries (blue),
+pulmonary veins (red), coronary arteries (red), coronary veins (blue),
+systemic arteries (red), systemic veins (blue) and animated
+\code{CirculationFlow} pulse markers. Pulses advance along representative
+pulmonary, aortic and caval routes as a deterministic function of cardiac
+phase and \code{flowSpeed}; marker count scales with \code{flowPulseDensity}.
+The colour convention is a visualization choice, not anatomical identity;
+these are directional demonstration pulses, not a CFD flow simulation.
+
+\section{Cardiac and respiratory mechanics}
+\label{sec:mechanics}
+
+\code{CardiopulmonaryProfile} (serialized under \code{cardiopulmonary} and
+included in \code{contentHash()}) provides animation enable flags, cardiac
+and respiratory phase offsets, contraction/expansion/valve-excursion scales,
+flow speed, flow-marker density and alveolar LOD. Rates reuse the existing
+serialized \code{heartbeatRateHz} and \code{breathingRateHz}. The builder
+computes deterministic smooth phase pulses:
+\begin{itemize}
+\item ventricular systole scales myocardial outer walls slightly while chamber
+  endocardial casts contract substantially (chamber-volume change), with
+  wall thickening implicit in the differential scale; atrial contraction is
+  phase-shifted earlier;
+\item AV valve leaflets open during relaxation/atrial filling and semilunar
+  cusps open during ventricular systole, with annulus/fibrous skeleton stable;
+\item inspiration expands lung lobes/pleurae within the rib cage, shifts the
+  heart slightly inferiorly and refreshes airway/alveolar positions; the
+  existing thoracic soft-tissue/rib expansion and diaphragm activation share
+  the same respiratory phase offset and enable flag, and the existing cardiac
+  soft-tissue/heartbeat modulation shares the cardiac phase offset and flag;
+\item circulation pulses advance along the vessel routes.
+\end{itemize}
+All positions/radii are deterministic for a given profile, rate, phase and
+time; articulated skeleton motion still applies through the owning bone
+deltas. This is a simplified kinematic/analytic model, not an
+electrophysiology or CFD/FEM solver.
+
+\section{Thoracic integration and SDF/rendering}
+\label{sec:sdf}
+
+Heart, pericardium, lungs, airways and great vessels share the thoracic
+coordinate frame and Chest bone, with the heart left-sided and the lung lobes
+fitting the thoracic bounds. Trachea/bronchi align at the carina; pulmonary
+arteries/veins enter at the hila; SVC/IVC/coronary sinus connect to the right
+atrium; pulmonary veins connect to the left atrium; the descending aorta runs
+posteriorly along the spine. Existing ribs/vertebrae/diaphragm/muscle/skin
+layers remain exact and untouched; the new viscera are separate layers and
+domains, so they do not alter default Complete skin rendering.
+
+All geometry uses analytic SDF primitives (ellipsoids, tapered capsules,
+swept superellipse tubes, curved plates, rounded boxes and subtractive
+ellipsoid cuts) through the shared CPU/GPU \code{CharacterSdfModel}; no
+Marching Cubes, QEF, Surface Nets, Dual Contouring or triangle mesh is used.
+Each new structure uses an explicit surface group
+(\code{kCardiopulmonaryBase=4000} + catalogue index, plus
+\code{kCirculationFlow=3900}) so smooth union occurs within a structure and
+hard minima isolate distinct structures/layers. GPU words retain the
+conservative Lipschitz cooked swept-tube/ellipsoid metrics and v2 skin
+sidecar layout. The visualization-only \code{CardiopulmonaryCrossSection}
+mode adds controller-side per-layer cutaways through the pericardium,
+epicardium, myocardium and selected lung lobes without changing the default
+field or builder primitive contract.
+
+\section{Visualization, controls and UI}
+\label{sec:ui}
+
+Twenty modes were appended to the 62-mode catalogue, for \textbf{82} total:
+\code{cardiopulmonary}, \code{heart-only}, \code{heart-external},
+\code{heart-chambers}, \code{heart-valves}, \code{heart-layers},
+\code{heart-conduction}, \code{coronary-arteries}, \code{coronary-veins},
+\code{coronary-circulation}, \code{pulmonary-circulation},
+\code{systemic-arteries}, \code{systemic-veins}, \code{lungs-only},
+\code{lung-lobes}, \code{bronchial-tree}, \code{alveoli},
+\code{pleura-pericardium}, \code{cardiopulmonary-cross-section} and
+\code{circulation}. Existing layer/region toggles cover all 49 layers.
+The Studio adds a dedicated \textbf{Cardiopulmonary} section with mode
+buttons, cardiac/respiratory/flow enable checkboxes, heart/breathing rate,
+phase, contraction/expansion/valve/flow/LOD sliders and an individual
+cardiopulmonary structure isolation combo (profile
+\code{isolatedCardiopulmonaryStructure}); headless capture overrides are
+\code{VULKAN_HUMAN_ANATOMY_CARDIAC_PHASE},
+\code{VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE},
+\code{VULKAN_HUMAN_ANATOMY_ALVEOLAR_LOD},
+\code{VULKAN_HUMAN_ANATOMY_FLOW_SPEED} and
+\code{VULKAN_HUMAN_ANATOMY_CARDIO_ISOLATE}.
+
+\section{Automated validation and measured CPU performance}
+\label{sec:validation}
+
+\code{tests/human_cardiopulmonary_system_test.cpp} (runner
+\code{scripts/test_human_cardiopulmonary_system.sh}) passes \textbf{39 checks,
+0 failures}: catalogue validation/connectivity and all required structures,
+wall-thickness/right-left differences, chamber/valve/conduction/coronary
+geometry, lobe/fissure/airway/alveolar geometry, pulmonary/systemic vessel
+geometry, thoracic containment/orientation, deterministic animation, chamber
+volume/valve/lung/flow response, alveolar LOD reduction, 49-layer/82-mode
+schema, profile serialization/hash, SDF style attribution parity in CPU and
+packed words, Lipschitz/CPU-GPU packed parity and the 4\,MiB budget.
+
+Measured CPU results from
+\fpath{logs/human-cardiopulmonary/human_cardiopulmonary_system_test.log}:
+\begin{itemize}
+\item full-body posed primitives: 3,681; cardiopulmonary/vascular subset: 378
+  (136 heart/conduction/coronary, 150 lung/pleura/airway/alveolar, 16
+  pulmonary artery/vein, 34 systemic arteries, 32 systemic veins, 10 flow
+  markers);
+\item cardiopulmonary packed SDF field: 9,338 vec4 = 149,408\,B;
+\item complete posed anatomy field: 86,123 vec4 = 1,377,968\,B (well within
+  the 262,144-vec4 / 4\,MiB capacity);
+\item full \code{buildAll}: 26.95\,ms in the final run (8.6--27.0\,ms across
+  repeated shared-host runs; host-clock sensitive); cardiopulmonary model
+  build 0.731\,ms; GPU word pack 0.055\,ms; deformer posed update
+  30.02\,ms; cardiopulmonary SDF query 19.6\,$\mu$s.
+\end{itemize}
+Existing suites were updated for the 49-layer/82-mode/4500-primitive expanded
+budget and re-run: \code{human_anatomy_test} 2,696 checks,
+\code{human_skeleton_cranial_anatomy_test} 610 checks,
+\code{human_muscular_system_test} 36 checks,
+\code{human_connective_tissue_test} 26 checks,
+\code{human_integumentary_system_test} 33 checks,
+\code{human_anatomy_validation_test} 1,147 checks and
+\code{human_character_test} 2,050 checks pass. The debug build has
+no new compiler warnings.
+
+\paragraph{GPU validation and measured performance.}
+Maximum-quality (\code{VULKAN_GRAPHICS_QUALITY=maximum}) headless Vulkan runs
+produced 100 PNG frames in 30 capture groups under
+\fpath{logs/human-cardiopulmonary/captures/} (all 1280x720, all exit code 0,
+zero Khronos validation errors, VUIDs or device-lost messages). All captures
+use the same custom 1.75\,m character, Maximum graphics preset, studio
+lighting and validation cameras. Across 71 logged Animation Studio
+\code{lastRender} samples the median was \textbf{3.35\,ms} (min 2.21\,ms,
+max 8.50\,ms; per-group medians 2.46--6.02\,ms); the simultaneous
+cardiac+respiratory+flow \code{combined_motion} group measured 3.93\,ms
+median and the complete \code{circulation} group 2.86\,ms median. Offline
+project render elapsed times (project save, render, PNG readback) had a
+3.06\,s median (1.58--20.48\,s including cold/first-run overhead). Device
+VRAM sampled from \fpath{/sys/class/drm/card1/device/mem_info_vram_used} on
+the first six groups rose from an 849--910\,MB desktop baseline to a
+4.10--4.15\,GB peak (median peak delta \textbf{3.25\,GB}); this is dominated
+by the engine's 1024$^2$ texture/material pools, while the packed character
+field is 1,377,968\,B plus the 3,392\,B skin sidecar (1,381,360\,B) and the
+cardiopulmonary subset is 9,338 vec4 = 149,408\,B. These are measured
+shared-host values, not GPU-vendor-profiler claims.
+
+\section{Visual evidence (actual Maximum-quality Vulkan renders)}
+\label{sec:evidence}
+
+The images below were produced by the real headless Vulkan Engine validation
+harness (not external substitutes) in Maximum graphics quality with the
+default/custom validation project; each group directory contains
+\code{frame_000000.png}.. for its ordered views, the saved project, manifest
+and full render/validation log.
+\begin{itemize}
+\item Complete cardiopulmonary/vascular system:
+  \fpath{logs/human-cardiopulmonary/captures/complete_cardiopulmonary/};
+\item Heart external/chambers/valves/wall layers/conduction:
+  \fpath{logs/human-cardiopulmonary/captures/heart_external/},
+  \fpath{logs/human-cardiopulmonary/captures/heart_chambers/},
+  \fpath{logs/human-cardiopulmonary/captures/heart_valves/},
+  \fpath{logs/human-cardiopulmonary/captures/heart_layers/},
+  \fpath{logs/human-cardiopulmonary/captures/heart_conduction/};
+\item Coronary arteries/veins/circulation:
+  \fpath{logs/human-cardiopulmonary/captures/coronary_arteries/},
+  \fpath{logs/human-cardiopulmonary/captures/coronary_veins/},
+  \fpath{logs/human-cardiopulmonary/captures/coronary_circulation/};
+\item Pulmonary circulation, systemic arteries, systemic veins and aortic
+  arch/great vessels:
+  \fpath{logs/human-cardiopulmonary/captures/pulmonary_circulation/},
+  \fpath{logs/human-cardiopulmonary/captures/systemic_arteries/},
+  \fpath{logs/human-cardiopulmonary/captures/systemic_veins/},
+  \fpath{logs/human-cardiopulmonary/captures/aortic_arch_great_vessels/};
+\item Lungs, lobes, bronchial tree, alveoli, pleura/pericardium:
+  \fpath{logs/human-cardiopulmonary/captures/lungs_only/},
+  \fpath{logs/human-cardiopulmonary/captures/lung_lobes/},
+  \fpath{logs/human-cardiopulmonary/captures/bronchial_tree/},
+  \fpath{logs/human-cardiopulmonary/captures/alveoli/},
+  \fpath{logs/human-cardiopulmonary/captures/pleura_pericardium/};
+\item Cross-section, circulation flow, cardiac cycle stages, inspiration/
+  expiration and combined heart+lung motion:
+  \fpath{logs/human-cardiopulmonary/captures/cross_section/},
+  \fpath{logs/human-cardiopulmonary/captures/circulation/},
+  \fpath{logs/human-cardiopulmonary/captures/cycle_diastole/},
+  \fpath{logs/human-cardiopulmonary/captures/cycle_systole/},
+  \fpath{logs/human-cardiopulmonary/captures/resp_expiration/},
+  \fpath{logs/human-cardiopulmonary/captures/resp_inspiration/},
+  \fpath{logs/human-cardiopulmonary/captures/combined_motion/};
+\item Isolated structures:
+  \fpath{logs/human-cardiopulmonary/captures/isolate_lv_chamber/},
+  \fpath{logs/human-cardiopulmonary/captures/isolate_right_upper_lobe/},
+  \fpath{logs/human-cardiopulmonary/captures/isolate_trachea/},
+  \fpath{logs/human-cardiopulmonary/captures/isolate_aorta_arch/},
+  \fpath{logs/human-cardiopulmonary/captures/isolate_lad/}.
+\end{itemize}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/complete_cardiopulmonary/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/heart_external/frame_000002.png}
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/lung_lobes/frame_000003.png}
+\caption{Maximum-quality Vulkan renders: complete cardiopulmonary system
+(front), heart external surface (chest close-up) and bilateral lung lobes
+(chest close-up).}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/heart_chambers/frame_000003.png}
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/coronary_arteries/frame_000003.png}
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/bronchial_tree/frame_000003.png}
+\caption{Four-chamber endocardial view (red chambers and white valves in
+chest close-up), coronary artery tree and tracheobronchial hierarchy.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/cross_section/frame_000003.png}
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/circulation/frame_000004.png}
+\includegraphics[width=0.32\textwidth]{logs/human-cardiopulmonary/captures/alveoli/frame_000002.png}
+\caption{Cardiopulmonary cross-section cutaway, circulation flow view with
+red/blue pulmonary and systemic vessels and representative alveolar clusters
+with capillaries.}
+\end{figure}
+
+\section{Anatomical quality matrix and honest limitations}
+\label{sec:quality}
+
+\begin{tabularx}{\textwidth}{Y l Y}
+\toprule
+Requirement & Status & Evidence / limitation \\
+\midrule
+Four-chamber heart & Implemented & Separate RA/RV/LA/LV endocardial casts, auricles, cut ventricular walls, septa, papillary/chordae, wall layers. \\
+Wall layers/pericardium & Implemented & Endocardium, myocardium, epicardium, fibrous/parietal serous pericardium with cavity cuts; layer-isolated modes. \\
+Valves/support/conduction & Implemented & Tricuspid/pulmonary/mitral/aortic leaflets/cusps, annuli, fibrous skeleton, chordae, papillary attachment; SA/AV/His/bundles/Purkinje. \\
+Lungs/airways/alveoli & Implemented & Right 3 lobes, left 2+lingula, fissures, pleura shells; trachea/carina/main/lobar/segmental/subsegmental bronchi, bronchioles, ducts/sacs/alveoli/septa/capillary loops with LOD. \\
+Pulmonary/systemic vessels & Implemented & Trunk/arteries/lobes/arterioles/capillaries/venules/veins; aorta/arch/great vessels/limb/visceral/renal/pelvic arteries and caval/jugular/limb/azygos/hepatic/renal veins catalogued and rebuilt as connected SDF tubes. \\
+Coronary circulation & Implemented & LCA/LAD/circumflex/RCA branches and great/middle/small veins + sinus; right-dominant default, variants via catalogue edits. \\
+Cardiac/respiratory motion & Implemented simplified & Deterministic phase-scaled myocardial/chamber contraction, valve leaflet opening, lung expansion and flow pulses; not electrophysiology/CFD/FEM. \\
+SDF/CPU-GPU & Preserved & Analytic primitives with conservative Lipschitz, 4\,MiB packed field, CPU/GPU packed parity; no mesh extraction. \\
+Visualization/tests & Implemented & 20 new modes (82 total), UI controls, 39 new checks, existing suites re-run and Maximum-mode captures. \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Honest limitations.}
+(1) The body remains the calibrated stylised 1.75\,m analytic-SDF skeleton
+(the queued skeletal Tasks 02--10 were not implemented); cardiopulmonary
+structures conform to that actual rib cage and soft-tissue model. (2) Heart
+and lung geometry are landmark-derived analytic SDF approximations, not
+patient CT/MRI reconstructions; individual small branches/capillaries are
+representative rather than exhaustive. (3) Cardiac/respiratory mechanics are
+deterministic kinematic phase scaling, not coupled electromechanical,
+respiratory-pressure or CFD simulation; pleural motion follows the shared
+visceral expansion rather than a separate friction/sliding solver, and
+diaphragm/rib motion is the existing torso breathing deformation aligned to
+the same phase. (4) Coronary and vascular variants
+are not procedurally randomised; explicitly edited catalogue routes are
+required to change dominance. (5) The cross-section mode's cutaway is a
+visualization-only controller operation and excludes many systemic vessels
+for responsiveness; it does not alter the complete system field. (6) The
+complete model uses 86,123 of 262,144 vec4 words (1.38\,MB / 4\,MiB).
+
+\end{document}

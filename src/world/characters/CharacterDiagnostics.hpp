@@ -43,7 +43,7 @@ struct CharacterDiagnostics {
     uint64_t deformerTotalRegionRebuilds = 0;
     uint32_t lastRebuiltRegionCount = 0;
     uint32_t currentVisualizationMode = 0;
-    uint32_t activeLayerMask = 0;
+    uint64_t activeLayerMask = 0;
     // Biomechanics diagnostics.
     float lastDeformerUpdateMs = 0.0f;
     float lastRegionBuildMs = 0.0f;

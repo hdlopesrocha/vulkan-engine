@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 62,
+              kCharacterVisualizationModeCount == 82,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
@@ -1784,8 +1784,8 @@ void testBuilderBudgetsParityAndPerformance() {
     const auto primsAgain = CharacterAnatomyBuilder::buildAll(sk, profile);
     check(samePrimitives(prims, primsAgain),
           "complete anatomy build is deterministic");
-    check(prims.size() < 3500 && prims.size() > 1500,
-          "complete primitive collection stays within 3500-primitive budget (" +
+    check(prims.size() < 4500 && prims.size() > 1500,
+          "complete primitive collection stays within 4500-primitive budget (" +
               std::to_string(prims.size()) + ")");
     bool allFinite = true;
     for (const auto& p : prims)

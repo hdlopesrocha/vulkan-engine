@@ -42,12 +42,12 @@ public:
     // Combined field evaluation. layerMask restricts which tissue-layer
     // domains contribute (hard minimum across selected layers).
     float evaluate(const glm::vec3& point,
-                   uint32_t layerMask = kAllAnatomicalLayersMask,
+                   uint64_t layerMask = kAllAnatomicalLayersMask,
                    CharacterSdfQueryStats* stats = nullptr) const;
     float evaluateLayer(const glm::vec3& point, AnatomicalLayer layer,
                         CharacterSdfQueryStats* stats = nullptr) const;
     float evaluateWithLayerAndStyle(const glm::vec3& point,
-                                    uint32_t layerMask,
+                                    uint64_t layerMask,
                                     AnatomicalLayer& outLayer,
                                     CharacterMaterialStyle& outStyle,
                                     uint32_t& outSurfaceGroup,
@@ -56,7 +56,7 @@ public:
         const glm::vec3& point,
         std::array<float, kAnatomicalLayerCount>& outDistances) const;
     bool evaluateNormal(const glm::vec3& point, glm::vec3& outNormal,
-                        uint32_t layerMask = kAllAnatomicalLayersMask,
+                        uint64_t layerMask = kAllAnatomicalLayersMask,
                         float epsilon = 0.0005f,
                         CharacterSdfQueryStats* stats = nullptr) const;
 
@@ -69,7 +69,7 @@ public:
     static float evaluatePackedWords(
         const std::vector<glm::vec4>& words,
         const CharacterSdfPackedField& field, const glm::vec3& point,
-        uint32_t layerMask, CharacterMaterialStyle* outStyle = nullptr,
+        uint64_t layerMask, CharacterMaterialStyle* outStyle = nullptr,
         AnatomicalLayer* outLayer = nullptr,
         uint32_t* outSurfaceGroup = nullptr);
 

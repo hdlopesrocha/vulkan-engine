@@ -5987,7 +5987,7 @@ static void testFacialAnatomyUpgrade() {
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();
     base.microMotionEnabled = false;
     const auto allPrims = CharacterAnatomyBuilder::buildAll(skeleton, base);
-    check(!allPrims.empty() && allPrims.size() < 3600,
+    check(!allPrims.empty() && allPrims.size() < 4500,
           "facial anatomy builds a bounded analytic primitive set");
     bool allFinite = true;
     for (const CharacterPrimitive& p : allPrims) {
@@ -6514,7 +6514,7 @@ static void testFacialAnatomyUpgrade() {
               "the shell");
     }
     int totalCuts = countWhere(allPrims, [](const CharacterPrimitive& p) {
-        return p.subtractive;
+        return p.subtractive && p.layer == AnatomicalLayer::SkinEpidermis;
     });
     check(totalCuts == 7,
           "all facial CSG recess cuts fit the compact 8-cut GPU budget");
@@ -6534,13 +6534,14 @@ static void testFacialAnatomyUpgrade() {
             const uint32_t packed = static_cast<uint32_t>(meta.w + 0.5f);
             const uint32_t cutStart = packed >> 8u;
             const uint32_t cutCount = packed & 0xffu;
-            if (cutCount == static_cast<uint32_t>(totalCuts)) {
-                packedCutMeta = true;
+            if (cutCount > 0u) {
+                if (cutCount == static_cast<uint32_t>(totalCuts))
+                    packedCutMeta = true;
                 if (cutStart + cutCount > packedField.primitiveCount ||
                     cutStart * 7u + cutCount * 7u >
                         gpuWords.size() - packedField.sweepOffset)
                     cutRangeValid = false;
-            } else if (cutStart != 0u || cutCount != 0u) {
+            } else if (cutStart != 0u) {
                 cutRangeValid = false;
             }
         }

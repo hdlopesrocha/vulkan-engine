@@ -6,7 +6,7 @@
 
 namespace {
 
-constexpr uint32_t kSurfaceMask =
+constexpr uint64_t kSurfaceMask =
     anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
     anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
     anatomicalLayerBit(AnatomicalLayer::Eye) |
@@ -15,7 +15,7 @@ constexpr uint32_t kSurfaceMask =
     anatomicalLayerBit(AnatomicalLayer::Nails) |
     anatomicalLayerBit(AnatomicalLayer::HairClothing);
 
-constexpr uint32_t kFacialMask =
+constexpr uint64_t kFacialMask =
     anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
     anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
     anatomicalLayerBit(AnatomicalLayer::FacialFatCartilage) |
@@ -24,7 +24,7 @@ constexpr uint32_t kFacialMask =
     anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
     anatomicalLayerBit(AnatomicalLayer::Nails);
 
-constexpr uint32_t kDentalMask =
+constexpr uint64_t kDentalMask =
     anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
     anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
     anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
@@ -33,7 +33,7 @@ constexpr uint32_t kDentalMask =
     anatomicalLayerBit(AnatomicalLayer::TeethGums) |
     anatomicalLayerBit(AnatomicalLayer::Bone);
 
-constexpr uint32_t kExtremityMask = kSurfaceMask |
+constexpr uint64_t kExtremityMask = kSurfaceMask |
     anatomicalLayerBit(AnatomicalLayer::Muscle) |
     anatomicalLayerBit(AnatomicalLayer::Tendon) |
     anatomicalLayerBit(AnatomicalLayer::Bone) |
@@ -146,6 +146,31 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
             return "skin-only";
         case CharacterVisualizationMode::SkinCrossSection:
             return "skin-cross-section";
+        case CharacterVisualizationMode::Cardiopulmonary:
+            return "cardiopulmonary";
+        case CharacterVisualizationMode::HeartOnly: return "heart-only";
+        case CharacterVisualizationMode::HeartExternal: return "heart-external";
+        case CharacterVisualizationMode::HeartChambers: return "heart-chambers";
+        case CharacterVisualizationMode::HeartValves: return "heart-valves";
+        case CharacterVisualizationMode::HeartLayers: return "heart-layers";
+        case CharacterVisualizationMode::HeartConduction: return "heart-conduction";
+        case CharacterVisualizationMode::CoronaryArteries: return "coronary-arteries";
+        case CharacterVisualizationMode::CoronaryVeins: return "coronary-veins";
+        case CharacterVisualizationMode::CoronaryCirculation:
+            return "coronary-circulation";
+        case CharacterVisualizationMode::PulmonaryCirculation:
+            return "pulmonary-circulation";
+        case CharacterVisualizationMode::SystemicArteries: return "systemic-arteries";
+        case CharacterVisualizationMode::SystemicVeins: return "systemic-veins";
+        case CharacterVisualizationMode::LungsOnly: return "lungs-only";
+        case CharacterVisualizationMode::LungLobes: return "lung-lobes";
+        case CharacterVisualizationMode::BronchialTree: return "bronchial-tree";
+        case CharacterVisualizationMode::AlveoliInspection: return "alveoli";
+        case CharacterVisualizationMode::PleuraPericardium:
+            return "pleura-pericardium";
+        case CharacterVisualizationMode::CardiopulmonaryCrossSection:
+            return "cardiopulmonary-cross-section";
+        case CharacterVisualizationMode::Circulation: return "circulation";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -257,6 +282,34 @@ const char* characterVisualizationModeDisplayName(
             return "Skin Only";
         case CharacterVisualizationMode::SkinCrossSection:
             return "Skin and Adipose Cross-Section";
+        case CharacterVisualizationMode::Cardiopulmonary:
+            return "Complete Cardiopulmonary";
+        case CharacterVisualizationMode::HeartOnly: return "Heart Only";
+        case CharacterVisualizationMode::HeartExternal: return "Heart External Surface";
+        case CharacterVisualizationMode::HeartChambers: return "Heart Chambers";
+        case CharacterVisualizationMode::HeartValves: return "Heart Valves";
+        case CharacterVisualizationMode::HeartLayers: return "Heart Wall Layers";
+        case CharacterVisualizationMode::HeartConduction: return "Cardiac Conduction";
+        case CharacterVisualizationMode::CoronaryArteries: return "Coronary Arteries";
+        case CharacterVisualizationMode::CoronaryVeins: return "Coronary Veins";
+        case CharacterVisualizationMode::CoronaryCirculation:
+            return "Coronary Circulation";
+        case CharacterVisualizationMode::PulmonaryCirculation:
+            return "Pulmonary Circulation";
+        case CharacterVisualizationMode::SystemicArteries:
+            return "Systemic Arteries";
+        case CharacterVisualizationMode::SystemicVeins: return "Systemic Veins";
+        case CharacterVisualizationMode::LungsOnly: return "Lungs Only";
+        case CharacterVisualizationMode::LungLobes: return "Lung Lobes and Fissures";
+        case CharacterVisualizationMode::BronchialTree: return "Bronchial Tree";
+        case CharacterVisualizationMode::AlveoliInspection:
+            return "Alveoli and Capillaries";
+        case CharacterVisualizationMode::PleuraPericardium:
+            return "Pleura and Pericardium";
+        case CharacterVisualizationMode::CardiopulmonaryCrossSection:
+            return "Cardiopulmonary Cross-Section";
+        case CharacterVisualizationMode::Circulation:
+            return "Circulation Flow";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -275,7 +328,7 @@ bool characterVisualizationModeFromKey(const char* key,
     return false;
 }
 
-uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
+uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
     switch (mode) {
         case CharacterVisualizationMode::Complete:
         case CharacterVisualizationMode::Sdf:
@@ -448,6 +501,102 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
                    anatomicalLayerBit(AnatomicalLayer::SubcutaneousFat) |
                    anatomicalLayerBit(AnatomicalLayer::DeepSubcutaneousFat) |
                    anatomicalLayerBit(AnatomicalLayer::AdiposeSeptum);
+        case CharacterVisualizationMode::Cardiopulmonary:
+            return anatomicalLayerBit(AnatomicalLayer::TracheaBronchi) |
+                   anatomicalLayerBit(AnatomicalLayer::Bronchioles) |
+                   anatomicalLayerBit(AnatomicalLayer::Alveoli) |
+                   anatomicalLayerBit(AnatomicalLayer::LungParenchyma) |
+                   anatomicalLayerBit(AnatomicalLayer::Pleura) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartMyocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEndocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium) |
+                   anatomicalLayerBit(AnatomicalLayer::Pericardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartValve) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartConduction) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryVein) |
+                   anatomicalLayerBit(AnatomicalLayer::PulmonaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::PulmonaryVein) |
+                   anatomicalLayerBit(AnatomicalLayer::SystemicArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::SystemicVein);
+        case CharacterVisualizationMode::HeartOnly:
+            return anatomicalLayerBit(AnatomicalLayer::HeartMyocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEndocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium) |
+                   anatomicalLayerBit(AnatomicalLayer::Pericardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartValve) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartConduction) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryVein);
+        case CharacterVisualizationMode::HeartExternal:
+            return anatomicalLayerBit(AnatomicalLayer::HeartMyocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryVein);
+        case CharacterVisualizationMode::HeartChambers:
+            return anatomicalLayerBit(AnatomicalLayer::HeartEndocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartValve);
+        case CharacterVisualizationMode::HeartValves:
+            return anatomicalLayerBit(AnatomicalLayer::HeartValve);
+        case CharacterVisualizationMode::HeartLayers:
+            return anatomicalLayerBit(AnatomicalLayer::HeartEndocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartMyocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium);
+        case CharacterVisualizationMode::HeartConduction:
+            return anatomicalLayerBit(AnatomicalLayer::HeartConduction);
+        case CharacterVisualizationMode::CoronaryArteries:
+            return anatomicalLayerBit(AnatomicalLayer::CoronaryArtery);
+        case CharacterVisualizationMode::CoronaryVeins:
+            return anatomicalLayerBit(AnatomicalLayer::CoronaryVein);
+        case CharacterVisualizationMode::CoronaryCirculation:
+            return anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryVein);
+        case CharacterVisualizationMode::PulmonaryCirculation:
+            return anatomicalLayerBit(AnatomicalLayer::PulmonaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::PulmonaryVein) |
+                   anatomicalLayerBit(AnatomicalLayer::Alveoli);
+        case CharacterVisualizationMode::SystemicArteries:
+            return anatomicalLayerBit(AnatomicalLayer::SystemicArtery);
+        case CharacterVisualizationMode::SystemicVeins:
+            return anatomicalLayerBit(AnatomicalLayer::SystemicVein);
+        case CharacterVisualizationMode::LungsOnly:
+            return anatomicalLayerBit(AnatomicalLayer::LungParenchyma) |
+                   anatomicalLayerBit(AnatomicalLayer::Pleura);
+        case CharacterVisualizationMode::LungLobes:
+            return anatomicalLayerBit(AnatomicalLayer::LungParenchyma);
+        case CharacterVisualizationMode::BronchialTree:
+            return anatomicalLayerBit(AnatomicalLayer::TracheaBronchi) |
+                   anatomicalLayerBit(AnatomicalLayer::Bronchioles);
+        case CharacterVisualizationMode::AlveoliInspection:
+            return anatomicalLayerBit(AnatomicalLayer::Alveoli);
+        case CharacterVisualizationMode::PleuraPericardium:
+            return anatomicalLayerBit(AnatomicalLayer::Pleura) |
+                   anatomicalLayerBit(AnatomicalLayer::Pericardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium);
+        case CharacterVisualizationMode::CardiopulmonaryCrossSection:
+            return anatomicalLayerBit(AnatomicalLayer::TracheaBronchi) |
+                   anatomicalLayerBit(AnatomicalLayer::Bronchioles) |
+                   anatomicalLayerBit(AnatomicalLayer::Alveoli) |
+                   anatomicalLayerBit(AnatomicalLayer::LungParenchyma) |
+                   anatomicalLayerBit(AnatomicalLayer::Pleura) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartMyocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEndocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium) |
+                   anatomicalLayerBit(AnatomicalLayer::Pericardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartValve) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartConduction) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryVein) |
+                   anatomicalLayerBit(AnatomicalLayer::PulmonaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::PulmonaryVein);
+        case CharacterVisualizationMode::Circulation:
+            return anatomicalLayerBit(AnatomicalLayer::PulmonaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::PulmonaryVein) |
+                   anatomicalLayerBit(AnatomicalLayer::SystemicArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::SystemicVein) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
+                   anatomicalLayerBit(AnatomicalLayer::CoronaryVein) |
+                   anatomicalLayerBit(AnatomicalLayer::CirculationFlow);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;

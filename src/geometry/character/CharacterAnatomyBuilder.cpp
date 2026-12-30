@@ -20,6 +20,7 @@
 #include "src/core/character/CharacterBoneId.hpp"
 #include "src/core/character/CharacterMuscleActivationSolver.hpp"
 #include "src/core/character/AdiposeCompartmentCatalogue.hpp"
+#include "src/core/character/CardiopulmonaryCatalogue.hpp"
 #include "src/core/character/SkinAppendageCatalogue.hpp"
 #include "src/core/character/CharacterNailFrame.hpp"
 #include "src/core/character/FacialLandmarks.hpp"
@@ -701,16 +702,25 @@ public:
         const float motion = profile.microMotionEnabled ? 1.0f : 0.0f;
         if (breathingIn >= 0.0f) {
             breathingValue = clamp01(breathingIn);
-        } else {
-            const float phase = 2.0f * kPi * profile.breathingRateHz * time;
+        } else if (profile.cardiopulmonary.respiratoryAnimationEnabled) {
+            const float phase = 2.0f * kPi *
+                (profile.breathingRateHz * time +
+                 profile.cardiopulmonary.respiratoryPhaseOffset);
             breathingValue = motion * (0.5f - 0.5f * std::cos(phase)) *
                              clamp01(profile.breathingAmplitude);
+        } else {
+            breathingValue = 0.0f;
         }
-        const float heartPhase =
-            2.0f * kPi * profile.heartbeatRateHz * time;
-        heartbeatValue = motion *
-                         (0.5f + 0.5f * std::sin(heartPhase)) *
-                         std::clamp(profile.heartbeatAmplitude, 0.0f, 1.0f);
+        if (profile.cardiopulmonary.cardiacAnimationEnabled) {
+            const float heartPhase = 2.0f * kPi *
+                (profile.heartbeatRateHz * time +
+                 profile.cardiopulmonary.cardiacPhaseOffset);
+            heartbeatValue = motion *
+                             (0.5f + 0.5f * std::sin(heartPhase)) *
+                             std::clamp(profile.heartbeatAmplitude, 0.0f, 1.0f);
+        } else {
+            heartbeatValue = 0.0f;
+        }
     }
 
     std::vector<CharacterPrimitive> run() {
@@ -729,6 +739,7 @@ public:
         buildStaticNailsLayer();
         buildStaticSkinAppendages();
         buildStaticHairLayer();
+        buildCardiopulmonarySystem();
         // Resting Skeleton->Muscle->Fat->Dermis->Epidermis adaptation:
         // displace the body skin envelope outward over the actual superficial
         // muscle bellies before the static primitives are baked into posed
@@ -3030,6 +3041,1351 @@ private:
         }
     }
 
+    // ── Task 14 cardiopulmonary / major-vascular system ─────────────────
+    void buildCardiopulmonarySystem() {
+        static const std::vector<CardiopulmonaryStructure> structures =
+            CardiopulmonaryCatalogue::createDefaultHuman();
+        const CardiopulmonaryProfile& cp = profile.cardiopulmonary;
+        const auto wrap = [](float v) {
+            float f = v - std::floor(v);
+            return f < 0.0f ? f + 1.0f : f;
+        };
+        const auto pulse = [&](float p) {
+            return 0.5f - 0.5f * std::cos(2.0f * kPi * p);
+        };
+        const float cardiacPhase = wrap(
+            timeSeconds * profile.heartbeatRateHz + cp.cardiacPhaseOffset);
+        const float respiratoryPhase = wrap(
+            timeSeconds * profile.breathingRateHz + cp.respiratoryPhaseOffset);
+        const float contractionScale = std::clamp(
+            cp.cardiacContractionScale, 0.0f, 1.5f);
+        const float expansionScale = std::clamp(
+            cp.respiratoryExpansionScale, 0.0f, 1.5f);
+        const float systole = cp.cardiacAnimationEnabled
+            ? pulse(cardiacPhase) * contractionScale : 0.0f;
+        const float atrialSystole = cp.cardiacAnimationEnabled
+            ? pulse(wrap(cardiacPhase + 0.35f)) * contractionScale : 0.0f;
+        const float inspiration = cp.respiratoryAnimationEnabled
+            ? pulse(respiratoryPhase) * expansionScale : 0.0f;
+        const float lungScale = 1.0f + 0.060f * inspiration;
+        const float heartVerticalShift = -0.0035f * inspiration;
+        const float myocardiumScale = 1.0f - 0.055f * systole;
+        const float chamberScale = 1.0f - 0.220f * systole;
+        const float atrialScale = 1.0f - 0.160f * atrialSystole;
+        const float avOpen = std::clamp(
+            0.55f + 0.45f * std::cos(2.0f * kPi * cardiacPhase) -
+                0.30f * systole, 0.10f, 1.0f);
+        const float slOpen = std::clamp(systole * 1.25f, 0.08f, 1.0f);
+        const float valveAmp = std::clamp(cp.valveExcursionScale, 0.0f, 1.5f);
+
+        const auto groupFor = [&](const char* id) -> uint32_t {
+            const int index = CardiopulmonaryCatalogue::indexOf(structures, id);
+            return index >= 0
+                ? CharacterSurfaceGroupId::kCardiopulmonaryBase +
+                      static_cast<uint32_t>(index)
+                : CharacterSurfaceGroupId::kCardiopulmonaryBase;
+        };
+        const auto addCp = [&](CharacterPrimitive p, const char* id) {
+            p.surfaceGroup = groupFor(id);
+            addRuntimeCardiopulmonaryPrimitive(p);
+        };
+        const auto ellipsoid = [&](const glm::vec3& c, const glm::vec3& r,
+                                   CharacterMaterialStyle style,
+                                   AnatomicalLayer layer, CharacterRegion region,
+                                   CharacterBoneId bone,
+                                   const glm::quat& rot = glm::quat(1, 0, 0, 0),
+                                   float blend = 0.0015f) {
+            return ellipsoidPrimitive(c, r, style, layer, region, bone, rot,
+                                      blend);
+        };
+        const auto capsule = [&](const glm::vec3& a, const glm::vec3& b,
+                                 float ra, float rb,
+                                 CharacterMaterialStyle style,
+                                 AnatomicalLayer layer, CharacterRegion region,
+                                 CharacterBoneId bone, float blend = 0.0012f) {
+            return capsulePrimitive(a, b, ra, rb, style, layer, region, bone,
+                                    blend);
+        };
+        const auto plate = [&](const glm::vec3& c, float hw, float hl, float ht,
+                               const glm::vec2& curv, const glm::quat& rot,
+                               CharacterMaterialStyle style,
+                               AnatomicalLayer layer, CharacterRegion region,
+                               CharacterBoneId bone, float blend = 0.0008f) {
+            return curvedPlatePrimitive(c, hw, hl, ht, curv, rot, style, layer,
+                                        region, bone, blend);
+        };
+        const auto sweep = [&](const std::vector<glm::vec3>& control,
+                               float ra, float rb,
+                               CharacterMaterialStyle style,
+                               AnatomicalLayer layer, CharacterRegion region,
+                               CharacterBoneId bone, float blend = 0.0015f,
+                               int subdiv = 7) {
+            std::vector<glm::vec3> pts = resamplePath(control, subdiv);
+            if (pts.size() < 2u) {
+                return capsulePrimitive(control.empty() ? glm::vec3(0.0f)
+                                                        : control.front(),
+                    control.size() < 2u ? glm::vec3(0.0f) : control[1],
+                    ra, rb, style, layer, region, bone, blend);
+            }
+            std::vector<CharacterSweepSample> samples;
+            samples.reserve(pts.size());
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const float t = pts.size() > 1u
+                    ? static_cast<float>(i) / static_cast<float>(pts.size() - 1u)
+                    : 0.0f;
+                const float taper = 1.0f + 0.10f * std::sin(t * kPi);
+                CharacterSweepSample sm;
+                sm.position = pts[i];
+                const glm::vec3 prev = pts[i > 0 ? i - 1u : i];
+                const glm::vec3 next = pts[i + 1u < pts.size() ? i + 1u : i];
+                glm::vec3 tangent = next - prev;
+                if (glm::length(tangent) < 1.0e-5f)
+                    tangent = glm::vec3(0.0f, 1.0f, 0.0f);
+                tangent = glm::normalize(tangent);
+                glm::vec3 up(0.0f, 0.0f, 1.0f);
+                if (std::abs(glm::dot(up, tangent)) > 0.92f)
+                    up = glm::vec3(0.0f, 1.0f, 0.0f);
+                up -= tangent * glm::dot(up, tangent);
+                sm.normal = glm::normalize(up);
+                sm.radii = glm::vec2(std::max(ra * taper, 0.0005f),
+                                     std::max(rb * taper, 0.0005f));
+                samples.push_back(sm);
+            }
+            return sweptTubePrimitive(std::move(samples), style, layer, region,
+                                      bone, blend, 2.15f, 1.0f);
+        };
+
+        // ── Lungs: lobes, surfaces and fissures ────────────────────────
+        struct LobeSpec {
+            const char* id;
+            glm::vec3 center;
+            glm::vec3 radii;
+            bool left;
+        };
+        const LobeSpec lobes[] = {
+            {"lung.right.upper", {-0.064f, 1.365f, -0.004f},
+             {0.050f, 0.072f, 0.060f}, false},
+            {"lung.right.middle", {-0.066f, 1.265f, 0.020f},
+             {0.044f, 0.043f, 0.050f}, false},
+            {"lung.right.lower", {-0.060f, 1.205f, -0.020f},
+             {0.050f, 0.070f, 0.058f}, false},
+            {"lung.left.upper", {0.071f, 1.360f, -0.006f},
+             {0.044f, 0.073f, 0.054f}, true},
+            {"lung.left.lower", {0.068f, 1.215f, -0.018f},
+             {0.045f, 0.068f, 0.054f}, true},
+            {"lung.left.lingula", {0.052f, 1.248f, 0.040f},
+             {0.025f, 0.032f, 0.024f}, true},
+        };
+        for (const LobeSpec& lobe : lobes) {
+            glm::vec3 c = lobe.center;
+            const float lyr = lobe.id[5] == 'l' ? lungScale : 1.0f;
+            glm::vec3 r = lobe.radii * lyr;
+            if (lobe.left) {
+                // Slight left-lung cardiac notch indentation.
+                if (std::string(lobe.id) == "lung.left.upper") {
+                    c.x += 0.004f * (1.0f - 0.25f * systole);
+                }
+            }
+            c.y += heartVerticalShift * 0.5f;
+            addCp(ellipsoid(c, r, CharacterMaterialStyle::LungParenchyma,
+                            AnatomicalLayer::LungParenchyma,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.012f),
+                  lobe.id);
+        }
+        // Thin visceral pleura shells around each lobe (outer minus inner).
+        for (const LobeSpec& lobe : lobes) {
+            const std::string pleuraId = std::string("pleura.") +
+                (lobe.left
+                     ? (std::string(lobe.id) == "lung.left.lingula"
+                            ? "left.upper" : (lobe.id[8] == 'u' ? "left.upper" : "left.lower"))
+                     : (std::string(lobe.id) == "lung.right.upper" ? "right.upper"
+                        : std::string(lobe.id) == "lung.right.middle" ? "right.middle"
+                        : "right.lower"));
+            const float lyr = lobe.id[5] == 'l' ? lungScale : 1.0f;
+            const glm::vec3 c = lobe.center + glm::vec3(0.0f, heartVerticalShift * 0.5f, 0.0f);
+            const glm::vec3 rOuter = lobe.radii * lyr + glm::vec3(0.0014f);
+            const glm::vec3 rInner = lobe.radii * lyr - glm::vec3(0.0002f);
+            CharacterPrimitive outer = ellipsoid(c, rOuter,
+                CharacterMaterialStyle::Pleura, AnatomicalLayer::Pleura,
+                CharacterRegion::Thorax, CharacterBoneId::Chest,
+                glm::quat(1, 0, 0, 0), 0.001f);
+            outer.surfaceGroup = groupFor(pleuraId.c_str());
+            addRuntimeCardiopulmonaryPrimitive(outer);
+            CharacterPrimitive inner = ellipsoid(c, rInner,
+                CharacterMaterialStyle::Pleura, AnatomicalLayer::Pleura,
+                CharacterRegion::Thorax, CharacterBoneId::Chest,
+                glm::quat(1, 0, 0, 0), 0.0008f);
+            inner.surfaceGroup = groupFor(pleuraId.c_str());
+            inner.subtractive = true;
+            addRuntimeCardiopulmonaryPrimitive(inner);
+        }
+        // Fissures: thin pleural plates between lobes.
+        {
+            const glm::quat id(1, 0, 0, 0);
+            addCp(plate({-0.064f, 1.315f, -0.004f}, 0.043f, 0.018f, 0.0012f,
+                        {0.10f, 0.05f}, glm::angleAxis(glm::radians(8.0f), glm::vec3(1, 0, 0)),
+                        CharacterMaterialStyle::Pleura,
+                        AnatomicalLayer::LungParenchyma,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest, 0.001f),
+                  "fissure.right.horizontal");
+            addCp(plate({-0.060f, 1.250f, -0.010f}, 0.044f, 0.058f, 0.0013f,
+                        {0.12f, 0.18f}, glm::angleAxis(glm::radians(-28.0f), glm::vec3(1, 0, 0)),
+                        CharacterMaterialStyle::Pleura,
+                        AnatomicalLayer::LungParenchyma,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest, 0.001f),
+                  "fissure.right.oblique");
+            addCp(plate({0.068f, 1.270f, -0.008f}, 0.040f, 0.064f, 0.0013f,
+                        {0.12f, 0.20f}, glm::angleAxis(glm::radians(-25.0f), glm::vec3(1, 0, 0)),
+                        CharacterMaterialStyle::Pleura,
+                        AnatomicalLayer::LungParenchyma,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest, 0.001f),
+                  "fissure.left.oblique");
+            (void)id;
+        }
+
+        // ── Tracheobronchial tree and alveolar hierarchy ───────────────
+        addCp(sweep({{0.0f, 1.555f, 0.025f}, {0.0f, 1.500f, 0.028f},
+                     {0.0f, 1.445f, 0.030f}, {0.0f, 1.405f, 0.030f}},
+                    0.0105f, 0.0105f, CharacterMaterialStyle::Bronchus,
+                    AnatomicalLayer::TracheaBronchi, CharacterRegion::Neck,
+                    CharacterBoneId::Neck, 0.002f, 8),
+              "airway.trachea");
+        addCp(ellipsoid({0.0f, 1.402f, 0.030f}, {0.013f, 0.010f, 0.012f},
+                        CharacterMaterialStyle::Bronchus,
+                        AnatomicalLayer::TracheaBronchi, CharacterRegion::Thorax,
+                        CharacterBoneId::Chest, glm::quat(1, 0, 0, 0), 0.002f),
+              "airway.carina");
+        // Cartilaginous tracheal rings (representative).
+        for (int i = 0; i < 6; ++i) {
+            const float y = 1.545f - 0.025f * static_cast<float>(i);
+            addCp(ellipsoid({0.0f, y, 0.027f}, {0.0115f, 0.0022f, 0.0110f},
+                            CharacterMaterialStyle::Bronchus,
+                            AnatomicalLayer::TracheaBronchi,
+                            CharacterRegion::Neck, CharacterBoneId::Neck,
+                            glm::quat(1, 0, 0, 0), 0.001f),
+                  "airway.trachea");
+        }
+        addCp(sweep({{0.0f, 1.402f, 0.030f}, {-0.025f, 1.392f, 0.022f},
+                     {-0.046f, 1.382f, 0.016f}},
+                    0.0088f, 0.0080f, CharacterMaterialStyle::Bronchus,
+                    AnatomicalLayer::TracheaBronchi, CharacterRegion::Thorax,
+                    CharacterBoneId::Chest, 0.002f, 5),
+              "airway.main.right");
+        addCp(sweep({{0.0f, 1.402f, 0.030f}, {0.026f, 1.390f, 0.023f},
+                     {0.048f, 1.378f, 0.018f}},
+                    0.0078f, 0.0070f, CharacterMaterialStyle::Bronchus,
+                    AnatomicalLayer::TracheaBronchi, CharacterRegion::Thorax,
+                    CharacterBoneId::Chest, 0.002f, 5),
+              "airway.main.left");
+        const struct BronchusBranch {
+            const char* id;
+            glm::vec3 start;
+            glm::vec3 end;
+            float ra;
+            float rb;
+        } lobarBranches[] = {
+            {"airway.lobar.right_upper", {-0.030f, 1.392f, 0.020f},
+             {-0.058f, 1.405f, -0.004f}, 0.0060f, 0.0046f},
+            {"airway.lobar.right_middle", {-0.043f, 1.382f, 0.016f},
+             {-0.064f, 1.320f, 0.018f}, 0.0052f, 0.0038f},
+            {"airway.lobar.right_lower", {-0.046f, 1.380f, 0.015f},
+             {-0.061f, 1.290f, -0.024f}, 0.0060f, 0.0044f},
+            {"airway.lobar.left_upper", {0.030f, 1.389f, 0.022f},
+             {0.065f, 1.395f, -0.004f}, 0.0058f, 0.0044f},
+            {"airway.lobar.left_lower", {0.047f, 1.377f, 0.017f},
+             {0.064f, 1.285f, -0.024f}, 0.0058f, 0.0042f},
+        };
+        for (const auto& br : lobarBranches) {
+            addCp(sweep({br.start, (br.start + br.end) * 0.5f +
+                         glm::vec3(0.0f, 0.0f, -0.004f), br.end},
+                        br.ra, br.rb, CharacterMaterialStyle::Bronchus,
+                        AnatomicalLayer::TracheaBronchi, CharacterRegion::Thorax,
+                        CharacterBoneId::Chest, 0.0015f, 5),
+                  br.id);
+        }
+        // Segmental bronchi with anatomically grounded branching targets.
+        const struct SegBranch {
+            const char* id;
+            uint32_t side;
+            glm::vec3 start;
+            glm::vec3 end;
+        } segBranches[] = {
+            {"airway.seg.right_upper_apical", 2, {-0.058f, 1.405f, -0.004f}, {-0.070f, 1.430f, -0.020f}},
+            {"airway.seg.right_upper_posterior", 2, {-0.058f, 1.405f, -0.004f}, {-0.078f, 1.405f, -0.035f}},
+            {"airway.seg.right_upper_anterior", 2, {-0.058f, 1.405f, -0.004f}, {-0.064f, 1.395f, 0.030f}},
+            {"airway.seg.right_middle_lateral", 2, {-0.064f, 1.320f, 0.018f}, {-0.083f, 1.300f, 0.006f}},
+            {"airway.seg.right_middle_medial", 2, {-0.064f, 1.320f, 0.018f}, {-0.062f, 1.290f, 0.038f}},
+            {"airway.seg.right_lower_superior", 2, {-0.061f, 1.290f, -0.024f}, {-0.072f, 1.300f, -0.048f}},
+            {"airway.seg.right_lower_medial_basal", 2, {-0.061f, 1.290f, -0.024f}, {-0.045f, 1.220f, -0.020f}},
+            {"airway.seg.right_lower_anterior_basal", 2, {-0.061f, 1.290f, -0.024f}, {-0.062f, 1.205f, 0.020f}},
+            {"airway.seg.right_lower_lateral_basal", 2, {-0.061f, 1.290f, -0.024f}, {-0.086f, 1.195f, -0.018f}},
+            {"airway.seg.right_lower_posterior_basal", 2, {-0.061f, 1.290f, -0.024f}, {-0.058f, 1.185f, -0.050f}},
+            {"airway.seg.left_upper_apicoposterior", 1, {0.065f, 1.395f, -0.004f}, {0.078f, 1.420f, -0.022f}},
+            {"airway.seg.left_upper_anterior", 1, {0.065f, 1.395f, -0.004f}, {0.068f, 1.380f, 0.032f}},
+            {"airway.seg.left_upper_superior_lingular", 1, {0.065f, 1.395f, -0.004f}, {0.062f, 1.285f, 0.036f}},
+            {"airway.seg.left_upper_inferior_lingular", 1, {0.065f, 1.395f, -0.004f}, {0.046f, 1.245f, 0.052f}},
+            {"airway.seg.left_lower_superior", 1, {0.064f, 1.285f, -0.024f}, {0.074f, 1.285f, -0.050f}},
+            {"airway.seg.left_lower_anteromedial_basal", 1, {0.064f, 1.285f, -0.024f}, {0.058f, 1.205f, 0.000f}},
+            {"airway.seg.left_lower_lateral_basal", 1, {0.064f, 1.285f, -0.024f}, {0.086f, 1.195f, -0.016f}},
+            {"airway.seg.left_lower_posterior_basal", 1, {0.064f, 1.285f, -0.024f}, {0.060f, 1.185f, -0.048f}},
+        };
+        for (const auto& br : segBranches) {
+            glm::vec3 mid = (br.start + br.end) * 0.5f;
+            mid.z += 0.004f;
+            addCp(sweep({br.start, mid, br.end}, 0.0038f, 0.0024f,
+                        CharacterMaterialStyle::Bronchus,
+                        AnatomicalLayer::TracheaBronchi,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        0.0012f, 4),
+                  br.id);
+        }
+        // Subsegmental, terminal and respiratory bronchioles plus distal
+        // alveolar ducts/sacs/alveoli/capillary loops.
+        const struct DistalAirway {
+            const char* lobeKey;
+            uint32_t side;
+            const char* subsegId;
+            const char* terminalId;
+            const char* respiratoryId;
+            const char* ductId;
+            const char* sacId;
+            const char* alveoliId;
+            const char* capillaryId;
+            glm::vec3 terminal;
+            glm::vec3 sac;
+            const char* lobeId;
+        } distal[] = {
+            {"right_upper", 2, "airway.subseg.right_upper",
+             "airway.bronchiole.terminal.right_upper",
+             "airway.bronchiole.respiratory.right_upper",
+             "alveolar.duct.right_upper", "alveolar.sac.right_upper",
+             "alveolar.alveoli.right_upper", "alveolar.capillary.right_upper",
+             {-0.070f, 1.418f, -0.016f}, {-0.073f, 1.430f, -0.022f},
+             "lung.right.upper"},
+            {"right_middle", 2, "airway.subseg.right_middle",
+             "airway.bronchiole.terminal.right_middle",
+             "airway.bronchiole.respiratory.right_middle",
+             "alveolar.duct.right_middle", "alveolar.sac.right_middle",
+             "alveolar.alveoli.right_middle", "alveolar.capillary.right_middle",
+             {-0.071f, 1.298f, 0.016f}, {-0.074f, 1.290f, 0.022f},
+             "lung.right.middle"},
+            {"right_lower", 2, "airway.subseg.right_lower",
+             "airway.bronchiole.terminal.right_lower",
+             "airway.bronchiole.respiratory.right_lower",
+             "alveolar.duct.right_lower", "alveolar.sac.right_lower",
+             "alveolar.alveoli.right_lower", "alveolar.capillary.right_lower",
+             {-0.072f, 1.215f, -0.036f}, {-0.075f, 1.205f, -0.043f},
+             "lung.right.lower"},
+            {"left_upper", 1, "airway.subseg.left_upper",
+             "airway.bronchiole.terminal.left_upper",
+             "airway.bronchiole.respiratory.left_upper",
+             "alveolar.duct.left_upper", "alveolar.sac.left_upper",
+             "alveolar.alveoli.left_upper", "alveolar.capillary.left_upper",
+             {0.074f, 1.408f, -0.020f}, {0.078f, 1.420f, -0.026f},
+             "lung.left.upper"},
+            {"left_lower", 1, "airway.subseg.left_lower",
+             "airway.bronchiole.terminal.left_lower",
+             "airway.bronchiole.respiratory.left_lower",
+             "alveolar.duct.left_lower", "alveolar.sac.left_lower",
+             "alveolar.alveoli.left_lower", "alveolar.capillary.left_lower",
+             {0.073f, 1.212f, -0.036f}, {0.076f, 1.202f, -0.043f},
+             "lung.left.lower"},
+        };
+        for (const auto& d : distal) {
+            const glm::vec3 start = d.terminal + glm::vec3(0.0f, 0.034f, 0.010f);
+            const float lyr = d.side == 1u ? lungScale : 1.0f;
+            const glm::vec3 term = d.terminal;
+            const glm::vec3 sac = d.sac;
+            addCp(sweep({start, term}, 0.0020f, 0.0016f,
+                        CharacterMaterialStyle::Bronchus,
+                        AnatomicalLayer::TracheaBronchi,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        0.0010f, 4),
+                  d.subsegId);
+            addCp(sweep({term, (term + sac) * 0.5f, sac}, 0.0014f, 0.0009f,
+                        CharacterMaterialStyle::Bronchiole,
+                        AnatomicalLayer::Bronchioles,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        0.0009f, 4),
+                  d.terminalId);
+            addCp(sweep({sac, sac + glm::vec3(0.0f, -0.008f, 0.004f)},
+                        0.0009f, 0.0006f, CharacterMaterialStyle::Bronchiole,
+                        AnatomicalLayer::Bronchioles,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        0.0008f, 3),
+                  d.respiratoryId);
+            addCp(sweep({sac + glm::vec3(0.0f, -0.008f, 0.004f),
+                         sac + glm::vec3(0.004f, -0.015f, 0.010f)},
+                        0.0006f, 0.0005f, CharacterMaterialStyle::Bronchiole,
+                        AnatomicalLayer::Alveoli,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        0.0008f, 3),
+                  d.ductId);
+            // Representative alveolar sac cluster with individual alveoli,
+            // septa and alveolar-capillary loops (LOD-scaled count).
+            const int count = std::max(3, static_cast<int>(
+                std::round(5.0f * std::clamp(cp.alveolarLod, 0.25f, 1.0f))));
+            const glm::vec3 sacCenter = sac + glm::vec3(0.004f, -0.017f, 0.010f);
+            addCp(ellipsoid(sacCenter, glm::vec3{0.009f, 0.008f, 0.009f} * lyr,
+                            CharacterMaterialStyle::Alveolus,
+                            AnatomicalLayer::Alveoli,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.003f),
+                  d.sacId);
+            for (int ai = 0; ai < count; ++ai) {
+                const float angle = 2.0f * kPi * static_cast<float>(ai) /
+                                    static_cast<float>(count);
+                const glm::vec3 offset(std::cos(angle) * 0.0085f,
+                                       std::sin(angle * 1.3f) * 0.006f,
+                                       std::sin(angle) * 0.0075f);
+                const glm::vec3 ac = sacCenter + offset * lyr;
+                addCp(ellipsoid(ac, glm::vec3{0.0038f, 0.0036f, 0.0038f} * lyr,
+                                CharacterMaterialStyle::Alveolus,
+                                AnatomicalLayer::Alveoli,
+                                CharacterRegion::Thorax,
+                                CharacterBoneId::Chest,
+                                glm::quat(1, 0, 0, 0), 0.0015f),
+                      d.alveoliId);
+                // Alveolar septum plate between adjacent sacs.
+                if ((ai & 1) == 0) {
+                    addCp(plate(ac + glm::vec3(0.0f, 0.0030f, 0.0f),
+                                0.0034f, 0.0042f, 0.00035f, {0.12f, 0.10f},
+                                glm::quat(1, 0, 0, 0),
+                                CharacterMaterialStyle::Alveolus,
+                                AnatomicalLayer::Alveoli,
+                                CharacterRegion::Thorax,
+                                CharacterBoneId::Chest, 0.0006f),
+                          d.alveoliId);
+                }
+                // Capillary loop approximated by two curved segments around
+                // the alveolar-capillary interface.
+                const glm::vec3 c0 = ac + glm::vec3(0.0042f, 0.0f, 0.000f);
+                const glm::vec3 c1 = ac + glm::vec3(0.0f, 0.0040f, 0.0038f);
+                const glm::vec3 c2 = ac + glm::vec3(-0.0042f, 0.0f, 0.000f);
+                addCp(sweep({c0, c1, c2}, 0.00055f, 0.00045f,
+                            CharacterMaterialStyle::Capillary,
+                            AnatomicalLayer::Alveoli,
+                            CharacterRegion::Thorax,
+                            CharacterBoneId::Chest, 0.0005f, 4),
+                      d.capillaryId);
+            }
+            (void)d.lobeKey;
+            (void)d.lobeId;
+        }
+
+        // ── Heart: outer walls, chambers, septa and valves ─────────────
+        const auto heartPoint = [&](const glm::vec3& p) {
+            return p + glm::vec3(0.0f, heartVerticalShift, 0.0f);
+        };
+        struct ChamberSpec {
+            const char* id;
+            glm::vec3 center;
+            glm::vec3 outer;
+            glm::vec3 inner;
+            float scale;
+            CharacterMaterialStyle wallStyle;
+        };
+        // LV/RV/LA/RA: outer wall shapes, inner chamber cuts and endocardial
+        // casts. Right heart thinner wall/rapid outflow; left ventricle thick
+        // concentric myocardium and apex-forming long axis.
+        const ChamberSpec chambers[] = {
+            {"heart.chamber.lv", {0.036f, 1.312f, 0.034f},
+             {0.037f, 0.056f, 0.040f}, {0.0255f, 0.043f, 0.0285f},
+             chamberScale, CharacterMaterialStyle::Myocardium},
+            {"heart.chamber.rv", {-0.003f, 1.316f, 0.052f},
+             {0.032f, 0.050f, 0.029f}, {0.0265f, 0.044f, 0.0240f},
+             chamberScale, CharacterMaterialStyle::Myocardium},
+            {"heart.chamber.ra", {-0.031f, 1.374f, 0.022f},
+             {0.028f, 0.026f, 0.025f}, {0.0240f, 0.022f, 0.021f},
+             atrialScale, CharacterMaterialStyle::Myocardium},
+            {"heart.chamber.la", {0.012f, 1.384f, -0.003f},
+             {0.028f, 0.022f, 0.024f}, {0.0245f, 0.018f, 0.0205f},
+             atrialScale, CharacterMaterialStyle::Myocardium},
+        };
+        // Epicardium thin outer surface shells (shared smooth domain).
+        for (const ChamberSpec& ch : chambers) {
+            const glm::vec3 c = heartPoint(ch.center);
+            const glm::vec3 rOut = (ch.outer + glm::vec3(0.0014f)) *
+                (ch.scale == atrialScale ? 1.0f : myocardiumScale);
+            addCp(ellipsoid(c, rOut, CharacterMaterialStyle::Epicardium,
+                            AnatomicalLayer::HeartEpicardium,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.004f),
+                  "heart.wall.epicardium");
+        }
+        // Apex taper (left ventricular apex) epicardium + myocardium.
+        addCp(ellipsoid(heartPoint({0.058f, 1.268f, 0.052f}),
+                        glm::vec3{0.021f, 0.024f, 0.020f} * myocardiumScale,
+                        CharacterMaterialStyle::Epicardium,
+                        AnatomicalLayer::HeartEpicardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.004f),
+              "heart.wall.epicardium");
+        // Myocardium outer masses (one smooth domain with four chamber cuts).
+        for (const ChamberSpec& ch : chambers) {
+            const glm::vec3 c = heartPoint(ch.center);
+            const float scale = ch.scale == atrialScale
+                ? 1.0f - 0.08f * atrialSystole : myocardiumScale;
+            addCp(ellipsoid(c, ch.outer * scale,
+                            CharacterMaterialStyle::Myocardium,
+                            AnatomicalLayer::HeartMyocardium,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.006f),
+                  "heart.wall.myocardium");
+        }
+        addCp(ellipsoid(heartPoint({0.057f, 1.269f, 0.051f}),
+                        glm::vec3{0.020f, 0.023f, 0.019f} * myocardiumScale,
+                        CharacterMaterialStyle::Myocardium,
+                        AnatomicalLayer::HeartMyocardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.004f),
+              "heart.wall.myocardium");
+        // Subtractive chamber lumens carved from the myocardial domain.
+        for (const ChamberSpec& ch : chambers) {
+            const glm::vec3 c = heartPoint(ch.center);
+            CharacterPrimitive cut = ellipsoid(c, ch.inner * ch.scale,
+                CharacterMaterialStyle::Myocardium,
+                AnatomicalLayer::HeartMyocardium, CharacterRegion::Thorax,
+                CharacterBoneId::Chest, glm::quat(1, 0, 0, 0), 0.0035f);
+            cut.subtractive = true;
+            addCp(cut, "heart.wall.myocardium");
+        }
+        // Endocardial chamber casts (inner lumen surface) and auricles.
+        for (const ChamberSpec& ch : chambers) {
+            const glm::vec3 c = heartPoint(ch.center);
+            const glm::vec3 r = (ch.inner - glm::vec3(0.0008f)) * ch.scale;
+            addCp(ellipsoid(c, r, CharacterMaterialStyle::Endocardium,
+                            AnatomicalLayer::HeartEndocardium,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.0025f),
+                  ch.id);
+        }
+        addCp(ellipsoid(heartPoint({-0.040f, 1.392f, 0.040f}),
+                        glm::vec3{0.016f, 0.014f, 0.013f} * atrialScale,
+                        CharacterMaterialStyle::Endocardium,
+                        AnatomicalLayer::HeartEndocardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.0025f),
+              "heart.auricle.right");
+        addCp(ellipsoid(heartPoint({0.026f, 1.396f, 0.016f}),
+                        glm::vec3{0.015f, 0.012f, 0.012f} * atrialScale,
+                        CharacterMaterialStyle::Endocardium,
+                        AnatomicalLayer::HeartEndocardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.0025f),
+              "heart.auricle.left");
+        // Endocardial lining surfaces (slightly inside chamber casts).
+        for (const ChamberSpec& ch : chambers) {
+            const glm::vec3 c = heartPoint(ch.center);
+            const glm::vec3 linR = (ch.inner - glm::vec3(0.0016f)) * ch.scale;
+            addCp(ellipsoid(c, linR, CharacterMaterialStyle::Endocardium,
+                            AnatomicalLayer::HeartEndocardium,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.0020f),
+                  "heart.wall.endocardium");
+        }
+        // Interventricular/atrial septa, moderator band and papillary muscles.
+        addCp(ellipsoid(heartPoint({0.019f, 1.313f, 0.036f}),
+                        glm::vec3{0.009f, 0.040f, 0.034f} * myocardiumScale,
+                        CharacterMaterialStyle::Myocardium,
+                        AnatomicalLayer::HeartMyocardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.004f),
+              "heart.septum.interventricular");
+        addCp(ellipsoid(heartPoint({-0.008f, 1.379f, 0.008f}),
+                        {0.021f, 0.017f, 0.015f},
+                        CharacterMaterialStyle::Endocardium,
+                        AnatomicalLayer::HeartEndocardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.003f),
+              "heart.septum.interatrial");
+        addCp(capsule(heartPoint({-0.012f, 1.300f, 0.061f}),
+                      heartPoint({0.021f, 1.288f, 0.064f}),
+                      0.0045f, 0.0040f, CharacterMaterialStyle::Myocardium,
+                      AnatomicalLayer::HeartMyocardium, CharacterRegion::Thorax,
+                      CharacterBoneId::Chest, 0.002f),
+              "heart.moderator_band");
+        // Papillary muscles.
+        const glm::vec3 papR[3] = {{-0.014f, 1.300f, 0.058f},
+                                   {0.004f, 1.288f, 0.063f},
+                                   {-0.022f, 1.310f, 0.045f}};
+        for (const glm::vec3& p : papR) {
+            addCp(ellipsoid(heartPoint(p), glm::vec3{0.006f, 0.012f, 0.006f} * myocardiumScale,
+                            CharacterMaterialStyle::Myocardium,
+                            AnatomicalLayer::HeartMyocardium,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.002f),
+                  "heart.papillary.rv");
+        }
+        const glm::vec3 papL[2] = {{0.028f, 1.300f, 0.050f},
+                                   {0.046f, 1.305f, 0.036f}};
+        for (const glm::vec3& p : papL) {
+            addCp(ellipsoid(heartPoint(p), glm::vec3{0.007f, 0.015f, 0.007f} * myocardiumScale,
+                            CharacterMaterialStyle::Myocardium,
+                            AnatomicalLayer::HeartMyocardium,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            glm::quat(1, 0, 0, 0), 0.002f),
+                  "heart.papillary.lv");
+        }
+        // Trabeculae carneae and pectinate ridges.
+        for (int i = 0; i < 5; ++i) {
+            const float t = static_cast<float>(i) / 4.0f;
+            addCp(capsule(heartPoint({0.021f + 0.003f * t, 1.282f + 0.007f * t,
+                                      0.061f}),
+                          heartPoint({0.043f + 0.004f * t, 1.285f + 0.007f * t,
+                                      0.046f}),
+                          0.0016f, 0.0012f, CharacterMaterialStyle::Myocardium,
+                          AnatomicalLayer::HeartMyocardium,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.001f),
+                  "heart.trabeculae.lv");
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float t = static_cast<float>(i) / 3.0f;
+            addCp(capsule(heartPoint({-0.019f - 0.003f * t, 1.283f - 0.006f * t,
+                                      0.062f}),
+                          heartPoint({-0.033f - 0.002f * t, 1.302f - 0.006f * t,
+                                      0.042f}),
+                          0.0018f, 0.0014f, CharacterMaterialStyle::Myocardium,
+                          AnatomicalLayer::HeartMyocardium,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.001f),
+                  "heart.trabeculae.rv");
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float y = 1.360f + 0.006f * static_cast<float>(i);
+            addCp(capsule(heartPoint({-0.050f, y, 0.026f}),
+                          heartPoint({-0.034f, y + 0.004f, 0.043f}),
+                          0.0013f, 0.0011f, CharacterMaterialStyle::Myocardium,
+                          AnatomicalLayer::HeartMyocardium,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.0008f),
+                  "heart.pectinate.ra");
+            addCp(capsule(heartPoint({0.024f, y - 0.006f, 0.006f}),
+                          heartPoint({0.040f, y - 0.002f, 0.017f}),
+                          0.0013f, 0.0011f, CharacterMaterialStyle::Myocardium,
+                          AnatomicalLayer::HeartMyocardium,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.0008f),
+                  "heart.pectinate.la");
+        }
+        addCp(ellipsoid(heartPoint({-0.006f, 1.378f, 0.013f}),
+                        {0.008f, 0.007f, 0.004f},
+                        CharacterMaterialStyle::Endocardium,
+                        AnatomicalLayer::HeartEndocardium,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.0015f),
+              "heart.fossa_ovalis");
+        addCp(capsule(heartPoint({-0.047f, 1.394f, 0.018f}),
+                      heartPoint({-0.044f, 1.350f, 0.006f}),
+                      0.0020f, 0.0016f, CharacterMaterialStyle::Myocardium,
+                      AnatomicalLayer::HeartMyocardium, CharacterRegion::Thorax,
+                      CharacterBoneId::Chest, 0.0012f),
+              "heart.crista_terminalis");
+
+        // ── Valves: annuli, leaflets/cusps, chordae and fibrous support ─
+        // Fibrous skeleton: interconnected annulus rings and central body.
+        const struct ValveRing {
+            const char* id;
+            const char* annulusId;
+            glm::vec3 center;
+            float radius;
+            float tube;
+            glm::vec3 normal;
+        } rings[] = {
+            {"valve.tricuspid", "valve.tricuspid.annulus",
+             {-0.019f, 1.340f, 0.044f}, 0.016f, 0.0022f, {0.0f, 0.9f, 0.4f}},
+            {"valve.mitral", "valve.mitral.annulus",
+             {0.025f, 1.353f, 0.022f}, 0.015f, 0.0022f, {0.0f, 0.9f, 0.4f}},
+            {"valve.aortic", "valve.aortic.annulus",
+             {0.018f, 1.370f, 0.031f}, 0.009f, 0.0020f, {0.0f, 0.9f, -0.3f}},
+            {"valve.pulmonary", "valve.pulmonary.annulus",
+             {0.000f, 1.365f, 0.064f}, 0.0095f, 0.0019f, {0.0f, 0.9f, 0.4f}},
+        };
+        for (const ValveRing& ring : rings) {
+            const glm::vec3 n = glm::normalize(ring.normal);
+            glm::vec3 u = glm::normalize(glm::cross(n, glm::vec3(1, 0, 0)));
+            if (glm::length(u) < 1e-4f) u = glm::vec3(0, 0, 1);
+            const glm::vec3 v = glm::normalize(glm::cross(n, u));
+            const glm::vec3 c = heartPoint(ring.center);
+            for (int k = 0; k < 8; ++k) {
+                const float a0 = 2.0f * kPi * static_cast<float>(k) / 8.0f;
+                const float a1 = 2.0f * kPi * static_cast<float>(k + 1) / 8.0f;
+                const glm::vec3 p0 = c + (u * std::cos(a0) + v * std::sin(a0)) * ring.radius;
+                const glm::vec3 p1 = c + (u * std::cos(a1) + v * std::sin(a1)) * ring.radius;
+                addCp(capsule(p0, p1, ring.tube, ring.tube,
+                              CharacterMaterialStyle::HeartValve,
+                              AnatomicalLayer::HeartValve,
+                              CharacterRegion::Thorax, CharacterBoneId::Chest,
+                              0.0012f),
+                      ring.annulusId);
+            }
+        }
+        addCp(ellipsoid(heartPoint({0.016f, 1.360f, 0.030f}),
+                        {0.010f, 0.008f, 0.008f},
+                        CharacterMaterialStyle::HeartValve,
+                        AnatomicalLayer::HeartValve,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.0015f),
+              "valve.fibrous_skeleton");
+        // Leaflets as curved thin plates that open/close with the cycle.
+        const auto addLeaflets = [&](const char* valveId, glm::vec3 center,
+                                     float radius, int count, bool avValve,
+                                     float tiltDeg) {
+            const float opening = avValve ? avOpen : slOpen;
+            const float excursion = 18.0f * valveAmp * opening;
+            for (int i = 0; i < count; ++i) {
+                const float a = 2.0f * kPi * static_cast<float>(i) /
+                                static_cast<float>(count);
+                const glm::vec3 radial(std::cos(a), 0.35f * std::sin(a),
+                                       std::sin(a));
+                const glm::vec3 centerPos = heartPoint(center) +
+                    glm::vec3(radial.x, 0.15f * radial.y, radial.z) *
+                        (radius * 0.45f);
+                const glm::quat rot = glm::normalize(
+                    glm::angleAxis(a, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                    glm::angleAxis(glm::radians(tiltDeg + excursion),
+                                   glm::vec3(1.0f, 0.0f, 0.0f)));
+                addCp(plate(centerPos, radius * 0.56f, radius * 0.62f,
+                            0.0012f + 0.0006f * (1.0f - opening) * valveAmp,
+                            {0.18f, 0.10f}, rot,
+                            CharacterMaterialStyle::HeartValve,
+                            AnatomicalLayer::HeartValve,
+                            CharacterRegion::Thorax, CharacterBoneId::Chest,
+                            0.0010f),
+                      valveId);
+            }
+        };
+        addLeaflets("valve.tricuspid", {-0.019f, 1.337f, 0.042f}, 0.015f, 3,
+                    true, 26.0f);
+        addLeaflets("valve.mitral", {0.025f, 1.350f, 0.020f}, 0.0145f, 2,
+                    true, 22.0f);
+        addLeaflets("valve.aortic", {0.018f, 1.372f, 0.030f}, 0.0088f, 3,
+                    false, 18.0f);
+        addLeaflets("valve.pulmonary", {0.000f, 1.367f, 0.064f}, 0.0092f, 3,
+                    false, 18.0f);
+        // Chordae tendineae from papillary tips to AV leaflet margins.
+        const auto addChordae = [&](const char* id, const glm::vec3& tip,
+                                    const glm::vec3& target) {
+            addCp(capsule(heartPoint(tip), heartPoint(target), 0.0008f,
+                          0.0005f, CharacterMaterialStyle::HeartValve,
+                          AnatomicalLayer::HeartValve,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.0007f),
+                  id);
+        };
+        addChordae("heart.chordae.rv", {-0.014f, 1.308f, 0.058f},
+                   {-0.013f, 1.337f, 0.048f});
+        addChordae("heart.chordae.rv", {0.004f, 1.296f, 0.063f},
+                   {-0.018f, 1.337f, 0.043f});
+        addChordae("heart.chordae.rv", {-0.022f, 1.318f, 0.045f},
+                   {-0.030f, 1.340f, 0.036f});
+        addChordae("heart.chordae.lv", {0.028f, 1.310f, 0.050f},
+                   {0.022f, 1.349f, 0.026f});
+        addChordae("heart.chordae.lv", {0.046f, 1.314f, 0.036f},
+                   {0.032f, 1.350f, 0.018f});
+        addChordae("heart.chordae.lv", {0.029f, 1.312f, 0.049f},
+                   {0.028f, 1.348f, 0.017f});
+
+        // Pericardium: fibrous and parietal serous hollow shells.
+        {
+            const glm::vec3 pc = heartPoint({0.010f, 1.340f, 0.024f});
+            const glm::vec3 rOuter(0.078f, 0.094f, 0.070f);
+            const glm::vec3 rCavity(0.070f, 0.086f, 0.062f);
+            CharacterPrimitive fibrousOuter = ellipsoid(pc, rOuter,
+                CharacterMaterialStyle::Pericardium,
+                AnatomicalLayer::Pericardium, CharacterRegion::Thorax,
+                CharacterBoneId::Chest, glm::quat(1, 0, 0, 0), 0.005f);
+            addCp(fibrousOuter, "pericardium.fibrous");
+            CharacterPrimitive fibrousCut = ellipsoid(pc, rCavity,
+                CharacterMaterialStyle::Pericardium,
+                AnatomicalLayer::Pericardium, CharacterRegion::Thorax,
+                CharacterBoneId::Chest, glm::quat(1, 0, 0, 0), 0.004f);
+            fibrousCut.subtractive = true;
+            addCp(fibrousCut, "pericardium.fibrous");
+            CharacterPrimitive serousOuter = ellipsoid(pc,
+                rCavity - glm::vec3(0.0005f),
+                CharacterMaterialStyle::Pericardium,
+                AnatomicalLayer::Pericardium, CharacterRegion::Thorax,
+                CharacterBoneId::Chest, glm::quat(1, 0, 0, 0), 0.004f);
+            addCp(serousOuter, "pericardium.serous_parietal");
+            CharacterPrimitive serousCut = ellipsoid(pc,
+                rCavity - glm::vec3(0.0022f),
+                CharacterMaterialStyle::Pericardium,
+                AnatomicalLayer::Pericardium, CharacterRegion::Thorax,
+                CharacterBoneId::Chest, glm::quat(1, 0, 0, 0), 0.003f);
+            serousCut.subtractive = true;
+            addCp(serousCut, "pericardium.serous_parietal");
+        }
+
+        // ── Cardiac conduction system ─────────────────────────────────
+        addCp(ellipsoid(heartPoint({-0.036f, 1.405f, 0.020f}),
+                        {0.0045f, 0.0060f, 0.0040f},
+                        CharacterMaterialStyle::Conduction,
+                        AnatomicalLayer::HeartConduction,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.0010f),
+              "conduction.sa_node");
+        addCp(ellipsoid(heartPoint({-0.006f, 1.350f, 0.024f}),
+                        {0.0035f, 0.0045f, 0.0030f},
+                        CharacterMaterialStyle::Conduction,
+                        AnatomicalLayer::HeartConduction,
+                        CharacterRegion::Thorax, CharacterBoneId::Chest,
+                        glm::quat(1, 0, 0, 0), 0.0010f),
+              "conduction.av_node");
+        addCp(sweep({{-0.036f, 1.400f, 0.020f}, {-0.025f, 1.382f, 0.022f},
+                     {-0.006f, 1.352f, 0.024f}},
+                    0.0014f, 0.0012f, CharacterMaterialStyle::Conduction,
+                    AnatomicalLayer::HeartConduction, CharacterRegion::Thorax,
+                    CharacterBoneId::Chest, 0.0008f, 4),
+              "conduction.sa_node");
+        addCp(sweep({{-0.005f, 1.348f, 0.025f}, {0.003f, 1.332f, 0.031f},
+                     {0.012f, 1.318f, 0.036f}},
+                    0.0015f, 0.0011f, CharacterMaterialStyle::Conduction,
+                    AnatomicalLayer::HeartConduction, CharacterRegion::Thorax,
+                    CharacterBoneId::Chest, 0.0008f, 4),
+              "conduction.av_bundle");
+        addCp(sweep({{0.012f, 1.318f, 0.036f}, {0.006f, 1.305f, 0.043f},
+                     {-0.006f, 1.292f, 0.052f}, {-0.014f, 1.286f, 0.060f}},
+                    0.0011f, 0.0007f, CharacterMaterialStyle::Conduction,
+                    AnatomicalLayer::HeartConduction, CharacterRegion::Thorax,
+                    CharacterBoneId::Chest, 0.0007f, 6),
+              "conduction.right_bundle");
+        addCp(sweep({{0.012f, 1.318f, 0.036f}, {0.020f, 1.300f, 0.041f},
+                     {0.036f, 1.286f, 0.049f}},
+                    0.0012f, 0.0008f, CharacterMaterialStyle::Conduction,
+                    AnatomicalLayer::HeartConduction, CharacterRegion::Thorax,
+                    CharacterBoneId::Chest, 0.0007f, 5),
+              "conduction.left_bundle");
+        for (int i = 0; i < 6; ++i) {
+            const float t = static_cast<float>(i) / 5.0f;
+            const glm::vec3 p0(0.014f + 0.030f * t, 1.300f - 0.020f * t,
+                               0.048f + 0.010f * t);
+            const glm::vec3 p1 = p0 + glm::vec3(0.004f * (i % 2 ? 1.0f : -1.0f),
+                                                 -0.008f, 0.008f);
+            addCp(capsule(heartPoint(p0), heartPoint(p1), 0.0006f, 0.0004f,
+                          CharacterMaterialStyle::Conduction,
+                          AnatomicalLayer::HeartConduction,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.0005f),
+                  "conduction.purkinje");
+            const glm::vec3 q0(-0.012f - 0.006f * t, 1.294f - 0.008f * t,
+                               0.058f);
+            const glm::vec3 q1 = q0 + glm::vec3(-0.003f, -0.007f, 0.006f);
+            addCp(capsule(heartPoint(q0), heartPoint(q1), 0.0006f, 0.0004f,
+                          CharacterMaterialStyle::Conduction,
+                          AnatomicalLayer::HeartConduction,
+                          CharacterRegion::Thorax, CharacterBoneId::Chest,
+                          0.0005f),
+                  "conduction.purkinje");
+        }
+
+        // ── Coronary arteries and veins on the heart surface ──────────
+        const auto coronaryVessel = [&](const char* id,
+                                        const std::vector<glm::vec3>& pts,
+                                        float ra, float rb,
+                                        CharacterMaterialStyle style,
+                                        AnatomicalLayer layer) {
+            std::vector<glm::vec3> moved;
+            moved.reserve(pts.size());
+            for (const glm::vec3& p : pts) moved.push_back(heartPoint(p));
+            addCp(sweep(moved, ra, rb, style, layer, CharacterRegion::Thorax,
+                        CharacterBoneId::Chest, 0.0012f, 6),
+                  id);
+        };
+        coronaryVessel("coronary.lca",
+            {{0.003f, 1.368f, 0.036f}, {0.010f, 1.372f, 0.048f},
+             {0.018f, 1.376f, 0.056f}}, 0.0019f, 0.0017f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.lad",
+            {{0.018f, 1.376f, 0.056f}, {0.031f, 1.348f, 0.070f},
+             {0.043f, 1.312f, 0.070f}, {0.054f, 1.278f, 0.060f},
+             {0.060f, 1.262f, 0.051f}}, 0.0015f, 0.0010f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.circumflex",
+            {{0.018f, 1.376f, 0.056f}, {0.034f, 1.364f, 0.050f},
+             {0.046f, 1.345f, 0.036f}, {0.049f, 1.326f, 0.012f},
+             {0.036f, 1.312f, -0.012f}}, 0.0014f, 0.0010f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.diagonal",
+            {{0.033f, 1.342f, 0.069f}, {0.042f, 1.320f, 0.064f},
+             {0.046f, 1.302f, 0.052f}}, 0.0009f, 0.0006f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.marginal",
+            {{0.044f, 1.340f, 0.034f}, {0.043f, 1.315f, 0.020f},
+             {0.036f, 1.300f, 0.008f}}, 0.0009f, 0.0006f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.septal",
+            {{0.036f, 1.334f, 0.068f}, {0.032f, 1.322f, 0.050f},
+             {0.027f, 1.305f, 0.038f}}, 0.0007f, 0.0005f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.rca",
+            {{-0.004f, 1.368f, 0.036f}, {-0.018f, 1.372f, 0.040f},
+             {-0.035f, 1.360f, 0.030f}, {-0.042f, 1.335f, 0.014f},
+             {-0.030f, 1.306f, -0.008f}, {-0.008f, 1.295f, -0.020f}},
+            0.0018f, 0.0012f, CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.pda",
+            {{-0.008f, 1.295f, -0.020f}, {0.010f, 1.286f, -0.030f},
+             {0.026f, 1.275f, -0.026f}}, 0.0011f, 0.0007f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.plv",
+            {{0.010f, 1.286f, -0.030f}, {0.026f, 1.288f, -0.034f},
+             {0.040f, 1.290f, -0.024f}}, 0.0008f, 0.0005f,
+            CharacterMaterialStyle::CoronaryArtery,
+            AnatomicalLayer::CoronaryArtery);
+        coronaryVessel("coronary.vein.great",
+            {{0.060f, 1.262f, 0.050f}, {0.054f, 1.279f, 0.058f},
+             {0.042f, 1.313f, 0.067f}, {0.031f, 1.348f, 0.067f},
+             {0.020f, 1.374f, 0.055f}, {0.010f, 1.376f, 0.036f},
+             {-0.008f, 1.360f, 0.018f}}, 0.0016f, 0.0019f,
+            CharacterMaterialStyle::CoronaryVein,
+            AnatomicalLayer::CoronaryVein);
+        coronaryVessel("coronary.vein.middle",
+            {{0.056f, 1.268f, 0.048f}, {0.030f, 1.282f, -0.018f},
+             {0.004f, 1.292f, -0.032f}, {-0.016f, 1.312f, -0.024f},
+             {-0.026f, 1.338f, -0.006f}}, 0.0012f, 0.0018f,
+            CharacterMaterialStyle::CoronaryVein,
+            AnatomicalLayer::CoronaryVein);
+        coronaryVessel("coronary.vein.small",
+            {{-0.040f, 1.330f, 0.010f}, {-0.030f, 1.344f, 0.000f},
+             {-0.020f, 1.354f, -0.006f}}, 0.0009f, 0.0014f,
+            CharacterMaterialStyle::CoronaryVein,
+            AnatomicalLayer::CoronaryVein);
+        coronaryVessel("coronary.sinus",
+            {{-0.020f, 1.354f, -0.006f}, {-0.028f, 1.362f, 0.002f},
+             {-0.034f, 1.370f, 0.014f}}, 0.0022f, 0.0028f,
+            CharacterMaterialStyle::CoronaryVein,
+            AnatomicalLayer::CoronaryVein);
+
+        // ── Pulmonary circulation vessels ─────────────────────────────
+        const auto pulmonaryVessel = [&](const char* id,
+                                         const std::vector<glm::vec3>& pts,
+                                         float ra, float rb,
+                                         CharacterMaterialStyle style,
+                                         AnatomicalLayer layer,
+                                         CharacterRegion region = CharacterRegion::Thorax,
+                                         CharacterBoneId bone = CharacterBoneId::Chest) {
+            addCp(sweep(pts, ra, rb, style, layer, region, bone, 0.0018f, 6),
+                  id);
+        };
+        pulmonaryVessel("pulmonary.trunk",
+            {{0.002f, 1.352f, 0.065f}, {0.003f, 1.395f, 0.060f},
+             {0.004f, 1.430f, 0.042f}}, 0.0105f, 0.0090f,
+            CharacterMaterialStyle::PulmonaryArtery,
+            AnatomicalLayer::PulmonaryArtery);
+        pulmonaryVessel("pulmonary.artery.right",
+            {{0.004f, 1.430f, 0.042f}, {-0.020f, 1.425f, 0.030f},
+             {-0.045f, 1.405f, 0.016f}}, 0.0085f, 0.0070f,
+            CharacterMaterialStyle::PulmonaryArtery,
+            AnatomicalLayer::PulmonaryArtery);
+        pulmonaryVessel("pulmonary.artery.left",
+            {{0.004f, 1.430f, 0.042f}, {0.025f, 1.420f, 0.030f},
+             {0.047f, 1.400f, 0.018f}}, 0.0085f, 0.0070f,
+            CharacterMaterialStyle::PulmonaryArtery,
+            AnatomicalLayer::PulmonaryArtery);
+        const struct LobarPulm { const char* id; glm::vec3 a; glm::vec3 b; } lobarPulm[] = {
+            {"pulmonary.artery.lobar.right_upper", {-0.045f, 1.405f, 0.016f}, {-0.062f, 1.405f, -0.006f}},
+            {"pulmonary.artery.lobar.right_middle", {-0.045f, 1.405f, 0.016f}, {-0.064f, 1.320f, 0.016f}},
+            {"pulmonary.artery.lobar.right_lower", {-0.045f, 1.405f, 0.016f}, {-0.061f, 1.290f, -0.024f}},
+            {"pulmonary.artery.lobar.left_upper", {0.047f, 1.400f, 0.018f}, {0.064f, 1.386f, -0.004f}},
+            {"pulmonary.artery.lobar.left_lower", {0.047f, 1.400f, 0.018f}, {0.064f, 1.285f, -0.024f}},
+        };
+        for (const auto& lp : lobarPulm) {
+            glm::vec3 mid = (lp.a + lp.b) * 0.5f;
+            mid.z += 0.010f;
+            pulmonaryVessel(lp.id, {lp.a, mid, lp.b}, 0.0050f, 0.0038f,
+                            CharacterMaterialStyle::PulmonaryArtery,
+                            AnatomicalLayer::PulmonaryArtery);
+        }
+        for (int sideIdx = 0; sideIdx < 2; ++sideIdx) {
+            const bool left = sideIdx == 0;
+            const float s = left ? 1.0f : -1.0f;
+            const char* key = left ? "left" : "right";
+            const CharacterRegion armR = left ? CharacterRegion::LeftUpperArm : CharacterRegion::RightUpperArm;
+            (void)armR;
+            const glm::vec3 hilum(s * 0.065f, 1.310f, 0.010f);
+            const std::string artId = std::string("pulmonary.arteriole.") + key;
+            for (int i = 0; i < 4; ++i) {
+                const float y = 1.360f - 0.040f * static_cast<float>(i);
+                const glm::vec3 a(s * 0.062f, y, 0.000f);
+                const glm::vec3 b(s * (0.072f + 0.006f * (i % 2)), y - 0.020f,
+                                  0.018f - 0.010f * static_cast<float>(i % 2));
+                pulmonaryVessel(artId.c_str(), {hilum, a, b}, 0.0012f, 0.0006f,
+                                CharacterMaterialStyle::PulmonaryArtery,
+                                AnatomicalLayer::PulmonaryArtery);
+            }
+            const std::string capId = std::string("pulmonary.capillary.") + key;
+            const std::string venId = std::string("pulmonary.venule.") + key;
+            for (int i = 0; i < 3; ++i) {
+                const glm::vec3 p(s * (0.070f + 0.004f * static_cast<float>(i)),
+                                  1.270f + 0.040f * static_cast<float>(i),
+                                  0.022f);
+                pulmonaryVessel(capId.c_str(), {p, p + glm::vec3(0.0f, 0.006f, 0.004f)},
+                                0.0007f, 0.0006f,
+                                CharacterMaterialStyle::Capillary,
+                                AnatomicalLayer::Alveoli);
+                pulmonaryVessel(venId.c_str(),
+                                {p + glm::vec3(-s * 0.006f, 0.028f, 0.0f),
+                                 glm::vec3(s * 0.058f, 1.340f, 0.002f),
+                                 glm::vec3(s * 0.030f, 1.378f, -0.004f)},
+                                0.0012f, 0.0018f,
+                                CharacterMaterialStyle::PulmonaryVein,
+                                AnatomicalLayer::PulmonaryVein);
+            }
+        }
+        const struct PulmVeinSpec {
+            const char* id; glm::vec3 a; glm::vec3 b; glm::vec3 end;
+        } pulmVeins[] = {
+            {"pulmonary.vein.right_superior", {-0.030f, 1.378f, -0.004f},
+             {-0.010f, 1.384f, 0.000f}, {0.004f, 1.384f, 0.006f}},
+            {"pulmonary.vein.right_inferior", {-0.030f, 1.330f, -0.006f},
+             {-0.010f, 1.360f, 0.004f}, {0.006f, 1.382f, 0.006f}},
+            {"pulmonary.vein.left_superior", {0.030f, 1.378f, -0.004f},
+             {0.018f, 1.386f, 0.000f}, {0.012f, 1.384f, 0.004f}},
+            {"pulmonary.vein.left_inferior", {0.032f, 1.330f, -0.006f},
+             {0.020f, 1.360f, 0.000f}, {0.014f, 1.382f, 0.004f}},
+        };
+        for (const auto& pv : pulmVeins) {
+            pulmonaryVessel(pv.id, {pv.a, pv.b, pv.end}, 0.0052f, 0.0072f,
+                            CharacterMaterialStyle::PulmonaryVein,
+                            AnatomicalLayer::PulmonaryVein);
+        }
+
+        // ── Systemic arteries ────────────────────────────────────────
+        const auto systemicArtery = [&](const char* id,
+                                        const std::vector<glm::vec3>& pts,
+                                        float ra, float rb,
+                                        CharacterRegion region = CharacterRegion::Thorax,
+                                        CharacterBoneId bone = CharacterBoneId::Chest,
+                                        float blend = 0.0020f) {
+            addCp(sweep(pts, ra, rb, CharacterMaterialStyle::SystemicArtery,
+                        AnatomicalLayer::SystemicArtery, region, bone, blend, 6),
+                  id);
+        };
+        systemicArtery("aorta.root",
+            {{0.018f, 1.368f, 0.031f}, {0.017f, 1.380f, 0.030f}},
+            0.0125f, 0.0120f);
+        systemicArtery("aorta.ascending",
+            {{0.017f, 1.380f, 0.030f}, {0.013f, 1.415f, 0.028f},
+             {0.009f, 1.445f, 0.018f}}, 0.0120f, 0.0115f);
+        systemicArtery("aorta.arch",
+            {{0.009f, 1.445f, 0.018f}, {-0.003f, 1.462f, 0.008f},
+             {-0.006f, 1.455f, -0.010f}, {0.001f, 1.438f, -0.022f}},
+            0.0112f, 0.0108f);
+        systemicArtery("aorta.descending_thoracic",
+            {{0.001f, 1.438f, -0.022f}, {0.002f, 1.350f, -0.042f},
+             {0.003f, 1.200f, -0.050f}, {0.003f, 1.090f, -0.048f}},
+            0.0105f, 0.0095f, CharacterRegion::Thorax, CharacterBoneId::Chest);
+        systemicArtery("aorta.descending_abdominal",
+            {{0.003f, 1.090f, -0.048f}, {0.002f, 1.010f, -0.046f},
+             {0.002f, 0.940f, -0.042f}}, 0.0092f, 0.0085f,
+            CharacterRegion::Abdomen, CharacterBoneId::Spine);
+        systemicArtery("aorta.brachiocephalic",
+            {{0.005f, 1.455f, 0.010f}, {-0.008f, 1.465f, 0.012f},
+             {-0.020f, 1.462f, 0.010f}}, 0.0065f, 0.0058f);
+        for (int si = 0; si < 2; ++si) {
+            const bool left = si == 0;
+            const float s = left ? 1.0f : -1.0f;
+            const char* key = left ? "left" : "right";
+            const CharacterBoneId shoulderBone = left ? CharacterBoneId::LeftShoulder : CharacterBoneId::RightShoulder;
+            const CharacterBoneId elbowBone = left ? CharacterBoneId::LeftElbow : CharacterBoneId::RightElbow;
+            const CharacterBoneId wristBone = left ? CharacterBoneId::LeftWrist : CharacterBoneId::RightWrist;
+            const glm::vec3 shoulder = runtimeRestPos(shoulderBone);
+            const glm::vec3 elbow = runtimeRestPos(elbowBone);
+            const glm::vec3 wrist = runtimeRestPos(wristBone);
+            const CharacterRegion upperR = left ? CharacterRegion::LeftUpperArm : CharacterRegion::RightUpperArm;
+            const CharacterRegion foreR = left ? CharacterRegion::LeftForearm : CharacterRegion::RightForearm;
+            const glm::vec3 neckStart(left ? 0.018f : -0.012f, 1.460f, 0.014f);
+            const std::string ccId = std::string("artery.") + key + "_common_carotid";
+            systemicArtery(ccId.c_str(),
+                {neckStart, glm::vec3(s * 0.026f, 1.510f, 0.016f),
+                 glm::vec3(s * 0.029f, 1.565f, 0.018f)},
+                0.0052f, 0.0046f, CharacterRegion::Neck, CharacterBoneId::Neck);
+            const std::string subId = std::string("artery.") + key + "_subclavian";
+            systemicArtery(subId.c_str(),
+                {neckStart, glm::vec3(s * 0.060f, 1.455f, 0.008f),
+                 shoulder + glm::vec3(s * 0.020f, -0.020f, 0.0f)},
+                0.0056f, 0.0050f, CharacterRegion::Thorax, CharacterBoneId::Chest);
+            const std::string axId = std::string("artery.") + key + "_axillary";
+            systemicArtery(axId.c_str(),
+                {shoulder, glm::mix(shoulder, elbow, 0.45f) +
+                 glm::vec3(s * 0.006f, 0.0f, 0.0f), elbow},
+                0.0044f, 0.0038f, upperR, shoulderBone);
+            const std::string brId = std::string("artery.") + key + "_brachial";
+            systemicArtery(brId.c_str(),
+                {elbow, glm::mix(elbow, wrist, 0.55f) +
+                 glm::vec3(s * 0.004f, 0.0f, 0.0f), wrist +
+                 glm::vec3(s * 0.010f, 0.020f, 0.0f)},
+                0.0038f, 0.0030f, upperR, elbowBone);
+            const std::string raId = std::string("artery.") + key + "_radial";
+            systemicArtery(raId.c_str(),
+                {wrist + glm::vec3(s * 0.008f, 0.020f, 0.0f),
+                 glm::mix(wrist, elbow, 0.45f) + glm::vec3(s * 0.020f, 0.0f, 0.006f)},
+                0.0022f, 0.0020f, foreR, wristBone);
+            const std::string ulId = std::string("artery.") + key + "_ulnar";
+            systemicArtery(ulId.c_str(),
+                {wrist + glm::vec3(-s * 0.006f, 0.020f, 0.0f),
+                 glm::mix(wrist, elbow, 0.45f) + glm::vec3(-s * 0.008f, 0.0f, 0.004f)},
+                0.0022f, 0.0020f, foreR, wristBone);
+        }
+        systemicArtery("artery.celiac",
+            {{0.002f, 1.090f, -0.040f}, {0.002f, 1.070f, -0.010f}},
+            0.0036f, 0.0032f, CharacterRegion::Abdomen, CharacterBoneId::Spine);
+        systemicArtery("artery.sma",
+            {{0.002f, 1.060f, -0.040f}, {0.000f, 1.030f, 0.005f}},
+            0.0038f, 0.0032f, CharacterRegion::Abdomen, CharacterBoneId::Spine);
+        for (int si = 0; si < 2; ++si) {
+            const bool left = si == 0;
+            const float s = left ? 1.0f : -1.0f;
+            const char* key = left ? "left" : "right";
+            const CharacterBoneId hipBone = left ? CharacterBoneId::LeftHip : CharacterBoneId::RightHip;
+            const CharacterBoneId kneeBone = left ? CharacterBoneId::LeftKnee : CharacterBoneId::RightKnee;
+            const CharacterBoneId ankleBone = left ? CharacterBoneId::LeftAnkle : CharacterBoneId::RightAnkle;
+            const glm::vec3 hip = runtimeRestPos(hipBone);
+            const glm::vec3 knee = runtimeRestPos(kneeBone);
+            const glm::vec3 ankle = runtimeRestPos(ankleBone);
+            const CharacterRegion thighR = left ? CharacterRegion::LeftThigh : CharacterRegion::RightThigh;
+            const CharacterRegion legR = left ? CharacterRegion::LeftLowerLeg : CharacterRegion::RightLowerLeg;
+            const std::string renalId = std::string("artery.") + key + "_renal";
+            systemicArtery(renalId.c_str(),
+                {{0.002f, 1.040f, -0.042f}, {s * 0.035f, 1.035f, -0.030f},
+                 {s * 0.065f, 1.025f, -0.018f}},
+                0.0028f, 0.0024f, CharacterRegion::Abdomen, CharacterBoneId::Spine);
+            const std::string commonId = std::string("artery.common_iliac.") + key;
+            const std::string intId = std::string("artery.internal_iliac.") + key;
+            const std::string extId = std::string("artery.external_iliac.") + key;
+            const std::string femId = std::string("artery.femoral.") + key;
+            const std::string popId = std::string("artery.popliteal.") + key;
+            const std::string tibId = std::string("artery.tibial.") + key;
+            systemicArtery(commonId.c_str(),
+                {{0.002f, 0.940f, -0.042f}, {s * 0.036f, 0.920f, -0.028f}},
+                0.0052f, 0.0048f, CharacterRegion::Pelvis, CharacterBoneId::Pelvis);
+            systemicArtery(intId.c_str(),
+                {{s * 0.036f, 0.920f, -0.028f}, {s * 0.045f, 0.885f, -0.036f}},
+                0.0035f, 0.0028f, CharacterRegion::Pelvis, CharacterBoneId::Pelvis);
+            systemicArtery(extId.c_str(),
+                {{s * 0.036f, 0.920f, -0.028f}, {s * 0.062f, 0.870f, -0.014f},
+                 hip + glm::vec3(s * 0.012f, -0.020f, 0.014f)},
+                0.0045f, 0.0042f, CharacterRegion::Pelvis, CharacterBoneId::Pelvis);
+            systemicArtery(femId.c_str(),
+                {hip + glm::vec3(s * 0.012f, -0.020f, 0.014f),
+                 glm::mix(hip, knee, 0.45f) + glm::vec3(s * 0.014f, 0.0f, 0.022f),
+                 knee + glm::vec3(s * 0.010f, 0.030f, -0.024f)},
+                0.0040f, 0.0032f, thighR, hipBone);
+            systemicArtery(popId.c_str(),
+                {knee + glm::vec3(s * 0.010f, 0.030f, -0.024f),
+                 knee + glm::vec3(s * 0.008f, -0.015f, -0.036f)},
+                0.0030f, 0.0026f, CharacterRegion::Pelvis, kneeBone);
+            systemicArtery(tibId.c_str(),
+                {knee + glm::vec3(s * 0.008f, -0.015f, -0.036f),
+                 glm::mix(knee, ankle, 0.5f) + glm::vec3(s * 0.008f, 0.0f, 0.010f),
+                 ankle + glm::vec3(s * 0.006f, -0.015f, 0.020f)},
+                0.0026f, 0.0020f, legR, ankleBone);
+        }
+
+        // ── Systemic veins ───────────────────────────────────────────
+        const auto systemicVein = [&](const char* id,
+                                      const std::vector<glm::vec3>& pts,
+                                      float ra, float rb,
+                                      CharacterRegion region = CharacterRegion::Thorax,
+                                      CharacterBoneId bone = CharacterBoneId::Chest,
+                                      float blend = 0.0020f) {
+            addCp(sweep(pts, ra, rb, CharacterMaterialStyle::SystemicVein,
+                        AnatomicalLayer::SystemicVein, region, bone, blend, 6),
+                  id);
+        };
+        systemicVein("vena.cava.superior",
+            {{-0.030f, 1.400f, 0.016f}, {-0.024f, 1.430f, 0.016f},
+             {-0.018f, 1.455f, 0.018f}}, 0.0105f, 0.0110f);
+        systemicVein("vena.cava.inferior",
+            {{-0.024f, 1.365f, 0.012f}, {-0.014f, 1.300f, 0.004f},
+             {-0.002f, 1.180f, -0.036f}, {0.002f, 1.050f, -0.040f},
+             {0.002f, 0.960f, -0.040f}}, 0.0115f, 0.0105f,
+            CharacterRegion::Abdomen, CharacterBoneId::Spine);
+        for (int si = 0; si < 2; ++si) {
+            const bool left = si == 0;
+            const float s = left ? 1.0f : -1.0f;
+            const char* key = left ? "left" : "right";
+            const CharacterBoneId shoulderBone = left ? CharacterBoneId::LeftShoulder : CharacterBoneId::RightShoulder;
+            const glm::vec3 shoulder = runtimeRestPos(shoulderBone);
+            const std::string bcId = std::string("vena.brachiocephalic.") + key;
+            const std::string jugId = std::string("vena.jugular.internal.") + key;
+            const std::string ejId = std::string("vena.jugular.external.") + key;
+            const std::string subId = std::string("vena.subclavian.") + key;
+            const std::string ceId = std::string("vena.cephalic.") + key;
+            const std::string baId = std::string("vena.basilic.") + key;
+            const std::string brId = std::string("vena.brachial.") + key;
+            systemicVein(bcId.c_str(),
+                {glm::vec3(s * 0.020f, 1.452f, 0.018f),
+                 glm::vec3(s * 0.010f, 1.440f, 0.016f), {-0.018f, 1.425f, 0.016f}},
+                0.0065f, 0.0075f);
+            systemicVein(jugId.c_str(),
+                {{s * 0.022f, 1.565f, 0.012f}, {s * 0.020f, 1.500f, 0.016f},
+                 glm::vec3(s * 0.020f, 1.452f, 0.018f)}, 0.0058f, 0.0065f,
+                CharacterRegion::Neck, CharacterBoneId::Neck);
+            systemicVein(ejId.c_str(),
+                {{s * 0.036f, 1.545f, 0.022f}, {s * 0.028f, 1.485f, 0.026f},
+                 glm::vec3(s * 0.020f, 1.452f, 0.018f)}, 0.0030f, 0.0034f,
+                CharacterRegion::Neck, CharacterBoneId::Neck);
+            systemicVein(subId.c_str(),
+                {shoulder + glm::vec3(s * 0.015f, -0.010f, 0.006f),
+                 glm::vec3(s * 0.070f, 1.445f, 0.010f),
+                 glm::vec3(s * 0.020f, 1.452f, 0.018f)}, 0.0060f, 0.0065f);
+            const glm::vec3 handPoint = runtimeRestPos(left ? CharacterBoneId::LeftWrist : CharacterBoneId::RightWrist);
+            systemicVein(ceId.c_str(),
+                {handPoint + glm::vec3(s * 0.024f, 0.020f, 0.010f),
+                 glm::mix(handPoint, shoulder, 0.5f) + glm::vec3(s * 0.020f, 0.0f, 0.016f),
+                 shoulder + glm::vec3(s * 0.024f, -0.04f, 0.010f)},
+                0.0024f, 0.0028f, CharacterRegion::LeftForearm, shoulderBone);
+            systemicVein(baId.c_str(),
+                {handPoint + glm::vec3(-s * 0.008f, 0.020f, 0.008f),
+                 glm::mix(handPoint, shoulder, 0.5f) + glm::vec3(-s * 0.010f, 0.0f, 0.014f),
+                 shoulder + glm::vec3(-s * 0.010f, -0.04f, 0.008f)},
+                0.0024f, 0.0028f, CharacterRegion::LeftForearm, shoulderBone);
+            systemicVein(brId.c_str(),
+                {shoulder + glm::vec3(0.0f, -0.030f, 0.0f),
+                 glm::mix(shoulder, handPoint, 0.5f), handPoint},
+                0.0030f, 0.0032f, CharacterRegion::LeftUpperArm, shoulderBone);
+        }
+        systemicVein("vena.azygos",
+            {{0.004f, 1.130f, -0.052f}, {0.006f, 1.250f, -0.054f},
+             {0.004f, 1.360f, -0.050f}, {-0.014f, 1.430f, -0.006f},
+             {-0.020f, 1.438f, 0.012f}}, 0.0040f, 0.0045f);
+        systemicVein("vena.hepatic",
+            {{0.036f, 1.165f, 0.010f}, {0.020f, 1.155f, -0.018f},
+             {-0.002f, 1.150f, -0.036f}}, 0.0060f, 0.0070f,
+            CharacterRegion::Abdomen, CharacterBoneId::Spine);
+        for (int si = 0; si < 2; ++si) {
+            const bool left = si == 0;
+            const float s = left ? 1.0f : -1.0f;
+            const char* key = left ? "left" : "right";
+            const CharacterBoneId hipBone = left ? CharacterBoneId::LeftHip : CharacterBoneId::RightHip;
+            const CharacterBoneId kneeBone = left ? CharacterBoneId::LeftKnee : CharacterBoneId::RightKnee;
+            const CharacterBoneId ankleBone = left ? CharacterBoneId::LeftAnkle : CharacterBoneId::RightAnkle;
+            const glm::vec3 hip = runtimeRestPos(hipBone);
+            const glm::vec3 knee = runtimeRestPos(kneeBone);
+            const glm::vec3 ankle = runtimeRestPos(ankleBone);
+            const CharacterRegion thighR = left ? CharacterRegion::LeftThigh : CharacterRegion::RightThigh;
+            const CharacterRegion legR = left ? CharacterRegion::LeftLowerLeg : CharacterRegion::RightLowerLeg;
+            const std::string renId = std::string("vena.renal.") + key;
+            systemicVein(renId.c_str(),
+                {{s * 0.060f, 1.020f, -0.018f}, {s * 0.030f, 1.030f, -0.030f},
+                 {0.000f, 1.034f, -0.040f}}, 0.0032f, 0.0036f,
+                CharacterRegion::Abdomen, CharacterBoneId::Spine);
+            const std::string commonId = std::string("vena.common_iliac.") + key;
+            const std::string intId = std::string("vena.internal_iliac.") + key;
+            const std::string extId = std::string("vena.external_iliac.") + key;
+            const std::string femId = std::string("vena.femoral.") + key;
+            const std::string popId = std::string("vena.popliteal.") + key;
+            const std::string sapId = std::string("vena.saphenous.great.") + key;
+            systemicVein(commonId.c_str(),
+                {{s * 0.042f, 0.915f, -0.030f}, {s * 0.018f, 0.938f, -0.038f},
+                 {0.002f, 0.960f, -0.040f}}, 0.0055f, 0.0070f,
+                CharacterRegion::Pelvis, CharacterBoneId::Pelvis);
+            systemicVein(intId.c_str(),
+                {{s * 0.050f, 0.885f, -0.038f}, {s * 0.040f, 0.915f, -0.030f}},
+                0.0038f, 0.0042f, CharacterRegion::Pelvis, CharacterBoneId::Pelvis);
+            systemicVein(extId.c_str(),
+                {hip + glm::vec3(s * 0.020f, -0.006f, 0.006f),
+                 {s * 0.062f, 0.872f, -0.016f}, {s * 0.042f, 0.915f, -0.030f}},
+                0.0045f, 0.0048f, CharacterRegion::Pelvis, CharacterBoneId::Pelvis);
+            systemicVein(femId.c_str(),
+                {knee + glm::vec3(s * 0.014f, 0.030f, -0.026f),
+                 glm::mix(hip, knee, 0.5f) + glm::vec3(s * 0.020f, 0.0f, 0.014f),
+                 hip + glm::vec3(s * 0.020f, -0.006f, 0.006f)},
+                0.0042f, 0.0046f, thighR, hipBone);
+            systemicVein(popId.c_str(),
+                {knee + glm::vec3(s * 0.014f, 0.030f, -0.026f),
+                 knee + glm::vec3(s * 0.010f, -0.012f, -0.038f)},
+                0.0032f, 0.0038f, CharacterRegion::Pelvis, kneeBone);
+            systemicVein(sapId.c_str(),
+                {ankle + glm::vec3(s * 0.028f, -0.020f, 0.024f),
+                 glm::mix(ankle, knee, 0.5f) + glm::vec3(s * 0.024f, 0.0f, 0.010f),
+                 knee + glm::vec3(s * 0.024f, 0.035f, -0.004f)},
+                0.0024f, 0.0028f, legR, ankleBone);
+        }
+
+        // ── Circulation flow markers (animated pulse visualization) ──
+        if (cp.circulationFlowEnabled) {
+            const float flowPhase = wrap(
+                cardiacPhase * std::clamp(cp.flowSpeed, 0.05f, 4.0f));
+            const float density = std::clamp(cp.flowPulseDensity, 0.0f, 1.0f);
+            const glm::vec4 routeColor = glm::vec4(1.0f); (void)routeColor;
+            struct FlowRoute {
+                const char* layerName;
+                CharacterMaterialStyle style;
+                AnatomicalLayer layer;
+                std::vector<glm::vec3> pts;
+            };
+            const auto sampleRoute = [&](const FlowRoute& route,
+                                         float phaseOffset) {
+                if (route.pts.size() < 2u) return;
+                const float p = wrap(flowPhase * 0.5f + phaseOffset +
+                                     0.5f * systole);
+                const float f = p * static_cast<float>(route.pts.size() - 1u);
+                const size_t i = std::min(
+                    static_cast<size_t>(f), route.pts.size() - 2u);
+                const float t = f - static_cast<float>(i);
+                const glm::vec3 pos = glm::mix(route.pts[i], route.pts[i + 1u], t);
+                addCp(ellipsoid(pos, {0.0030f, 0.0030f, 0.0030f},
+                                CharacterMaterialStyle::FlowMarker,
+                                AnatomicalLayer::CirculationFlow,
+                                CharacterRegion::Thorax,
+                                CharacterBoneId::Chest,
+                                glm::quat(1, 0, 0, 0), 0.0015f),
+                      route.layerName);
+                (void)route.style;
+                (void)route.layer;
+            };
+            const std::vector<FlowRoute> routes = {
+                {"pulmonary.trunk", CharacterMaterialStyle::FlowMarker,
+                 AnatomicalLayer::CirculationFlow,
+                 {{0.002f, 1.352f, 0.065f}, {0.003f, 1.395f, 0.060f},
+                  {0.004f, 1.430f, 0.042f}, {-0.020f, 1.425f, 0.030f},
+                  {-0.045f, 1.405f, 0.016f}, {-0.064f, 1.320f, 0.016f},
+                  {-0.061f, 1.290f, -0.024f}}},
+                {"pulmonary.artery.left", CharacterMaterialStyle::FlowMarker,
+                 AnatomicalLayer::CirculationFlow,
+                 {{0.002f, 1.352f, 0.065f}, {0.004f, 1.430f, 0.042f},
+                  {0.025f, 1.420f, 0.030f}, {0.047f, 1.400f, 0.018f},
+                  {0.064f, 1.386f, -0.004f}, {0.064f, 1.285f, -0.024f}}},
+                {"pulmonary.vein.left_superior",
+                 CharacterMaterialStyle::FlowMarker,
+                 AnatomicalLayer::CirculationFlow,
+                 {{0.070f, 1.340f, 0.020f}, {0.032f, 1.378f, -0.004f},
+                  {0.012f, 1.384f, 0.004f}}},
+                {"aorta.arch", CharacterMaterialStyle::FlowMarker,
+                 AnatomicalLayer::CirculationFlow,
+                 {{0.018f, 1.368f, 0.031f}, {0.017f, 1.380f, 0.030f},
+                  {0.013f, 1.415f, 0.028f}, {0.009f, 1.445f, 0.018f},
+                  {-0.003f, 1.462f, 0.008f}, {-0.006f, 1.455f, -0.010f},
+                  {0.001f, 1.438f, -0.022f}, {0.002f, 1.350f, -0.042f},
+                  {0.003f, 1.200f, -0.050f}, {0.003f, 1.090f, -0.048f},
+                  {0.002f, 0.940f, -0.042f}}},
+                {"vena.cava.inferior", CharacterMaterialStyle::FlowMarker,
+                 AnatomicalLayer::CirculationFlow,
+                 {{0.002f, 0.960f, -0.040f}, {0.002f, 1.050f, -0.040f},
+                  {-0.002f, 1.180f, -0.036f}, {-0.014f, 1.300f, 0.004f},
+                  {-0.024f, 1.365f, 0.012f}}},
+            };
+            int ri = 0;
+            for (const FlowRoute& route : routes) {
+                const float phaseOffset = 0.11f * static_cast<float>(ri++);
+                sampleRoute(route, phaseOffset);
+                if (density > 0.35f) sampleRoute(route, phaseOffset + 0.5f);
+            }
+        }
+    }
+
     uint32_t staticSurfaceGroupFor(const CharacterPrimitive& p) const {
         const uint32_t regionIndex = static_cast<uint32_t>(p.region);
         switch (p.layer) {
@@ -3135,6 +4491,25 @@ private:
             case AnatomicalLayer::DentalLigament:
                 return CharacterSurfaceGroupId::bone(
                     static_cast<uint32_t>(p.bone));
+            case AnatomicalLayer::TracheaBronchi:
+            case AnatomicalLayer::Bronchioles:
+            case AnatomicalLayer::Alveoli:
+            case AnatomicalLayer::LungParenchyma:
+            case AnatomicalLayer::Pleura:
+            case AnatomicalLayer::HeartMyocardium:
+            case AnatomicalLayer::HeartEndocardium:
+            case AnatomicalLayer::HeartEpicardium:
+            case AnatomicalLayer::Pericardium:
+            case AnatomicalLayer::HeartValve:
+            case AnatomicalLayer::HeartConduction:
+            case AnatomicalLayer::CoronaryArtery:
+            case AnatomicalLayer::CoronaryVein:
+            case AnatomicalLayer::PulmonaryArtery:
+            case AnatomicalLayer::PulmonaryVein:
+            case AnatomicalLayer::SystemicArtery:
+            case AnatomicalLayer::SystemicVein:
+            case AnatomicalLayer::CirculationFlow:
+                return CharacterSurfaceGroupId::kLegacyLayer;
             case AnatomicalLayer::Count:
                 break;
         }
@@ -3173,6 +4548,11 @@ private:
     }
 
     void addRuntimeFatPrimitive(const CharacterPrimitive& p) {
+        if (!includes(p.region)) return;
+        runtimePrimitives.push_back(p);
+    }
+
+    void addRuntimeCardiopulmonaryPrimitive(const CharacterPrimitive& p) {
         if (!includes(p.region)) return;
         runtimePrimitives.push_back(p);
     }

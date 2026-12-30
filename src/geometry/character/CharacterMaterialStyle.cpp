@@ -43,6 +43,32 @@ const char* characterMaterialStyleKey(CharacterMaterialStyle style) {
         case CharacterMaterialStyle::AlveolarBone: return "style.bone.alveolar";
         case CharacterMaterialStyle::NucleusPulposus:
             return "style.disc.nucleus";
+        case CharacterMaterialStyle::LungParenchyma:
+            return "style.lung.parenchyma";
+        case CharacterMaterialStyle::Bronchus: return "style.airway.bronchus";
+        case CharacterMaterialStyle::Bronchiole: return "style.airway.bronchiole";
+        case CharacterMaterialStyle::Alveolus: return "style.lung.alveolus";
+        case CharacterMaterialStyle::Pleura: return "style.lung.pleura";
+        case CharacterMaterialStyle::Myocardium: return "style.heart.myocardium";
+        case CharacterMaterialStyle::Endocardium: return "style.heart.endocardium";
+        case CharacterMaterialStyle::Epicardium: return "style.heart.epicardium";
+        case CharacterMaterialStyle::Pericardium: return "style.heart.pericardium";
+        case CharacterMaterialStyle::HeartValve: return "style.heart.valve";
+        case CharacterMaterialStyle::Conduction: return "style.heart.conduction";
+        case CharacterMaterialStyle::CoronaryArtery:
+            return "style.vessel.coronary.artery";
+        case CharacterMaterialStyle::CoronaryVein:
+            return "style.vessel.coronary.vein";
+        case CharacterMaterialStyle::PulmonaryArtery:
+            return "style.vessel.pulmonary.artery";
+        case CharacterMaterialStyle::PulmonaryVein:
+            return "style.vessel.pulmonary.vein";
+        case CharacterMaterialStyle::SystemicArtery:
+            return "style.vessel.systemic.artery";
+        case CharacterMaterialStyle::SystemicVein:
+            return "style.vessel.systemic.vein";
+        case CharacterMaterialStyle::Capillary: return "style.vessel.capillary";
+        case CharacterMaterialStyle::FlowMarker: return "style.flow.marker";
         case CharacterMaterialStyle::Count: break;
     }
     return "style.unknown";
@@ -87,6 +113,29 @@ const char* characterMaterialStyleDisplayName(CharacterMaterialStyle style) {
         case CharacterMaterialStyle::AlveolarBone: return "Alveolar Bone";
         case CharacterMaterialStyle::NucleusPulposus:
             return "Nucleus Pulposus";
+        case CharacterMaterialStyle::LungParenchyma:
+            return "Lung Parenchyma";
+        case CharacterMaterialStyle::Bronchus: return "Bronchus";
+        case CharacterMaterialStyle::Bronchiole: return "Bronchiole";
+        case CharacterMaterialStyle::Alveolus: return "Alveolus";
+        case CharacterMaterialStyle::Pleura: return "Pleura";
+        case CharacterMaterialStyle::Myocardium: return "Myocardium";
+        case CharacterMaterialStyle::Endocardium: return "Endocardium";
+        case CharacterMaterialStyle::Epicardium: return "Epicardium";
+        case CharacterMaterialStyle::Pericardium: return "Pericardium";
+        case CharacterMaterialStyle::HeartValve: return "Heart Valve";
+        case CharacterMaterialStyle::Conduction: return "Cardiac Conduction";
+        case CharacterMaterialStyle::CoronaryArtery:
+            return "Coronary Artery";
+        case CharacterMaterialStyle::CoronaryVein: return "Coronary Vein";
+        case CharacterMaterialStyle::PulmonaryArtery:
+            return "Pulmonary Artery";
+        case CharacterMaterialStyle::PulmonaryVein: return "Pulmonary Vein";
+        case CharacterMaterialStyle::SystemicArtery:
+            return "Systemic Artery";
+        case CharacterMaterialStyle::SystemicVein: return "Systemic Vein";
+        case CharacterMaterialStyle::Capillary: return "Capillary";
+        case CharacterMaterialStyle::FlowMarker: return "Circulation Flow";
         case CharacterMaterialStyle::Count: break;
     }
     return "Unknown";
@@ -103,6 +152,42 @@ bool characterMaterialStyleFromKey(const char* key,
         }
     }
     return false;
+}
+
+CharacterMaterialStyle characterMaterialShaderStyle(CharacterMaterialStyle style) {
+    switch (style) {
+        case CharacterMaterialStyle::LungParenchyma:
+        case CharacterMaterialStyle::Alveolus:
+            return CharacterMaterialStyle::Brain;
+        case CharacterMaterialStyle::Bronchus:
+        case CharacterMaterialStyle::Bronchiole:
+            return CharacterMaterialStyle::Tendon;
+        case CharacterMaterialStyle::Pleura:
+            return CharacterMaterialStyle::Cartilage;
+        case CharacterMaterialStyle::Myocardium:
+            return CharacterMaterialStyle::Muscle;
+        case CharacterMaterialStyle::Endocardium:
+        case CharacterMaterialStyle::CoronaryArtery:
+        case CharacterMaterialStyle::PulmonaryVein:
+        case CharacterMaterialStyle::SystemicArtery:
+        case CharacterMaterialStyle::Capillary:
+            return CharacterMaterialStyle::Gums;
+        case CharacterMaterialStyle::Epicardium:
+            return CharacterMaterialStyle::VisceralFat;
+        case CharacterMaterialStyle::Pericardium:
+            return CharacterMaterialStyle::Fascia;
+        case CharacterMaterialStyle::HeartValve:
+            return CharacterMaterialStyle::Teeth;
+        case CharacterMaterialStyle::Conduction:
+        case CharacterMaterialStyle::FlowMarker:
+            return CharacterMaterialStyle::Fat;
+        case CharacterMaterialStyle::CoronaryVein:
+        case CharacterMaterialStyle::PulmonaryArtery:
+        case CharacterMaterialStyle::SystemicVein:
+            return CharacterMaterialStyle::Shirt;
+        default:
+            return style;
+    }
 }
 
 CharacterMaterialStyle characterMaterialStyleForLayer(
@@ -138,6 +223,42 @@ CharacterMaterialStyle characterMaterialStyleForLayer(
             return CharacterMaterialStyle::SkinEpidermis;
         case AnatomicalLayer::FacialFatCartilage:
             return CharacterMaterialStyle::Fat;
+        case AnatomicalLayer::TracheaBronchi:
+            return CharacterMaterialStyle::Bronchus;
+        case AnatomicalLayer::Bronchioles:
+            return CharacterMaterialStyle::Bronchiole;
+        case AnatomicalLayer::Alveoli:
+            return CharacterMaterialStyle::Alveolus;
+        case AnatomicalLayer::LungParenchyma:
+            return CharacterMaterialStyle::LungParenchyma;
+        case AnatomicalLayer::Pleura:
+            return CharacterMaterialStyle::Pleura;
+        case AnatomicalLayer::HeartMyocardium:
+            return CharacterMaterialStyle::Myocardium;
+        case AnatomicalLayer::HeartEndocardium:
+            return CharacterMaterialStyle::Endocardium;
+        case AnatomicalLayer::HeartEpicardium:
+            return CharacterMaterialStyle::Epicardium;
+        case AnatomicalLayer::Pericardium:
+            return CharacterMaterialStyle::Pericardium;
+        case AnatomicalLayer::HeartValve:
+            return CharacterMaterialStyle::HeartValve;
+        case AnatomicalLayer::HeartConduction:
+            return CharacterMaterialStyle::Conduction;
+        case AnatomicalLayer::CoronaryArtery:
+            return CharacterMaterialStyle::CoronaryArtery;
+        case AnatomicalLayer::CoronaryVein:
+            return CharacterMaterialStyle::CoronaryVein;
+        case AnatomicalLayer::PulmonaryArtery:
+            return CharacterMaterialStyle::PulmonaryArtery;
+        case AnatomicalLayer::PulmonaryVein:
+            return CharacterMaterialStyle::PulmonaryVein;
+        case AnatomicalLayer::SystemicArtery:
+            return CharacterMaterialStyle::SystemicArtery;
+        case AnatomicalLayer::SystemicVein:
+            return CharacterMaterialStyle::SystemicVein;
+        case AnatomicalLayer::CirculationFlow:
+            return CharacterMaterialStyle::FlowMarker;
         case AnatomicalLayer::Eye: return CharacterMaterialStyle::EyeIris;
         case AnatomicalLayer::TeethGums: return CharacterMaterialStyle::Teeth;
         case AnatomicalLayer::Nails: return CharacterMaterialStyle::Nail;

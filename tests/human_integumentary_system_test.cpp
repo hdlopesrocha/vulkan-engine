@@ -130,8 +130,8 @@ static void testInventoryControlsAndVisualization() {
               !palm->hairBearing && axillaApo->depthMm > 2.0f,
           "appendage density/depth/orientation are region-specific (scalp vs limb, palm vs trunk, apocrine depth)");
 
-    check(kAnatomicalLayerCount == 31u,
-          "31 anatomical layers after appending the 10 adipose/dermal/epidermal/appendage strata");
+    check(kAnatomicalLayerCount == 49u,
+          "49 anatomical layers after Task 13 and Task 14 cardiopulmonary/vascular layers");
     const char* newLayerKeys[] = {
         "layer.fat.deep.subcutaneous", "layer.fat.septum",
         "layer.skin.dermis.papillary", "layer.skin.dermis.reticular",
@@ -166,8 +166,8 @@ static void testInventoryControlsAndVisualization() {
               (characterVisualizationLayerMask(
                   CharacterVisualizationMode::SkinAppendages) &
                anatomicalLayerBit(AnatomicalLayer::SkinAppendage)) != 0u &&
-              kCharacterVisualizationModeCount == 62u,
-          "integumentary/adipose visualization modes map to layers (62 modes total)");
+              kCharacterVisualizationModeCount == 82u,
+          "integumentary/adipose visualization modes map to layers (82 modes total)");
 
     // Controls, presets, serialization/hash.
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();

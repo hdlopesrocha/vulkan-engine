@@ -800,7 +800,7 @@ struct CharacterSdfModel::Impl {
         return current;
     }
 
-    EvalResult evaluateAll(const glm::vec3& point, uint32_t layerMask,
+    EvalResult evaluateAll(const glm::vec3& point, uint64_t layerMask,
                            CharacterSdfQueryStats* stats) const {
         EvalResult result;
         if (!valid || groupNodes.empty()) return result;
@@ -838,7 +838,7 @@ struct CharacterSdfModel::Impl {
                     const uint32_t layerIndex =
                         static_cast<uint32_t>(g.meta.y + 0.5f);
                     if (layerIndex >= kAnatomicalLayerCount) continue;
-                    if ((layerMask & (1u << layerIndex)) == 0u) continue;
+                    if ((layerMask & (uint64_t{1} << layerIndex)) == 0u) continue;
                     if (stats) ++stats->groupsEvaluated;
                     const float d = evaluateGroup(g, point, stats);
                     if (d < result.distance) {
@@ -1064,7 +1064,7 @@ glm::vec3 CharacterSdfModel::boundsMax() const {
     return impl_ ? impl_->boundsMax : glm::vec3(0.0f);
 }
 
-float CharacterSdfModel::evaluate(const glm::vec3& point, uint32_t layerMask,
+float CharacterSdfModel::evaluate(const glm::vec3& point, uint64_t layerMask,
                                   CharacterSdfQueryStats* stats) const {
     if (!impl_) return kInf;
     return impl_->evaluateAll(point, layerMask, stats).distance;
@@ -1076,11 +1076,11 @@ float CharacterSdfModel::evaluateLayer(const glm::vec3& point,
     if (!impl_) return kInf;
     const uint32_t li = static_cast<uint32_t>(layer);
     if (li >= kAnatomicalLayerCount) return kInf;
-    return impl_->evaluateAll(point, 1u << li, stats).distance;
+    return impl_->evaluateAll(point, uint64_t{1} << li, stats).distance;
 }
 
 float CharacterSdfModel::evaluateWithLayerAndStyle(
-    const glm::vec3& point, uint32_t layerMask, AnatomicalLayer& outLayer,
+    const glm::vec3& point, uint64_t layerMask, AnatomicalLayer& outLayer,
     CharacterMaterialStyle& outStyle, uint32_t& outSurfaceGroup,
     CharacterSdfQueryStats* stats) const {
     if (!impl_) {
@@ -1113,7 +1113,7 @@ void CharacterSdfModel::evaluateLayerDistances(
 
 bool CharacterSdfModel::evaluateNormal(const glm::vec3& point,
                                        glm::vec3& outNormal,
-                                       uint32_t layerMask, float epsilon,
+                                       uint64_t layerMask, float epsilon,
                                        CharacterSdfQueryStats* stats) const {
     if (!valid()) return false;
     const float eps = std::max(epsilon, 1.0e-5f);
@@ -1209,9 +1209,23 @@ void CharacterSdfModel::packGpuWords(std::vector<glm::vec4>& outWords,
         writeStruct(outField.primitiveNodeOffset + i * 4u,
                     &impl_->primitiveNodes[i],
                     sizeof(CharacterSdfGpuBvhNode));
-    for (uint32_t i = 0u; i < groupCount; ++i)
-        writeStruct(outField.groupOffset + i * 4u, &impl_->groups[i],
+    for (uint32_t i = 0u; i < groupCount; ++i) {
+        // GPU group meta.x carries the compact 0..34 shader palette style so
+        // the flat solid-shade SPIR-V and RADV cold-compile stay unchanged;
+        // meta.y packs (layer + 64 * trueStyle), which evaluatePackedWords()
+        // decodes back for exact CPU/GPU style attribution parity.
+        CharacterSdfGpuGroup gpu = impl_->groups[i];
+        const uint32_t trueStyle =
+            static_cast<uint32_t>(gpu.meta.x + 0.5f);
+        const uint32_t layer = static_cast<uint32_t>(gpu.meta.y + 0.5f);
+        const CharacterMaterialStyle cpuStyle = static_cast<CharacterMaterialStyle>(
+            std::min<uint32_t>(trueStyle, kCharacterMaterialStyleCount - 1u));
+        gpu.meta.x = static_cast<float>(
+            static_cast<uint32_t>(characterMaterialShaderStyle(cpuStyle)));
+        gpu.meta.y = static_cast<float>(layer + 64u * trueStyle);
+        writeStruct(outField.groupOffset + i * 4u, &gpu,
                     sizeof(CharacterSdfGpuGroup));
+    }
     for (uint32_t i = 0u; i < groupNodeCount; ++i)
         writeStruct(outField.groupNodeOffset + i * 4u,
                     &impl_->groupNodes[i], sizeof(CharacterSdfGpuBvhNode));
@@ -1219,7 +1233,7 @@ void CharacterSdfModel::packGpuWords(std::vector<glm::vec4>& outWords,
 
 float CharacterSdfModel::evaluatePackedWords(
     const std::vector<glm::vec4>& words, const CharacterSdfPackedField& field,
-    const glm::vec3& point, uint32_t layerMask,
+    const glm::vec3& point, uint64_t layerMask,
     CharacterMaterialStyle* outStyle, AnatomicalLayer* outLayer,
     uint32_t* outSurfaceGroup) {
     auto readStruct = [&](uint32_t wordOffset, void* out, size_t bytes) -> bool {
@@ -1297,6 +1311,12 @@ float CharacterSdfModel::evaluatePackedWords(
         if (!readStruct(field.groupOffset + i * 4u, &impl.groups[i],
                         sizeof(CharacterSdfGpuGroup)))
             return kInf;
+        const uint32_t packed =
+            static_cast<uint32_t>(impl.groups[i].meta.y + 0.5f);
+        const uint32_t layer = packed & 63u;
+        const uint32_t trueStyle = packed >> 6u;
+        impl.groups[i].meta.x = static_cast<float>(trueStyle);
+        impl.groups[i].meta.y = static_cast<float>(layer);
     }
     for (uint32_t i = 0u; i < field.groupNodeCount; ++i) {
         if (!readStruct(field.groupNodeOffset + i * 4u,

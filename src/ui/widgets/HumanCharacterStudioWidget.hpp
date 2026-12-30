@@ -43,6 +43,7 @@ private:
     void renderAnatomyExplorer();
     void renderValidationCameras();
     void renderSkeletalAnatomyEditor();
+    void renderCardiopulmonaryEditor();
     void renderDiagnostics();
 
     HumanCharacterStudioController* controller_ = nullptr;

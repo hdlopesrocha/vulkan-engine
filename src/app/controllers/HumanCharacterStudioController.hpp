@@ -324,7 +324,7 @@ public:
     bool isRegionVisible(CharacterRegion region) const;
     bool setVisualizationMode(CharacterVisualizationMode mode);
     bool setVisualizationLayers(CharacterVisualizationMode mode,
-                                uint32_t additionalLayerMask);
+                                uint64_t additionalLayerMask);
     bool resetBiomechanicsControls();
     bool clearMuscleActivationOverrides();
     void analyzeSelfIntersections();

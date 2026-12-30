@@ -677,8 +677,8 @@ permanent dentition (optional 20-tooth primary), alveolar/gingival and
 brain/cranial structures. See `docs/specs/human-skeletal-cranial-anatomy.md`
 and `docs/human_skeleton_cranial_anatomy_upgrade.tex` for the full contract.
 
-Visualization modes appended after the 25 baseline modes (62 total after
-Tasks 11--13; the integration task appends `skin-skeleton`, `skin-muscles`
+Visualization modes appended after the 25 baseline modes (82 total after
+Tasks 11--14; the integration task appends `skin-skeleton`, `skin-muscles`
 and `muscles-skeleton`):
 `dentition`, `dental-enamel`, `dental-dentin`, `dental-pulp`,
 `dental-cementum`, `dental-ligament`, `brain`, `skull`, `spine`, `rib-cage`,
@@ -724,6 +724,18 @@ adds controller-side per-layer abdominal cutaway primitives across the
 epidermis/dermis strata, superficial/deep fat and septa; the full
 muscle/fascia catalogues are intentionally omitted from this close-up mode
 to keep it responsive on integrated GPUs).
+Task 14 appends twenty cardiopulmonary/vascular inspection modes to reach 82:
+`Cardiopulmonary`, `HeartOnly`, `HeartExternal`, `HeartChambers`,
+`HeartValves`, `HeartLayers`, `HeartConduction`, `CoronaryArteries`,
+`CoronaryVeins`, `CoronaryCirculation`, `PulmonaryCirculation`,
+`SystemicArteries`, `SystemicVeins`, `LungsOnly`, `LungLobes`,
+`BronchialTree`, `AlveoliInspection`, `PleuraPericardium`,
+`CardiopulmonaryCrossSection` (controller-side cutaways through pericardium,
+epicardium, myocardium and selected lung lobes) and `Circulation` (vessel
+layers plus animated flow markers). `VULKAN_HUMAN_ANATOMY_CARDIAC_PHASE`,
+`VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE`, `VULKAN_HUMAN_ANATOMY_ALVEOLAR_LOD`,
+`VULKAN_HUMAN_ANATOMY_FLOW_SPEED` and `VULKAN_HUMAN_ANATOMY_CARDIO_ISOLATE`
+set deterministic phase/LOD/flow/isolation capture controls.
 `VULKAN_HUMAN_ANATOMY_MODE=<mode-key>` (or `VULKAN_HUMAN_ANATOMY_SWEEP`) selects
 modes for skeletal/dental/brain/connective/integumentary captures, and
 `VULKAN_HUMAN_ANATOMY_BODY_TYPE=<preset-key>` applies a deterministic body
@@ -731,9 +743,15 @@ composition preset before rendering so regional adipose/skin comparisons use
 identical cameras, pose and lighting. The Task 13 CPU suite is
 `scripts/test_human_integumentary_system.sh`
 (`tests/human_integumentary_system_test.cpp`), covering adipose compartment
-and appendage inventories, 31-layer schema, regional thickness, dermal/epidermal
+and appendage inventories, layer schema, regional thickness, dermal/epidermal
 strata, deterministic presets, deformation, SDF/Lipschitz/CPU-GPU parity and
-measured performance. The dedicated CPU suite is
+measured performance. The Task 14 CPU suite is
+`scripts/test_human_cardiopulmonary_system.sh`
+(`tests/human_cardiopulmonary_system_test.cpp`), covering the 216-structure
+cardiopulmonary catalogue and flow/airway connectivity, four chambers/walls/
+valves/conduction/coronaries, lungs/fissures, bronchial/alveolar hierarchy,
+pulmonary/systemic vessels, cardiac/respiratory/flow motion, SDF/Lipschitz/
+CPU-GPU parity and measured performance. The dedicated CPU suite is
 `scripts/test_human_skeleton_cranial_anatomy.sh`
 (`tests/human_skeleton_cranial_anatomy_test.cpp`), covering profile
 serialization/migration/presets, complete bone inventory/coverage,
