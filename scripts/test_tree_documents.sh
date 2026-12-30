@@ -24,6 +24,28 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/landmarks/document/ModelDocumentLibrary.cpp \
     src/world/trees/TreeGeometry.cpp \
     src/world/trees/TreeHandler.cpp \
+    src/world/trees/TreeMaterialSlot.cpp \
+    src/world/trees/TreeMaterialBrush.cpp \
+    src/world/botanical/BotanicalMaterialMode.cpp \
+    src/world/botanical/BotanicalMaterialDomain.cpp \
+    src/world/botanical/BotanicalProceduralBase.cpp \
+    src/world/botanical/BotanicalLegacyImageLayer.cpp \
+    src/world/botanical/BotanicalMaterialBinding.cpp \
+    src/world/botanical/BotanicalMaterialCatalog.cpp \
+    src/world/botanical/BotanicalBarkCatalog.cpp \
+    src/world/botanical/BotanicalBarkModel.cpp \
+    src/world/botanical/BotanicalBarkProfile.cpp \
+    src/world/botanical/BotanicalWoodProfile.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
+    src/geometry/materials/TextureSetDocument.cpp \
     src/world/trees/TreeGenerator.cpp \
     src/world/trees/AttractorField.cpp \
     src/world/trees/TreeGrowthEnvironment.cpp \

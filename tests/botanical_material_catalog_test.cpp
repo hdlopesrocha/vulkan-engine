@@ -31,6 +31,22 @@ static_assert(!std::is_assignable_v<BotanicalProceduralBase&,
                                     BotanicalLegacyImageLayer>);
 static_assert(!std::is_assignable_v<BotanicalLegacyImageLayer&,
                                     BotanicalProceduralBase>);
+static_assert(!std::is_convertible_v<BotanicalProceduralBase,
+                                     BotanicalMaterialDomain>);
+static_assert(!std::is_convertible_v<BotanicalLegacyImageLayer,
+                                     BotanicalMaterialDomain>);
+static_assert(!std::is_convertible_v<BotanicalMaterialDomain, int>);
+static_assert(!std::is_convertible_v<BotanicalMaterialResolution, int>);
+
+template <typename T>
+concept HasRawBaseField = requires(T value) { value.base; };
+template <typename T>
+concept HasRawBrushField = requires(T value) { value.brush; };
+template <typename T>
+concept HasAvailableField = requires(T value) { value.available; };
+static_assert(!HasRawBaseField<BotanicalMaterialResolution>);
+static_assert(!HasRawBrushField<BotanicalMaterialResolution>);
+static_assert(!HasAvailableField<BotanicalMaterialResolution>);
 
 namespace {
 
@@ -104,18 +120,28 @@ BotanicalMaterialResolution mustResolve(const std::string& id) {
 void expectProcedural(const std::string& id, int base,
                       const std::string& profile) {
     const BotanicalMaterialResolution r = mustResolve(id);
-    check(r.available && r.resolved(), "procedural resolution available: " + id);
-    check(r.mode == BotanicalMaterialMode::Procedural,
+    check(r.available() && r.resolved(), "procedural resolution available: " + id);
+    check(r.mode() == BotanicalMaterialMode::Procedural,
           "procedural mode: " + id);
-    check(r.base == base, "procedural base " + std::to_string(base) +
-                              " for " + id + ", got " +
-                              std::to_string(r.base));
-    check(r.brush == makeProceduralBrush(base),
+    check(r.domain.hasValue() && r.domain.procedural() != nullptr &&
+              r.domain.legacy() == nullptr,
+          "procedural typed domain populated: " + id);
+    const int gotBase =
+        r.domain.procedural() ? r.domain.procedural()->index() : -1;
+    check(gotBase == base, "procedural base " + std::to_string(base) +
+                               " for " + id + ", got " +
+                               std::to_string(gotBase));
+    int brush = 0;
+    std::string error;
+    check(BotanicalMaterialCatalog::toOctreeBrush(r, brush, &error),
+          "toOctreeBrush converts procedural resolution: " + id + " (" +
+              error + ")");
+    check(brush == makeProceduralBrush(base),
           "procedural brush sets MSB: " + id);
-    check(isProceduralBrush(r.brush) && brushBaseIndex(r.brush) == base,
+    check(isProceduralBrush(brush) && brushBaseIndex(brush) == base,
           "procedural brush decodes to base: " + id +
-              " got brush " + std::to_string(r.brush) + " base " +
-              std::to_string(brushBaseIndex(r.brush)));
+              " got brush " + std::to_string(brush) + " base " +
+              std::to_string(brushBaseIndex(brush)));
     check(r.profileSpeciesId == profile,
           "procedural profile " + profile + " for " + id);
     check(r.fallbackReason.empty() && r.unavailableReason.empty(),
@@ -125,15 +151,25 @@ void expectProcedural(const std::string& id, int base,
 void expectLegacy(const std::string& id, int base,
                   const std::string& reason) {
     const BotanicalMaterialResolution r = mustResolve(id);
-    check(r.available && r.resolved(), "legacy resolution available: " + id);
-    check(r.mode == BotanicalMaterialMode::LegacyImage,
+    check(r.available() && r.resolved(), "legacy resolution available: " + id);
+    check(r.mode() == BotanicalMaterialMode::LegacyImage,
           "legacy mode: " + id);
-    check(r.base == base, "legacy base " + std::to_string(base) + " for " +
-                              id + ", got " + std::to_string(r.base));
-    check(r.brush == base, "legacy brush is raw base: " + id);
-    check(!isProceduralBrush(r.brush) &&
-              brushBaseIndex(r.brush) == base &&
-              (static_cast<uint32_t>(r.brush) & kProceduralBrushBit) == 0u,
+    check(r.domain.hasValue() && r.domain.legacy() != nullptr &&
+              r.domain.procedural() == nullptr,
+          "legacy typed domain populated: " + id);
+    const int gotBase =
+        r.domain.legacy() ? r.domain.legacy()->index() : -1;
+    check(gotBase == base, "legacy base " + std::to_string(base) + " for " +
+                               id + ", got " + std::to_string(gotBase));
+    int brush = 0;
+    std::string error;
+    check(BotanicalMaterialCatalog::toOctreeBrush(r, brush, &error),
+          "toOctreeBrush converts legacy resolution: " + id + " (" +
+              error + ")");
+    check(brush == base, "legacy brush is raw base: " + id);
+    check(!isProceduralBrush(brush) &&
+              brushBaseIndex(brush) == base &&
+              (static_cast<uint32_t>(brush) & kProceduralBrushBit) == 0u,
           "legacy brush has MSB clear: " + id);
     check(r.profileSpeciesId.empty(),
           "legacy resolution has no procedural profile id: " + id);
@@ -150,12 +186,13 @@ void expectUnavailableBark(const std::string& id) {
     const bool ok = BotanicalMaterialCatalog::resolve(id, out, &error);
     check(ok, "known-but-unavailable key is recognized: " + id + " (" +
                   error + ")");
-    check(!out.available && !out.resolved(),
+    check(!out.available() && !out.resolved(),
           "known-but-unavailable resolution is not resolved: " + id);
-    check(out.mode == BotanicalMaterialMode::Count,
+    check(out.mode() == BotanicalMaterialMode::Count,
           "unavailable resolution selects no mode: " + id);
-    check(out.base == -1 && out.brush == -1,
-          "unavailable resolution invents no base/brush: " + id);
+    check(!out.domain.hasValue() && out.domain.procedural() == nullptr &&
+              out.domain.legacy() == nullptr,
+          "unavailable resolution has an empty typed domain: " + id);
     check(out.profileSpeciesId.empty() && out.fallbackReason.empty(),
           "unavailable resolution claims no profile/fallback: " + id);
     check(out.unavailableReason ==
@@ -164,14 +201,23 @@ void expectUnavailableBark(const std::string& id) {
               out.unavailableReason + "'");
     check(BotanicalMaterialCatalog::validateResolution(out, &error),
           "unavailable resolution validates: " + id + " (" + error + ")");
-    check(!BotanicalMaterialCatalog::validateResolution(
-               [&] {
-                   BotanicalMaterialResolution tampered = out;
-                   tampered.base = 30;
-                   return tampered;
-               }(),
-               &error),
-          "unavailable resolution with invented base rejected: " + id);
+    int brush = 12345;
+    error.clear();
+    check(!BotanicalMaterialCatalog::toOctreeBrush(out, brush, &error) &&
+              !error.empty() && brush == 12345,
+          "unavailable resolution has no octree brush conversion: " + id);
+    BotanicalLegacyImageLayer layer30;
+    if (BotanicalLegacyImageLayer::fromIndex(30, layer30)) {
+        BotanicalMaterialResolution tampered = out;
+        tampered.domain = BotanicalMaterialDomain(layer30);
+        error.clear();
+        check(!BotanicalMaterialCatalog::validateResolution(tampered, &error),
+              "unavailable resolution with invented domain rejected: " + id);
+        brush = 12345;
+        check(!BotanicalMaterialCatalog::toOctreeBrush(tampered, brush, &error) &&
+                  brush == 12345,
+              "tampered unavailable resolution emits no brush: " + id);
+    }
 }
 
 void testSemanticGrammarAndSpeciesTable() {
@@ -253,7 +299,7 @@ void testSpeciesParsingAndCanonicalIds() {
         error.clear();
         check(!BotanicalMaterialCatalog::resolve(invalid, resolution, &error),
               "resolve rejects invalid/unknown id: '" + invalid + "'");
-        check(!error.empty() && !resolution.available &&
+        check(!error.empty() && !resolution.available() &&
                   !resolution.resolved(),
               "invalid id returns error and no resolution: '" + invalid + "'");
     }
@@ -342,46 +388,46 @@ void testAllThirtySpeciesDefaultBindingsAndResolutionCounts() {
         }};
         for (const Slot& slot : slots) {
             const BotanicalMaterialResolution r = mustResolve(slot.id);
-            if (!r.available) {
+            if (!r.available()) {
                 check(!r.unavailableReason.empty(),
                       "every known slot is populated or explicitly unavailable: " +
                           slot.id);
             } else {
-                check(r.mode == BotanicalMaterialMode::Procedural ||
-                          r.mode == BotanicalMaterialMode::LegacyImage,
+                check(r.mode() == BotanicalMaterialMode::Procedural ||
+                          r.mode() == BotanicalMaterialMode::LegacyImage,
                       "populated slot has explicit mode: " + slot.id);
                 check(!r.fallbackReason.empty() ||
-                          r.mode == BotanicalMaterialMode::Procedural,
+                          r.mode() == BotanicalMaterialMode::Procedural,
                       "legacy slot records fallback reason: " + slot.id);
             }
         }
         for (const char* organ : {"bark", "root-bark"}) {
             const BotanicalMaterialResolution r =
                 mustResolve(key(organ, expected.slug));
-            if (!r.available) {
+            if (!r.available()) {
                 ++unavailableBark;
                 check(!r.unavailableReason.empty(),
                       "unavailable bark slot has reason: " +
                           key(organ, expected.slug));
-            } else if (r.mode == BotanicalMaterialMode::Procedural) {
+            } else if (r.mode() == BotanicalMaterialMode::Procedural) {
                 ++proceduralBark;
             } else {
                 ++legacyBark;
-                check(r.mode == BotanicalMaterialMode::LegacyImage,
+                check(r.mode() == BotanicalMaterialMode::LegacyImage,
                       "bark fallback is legacy image: " +
                           key(organ, expected.slug));
             }
         }
         const BotanicalMaterialResolution wood =
             mustResolve(key("wood", expected.slug));
-        check(wood.available,
+        check(wood.available(),
               "wood slot always has verified resolution: " +
                   key("wood", expected.slug));
-        if (wood.mode == BotanicalMaterialMode::Procedural) {
+        if (wood.mode() == BotanicalMaterialMode::Procedural) {
             ++proceduralWood;
         } else {
             ++legacyWood;
-            check(wood.mode == BotanicalMaterialMode::LegacyImage,
+            check(wood.mode() == BotanicalMaterialMode::LegacyImage,
                   "wood fallback is legacy image: " +
                       key("wood", expected.slug));
         }
@@ -441,15 +487,23 @@ void testEightSpeciesMappings() {
     expectLegacy("wood.eucalyptus-globulus", 32, "missing-wood-profile");
     check(BotanicalLegacyImageLayer::packName(28) == "Bark_005",
           "Eucalyptus legacy layer 28 is the eucalyptus Bark_005 pack");
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::Eucalyptus, "bark") == 28,
-          "Eucalyptus verified bark fallback base 28");
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::Eucalyptus, "root-bark") == 28,
-          "Eucalyptus verified root-bark fallback base 28");
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::Eucalyptus, "wood") == 32,
-          "Eucalyptus verified wood fallback base 32");
+    const auto eucalyptusBarkFallback =
+        BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+            tree::TreeSpeciesId::Eucalyptus, "bark");
+    const auto eucalyptusRootFallback =
+        BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+            tree::TreeSpeciesId::Eucalyptus, "root-bark");
+    const auto eucalyptusWoodFallback =
+        BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+            tree::TreeSpeciesId::Eucalyptus, "wood");
+    check(eucalyptusBarkFallback && eucalyptusBarkFallback->index() == 28 &&
+              BotanicalLegacyImageLayer::packName(
+                  eucalyptusBarkFallback->index()) == "Bark_005",
+          "Eucalyptus verified typed bark fallback layer 28");
+    check(eucalyptusRootFallback && eucalyptusRootFallback->index() == 28,
+          "Eucalyptus verified typed root-bark fallback layer 28");
+    check(eucalyptusWoodFallback && eucalyptusWoodFallback->index() == 32,
+          "Eucalyptus verified typed wood fallback layer 32");
 
     // Fagus sylvatica and Salix alba: raw registry base 30 is the species-
     // specific grey cork-oak pack, so no suitable verified legacy bark
@@ -461,38 +515,35 @@ void testEightSpeciesMappings() {
     expectUnavailableBark("root-bark.salix-alba");
     expectLegacy("wood.salix-alba", 32, "missing-wood-profile");
     for (const char* slug : {"fagus-sylvatica", "salix-alba"}) {
-        check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-                  slug == std::string("fagus-sylvatica")
-                      ? tree::TreeSpeciesId::Beech
-                      : tree::TreeSpeciesId::Willow,
-                  "bark") == -1,
+        const tree::TreeSpeciesId species =
+            slug == std::string("fagus-sylvatica") ? tree::TreeSpeciesId::Beech
+                                                   : tree::TreeSpeciesId::Willow;
+        check(!BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+                  species, "bark"),
               "no fake generic bark fallback for " + std::string(slug));
-        check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-                  slug == std::string("fagus-sylvatica")
-                      ? tree::TreeSpeciesId::Beech
-                      : tree::TreeSpeciesId::Willow,
-                  "root-bark") == -1,
+        check(!BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+                  species, "root-bark"),
               "no fake generic root-bark fallback for " +
                   std::string(slug));
-        check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-                  slug == std::string("fagus-sylvatica")
-                      ? tree::TreeSpeciesId::Beech
-                      : tree::TreeSpeciesId::Willow,
-                  "wood") == 32,
-              "generic weathered wood fallback for " + std::string(slug));
+        const auto woodFallback =
+            BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(species,
+                                                                  "wood");
+        check(woodFallback && woodFallback->index() == 32,
+              "typed generic weathered wood fallback for " +
+                  std::string(slug));
     }
     // Existing profile-backed species are not treated as legacy fallbacks.
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::CorkOak, "bark") == -1,
+    check(!BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+              tree::TreeSpeciesId::CorkOak, "bark"),
           "profile-backed cork bark is not a legacy fallback");
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::CorkOak, "wood") == -1,
+    check(!BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+              tree::TreeSpeciesId::CorkOak, "wood"),
           "profile-backed cork wood is not a legacy fallback");
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::Count, "wood") == -1,
+    check(!BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+              tree::TreeSpeciesId::Count, "wood"),
           "invalid species has no verified legacy fallback");
-    check(BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
-              tree::TreeSpeciesId::Beech, "leaf") == -1,
+    check(!BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
+              tree::TreeSpeciesId::Beech, "leaf"),
           "invalid organ has no verified legacy fallback");
 }
 
@@ -658,21 +709,35 @@ void testIndependentIndexDomains() {
         mustResolve("bark.arbutus-unedo");
     const BotanicalMaterialResolution eucalyptus =
         mustResolve("bark.eucalyptus-globulus");
-    check(arbutus.base == 28 && eucalyptus.base == 28,
+    check(arbutus.domain.procedural() &&
+              eucalyptus.domain.legacy(),
+          "equal integer 28 lives in distinct typed domains");
+    check(arbutus.domain.procedural() &&
+              arbutus.domain.procedural()->index() == 28 &&
+              eucalyptus.domain.legacy() &&
+              eucalyptus.domain.legacy()->index() == 28,
           "procedural Arbutus 28 and legacy Eucalyptus 28 share integer only");
-    check(arbutus.mode == BotanicalMaterialMode::Procedural &&
-              eucalyptus.mode == BotanicalMaterialMode::LegacyImage,
+    check(arbutus.mode() == BotanicalMaterialMode::Procedural &&
+              eucalyptus.mode() == BotanicalMaterialMode::LegacyImage,
           "same-only-integer materials keep distinct modes");
-    check(arbutus.mode != eucalyptus.mode &&
+    check(arbutus.mode() != eucalyptus.mode() &&
               arbutus.semanticId != eucalyptus.semanticId,
           "same integer values in different domains are not interchangeable");
     check(arbutus.profileSpeciesId == "arbutus-unedo" &&
               eucalyptus.profileSpeciesId.empty(),
           "procedural profile and legacy image identity stay distinct");
-    check(isProceduralBrush(arbutus.brush) &&
-              !isProceduralBrush(eucalyptus.brush),
+    int arbutusBrush = 0;
+    int eucalyptusBrush = 0;
+    std::string brushError;
+    check(BotanicalMaterialCatalog::toOctreeBrush(arbutus, arbutusBrush,
+                                                  &brushError) &&
+              BotanicalMaterialCatalog::toOctreeBrush(
+                  eucalyptus, eucalyptusBrush, &brushError),
+          "typed resolutions convert at the single boundary: " + brushError);
+    check(isProceduralBrush(arbutusBrush) &&
+              !isProceduralBrush(eucalyptusBrush),
           "equal base 28 yields different brush MSB by domain");
-    check(arbutus.brush != eucalyptus.brush,
+    check(arbutusBrush != eucalyptusBrush,
           "procedural 28 and legacy 28 brush encodings differ");
 
     // Procedural wood 32 for oak vs legacy wood 32 for beech.
@@ -680,15 +745,25 @@ void testIndependentIndexDomains() {
         mustResolve("wood.quercus-suber");
     const BotanicalMaterialResolution beechWood =
         mustResolve("wood.fagus-sylvatica");
-    check(oakWood.base == 32 && beechWood.base == 32,
-          "procedural and legacy wood share base 32");
-    check(oakWood.mode == BotanicalMaterialMode::Procedural &&
-              beechWood.mode == BotanicalMaterialMode::LegacyImage &&
-              oakWood.mode != beechWood.mode,
+    check(oakWood.domain.procedural() &&
+              oakWood.domain.procedural()->index() == 32 &&
+              beechWood.domain.legacy() &&
+              beechWood.domain.legacy()->index() == 32,
+          "procedural and legacy wood share base 32 only across domains");
+    check(oakWood.mode() == BotanicalMaterialMode::Procedural &&
+              beechWood.mode() == BotanicalMaterialMode::LegacyImage &&
+              oakWood.mode() != beechWood.mode(),
           "procedural wood vs legacy wood keep separate modes");
-    check(oakWood.brush == makeProceduralBrush(32) &&
-              beechWood.brush == 32 &&
-              arbutus.brush != eucalyptus.brush,
+    int oakBrush = 0;
+    int beechBrush = 0;
+    check(BotanicalMaterialCatalog::toOctreeBrush(oakWood, oakBrush,
+                                                  &brushError) &&
+              BotanicalMaterialCatalog::toOctreeBrush(beechWood, beechBrush,
+                                                      &brushError),
+          "wood typed resolutions convert at boundary: " + brushError);
+    check(oakBrush == makeProceduralBrush(32) &&
+              beechBrush == 32 &&
+              arbutusBrush != eucalyptusBrush,
           "procedural and legacy wood brush encodings differ");
 }
 
@@ -700,27 +775,60 @@ void testBrushEncodingAllResolved() {
         for (const char* organ : {"bark", "root-bark", "wood"}) {
             const BotanicalMaterialResolution r =
                 mustResolve(key(organ, species.slug));
-            if (!r.available) continue;
+            if (!r.available()) continue;
             ++resolved;
-            check(r.base >= 0 &&
-                      r.base < static_cast<int>(kProceduralTextureBaseCount),
-                  "resolved base within catalogue bounds: " + r.semanticId);
-            if (r.mode == BotanicalMaterialMode::Procedural) {
+            int brush = 0;
+            std::string conversionError;
+            check(BotanicalMaterialCatalog::toOctreeBrush(r, brush,
+                                                          &conversionError),
+                  "single boundary converts resolved key: " + r.semanticId +
+                      " (" + conversionError + ")");
+            if (r.mode() == BotanicalMaterialMode::Procedural) {
                 ++procedural;
-                check(r.brush == makeProceduralBrush(r.base) &&
-                          isProceduralBrush(r.brush) &&
-                          brushBaseIndex(r.brush) == r.base,
+                const BotanicalProceduralBase* base =
+                    r.domain.procedural();
+                check(base != nullptr && r.domain.legacy() == nullptr,
+                      "procedural resolution holds only procedural domain: " +
+                          r.semanticId);
+                BotanicalProceduralBase reloadedBase;
+                check(base && BotanicalProceduralBase::fromIndex(
+                                  base->index(), reloadedBase),
+                      "procedural domain validated against procedural catalogue: " +
+                          r.semanticId);
+                check(base && proceduralTextureInfo(
+                                   static_cast<uint32_t>(base->index())) !=
+                                   nullptr,
+                      "procedural base in procedural catalogue: " +
+                          r.semanticId);
+                check(base && brush == makeProceduralBrush(base->index()) &&
+                          isProceduralBrush(brush) &&
+                          brushBaseIndex(brush) == base->index(),
                       "procedural MSB encoding exact: " + r.semanticId);
-                check((static_cast<uint32_t>(r.brush) & kProceduralBrushBit) !=
+                check((static_cast<uint32_t>(brush) & kProceduralBrushBit) !=
                           0u,
                       "procedural bit set: " + r.semanticId);
-            } else if (r.mode == BotanicalMaterialMode::LegacyImage) {
+            } else if (r.mode() == BotanicalMaterialMode::LegacyImage) {
                 ++legacy;
-                check(r.brush == r.base && !isProceduralBrush(r.brush) &&
-                          (static_cast<uint32_t>(r.brush) &
+                const BotanicalLegacyImageLayer* layer =
+                    r.domain.legacy();
+                check(layer != nullptr && r.domain.procedural() == nullptr,
+                      "legacy resolution holds only legacy domain: " +
+                          r.semanticId);
+                BotanicalLegacyImageLayer reloaded;
+                check(layer &&
+                          BotanicalLegacyImageLayer::fromIndex(
+                              layer->index(), reloaded) &&
+                          layer->index() <
+                              BotanicalLegacyImageLayer::catalogueSize(),
+                      "legacy layer validated against loaded-image catalogue: " +
+                          r.semanticId);
+                check(layer && brush == layer->index() &&
+                          !isProceduralBrush(brush) &&
+                          (static_cast<uint32_t>(brush) &
                            kProceduralBrushBit) == 0u,
                       "legacy image MSB clear: " + r.semanticId);
-                check(r.brush != makeProceduralBrush(r.base),
+                check(layer &&
+                          brush != makeProceduralBrush(layer->index()),
                       "legacy image never sets procedural bit: " +
                           r.semanticId);
             } else {
@@ -796,24 +904,53 @@ void testValidationAndDeterminism() {
     check(!BotanicalMaterialCatalog::validateBinding(malformed),
           "binding malformed key rejected");
 
-    // Resolution tampering.
+    // Typed domain tampering / conversion-boundary rejection.
+    BotanicalProceduralBase baseOne;
+    BotanicalProceduralBase base28;
+    BotanicalProceduralBase base32;
+    BotanicalLegacyImageLayer layer30;
+    BotanicalLegacyImageLayer layer32;
+    check(BotanicalProceduralBase::fromIndex(1, baseOne) &&
+              BotanicalProceduralBase::fromIndex(28, base28) &&
+              BotanicalProceduralBase::fromIndex(32, base32) &&
+              BotanicalLegacyImageLayer::fromIndex(30, layer30) &&
+              BotanicalLegacyImageLayer::fromIndex(32, layer32),
+          "tamper fixtures validate in their domains");
+
     BotanicalMaterialResolution proc =
         mustResolve("bark.quercus-suber");
     BotanicalMaterialResolution bad = proc;
-    bad.brush = bad.base;
+    bad.domain = BotanicalMaterialDomain();
     error.clear();
     check(!BotanicalMaterialCatalog::validateResolution(bad, &error) &&
               !error.empty(),
-          "procedural resolution with raw brush rejected");
+          "procedural resolution emptied to unavailable rejected");
+    int brush = 12345;
+    error.clear();
+    check(!BotanicalMaterialCatalog::toOctreeBrush(bad, brush, &error) &&
+              !error.empty() && brush == 12345,
+          "unavailable/tampered conversion emits no brush");
 
     BotanicalMaterialResolution leg =
         mustResolve("bark.eucalyptus-globulus");
     bad = leg;
-    bad.brush = makeProceduralBrush(bad.base);
+    bad.domain = BotanicalMaterialDomain();
     error.clear();
     check(!BotanicalMaterialCatalog::validateResolution(bad, &error) &&
               !error.empty(),
-          "legacy resolution with procedural MSB rejected");
+          "legacy resolution emptied to unavailable rejected");
+    bad = leg;
+    bad.domain = BotanicalMaterialDomain(layer32);
+    error.clear();
+    check(!BotanicalMaterialCatalog::validateResolution(bad, &error) &&
+              !error.empty(),
+          "legacy resolution with wrong loaded layer rejected");
+    bad = leg;
+    bad.domain = BotanicalMaterialDomain(base28);
+    error.clear();
+    check(!BotanicalMaterialCatalog::validateResolution(bad, &error) &&
+              !error.empty(),
+          "legacy resolution mislabeled with procedural domain rejected");
     bad = leg;
     bad.fallbackReason.clear();
     check(!BotanicalMaterialCatalog::validateResolution(bad),
@@ -823,51 +960,66 @@ void testValidationAndDeterminism() {
     check(!BotanicalMaterialCatalog::validateResolution(bad),
           "legacy resolution claiming profile id rejected");
     bad = leg;
-    bad.base = 113;
-    bad.brush = 113;
+    bad.unavailableReason = "invented";
     check(!BotanicalMaterialCatalog::validateResolution(bad),
-          "legacy resolution out of loaded catalogue range rejected");
+          "available resolution with unavailable reason rejected");
 
-    bad = proc;
-    bad.mode = BotanicalMaterialMode::Count;
-    check(!BotanicalMaterialCatalog::validateResolution(bad),
-          "available resolution without explicit mode rejected");
-    bad = proc;
-    bad.mode = BotanicalMaterialMode::LegacyImage;
-    bad.brush = bad.base;
-    bad.fallbackReason = "missing-botanical-profile";
-    bad.profileSpeciesId.clear();
-    check(!BotanicalMaterialCatalog::validateResolution(bad),
-          "procedural base mislabeled as legacy image rejected");
     bad = proc;
     bad.fallbackReason = "missing-botanical-profile";
     check(!BotanicalMaterialCatalog::validateResolution(bad),
           "procedural resolution with fallback reason rejected");
     bad = proc;
-    bad.base = 1;
-    bad.brush = makeProceduralBrush(1);
+    bad.profileSpeciesId.clear();
     check(!BotanicalMaterialCatalog::validateResolution(bad),
-          "procedural base not matching profile/catalogue family rejected");
+          "procedural resolution without profile id rejected");
+    bad = proc;
+    bad.domain = BotanicalMaterialDomain(baseOne);
+    error.clear();
+    check(!BotanicalMaterialCatalog::validateResolution(bad, &error) &&
+              !error.empty(),
+          "procedural base not matching profile/family rejected");
+    bad = proc;
+    bad.domain = BotanicalMaterialDomain(base32);
+    check(!BotanicalMaterialCatalog::validateResolution(bad),
+          "procedural base with wrong catalogue family rejected");
+    bad = proc;
+    bad.domain = BotanicalMaterialDomain(layer30);
+    check(!BotanicalMaterialCatalog::validateResolution(bad),
+          "procedural base mislabeled as legacy image rejected");
 
     BotanicalMaterialResolution unavailable =
         mustResolve("bark.fagus-sylvatica");
     bad = unavailable;
-    bad.available = true;
-    check(!BotanicalMaterialCatalog::validateResolution(bad),
-          "available resolution with no mode/base rejected");
-    bad = unavailable;
-    bad.base = 30;
-    bad.brush = 30;
-    check(!BotanicalMaterialCatalog::validateResolution(bad),
-          "unavailable resolution with invented legacy base rejected");
+    bad.domain = BotanicalMaterialDomain(layer30);
+    error.clear();
+    check(!BotanicalMaterialCatalog::validateResolution(bad, &error) &&
+              !error.empty(),
+          "unavailable resolution with invented legacy domain rejected");
     bad = unavailable;
     bad.unavailableReason.clear();
     check(!BotanicalMaterialCatalog::validateResolution(bad),
           "unavailable resolution without reason rejected");
+    bad = unavailable;
+    bad.profileSpeciesId = "fagus-sylvatica";
+    check(!BotanicalMaterialCatalog::validateResolution(bad),
+          "unavailable resolution claiming profile rejected");
     bad = proc;
     bad.semanticId = "bark.unknown-species";
     check(!BotanicalMaterialCatalog::validateResolution(bad),
           "resolution with unknown semantic id rejected");
+    check(!BotanicalMaterialCatalog::toOctreeBrush(
+              BotanicalMaterialResolution{
+                  "bark.unknowable", BotanicalMaterialDomain(), "", "", "x"},
+              brush, &error) &&
+              brush == 12345,
+          "unknown unavailable resolution conversion rejected");
+    check(!BotanicalMaterialCatalog::toOctreeBrush(
+              BotanicalMaterialResolution{
+                  "bark.quercus-ilex",
+                  BotanicalMaterialDomain(layer30), "", "missing", ""},
+              brush, &error) &&
+              brush == 12345,
+          "tampered available resolution conversion rejected");
 
     // Determinism across repeated calls for all keys.
     for (const ExpectedSpecies& species : kExpectedSpecies) {

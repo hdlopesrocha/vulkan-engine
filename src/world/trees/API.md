@@ -39,6 +39,10 @@ Owns one generated tree and turns its skeleton into octree geometry.
 - `TreeGeometry buildGeometry(const Transformation& model) const` — collects every non-degenerate branch segment as one tapered capsule and returns the complete tree as one multi-input union plus its single AABB. `params.meshMinSize` sets the radius floor exactly as the stamp does.
 - `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier, glm::vec2 uvScale = glm::vec2(0.01f)) const` — builds the complete `TreeGeometry` and stamps it with one `Octree::apply`; the complete tree is applied at most once. `uvScale` is passed to the `TriplanarMappingPainter` for the stamped tree vertices (`0.01` keeps the historical 100 m cycle; Open World passes `1.0` for a 1 m cycle). The tree octree SDF is branches only; leaves are runtime SDF leaf clusters by default (`sdfLeaves=true`) or instanced cards when disabled.
 
+
+- `static bool resolveMaterialBinding(const BotanicalMaterialBinding& binding, std::array<BotanicalMaterialResolution, kTreeMaterialSlotCount>& out, std::string* error = nullptr)` — pure semantic preflight helper; rejects empty/partial/invalid bindings, resolves all six slots, verifies every resolution converts through `BotanicalMaterialCatalog::toOctreeBrush`, and collects descriptive errors.
+- `bool applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, const BotanicalMaterialBinding& binding, const Simplifier& simplifier, glm::vec2 uvScale = glm::vec2(0.01f), std::string* error = nullptr) const` — semantic stamp overload; preflight before any octree mutation, one shared flat segment/radius-floor/min-size preparation, one `TreeGeometry`, `SimpleBrush` when all six validated brushes are equal or one `TreeMaterialBrush`, and exactly one `Octree::apply`. Returns `false` without mutating the octree on preflight failure. `#ifdef TREE_MATERIAL_STAMP_TEST_SEAM` adds `applyToOctreeWithPrevalidatedBrushesForTest(...)` for exercising the all-equal fast path without a production raw-int bypass.
+
 ### `TreeGeometry` (`TreeGeometry.hpp`)
 
 One complete procedural tree as a single SDF, independent of the tree species (a generator only decides which segments exist).
@@ -46,6 +50,26 @@ One complete procedural tree as a single SDF, independent of the tree species (a
 - `const MultiUnionDistanceFunction& sdf() const` — the one multi-input union referencing every capsule.
 - `const BoundingBox& bounds() const` — the one AABB enclosing the complete union (computed from every capsule's bounds).
 - `std::size_t shapeCount() const` — number of branch capsules in the union.
+
+
+### `TreeMaterialSlot` (`TreeMaterialSlot.hpp/.cpp`)
+
+- `enum class TreeMaterialSlot : std::uint8_t` — `TrunkBark = 0`, `BranchBark`, `RootBark`, `ExposedRoot`, `Deadwood`, `DetailWood`, `Count`; `kTreeMaterialSlotCount = 6`.
+- `TreeMaterialSlot treeMaterialSlotFor(TreeSegmentKind kind)` — exhaustive mapping: Trunk→TrunkBark, Branch→BranchBark, Root→RootBark, ExposedRoot→ExposedRoot, DeadBranch/BrokenStub→Deadwood, Buttress/Knot→DetailWood; invalid values return Count (never silent BranchBark).
+- `const char* treeMaterialSlotName(TreeMaterialSlot slot)` — stable binding field names (`trunkBark`, `branchBark`, `rootBark`, `exposedRoot`, `deadwood`, `detailWood`; `unknown` for invalid).
+
+### `TreeMaterialBrush` (`TreeMaterialBrush.hpp/.cpp`)
+
+Immutable `BrushPainter` built once per multi-material tree stamp from the complete flat `TreeSegment` span, the same `Transformation`, radius floor and six validated brush integers (`isValidBrush` checked). It skips segments with squared length `<= 1e-10f`, applies `max(radius, radiusFloor)` exactly as `TreeGeometry`, reproduces the `TaperedCapsuleDistanceFunction` local formula (`inverseRotation`, component scale, `m_minScale`) and returns the brush of the lexicographically smallest tuple `(distance, slotPriority, original segment index)` with fixed priority Deadwood 1, DetailWood 2, TrunkBark 3, RootBark 4, ExposedRoot 5, BranchBark 6.
+- `TreeMaterialBrush(std::span<const TreeSegment> allSegments, const Transformation& model, float radiusFloor, const std::array<int, kTreeMaterialSlotCount>& slotBrushes, float meshMinSize, bool buildLookup = true)` — validates finite segments/model, positive scale and slot brushes; builds a deterministic median-split local-space AABB BVH (leaf capacity 4), using conservative per-capsule bounds and `boxDistance(localPoint, nodeBounds) * m_minScale` with a small float-rounding margin; `buildLookup=false` skips the index for brute-force parity.
+- `int paint(const OctreeNode&, const glm::vec3& nodeCenter) const override` — transforms `nodeCenter` to local space, traverses the immutable BVH with a fixed stack, evaluates exact capsule distances, no allocation/locks/strings/catalog lookup; returns the selected slot's brush (never `DISCARD_BRUSH_INDEX` for a valid non-empty tree). `int paint(const OctreeNode&) const override` queries the world origin for interface compatibility (octree stamping uses the position-aware overload). `paintHSV` stays at the base neutral default.
+- `bool query(const glm::vec3& worldPoint, TreeMaterialSelection& out, TreeMaterialLookupStats* stats = nullptr) const` — full selection tuple and optional caller-owned diagnostics.
+- `bool valid() const`, `const std::string& validationError() const`, `capsuleCount()`, `bvhNodeCount()`, `bvhLeafCount()`, `hasSpatialIndex()`.
+
+### `TreeMaterialSelection` / `TreeMaterialLookupStats`
+
+- `struct TreeMaterialSelection` — `slot`, `segmentIndex`, `distance`, `brush`, `valid()`, defaulted equality.
+- `struct TreeMaterialLookupStats` — caller-owned `visitedNodes`, `candidateCapsules`, `evaluatedCapsules`; paint() never touches shared counters.
 
 ### `TreeSegment` (`TreeSegment.hpp`)
 

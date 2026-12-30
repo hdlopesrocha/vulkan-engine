@@ -14,6 +14,7 @@ echo "=== building botanical material catalog test ==="
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/botanical_material_catalog_test.cpp \
     src/world/botanical/BotanicalMaterialMode.cpp \
+    src/world/botanical/BotanicalMaterialDomain.cpp \
     src/world/botanical/BotanicalProceduralBase.cpp \
     src/world/botanical/BotanicalLegacyImageLayer.cpp \
     src/world/botanical/BotanicalMaterialBinding.cpp \

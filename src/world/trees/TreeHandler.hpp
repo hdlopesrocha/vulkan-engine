@@ -1,12 +1,17 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
+#include "src/world/botanical/BotanicalMaterialBinding.hpp"
+#include "src/world/botanical/BotanicalMaterialResolution.hpp"
 #include "src/world/trees/TreeGenerator.hpp"
 #include "src/world/trees/TreeGeometry.hpp"
+#include "src/world/trees/TreeMaterialSlot.hpp"
 #include "src/world/trees/TreeParameters.hpp"
 #include "src/world/trees/TreeSegment.hpp"
 #include "src/world/trees/TreeNode.hpp"
@@ -93,7 +98,8 @@ public:
     // Stamps the complete tree once: one multi-input union of every branch,
     // one Octree::apply. Foliage is not part of the SDF: the leaves are
     // instanced cards built from generator.foliage, so the octree carries only
-    // the branch skeleton.
+    // the branch skeleton. This legacy overload keeps its raw-int behaviour
+    // unchanged (including procedural-encoded values supplied by old callers).
     void applyToOctree(Octree& octree,
                        Octree::OctreeNodeDataHandler& updateHandler,
                        Octree::OctreeNodeDataHandler& deleteHandler,
@@ -101,6 +107,44 @@ public:
                        int materialIndex,
                        const Simplifier& simplifier,
                        glm::vec2 uvScale = glm::vec2(0.01f)) const;
+
+    // Pure semantic preflight for scene material activation and tests: validates
+    // a complete six-slot binding, resolves all slots and verifies every
+    // resolution converts through BotanicalMaterialCatalog::toOctreeBrush.
+    // Returns false with descriptive errors for any invalid/unavailable slot;
+    // never touches an octree or constructs geometry.
+    static bool resolveMaterialBinding(
+        const BotanicalMaterialBinding& binding,
+        std::array<BotanicalMaterialResolution, kTreeMaterialSlotCount>& out,
+        std::string* error = nullptr);
+
+    // Semantic stamp overload. Runs preflight before any octree mutation,
+    // collects the complete flat segment list once, builds exactly one
+    // TreeGeometry/union/AABB, selects SimpleBrush when all six validated
+    // brushes are equal or one immutable TreeMaterialBrush otherwise, and
+    // issues exactly one Octree::apply. Returns false without mutating the
+    // octree on any preflight failure.
+    bool applyToOctree(Octree& octree,
+                       Octree::OctreeNodeDataHandler& updateHandler,
+                       Octree::OctreeNodeDataHandler& deleteHandler,
+                       const Transformation& model,
+                       const BotanicalMaterialBinding& binding,
+                       const Simplifier& simplifier,
+                       glm::vec2 uvScale = glm::vec2(0.01f),
+                       std::string* error = nullptr) const;
+
+#ifdef TREE_MATERIAL_STAMP_TEST_SEAM
+    // Narrow test-only seam for the otherwise unreachable all-six-equal
+    // SimpleBrush fast path with the current catalog. Not compiled into the
+    // production app (test runner defines the macro explicitly).
+    bool applyToOctreeWithPrevalidatedBrushesForTest(
+        Octree& octree, Octree::OctreeNodeDataHandler& updateHandler,
+        Octree::OctreeNodeDataHandler& deleteHandler,
+        const Transformation& model,
+        const std::array<int, kTreeMaterialSlotCount>& brushes,
+        const Simplifier& simplifier, glm::vec2 uvScale = glm::vec2(0.01f),
+        std::string* error = nullptr) const;
+#endif
 };
 
 } // namespace tree

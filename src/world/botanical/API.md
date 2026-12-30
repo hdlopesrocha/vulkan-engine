@@ -523,3 +523,34 @@
   `tree::treeSpecimenParameters(species.legacySpecies, stage, seed, season, variationIntensity)`;
   layer enable/material overrides map to existing `TreeParameters` flags and
   material indices.
+
+## Semantic material catalog (Tasks 20/22)
+
+- `enum class BotanicalMaterialMode : std::uint8_t` — `Procedural = 0`,
+  `LegacyImage`, `Count`; `botanicalMaterialModeKey()`,
+  `botanicalMaterialModeFromKey()`.
+- `class BotanicalProceduralBase` — `static fromIndex(index, out, error)`,
+  `index()`, `valid()`; constructed only through procedural-catalogue
+  validation.
+- `class BotanicalLegacyImageLayer` — `static fromIndex(index, out, error)`,
+  `static catalogueSize()`, `static packName(index)`, `index()`, `valid()`;
+  loaded-image validation uses the actual `scene.vktextures` catalogue.
+- `class BotanicalMaterialDomain` — `using Value =
+  std::variant<BotanicalProceduralBase, BotanicalLegacyImageLayer>`;
+  `BotanicalMaterialDomain()`, explicit constructors from either typed value,
+  `hasValue()`, `mode()`, `procedural()`, `legacy()`, defaulted equality.
+- `struct BotanicalMaterialResolution` — `semanticId`, `domain`,
+  `profileSpeciesId`, `fallbackReason`, `unavailableReason`, `available()`,
+  `resolved()`, `mode()`; no raw base/brush/mode/available fields.
+- `struct BotanicalMaterialBinding` — `trunkBark`, `branchBark`, `rootBark`,
+  `exposedRoot`, `deadwood`, `detailWood`, `empty()`, `validate(error)`,
+  defaulted equality.
+- `class BotanicalMaterialCatalog` —
+  `speciesSlug(species)`, `speciesForSlug(slug, out)`,
+  `canonicalOrganKey(organ, species, out)`, `isCanonicalId(id, error)`,
+  `defaultBinding(species[, out, error])`, `resolve(id, out, error)`,
+  `validateResolution(resolution, error)`, `validateBinding(binding, error)`,
+  `validateAll(error)`, `validateProceduralBaseForOrgan(base, organ, error)`,
+  `validateLegacyImageLayerForOrgan(layer, organ, error)`,
+  `verifiedLegacyFallbackLayer(species, organ) -> optional<BotanicalLegacyImageLayer>`,
+  `toOctreeBrush(resolution, outBrush, error)`.

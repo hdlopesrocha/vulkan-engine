@@ -505,6 +505,36 @@ query local to nearby capsules, and collecting capsules costs about 0.2 ms
 per tree.
 \end{metricbox}
 
+\paragraph{Semantic multi-material stamping.}
+\code{TreeHandler::applyToOctree()} also has a semantic overload taking a
+complete six-slot \code{BotanicalMaterialBinding}. Preflight validates every
+canonical key and resolves it through \code{BotanicalMaterialCatalog} into a
+typed \code{BotanicalMaterialResolution} domain
+(\code{BotanicalProceduralBase} or \code{BotanicalLegacyImageLayer}, never raw
+\code{base}/\code{brush} fields); the single validated
+\code{BotanicalMaterialCatalog::toOctreeBrush()} boundary sets the procedural
+MSB or keeps a legacy layer raw, and any invalid/unavailable slot fails with a
+descriptive error before geometry or octree mutation. After preflight the
+complete flat segment list, radius floor and minimum cell size are computed
+once, one \code{TreeGeometry} owns the one \code{MultiUnionDistanceFunction}
+and one AABB, and one \code{Octree::apply()} runs with either
+\code{SimpleBrush} (all six validated brushes equal) or an immutable
+\code{TreeMaterialBrush}. The brush uses the exhaustive
+\code{TreeMaterialSlot} mapping (trunk/branch/root bark, exposed root,
+deadwood, detail wood), reproduces the exact
+\code{TaperedCapsuleDistanceFunction} local distance and radius floor, and
+traverses a deterministic local-space AABB BVH with the conservative lower
+bound scaled by \code{m_minScale}; equal-distance capsules resolve to the
+fixed slot priority (Deadwood, Detail Wood, Trunk Bark, Root Bark, Exposed
+Root, Branch Bark) and then original segment index. The traversal is
+read-only/thread-safe and allocation-free at query time. The existing raw-int
+\code{TreeHandler::applyToOctree()} overload and loaded-image/procedural brush
+encoding stay unchanged, so legacy callers keep their exact behaviour; only
+the new semantic overload consumes the semantic catalog (current catalog
+resolves the trunk/branch/root and wood slots through a mix of procedural and
+verified legacy brushes, while unavailable beech/willow bark is rejected
+explicitly).
+
 \subsection{Authored documents, VK Model export and validation library}
 
 \code{FoliageDocument} is version 2 (reads v1 with neutral defaults) and

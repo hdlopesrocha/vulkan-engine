@@ -57,6 +57,10 @@ runtime.
 | `FoliageCluster.hpp` | One placed foliage volume: center, oriented frame, half extents, legacy tint, age/sun tone, season, leaf shape and evaluated colour. |
 | `TreeGenerator.hpp/.cpp` | Species-driven generator: trunk (clusters/pseudostems, flare, twist), growth strategies/environment, branching/deadwood damage, radii/trunk detail, connected roots (modes/architectures), cavity/hollow records, species/seasonal foliage placement and flower/fruit placement; reports extended `Stats`. |
 | `TreeGeometry.*` | Complete tree as one SDF: owns every branch/root/trunk-detail capsule in one collection, one `MultiUnionDistanceFunction` and one conservative AABB. |
+| `TreeMaterialSlot.hpp/.cpp` | Exhaustive `TreeSegmentKind` to six-slot organ mapping (`TrunkBark`, `BranchBark`, `RootBark`, `ExposedRoot`, `Deadwood`, `DetailWood`) and stable diagnostic names. |
+| `TreeMaterialLookupStats.hpp` | Caller-owned per-query diagnostics (`visitedNodes`, `candidateCapsules`, `evaluatedCapsules`). |
+| `TreeMaterialSelection.hpp` | Complete deterministic selection tuple (`slot`, original `segmentIndex`, exact `distance`, `brush`). |
+| `TreeMaterialBrush.hpp/.cpp` | Immutable position-aware `BrushPainter`: exact tapered-capsule parity, deterministic `(distance, slot priority, original segment index)` tie-break, local-space conservative AABB BVH with `m_minScale` lower-bound scaling, no per-node allocation/string/catalog lookup, optional index-less brute reference. |
 | `TreeHandler.*` | Emits branch, root and trunk-detail segments, packs all of them into one `TreeGeometry`, and applies the complete tree to the octree once. |
 | `TreePresets.hpp` | Legacy Runions/Lane/Prusinkiewicz paper archetypes plus Cork Oak age series (unchanged compatibility surface). |
 | `TreeBiomeCatalog.hpp` | Nine canonical biome units (three families x young/mature/old) now sourced from the botanical species profiles at forest-LOD budgets while preserving asset identities/heights/materials. |
@@ -70,6 +74,16 @@ runtime.
 - Deterministic specimen generation uses `treeSpecimenParameters(species, stage, seed, season, variationIntensity)`; the same inputs reproduce bit-identical snapshots/geometry, while seeds vary trunk curvature/thickness, crown dimensions/asymmetry, branching, foliage, bark, roots and damage within biological clamps. `TreeParametersValidator` rejects implausible snapshots.
 - Root modes (`UndergroundOnly`, `VisibleOnly`, `Both`) and architectures (taproot, heart, lateral, surface, buttress, fibrous) generate parent-indexed `RootNode` chains; roots are included in `TreeHandler::rootSegments()`, `TreeGeometry`, the tree octree stamp, `.vktree` snapshots and `.vkmodel` exports.
 - Foliage distances are deliberate lower bounds: under-estimation costs extra octree subdivision, over-estimation would punch holes in the surface. Foliage shapes/parameters extend the existing cluster/card/leaf-cluster architecture without changing the 80-byte `FoliageInstance` ABI; the runtime `SdfVegetationSceneBuilder` remains owned by its app team and ignores additive fields it does not consume.
+- `TreeHandler::applyToOctree` has a second semantic overload accepting a complete
+  `BotanicalMaterialBinding` and returning `bool` with descriptive `error`. It
+  preflights all six slots (typed catalog resolution plus
+  `BotanicalMaterialCatalog::toOctreeBrush`) before any octree mutation, collects
+  the complete flat segment list and radius floor once, builds one `TreeGeometry`,
+  uses `SimpleBrush` when all six validated brushes are equal or one immutable
+  `TreeMaterialBrush` otherwise, and issues exactly one `Octree::apply`. The
+  original raw-int `applyToOctree` overload remains unchanged. `scripts/test_tree_material_stamp.sh`
+  covers the exhaustive slot mapping, capsule/floor parity, BVH/brute-force
+  parity with scaled lower bounds, 14 stamping categories and the stress report.
 - `TreeHandler::applyToOctree` builds the complete tree first: one `TreeGeometry` collects every branch/root/detail capsule, one multi-input union combines them, and one AABB encloses the result. The tree octree SDF carries branches/roots; leaves remain vegetation-cluster/card representations.
 - `TreeDocument` v2 (`vulkan-tree`) and `FoliageDocument` v2 (`vulkan-foliage`) serialize botanical/root/feature/cavity/season/LOD metadata; v1 documents load transparently with neutral defaults. `.vkmodel` export remains `ModelDocument` v1: procedural materials, branch/root/trunk capsules, foliage/flower/fruit ellipsoid proxies, cavity `cut` operations, impostor solids, LOD summaries in `extraFields.tree.lods` and deterministic stats/hash via `TreeExportStats`.
 - `TreeValidationCatalog` exposes 30 entries x five stages (150) and seven camera presets with output paths under `assets/trees/library/<slug>/` and `assets/models/trees/library/<slug>/`; `scripts/generate_tree_assets.sh` (and `tests/tree_document_test.cpp --generate-assets/--generate-library/--generate-all`) runs the headless export pipeline without launching the app.

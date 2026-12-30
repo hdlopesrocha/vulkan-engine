@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -45,10 +46,17 @@ public:
         const BotanicalLegacyImageLayer& layer, std::string_view organ,
         std::string* error = nullptr);
 
-    // Verified legacy fallback base for a known species without a botanical
-    // profile, or -1 when no suitable verified fallback exists (or the
-    // profile is implemented procedurally). Never derives a base arithmetically
-    // from the registry or another profile.
-    static int verifiedLegacyFallbackBase(tree::TreeSpeciesId species,
-                                          std::string_view organ);
+    // Verified legacy fallback layer for a known species without a botanical
+    // profile. Returns nullopt when no suitable verified fallback exists (or
+    // the profile is implemented procedurally). Never derives an index
+    // arithmetically from the registry or another profile.
+    static std::optional<BotanicalLegacyImageLayer> verifiedLegacyFallbackLayer(
+        tree::TreeSpeciesId species, std::string_view organ);
+
+    // The single validated resolution-to-octree-brush conversion boundary.
+    // Requires a resolved, valid resolution; procedural bases get the MSB set
+    // via makeProceduralBrush(), legacy layers stay raw with MSB clear.
+    // Unavailable or invalid records fail without writing a guessed brush.
+    static bool toOctreeBrush(const BotanicalMaterialResolution& resolution,
+                              int& outBrush, std::string* error = nullptr);
 };

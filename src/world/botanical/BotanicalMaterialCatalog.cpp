@@ -271,11 +271,8 @@ bool resolveBark(const SpeciesEntry& species, std::string_view organ,
         if (!validateProceduralBaseFamily(base, organ, error)) return false;
         out = {};
         out.semanticId = semanticId;
-        out.mode = BotanicalMaterialMode::Procedural;
-        out.base = base.index();
-        out.brush = makeProceduralBrush(base.index());
+        out.domain = BotanicalMaterialDomain(base);
         out.profileSpeciesId = species.slug;
-        out.available = true;
         return true;
     }
 
@@ -290,11 +287,8 @@ bool resolveBark(const SpeciesEntry& species, std::string_view organ,
                 if (!validateLegacyLayerFamily(layer, organ, error)) return false;
                 out = {};
                 out.semanticId = semanticId;
-                out.mode = BotanicalMaterialMode::LegacyImage;
-                out.base = layer.index();
-                out.brush = layer.index();
+                out.domain = BotanicalMaterialDomain(layer);
                 out.fallbackReason = kFallbackMissingBark;
-                out.available = true;
                 return true;
             }
         }
@@ -326,11 +320,8 @@ bool resolveWood(const SpeciesEntry& species, const std::string& semanticId,
         if (!validateProceduralBaseFamily(base, kOrganWood, error)) return false;
         out = {};
         out.semanticId = semanticId;
-        out.mode = BotanicalMaterialMode::Procedural;
-        out.base = base.index();
-        out.brush = makeProceduralBrush(base.index());
+        out.domain = BotanicalMaterialDomain(base);
         out.profileSpeciesId = species.slug;
-        out.available = true;
         return true;
     }
 
@@ -347,11 +338,8 @@ bool resolveWood(const SpeciesEntry& species, const std::string& semanticId,
                 }
                 out = {};
                 out.semanticId = semanticId;
-                out.mode = BotanicalMaterialMode::LegacyImage;
-                out.base = layer.index();
-                out.brush = layer.index();
+                out.domain = BotanicalMaterialDomain(layer);
                 out.fallbackReason = kFallbackMissingWood;
-                out.available = true;
                 return true;
             }
         }
@@ -471,13 +459,13 @@ bool BotanicalMaterialCatalog::validateResolution(
         }
         return false;
     }
-    if (!resolution.available) {
-        if (resolution.base != -1 || resolution.brush != -1 ||
-            resolution.mode != BotanicalMaterialMode::Count ||
+    if (!resolution.available()) {
+        if (resolution.domain.hasValue() ||
+            resolution.mode() != BotanicalMaterialMode::Count ||
             !resolution.profileSpeciesId.empty() ||
             !resolution.fallbackReason.empty()) {
             if (error) {
-                *error = "unavailable resolution must carry no mode/base/brush/profile/fallback";
+                *error = "unavailable resolution must carry an empty domain and no profile/fallback";
             }
             return false;
         }
@@ -491,22 +479,17 @@ bool BotanicalMaterialCatalog::validateResolution(
         if (error) *error = "available resolution has unavailable reason";
         return false;
     }
-    if (resolution.mode == BotanicalMaterialMode::Procedural) {
+    if (const BotanicalProceduralBase* base = resolution.domain.procedural()) {
+        if (resolution.mode() != BotanicalMaterialMode::Procedural ||
+            resolution.domain.legacy() != nullptr) {
+            if (error) *error = "procedural domain/mode mismatch";
+            return false;
+        }
         if (!resolution.fallbackReason.empty()) {
             if (error) *error = "procedural resolution cannot carry fallback reason";
             return false;
         }
-        BotanicalProceduralBase base;
-        if (!BotanicalProceduralBase::fromIndex(resolution.base, base, error)) {
-            return false;
-        }
-        if (!validateProceduralBaseFamily(base, organ, error)) return false;
-        if (resolution.brush != makeProceduralBrush(resolution.base) ||
-            !isProceduralBrush(resolution.brush) ||
-            brushBaseIndex(resolution.brush) != resolution.base) {
-            if (error) *error = "procedural brush encoding mismatch";
-            return false;
-        }
+        if (!validateProceduralBaseFamily(*base, organ, error)) return false;
         if (resolution.profileSpeciesId != species->slug) {
             if (error) *error = "procedural resolution profile id mismatch";
             return false;
@@ -514,20 +497,23 @@ bool BotanicalMaterialCatalog::validateResolution(
         if (isBarkOrgan(organ)) {
             const BotanicalBarkProfile* profile =
                 BotanicalBarkCatalog::find(species->slug);
-            if (!profile || profile->materialBase != resolution.base) {
+            if (!profile || profile->materialBase != base->index()) {
                 if (error) *error = "procedural bark base does not match profile";
                 return false;
             }
-        } else {
-            if (!BotanicalBarkCatalog::wood(species->slug) ||
-                resolution.base != 32) {
-                if (error) *error = "procedural wood base does not match profile";
-                return false;
-            }
+        } else if (!BotanicalBarkCatalog::wood(species->slug) ||
+                   base->index() != 32) {
+            if (error) *error = "procedural wood base does not match profile";
+            return false;
         }
         return true;
     }
-    if (resolution.mode == BotanicalMaterialMode::LegacyImage) {
+    if (const BotanicalLegacyImageLayer* layer = resolution.domain.legacy()) {
+        if (resolution.mode() != BotanicalMaterialMode::LegacyImage ||
+            resolution.domain.procedural() != nullptr) {
+            if (error) *error = "legacy domain/mode mismatch";
+            return false;
+        }
         if (resolution.fallbackReason.empty()) {
             if (error) *error = "legacy image resolution needs fallback reason";
             return false;
@@ -536,21 +522,10 @@ bool BotanicalMaterialCatalog::validateResolution(
             if (error) *error = "legacy image resolution cannot claim profile id";
             return false;
         }
-        BotanicalLegacyImageLayer layer;
-        if (!BotanicalLegacyImageLayer::fromIndex(resolution.base, layer,
-                                                  error)) {
-            return false;
-        }
-        if (!validateLegacyLayerFamily(layer, organ, error)) return false;
-        if (resolution.brush != resolution.base ||
-            isProceduralBrush(resolution.brush) ||
-            brushBaseIndex(resolution.brush) != resolution.base) {
-            if (error) *error = "legacy image brush must be raw base with MSB clear";
-            return false;
-        }
+        if (!validateLegacyLayerFamily(*layer, organ, error)) return false;
         return true;
     }
-    if (error) *error = "available resolution has invalid mode";
+    if (error) *error = "available resolution has no typed domain";
     return false;
 }
 
@@ -652,6 +627,16 @@ bool BotanicalMaterialCatalog::validateAll(std::string* error) {
                 if (error) *error = key + ": resolution is not deterministic";
                 return false;
             }
+            int brush = -1;
+            if (resolution.available()) {
+                if (!toOctreeBrush(resolution, brush, &localError)) {
+                    if (error) *error = key + ": " + localError;
+                    return false;
+                }
+            } else if (toOctreeBrush(resolution, brush, &localError)) {
+                if (error) *error = key + ": unavailable resolution converted";
+                return false;
+            }
         }
     }
 
@@ -661,8 +646,10 @@ bool BotanicalMaterialCatalog::validateAll(std::string* error) {
         BotanicalMaterialResolution bark;
         if (!resolve(std::string("bark.") + profile.speciesId, bark,
                      &localError) ||
-            bark.mode != BotanicalMaterialMode::Procedural ||
-            bark.base != profile.materialBase || !bark.resolved()) {
+            bark.mode() != BotanicalMaterialMode::Procedural ||
+            !bark.domain.procedural() ||
+            bark.domain.procedural()->index() != profile.materialBase ||
+            !bark.resolved()) {
             if (error) {
                 *error = "botanical profile bark resolution mismatch: " +
                          profile.speciesId;
@@ -672,8 +659,9 @@ bool BotanicalMaterialCatalog::validateAll(std::string* error) {
         BotanicalMaterialResolution wood;
         if (!resolve(std::string("wood.") + profile.speciesId, wood,
                      &localError) ||
-            wood.mode != BotanicalMaterialMode::Procedural ||
-            wood.base != 32 || !wood.resolved()) {
+            wood.mode() != BotanicalMaterialMode::Procedural ||
+            !wood.domain.procedural() ||
+            wood.domain.procedural()->index() != 32 || !wood.resolved()) {
             if (error) {
                 *error = "botanical profile wood resolution mismatch: " +
                          profile.speciesId;
@@ -696,31 +684,68 @@ bool BotanicalMaterialCatalog::validateLegacyImageLayerForOrgan(
     return validateLegacyLayerFamily(layer, organ, error);
 }
 
-int BotanicalMaterialCatalog::verifiedLegacyFallbackBase(
+std::optional<BotanicalLegacyImageLayer>
+BotanicalMaterialCatalog::verifiedLegacyFallbackLayer(
     tree::TreeSpeciesId species, std::string_view organ) {
     const SpeciesEntry* entry = findSpeciesEntry(species);
-    if (!entry || !isOrganName(organ)) return -1;
+    if (!entry || !isOrganName(organ)) return std::nullopt;
     if (isBarkOrgan(organ)) {
-        if (BotanicalBarkCatalog::find(entry->slug)) return -1;
-        VerifiedLegacyFallback fallback;
-        if (!verifiedLegacyFallback(*entry, organ, fallback)) return -1;
-        BotanicalLegacyImageLayer layer;
-        if (!BotanicalLegacyImageLayer::fromIndex(fallback.base, layer)) {
-            return -1;
-        }
-        if (BotanicalLegacyImageLayer::packName(layer.index()) !=
-            fallback.pack) {
-            return -1;
-        }
-        return fallback.base;
+        if (BotanicalBarkCatalog::find(entry->slug)) return std::nullopt;
+    } else if (BotanicalBarkCatalog::wood(entry->slug)) {
+        return std::nullopt;
     }
-    if (BotanicalBarkCatalog::wood(entry->slug)) return -1;
     VerifiedLegacyFallback fallback;
-    if (!verifiedLegacyFallback(*entry, organ, fallback)) return -1;
+    if (!verifiedLegacyFallback(*entry, organ, fallback)) return std::nullopt;
     BotanicalLegacyImageLayer layer;
-    if (!BotanicalLegacyImageLayer::fromIndex(fallback.base, layer)) return -1;
-    if (BotanicalLegacyImageLayer::packName(layer.index()) != fallback.pack) {
-        return -1;
+    if (!BotanicalLegacyImageLayer::fromIndex(fallback.base, layer)) {
+        return std::nullopt;
     }
-    return fallback.base;
+    if (BotanicalLegacyImageLayer::packName(layer.index()) != fallback.pack) {
+        return std::nullopt;
+    }
+    return layer;
+}
+
+bool BotanicalMaterialCatalog::toOctreeBrush(
+    const BotanicalMaterialResolution& resolution, int& outBrush,
+    std::string* error) {
+    if (!resolution.resolved()) {
+        if (error) {
+            std::string reason = resolution.unavailableReason;
+            if (reason.empty()) reason = "resolution has no typed material domain";
+            *error = "cannot convert resolution '" + resolution.semanticId +
+                     "' to octree brush: unavailable: " + reason;
+        }
+        return false;
+    }
+    std::string localError;
+    if (!validateResolution(resolution, &localError)) {
+        if (error) {
+            *error = "cannot convert resolution '" + resolution.semanticId +
+                     "' to octree brush: " + localError;
+        }
+        return false;
+    }
+    const BotanicalProceduralBase* procedural = resolution.domain.procedural();
+    if (procedural) {
+        if (!procedural->valid()) {
+            if (error) {
+                *error = "cannot convert resolution '" + resolution.semanticId +
+                         "': invalid procedural base";
+            }
+            return false;
+        }
+        outBrush = makeProceduralBrush(procedural->index());
+        return true;
+    }
+    const BotanicalLegacyImageLayer* legacy = resolution.domain.legacy();
+    if (!legacy || !legacy->valid()) {
+        if (error) {
+            *error = "cannot convert resolution '" + resolution.semanticId +
+                     "': invalid legacy image layer";
+        }
+        return false;
+    }
+    outBrush = legacy->index();
+    return true;
 }

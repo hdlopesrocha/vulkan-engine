@@ -515,3 +515,32 @@ world-generation coordinator, GPU environment fields and full hydrology
 solver remains additive/deferred to avoid duplicating or rewriting existing
 climate/hydrology systems. No GPU environment texture is claimed by this
 CPU foundation.
+
+## Semantic material catalog and typed resolution (Tasks 20/22)
+
+- `BotanicalMaterialMode.hpp/.cpp`: explicit `Procedural` / `LegacyImage` mode
+  keys; mode is derived from the typed domain rather than stored or inferred
+  from integer sign/MSB.
+- `BotanicalProceduralBase.hpp/.cpp` and
+  `BotanicalLegacyImageLayer.hpp/.cpp`: separate strongly typed index domains.
+  Procedural bases validate against `ProceduralTextureCatalog`; legacy layers
+  validate against the actual loaded `assets/materials/scene.vktextures`
+  catalogue (never `kProceduralTextureBaseCount`).
+- `BotanicalMaterialDomain.hpp/.cpp`: discriminated
+  `std::optional<std::variant<BotanicalProceduralBase,
+  BotanicalLegacyImageLayer>>`; empty means known-but-unavailable. There is no
+  generic integer accessor or implicit conversion.
+- `BotanicalMaterialResolution.hpp`: stores semantic key, typed domain,
+  profile species id, fallback reason and unavailable reason only; availability
+  and mode derive from the domain.
+- `BotanicalMaterialBinding.hpp/.cpp`: six identity-only organ slots
+  (`trunkBark`, `branchBark`, `rootBark`, `exposedRoot`, `deadwood`,
+  `detailWood`) holding canonical `organ.species-slug` keys.
+- `BotanicalMaterialCatalog.hpp/.cpp`: explicit Latin slugs for all 30
+  `TreeSpeciesId` values, default bindings, deterministic resolution,
+  `verifiedLegacyFallbackLayer()` returning an optional typed layer, and the
+  single validated `toOctreeBrush()` conversion boundary (procedural bases get
+  `makeProceduralBrush()`, legacy layers keep MSB clear). Seven existing
+  botanical profiles resolve procedurally; Eucalyptus bark uses verified legacy
+  `Bark_005`, generic wood uses `Wood_015`, and missing beech/willow bark
+  remains explicitly known-but-unavailable rather than substituting cork.
