@@ -2383,6 +2383,125 @@
           "fovDeg": 20.0,
           "focusRegion": "head",
           "closeUp": true
+        },
+        {
+          "key": "brain-posterior",
+          "displayName": "Brain Posterior View",
+          "position": [
+            0.0,
+            1.64,
+            -0.42
+          ],
+          "target": [
+            0.0,
+            1.64,
+            -0.005
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-front",
+          "displayName": "Shoulder Front View",
+          "position": [
+            0.1,
+            1.43,
+            0.56
+          ],
+          "target": [
+            0.1,
+            1.385,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-back",
+          "displayName": "Shoulder Back View",
+          "position": [
+            0.1,
+            1.44,
+            -0.56
+          ],
+          "target": [
+            0.1,
+            1.385,
+            -0.025
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-side",
+          "displayName": "Shoulder Side View",
+          "position": [
+            0.72,
+            1.42,
+            0.06
+          ],
+          "target": [
+            0.125,
+            1.385,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-three-quarter",
+          "displayName": "Shoulder Three-Quarter View",
+          "position": [
+            0.42,
+            1.53,
+            0.42
+          ],
+          "target": [
+            0.11,
+            1.39,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-shoulder-back",
+          "displayName": "Skeleton Shoulder Back View",
+          "position": [
+            0.15,
+            1.45,
+            -0.56
+          ],
+          "target": [
+            0.1,
+            1.39,
+            -0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "skeleton-shoulder-three-quarter",
+          "displayName": "Skeleton Shoulder Three-Quarter View",
+          "position": [
+            0.4,
+            1.5,
+            0.4
+          ],
+          "target": [
+            0.1,
+            1.39,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
         }
       ]
     }

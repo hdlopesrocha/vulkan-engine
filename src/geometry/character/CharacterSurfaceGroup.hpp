@@ -68,6 +68,12 @@ struct CharacterSurfaceGroupId {
     static constexpr uint32_t kBrainCerebrum = 3000u;
     static constexpr uint32_t kBrainCerebellum = 3010u;
     static constexpr uint32_t kBrainBrainstem = 3020u;
+    // Continuous adult craniofacial shell: cranial vault and facial bones
+    // share one smooth-union domain so plate-like frontal/parietal/temporal/
+    // occipital/zygomatic/maxillary primitives form one skull surface. The
+    // mandible and ossicles remain in their own groups for articulation and
+    // bone-identity filtering.
+    static constexpr uint32_t kSkullBone = 3021u;
 
     static constexpr uint32_t bone(uint32_t boneIndex) {
         return kBoneBase + boneIndex;

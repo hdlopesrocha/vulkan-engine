@@ -1381,9 +1381,9 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 38,
-          "visualization mode catalogue appended dentition/brain/skeletal "
-          "modes without collisions");
+              kCharacterVisualizationModeCount == 41,
+          "visualization mode catalogue appends dentition/brain/skeletal "
+          "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
               (anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
                anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
@@ -1429,9 +1429,9 @@ void testVisualizationAndIntegration() {
     CharacterAnatomyValidation::validateProfile(
         CharacterAnatomyProfile::defaultHuman());
     const auto views = CharacterAnatomyValidation::cameraViews();
-    check(views.size() == 121,
-          "validation camera catalogue has 121 views (87 baseline + 34 "
-          "skeletal/dental/brain)");
+    check(views.size() == 128,
+          "validation camera catalogue has 128 views (87 baseline + 34 "
+          "skeletal/dental/brain + 7 integration views)");
     bool hasNewView = true;
     for (const char* key : {"skeleton-head-front", "skeleton-spine-side",
                             "skeleton-ribs-front", "skeleton-shoulder-front",
@@ -1506,6 +1506,266 @@ void testVisualizationAndIntegration() {
               << " ms\n";
     check(std::isfinite(switchMs) && switchMs < 2000.0f,
           "female profile switch/rebuild completes within reasonable CPU cost");
+}
+
+void testAnatomyIntegrationReconstruction() {
+    CharacterSkeleton skeleton;
+    CharacterAnatomyProfile profile = CharacterAnatomyProfile::defaultHuman();
+    const auto prims = CharacterAnatomyBuilder::buildAll(
+        skeleton, profile, SkeletonPose{}, nullptr, 0.0f, 0.0f);
+
+    // Unified adult craniofacial surface group with stable per-bone IDs.
+    std::set<CharacterBoneId> skullBones;
+    int skullGroupPrims = 0;
+    bool jawSeparate = true;
+    for (const CharacterPrimitive& p : prims) {
+        if (p.layer != AnatomicalLayer::Bone) continue;
+        if (p.surfaceGroup == CharacterSurfaceGroupId::kSkullBone) {
+            skullBones.insert(p.bone);
+            ++skullGroupPrims;
+        }
+        if (p.bone == CharacterBoneId::Mandible ||
+            p.bone == CharacterBoneId::Hyoid ||
+            p.bone == CharacterBoneId::LeftMalleus ||
+            p.bone == CharacterBoneId::LeftIncus ||
+            p.bone == CharacterBoneId::LeftStapes ||
+            p.bone == CharacterBoneId::RightMalleus ||
+            p.bone == CharacterBoneId::RightIncus ||
+            p.bone == CharacterBoneId::RightStapes) {
+            if (p.surfaceGroup == CharacterSurfaceGroupId::kSkullBone)
+                jawSeparate = false;
+        }
+    }
+    const CharacterBoneId requiredSkullBones[] = {
+        CharacterBoneId::Skull, CharacterBoneId::Frontal,
+        CharacterBoneId::LeftParietal, CharacterBoneId::RightParietal,
+        CharacterBoneId::LeftTemporal, CharacterBoneId::RightTemporal,
+        CharacterBoneId::Occipital, CharacterBoneId::Sphenoid,
+        CharacterBoneId::Ethmoid, CharacterBoneId::Vomer,
+        CharacterBoneId::LeftZygomatic, CharacterBoneId::RightZygomatic,
+        CharacterBoneId::LeftMaxilla, CharacterBoneId::RightMaxilla,
+        CharacterBoneId::LeftNasal, CharacterBoneId::RightNasal,
+        CharacterBoneId::LeftLacrimal, CharacterBoneId::RightLacrimal,
+        CharacterBoneId::LeftPalatine, CharacterBoneId::RightPalatine,
+        CharacterBoneId::LeftInferiorNasalConcha,
+        CharacterBoneId::RightInferiorNasalConcha};
+    bool allSkullBonesPresent = true;
+    for (CharacterBoneId b : requiredSkullBones)
+        if (skullBones.find(b) == skullBones.end()) allSkullBonesPresent = false;
+    check(allSkullBonesPresent && skullGroupPrims >= 55 && jawSeparate,
+          "craniofacial bones form one kSkullBone smooth surface with stable "
+          "per-bone identities and separate jaw/ossicles (" +
+              std::to_string(skullGroupPrims) + " primitives)");
+
+    // Coherent cortical folding ribbons on hemispheres, cerebellum and vermis.
+    const auto brain = CharacterBrainGeometry::build(skeleton, profile);
+    int hemiRibbons = 0, cerebellumRibbons = 0, brainStem = 0;
+    bool ribbonShapeValid = true;
+    for (const CharacterPrimitive& q : brain) {
+        const bool hemi =
+            q.surfaceGroup == CharacterSurfaceGroupId::kBrainCerebrum ||
+            q.surfaceGroup == CharacterSurfaceGroupId::kBrainCerebrum + 1u;
+        const bool cere =
+            q.surfaceGroup == CharacterSurfaceGroupId::kBrainCerebellum;
+        if (q.layer == AnatomicalLayer::Brain &&
+            q.style == CharacterMaterialStyle::Brain &&
+            q.kind == CharacterPrimitiveKind::SweptTube) {
+            if (hemi) ++hemiRibbons;
+            if (cere) ++cerebellumRibbons;
+            if (q.sweep.size() < 5u || q.blendRadius <= 0.0f)
+                ribbonShapeValid = false;
+        }
+        if (q.surfaceGroup == CharacterSurfaceGroupId::kBrainBrainstem)
+            ++brainStem;
+    }
+    check(hemiRibbons >= 12 && cerebellumRibbons >= 6 &&
+              brainStem >= 2 && ribbonShapeValid,
+          "brain carries procedural gyral/folial swept cortical ribbons "
+          "inside hemisphere/cerebellum/brainstem groups");
+
+    // Integrated visualization masks.
+    check(characterVisualizationLayerMask(
+              CharacterVisualizationMode::SkinSkeleton) ==
+              (anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+               anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+               anatomicalLayerBit(AnatomicalLayer::Bone)) &&
+              characterVisualizationLayerMask(
+                  CharacterVisualizationMode::SkinMuscles) ==
+              (anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+               anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+               anatomicalLayerBit(AnatomicalLayer::Muscle) |
+               anatomicalLayerBit(AnatomicalLayer::Tendon)) &&
+              characterVisualizationLayerMask(
+                  CharacterVisualizationMode::MusclesSkeleton) ==
+              (anatomicalLayerBit(AnatomicalLayer::Muscle) |
+               anatomicalLayerBit(AnatomicalLayer::Tendon) |
+               anatomicalLayerBit(AnatomicalLayer::Bone)),
+          "skin-skeleton/skin-muscles/muscles-skeleton masks isolate expected "
+          "layers");
+    for (const char* key : {"brain-posterior", "shoulder-front",
+                            "shoulder-back", "shoulder-side",
+                            "shoulder-three-quarter",
+                            "skeleton-shoulder-back",
+                            "skeleton-shoulder-three-quarter"}) {
+        const auto* view = CharacterAnatomyValidation::findCamera(key);
+        check(view && CharacterAnatomyValidation::validateCamera(*view),
+              std::string("integration validation camera present/valid: ") +
+                  key);
+    }
+
+    // Dermis shells nested beneath epidermis in major body regions.
+    const CharacterRegion dermisRegions[] = {
+        CharacterRegion::Thorax, CharacterRegion::Abdomen,
+        CharacterRegion::Pelvis, CharacterRegion::Neck,
+        CharacterRegion::LeftUpperArm, CharacterRegion::RightUpperArm,
+        CharacterRegion::LeftThigh, CharacterRegion::RightThigh};
+    bool dermisPresent = true;
+    for (CharacterRegion r : dermisRegions) {
+        bool found = false;
+        for (const CharacterPrimitive& p : prims) {
+            if (p.region == r && p.layer == AnatomicalLayer::SkinDermis &&
+                p.style == CharacterMaterialStyle::SkinDermis &&
+                p.surfaceGroup == CharacterSurfaceGroupId::kSkinDermis)
+                found = true;
+        }
+        if (!found) dermisPresent = false;
+    }
+    float thoraxEpidermisMaxZ = -1.0e30f, thoraxDermisMaxZ = -1.0e30f;
+    for (const CharacterPrimitive& p : prims) {
+        if (p.region != CharacterRegion::Thorax) continue;
+        glm::vec3 a, b;
+        CharacterGeometryTemplate::computePrimitiveBounds(p, a, b);
+        if (p.layer == AnatomicalLayer::SkinEpidermis &&
+            p.style == CharacterMaterialStyle::SkinEpidermis)
+            thoraxEpidermisMaxZ = std::max(thoraxEpidermisMaxZ, b.z);
+        if (p.layer == AnatomicalLayer::SkinDermis &&
+            p.style == CharacterMaterialStyle::SkinDermis)
+            thoraxDermisMaxZ = std::max(thoraxDermisMaxZ, b.z);
+    }
+    check(dermisPresent && thoraxEpidermisMaxZ > thoraxDermisMaxZ + 0.0004f,
+          "body dermis layer is generated beneath a thicker epidermis in "
+          "torso/neck/arms/thighs");
+
+    // Shoulder skin continuity: every column across the chest-to-deltoid
+    // span contains skin surface in the default model (no detached shoulder
+    // ball or gap).
+    CharacterSdfModel model;
+    model.build(prims, profile.morphology.effectiveSurfaceBlendScale());
+    const uint32_t skinMask =
+        anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+        anatomicalLayerBit(AnatomicalLayer::SkinDermis);
+    const uint32_t boneMask = anatomicalLayerBit(AnatomicalLayer::Bone);
+    bool shoulderCovered = true;
+    for (int xi = 0; xi <= 14; ++xi) {
+        const float x = 0.100f + 0.010f * static_cast<float>(xi);
+        float best = 1.0e30f;
+        for (int yi = 0; yi <= 45; ++yi) {
+            const float y = 1.29f + 0.004f * static_cast<float>(yi);
+            const float d = model.evaluate({x, y, 0.0f}, skinMask);
+            if (std::isfinite(d)) best = std::min(best, d);
+        }
+        if (!(best < 0.004f)) shoulderCovered = false;
+    }
+    check(shoulderCovered,
+          "chest-to-neck-to-shoulder-to-arm skin envelope is continuous in "
+          "the complete model");
+
+    // Resting left upper-arm muscle volume propagates through the skin
+    // contour locally (contralateral arm unchanged).
+    CharacterAnatomyProfile bulky = profile;
+    for (const MuscleDefinition& m : MuscleCatalogue::createDefaultHuman()) {
+        if (m.region == CharacterRegion::LeftUpperArm)
+            bulky.muscleVolumeOverrides[m.id] = 0.20f;
+    }
+    bulky.sanitize();
+    const auto bulkyPrims = CharacterAnatomyBuilder::buildAll(
+        skeleton, bulky, SkeletonPose{}, nullptr, 0.0f, 0.0f);
+    auto frontSkinZ = [&](const std::vector<CharacterPrimitive>& list,
+                          float x, float y) {
+        CharacterSdfModel m;
+        m.build(list, 1.0f);
+        for (int i = 0; i <= 240; ++i) {
+            const float t = static_cast<float>(i) / 240.0f;
+            const glm::vec3 p(x, y, 0.220f - t * 0.215f);
+            const float d = m.evaluate(p, skinMask);
+            if (std::isfinite(d) && d <= 0.0f) return p.z;
+        }
+        return -1.0f;
+    };
+    const float armX = std::abs(
+        skeleton.boneRestWorldPosition(CharacterBoneId::LeftShoulder).x);
+    const float baseLeftZ = frontSkinZ(prims, armX, 1.130f);
+    const float bulkyLeftZ = frontSkinZ(bulkyPrims, armX, 1.130f);
+    const float baseRightZ = frontSkinZ(prims, -armX, 1.130f);
+    const float bulkyRightZ = frontSkinZ(bulkyPrims, -armX, 1.130f);
+    check(baseLeftZ > 0.0f && bulkyLeftZ < baseLeftZ - 0.0004f &&
+              std::abs(bulkyRightZ - baseRightZ) < 1.0e-5f,
+          "muscle belly volume propagates into the local external skin "
+          "contour without contralateral leakage (L " +
+              std::to_string(baseLeftZ) + " -> " +
+              std::to_string(bulkyLeftZ) + ", R " +
+              std::to_string(baseRightZ) + " -> " +
+              std::to_string(bulkyRightZ) + ")");
+
+    // Skin stays outside the skeleton at representative body surface points.
+    bool skinOutsideSkeleton = true;
+    const auto checkFrontSurface = [&](float x, float y, float zMax,
+                                       bool lateralArm) {
+        bool found = false;
+        glm::vec3 surface(0.0f);
+        for (int i = 0; i <= 200; ++i) {
+            const float t = static_cast<float>(i) / 200.0f;
+            glm::vec3 p;
+            if (lateralArm) {
+                p = {0.350f - t * 0.240f, y, 0.0f};
+            } else {
+                p = {x, y, zMax - t * (zMax - 0.015f)};
+            }
+            const float d = model.evaluate(p, skinMask);
+            if (std::isfinite(d) && d <= 0.0f) {
+                surface = p;
+                found = true;
+                break;
+            }
+        }
+        if (!found) return;
+        const float boneD = model.evaluate(surface, boneMask);
+        if (!(boneD > 0.001f)) skinOutsideSkeleton = false;
+    };
+    checkFrontSurface(0.0f, 1.380f, 0.350f, false);
+    checkFrontSurface(0.0f, 1.150f, 0.320f, false);
+    checkFrontSurface(0.085f, 0.780f, 0.320f, false);
+    checkFrontSurface(0.0f, 1.250f, 0.320f, true);
+    check(skinOutsideSkeleton,
+          "external skin surface stays outside the skeleton at chest, "
+          "abdomen, thigh and arm probes");
+
+    // Skin follows articulated upper-body pose changes.
+    SkeletonPose posed;
+    posed.localRotations[static_cast<size_t>(CharacterBoneId::LeftShoulder)] =
+        glm::angleAxis(0.65f, glm::vec3(0.0f, 0.0f, 1.0f));
+    posed.localRotations[static_cast<size_t>(CharacterBoneId::LeftElbow)] =
+        glm::angleAxis(-1.10f, glm::vec3(1.0f, 0.0f, 0.0f));
+    posed.localRotations[static_cast<size_t>(CharacterBoneId::Chest)] =
+        glm::angleAxis(0.25f, glm::vec3(1.0f, 0.0f, 0.0f));
+    const auto posedPrims = CharacterAnatomyBuilder::buildAll(
+        skeleton, profile, posed, nullptr, 0.0f, 0.0f);
+    bool posedFinite = true;
+    for (const CharacterPrimitive& p : posedPrims)
+        if (!finitePrimitive(p)) posedFinite = false;
+    bool posedSkinChanged = false;
+    for (size_t i = 0; i < prims.size() && i < posedPrims.size(); ++i) {
+        if (prims[i].layer != AnatomicalLayer::SkinEpidermis ||
+            prims[i].style != CharacterMaterialStyle::SkinEpidermis)
+            continue;
+        if (glm::length(posedPrims[i].center - prims[i].center) > 0.002f) {
+            posedSkinChanged = true;
+            break;
+        }
+    }
+    check(posedFinite && posedPrims.size() >= prims.size() &&
+              posedSkinChanged,
+          "skeleton pose drives upper-body skin/muscle coordination cleanly");
 }
 
 void testBuilderBudgetsParityAndPerformance() {
@@ -1627,6 +1887,7 @@ int main() {
     testDentitionSubsystem();
     testBrainCranialAnatomy();
     testVisualizationAndIntegration();
+    testAnatomyIntegrationReconstruction();
     testBuilderBudgetsParityAndPerformance();
     std::cout << "human_skeleton_cranial_anatomy_test: " << gChecks
               << " checks, " << gFailures << " failures\n";

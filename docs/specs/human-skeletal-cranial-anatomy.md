@@ -91,12 +91,27 @@ scapulothoracic, forearm pronation and patellar motion.
 primitives in the morphed rest frame (no meshes, no new primitive kinds);
 every stable bone ID has bone-layer geometry:
 
-- Skull: separate frontal, parietal, temporal, occipital, sphenoid, ethmoid,
-  zygomatic, maxilla, nasal, lacrimal, palatine, inferior concha, vomer and
-  mandible primitives with orbital walls/rims, zygomatic arch, nasal
-  aperture/septum/conchae, cranial base/occipital condyles/foramen-magnum gap,
-  mandibular rami/condyles/coronoid processes/mental protuberance and
-  hyoid/auditory ossicles.
+- Skull: unified `kSkullBone` smooth-union craniofacial shell built around a
+  smooth ellipsoidal neurocranium with thin frontal/parietal/occipital/temporal
+  plates, brow/glabellar ridge, orbital roof/rims, zygomatic body/arch,
+  flat-topped maxillary cheek slabs, alveolar arches, hard palate, nasal bridge,
+  vomer, ethmoid/sphenoid plates, lacrimal/palatine/concha details and a
+  U-shaped mandible with ramus/condyle/coronoid/angle/chin in a separate group;
+  hyoid and auditory ossicles remain distinct. Per-bone IDs stay stable while
+  the shared group gives one continuous skull surface.
+- Brain: bilateral hemisphere groups with recessed lobe cores and procedural
+  gyral swept ribbons (4 superior + 5 lateral arcs per hemisphere), cerebellar
+  hemispheres with transverse folia ribbons, three midline vermis folia, and
+  midbrain/pons/medulla brainstem inside the cranial cavity.
+- Skin/soft tissue: body epidermis has nested `kSkinDermis` shells inset by
+  regional epidermal thickness; resting muscle contour adapts torso/limb skin
+  cross-sections to the 230 belly stations, activation modulates epidermis and
+  dermis (`applyMuscleSkinContours`, clamped), and explicit-normal deltoid cap
+  and trapezius yoke sweeps bridge neck/chest/shoulder/upper-arm skin.
+- Visualization: 41 modes including `skin-skeleton`, `skin-muscles`,
+  `muscles-skeleton` (controller visualization-only cutaways; seven facial CSG
+  cuts unchanged); 128 validation cameras including `brain-posterior`, shoulder
+  front/back/side/three-quarter and skeleton shoulder back/three-quarter.
 - Spine: 7 cervical, 12 thoracic and 5 lumbar geometrically distinct
   vertebrae (C1 arches/lateral masses, C2 dens, bifid C2–C6 and prominent C7
   spinous processes, thoracic costal demi-facets/transverse facets, lumbar
@@ -189,11 +204,11 @@ preserving scene camera/lighting for identical-view comparisons.
 ## Validation views, tests and performance
 
 34 skeletal/dental/brain camera views append after the preserved 87-view
-baseline (`CharacterAnatomyValidation::cameraViews` → 121 views, mirrored in
+baseline (`CharacterAnatomyValidation::cameraViews` → 128 views, mirrored in
 `assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`). The dedicated CPU suite is
 `tests/human_skeleton_cranial_anatomy_test.cpp` via
-`scripts/test_human_skeleton_cranial_anatomy.sh` (551 checks, 0 failures);
+`scripts/test_human_skeleton_cranial_anatomy.sh` (569 checks, 0 failures);
 it measures both profiles at the same and reference statures plus custom
 morphology, checks all bone IDs, ribs, vertebrae/discs, spinal curvature,
 shoulder/pelvis/cranial/dental/brain dimensions, containment, occlusion,

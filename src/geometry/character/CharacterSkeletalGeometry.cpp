@@ -214,304 +214,435 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
     addJointCore(CharacterBoneId::RightAnkle, 0.005f);
 
     // ── Skull and facial skeleton ───────────────────────────────────────
-    const size_t skullPrimStart = out.size();
+    // Adult craniofacial shell authored from thin, flattened plates and
+    // swept arches around CharacterSkullFrame: continuous calvarial vault
+    // (frontal/parietal/occipital squamae), a reinforced basicranium, thin
+    // temporal/sphenoid/ethmoid plates, open orbital sockets framed by brow
+    // and zygomatic rims, a nasal bridge over the piriform aperture, and a
+    // U-shaped mandible with ramus/condyle/coronoid/angle/chin. All
+    // craniofacial bones share the kSkullBone smooth-union domain so the
+    // plates join into one continuous skull surface while keeping each bone's
+    // stable identifier for filtering/tests; mandible, hyoid and auditory
+    // ossicles stay in their own surface groups for articulation and identity.
     {
         const glm::vec3 c = frame.center;
         const float W = frame.neurocranium.x;
         const float H = frame.neurocranium.y;
         const float L = frame.neurocranium.z;
         const float brow = clamp01((morph.browRidgeScale - 0.65f) / 0.70f);
-        const float browScale = 0.85f + 0.35f * brow;
+        const float browScale = 0.88f + 0.24f * brow;
         const float slope = glm::radians(morph.foreheadSlopeDeg);
-        const glm::vec3 ol = frame.orbitCenterLeft;
-        const glm::vec3 orr = frame.orbitCenterRight;
-        const float orbitR = 0.017f * base * (0.92f + 0.08f * W / 0.146f);
+        const uint32_t skullGroup = CharacterSurfaceGroupId::kSkullBone;
+        const auto addSkull = [&](CharacterPrimitive p) {
+            p.surfaceGroup = skullGroup;
+            out.push_back(std::move(p));
+        };
+        const auto skullEllipsoid = [&](const glm::vec3& center,
+                                        const glm::vec3& radii,
+                                        const glm::quat& rot,
+                                        CharacterBoneId bone,
+                                        float blend = 0.0025f) {
+            addSkull(ellipsoid(center, radii, rot, bone, blend));
+        };
+        const auto skullBox = [&](const glm::vec3& center,
+                                  const glm::vec3& halfExtents, float bevel,
+                                  const glm::quat& rot, CharacterBoneId bone,
+                                  float blend = 0.0020f) {
+            addSkull(roundedBox(center, halfExtents, bevel, rot, bone, blend));
+        };
+        const auto skullCapsule = [&](const glm::vec3& a, const glm::vec3& b,
+                                      float ra, float rb,
+                                      CharacterBoneId bone,
+                                      float blend = 0.0022f) {
+            addSkull(capsule(a, b, ra, rb, bone, blend));
+        };
+        const auto smoothSkullSweep =
+            [&](const std::vector<glm::vec3>& ctrl,
+                const std::vector<float>& ctrlW,
+                const std::vector<float>& ctrlT,
+                const std::vector<glm::vec3>& ctrlN,
+                CharacterBoneId bone, float blend, float power, float cap,
+                uint32_t group) {
+            const int n = static_cast<int>(ctrl.size());
+            const int count = n <= 1 ? n : std::max(9, 2 * n - 1);
+            if (count < 2) return;
+            const auto atP = [&](int i) {
+                return ctrl[static_cast<size_t>(std::clamp(i, 0, n - 1))];
+            };
+            const auto atF = [&](const std::vector<float>& v, int i) {
+                return v[static_cast<size_t>(std::clamp(i, 0, n - 1))];
+            };
+            const auto atN = [&](int i) {
+                return ctrlN[static_cast<size_t>(std::clamp(i, 0, n - 1))];
+            };
+            std::vector<glm::vec3> pts;
+            std::vector<float> ws, ts;
+            std::vector<glm::vec3> ns;
+            pts.reserve(static_cast<size_t>(count));
+            ws.reserve(static_cast<size_t>(count));
+            ts.reserve(static_cast<size_t>(count));
+            ns.reserve(static_cast<size_t>(count));
+            for (int i = 0; i < count; ++i) {
+                const float u = static_cast<float>(i) /
+                                static_cast<float>(count - 1);
+                const float scaled = u * static_cast<float>(n - 1);
+                const int seg = std::min(static_cast<int>(scaled), n - 2);
+                const float f = scaled - static_cast<float>(seg);
+                const float f2 = f * f;
+                const float f3 = f2 * f;
+                const glm::vec3 p0 = atP(seg - 1), p1 = atP(seg);
+                const glm::vec3 p2 = atP(seg + 1), p3 = atP(seg + 2);
+                pts.push_back(0.5f * (2.0f * p1 + (-p0 + p2) * f +
+                    (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * f2 +
+                    (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * f3));
+                ws.push_back(glm::mix(atF(ctrlW, seg + 1),
+                                      atF(ctrlW, seg + 2), f));
+                ts.push_back(glm::mix(atF(ctrlT, seg + 1),
+                                      atF(ctrlT, seg + 2), f));
+                glm::vec3 nn = glm::mix(atN(seg + 1), atN(seg + 2), f);
+                ns.push_back(glm::length(nn) > 1.0e-5f ? nn : glm::vec3(0,0,1));
+            }
+            CharacterPrimitive p = sweptPath(pts, ws, ts, ns, bone, blend,
+                                             power, cap);
+            p.surfaceGroup = group;
+            out.push_back(std::move(p));
+        };
+        const auto skullSweep = [&](const std::vector<glm::vec3>& pts,
+                                    const std::vector<float>& widths,
+                                    const std::vector<float>& thick,
+                                    const std::vector<glm::vec3>& normals,
+                                    CharacterBoneId bone, float blend = 0.0022f,
+                                    float power = 2.0f, float cap = 0.85f) {
+            smoothSkullSweep(pts, widths, thick, normals, bone, blend, power,
+                             cap, skullGroup);
+        };
 
-        // Legacy Skull identifier: central basicranium core (internal).
-        out.push_back(ellipsoid(
-            c + glm::vec3(0.0f, -0.28f * H, 0.05f * L),
-            {0.13f * W, 0.06f * H, 0.13f * L}, identity,
-            CharacterBoneId::Skull, 0.0015f));
+        // Cranial base core / upper clivus tying the vault plates to the
+        // facial skeleton and condyles.
+        skullEllipsoid(c + glm::vec3(0.0f, -0.300f * H, 0.020f * L),
+                       {0.220f * W, 0.070f * H, 0.245f * L}, rotX(0.05f),
+                       CharacterBoneId::Skull, 0.0030f);
+        // Unified neurocranium shell: a smooth ellipsoidal cranial vault that
+        // joins the frontal/parietal/occipital/temporal plates into one egg-
+        // shaped calvarium instead of a cluster of separate bony lobes. The
+        // per-bone plates sit just proud of this surface to preserve bone
+        // identity and regional landmarks (brow, temporal squama, occiput).
+        skullEllipsoid(
+            c + glm::vec3(0.0f, 0.200f * H, -0.070f * L),
+            {0.500f * W, 0.400f * H, 0.490f * L}, glm::quat(1.0f,0.0f,0.0f,0.0f),
+            CharacterBoneId::Skull, 0.0040f);
 
-        // Frontal bone: forehead squama, glabella, supraorbital margins and
-        // orbital roofs.
+        // Frontal bone: shallow convex forehead squama, glabella, arching
+        // supraorbital ridge and orbital roof shelves.
         {
             const CharacterBoneId b = CharacterBoneId::Frontal;
-            out.push_back(ellipsoid(
-                c + glm::vec3(0.0f, 0.28f * H, 0.35f * L),
-                {0.40f * W, 0.30f * H, 0.20f * L},
-                rotX(-slope * 0.35f), b, 0.0030f));
-            out.push_back(ellipsoid(
-                c + glm::vec3(0.0f, 0.08f * H, 0.46f * L),
-                {0.07f * W * browScale, 0.045f * H * browScale,
-                 0.035f * L}, identity, b, 0.0020f));
-            for (int s = -1; s <= 1; s += 2) {
-                const float sx = static_cast<float>(s);
-                out.push_back(ellipsoid(
-                    c + glm::vec3(sx * 0.24f * W, 0.10f * H, 0.43f * L),
-                    {0.19f * W * browScale, 0.038f * H,
-                     0.040f * L}, rotZ(sx * -0.10f), b, 0.0020f));
-                // Orbital roof plate.
-                out.push_back(ellipsoid(
-                    c + glm::vec3(sx * 0.22f * W, 0.12f * H, 0.36f * L),
-                    {0.17f * W, 0.020f * H, 0.16f * L},
-                    rotX(0.25f), b, 0.0025f));
-            }
+            skullEllipsoid(
+                c + glm::vec3(0.0f, 0.200f * H, 0.255f * L),
+                {0.365f * W, 0.220f * H, 0.130f * L},
+                rotX(-0.20f - 0.20f * slope), b, 0.0030f);
+            skullEllipsoid(
+                c + glm::vec3(0.0f, 0.105f * H, 0.420f * L),
+                {0.075f * W * browScale, 0.040f * H * browScale,
+                 0.028f * L * browScale}, identity, b, 0.0020f);
+            const std::vector<glm::vec3> browPts = {
+                c + glm::vec3(-0.285f * W, 0.090f * H + 0.003f * browScale,
+                              0.335f * L),
+                c + glm::vec3(-0.175f * W, 0.108f * H + 0.005f * browScale,
+                              0.400f * L),
+                c + glm::vec3(0.0f, 0.108f * H + 0.004f * browScale,
+                              0.428f * L),
+                c + glm::vec3(0.175f * W, 0.108f * H + 0.005f * browScale,
+                              0.400f * L),
+                c + glm::vec3(0.285f * W, 0.090f * H + 0.003f * browScale,
+                              0.335f * L)};
+            const float br = 0.0040f * base * browScale;
+            skullSweep(browPts, std::vector<float>(5, br),
+                       std::vector<float>(5, br * 0.82f),
+                       std::vector<glm::vec3>(5, glm::vec3(0.0f, 0.25f, 0.97f)),
+                       b, 0.0024f, 2.1f, 0.8f);
+            // Open orbital sockets are framed by the brow ridge above,
+            // zygomatic frontal process laterally, maxilla/infraorbital rim
+            // below and sphenoid/ethmoid plates recessed behind; no solid
+            // roof plate crosses the socket opening.
         }
-        // Parietal bones.
+
+        // Parietal bones: two broad calvarial plates meeting at the sagittal
+        // midline and sweeping back to the lambdoid region.
         for (int s = -1; s <= 1; s += 2) {
             const float sx = static_cast<float>(s);
             const CharacterBoneId b = s > 0 ? CharacterBoneId::LeftParietal
                                              : CharacterBoneId::RightParietal;
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.27f * W, 0.30f * H, -0.04f * L),
-                {0.27f * W, 0.36f * H, 0.45f * L},
-                rotY(sx * -0.08f), b, 0.0028f));
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.38f * W, 0.30f * H, -0.10f * L),
-                {0.09f * W, 0.16f * H, 0.20f * L}, identity, b, 0.0030f));
+            skullEllipsoid(
+                c + glm::vec3(sx * 0.205f * W, 0.250f * H, -0.090f * L),
+                {0.250f * W, 0.270f * H, 0.300f * L},
+                rotY(sx * -0.06f), b, 0.0030f);
         }
-        // Occipital bone: squama, basilar part, condyles framing foramen
-        // magnum and posterior rim (open central foramen magnum).
+
+        // Occipital bone: posterior squama plate, basilar part and occipital
+        // condyles framing the central foramen-magnum gap.
         {
             const CharacterBoneId b = CharacterBoneId::Occipital;
-            out.push_back(ellipsoid(
-                c + glm::vec3(0.0f, -0.12f * H, -0.40f * L),
-                {0.40f * W, 0.30f * H, 0.24f * L}, rotX(0.18f), b, 0.0028f));
-            out.push_back(ellipsoid(
-                c + glm::vec3(0.0f, -0.46f * H, -0.08f * L),
-                {0.18f * W, 0.10f * H, 0.16f * L}, identity, b, 0.0020f));
+            skullEllipsoid(
+                c + glm::vec3(0.0f, -0.085f * H, -0.400f * L),
+                {0.330f * W, 0.320f * H, 0.070f * L}, rotX(0.10f), b,
+                0.0028f);
+            skullEllipsoid(
+                c + glm::vec3(0.0f, -0.400f * H, -0.235f * L),
+                {0.150f * W, 0.090f * H, 0.125f * L}, rotX(-0.04f), b,
+                0.0028f);
             for (int s = -1; s <= 1; s += 2) {
                 const float sx = static_cast<float>(s);
-                out.push_back(ellipsoid(
-                    c + glm::vec3(sx * 0.11f * W, -0.56f * H, -0.13f * L),
-                    {0.065f * W, 0.050f * H, 0.10f * L},
-                    rotY(sx * 0.15f), b, 0.0018f));
+                skullEllipsoid(
+                    c + glm::vec3(sx * 0.095f * W, -0.515f * H,
+                                  -0.250f * L),
+                    {0.062f * W, 0.046f * H, 0.066f * L},
+                    rotY(sx * 0.12f), b, 0.0022f);
             }
-            out.push_back(capsule(
-                c + glm::vec3(-0.13f * W, -0.54f * H, -0.25f * L),
-                c + glm::vec3(0.13f * W, -0.54f * H, -0.25f * L),
-                0.035f * W, 0.035f * W, b, 0.0018f));
         }
-        // Temporal bones: squamous plate, zygomatic process, mastoid,
-        // petrous ridge and styloid process.
+
+        // Temporal bones: thin squamous plates flush with the vault sides,
+        // mastoid and styloid processes, zygomatic root and petrous ridge.
         for (int s = -1; s <= 1; s += 2) {
             const float sx = static_cast<float>(s);
             const CharacterBoneId b = s > 0 ? CharacterBoneId::LeftTemporal
                                              : CharacterBoneId::RightTemporal;
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.43f * W, -0.05f * H, 0.00f * L),
-                {0.13f * W, 0.27f * H, 0.31f * L},
-                rotY(sx * 0.12f), b, 0.0026f));
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.46f * W, -0.02f * H, 0.20f * L),
-                c + glm::vec3(sx * 0.52f * W, -0.08f * H, -0.06f * L),
-                0.055f * W, 0.040f * W, b, 0.0020f));
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.34f * W, -0.26f * H, -0.14f * L),
-                c + glm::vec3(sx * 0.31f * W, -0.47f * H, -0.17f * L),
-                0.075f * W, 0.055f * W, b, 0.0020f));
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.28f * W, -0.10f * H, -0.10f * L),
-                {0.10f * W, 0.18f * H, 0.20f * L},
-                rotY(sx * 0.15f), b, 0.0022f));
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.30f * W, -0.36f * H, -0.10f * L),
-                c + glm::vec3(sx * 0.29f * W, -0.52f * H, -0.06f * L),
-                0.022f * W, 0.012f * W, b, 0.0015f));
+            skullEllipsoid(
+                c + glm::vec3(sx * 0.440f * W, -0.045f * H, -0.010f * L),
+                {0.045f * W, 0.200f * H, 0.220f * L},
+                rotY(sx * 0.08f), b, 0.0022f);
+            skullCapsule(
+                c + glm::vec3(sx * 0.390f * W, -0.250f * H, -0.155f * L),
+                c + glm::vec3(sx * 0.375f * W, -0.470f * H, -0.145f * L),
+                0.0125f * W + 0.003f * base, 0.006f * W + 0.002f * base,
+                b, 0.0022f);
+            skullCapsule(
+                c + glm::vec3(sx * 0.340f * W, -0.320f * H, -0.040f * L),
+                c + glm::vec3(sx * 0.320f * W, -0.550f * H, 0.010f * L),
+                0.0030f * base, 0.0015f * base, b, 0.0016f);
+            skullCapsule(
+                c + glm::vec3(sx * 0.485f * W, -0.050f * H, 0.150f * L),
+                c + glm::vec3(sx * 0.495f * W, -0.025f * H, -0.030f * L),
+                0.0052f * base, 0.0040f * base, b, 0.0020f);
+            skullCapsule(
+                c + glm::vec3(sx * 0.285f * W, -0.285f * H, -0.095f * L),
+                c + glm::vec3(sx * 0.395f * W, -0.265f * H, 0.075f * L),
+                0.0070f * base, 0.0055f * base, b, 0.0020f);
         }
-        // Sphenoid: body, greater wings, lesser wings and pterygoid plates.
+
+        // Sphenoid bone: body, lesser/greater wings and pterygoid plates.
         {
             const CharacterBoneId b = CharacterBoneId::Sphenoid;
-            out.push_back(ellipsoid(
-                c + glm::vec3(0.0f, -0.10f * H, 0.16f * L),
-                {0.15f * W, 0.12f * H, 0.13f * L}, identity, b, 0.0024f));
+            skullEllipsoid(c + glm::vec3(0.0f, -0.185f * H, 0.250f * L),
+                           {0.110f * W, 0.110f * H, 0.085f * L}, identity, b,
+                           0.0025f);
+            skullEllipsoid(c + glm::vec3(0.0f, -0.060f * H, 0.300f * L),
+                           {0.095f * W, 0.028f * H, 0.040f * L}, identity, b,
+                           0.0020f);
             for (int s = -1; s <= 1; s += 2) {
                 const float sx = static_cast<float>(s);
-                out.push_back(ellipsoid(
-                    c + glm::vec3(sx * 0.27f * W, -0.02f * H, 0.20f * L),
-                    {0.16f * W, 0.065f * H, 0.12f * L},
-                    rotY(sx * -0.25f), b, 0.0022f));
-                out.push_back(capsule(
-                    c + glm::vec3(sx * 0.16f * W, -0.22f * H, 0.17f * L),
-                    c + glm::vec3(sx * 0.15f * W, -0.44f * H, 0.16f * L),
-                    0.045f * W, 0.035f * W, b, 0.0018f));
+                skullEllipsoid(
+                    c + glm::vec3(sx * 0.275f * W, -0.120f * H, 0.215f * L),
+                    {0.125f * W, 0.075f * H, 0.075f * L},
+                    rotY(sx * -0.25f), b, 0.0022f);
+                skullEllipsoid(
+                    c + glm::vec3(sx * 0.140f * W, -0.010f * H, 0.330f * L),
+                    {0.110f * W, 0.026f * H, 0.036f * L},
+                    rotY(sx * -0.15f), b, 0.0018f);
+                skullCapsule(
+                    c + glm::vec3(sx * 0.135f * W, -0.230f * H, 0.270f * L),
+                    c + glm::vec3(sx * 0.115f * W, -0.435f * H, 0.245f * L),
+                    0.0035f * base, 0.0025f * base, b, 0.0018f);
             }
-            out.push_back(ellipsoid(
-                c + glm::vec3(0.0f, 0.00f * H, 0.27f * L),
-                {0.12f * W, 0.035f * H, 0.06f * L}, identity, b, 0.0018f));
         }
-        // Ethmoid: cribriform plate, perpendicular plate and orbital laminae.
+
+        // Ethmoid bone: cribriform plate, perpendicular plate and thin medial
+        // orbital laminae.
         {
             const CharacterBoneId b = CharacterBoneId::Ethmoid;
-            out.push_back(roundedBox(
-                c + glm::vec3(0.0f, -0.02f * H, 0.29f * L),
-                {0.10f * W, 0.025f * H, 0.07f * L}, 0.002f, identity, b,
-                0.0015f));
-            out.push_back(roundedBox(
-                c + glm::vec3(0.0f, -0.22f * H, 0.40f * L),
-                {0.020f * W, 0.20f * H, 0.035f * L}, 0.0015f, identity, b,
-                0.0015f));
+            skullBox(c + glm::vec3(0.0f, -0.050f * H, 0.265f * L),
+                     {0.070f * W, 0.018f * H, 0.045f * L}, 0.0015f * base,
+                     identity, b, 0.0018f);
+            skullBox(c + glm::vec3(0.0f, -0.245f * H, 0.375f * L),
+                     {0.012f * W, 0.165f * H, 0.035f * L}, 0.0012f * base,
+                     identity, b, 0.0016f);
             for (int s = -1; s <= 1; s += 2) {
-                out.push_back(ellipsoid(
-                    c + glm::vec3(static_cast<float>(s) * 0.11f * W,
-                                   -0.10f * H, 0.33f * L),
-                    {0.040f * W, 0.12f * H, 0.060f * L}, identity, b,
-                    0.0015f));
+                const float sx = static_cast<float>(s);
+                skullBox(
+                    c + glm::vec3(sx * 0.115f * W, -0.130f * H, 0.315f * L),
+                    {0.025f * W, 0.115f * H, 0.036f * L}, 0.0012f * base,
+                    rotY(sx * -0.08f), b, 0.0018f);
             }
         }
-        // Vomer: vertical posterior nasal septum.
-        out.push_back(roundedBox(
-            c + glm::vec3(0.0f, -0.36f * H, 0.46f * L),
-            {0.022f * W, 0.20f * H, 0.030f * L}, 0.0015f, identity,
-            CharacterBoneId::Vomer, 0.0012f));
 
-        // Zygomatic bones + zygomatic arch.
+        // Vomer: vertical posterior nasal septum.
+        skullBox(c + glm::vec3(0.0f, -0.350f * H, 0.400f * L),
+                 {0.012f * W, 0.165f * H, 0.026f * L}, 0.0012f * base,
+                 identity, CharacterBoneId::Vomer, 0.0015f);
+
+        // Zygomatic bones: malar body, frontal process, complete zygomatic
+        // arch to the temporal root and infraorbital rim.
         for (int s = -1; s <= 1; s += 2) {
             const float sx = static_cast<float>(s);
             const CharacterBoneId b = s > 0 ? CharacterBoneId::LeftZygomatic
                                              : CharacterBoneId::RightZygomatic;
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.43f * W, -0.17f * H, 0.33f * L),
-                {0.120f * W, 0.11f * H, 0.10f * L},
-                rotY(sx * -0.25f), b, 0.0022f));
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.38f * W, -0.08f * H, 0.33f * L),
-                c + glm::vec3(sx * 0.35f * W, 0.08f * H, 0.38f * L),
-                0.048f * W, 0.036f * W, b, 0.0018f));
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.48f * W, -0.14f * H, 0.26f * L),
-                c + glm::vec3(sx * 0.53f * W, -0.08f * H, -0.04f * L),
-                0.040f * W, 0.035f * W, b, 0.0018f));
-            // Infraorbital rim contribution.
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.22f * W, -0.19f * H, 0.43f * L),
-                c + glm::vec3(sx * 0.38f * W, -0.17f * H, 0.38f * L),
-                0.032f * W, 0.030f * W, b, 0.0016f));
+            skullEllipsoid(
+                c + glm::vec3(sx * 0.400f * W, -0.190f * H, 0.340f * L),
+                {0.070f * W, 0.062f * H, 0.038f * L},
+                rotY(sx * -0.30f), b, 0.0018f);
+            skullCapsule(
+                c + glm::vec3(sx * 0.350f * W, -0.190f * H, 0.380f * L),
+                c + glm::vec3(sx * 0.310f * W, -0.030f * H, 0.360f * L),
+                0.0038f * base, 0.0028f * base, b, 0.0016f);
+            const std::vector<glm::vec3> arch = {
+                c + glm::vec3(sx * 0.425f * W, -0.165f * H, 0.315f * L),
+                c + glm::vec3(sx * 0.465f * W, -0.135f * H, 0.160f * L),
+                c + glm::vec3(sx * 0.482f * W, -0.100f * H, -0.010f * L),
+                c + glm::vec3(sx * 0.490f * W, -0.070f * H, -0.120f * L)};
+            const float ar = 0.0034f * base;
+            skullSweep(arch, {ar, ar * 0.95f, ar * 0.88f, ar * 0.78f},
+                       {ar * 0.82f, ar * 0.78f, ar * 0.72f, ar * 0.64f},
+                       std::vector<glm::vec3>(4, glm::vec3(sx * 0.65f, 0.1f, 0.75f)),
+                       b, 0.0020f, 2.1f, 0.9f);
+            skullCapsule(
+                c + glm::vec3(sx * 0.155f * W, -0.190f * H, 0.415f * L),
+                c + glm::vec3(sx * 0.345f * W, -0.165f * H, 0.375f * L),
+                0.0028f * base, 0.0025f * base, b, 0.0014f);
         }
-        // Maxillae: body, frontal process and palatine process.
+
+        // Maxillae: body, frontal process, curved alveolar arch, canine
+        // eminence and hard palate forming the lower orbital floor/upper jaw.
         for (int s = -1; s <= 1; s += 2) {
             const float sx = static_cast<float>(s);
             const CharacterBoneId b = s > 0 ? CharacterBoneId::LeftMaxilla
                                              : CharacterBoneId::RightMaxilla;
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.22f * W, -0.39f * H, 0.38f * L),
-                {0.17f * W, 0.19f * H, 0.10f * L},
-                rotY(sx * -0.16f), b, 0.0022f));
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.14f * W, -0.26f * H, 0.42f * L),
-                c + glm::vec3(sx * 0.19f * W, -0.08f * H, 0.40f * L),
-                0.055f * W, 0.050f * W, b, 0.0018f));
-            out.push_back(roundedBox(
-                c + glm::vec3(sx * 0.12f * W, -0.50f * H, 0.30f * L),
-                {0.085f * W, 0.040f * H, 0.16f * L}, 0.003f, identity, b,
-                0.0018f));
-            // Canine eminence / alveolar prominence.
-            out.push_back(ellipsoid(
-                c + glm::vec3(sx * 0.12f * W, -0.50f * H, 0.45f * L),
-                {0.085f * W, 0.060f * H, 0.070f * L}, identity, b, 0.0020f));
+            // Flat-topped maxillary body plate: forms the anterior cheek
+            // surface, the floor of the orbit and the lateral margin of the
+            // piriform aperture in one continuous rounded slab.
+            skullBox(
+                c + glm::vec3(sx * 0.255f * W, -0.355f * H, 0.320f * L),
+                {0.160f * W, 0.155f * H, 0.065f * L}, 0.0110f * base,
+                rotY(sx * -0.08f), b, 0.0020f);
+            // Medial orbital rim / frontal process.
+            skullCapsule(
+                c + glm::vec3(sx * 0.125f * W, -0.275f * H, 0.380f * L),
+                c + glm::vec3(sx * 0.155f * W, -0.060f * H, 0.355f * L),
+                0.0034f * base, 0.0026f * base, b, 0.0014f);
+            const std::vector<glm::vec3> alveolar = {
+                c + glm::vec3(sx * 0.030f * W, -0.470f * H, 0.420f * L),
+                c + glm::vec3(sx * 0.095f * W, -0.482f * H, 0.402f * L),
+                c + glm::vec3(sx * 0.165f * W, -0.472f * H, 0.320f * L),
+                c + glm::vec3(sx * 0.185f * W, -0.442f * H, 0.210f * L)};
+            const float aw = 0.0062f * base;
+            skullSweep(alveolar, {aw * 0.95f, aw, aw * 1.02f, aw * 0.88f},
+                       {aw * 0.84f, aw * 0.88f, aw * 0.90f, aw * 0.78f},
+                       std::vector<glm::vec3>(4, glm::vec3(sx * 0.12f, -0.1f, 0.98f)),
+                       b, 0.0022f, 2.15f, 0.95f);
+            skullEllipsoid(
+                c + glm::vec3(sx * 0.125f * W, -0.450f * H, 0.395f * L),
+                {0.038f * W, 0.045f * H, 0.028f * L}, identity, b, 0.0018f);
+            skullBox(
+                c + glm::vec3(sx * 0.085f * W, -0.460f * H, 0.265f * L),
+                {0.075f * W, 0.018f * H, 0.090f * L}, 0.0022f * base,
+                identity, b, 0.0020f);
         }
-        // Nasal bones, lacrimals, palatines and inferior conchae.
+
+        // Nasal bones, lacrimals, palatines and inferior nasal conchae.
         for (int s = -1; s <= 1; s += 2) {
             const float sx = static_cast<float>(s);
             const CharacterBoneId nasal =
                 s > 0 ? CharacterBoneId::LeftNasal
                       : CharacterBoneId::RightNasal;
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.055f * W, -0.01f * H, 0.47f * L),
-                c + glm::vec3(sx * 0.075f * W, -0.22f * H, 0.50f * L),
-                0.045f * W, 0.060f * W, nasal, 0.0015f));
+            skullCapsule(
+                c + glm::vec3(sx * 0.030f * W, -0.015f * H, 0.430f * L),
+                c + glm::vec3(sx * 0.062f * W, -0.180f * H, 0.465f * L),
+                0.0030f * base, 0.0040f * base, nasal, 0.0014f);
             const CharacterBoneId lac =
                 s > 0 ? CharacterBoneId::LeftLacrimal
                       : CharacterBoneId::RightLacrimal;
-            out.push_back(roundedBox(
-                c + glm::vec3(sx * 0.17f * W, -0.04f * H, 0.39f * L),
-                {0.025f * W, 0.075f * H, 0.035f * L}, 0.002f, identity, lac,
-                0.0012f));
+            skullBox(
+                c + glm::vec3(sx * 0.155f * W, -0.065f * H, 0.365f * L),
+                {0.020f * W, 0.050f * H, 0.024f * L}, 0.0012f * base,
+                rotY(sx * -0.12f), lac, 0.0014f);
             const CharacterBoneId pal =
                 s > 0 ? CharacterBoneId::LeftPalatine
                       : CharacterBoneId::RightPalatine;
-            out.push_back(roundedBox(
-                c + glm::vec3(sx * 0.12f * W, -0.44f * H, 0.24f * L),
-                {0.060f * W, 0.085f * H, 0.060f * L}, 0.004f,
-                rotY(sx * 0.15f), pal, 0.0015f));
+            skullBox(
+                c + glm::vec3(sx * 0.115f * W, -0.415f * H, 0.245f * L),
+                {0.038f * W, 0.058f * H, 0.038f * L}, 0.0016f * base,
+                rotY(sx * 0.12f), pal, 0.0016f);
             const CharacterBoneId concha =
                 s > 0 ? CharacterBoneId::LeftInferiorNasalConcha
                       : CharacterBoneId::RightInferiorNasalConcha;
-            out.push_back(capsule(
-                c + glm::vec3(sx * 0.090f * W, -0.34f * H, 0.46f * L),
-                c + glm::vec3(sx * 0.140f * W, -0.36f * H, 0.44f * L),
-                0.035f * W, 0.045f * W, concha, 0.0012f));
+            skullCapsule(
+                c + glm::vec3(sx * 0.055f * W, -0.320f * H, 0.390f * L),
+                c + glm::vec3(sx * 0.115f * W, -0.335f * H, 0.355f * L),
+                0.0024f * base, 0.0018f * base, concha, 0.0012f);
         }
 
-        // Orbital rims are integrated into frontal/zygomatic/maxilla above;
-        // add lacrimal/ethmoid medial wall closure within orbit boundaries.
-        (void)orbitR;
-        (void)ol;
-        (void)orr;
-
-        // Mandible: TMJ condyles, coronoid processes, rami, angles, body,
-        // mental protuberance and genial tubercles.
+        // Mandible: U-shaped body, angle, ramus, condyle, coronoid process,
+        // mental protuberance/ridge and genial tubercles. Kept in its own
+        // smooth-union group so the jaw articulates independently.
         {
             const CharacterBoneId b = CharacterBoneId::Mandible;
-            const float occY = c.y - 0.583f * H;
-            const float archWidth = 0.053f * base * dental.archWidthScale;
-            const float archDepth = 0.043f * base * dental.archWidthScale;
-            const float archFront = c.z + 0.36f * L;
-            const float jawY = occY - 0.028f * base;
-            const glm::vec3 condyleBase = frame.mandiblePivot;
             const glm::vec3 chin = frame.chin;
             out.push_back(ellipsoid(
-                chin + glm::vec3(0.0f, 0.013f * base, -0.010f * base),
-                {0.026f * base * (0.88f + 0.12f * morph.chinProjectionScale),
-                 0.018f * base, 0.016f * base}, identity, b, 0.0022f));
+                chin + glm::vec3(0.0f, 0.002f * base, -0.004f * base),
+                {0.020f * base * (0.88f + 0.12f * morph.chinProjectionScale),
+                 0.010f * base, 0.009f * base}, identity, b, 0.0022f));
+            smoothSkullSweep(
+                {chin + glm::vec3(-0.018f * base, 0.006f * base,
+                                  -0.005f * base),
+                 chin + glm::vec3(0.0f, 0.008f * base, 0.002f * base),
+                 chin + glm::vec3(0.018f * base, 0.006f * base,
+                                  -0.005f * base)},
+                {0.0048f * base, 0.0052f * base, 0.0048f * base},
+                {0.0040f * base, 0.0044f * base, 0.0040f * base},
+                std::vector<glm::vec3>(3, glm::vec3(0.0f, 0.2f, 0.98f)), b,
+                0.0018f, 2.05f, 0.85f,
+                CharacterSurfaceGroupId::bone(static_cast<uint32_t>(b)));
             for (int s = -1; s <= 1; s += 2) {
                 const float sx = static_cast<float>(s);
+                const float mw = 0.0070f * base * std::pow(robust, 0.35f);
                 const glm::vec3 bodyFront =
-                    chin + glm::vec3(sx * 0.012f * base, 0.008f * base,
-                                     -0.006f * base);
+                    chin + glm::vec3(sx * 0.005f * base, 0.004f * base,
+                                     -0.005f * base);
+                const glm::vec3 premolar(
+                    sx * 0.014f * base, chin.y + 0.006f * base,
+                    chin.z - 0.010f * base);
+                const glm::vec3 molar(
+                    sx * 0.026f * base, chin.y + 0.010f * base,
+                    chin.z - 0.030f * base);
                 const glm::vec3 angle(
-                    sx * 0.52f * archWidth * 0.62f, jawY,
-                    c.z - 0.015f * L);
+                    sx * 0.041f * base, chin.y + 0.016f * base,
+                    frame.mandiblePivot.z - 0.022f * base);
                 const glm::vec3 ramusTop(
-                    sx * 0.30f * W, condyleBase.y, condyleBase.z);
+                    sx * 0.041f * base, frame.mandiblePivot.y,
+                    frame.mandiblePivot.z);
                 const glm::vec3 coronoid(
-                    sx * 0.26f * W, condyleBase.y + 0.022f * base,
-                    condyleBase.z + 0.018f * base);
-                out.push_back(capsule(bodyFront, angle, 0.0075f * boneRadial,
-                                      0.0085f * boneRadial, b, 0.0020f));
-                out.push_back(capsule(angle, ramusTop,
-                                      0.0080f * boneRadial, 0.0055f * boneRadial,
-                                      b, 0.0020f));
+                    sx * 0.032f * base,
+                    frame.mandiblePivot.y + 0.020f * base,
+                    frame.mandiblePivot.z + 0.022f * base);
+                smoothSkullSweep(
+                    {bodyFront, premolar, molar, angle},
+                    {mw * 0.86f, mw * 0.94f, mw * 0.98f, mw * 0.92f},
+                    {mw * 0.82f, mw * 0.88f, mw * 0.90f, mw * 0.84f},
+                    std::vector<glm::vec3>(4,
+                                           glm::vec3(sx * 0.22f, -0.12f, 0.96f)),
+                    b, 0.0022f, 2.1f, 0.9f,
+                    CharacterSurfaceGroupId::bone(static_cast<uint32_t>(b)));
+                out.push_back(capsule(angle, ramusTop, mw * 0.88f,
+                                      mw * 0.52f, b, 0.0022f));
+                out.push_back(capsule(
+                    glm::mix(angle, ramusTop, 0.55f), coronoid,
+                    mw * 0.62f, mw * 0.34f, b, 0.0018f));
                 out.push_back(ellipsoid(
-                    angle, {0.010f * base, 0.011f * base, 0.010f * base},
-                    rotY(sx * 0.3f), b, 0.0020f));
+                    angle, {0.009f * base, 0.010f * base, 0.008f * base},
+                    rotY(sx * 0.25f), b, 0.0020f));
                 out.push_back(ellipsoid(
                     ramusTop,
-                    {0.0090f * boneRadial, 0.0055f * boneRadial,
-                     0.010f * boneRadial}, rotY(sx * -0.25f), b, 0.0016f));
-                out.push_back(capsule(
-                    ramusTop + glm::vec3(sx * 0.002f, 0.006f * base,
-                                         -0.002f * base),
-                    coronoid, 0.0055f * boneRadial, 0.0035f * boneRadial, b,
-                    0.0018f));
-                // Mandibular body curve around the lower dental arch
-                // (anterior -> premolar -> molar -> angle).
-                const glm::vec3 premolar(
-                    sx * 0.5f * archWidth * 0.78f, jawY + 0.002f * base,
-                    archFront - archDepth * 0.28f);
-                const glm::vec3 molar(
-                    sx * 0.5f * archWidth * 0.90f, jawY + 0.004f * base,
-                    archFront - archDepth * 0.63f);
-                out.push_back(capsule(bodyFront, premolar,
-                                      0.0075f * boneRadial,
-                                      0.0078f * boneRadial, b, 0.0020f));
-                out.push_back(capsule(premolar, molar,
-                                      0.0078f * boneRadial,
-                                      0.0082f * boneRadial, b, 0.0020f));
-                out.push_back(capsule(molar, angle,
-                                      0.0082f * boneRadial,
-                                      0.0080f * boneRadial, b, 0.0020f));
+                    {0.0085f * base * std::pow(robust, 0.35f),
+                     0.0050f * base, 0.0090f * base * std::pow(robust, 0.35f)},
+                    rotY(sx * -0.20f), b, 0.0016f));
             }
         }
         // Hyoid bone: body and greater/lesser horns.
@@ -520,14 +651,14 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
             const glm::vec3 hp = rest(CharacterBoneId::Hyoid);
             out.push_back(ellipsoid(
                 hp, {0.013f * base, 0.005f * base, 0.006f * base},
-                identity, b, 0.0012f));
+                identity, b, 0.0010f));
             for (int s = -1; s <= 1; s += 2) {
                 out.push_back(capsule(
                     hp + glm::vec3(static_cast<float>(s) * 0.010f * base,
                                    0.0f, -0.002f * base),
                     hp + glm::vec3(static_cast<float>(s) * 0.026f * base,
                                    0.008f * base, -0.014f * base),
-                    0.0035f * base, 0.0022f * base, b, 0.0010f));
+                    0.0035f * base, 0.0022f * base, b, 0.0008f));
             }
         }
         // Auditory ossicles (malleus, incus, stapes) per side.
@@ -550,50 +681,6 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
                     p, r[i],
                     i == 2 ? rotZ(left ? 0.4f : -0.4f) : identity, bones[i],
                     0.0004f));
-            }
-        }
-    }
-
-    // Fit the craniofacial shell inside the external head envelope while
-    // preserving strict left/right symmetry and the cranial cavity clearance.
-    {
-        const glm::vec3 skullAnchor = frame.center;
-        const glm::vec3 skullScale(0.88f, 1.0f, 0.80f);
-        for (size_t i = skullPrimStart; i < out.size(); ++i) {
-            CharacterPrimitive& p = out[i];
-            if (p.region != CharacterRegion::Head &&
-                p.region != CharacterRegion::Face &&
-                p.region != CharacterRegion::Mouth &&
-                p.region != CharacterRegion::Nose)
-                continue;
-            p.center = skullAnchor + (p.center - skullAnchor) * skullScale;
-            const float radial = 0.5f * (skullScale.x + skullScale.z);
-            switch (p.kind) {
-                case CharacterPrimitiveKind::TaperedCapsule:
-                    p.radii.x *= radial;
-                    p.radii.y *= radial;
-                    p.radii.z *= skullScale.y;
-                    break;
-                case CharacterPrimitiveKind::Ellipsoid:
-                    p.radii *= skullScale;
-                    break;
-                case CharacterPrimitiveKind::Sphere:
-                    p.radii = glm::vec3(p.radii.x * radial);
-                    break;
-                case CharacterPrimitiveKind::RoundedBox:
-                    p.radii *= skullScale;
-                    p.bevel *= radial;
-                    break;
-                case CharacterPrimitiveKind::SweptTube:
-                    for (CharacterSweepSample& sm : p.sweep)
-                        sm.position *= skullScale;
-                    p.radii *= radial;
-                    break;
-                case CharacterPrimitiveKind::CurvedPlate:
-                    p.radii *= skullScale;
-                    break;
-                case CharacterPrimitiveKind::Count:
-                    break;
             }
         }
     }
@@ -739,20 +826,10 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
                     {0.070f * w, 0.14f * h + 0.002f * s, 0.050f * d},
                     rotX(kind == 1 ? -0.25f : 0.15f), bone, 0.0010f));
             }
-            if (kind == 1) {
-                // Costal facets (demi-facets) on posterolateral body and
-                // transverse process for rib articulation.
-                out.push_back(ellipsoid(
-                    p + glm::vec3(sx * 0.36f * w, -0.22f * h,
-                                  -0.46f * d),
-                    {0.06f * w, 0.12f * h, 0.055f * d}, identity, bone,
-                    0.0010f));
-                out.push_back(ellipsoid(
-                    p + glm::vec3(sx * (0.34f * w + transLen * s * 0.78f),
-                                  0.04f * h, -0.20f * d),
-                    {0.055f * w, 0.105f * h, 0.050f * d}, identity, bone,
-                    0.0010f));
-            }
+            // Thoracic costal articulations are carried by the transverse
+            // process and posterolateral body contact surface; the previous
+            // 48 tiny facet ellipsoids were redundant with those features
+            // and consumed primitive budget without affecting the silhouette.
         }
         // Spinous process: bifid C2-C6, long non-bifid C7; progressively
         // slender/downward thoracic; broad hatchet lumbar.

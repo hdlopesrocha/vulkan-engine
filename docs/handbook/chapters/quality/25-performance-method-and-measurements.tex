@@ -576,7 +576,7 @@ Generated & Table nodes & Forest stored & Forest linear & Pruned & Completeness 
 \midrule
 0 & 5{,}358{,}286 & 0 & 0 & 0 & -- \\
 7{,}200 & 7{,}340{,}025 & 1{,}981{,}739 & 10{,}118{,}991 & 8{,}137{,}261 & 19.6\% \\
-15{,}000 & 7{,}340{,}025 & 1{,}981{,}739 & 15{,}943{,}854 & 13{,}962{,}124 & 12.4\% \\
+15{,}000 & 7{,}340{,}025 & 1{,}981{,}739 & 15{,}943{,}854 & 13{,}962{,}132 & 12.4\% \\
 18{,}839 & not reached & -- & -- & -- & not reached \\
 \bottomrule
 \end{tabular}
@@ -733,12 +733,12 @@ The complete skeletal/dental/cranial/profile reconstruction is measured by
 (\fpath{tests/human_skeleton_cranial_anatomy_benchmark.cpp}, seven-run O2 CPU
 medians, host-load sensitive) writing JSON to
 \fpath{logs/human-skeleton-cranial-anatomy-upgrade/measurement/benchmark.json}.
-The neutral custom profile builds 2,351 primitives (709 swept tubes, 5,738
+The neutral custom profile builds 2,341 primitives (709 swept tubes, 5,738
 swept samples; estimated geometry memory 484,544\,B) in a 2.95\,ms median
 (mean 3.14\,ms) for complete \code{CharacterAnatomyBuilder::buildAll}; combined
 \code{CharacterSdfModel} build 1.29\,ms and GPU word packing 0.098\,ms;
-575 surface groups, 699 domains, 1,411 primitive and 1,397 group BVH nodes;
-50,601 packed vec4 words = 809,616\,B (within the 65,536-word / 1\,MiB budget
+555 surface groups, 678 domains, 1,411 primitive and 1,397 group BVH nodes;
+52,359 packed vec4 words = 837{,}744\,B (within the 65,536-word / 1\,MiB budget
 and under the 2,400-primitive collection bound). CPU mirror queries average
 27.1\,\textmu s/probe for the Complete surface mask and 34.9\,\textmu s/probe
 for all layers. The template library has 11 unique default templates and a
@@ -748,8 +748,8 @@ templates hash differently. Incremental deformer: male/female configure+update
 mouth dental-region rebuild 4.14\,ms and full profile-switch rebuild
 4.16\,ms. At 1.75\,m the male/female shoulder joint width is 0.4096/0.3690\,m
 and acetabular spacing 0.1629/0.1887\,m; reference-stature brain volumes are
-1.286/1.142\,L. Validation applies the same 121 cameras and Maximum quality
-to male/female/custom profiles, 38 visualization modes and representative
+1.286/1.142\,L. Validation applies the same 128 cameras and Maximum quality
+to male/female/custom profiles, 41 visualization modes and representative
 poses with validation-clean logs under
 \fpath{logs/human-skeleton-cranial-anatomy-upgrade/validation/}; the
 implementation report is \fpath{docs/human_skeleton_cranial_anatomy_upgrade.tex}.

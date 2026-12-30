@@ -461,6 +461,30 @@ CharacterAnatomyValidation::cameraViews() {
         makeCamera("brainstem-cerebellum", "Brainstem and Cerebellum",
                    {0.280f, 1.580f, -0.240f}, {0.0f, 1.570f, -0.040f},
                    20.0f, CharacterRegion::Head, true),
+        // Human anatomy integration reconstruction views appended after the
+        // 121-view catalogue (indices 0..120 unchanged).
+        makeCamera("brain-posterior", "Brain Posterior View",
+                   {0.0f, 1.640f, -0.420f}, {0.0f, 1.640f, -0.005f},
+                   22.0f, CharacterRegion::Head, true),
+        makeCamera("shoulder-front", "Shoulder Front View",
+                   {0.100f, 1.430f, 0.560f}, {0.100f, 1.385f, 0.0f},
+                   26.0f, CharacterRegion::LeftUpperArm, true),
+        makeCamera("shoulder-back", "Shoulder Back View",
+                   {0.100f, 1.440f, -0.560f}, {0.100f, 1.385f, -0.025f},
+                   26.0f, CharacterRegion::LeftUpperArm, true),
+        makeCamera("shoulder-side", "Shoulder Side View",
+                   {0.720f, 1.420f, 0.060f}, {0.125f, 1.385f, 0.0f},
+                   26.0f, CharacterRegion::LeftUpperArm, true),
+        makeCamera("shoulder-three-quarter", "Shoulder Three-Quarter View",
+                   {0.420f, 1.530f, 0.420f}, {0.110f, 1.390f, 0.0f},
+                   26.0f, CharacterRegion::LeftUpperArm, true),
+        makeCamera("skeleton-shoulder-back", "Skeleton Shoulder Back View",
+                   {0.150f, 1.450f, -0.560f}, {0.100f, 1.390f, -0.010f},
+                   28.0f, CharacterRegion::LeftUpperArm, true),
+        makeCamera("skeleton-shoulder-three-quarter",
+                   "Skeleton Shoulder Three-Quarter View",
+                   {0.400f, 1.500f, 0.400f}, {0.100f, 1.390f, 0.0f},
+                   28.0f, CharacterRegion::LeftUpperArm, true),
     };
 }
 

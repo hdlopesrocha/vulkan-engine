@@ -445,6 +445,44 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             case CharacterPrimitiveKind::Count: break;
         }
     }
+    // Visualization-only cutaway windows for combined modes. The default
+    // Complete/anatomical field is untouched (the facial CSG cut budget and
+    // builder primitive contract stay unchanged); these subtractive primitives
+    // exist only in the filtered GPU field of the combined inspection modes.
+    const float statureScale =
+        std::clamp(profile.proportions.height / 1.75f, 0.75f, 1.25f);
+    if (mode == CharacterVisualizationMode::SkinSkeleton ||
+        mode == CharacterVisualizationMode::SkinMuscles) {
+        CharacterPrimitive cutaway;
+        cutaway.kind = CharacterPrimitiveKind::Ellipsoid;
+        cutaway.center = {0.015f * statureScale, 1.160f * statureScale,
+                          0.145f * statureScale};
+        cutaway.radii = {0.135f * statureScale, 0.285f * statureScale,
+                         0.200f * statureScale};
+        cutaway.style = CharacterMaterialStyle::SkinEpidermis;
+        cutaway.layer = AnatomicalLayer::SkinEpidermis;
+        cutaway.bone = CharacterBoneId::Chest;
+        cutaway.region = CharacterRegion::Thorax;
+        cutaway.blendRadius = 0.003f;
+        cutaway.surfaceGroup = CharacterSurfaceGroupId::kSkinBody;
+        cutaway.subtractive = true;
+        visible.push_back(cutaway);
+    } else if (mode == CharacterVisualizationMode::SkullAndBrain) {
+        CharacterPrimitive cutaway;
+        cutaway.kind = CharacterPrimitiveKind::Ellipsoid;
+        cutaway.center = {0.052f * statureScale, 1.665f * statureScale,
+                          0.035f * statureScale};
+        cutaway.radii = {0.055f * statureScale, 0.080f * statureScale,
+                         0.090f * statureScale};
+        cutaway.style = CharacterMaterialStyle::Bone;
+        cutaway.layer = AnatomicalLayer::Bone;
+        cutaway.bone = CharacterBoneId::Skull;
+        cutaway.region = CharacterRegion::Head;
+        cutaway.blendRadius = 0.003f;
+        cutaway.surfaceGroup = CharacterSurfaceGroupId::kSkullBone;
+        cutaway.subtractive = true;
+        visible.push_back(cutaway);
+    }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
     CharacterSdfPackedField field;

@@ -45,6 +45,13 @@ enum class CharacterVisualizationMode : uint32_t {
     ShoulderGirdle,
     Pelvis,
     SkullAndBrain,
+    // Integrated external/internal inspection modes (appended to preserve the
+    // stable indices of all existing modes). SkinSkeleton/SkinMuscles render
+    // a visualization-only anterior cutaway in the controller so the internal
+    // skeleton/musculature is visible through the otherwise continuous skin.
+    SkinSkeleton,
+    SkinMuscles,
+    MusclesSkeleton,
     Count
 };
 

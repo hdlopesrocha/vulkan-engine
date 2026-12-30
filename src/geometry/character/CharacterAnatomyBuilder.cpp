@@ -704,6 +704,12 @@ public:
         buildStaticFeetLayer();
         buildStaticNailsLayer();
         buildStaticHairLayer();
+        // Resting Skeleton->Muscle->Fat->Dermis->Epidermis adaptation:
+        // displace the body skin envelope outward over the actual superficial
+        // muscle bellies before the static primitives are baked into posed
+        // bone space. Activation-driven contour modulation is layered on top
+        // later in posed space (applyMuscleSkinContours).
+        applyRestingMuscleSkinContour();
 
         // Transform static rest-space primitives through their owning bone
         // delta and apply breathing/heartbeat soft-tissue expansion. Legacy
@@ -2656,7 +2662,28 @@ private:
                                          CharacterRegion region,
                                          CharacterBoneId bone, float blend,
                                          float power = 2.0f,
-                                         float capScale = 1.0f) {
+                                         float capScale = 1.0f,
+                                         bool dermis = false) {
+            if (dermis && layer == AnatomicalLayer::SkinEpidermis) {
+                // Dermis shell nested directly under the epidermis with the
+                // anatomically scaled epidermal inset. It shares the region
+                // bone/pose path and its own kSkinDermis connectivity domain.
+                const float inset = std::clamp(
+                    profile.skin.epidermisThicknessMm, 0.5f, 2.8f) * 0.0012f *
+                    profile.skin.regionThicknessScale(region);
+                std::vector<CharacterSweepSample> dermisSamples = samples;
+                for (CharacterSweepSample& sample : dermisSamples) {
+                    sample.radii.x = std::max(sample.radii.x - inset, 0.0020f);
+                    sample.radii.y = std::max(sample.radii.y - inset, 0.0020f);
+                }
+                CharacterPrimitive dermisPrim = sweptTubePrimitive(
+                    std::move(dermisSamples),
+                    CharacterMaterialStyle::SkinDermis,
+                    AnatomicalLayer::SkinDermis, region, bone, blend, power,
+                    capScale);
+                dermisPrim.surfaceGroup = CharacterSurfaceGroupId::kSkinDermis;
+                addRuntimeDermisPrimitive(dermisPrim);
+            }
             addRuntimeSkinPrimitive(sweptTubePrimitive(
                 std::move(samples), style, layer, region, bone, blend, power,
                 capScale));
@@ -2757,7 +2784,7 @@ private:
                     baseStations[i], region == CharacterRegion::Abdomen));
             addRuntimeSweep(std::move(samples), epi,
                             AnatomicalLayer::SkinEpidermis, region, bone,
-                            blend, 2.35f, 1.0f);
+                            blend, 2.35f, 1.0f, true);
         };
         constexpr size_t kTorsoCount =
             sizeof(baseStations) / sizeof(baseStations[0]);
@@ -2793,7 +2820,7 @@ private:
             addRuntimeSweep(std::move(neck), epi,
                             AnatomicalLayer::SkinEpidermis,
                             CharacterRegion::Neck, CharacterBoneId::Neck,
-                            0.026f, 2.15f, 1.0f);
+                            0.026f, 2.15f, 1.0f, true);
         }
 
         // ── Limbs: matched anatomical lofts along the calibrated skeleton ──
@@ -2839,12 +2866,13 @@ private:
             {
                 struct Station { float y, dx, w, d; };
                 const Station armStations[] = {
-                    {shoulder.y - 0.012f, -0.020f, 0.030f, 0.036f},
-                    {shoulder.y - 0.030f, -0.010f, 0.036f, 0.044f},
-                    {shoulder.y - 0.052f, -0.003f, 0.040f, 0.046f},
-                    {shoulder.y - 0.090f, -0.003f, 0.040f, 0.046f},
-                    {shoulder.y - 0.150f, -0.004f, 0.041f, 0.047f},
-                    {shoulder.y - 0.225f, -0.006f, 0.036f, 0.040f},
+                    {shoulder.y + 0.010f,  0.004f, 0.030f, 0.036f},
+                    {shoulder.y - 0.012f,  0.008f, 0.035f, 0.042f},
+                    {shoulder.y - 0.036f,  0.008f, 0.039f, 0.045f},
+                    {shoulder.y - 0.064f,  0.006f, 0.041f, 0.046f},
+                    {shoulder.y - 0.096f,  0.003f, 0.040f, 0.046f},
+                    {shoulder.y - 0.155f,  0.001f, 0.041f, 0.047f},
+                    {shoulder.y - 0.228f, -0.004f, 0.036f, 0.040f},
                     {elbow.y + 0.045f,   -0.007f, 0.033f, 0.036f},
                     {elbow.y + 0.008f,   -0.007f, 0.031f, 0.034f},
                 };
@@ -2859,7 +2887,7 @@ private:
                 }
                 addRuntimeSweep(std::move(arm), epi,
                                 AnatomicalLayer::SkinEpidermis, regUpper,
-                                bShoulder, 0.030f, 2.05f, 1.0f);
+                                bShoulder, 0.030f, 2.05f, 1.0f, true);
             }
             // Forearm: olecranon/brachioradialis -> flexor-extensor belly ->
             // tapered wrist.
@@ -2883,7 +2911,7 @@ private:
                 }
                 addRuntimeSweep(std::move(fore), epi,
                                 AnatomicalLayer::SkinEpidermis, regFore,
-                                bElbow, 0.024f, 2.02f, 1.0f);
+                                bElbow, 0.024f, 2.02f, 1.0f, true);
             }
             // Thigh: glute/hip transition -> quadriceps/hamstrings -> knee.
             {
@@ -2908,7 +2936,7 @@ private:
                 }
                 addRuntimeSweep(std::move(thigh), epi,
                                 AnatomicalLayer::SkinEpidermis, regThigh,
-                                bHip, 0.032f, 2.12f, 1.0f);
+                                bHip, 0.032f, 2.12f, 1.0f, true);
             }
             // Lower leg: knee -> gastrocnemius/soleus -> Achilles/ankle.
             {
@@ -2934,7 +2962,7 @@ private:
                 }
                 addRuntimeSweep(std::move(calf), epi,
                                 AnatomicalLayer::SkinEpidermis, regCalf,
-                                bKnee, 0.026f, 2.08f, 1.0f);
+                                bKnee, 0.026f, 2.08f, 1.0f, true);
             }
         }
     }
@@ -5821,6 +5849,270 @@ private:
         return glm::vec3(left ? 1.0f : -1.0f, 0.0f, 0.0f);
     }
 
+    // Rest-space outward normal (mirrors radialNormal but uses calibrated
+    // rest bone frames so it is independent of the active pose).
+    glm::vec3 restRadialNormal(CharacterRegion region,
+                               const glm::vec3& p) const {
+        const bool left = characterRegionIsLeft(region);
+        const auto restBone = [&](CharacterBoneId bone) {
+            return glm::vec3(restWorld[static_cast<size_t>(bone)][3]);
+        };
+        glm::vec3 a(0.0f), b(0.0f);
+        bool haveAxis = false;
+        switch (region) {
+            case CharacterRegion::LeftUpperArm:
+                a = restBone(CharacterBoneId::LeftShoulder);
+                b = restBone(CharacterBoneId::LeftElbow);
+                haveAxis = true; break;
+            case CharacterRegion::LeftForearm:
+                a = restBone(CharacterBoneId::LeftElbow);
+                b = restBone(CharacterBoneId::LeftWrist);
+                haveAxis = true; break;
+            case CharacterRegion::RightUpperArm:
+                a = restBone(CharacterBoneId::RightShoulder);
+                b = restBone(CharacterBoneId::RightElbow);
+                haveAxis = true; break;
+            case CharacterRegion::RightForearm:
+                a = restBone(CharacterBoneId::RightElbow);
+                b = restBone(CharacterBoneId::RightWrist);
+                haveAxis = true; break;
+            case CharacterRegion::LeftThigh:
+                a = restBone(CharacterBoneId::LeftHip);
+                b = restBone(CharacterBoneId::LeftKnee);
+                haveAxis = true; break;
+            case CharacterRegion::LeftLowerLeg:
+                a = restBone(CharacterBoneId::LeftKnee);
+                b = restBone(CharacterBoneId::LeftAnkle);
+                haveAxis = true; break;
+            case CharacterRegion::RightThigh:
+                a = restBone(CharacterBoneId::RightHip);
+                b = restBone(CharacterBoneId::RightKnee);
+                haveAxis = true; break;
+            case CharacterRegion::RightLowerLeg:
+                a = restBone(CharacterBoneId::RightKnee);
+                b = restBone(CharacterBoneId::RightAnkle);
+                haveAxis = true; break;
+            default: break;
+        }
+        glm::vec3 v(0.0f, 0.0f, 1.0f);
+        if (haveAxis) {
+            const glm::vec3 axis = b - a;
+            const float axisLen2 = glm::dot(axis, axis);
+            const glm::vec3 c = axisLen2 > 1.0e-8f
+                ? a + axis * (glm::dot(p - a, axis) / axisLen2) : a;
+            v = p - c;
+        } else if (region == CharacterRegion::Neck) {
+            v = p - glm::vec3(0.0f, p.y, -0.01f);
+        } else if (region == CharacterRegion::Thorax ||
+                   region == CharacterRegion::Abdomen ||
+                   region == CharacterRegion::Pelvis) {
+            v = p - glm::vec3(0.0f, p.y, -0.005f);
+        } else if (characterRegionIsHandDigit(region) ||
+                   region == CharacterRegion::LeftHand ||
+                   region == CharacterRegion::RightHand) {
+            v = p - restBone(left ? CharacterBoneId::LeftWrist
+                                  : CharacterBoneId::RightWrist);
+        } else if (characterRegionIsFootToes(region) ||
+                   region == CharacterRegion::LeftFoot ||
+                   region == CharacterRegion::RightFoot) {
+            v = p - restBone(left ? CharacterBoneId::LeftAnkle
+                                  : CharacterBoneId::RightAnkle);
+        } else {
+            v = p - glm::vec3(0.0f, 1.715f, 0.015f);
+        }
+        const float len = glm::length(v);
+        if (len > 0.003f) return v / len;
+        if (region == CharacterRegion::Thorax ||
+            region == CharacterRegion::Abdomen ||
+            region == CharacterRegion::Pelvis)
+            return glm::vec3(0.0f, 0.0f, 1.0f);
+        return glm::vec3(left ? 1.0f : -1.0f, 0.0f, 0.0f);
+    }
+
+    // Skeleton -> muscle -> fat -> dermis -> epidermis resting adaptation.
+    // The body skin envelope is projected outward over the actual superficial
+    // muscle bellies (with a smaller deep-muscle contribution), using the
+    // catalogue rest trajectory and volume-scaled belly radius. The offset is
+    // part of the static anatomy (not the runtime activation control), so
+    // resting silhouettes follow the underlying musculature while activation
+    // additionally modulates the contour in applyMuscleSkinContours.
+    void applyRestingMuscleSkinContour() {
+        // Resting adaptation is a property of the anatomy itself, so it is
+        // independent of the runtime activation contour control
+        // (muscleSkinInfluence=0 must disable only activation-driven shift).
+        const float toneScale = 1.0f + 0.10f *
+            (profile.muscleTone - 0.5f);
+        const float maxOffset = 0.0085f;
+        const auto smooth = [](float x) {
+            const float t = clamp01(x);
+            return t * t * (3.0f - 2.0f * t);
+        };
+        struct Belly {
+            CharacterRegion region;
+            glm::vec3 a;
+            glm::vec3 b;
+            float radius;
+            float weight;
+        };
+        std::vector<Belly> bellies;
+        bellies.reserve(muscles.size());
+        for (const MuscleDefinition& def : muscles) {
+            if (characterRegionIsFacial(def.region) ||
+                def.region == CharacterRegion::Head)
+                continue;
+            if (def.restPath.size() < 2u || def.bellyProfile.size() < 2u)
+                continue;
+            if (def.depthLayer > 1u) continue;
+            const float volume = std::sqrt(std::max(0.1f,
+                profile.muscleVolumeScaleFor(
+                    def.id, profile.proportions.muscleVolumeForSide(
+                                muscleIsLeft(def)))));
+            const float radiusScale =
+                profile.muscleRadiusScaleFor(def.id);
+            float peak = 0.0f;
+            for (float v : def.bellyProfile) peak = std::max(peak, v);
+            const float radius = std::max(0.004f,
+                def.baseRadius * geometryScale() * radiusScale * volume *
+                toneScale * peak);
+            // Use the central 70% of the muscle route (the contractile
+            // belly) rather than the tendinous attachments.
+            const size_t n = def.restPath.size();
+            const size_t i0 = std::min(n - 1u, n / 8u);
+            const size_t i1 = std::max(i0, n - 1u - n / 8u);
+            const glm::vec3 p0 = morphActive()
+                ? warpRestPoint(def.restPath[i0], def.region)
+                : def.restPath[i0];
+            const glm::vec3 p1 = morphActive()
+                ? warpRestPoint(def.restPath[i1], def.region)
+                : def.restPath[i1];
+            const float depthWeight = def.depthLayer == 0u ? 1.0f : 0.38f;
+            bellies.push_back({def.region, p0, p1, radius, depthWeight});
+        }
+        if (bellies.empty()) return;
+        const auto contourOffsetAt = [&](CharacterRegion region,
+                                          const glm::vec3& p) -> float {
+            const glm::vec3 outward = restRadialNormal(region, p);
+            float totalMagnitude = 0.0f;
+            float weightAccum = 0.0f;
+            // Distal limbs rest close to the torso/opposite limb; keep their
+            // resting muscle contour modest so the skin shell does not
+            // interpenetrate neighbouring regions in the neutral stance.
+            float regionGain = 1.0f;
+            switch (region) {
+                case CharacterRegion::Pelvis: regionGain = 0.18f; break;
+                case CharacterRegion::LeftForearm:
+                case CharacterRegion::RightForearm: regionGain = 0.22f; break;
+                case CharacterRegion::LeftHand:
+                case CharacterRegion::RightHand:
+                case CharacterRegion::LeftThigh:
+                case CharacterRegion::RightThigh:
+                case CharacterRegion::LeftLowerLeg:
+                case CharacterRegion::RightLowerLeg: regionGain = 0.72f; break;
+                default: break;
+            }
+            // Inner thigh/calf surfaces face each other in deep squat and
+            // knee-flexion poses; damp the medial contour there so skin
+            // does not interpenetrate the opposite limb.
+            float medialGain = 1.0f;
+            if (region == CharacterRegion::LeftThigh ||
+                region == CharacterRegion::RightThigh ||
+                region == CharacterRegion::LeftLowerLeg ||
+                region == CharacterRegion::RightLowerLeg) {
+                const float sideSign =
+                    characterRegionIsLeft(region) ? 1.0f : -1.0f;
+                const float inward = std::max(0.0f, -outward.x * sideSign);
+                medialGain = 1.0f - 0.98f * inward;
+            }
+            const auto shoulderGroupSide = [](CharacterRegion r) {
+                return r == CharacterRegion::LeftUpperArm ? 1
+                     : r == CharacterRegion::RightUpperArm ? -1
+                     : (r == CharacterRegion::Thorax ||
+                        r == CharacterRegion::Neck) ? 0 : 2;
+            };
+            const int sideA = shoulderGroupSide(region);
+            for (const Belly& b : bellies) {
+                const bool same = b.region == region;
+                const int sideB = shoulderGroupSide(b.region);
+                const bool shoulderPair =
+                    sideA <= 1 && sideB <= 1 &&
+                    (sideA == 0 || sideB == 0 || sideA == sideB);
+                if (!same && !(shoulderPair && b.region != region)) continue;
+                const glm::vec3 q = closestOnSegment(p, b.a, b.b);
+                const float dist = glm::length(p - q);
+                const float reach = std::max(0.036f, b.radius * 2.6f);
+                if (dist >= reach) continue;
+                const float falloff = 1.0f - smooth(dist / reach);
+                const float crossRegion = same ? 1.0f : 0.35f;
+                const float w = falloff * b.weight * crossRegion *
+                                regionGain * medialGain;
+                totalMagnitude += b.radius * 0.22f * w;
+                weightAccum += w;
+            }
+            // Normalized overlap keeps overlapping bellies from saturating
+            // one hard cap, so individual muscle volume changes remain
+            // visible in the external contour.
+            const float offset = totalMagnitude / std::max(1.0f, weightAccum);
+            return std::min(offset, maxOffset);
+        };
+        for (CharacterPrimitive& p : runtimePrimitives) {
+            const bool epidermis =
+                p.layer == AnatomicalLayer::SkinEpidermis &&
+                p.style == CharacterMaterialStyle::SkinEpidermis;
+            const bool dermis =
+                p.layer == AnatomicalLayer::SkinDermis &&
+                p.style == CharacterMaterialStyle::SkinDermis;
+            if (!epidermis && !dermis) continue;
+            if (characterRegionIsFacial(p.region) ||
+                p.region == CharacterRegion::Head)
+                continue;
+            if (p.kind == CharacterPrimitiveKind::SweptTube && !p.sweep.empty()) {
+                // Cross-section contour: evaluate the muscle envelope at the
+                // four cardinal surface points around each sweep station and
+                // grow the local width/thickness. This makes the skin loft
+                // follow the underlying muscle bellies (biceps/triceps/pecs/
+                // quads etc.) without translating the whole limb sideways.
+                const glm::quat rot = glm::normalize(p.rotation);
+                const size_t n = p.sweep.size();
+                for (size_t i = 0; i < n; ++i) {
+                    const CharacterSweepSample& s = p.sweep[i];
+                    const glm::vec3 c = p.center + rot * s.position;
+                    const glm::vec3 prev = p.sweep[i > 0 ? i - 1 : i].position;
+                    const glm::vec3 next =
+                        p.sweep[i + 1 < n ? i + 1 : i].position;
+                    glm::vec3 tangent = rot * (next - prev);
+                    if (glm::length(tangent) < 1.0e-5f)
+                        tangent = glm::vec3(0.0f, 1.0f, 0.0f);
+                    tangent = glm::normalize(tangent);
+                    glm::vec3 normal = rot * s.normal;
+                    normal -= tangent * glm::dot(normal, tangent);
+                    if (glm::length(normal) < 1.0e-4f)
+                        normal = glm::vec3(0.0f, 0.0f, 1.0f);
+                    normal = glm::normalize(normal);
+                    glm::vec3 side = glm::cross(tangent, normal);
+                    if (glm::length(side) < 1.0e-4f)
+                        side = glm::vec3(1.0f, 0.0f, 0.0f);
+                    side = glm::normalize(side);
+                    const float offPosN = contourOffsetAt(
+                        p.region, c + normal * s.radii.y);
+                    const float offNegN = contourOffsetAt(
+                        p.region, c - normal * s.radii.y);
+                    const float offPosS = contourOffsetAt(
+                        p.region, c + side * s.radii.x);
+                    const float offNegS = contourOffsetAt(
+                        p.region, c - side * s.radii.x);
+                    p.sweep[i].radii.x +=
+                        0.80f * std::max(offPosS, offNegS);
+                    p.sweep[i].radii.y +=
+                        0.80f * std::max(offPosN, offNegN);
+                }
+            } else {
+                const float off = contourOffsetAt(p.region, p.center);
+                if (off > 0.0f)
+                    p.center += restRadialNormal(p.region, p.center) * off;
+            }
+        }
+    }
+
     void buildDynamicMuscles() {
         const BodyProportions& prop = profile.proportions;
         const float bellyLengthScale =
@@ -6418,12 +6710,84 @@ private:
                     glm::vec3(0.0f, -1.0f, 0.0f)), -1.0f, 1.0f)));
             const float hipScale = foldScale(hipBend, 0.08f);
             const float kneeScale = foldScale(kneeBend, 0.09f);
-            // Shoulder sleeve: matches deltoid top and chest side.
-            addBridge({shoulder + glm::vec3(-s * 0.014f, 0.006f, 0.0f),
-                       shoulder + glm::vec3(s * 0.002f, -0.008f, 0.0f),
-                       shoulder - upperDir * (upperLen * 0.20f)},
-                      {0.032f * shoulderScale, 0.034f * shoulderScale,
-                       0.033f * shoulderScale}, regUpper, bShoulder, 0.022f);
+            // Explicit-normal shoulder contour sweeps. A swept tube's
+            // cross-section is oriented by sample.normal; using the limb
+            // radial normal on the near-horizontal shoulder top produced a
+            // degenerate orientation and a sphere-like shoulder pad. These
+            // sweeps keep the normal frontal so radii.x spans the vertical
+            // (trapezius slope) or lateral (deltoid cap) half-extent and
+            // radii.y spans the front-back depth.
+            const auto addContourBridge =
+                [&](std::vector<glm::vec3> pts,
+                    const std::vector<float>& halfWidths,
+                    const std::vector<float>& halfDepths,
+                    CharacterRegion region, CharacterBoneId bone,
+                    float blend) {
+                    if (!includes(region)) return;
+                    const int sampleCount = 9;
+                    const std::vector<glm::vec3> path =
+                        resamplePath(pts, sampleCount);
+                    std::vector<CharacterSweepSample> samples;
+                    samples.reserve(path.size());
+                    for (size_t i = 0; i < path.size(); ++i) {
+                        const float t = static_cast<float>(i) /
+                            static_cast<float>(path.size() - 1);
+                        const float scaled = t * static_cast<float>(
+                            halfWidths.size() - 1);
+                        const size_t a = std::min<size_t>(
+                            static_cast<size_t>(scaled), halfWidths.size() - 2);
+                        const float f = scaled - static_cast<float>(a);
+                        CharacterSweepSample sample;
+                        sample.position = path[i];
+                        sample.radii = glm::vec2(
+                            std::max(glm::mix(halfWidths[a], halfWidths[a + 1], f),
+                                     0.004f),
+                            std::max(glm::mix(halfDepths[a], halfDepths[a + 1], f),
+                                     0.004f));
+                        sample.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+                        samples.push_back(sample);
+                    }
+                    CharacterPrimitive bridge = sweptTubePrimitive(
+                        std::move(samples), CharacterMaterialStyle::SkinEpidermis,
+                        AnatomicalLayer::SkinEpidermis, region, bone, blend,
+                        2.05f, 1.0f);
+                    bridge.surfaceGroup = CharacterSurfaceGroupId::kSkinBody;
+                    out.push_back(std::move(bridge));
+                };
+            // Deltoid cap: acromion-top -> lateral humeral head -> upper arm.
+            // The lateral offset covers the glenohumeral head without rising
+            // above the acromial line, then matches the upper-arm loft.
+            addContourBridge(
+                {shoulder + glm::vec3(s * 0.010f, 0.024f, 0.0f),
+                 shoulder + glm::vec3(s * 0.016f, 0.002f, 0.0f),
+                 shoulder + glm::vec3(s * 0.018f, -0.032f, 0.0f),
+                 shoulder + upperDir * 0.090f + glm::vec3(s * 0.014f, 0.0f, 0.0f),
+                 shoulder + upperDir * 0.165f + glm::vec3(s * 0.010f, 0.0f, 0.0f)},
+                {0.026f * shoulderScale, 0.034f * shoulderScale,
+                 0.037f * shoulderScale, 0.036f * shoulderScale,
+                 0.034f * shoulderScale},
+                {0.028f * shoulderScale, 0.035f * shoulderScale,
+                 0.038f * shoulderScale, 0.038f * shoulderScale,
+                 0.036f * shoulderScale},
+                regUpper, bShoulder, 0.020f);
+            // Trapezius yoke: smooth descending slope from the cervical
+            // collar to the acromion (no detached collar/bump).
+            {
+                const glm::vec3 neck = posedPos(CharacterBoneId::Neck);
+                addContourBridge(
+                    {glm::mix(neck, shoulder, 0.22f) +
+                         glm::vec3(0.0f, 0.016f, -0.006f),
+                     glm::mix(neck, shoulder, 0.52f) +
+                         glm::vec3(0.0f, 0.011f, -0.004f),
+                     glm::mix(neck, shoulder, 0.82f) +
+                         glm::vec3(0.0f, 0.002f, -0.003f),
+                     shoulder + glm::vec3(s * 0.004f, 0.019f, -0.003f)},
+                    {0.018f * shoulderScale, 0.021f * shoulderScale,
+                     0.023f * shoulderScale, 0.023f * shoulderScale},
+                    {0.026f * shoulderScale, 0.030f * shoulderScale,
+                     0.032f * shoulderScale, 0.031f * shoulderScale},
+                    CharacterRegion::Neck, CharacterBoneId::Neck, 0.022f);
+            }
             // Elbow sleeve: matched upper/forearm cross-sections.
             addBridge({elbow - upperDir * (upperLen * 0.18f), elbow,
                        elbow + foreDir * (foreLen * 0.20f)},
@@ -6760,7 +7124,7 @@ private:
         const float influenceScale =
             std::clamp(profile.muscleSkinInfluence, 0.0f, 1.50f);
         if (influenceScale <= 1.0e-4f) return;
-        const float maxShift = 0.0045f * std::min(influenceScale, 1.5f);
+        const float maxShift = 0.0085f * std::min(influenceScale, 1.5f);
         const auto smooth = [](float x) {
             const float t = clamp01(x);
             return t * t * (3.0f - 2.0f * t);
@@ -6782,7 +7146,7 @@ private:
                 // Push predominantly along the anatomical outward normal so
                 // activation produces a controlled surface contour rather
                 // than a sideways lump or a spherical bulge.
-                total += outward * (inf.activation * inf.radius * 0.16f *
+                total += outward * (inf.activation * inf.radius * 0.23f *
                                     falloff * influenceScale);
             }
             const float len = glm::length(total);
@@ -6790,9 +7154,13 @@ private:
             return total;
         };
         for (CharacterPrimitive& p : out) {
-            if (p.layer != AnatomicalLayer::SkinEpidermis ||
-                p.style != CharacterMaterialStyle::SkinEpidermis)
-                continue;
+            const bool epidermis =
+                p.layer == AnatomicalLayer::SkinEpidermis &&
+                p.style == CharacterMaterialStyle::SkinEpidermis;
+            const bool dermis =
+                p.layer == AnatomicalLayer::SkinDermis &&
+                p.style == CharacterMaterialStyle::SkinDermis;
+            if (!epidermis && !dermis) continue;
             if (characterRegionIsFacial(p.region) ||
                 p.region == CharacterRegion::Head)
                 continue;

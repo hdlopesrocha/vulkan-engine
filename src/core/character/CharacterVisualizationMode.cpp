@@ -98,6 +98,12 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::Pelvis: return "pelvis";
         case CharacterVisualizationMode::SkullAndBrain:
             return "skull-brain";
+        case CharacterVisualizationMode::SkinSkeleton:
+            return "skin-skeleton";
+        case CharacterVisualizationMode::SkinMuscles:
+            return "skin-muscles";
+        case CharacterVisualizationMode::MusclesSkeleton:
+            return "muscles-skeleton";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -161,6 +167,12 @@ const char* characterVisualizationModeDisplayName(
         case CharacterVisualizationMode::Pelvis: return "Pelvis";
         case CharacterVisualizationMode::SkullAndBrain:
             return "Skull and Brain";
+        case CharacterVisualizationMode::SkinSkeleton:
+            return "Skin and Skeleton";
+        case CharacterVisualizationMode::SkinMuscles:
+            return "Skin and Muscles";
+        case CharacterVisualizationMode::MusclesSkeleton:
+            return "Muscles and Skeleton";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -246,6 +258,13 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::Brain:
             return anatomicalLayerBit(AnatomicalLayer::Brain);
         case CharacterVisualizationMode::Skull:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalLigament);
         case CharacterVisualizationMode::RibCage:
         case CharacterVisualizationMode::ShoulderGirdle:
         case CharacterVisualizationMode::Pelvis:
@@ -256,6 +275,19 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SkullAndBrain:
             return anatomicalLayerBit(AnatomicalLayer::Bone) |
                    anatomicalLayerBit(AnatomicalLayer::Brain);
+        case CharacterVisualizationMode::SkinSkeleton:
+            return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+                   anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::SkinMuscles:
+            return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+                   anatomicalLayerBit(AnatomicalLayer::Muscle) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon);
+        case CharacterVisualizationMode::MusclesSkeleton:
+            return anatomicalLayerBit(AnatomicalLayer::Muscle) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::Bone);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;
