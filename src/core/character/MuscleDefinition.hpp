@@ -9,6 +9,8 @@
 #include "src/core/character/CharacterBoneId.hpp"
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/MuscleArchitecture.hpp"
+#include "src/core/character/MuscleAttachmentType.hpp"
+#include "src/core/character/MuscleCompartment.hpp"
 
 // One anatomical skeletal muscle. Origins/insertions are stored in the local
 // frame of their owning bones; restPath is a multi-point anatomical trajectory
@@ -50,6 +52,19 @@ struct MuscleDefinition {
     float proximalTendonFraction = 0.08f;
     float distalTendonFraction = 0.10f;
     float aponeurosisFraction = 0.0f;
+    // Anatomical organization: finer compartment than region, attachment
+    // tissue types, contiguous neighbours, associated bones/joints, function
+    // and the kinematic deformation model used by the posed builder.
+    MuscleCompartment compartment = MuscleCompartment::Scalp;
+    MuscleAttachmentType originAttachment =
+        MuscleAttachmentType::DirectMuscular;
+    MuscleAttachmentType insertionAttachment =
+        MuscleAttachmentType::DirectMuscular;
+    std::vector<std::string> neighboringMuscles;
+    std::vector<CharacterBoneId> associatedBones;
+    std::vector<std::string> associatedJoints;
+    std::string functionalRole;
+    std::string deformationBehavior;
 
     bool valid() const;
 };

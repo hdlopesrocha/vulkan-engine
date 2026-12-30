@@ -1,6 +1,7 @@
 #include "src/core/character/MuscleCatalogue.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -129,6 +130,45 @@ CharacterBoneId mirrorBone(CharacterBoneId bone) {
         case CharacterBoneId::LeftToe5Proximal: return CharacterBoneId::RightToe5Proximal;
         case CharacterBoneId::LeftToe5Middle: return CharacterBoneId::RightToe5Middle;
         case CharacterBoneId::LeftToe5Distal: return CharacterBoneId::RightToe5Distal;
+        case CharacterBoneId::LeftIlium: return CharacterBoneId::RightIlium;
+        case CharacterBoneId::RightIlium: return CharacterBoneId::LeftIlium;
+        case CharacterBoneId::LeftIschium: return CharacterBoneId::RightIschium;
+        case CharacterBoneId::RightIschium: return CharacterBoneId::LeftIschium;
+        case CharacterBoneId::LeftPubis: return CharacterBoneId::RightPubis;
+        case CharacterBoneId::RightPubis: return CharacterBoneId::LeftPubis;
+        case CharacterBoneId::LeftZygomatic: return CharacterBoneId::RightZygomatic;
+        case CharacterBoneId::LeftMaxilla: return CharacterBoneId::RightMaxilla;
+        case CharacterBoneId::LeftNasal: return CharacterBoneId::RightNasal;
+        case CharacterBoneId::LeftLacrimal: return CharacterBoneId::RightLacrimal;
+        case CharacterBoneId::LeftPalatine: return CharacterBoneId::RightPalatine;
+        case CharacterBoneId::LeftInferiorNasalConcha:
+            return CharacterBoneId::RightInferiorNasalConcha;
+        case CharacterBoneId::LeftTemporal: return CharacterBoneId::RightTemporal;
+        case CharacterBoneId::LeftParietal: return CharacterBoneId::RightParietal;
+        case CharacterBoneId::LeftRib1: return CharacterBoneId::RightRib1;
+        case CharacterBoneId::LeftRib2: return CharacterBoneId::RightRib2;
+        case CharacterBoneId::LeftRib3: return CharacterBoneId::RightRib3;
+        case CharacterBoneId::LeftRib4: return CharacterBoneId::RightRib4;
+        case CharacterBoneId::LeftRib5: return CharacterBoneId::RightRib5;
+        case CharacterBoneId::LeftRib6: return CharacterBoneId::RightRib6;
+        case CharacterBoneId::LeftRib7: return CharacterBoneId::RightRib7;
+        case CharacterBoneId::LeftRib8: return CharacterBoneId::RightRib8;
+        case CharacterBoneId::LeftRib9: return CharacterBoneId::RightRib9;
+        case CharacterBoneId::LeftRib10: return CharacterBoneId::RightRib10;
+        case CharacterBoneId::LeftRib11: return CharacterBoneId::RightRib11;
+        case CharacterBoneId::LeftRib12: return CharacterBoneId::RightRib12;
+        case CharacterBoneId::RightRib1: return CharacterBoneId::LeftRib1;
+        case CharacterBoneId::RightRib2: return CharacterBoneId::LeftRib2;
+        case CharacterBoneId::RightRib3: return CharacterBoneId::LeftRib3;
+        case CharacterBoneId::RightRib4: return CharacterBoneId::LeftRib4;
+        case CharacterBoneId::RightRib5: return CharacterBoneId::LeftRib5;
+        case CharacterBoneId::RightRib6: return CharacterBoneId::LeftRib6;
+        case CharacterBoneId::RightRib7: return CharacterBoneId::LeftRib7;
+        case CharacterBoneId::RightRib8: return CharacterBoneId::LeftRib8;
+        case CharacterBoneId::RightRib9: return CharacterBoneId::LeftRib9;
+        case CharacterBoneId::RightRib10: return CharacterBoneId::LeftRib10;
+        case CharacterBoneId::RightRib11: return CharacterBoneId::LeftRib11;
+        case CharacterBoneId::RightRib12: return CharacterBoneId::LeftRib12;
         default: return bone;
     }
 }
@@ -224,7 +264,6 @@ const std::vector<MuscleRouteSpec>& anatomicalRoutes() {
         {"piriformis", {{0.0750f, 0.9500f, -0.0800f}, {0.1050f, 0.9450f, -0.0600f}, {0.1200f, 0.9350f, -0.0350f}}},
         {"obturator_internus", {{0.0650f, 0.9000f, -0.0400f}, {0.0900f, 0.9150f, -0.0450f}, {0.1150f, 0.9250f, -0.0300f}}},
         {"obturator_externus", {{0.0450f, 0.9000f, -0.0100f}, {0.0650f, 0.9000f, -0.0250f}, {0.0850f, 0.9050f, -0.0200f}}},
-        {"gemelli", {{0.0700f, 0.9200f, -0.0550f}, {0.0950f, 0.9250f, -0.0420f}, {0.1120f, 0.9250f, -0.0260f}}},
         {"quadratus_femoris", {{0.0720f, 0.9000f, -0.0600f}, {0.0960f, 0.9050f, -0.0480f}}},
         {"biceps_brachii", {{0.2160f, 1.2750f, 0.0320f}, {0.2200f, 1.2450f, 0.0320f}, {0.2220f, 1.2150f, 0.0260f}}},
         {"biceps_long_head", {{0.1860f, 1.4700f, 0.0220f}, {0.1990f, 1.4300f, 0.0360f}, {0.2070f, 1.3800f, 0.0400f}, {0.2120f, 1.3200f, 0.0380f}, {0.2160f, 1.2600f, 0.0320f}}},
@@ -281,10 +320,6 @@ const std::vector<MuscleRouteSpec>& anatomicalRoutes() {
         {"extensor_hallucis_longus", {{0.1080f, 0.4000f, 0.0240f}, {0.1020f, 0.3400f, 0.0280f}, {0.0980f, 0.2600f, 0.0260f}, {0.0940f, 0.1700f, 0.0260f}, {0.0900f, 0.0900f, 0.0440f}, {0.0860f, 0.0400f, 0.0750f}}},
         {"flexor_digitorum_longus", {{0.0860f, 0.4000f, -0.0320f}, {0.0780f, 0.3300f, -0.0340f}, {0.0700f, 0.2400f, -0.0280f}, {0.0700f, 0.1500f, -0.0180f}, {0.0800f, 0.0900f, 0.0040f}, {0.0880f, 0.0600f, 0.0600f}}},
         {"flexor_hallucis_longus", {{0.1020f, 0.3800f, -0.0380f}, {0.0900f, 0.3100f, -0.0420f}, {0.0780f, 0.2300f, -0.0360f}, {0.0740f, 0.1500f, -0.0220f}, {0.0800f, 0.0800f, 0.0100f}, {0.0840f, 0.0400f, 0.0600f}}},
-        {"thenar", {{0.2340f, 0.9320f, 0.0340f}, {0.2420f, 0.9200f, 0.0340f}, {0.2460f, 0.9100f, 0.0280f}}},
-        {"hypothenar", {{0.1800f, 0.9360f, 0.0240f}, {0.1770f, 0.9220f, 0.0220f}, {0.1780f, 0.9100f, 0.0120f}}},
-        {"dorsal_interossei", {{0.2180f, 0.9160f, 0.0100f}, {0.2240f, 0.9080f, 0.0120f}, {0.2280f, 0.9000f, 0.0100f}}},
-        {"lumbricals", {{0.2130f, 0.9100f, 0.0180f}, {0.2130f, 0.8980f, 0.0180f}, {0.2120f, 0.8880f, 0.0140f}}},
         {"diaphragm", {{0.0000f, 1.2800f, 0.0450f}, {0.0000f, 1.3500f, 0.0820f}, {0.0000f, 1.3900f, 0.0950f}}},
         {"frontalis", {{0.0360f, 1.8050f, 0.0820f}, {0.0410f, 1.7890f, 0.0890f}, {0.0440f, 1.7750f, 0.0920f}}},
         {"temporalis", {{0.0740f, 1.7860f, 0.0180f}, {0.0690f, 1.7680f, 0.0300f}, {0.0640f, 1.7530f, 0.0380f}}},
@@ -305,6 +340,75 @@ const std::vector<MuscleRouteSpec>& anatomicalRoutes() {
         {"levator_labii_superioris_alaeque_nasi", {{0.0149f, 1.7382f, 0.0679f}, {0.0138f, 1.7212f, 0.0732f}, {0.0127f, 1.7000f, 0.0796f}, {0.0117f, 1.6851f, 0.0817f}}},
         {"levator_anguli_oris", {{0.0265f, 1.7021f, 0.0679f}, {0.0265f, 1.6893f, 0.0722f}, {0.0255f, 1.6766f, 0.0753f}, {0.0244f, 1.6649f, 0.0775f}}},
         {"depressor_labii_inferioris", {{0.0212f, 1.6458f, 0.0552f}, {0.0202f, 1.6480f, 0.0647f}, {0.0170f, 1.6511f, 0.0732f}, {0.0149f, 1.6554f, 0.0806f}}},
+        {"occipitalis", {{0.0280f, 1.7600f, -0.0850f}, {0.0300f, 1.7900f, -0.0650f}}},
+        {"pterygoideus_medialis", {{0.0360f, 1.6820f, -0.0260f}, {0.0420f, 1.6700f, -0.0100f}}},
+        {"pterygoideus_lateralis", {{0.0500f, 1.7100f, -0.0040f}, {0.0500f, 1.6960f, 0.0140f}}},
+        {"scalenus_anterior", {{0.0380f, 1.5300f, 0.0050f}, {0.0500f, 1.4950f, 0.0180f}}},
+        {"scalenus_medius", {{0.0420f, 1.5350f, -0.0160f}, {0.0620f, 1.5000f, -0.0080f}}},
+        {"scalenus_posterior", {{0.0450f, 1.5050f, -0.0350f}, {0.0660f, 1.4750f, -0.0260f}}},
+        {"longus_capitis", {{0.0200f, 1.5800f, -0.0120f}, {0.0200f, 1.6200f, -0.0170f}}},
+        {"longus_colli", {{0.0200f, 1.4400f, -0.0200f}, {0.0200f, 1.4000f, -0.0300f}}},
+        {"splenius_capitis", {{0.0350f, 1.5900f, -0.0650f}, {0.0500f, 1.6300f, -0.0700f}}},
+        {"splenius_cervicis", {{0.0300f, 1.5300f, -0.0680f}, {0.0320f, 1.5550f, -0.0620f}}},
+        {"levator_scapulae", {{0.0550f, 1.5350f, -0.0550f}, {0.0900f, 1.5000f, -0.0680f}}},
+        {"digastricus", {{0.0150f, 1.6300f, 0.0200f}, {0.0160f, 1.6050f, 0.0340f}}},
+        {"mylohyoideus", {{0.0260f, 1.6040f, 0.0460f}, {0.0190f, 1.5930f, 0.0450f}}},
+        {"geniohyoideus", {{0.0100f, 1.5980f, 0.0600f}}},
+        {"stylohyoideus", {{0.0300f, 1.6100f, 0.0150f}}},
+        {"sternohyoideus", {{0.0200f, 1.5300f, 0.0600f}, {0.0180f, 1.5600f, 0.0520f}}},
+        {"omohyoideus", {{0.0650f, 1.5300f, 0.0100f}, {0.0300f, 1.5600f, 0.0350f}}},
+        {"sternothyroideus", {{0.0180f, 1.5100f, 0.0650f}, {0.0180f, 1.5450f, 0.0570f}}},
+        {"thyrohyoideus", {{0.0180f, 1.5740f, 0.0480f}}},
+        {"subclavius", {{0.0650f, 1.4900f, 0.0420f}}},
+        {"transversus_thoracis", {{0.0450f, 1.3700f, 0.0750f}, {0.0700f, 1.3800f, 0.0480f}}},
+        {"iliocostalis", {{0.0750f, 1.0600f, -0.0500f}, {0.0900f, 1.1800f, -0.0380f}, {0.1000f, 1.2500f, -0.0260f}}},
+        {"longissimus", {{0.0450f, 1.1000f, -0.0600f}, {0.0450f, 1.2600f, -0.0640f}, {0.0480f, 1.3700f, -0.0740f}}},
+        {"spinalis", {{0.0280f, 1.1200f, -0.0600f}, {0.0280f, 1.2800f, -0.0680f}}},
+        {"rotatores", {{0.0150f, 1.4100f, -0.0700f}}},
+        {"serratus_posterior_superior", {{0.0500f, 1.4700f, -0.0600f}, {0.0750f, 1.4400f, -0.0400f}}},
+        {"serratus_posterior_inferior", {{0.0550f, 1.2900f, -0.0520f}, {0.0820f, 1.2650f, -0.0180f}}},
+        {"extensor_indicis", {{0.2050f, 1.0600f, -0.0180f}, {0.2120f, 0.9800f, -0.0100f}}},
+        {"abductor_pollicis_longus", {{0.2150f, 1.0800f, -0.0160f}, {0.2280f, 1.0100f, 0.0000f}}},
+        {"abductor_pollicis_brevis", {{0.2300f, 0.9300f, 0.0220f}}},
+        {"flexor_pollicis_brevis", {{0.2360f, 0.9200f, 0.0180f}}},
+        {"opponens_pollicis", {{0.2220f, 0.9250f, 0.0060f}}},
+        {"adductor_pollicis", {{0.2300f, 0.9220f, 0.0160f}}},
+        {"abductor_digiti_minimi", {{0.1800f, 0.9250f, 0.0100f}}},
+        {"flexor_digiti_minimi_brevis", {{0.1820f, 0.9200f, 0.0140f}}},
+        {"opponens_digiti_minimi", {{0.1860f, 0.9280f, 0.0060f}}},
+        {"lumbrical_1", {{0.2290f, 0.9100f, 0.0080f}}},
+        {"lumbrical_2", {{0.2120f, 0.9100f, 0.0080f}}},
+        {"lumbrical_3", {{0.1980f, 0.9100f, 0.0080f}}},
+        {"lumbrical_4", {{0.1820f, 0.9120f, 0.0080f}}},
+        {"dorsal_interossei_1", {{0.2300f, 0.9130f, 0.0040f}}},
+        {"dorsal_interossei_2", {{0.2130f, 0.9120f, 0.0040f}}},
+        {"dorsal_interossei_3", {{0.1990f, 0.9120f, 0.0040f}}},
+        {"dorsal_interossei_4", {{0.1840f, 0.9150f, 0.0040f}}},
+        {"palmar_interossei_1", {{0.2290f, 0.9120f, 0.0060f}}},
+        {"palmar_interossei_2", {{0.2040f, 0.9130f, 0.0060f}, {0.1980f, 0.9080f, 0.0060f}}},
+        {"palmar_interossei_3", {{0.1820f, 0.9140f, 0.0060f}}},
+        {"pyramidalis", {{0.0140f, 1.0000f, 0.0860f}}},
+        {"psoas_major", {{0.0450f, 1.1200f, 0.0200f}, {0.0620f, 1.0400f, 0.0260f}, {0.0760f, 0.9600f, 0.0180f}}},
+        {"iliacus", {{0.0620f, 0.9550f, 0.0260f}, {0.0740f, 0.9250f, 0.0180f}}},
+        {"gemellus_superior", {{0.0850f, 0.9230f, -0.0420f}, {0.1080f, 0.9260f, -0.0280f}}},
+        {"gemellus_inferior", {{0.0880f, 0.9100f, -0.0440f}, {0.1100f, 0.9180f, -0.0280f}}},
+        {"biceps_femoris_long_head", {{0.0780f, 0.8600f, -0.0740f}, {0.1050f, 0.7600f, -0.0780f}, {0.1180f, 0.6300f, -0.0540f}}},
+        {"biceps_femoris_short_head", {{0.1080f, 0.7000f, -0.0620f}, {0.1150f, 0.5800f, -0.0400f}}},
+        {"popliteus", {{0.1050f, 0.4850f, -0.0360f}, {0.1000f, 0.4550f, -0.0320f}}},
+        {"articularis_genus", {{0.0890f, 0.6400f, 0.0400f}, {0.0900f, 0.5800f, 0.0480f}}},
+        {"plantaris", {{0.0950f, 0.4300f, -0.0500f}, {0.0920f, 0.3000f, -0.0600f}, {0.0900f, 0.1500f, -0.0600f}}},
+        {"extensor_digitorum_brevis", {{0.1000f, 0.0500f, 0.0150f}, {0.1000f, 0.0400f, 0.0500f}}},
+        {"extensor_hallucis_brevis", {{0.0840f, 0.0500f, 0.0180f}, {0.0860f, 0.0400f, 0.0520f}}},
+        {"abductor_hallucis", {{0.0760f, 0.0260f, 0.0060f}, {0.0780f, 0.0280f, 0.0450f}}},
+        {"flexor_digitorum_brevis", {{0.0920f, 0.0240f, 0.0080f}, {0.0960f, 0.0260f, 0.0480f}}},
+        {"abductor_digiti_minimi_pedis", {{0.1120f, 0.0260f, 0.0080f}, {0.1160f, 0.0280f, 0.0420f}}},
+        {"quadratus_plantae", {{0.0960f, 0.0240f, 0.0060f}, {0.1020f, 0.0250f, 0.0400f}}},
+        {"lumbricals_pedis", {{0.0960f, 0.0290f, 0.0580f}}},
+        {"flexor_hallucis_brevis", {{0.0840f, 0.0260f, 0.0080f}, {0.0840f, 0.0280f, 0.0420f}}},
+        {"adductor_hallucis", {{0.0940f, 0.0260f, 0.0100f}, {0.0900f, 0.0280f, 0.0440f}}},
+        {"flexor_digiti_minimi_brevis_pedis", {{0.1140f, 0.0300f, 0.0500f}}},
+        {"plantar_interossei", {{0.0920f, 0.0260f, 0.0620f}}},
+        {"dorsal_interossei_pedis", {{0.1010f, 0.0300f, 0.0620f}}},
     };
     return routes;
 }
@@ -369,7 +473,6 @@ const std::vector<MuscleMorphologySpec>& morphologySpecs() {
         {"piriformis", MuscleArchitecture::Convergent, 0.480f, 1.100f, 0.340f, 0.300f, 0.000f, 0.120f, 0.140f, 0.000f, {0.0350f, 0.0250f, 0.0060f}, {0.0100f, 0.0080f, 0.0060f}, 0.0f},
         {"obturator_internus", MuscleArchitecture::Unipennate, 0.460f, 1.150f, 0.380f, 0.340f, 0.000f, 0.100f, 0.180f, 0.100f, {0.0280f, 0.0250f, 0.0060f}, {0.0100f, 0.0080f, 0.0060f}, 10.0f},
         {"obturator_externus", MuscleArchitecture::Unipennate, 0.480f, 1.100f, 0.380f, 0.320f, 0.000f, 0.120f, 0.140f, 0.000f, {0.0220f, 0.0200f, 0.0060f}, {0.0100f, 0.0080f, 0.0060f}, 8.0f},
-        {"gemelli", MuscleArchitecture::ParallelStrap, 0.480f, 1.050f, 0.360f, 0.340f, 0.000f, 0.120f, 0.160f, 0.000f, {0.0160f, 0.0120f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
         {"quadratus_femoris", MuscleArchitecture::ParallelStrap, 0.500f, 1.120f, 0.400f, 0.380f, 0.000f, 0.120f, 0.120f, 0.000f, {0.0220f, 0.0250f, 0.0060f}, {0.0220f, 0.0140f, 0.0060f}, 0.0f},
         {"biceps_brachii", MuscleArchitecture::Fusiform, 0.540f, 1.100f, 0.380f, 0.300f, 0.000f, 0.060f, 0.220f, 0.000f, {0.0120f, 0.0100f, 0.0070f}, {0.0120f, 0.0060f, 0.0060f}, 0.0f},
         {"biceps_long_head", MuscleArchitecture::Fusiform, 0.540f, 1.180f, 0.300f, 0.320f, 0.000f, 0.120f, 0.100f, 0.000f, {0.0080f, 0.0080f, 0.0060f}, {0.0120f, 0.0080f, 0.0060f}, 0.0f},
@@ -426,10 +529,6 @@ const std::vector<MuscleMorphologySpec>& morphologySpecs() {
         {"extensor_hallucis_longus", MuscleArchitecture::Fusiform, 0.440f, 1.100f, 0.300f, 0.240f, 0.000f, 0.100f, 0.360f, 0.000f, {0.0120f, 0.0140f, 0.0060f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
         {"flexor_digitorum_longus", MuscleArchitecture::Unipennate, 0.460f, 1.150f, 0.300f, 0.260f, 0.000f, 0.120f, 0.360f, 0.100f, {0.0140f, 0.0200f, 0.0060f}, {0.0120f, 0.0080f, 0.0050f}, 12.0f},
         {"flexor_hallucis_longus", MuscleArchitecture::Unipennate, 0.480f, 1.200f, 0.320f, 0.260f, 0.000f, 0.120f, 0.380f, 0.100f, {0.0160f, 0.0220f, 0.0060f}, {0.0100f, 0.0080f, 0.0050f}, 12.0f},
-        {"thenar", MuscleArchitecture::Fusiform, 0.520f, 1.150f, 0.360f, 0.340f, 0.000f, 0.100f, 0.120f, 0.000f, {0.0140f, 0.0100f, 0.0080f}, {0.0100f, 0.0080f, 0.0060f}, 0.0f},
-        {"hypothenar", MuscleArchitecture::Fusiform, 0.520f, 1.120f, 0.380f, 0.340f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0100f, 0.0120f, 0.0060f}, {0.0080f, 0.0080f, 0.0050f}, 0.0f},
-        {"dorsal_interossei", MuscleArchitecture::Bipennate, 0.500f, 1.080f, 0.340f, 0.320f, 0.000f, 0.120f, 0.160f, 0.000f, {0.0100f, 0.0100f, 0.0040f}, {0.0060f, 0.0060f, 0.0040f}, 14.0f},
-        {"lumbricals", MuscleArchitecture::Fusiform, 0.440f, 1.050f, 0.360f, 0.300f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0060f, 0.0060f, 0.0040f}, 0.0f},
         {"diaphragm", MuscleArchitecture::Convergent, 0.480f, 1.500f, 0.420f, 0.400f, 0.000f, 0.100f, 0.100f, 0.450f, {0.0300f, 0.0200f, 0.0100f}, {0.0400f, 0.0100f, 0.0060f}, 0.0f},
         {"frontalis", MuscleArchitecture::ParallelStrap, 0.500f, 1.300f, 0.420f, 0.420f, 0.000f, 0.080f, 0.100f, 0.350f, {0.0250f, 0.0150f, 0.0060f}, {0.0200f, 0.0080f, 0.0060f}, 0.0f},
         {"temporalis", MuscleArchitecture::Convergent, 0.460f, 1.350f, 0.360f, 0.260f, 0.000f, 0.080f, 0.100f, 0.300f, {0.0350f, 0.0300f, 0.0060f}, {0.0120f, 0.0080f, 0.0050f}, 0.0f},
@@ -450,6 +549,75 @@ const std::vector<MuscleMorphologySpec>& morphologySpecs() {
         {"levator_labii_superioris_alaeque_nasi", MuscleArchitecture::ParallelStrap, 0.480f, 1.050f, 0.340f, 0.280f, 0.000f, 0.080f, 0.100f, 0.000f, {0.0060f, 0.0060f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
         {"levator_anguli_oris", MuscleArchitecture::ParallelStrap, 0.480f, 1.120f, 0.340f, 0.280f, 0.000f, 0.080f, 0.100f, 0.000f, {0.0080f, 0.0060f, 0.0040f}, {0.0060f, 0.0060f, 0.0040f}, 0.0f},
         {"depressor_labii_inferioris", MuscleArchitecture::ParallelStrap, 0.480f, 1.050f, 0.400f, 0.340f, 0.000f, 0.080f, 0.100f, 0.000f, {0.0080f, 0.0060f, 0.0040f}, {0.0060f, 0.0060f, 0.0040f}, 0.0f},
+        {"occipitalis", MuscleArchitecture::ParallelStrap, 0.500f, 1.300f, 0.420f, 0.420f, 0.000f, 0.080f, 0.100f, 0.250f, {0.0250f, 0.0150f, 0.0060f}, {0.0250f, 0.0120f, 0.0060f}, 0.0f},
+        {"pterygoideus_medialis", MuscleArchitecture::Unipennate, 0.500f, 1.150f, 0.360f, 0.320f, 0.000f, 0.080f, 0.100f, 0.100f, {0.0180f, 0.0120f, 0.0060f}, {0.0120f, 0.0080f, 0.0050f}, 12.0f},
+        {"pterygoideus_lateralis", MuscleArchitecture::Unipennate, 0.480f, 1.120f, 0.340f, 0.300f, 0.000f, 0.080f, 0.100f, 0.050f, {0.0180f, 0.0120f, 0.0060f}, {0.0100f, 0.0080f, 0.0050f}, 10.0f},
+        {"scalenus_anterior", MuscleArchitecture::ParallelStrap, 0.460f, 1.050f, 0.300f, 0.280f, 0.000f, 0.080f, 0.140f, 0.000f, {0.0120f, 0.0140f, 0.0050f}, {0.0140f, 0.0100f, 0.0050f}, 0.0f},
+        {"scalenus_medius", MuscleArchitecture::ParallelStrap, 0.470f, 1.080f, 0.320f, 0.300f, 0.000f, 0.080f, 0.140f, 0.000f, {0.0140f, 0.0160f, 0.0050f}, {0.0160f, 0.0100f, 0.0050f}, 0.0f},
+        {"scalenus_posterior", MuscleArchitecture::ParallelStrap, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.080f, 0.140f, 0.000f, {0.0100f, 0.0120f, 0.0040f}, {0.0120f, 0.0100f, 0.0040f}, 0.0f},
+        {"longus_capitis", MuscleArchitecture::ParallelStrap, 0.500f, 1.050f, 0.320f, 0.300f, 0.000f, 0.100f, 0.120f, 0.000f, {0.0100f, 0.0200f, 0.0050f}, {0.0120f, 0.0100f, 0.0050f}, 0.0f},
+        {"longus_colli", MuscleArchitecture::ParallelStrap, 0.500f, 1.080f, 0.340f, 0.300f, 0.000f, 0.100f, 0.120f, 0.000f, {0.0080f, 0.0250f, 0.0040f}, {0.0100f, 0.0180f, 0.0040f}, 0.0f},
+        {"splenius_capitis", MuscleArchitecture::Convergent, 0.520f, 1.200f, 0.340f, 0.300f, 0.000f, 0.080f, 0.100f, 0.100f, {0.0180f, 0.0250f, 0.0060f}, {0.0220f, 0.0140f, 0.0060f}, 0.0f},
+        {"splenius_cervicis", MuscleArchitecture::Convergent, 0.520f, 1.120f, 0.340f, 0.300f, 0.000f, 0.080f, 0.100f, 0.080f, {0.0160f, 0.0220f, 0.0050f}, {0.0160f, 0.0120f, 0.0050f}, 0.0f},
+        {"levator_scapulae", MuscleArchitecture::Convergent, 0.500f, 1.150f, 0.360f, 0.300f, 0.000f, 0.080f, 0.120f, 0.100f, {0.0140f, 0.0180f, 0.0060f}, {0.0240f, 0.0180f, 0.0060f}, 0.0f},
+        {"digastricus", MuscleArchitecture::ParallelStrap, 0.460f, 1.000f, 0.320f, 0.300f, 0.000f, 0.180f, 0.220f, 0.000f, {0.0080f, 0.0080f, 0.0050f}, {0.0060f, 0.0060f, 0.0040f}, 0.0f},
+        {"mylohyoideus", MuscleArchitecture::Convergent, 0.500f, 1.250f, 0.340f, 0.340f, 0.000f, 0.080f, 0.100f, 0.300f, {0.0240f, 0.0120f, 0.0060f}, {0.0140f, 0.0080f, 0.0040f}, 0.0f},
+        {"geniohyoideus", MuscleArchitecture::ParallelStrap, 0.500f, 1.000f, 0.320f, 0.300f, 0.000f, 0.080f, 0.120f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"stylohyoideus", MuscleArchitecture::ParallelStrap, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0060f, 0.0060f, 0.0040f}, {0.0060f, 0.0050f, 0.0040f}, 0.0f},
+        {"sternohyoideus", MuscleArchitecture::ParallelStrap, 0.480f, 1.050f, 0.360f, 0.300f, 0.000f, 0.080f, 0.120f, 0.000f, {0.0120f, 0.0160f, 0.0050f}, {0.0100f, 0.0080f, 0.0040f}, 0.0f},
+        {"omohyoideus", MuscleArchitecture::ParallelStrap, 0.460f, 1.020f, 0.320f, 0.280f, 0.000f, 0.100f, 0.160f, 0.000f, {0.0180f, 0.0160f, 0.0050f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"sternothyroideus", MuscleArchitecture::ParallelStrap, 0.480f, 1.050f, 0.340f, 0.300f, 0.000f, 0.080f, 0.120f, 0.000f, {0.0120f, 0.0160f, 0.0050f}, {0.0120f, 0.0080f, 0.0040f}, 0.0f},
+        {"thyrohyoideus", MuscleArchitecture::ParallelStrap, 0.500f, 1.000f, 0.300f, 0.280f, 0.000f, 0.080f, 0.120f, 0.000f, {0.0080f, 0.0060f, 0.0040f}, {0.0080f, 0.0050f, 0.0040f}, 0.0f},
+        {"subclavius", MuscleArchitecture::ParallelStrap, 0.500f, 1.050f, 0.340f, 0.300f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0160f, 0.0100f, 0.0060f}, {0.0200f, 0.0080f, 0.0050f}, 0.0f},
+        {"transversus_thoracis", MuscleArchitecture::Convergent, 0.480f, 1.300f, 0.320f, 0.300f, 0.000f, 0.080f, 0.100f, 0.350f, {0.0100f, 0.0300f, 0.0060f}, {0.0240f, 0.0200f, 0.0050f}, 0.0f},
+        {"iliocostalis", MuscleArchitecture::ParallelStrap, 0.500f, 1.250f, 0.400f, 0.340f, 0.000f, 0.080f, 0.120f, 0.100f, {0.0200f, 0.0500f, 0.0060f}, {0.0240f, 0.0300f, 0.0060f}, 0.0f},
+        {"longissimus", MuscleArchitecture::ParallelStrap, 0.500f, 1.300f, 0.420f, 0.340f, 0.000f, 0.080f, 0.100f, 0.100f, {0.0160f, 0.0600f, 0.0060f}, {0.0180f, 0.0400f, 0.0060f}, 0.0f},
+        {"spinalis", MuscleArchitecture::ParallelStrap, 0.500f, 1.200f, 0.400f, 0.340f, 0.000f, 0.080f, 0.100f, 0.080f, {0.0100f, 0.0500f, 0.0050f}, {0.0100f, 0.0350f, 0.0050f}, 0.0f},
+        {"rotatores", MuscleArchitecture::ParallelStrap, 0.450f, 0.900f, 0.320f, 0.300f, 0.000f, 0.080f, 0.100f, 0.000f, {0.0080f, 0.0300f, 0.0040f}, {0.0080f, 0.0200f, 0.0040f}, 0.0f},
+        {"serratus_posterior_superior", MuscleArchitecture::Convergent, 0.480f, 1.200f, 0.360f, 0.320f, 0.000f, 0.080f, 0.100f, 0.220f, {0.0140f, 0.0300f, 0.0060f}, {0.0300f, 0.0200f, 0.0060f}, 0.0f},
+        {"serratus_posterior_inferior", MuscleArchitecture::Convergent, 0.480f, 1.200f, 0.360f, 0.320f, 0.000f, 0.080f, 0.100f, 0.220f, {0.0160f, 0.0300f, 0.0060f}, {0.0300f, 0.0200f, 0.0060f}, 0.0f},
+        {"extensor_indicis", MuscleArchitecture::ParallelStrap, 0.420f, 1.000f, 0.280f, 0.240f, 0.000f, 0.140f, 0.340f, 0.000f, {0.0100f, 0.0080f, 0.0050f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"abductor_pollicis_longus", MuscleArchitecture::Unipennate, 0.420f, 1.050f, 0.280f, 0.240f, 0.000f, 0.140f, 0.340f, 0.000f, {0.0140f, 0.0100f, 0.0060f}, {0.0100f, 0.0080f, 0.0050f}, 10.0f},
+        {"abductor_pollicis_brevis", MuscleArchitecture::Fusiform, 0.520f, 1.120f, 0.360f, 0.320f, 0.000f, 0.100f, 0.120f, 0.000f, {0.0100f, 0.0100f, 0.0060f}, {0.0080f, 0.0060f, 0.0050f}, 0.0f},
+        {"flexor_pollicis_brevis", MuscleArchitecture::Fusiform, 0.520f, 1.080f, 0.340f, 0.300f, 0.000f, 0.120f, 0.160f, 0.000f, {0.0100f, 0.0080f, 0.0050f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"opponens_pollicis", MuscleArchitecture::ParallelStrap, 0.500f, 1.100f, 0.320f, 0.300f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0080f, 0.0100f, 0.0050f}, {0.0100f, 0.0080f, 0.0040f}, 0.0f},
+        {"adductor_pollicis", MuscleArchitecture::Convergent, 0.500f, 1.200f, 0.340f, 0.300f, 0.000f, 0.100f, 0.140f, 0.150f, {0.0120f, 0.0120f, 0.0050f}, {0.0100f, 0.0080f, 0.0040f}, 0.0f},
+        {"abductor_digiti_minimi", MuscleArchitecture::Fusiform, 0.520f, 1.080f, 0.340f, 0.300f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0100f, 0.0100f, 0.0050f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"flexor_digiti_minimi_brevis", MuscleArchitecture::Fusiform, 0.520f, 1.050f, 0.320f, 0.280f, 0.000f, 0.120f, 0.160f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0040f}, 0.0f},
+        {"opponens_digiti_minimi", MuscleArchitecture::ParallelStrap, 0.500f, 1.050f, 0.320f, 0.300f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"lumbrical_1", MuscleArchitecture::Fusiform, 0.450f, 1.000f, 0.300f, 0.280f, 0.000f, 0.100f, 0.200f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 0.0f},
+        {"lumbrical_2", MuscleArchitecture::Fusiform, 0.450f, 1.000f, 0.300f, 0.280f, 0.000f, 0.100f, 0.200f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 0.0f},
+        {"lumbrical_3", MuscleArchitecture::Fusiform, 0.450f, 1.000f, 0.300f, 0.280f, 0.000f, 0.100f, 0.200f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 0.0f},
+        {"lumbrical_4", MuscleArchitecture::Fusiform, 0.450f, 1.000f, 0.300f, 0.280f, 0.000f, 0.100f, 0.200f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 0.0f},
+        {"dorsal_interossei_1", MuscleArchitecture::Bipennate, 0.500f, 1.020f, 0.320f, 0.300f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0030f}, 12.0f},
+        {"dorsal_interossei_2", MuscleArchitecture::Bipennate, 0.500f, 1.020f, 0.320f, 0.300f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0030f}, 12.0f},
+        {"dorsal_interossei_3", MuscleArchitecture::Bipennate, 0.500f, 1.020f, 0.320f, 0.300f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0030f}, 12.0f},
+        {"dorsal_interossei_4", MuscleArchitecture::Bipennate, 0.500f, 1.020f, 0.320f, 0.300f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0080f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0030f}, 12.0f},
+        {"palmar_interossei_1", MuscleArchitecture::Unipennate, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 8.0f},
+        {"palmar_interossei_2", MuscleArchitecture::Unipennate, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 8.0f},
+        {"palmar_interossei_3", MuscleArchitecture::Unipennate, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0060f, 0.0080f, 0.0040f}, {0.0050f, 0.0050f, 0.0030f}, 8.0f},
+        {"pyramidalis", MuscleArchitecture::ParallelStrap, 0.420f, 1.100f, 0.340f, 0.280f, 0.000f, 0.080f, 0.120f, 0.100f, {0.0120f, 0.0140f, 0.0050f}, {0.0160f, 0.0100f, 0.0050f}, 0.0f},
+        {"psoas_major", MuscleArchitecture::Fusiform, 0.520f, 1.200f, 0.380f, 0.320f, 0.000f, 0.080f, 0.140f, 0.000f, {0.0160f, 0.0360f, 0.0060f}, {0.0140f, 0.0100f, 0.0060f}, 0.0f},
+        {"iliacus", MuscleArchitecture::Convergent, 0.500f, 1.200f, 0.380f, 0.320f, 0.000f, 0.080f, 0.120f, 0.200f, {0.0360f, 0.0350f, 0.0060f}, {0.0140f, 0.0100f, 0.0060f}, 0.0f},
+        {"gemellus_superior", MuscleArchitecture::ParallelStrap, 0.480f, 0.950f, 0.320f, 0.300f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0100f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0040f}, 0.0f},
+        {"gemellus_inferior", MuscleArchitecture::ParallelStrap, 0.480f, 0.950f, 0.320f, 0.300f, 0.000f, 0.100f, 0.140f, 0.000f, {0.0100f, 0.0080f, 0.0040f}, {0.0060f, 0.0050f, 0.0040f}, 0.0f},
+        {"biceps_femoris_long_head", MuscleArchitecture::Fusiform, 0.480f, 1.300f, 0.300f, 0.280f, 0.000f, 0.100f, 0.180f, 0.080f, {0.0200f, 0.0200f, 0.0070f}, {0.0120f, 0.0100f, 0.0060f}, 0.0f},
+        {"biceps_femoris_short_head", MuscleArchitecture::Fusiform, 0.520f, 1.150f, 0.320f, 0.280f, 0.000f, 0.100f, 0.180f, 0.000f, {0.0260f, 0.0400f, 0.0070f}, {0.0120f, 0.0100f, 0.0060f}, 0.0f},
+        {"popliteus", MuscleArchitecture::Convergent, 0.480f, 1.150f, 0.340f, 0.300f, 0.000f, 0.100f, 0.140f, 0.250f, {0.0220f, 0.0220f, 0.0060f}, {0.0240f, 0.0140f, 0.0060f}, 0.0f},
+        {"articularis_genus", MuscleArchitecture::ParallelStrap, 0.500f, 1.100f, 0.340f, 0.320f, 0.000f, 0.100f, 0.140f, 0.100f, {0.0120f, 0.0350f, 0.0050f}, {0.0140f, 0.0100f, 0.0050f}, 0.0f},
+        {"plantaris", MuscleArchitecture::Fusiform, 0.400f, 1.000f, 0.280f, 0.240f, 0.000f, 0.120f, 0.460f, 0.000f, {0.0100f, 0.0140f, 0.0050f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"extensor_digitorum_brevis", MuscleArchitecture::ParallelStrap, 0.500f, 1.100f, 0.340f, 0.300f, 0.000f, 0.080f, 0.160f, 0.000f, {0.0120f, 0.0100f, 0.0050f}, {0.0120f, 0.0080f, 0.0050f}, 0.0f},
+        {"extensor_hallucis_brevis", MuscleArchitecture::ParallelStrap, 0.500f, 1.050f, 0.320f, 0.280f, 0.000f, 0.080f, 0.160f, 0.000f, {0.0100f, 0.0100f, 0.0050f}, {0.0100f, 0.0080f, 0.0050f}, 0.0f},
+        {"abductor_hallucis", MuscleArchitecture::Fusiform, 0.500f, 1.150f, 0.360f, 0.300f, 0.000f, 0.100f, 0.160f, 0.000f, {0.0120f, 0.0100f, 0.0050f}, {0.0100f, 0.0080f, 0.0050f}, 0.0f},
+        {"flexor_digitorum_brevis", MuscleArchitecture::Fusiform, 0.480f, 1.150f, 0.340f, 0.300f, 0.000f, 0.100f, 0.160f, 0.000f, {0.0120f, 0.0100f, 0.0050f}, {0.0120f, 0.0080f, 0.0050f}, 0.0f},
+        {"abductor_digiti_minimi_pedis", MuscleArchitecture::Fusiform, 0.500f, 1.100f, 0.340f, 0.300f, 0.000f, 0.100f, 0.160f, 0.000f, {0.0100f, 0.0100f, 0.0050f}, {0.0080f, 0.0080f, 0.0040f}, 0.0f},
+        {"quadratus_plantae", MuscleArchitecture::Convergent, 0.480f, 1.150f, 0.340f, 0.300f, 0.000f, 0.100f, 0.160f, 0.150f, {0.0120f, 0.0100f, 0.0050f}, {0.0140f, 0.0080f, 0.0050f}, 0.0f},
+        {"lumbricals_pedis", MuscleArchitecture::Fusiform, 0.450f, 1.000f, 0.300f, 0.280f, 0.000f, 0.100f, 0.200f, 0.000f, {0.0140f, 0.0100f, 0.0040f}, {0.0100f, 0.0060f, 0.0040f}, 0.0f},
+        {"flexor_hallucis_brevis", MuscleArchitecture::Fusiform, 0.500f, 1.100f, 0.340f, 0.300f, 0.000f, 0.100f, 0.160f, 0.000f, {0.0100f, 0.0100f, 0.0050f}, {0.0080f, 0.0080f, 0.0040f}, 0.0f},
+        {"adductor_hallucis", MuscleArchitecture::Convergent, 0.480f, 1.180f, 0.340f, 0.300f, 0.000f, 0.100f, 0.160f, 0.100f, {0.0120f, 0.0120f, 0.0050f}, {0.0100f, 0.0080f, 0.0040f}, 0.0f},
+        {"flexor_digiti_minimi_brevis_pedis", MuscleArchitecture::Fusiform, 0.500f, 1.050f, 0.320f, 0.280f, 0.000f, 0.100f, 0.160f, 0.000f, {0.0100f, 0.0100f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 0.0f},
+        {"plantar_interossei", MuscleArchitecture::Unipennate, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0120f, 0.0100f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 10.0f},
+        {"dorsal_interossei_pedis", MuscleArchitecture::Bipennate, 0.480f, 1.000f, 0.300f, 0.280f, 0.000f, 0.120f, 0.180f, 0.000f, {0.0120f, 0.0100f, 0.0040f}, {0.0080f, 0.0060f, 0.0040f}, 12.0f},
     };
     return specs;
 }
@@ -459,6 +627,226 @@ const MuscleMorphologySpec* findMorphologySpec(const std::string& base) {
         if (base == spec.id) return &spec;
     }
     return nullptr;
+}
+
+struct MuscleAnatomySpec {
+    const char* id;
+    MuscleCompartment compartment;
+    MuscleAttachmentType originAttachment;
+    MuscleAttachmentType insertionAttachment;
+    const char* functionalRole;
+    const char* associatedJoints;
+    const char* deformationBehavior;
+    const char* neighbors;
+};
+
+const std::vector<MuscleAnatomySpec>& anatomySpecs() {
+    static const std::vector<MuscleAnatomySpec> specs = {
+        {"pectoralis_major", MuscleCompartment::Pectoral, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Adducts, medially rotates and extends the humerus as the distal pectoralis fan", "glenohumeral and sternoclavicular joints", "Convergent belly shortens up to 58% peak profile; proximal 10% / distal 8% tendon zones stay bone-fixed; 55% aponeurotic cover; origin/insertion frames blend along route", "pectoralis_minor,pectoralis_major_clavicular,pectoralis_major_sternocostal,pectoralis_major_abdominal"},
+        {"pectoralis_minor", MuscleCompartment::Pectoral, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Stabilises the scapula against the thoracic cage; assists inspiration", "glenohumeral and sternoclavicular joints", "Convergent belly shortens up to 55% peak profile; proximal 12% / distal 14% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "pectoralis_major,pectoralis_major_clavicular,pectoralis_major_sternocostal,pectoralis_major_abdominal"},
+        {"deltoid_anterior", MuscleCompartment::Shoulder, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Flexes and medially rotates the humerus", "glenohumeral and scapulothoracic articulations", "Fusiform belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "deltoid_lateral,deltoid_posterior,teres_major"},
+        {"deltoid_lateral", MuscleCompartment::Shoulder, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Abducts the humerus through the middle range", "glenohumeral and scapulothoracic articulations", "Multipennate belly shortens up to 48% peak profile; proximal 6% / distal 10% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "deltoid_anterior,deltoid_posterior,teres_major"},
+        {"deltoid_posterior", MuscleCompartment::Shoulder, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Extends and laterally rotates the humerus", "glenohumeral and scapulothoracic articulations", "Unipennate belly shortens up to 46% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "deltoid_anterior,deltoid_lateral,teres_major"},
+        {"trapezius", MuscleCompartment::SuperficialBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Elevates and upwardly rotates the scapula", "scapulothoracic, glenohumeral and vertebral joints", "Convergent belly shortens up to 52% peak profile; proximal 8% / distal 8% tendon zones stay bone-fixed; 45% aponeurotic cover; origin/insertion frames blend along route", "trapezius_transversus,trapezius_ascendens,latissimus_dorsi"},
+        {"trapezius_transversus", MuscleCompartment::SuperficialBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Retracts the scapula toward the midline", "scapulothoracic, glenohumeral and vertebral joints", "Convergent belly shortens up to 50% peak profile; proximal 8% / distal 8% tendon zones stay bone-fixed; 40% aponeurotic cover; origin/insertion frames blend along route", "trapezius,trapezius_ascendens,latissimus_dorsi"},
+        {"trapezius_ascendens", MuscleCompartment::SuperficialBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Depresses the medial scapula and stabilises the thoracic spine", "scapulothoracic, glenohumeral and vertebral joints", "Convergent belly shortens up to 54% peak profile; proximal 10% / distal 8% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "trapezius,trapezius_transversus,latissimus_dorsi"},
+        {"latissimus_dorsi", MuscleCompartment::SuperficialBack, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Aponeurosis, "Extends, adducts and medially rotates the humerus", "scapulothoracic, glenohumeral and vertebral joints", "Convergent belly shortens up to 46% peak profile; proximal 12% / distal 6% tendon zones stay bone-fixed; 55% aponeurotic cover; origin/insertion frames blend along route", "trapezius,trapezius_transversus,trapezius_ascendens"},
+        {"rhomboids", MuscleCompartment::IntermediateBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Retracts and stabilises the scapula as a deep aponeurotic sheet", "scapulothoracic and costovertebral joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "rhomboid_major,rhomboid_minor,serratus_posterior_superior,serratus_posterior_inferior"},
+        {"serratus_anterior", MuscleCompartment::ThoracicWall, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::Tendon, "Protracts the scapula and holds its medial border to the rib cage", "costovertebral and sternocostal joints", "Convergent belly shortens up to 45% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "intercostales_externi,intercostales_interni,subclavius,transversus_thoracis"},
+        {"intercostales_externi", MuscleCompartment::ThoracicWall, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the ribs during inspiration", "costovertebral and sternocostal joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "serratus_anterior,intercostales_interni,subclavius,transversus_thoracis"},
+        {"intercostales_interni", MuscleCompartment::ThoracicWall, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Depresses the ribs during forced expiration", "costovertebral and sternocostal joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "serratus_anterior,intercostales_externi,subclavius,transversus_thoracis"},
+        {"erector_spinae", MuscleCompartment::DeepBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Extends the vertebral column as the common thoracolumbar mass", "intervertebral, costovertebral and sacroiliac joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "multifidus,iliocostalis,longissimus,spinalis"},
+        {"rectus_abdominis", MuscleCompartment::AnteriorAbdominal, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Flexes the trunk and compresses the abdomen", "thoracolumbar spine, pelvic ring and pubic symphysis", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "pyramidalis"},
+        {"obliques_external", MuscleCompartment::LateralAbdominal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Aponeurosis, "Rotates and laterally flexes the trunk; compresses the abdomen", "thoracolumbar spine, ribs and pelvic ring", "Convergent belly shortens up to 52% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 30% aponeurotic cover; origin/insertion frames blend along route", "obliques_internal,transversus_abdominis"},
+        {"obliques_internal", MuscleCompartment::LateralAbdominal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Aponeurosis, "Rotates and laterally flexes the trunk; supports the abdominal wall", "thoracolumbar spine, ribs and pelvic ring", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "obliques_external,transversus_abdominis"},
+        {"transversus_abdominis", MuscleCompartment::LateralAbdominal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Aponeurosis, "Warps the abdominal wall inward and increases intra-abdominal pressure", "thoracolumbar spine, ribs and pelvic ring", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "obliques_external,obliques_internal"},
+        {"gluteus_maximus", MuscleCompartment::Gluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Aponeurosis, "Extends and laterally rotates the hip", "sacroiliac, hip and knee (iliotibial) joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 8% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "tensor_fasciae_latae"},
+        {"gluteus_medius", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Abducts and medially rotates the hip; stabilises the pelvis", "sacroiliac and hip joints", "Bipennate belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "gluteus_minimus,piriformis,obturator_internus,obturator_externus"},
+        {"gluteus_minimus", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Abducts and medially rotates the hip; stabilises the femoral head", "sacroiliac and hip joints", "Unipennate belly shortens up to 52% peak profile; proximal 12% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,piriformis,obturator_internus,obturator_externus"},
+        {"piriformis", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Laterally rotates the extended hip and abducts the flexed hip", "sacroiliac and hip joints", "Convergent belly shortens up to 48% peak profile; proximal 12% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,gluteus_minimus,obturator_internus,obturator_externus"},
+        {"obturator_internus", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Laterally rotates the hip and stabilises the femoral head", "sacroiliac and hip joints", "Unipennate belly shortens up to 46% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,gluteus_minimus,piriformis,obturator_externus"},
+        {"obturator_externus", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Laterally rotates and adducts the hip", "sacroiliac and hip joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,gluteus_minimus,piriformis,obturator_internus"},
+        {"quadratus_femoris", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Laterally rotates and stabilises the hip", "sacroiliac and hip joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 12% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,gluteus_minimus,piriformis,obturator_internus"},
+        {"biceps_brachii", MuscleCompartment::AnteriorArm, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Flexes the elbow and supinates the forearm as the distal belly", "glenohumeral, humeroulnar and proximal radioulnar joints", "Fusiform belly shortens up to 54% peak profile; proximal 6% / distal 22% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "brachialis,biceps_long_head,biceps_short_head,coracobrachialis"},
+        {"brachialis", MuscleCompartment::AnteriorArm, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the elbow independent of forearm rotation", "glenohumeral, humeroulnar and proximal radioulnar joints", "Fusiform belly shortens up to 58% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "biceps_brachii,biceps_long_head,biceps_short_head,coracobrachialis"},
+        {"triceps_long_head", MuscleCompartment::PosteriorArm, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Extends the elbow and extends the shoulder from the infraglenoid tubercle", "glenohumeral, humeroulnar and humeroradial joints", "Fusiform belly shortens up to 52% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "triceps_lateral_head,triceps_medial_head,anconeus"},
+        {"triceps_lateral_head", MuscleCompartment::PosteriorArm, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Extends the elbow from the lateral humeral shaft", "glenohumeral, humeroulnar and humeroradial joints", "Unipennate belly shortens up to 50% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "triceps_long_head,triceps_medial_head,anconeus"},
+        {"triceps_medial_head", MuscleCompartment::PosteriorArm, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Extends the elbow as the deep medial triceps head", "glenohumeral, humeroulnar and humeroradial joints", "Unipennate belly shortens up to 56% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "triceps_long_head,triceps_lateral_head,anconeus"},
+        {"anconeus", MuscleCompartment::PosteriorArm, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Assists elbow extension and stabilises the ulna", "glenohumeral, humeroulnar and humeroradial joints", "Fusiform belly shortens up to 48% peak profile; proximal 12% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "triceps_long_head,triceps_lateral_head,triceps_medial_head"},
+        {"forearm_flexor_carpi_radialis", MuscleCompartment::AnteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes and abducts the wrist", "elbow, proximal/distal radioulnar and wrist joints", "Fusiform belly shortens up to 58% peak profile; proximal 14% / distal 28% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_carpi_ulnaris,forearm_flexor_digitorum_superficialis,pronator_teres,palmaris_longus"},
+        {"forearm_flexor_carpi_ulnaris", MuscleCompartment::AnteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes and adducts the wrist", "elbow, proximal/distal radioulnar and wrist joints", "ParallelStrap belly shortens up to 52% peak profile; proximal 14% / distal 30% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_carpi_radialis,forearm_flexor_digitorum_superficialis,pronator_teres,palmaris_longus"},
+        {"forearm_flexor_digitorum_superficialis", MuscleCompartment::AnteriorForearmSuperficial, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Flexes the proximal interphalangeal joints and wrist", "elbow, proximal/distal radioulnar and wrist joints", "ParallelStrap belly shortens up to 46% peak profile; proximal 14% / distal 32% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_carpi_radialis,forearm_flexor_carpi_ulnaris,pronator_teres,palmaris_longus"},
+        {"forearm_extensor_carpi_radialis", MuscleCompartment::PosteriorForearmDeep, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Assists wrist extension as the deep radial extensor slip", "elbow, radioulnar, wrist and carpometacarpal joints", "ParallelStrap belly shortens up to 42% peak profile; proximal 16% / distal 36% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_pollicis_longus,forearm_extensor_pollicis_brevis,supinator,extensor_indicis"},
+        {"forearm_extensor_digitorum", MuscleCompartment::PosteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the medial four fingers and wrist", "elbow, radioulnar and wrist joints", "Unipennate belly shortens up to 50% peak profile; proximal 14% / distal 32% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_carpi_ulnaris,forearm_extensor_carpi_radialis_longus,forearm_extensor_carpi_radialis_brevis,forearm_extensor_digiti_minimi"},
+        {"forearm_extensor_carpi_ulnaris", MuscleCompartment::PosteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends and adducts the wrist", "elbow, radioulnar and wrist joints", "ParallelStrap belly shortens up to 46% peak profile; proximal 14% / distal 32% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_digitorum,forearm_extensor_carpi_radialis_longus,forearm_extensor_carpi_radialis_brevis,forearm_extensor_digiti_minimi"},
+        {"brachioradialis", MuscleCompartment::LateralForearm, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the elbow in the mid-prone position", "humeroradial, humeroulnar and radioulnar joints", "Fusiform belly shortens up to 50% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "diaphragm"},
+        {"tensor_fasciae_latae", MuscleCompartment::Gluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Tenses the iliotibial tract and assists hip flexion and abduction", "sacroiliac, hip and knee (iliotibial) joints", "ParallelStrap belly shortens up to 34% peak profile; proximal 10% / distal 24% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "gluteus_maximus"},
+        {"rectus_femoris", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the knee and flexes the hip", "hip and knee joints", "Bipennate belly shortens up to 52% peak profile; proximal 10% / distal 20% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "vastus_lateralis,vastus_medialis,vastus_intermedius,sartorius"},
+        {"vastus_lateralis", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the knee from the lateral femoral shaft", "hip and knee joints", "Multipennate belly shortens up to 56% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "rectus_femoris,vastus_medialis,vastus_intermedius,sartorius"},
+        {"vastus_medialis", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the knee and stabilises the patella medially", "hip and knee joints", "Multipennate belly shortens up to 64% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "rectus_femoris,vastus_lateralis,vastus_intermedius,sartorius"},
+        {"vastus_intermedius", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the knee deep to rectus femoris", "hip and knee joints", "Unipennate belly shortens up to 54% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "rectus_femoris,vastus_lateralis,vastus_medialis,sartorius"},
+        {"biceps_femoris", MuscleCompartment::PosteriorThigh, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Flexes the knee and laterally rotates the flexed leg", "hip and knee joints", "Fusiform belly shortens up to 48% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "semitendinosus,semimembranosus,biceps_femoris_long_head,biceps_femoris_short_head"},
+        {"semitendinosus", MuscleCompartment::PosteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the hip and flexes the knee; medially rotates the leg", "hip and knee joints", "Fusiform belly shortens up to 44% peak profile; proximal 10% / distal 24% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "biceps_femoris,semimembranosus,biceps_femoris_long_head,biceps_femoris_short_head"},
+        {"semimembranosus", MuscleCompartment::PosteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the hip and flexes the knee; stabilises the medial knee", "hip and knee joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "biceps_femoris,semitendinosus,biceps_femoris_long_head,biceps_femoris_short_head"},
+        {"adductor_longus", MuscleCompartment::MedialThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Adducts and flexes the hip", "hip and knee joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "adductor_magnus,adductor_brevis,gracilis,pectineus"},
+        {"adductor_magnus", MuscleCompartment::MedialThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Adducts the hip and extends the thigh posteriorly", "hip and knee joints", "Convergent belly shortens up to 50% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "adductor_longus,adductor_brevis,gracilis,pectineus"},
+        {"adductor_brevis", MuscleCompartment::MedialThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Adducts the hip from the deep medial thigh", "hip and knee joints", "Convergent belly shortens up to 48% peak profile; proximal 12% / distal 16% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "adductor_longus,adductor_magnus,gracilis,pectineus"},
+        {"sartorius", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Flexes, abducts and laterally rotates the hip; flexes the knee", "hip and knee joints", "ParallelStrap belly shortens up to 42% peak profile; proximal 8% / distal 16% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "rectus_femoris,vastus_lateralis,vastus_medialis,vastus_intermedius"},
+        {"gracilis", MuscleCompartment::MedialThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Adducts the hip and flexes the knee", "hip and knee joints", "ParallelStrap belly shortens up to 42% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "adductor_longus,adductor_magnus,adductor_brevis,pectineus"},
+        {"tibialis_anterior", MuscleCompartment::AnteriorLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Dorsiflexes the ankle and inverts the foot", "knee, ankle and subtalar joints", "Fusiform belly shortens up to 50% peak profile; proximal 10% / distal 32% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "extensor_digitorum_longus,extensor_hallucis_longus"},
+        {"tibialis_posterior", MuscleCompartment::DeepPosteriorLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Plantarflexes and inverts the foot; supports the medial arch", "knee, ankle, subtalar and tarsometatarsal joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 32% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "flexor_digitorum_longus,flexor_hallucis_longus"},
+        {"gastrocnemius_medialis", MuscleCompartment::SuperficialPosteriorLeg, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Plantarflexes the ankle and flexes the knee from the medial head", "knee, ankle and subtalar joints", "Bipennate belly shortens up to 54% peak profile; proximal 10% / distal 28% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "gastrocnemius_lateralis,soleus,plantaris"},
+        {"gastrocnemius_lateralis", MuscleCompartment::SuperficialPosteriorLeg, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Plantarflexes the ankle and flexes the knee from the lateral head", "knee, ankle and subtalar joints", "Bipennate belly shortens up to 52% peak profile; proximal 10% / distal 28% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "gastrocnemius_medialis,soleus,plantaris"},
+        {"soleus", MuscleCompartment::SuperficialPosteriorLeg, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Plantarflexes the ankle in standing and walking", "knee, ankle and subtalar joints", "Multipennate belly shortens up to 50% peak profile; proximal 10% / distal 30% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "gastrocnemius_medialis,gastrocnemius_lateralis,plantaris"},
+        {"peroneus_longus", MuscleCompartment::LateralLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Plantarflexes and everts the foot; supports the transverse arch", "proximal/distal tibiofibular, ankle and subtalar joints", "ParallelStrap belly shortens up to 40% peak profile; proximal 10% / distal 40% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "peroneus_brevis"},
+        {"peroneus_brevis", MuscleCompartment::LateralLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Everts and weakly plantarflexes the foot", "proximal/distal tibiofibular, ankle and subtalar joints", "ParallelStrap belly shortens up to 44% peak profile; proximal 10% / distal 34% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "peroneus_longus"},
+        {"biceps_long_head", MuscleCompartment::AnteriorArm, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Flexes the elbow and supinates the forearm; stabilises the humeral head", "glenohumeral, humeroulnar and proximal radioulnar joints", "Fusiform belly shortens up to 54% peak profile; proximal 12% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "biceps_brachii,brachialis,biceps_short_head,coracobrachialis"},
+        {"biceps_short_head", MuscleCompartment::AnteriorArm, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Flexes the elbow and supinates the forearm from the coracoid", "glenohumeral, humeroulnar and proximal radioulnar joints", "Fusiform belly shortens up to 52% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "biceps_brachii,brachialis,biceps_long_head,coracobrachialis"},
+        {"coracobrachialis", MuscleCompartment::AnteriorArm, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes and adducts the humerus", "glenohumeral, humeroulnar and proximal radioulnar joints", "Fusiform belly shortens up to 50% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "biceps_brachii,brachialis,biceps_long_head,biceps_short_head"},
+        {"teres_major", MuscleCompartment::Shoulder, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Medially rotates, adducts and extends the humerus", "glenohumeral and scapulothoracic articulations", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "deltoid_anterior,deltoid_lateral,deltoid_posterior"},
+        {"teres_minor", MuscleCompartment::RotatorCuff, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Laterally rotates and weakly adducts the humerus", "glenohumeral joint", "Convergent belly shortens up to 50% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "infraspinatus,supraspinatus,subscapularis"},
+        {"infraspinatus", MuscleCompartment::RotatorCuff, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Laterally rotates the humerus and stabilises the glenohumeral joint", "glenohumeral joint", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "teres_minor,supraspinatus,subscapularis"},
+        {"supraspinatus", MuscleCompartment::RotatorCuff, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Initiates shoulder abduction and compresses the humeral head", "glenohumeral joint", "Convergent belly shortens up to 46% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "teres_minor,infraspinatus,subscapularis"},
+        {"subscapularis", MuscleCompartment::RotatorCuff, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Medially rotates the humerus and stabilises the anterior shoulder", "glenohumeral joint", "Multipennate belly shortens up to 48% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 30% aponeurotic cover; origin/insertion frames blend along route", "teres_minor,infraspinatus,supraspinatus"},
+        {"rhomboid_major", MuscleCompartment::IntermediateBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Retracts and downwardly rotates the scapula", "scapulothoracic and costovertebral joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "rhomboids,rhomboid_minor,serratus_posterior_superior,serratus_posterior_inferior"},
+        {"rhomboid_minor", MuscleCompartment::IntermediateBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Elevates and retracts the superior scapula", "scapulothoracic and costovertebral joints", "ParallelStrap belly shortens up to 48% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "rhomboids,rhomboid_major,serratus_posterior_superior,serratus_posterior_inferior"},
+        {"multifidus", MuscleCompartment::DeepBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Segmental extension and rotational stability of the vertebrae", "intervertebral, costovertebral and sacroiliac joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 12% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "erector_spinae,iliocostalis,longissimus,spinalis"},
+        {"quadratus_lumborum", MuscleCompartment::PosteriorAbdominal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Fixes the twelfth rib and laterally flexes the lumbar spine", "lumbar spine, sacroiliac and hip joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "psoas_major,iliacus"},
+        {"pectoralis_major_clavicular", MuscleCompartment::Pectoral, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Flexes and adducts the humerus from the clavicular head", "glenohumeral and sternoclavicular joints", "Convergent belly shortens up to 52% peak profile; proximal 8% / distal 8% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "pectoralis_major,pectoralis_minor,pectoralis_major_sternocostal,pectoralis_major_abdominal"},
+        {"pectoralis_major_sternocostal", MuscleCompartment::Pectoral, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Adducts and medially rotates the humerus from the sternocostal head", "glenohumeral and sternoclavicular joints", "Convergent belly shortens up to 60% peak profile; proximal 8% / distal 8% tendon zones stay bone-fixed; 45% aponeurotic cover; origin/insertion frames blend along route", "pectoralis_major,pectoralis_minor,pectoralis_major_clavicular,pectoralis_major_abdominal"},
+        {"pectoralis_major_abdominal", MuscleCompartment::Pectoral, MuscleAttachmentType::Mixed, MuscleAttachmentType::Tendon, "Draws the humerus inferomedially from the costal margin", "glenohumeral and sternoclavicular joints", "Convergent belly shortens up to 66% peak profile; proximal 10% / distal 8% tendon zones stay bone-fixed; 30% aponeurotic cover; origin/insertion frames blend along route", "pectoralis_major,pectoralis_minor,pectoralis_major_clavicular,pectoralis_major_sternocostal"},
+        {"pronator_teres", MuscleCompartment::AnteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Pronates the forearm and assists elbow flexion", "elbow, proximal/distal radioulnar and wrist joints", "Fusiform belly shortens up to 44% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_carpi_radialis,forearm_flexor_carpi_ulnaris,forearm_flexor_digitorum_superficialis,palmaris_longus"},
+        {"palmaris_longus", MuscleCompartment::AnteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Tenses the palmar aponeurosis and assists wrist flexion", "elbow, proximal/distal radioulnar and wrist joints", "ParallelStrap belly shortens up to 40% peak profile; proximal 14% / distal 42% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_carpi_radialis,forearm_flexor_carpi_ulnaris,forearm_flexor_digitorum_superficialis,pronator_teres"},
+        {"forearm_flexor_digitorum_profundus", MuscleCompartment::AnteriorForearmDeep, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Flexes the distal interphalangeal joints and wrist", "elbow, radioulnar and wrist joints", "ParallelStrap belly shortens up to 46% peak profile; proximal 14% / distal 34% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_pollicis_longus,pronator_quadratus"},
+        {"forearm_flexor_pollicis_longus", MuscleCompartment::AnteriorForearmDeep, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the thumb interphalangeal joint and wrist", "elbow, radioulnar and wrist joints", "Fusiform belly shortens up to 42% peak profile; proximal 14% / distal 36% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_digitorum_profundus,pronator_quadratus"},
+        {"forearm_extensor_carpi_radialis_longus", MuscleCompartment::PosteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends and abducts the wrist", "elbow, radioulnar and wrist joints", "Fusiform belly shortens up to 48% peak profile; proximal 14% / distal 30% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_digitorum,forearm_extensor_carpi_ulnaris,forearm_extensor_carpi_radialis_brevis,forearm_extensor_digiti_minimi"},
+        {"forearm_extensor_carpi_radialis_brevis", MuscleCompartment::PosteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends and abducts the wrist from the proximal forearm", "elbow, radioulnar and wrist joints", "Fusiform belly shortens up to 52% peak profile; proximal 14% / distal 30% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_digitorum,forearm_extensor_carpi_ulnaris,forearm_extensor_carpi_radialis_longus,forearm_extensor_digiti_minimi"},
+        {"forearm_extensor_digiti_minimi", MuscleCompartment::PosteriorForearmSuperficial, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the little finger and assists wrist extension", "elbow, radioulnar and wrist joints", "ParallelStrap belly shortens up to 42% peak profile; proximal 14% / distal 34% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_digitorum,forearm_extensor_carpi_ulnaris,forearm_extensor_carpi_radialis_longus,forearm_extensor_carpi_radialis_brevis"},
+        {"forearm_extensor_pollicis_longus", MuscleCompartment::PosteriorForearmDeep, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends and abducts the thumb", "elbow, radioulnar, wrist and carpometacarpal joints", "Unipennate belly shortens up to 40% peak profile; proximal 14% / distal 36% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_carpi_radialis,forearm_extensor_pollicis_brevis,supinator,extensor_indicis"},
+        {"forearm_extensor_pollicis_brevis", MuscleCompartment::PosteriorForearmDeep, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the thumb metacarpophalangeal joint", "elbow, radioulnar, wrist and carpometacarpal joints", "Unipennate belly shortens up to 44% peak profile; proximal 14% / distal 34% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_carpi_radialis,forearm_extensor_pollicis_longus,supinator,extensor_indicis"},
+        {"supinator", MuscleCompartment::PosteriorForearmDeep, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Supinates the forearm", "elbow, radioulnar, wrist and carpometacarpal joints", "Convergent belly shortens up to 45% peak profile; proximal 12% / distal 14% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_carpi_radialis,forearm_extensor_pollicis_longus,forearm_extensor_pollicis_brevis,extensor_indicis"},
+        {"pronator_quadratus", MuscleCompartment::AnteriorForearmDeep, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Pronates the forearm distally", "elbow, radioulnar and wrist joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 14% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_flexor_digitorum_profundus,forearm_flexor_pollicis_longus"},
+        {"iliopsoas", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Flexes the hip as the common distal iliopsoas tendon", "hip and knee joints", "Fusiform belly shortens up to 52% peak profile; proximal 12% / distal 8% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "rectus_femoris,vastus_lateralis,vastus_medialis,vastus_intermedius"},
+        {"pectineus", MuscleCompartment::MedialThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Flexes and adducts the hip", "hip and knee joints", "Convergent belly shortens up to 48% peak profile; proximal 12% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "adductor_longus,adductor_magnus,adductor_brevis,gracilis"},
+        {"extensor_digitorum_longus", MuscleCompartment::AnteriorLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the lateral four toes and dorsiflexes the ankle", "knee, ankle and subtalar joints", "Unipennate belly shortens up to 46% peak profile; proximal 10% / distal 34% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "tibialis_anterior,extensor_hallucis_longus"},
+        {"extensor_hallucis_longus", MuscleCompartment::AnteriorLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the hallux and dorsiflexes the ankle", "knee, ankle and subtalar joints", "Fusiform belly shortens up to 44% peak profile; proximal 10% / distal 36% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "tibialis_anterior,extensor_digitorum_longus"},
+        {"flexor_digitorum_longus", MuscleCompartment::DeepPosteriorLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the lateral four toes and plantarflexes the ankle", "knee, ankle, subtalar and tarsometatarsal joints", "Unipennate belly shortens up to 46% peak profile; proximal 12% / distal 36% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "tibialis_posterior,flexor_hallucis_longus"},
+        {"flexor_hallucis_longus", MuscleCompartment::DeepPosteriorLeg, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the hallux and supports the medial longitudinal arch", "knee, ankle, subtalar and tarsometatarsal joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 38% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "tibialis_posterior,flexor_digitorum_longus"},
+        {"frontalis", MuscleCompartment::Scalp, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Elevates the eyebrows and wrinkles the forehead", "cranial vault (loose areolar plane)", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "occipitalis"},
+        {"temporalis", MuscleCompartment::Mastication, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates and retracts the mandible", "temporomandibular joint", "Convergent belly shortens up to 46% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 30% aponeurotic cover; origin/insertion frames blend along route", "masseter,pterygoideus_medialis,pterygoideus_lateralis"},
+        {"orbicularis_oculi", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Closes the eyelids", "facial skeleton and modiolus / orbital margin", "Circular belly shortens up to 50% peak profile; proximal 6% / distal 6% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "zygomaticus_major,zygomaticus_minor,risorius,buccinator"},
+        {"zygomaticus_major", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the oral commissure in smiling", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_minor,risorius,buccinator"},
+        {"zygomaticus_minor", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the upper lip", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,risorius,buccinator"},
+        {"risorius", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Retracts the oral commissure", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,buccinator"},
+        {"buccinator", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Compresses the cheek against the teeth", "facial skeleton and modiolus / orbital margin", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 30% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"masseter", MuscleCompartment::Mastication, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the mandible during chewing", "temporomandibular joint", "Multipennate belly shortens up to 52% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "temporalis,pterygoideus_medialis,pterygoideus_lateralis"},
+        {"orbicularis_oris", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Closes, protrudes and rounds the lips", "facial skeleton and modiolus / orbital margin", "Sphincter belly shortens up to 50% peak profile; proximal 6% / distal 6% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"mentalis", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates and protrudes the lower lip", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"depressor_anguli_oris", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Depresses the oral commissure", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"nasalis", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Compresses and flares the nasal aperture", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 8% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"sternocleidomastoid", MuscleCompartment::LateralNeck, MuscleAttachmentType::Mixed, MuscleAttachmentType::Mixed, "Rotates and flexes the head; accessory inspiration", "cervical spine and first/second ribs", "ParallelStrap belly shortens up to 46% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "scalenus_anterior,scalenus_medius,scalenus_posterior"},
+        {"platysma", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Tenses the neck skin and depresses the lower lip", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 44% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"corrugator_supercilii", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Furrows the brow and draws it medially", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 50% peak profile; proximal 6% / distal 8% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"levator_labii_superioris", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the upper lip", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"levator_labii_superioris_alaeque_nasi", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the upper lip and dilates the nostril", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"levator_anguli_oris", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the oral commissure", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"depressor_labii_inferioris", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Depresses and everts the lower lip", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"occipitalis", MuscleCompartment::Scalp, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Retracts the galea aponeurotica and moves the scalp", "cranial vault (loose areolar plane)", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "frontalis"},
+        {"pterygoideus_medialis", MuscleCompartment::Mastication, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the mandible and assists grinding", "temporomandibular joint", "Unipennate belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "temporalis,masseter,pterygoideus_lateralis"},
+        {"pterygoideus_lateralis", MuscleCompartment::Mastication, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Protrudes and opens the mandible", "temporomandibular joint", "Unipennate belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 5% aponeurotic cover; origin/insertion frames blend along route", "temporalis,masseter,pterygoideus_medialis"},
+        {"scalenus_anterior", MuscleCompartment::LateralNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Elevates the first rib and flexes the neck", "cervical spine and first/second ribs", "ParallelStrap belly shortens up to 46% peak profile; proximal 8% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "sternocleidomastoid,scalenus_medius,scalenus_posterior"},
+        {"scalenus_medius", MuscleCompartment::LateralNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Elevates the first rib and laterally flexes the neck", "cervical spine and first/second ribs", "ParallelStrap belly shortens up to 47% peak profile; proximal 8% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "sternocleidomastoid,scalenus_anterior,scalenus_posterior"},
+        {"scalenus_posterior", MuscleCompartment::LateralNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Elevates the second rib and laterally flexes the neck", "cervical spine and first/second ribs", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "sternocleidomastoid,scalenus_anterior,scalenus_medius"},
+        {"longus_capitis", MuscleCompartment::AnteriorNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the head and upper cervical spine", "cervical spine and atlanto-occipital joint", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "longus_colli"},
+        {"longus_colli", MuscleCompartment::AnteriorNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes and stabilises the cervical spine", "cervical spine and atlanto-occipital joint", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "longus_capitis"},
+        {"splenius_capitis", MuscleCompartment::PosteriorNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends and rotates the head", "cervicothoracic spine and occiput", "Convergent belly shortens up to 52% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "splenius_cervicis,levator_scapulae"},
+        {"splenius_cervicis", MuscleCompartment::PosteriorNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends and rotates the cervical spine", "cervicothoracic spine and occiput", "Convergent belly shortens up to 52% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 8% aponeurotic cover; origin/insertion frames blend along route", "splenius_capitis,levator_scapulae"},
+        {"levator_scapulae", MuscleCompartment::PosteriorNeck, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Elevates and downwardly rotates the scapula", "cervicothoracic spine and occiput", "Convergent belly shortens up to 50% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "splenius_capitis,splenius_cervicis"},
+        {"digastricus", MuscleCompartment::Suprahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the hyoid and assists jaw opening", "mandible, hyoid and temporal bone", "ParallelStrap belly shortens up to 46% peak profile; proximal 18% / distal 22% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "mylohyoideus,geniohyoideus,stylohyoideus"},
+        {"mylohyoideus", MuscleCompartment::Suprahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the floor of the mouth and hyoid", "mandible, hyoid and temporal bone", "Convergent belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 30% aponeurotic cover; origin/insertion frames blend along route", "digastricus,geniohyoideus,stylohyoideus"},
+        {"geniohyoideus", MuscleCompartment::Suprahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates and protracts the hyoid", "mandible, hyoid and temporal bone", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "digastricus,mylohyoideus,stylohyoideus"},
+        {"stylohyoideus", MuscleCompartment::Suprahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates and retracts the hyoid", "mandible, hyoid and temporal bone", "ParallelStrap belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "digastricus,mylohyoideus,geniohyoideus"},
+        {"sternohyoideus", MuscleCompartment::Infrahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Depresses the hyoid after swallowing", "hyoid, thyroid/cricoid cartilage and sternum", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "omohyoideus,sternothyroideus,thyrohyoideus"},
+        {"omohyoideus", MuscleCompartment::Infrahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Depresses and steadies the hyoid", "hyoid, thyroid/cricoid cartilage and sternum", "ParallelStrap belly shortens up to 46% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "sternohyoideus,sternothyroideus,thyrohyoideus"},
+        {"sternothyroideus", MuscleCompartment::Infrahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Depresses the larynx and hyoid", "hyoid, thyroid/cricoid cartilage and sternum", "ParallelStrap belly shortens up to 48% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "sternohyoideus,omohyoideus,thyrohyoideus"},
+        {"thyrohyoideus", MuscleCompartment::Infrahyoid, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Elevates the larynx or depresses the hyoid", "hyoid, thyroid/cricoid cartilage and sternum", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "sternohyoideus,omohyoideus,sternothyroideus"},
+        {"subclavius", MuscleCompartment::ThoracicWall, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::Tendon, "Depresses and stabilises the clavicle", "costovertebral and sternocostal joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "serratus_anterior,intercostales_externi,intercostales_interni,transversus_thoracis"},
+        {"transversus_thoracis", MuscleCompartment::ThoracicWall, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::Tendon, "Depresses the costal cartilages during expiration", "costovertebral and sternocostal joints", "Convergent belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 35% aponeurotic cover; origin/insertion frames blend along route", "serratus_anterior,intercostales_externi,intercostales_interni,subclavius"},
+        {"iliocostalis", MuscleCompartment::DeepBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Extends and laterally flexes the spine from the iliac crest to the ribs", "intervertebral, costovertebral and sacroiliac joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "erector_spinae,multifidus,longissimus,spinalis"},
+        {"longissimus", MuscleCompartment::DeepBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Extends and laterally flexes the spine as the intermediate erector column", "intervertebral, costovertebral and sacroiliac joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "erector_spinae,multifidus,iliocostalis,spinalis"},
+        {"spinalis", MuscleCompartment::DeepBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Extends the thoracic spine close to the spinous processes", "intervertebral, costovertebral and sacroiliac joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 8% aponeurotic cover; origin/insertion frames blend along route", "erector_spinae,multifidus,iliocostalis,longissimus"},
+        {"rotatores", MuscleCompartment::DeepBack, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Fine segmental vertebral rotation and proprioceptive stabilisation", "intervertebral, costovertebral and sacroiliac joints", "ParallelStrap belly shortens up to 45% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "erector_spinae,multifidus,iliocostalis,longissimus"},
+        {"serratus_posterior_superior", MuscleCompartment::IntermediateBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::Tendon, "Elevates the upper ribs during inspiration", "scapulothoracic and costovertebral joints", "Convergent belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 22% aponeurotic cover; origin/insertion frames blend along route", "rhomboids,rhomboid_major,rhomboid_minor,serratus_posterior_inferior"},
+        {"serratus_posterior_inferior", MuscleCompartment::IntermediateBack, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::Tendon, "Depresses the lower ribs during expiration", "scapulothoracic and costovertebral joints", "Convergent belly shortens up to 48% peak profile; proximal 8% / distal 10% tendon zones stay bone-fixed; 22% aponeurotic cover; origin/insertion frames blend along route", "rhomboids,rhomboid_major,rhomboid_minor,serratus_posterior_superior"},
+        {"extensor_indicis", MuscleCompartment::PosteriorForearmDeep, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Extends the index finger independently", "elbow, radioulnar, wrist and carpometacarpal joints", "ParallelStrap belly shortens up to 42% peak profile; proximal 14% / distal 34% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_carpi_radialis,forearm_extensor_pollicis_longus,forearm_extensor_pollicis_brevis,supinator"},
+        {"abductor_pollicis_longus", MuscleCompartment::PosteriorForearmDeep, MuscleAttachmentType::Tendon, MuscleAttachmentType::DirectMuscular, "Abducts and extends the thumb at the carpometacarpal joint", "elbow, radioulnar, wrist and carpometacarpal joints", "Unipennate belly shortens up to 42% peak profile; proximal 14% / distal 34% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "forearm_extensor_carpi_radialis,forearm_extensor_pollicis_longus,forearm_extensor_pollicis_brevis,supinator"},
+        {"abductor_pollicis_brevis", MuscleCompartment::Thenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Abducts the thumb at the carpometacarpal joint", "carpometacarpal and metacarpophalangeal joints of the thumb", "Fusiform belly shortens up to 52% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "flexor_pollicis_brevis,opponens_pollicis,adductor_pollicis"},
+        {"flexor_pollicis_brevis", MuscleCompartment::Thenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the thumb metacarpophalangeal joint", "carpometacarpal and metacarpophalangeal joints of the thumb", "Fusiform belly shortens up to 52% peak profile; proximal 12% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_pollicis_brevis,opponens_pollicis,adductor_pollicis"},
+        {"opponens_pollicis", MuscleCompartment::Thenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Opposes the thumb across the palm", "carpometacarpal and metacarpophalangeal joints of the thumb", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_pollicis_brevis,flexor_pollicis_brevis,adductor_pollicis"},
+        {"adductor_pollicis", MuscleCompartment::Thenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Adducts the thumb toward the index finger", "carpometacarpal and metacarpophalangeal joints of the thumb", "Convergent belly shortens up to 50% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "abductor_pollicis_brevis,flexor_pollicis_brevis,opponens_pollicis"},
+        {"abductor_digiti_minimi", MuscleCompartment::Hypothenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Abducts the little finger", "carpometacarpal and metacarpophalangeal joints of the fifth digit", "Fusiform belly shortens up to 52% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "flexor_digiti_minimi_brevis,opponens_digiti_minimi"},
+        {"flexor_digiti_minimi_brevis", MuscleCompartment::Hypothenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the little finger at the metacarpophalangeal joint", "carpometacarpal and metacarpophalangeal joints of the fifth digit", "Fusiform belly shortens up to 52% peak profile; proximal 12% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_digiti_minimi,opponens_digiti_minimi"},
+        {"opponens_digiti_minimi", MuscleCompartment::Hypothenar, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Opposes the little finger toward the thumb", "carpometacarpal and metacarpophalangeal joints of the fifth digit", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_digiti_minimi,flexor_digiti_minimi_brevis"},
+        {"lumbrical_1", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the index MCP and extends the IP joints", "metacarpophalangeal and interphalangeal joints", "Fusiform belly shortens up to 45% peak profile; proximal 10% / distal 20% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_2,lumbrical_3,lumbrical_4,dorsal_interossei_1"},
+        {"lumbrical_2", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the middle MCP and extends the IP joints", "metacarpophalangeal and interphalangeal joints", "Fusiform belly shortens up to 45% peak profile; proximal 10% / distal 20% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_3,lumbrical_4,dorsal_interossei_1"},
+        {"lumbrical_3", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the ring MCP and extends the IP joints", "metacarpophalangeal and interphalangeal joints", "Fusiform belly shortens up to 45% peak profile; proximal 10% / distal 20% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_4,dorsal_interossei_1"},
+        {"lumbrical_4", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the little MCP and extends the IP joints", "metacarpophalangeal and interphalangeal joints", "Fusiform belly shortens up to 45% peak profile; proximal 10% / distal 20% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,dorsal_interossei_1"},
+        {"dorsal_interossei_1", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Abducts and stabilises the index finger", "metacarpophalangeal and interphalangeal joints", "Bipennate belly shortens up to 50% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"dorsal_interossei_2", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Abducts the middle finger", "metacarpophalangeal and interphalangeal joints", "Bipennate belly shortens up to 50% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"dorsal_interossei_3", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Abducts the ring finger", "metacarpophalangeal and interphalangeal joints", "Bipennate belly shortens up to 50% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"dorsal_interossei_4", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Abducts the little finger", "metacarpophalangeal and interphalangeal joints", "Bipennate belly shortens up to 50% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"palmar_interossei_1", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Adducts the index finger toward the middle finger", "metacarpophalangeal and interphalangeal joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"palmar_interossei_2", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Adducts the ring finger toward the middle finger", "metacarpophalangeal and interphalangeal joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"palmar_interossei_3", MuscleCompartment::IntrinsicHand, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Adducts the little finger toward the ring finger", "metacarpophalangeal and interphalangeal joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "lumbrical_1,lumbrical_2,lumbrical_3,lumbrical_4"},
+        {"pyramidalis", MuscleCompartment::AnteriorAbdominal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Tenses the linea alba and assists lower abdominal flexion", "thoracolumbar spine, pelvic ring and pubic symphysis", "ParallelStrap belly shortens up to 42% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "rectus_abdominis"},
+        {"psoas_major", MuscleCompartment::PosteriorAbdominal, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Flexes the hip and stabilises the lumbar spine", "lumbar spine, sacroiliac and hip joints", "Fusiform belly shortens up to 52% peak profile; proximal 8% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "quadratus_lumborum,iliacus"},
+        {"iliacus", MuscleCompartment::PosteriorAbdominal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Flexes the hip from the iliac fossa", "lumbar spine, sacroiliac and hip joints", "Convergent belly shortens up to 50% peak profile; proximal 8% / distal 12% tendon zones stay bone-fixed; 20% aponeurotic cover; origin/insertion frames blend along route", "quadratus_lumborum,psoas_major"},
+        {"gemellus_superior", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Laterally rotates the hip alongside obturator internus", "sacroiliac and hip joints", "ParallelStrap belly shortens up to 48% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,gluteus_minimus,piriformis,obturator_internus"},
+        {"gemellus_inferior", MuscleCompartment::DeepGluteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Laterally rotates the hip alongside obturator internus", "sacroiliac and hip joints", "ParallelStrap belly shortens up to 48% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "gluteus_medius,gluteus_minimus,piriformis,obturator_internus"},
+        {"biceps_femoris_long_head", MuscleCompartment::PosteriorThigh, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Extends the hip and flexes the knee from the ischial tuberosity", "hip and knee joints", "Fusiform belly shortens up to 48% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 8% aponeurotic cover; origin/insertion frames blend along route", "biceps_femoris,semitendinosus,semimembranosus,biceps_femoris_short_head"},
+        {"biceps_femoris_short_head", MuscleCompartment::PosteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the knee from the distal femoral shaft", "hip and knee joints", "Fusiform belly shortens up to 52% peak profile; proximal 10% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "biceps_femoris,semitendinosus,semimembranosus,biceps_femoris_long_head"},
+        {"popliteus", MuscleCompartment::Popliteal, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Unlocks the knee by laterally rotating the femur on the tibia", "knee and proximal tibiofibular joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 25% aponeurotic cover; origin/insertion frames blend along route", "diaphragm"},
+        {"articularis_genus", MuscleCompartment::AnteriorThigh, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Retracts the suprapatellar bursa during knee extension", "hip and knee joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 14% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "rectus_femoris,vastus_lateralis,vastus_medialis,vastus_intermedius"},
+        {"plantaris", MuscleCompartment::SuperficialPosteriorLeg, MuscleAttachmentType::Tendon, MuscleAttachmentType::Tendon, "Weakly assists plantarflexion and knee flexion", "knee, ankle and subtalar joints", "Fusiform belly shortens up to 40% peak profile; proximal 12% / distal 46% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "gastrocnemius_medialis,gastrocnemius_lateralis,soleus"},
+        {"extensor_digitorum_brevis", MuscleCompartment::DorsalFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the lateral four toes", "subtalar, midtarsal and metatarsophalangeal joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "extensor_hallucis_brevis"},
+        {"extensor_hallucis_brevis", MuscleCompartment::DorsalFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Extends the hallux", "subtalar, midtarsal and metatarsophalangeal joints", "ParallelStrap belly shortens up to 50% peak profile; proximal 8% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "extensor_digitorum_brevis"},
+        {"abductor_hallucis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Abducts and flexes the hallux", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Fusiform belly shortens up to 50% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae,lumbricals_pedis"},
+        {"flexor_digitorum_brevis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the lateral four toes", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Fusiform belly shortens up to 48% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,abductor_digiti_minimi_pedis,quadratus_plantae,lumbricals_pedis"},
+        {"abductor_digiti_minimi_pedis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Abducts and flexes the fifth toe", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Fusiform belly shortens up to 50% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,quadratus_plantae,lumbricals_pedis"},
+        {"quadratus_plantae", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Straightens the oblique pull of flexor digitorum longus", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 15% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,lumbricals_pedis"},
+        {"lumbricals_pedis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flex metatarsophalangeal and extend interphalangeal joints of the toes", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Fusiform belly shortens up to 45% peak profile; proximal 10% / distal 20% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
+        {"flexor_hallucis_brevis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Flexes the hallux at the metatarsophalangeal joint", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Fusiform belly shortens up to 50% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
+        {"adductor_hallucis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Adducts the hallux across the forefoot", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
+        {"flexor_digiti_minimi_brevis_pedis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Flexes the fifth toe", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Fusiform belly shortens up to 50% peak profile; proximal 10% / distal 16% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
+        {"plantar_interossei", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Adduct and stabilise the toes", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Unipennate belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
+        {"dorsal_interossei_pedis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Abduct and stabilise the toes", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Bipennate belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
+        {"diaphragm", MuscleCompartment::Respiration, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Descends on inspiration to enlarge the thoracic cavity", "costovertebral, sternocostal and sternoclavicular joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 45% aponeurotic cover; origin/insertion frames blend along route", "intercostales_interni,transversus_thoracis"},
+        {"procerus", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Wrinkles the bridge of the nose", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 50% peak profile; proximal 6% / distal 8% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+    };
+    return specs;
+}
+
+const MuscleAnatomySpec* findAnatomySpec(const std::string& base) {
+    for (const MuscleAnatomySpec& spec : anatomySpecs()) {
+        if (base == spec.id) return &spec;
+    }
+    return nullptr;
+}
+
+std::vector<std::string> splitCsv(const char* text) {
+    std::vector<std::string> out;
+    if (!text) return out;
+    std::string current;
+    for (const char* p = text; *p; ++p) {
+        if (*p == ',') {
+            if (!current.empty()) out.push_back(current);
+            current.clear();
+        } else {
+            current.push_back(*p);
+        }
+    }
+    if (!current.empty()) out.push_back(current);
+    return out;
 }
 
 // Uniform Catmull-Rom through the explicit anatomical waypoints (origin,
@@ -638,6 +1026,29 @@ void addOne(std::vector<MuscleDefinition>& out, const std::string& id,
             }
         }
     }
+    const MuscleAnatomySpec* anatomy = findAnatomySpec(base);
+    if (anatomy) {
+        def.compartment = anatomy->compartment;
+        def.originAttachment = anatomy->originAttachment;
+        def.insertionAttachment = anatomy->insertionAttachment;
+        def.functionalRole = anatomy->functionalRole;
+        def.deformationBehavior = anatomy->deformationBehavior;
+        def.associatedJoints = splitCsv(anatomy->associatedJoints);
+        def.neighboringMuscles = splitCsv(anatomy->neighbors);
+        def.associatedBones.push_back(originBone);
+        if (insertionBone != originBone)
+            def.associatedBones.push_back(insertionBone);
+    } else {
+        def.compartment = MuscleCompartment::Scalp;
+        def.functionalRole = display;
+        def.deformationBehavior =
+            "kinematic belly shortening with bone-fixed tendon transitions";
+        def.associatedJoints.push_back("skeletal attachment joints");
+        def.neighboringMuscles.push_back(base);
+        def.associatedBones.push_back(originBone);
+        if (insertionBone != originBone)
+            def.associatedBones.push_back(insertionBone);
+    }
     def.baseRadius = radius * CharacterSkeleton::statureScale();
     def.volumeM3 = estimateVolume(def.restPath, radius, def.bellyProfile);
     def.contractionRange = contraction;
@@ -814,12 +1225,6 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
                  CharacterBoneId::LeftFemur, {0.102f, 0.915f, -0.010f},
                  0.010f, ProfileKind::Strap, 2, {0.0f, 0.0f, -0.01f},
                  0.20f);
-    addBilateral(out, "gemelli", "Gemelli",
-                 CharacterRegion::Pelvis, restWorld,
-                 CharacterBoneId::Pelvis, {0.045f, 0.91f, -0.050f},
-                 CharacterBoneId::LeftFemur, {0.122f, 0.925f, -0.018f},
-                 0.007f, ProfileKind::Strap, 2, {0.0f, 0.0f, -0.006f},
-                 0.18f);
     addBilateral(out, "quadratus_femoris", "Quadratus Femoris",
                  CharacterRegion::Pelvis, restWorld,
                  CharacterBoneId::Pelvis, {0.048f, 0.90f, -0.055f},
@@ -1192,30 +1597,6 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
                  0.0125f, ProfileKind::Fusiform, 2, {0.0f, 0.0f, -0.014f});
 
     // ── Intrinsic hands ────────────────────────────────────────────────
-    addBilateral(out, "thenar", "Thenar Muscles",
-                 CharacterRegion::LeftThumb, restWorld,
-                 CharacterBoneId::LeftMetacarpal1, {0.226f, 0.94f, 0.022f},
-                 CharacterBoneId::LeftThumbProximal, {0.246f, 0.905f, 0.022f},
-                 0.010f, ProfileKind::Fusiform, 0, {0.008f, 0.0f, 0.008f},
-                 0.24f);
-    addBilateral(out, "hypothenar", "Hypothenar Muscles",
-                 CharacterRegion::LeftLittleFinger, restWorld,
-                 CharacterBoneId::LeftMetacarpal5, {0.184f, 0.945f, 0.012f},
-                 CharacterBoneId::LeftLittleProximal, {0.178f, 0.902f, 0.006f},
-                 0.009f, ProfileKind::Fusiform, 0, {-0.006f, 0.0f, 0.008f},
-                 0.24f);
-    addBilateral(out, "dorsal_interossei", "Dorsal Interossei",
-                 CharacterRegion::LeftHand, restWorld,
-                 CharacterBoneId::LeftMetacarpal3, {0.212f, 0.92f, 0.002f},
-                 CharacterBoneId::LeftIndexProximal, {0.229f, 0.895f, 0.008f},
-                 0.0055f, ProfileKind::Pennate, 1, {0.006f, 0.0f, 0.008f},
-                 0.22f, 12.0f);
-    addBilateral(out, "lumbricals", "Lumbrical Muscles",
-                 CharacterRegion::LeftHand, restWorld,
-                 CharacterBoneId::LeftMetacarpal3, {0.212f, 0.92f, 0.012f},
-                 CharacterBoneId::LeftMiddleProximal, {0.212f, 0.88f, 0.012f},
-                 0.0045f, ProfileKind::Fusiform, 2, {0.0f, 0.0f, 0.01f},
-                 0.22f);
 
     // ── Breathing / diaphragm ──────────────────────────────────────────
     addMidline(out, "diaphragm", "Diaphragm", CharacterRegion::Thorax,
@@ -1348,6 +1729,284 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
                  {0.0f, 0.0f, 0.008f}, 0.24f, 0.0f);
 
 
+
+    // ── Task 11 comprehensive muscular inventory additions ─────────────
+    addBilateral(out, "occipitalis", "Occipitalis", CharacterRegion::Face, restWorld,
+                 CharacterBoneId::Skull, {0.0250f, 1.7350f, -0.0920f},
+                 CharacterBoneId::Skull, {0.0280f, 1.8150f, -0.0500f},
+                 0.0080f, ProfileKind::Strap, 0, {0.0f, 0.0f, 0.0f}, 0.22f, 0.0f);
+    addBilateral(out, "pterygoideus_medialis", "Medial Pterygoid", CharacterRegion::Face, restWorld,
+                 CharacterBoneId::Skull, {0.0450f, 1.7000f, 0.0100f},
+                 CharacterBoneId::Mandible, {0.0450f, 1.6650f, -0.0150f},
+                 0.0090f, ProfileKind::Pennate, 2, {0.0f, 0.0f, 0.0f}, 0.22f, 12.0f);
+    addBilateral(out, "pterygoideus_lateralis", "Lateral Pterygoid", CharacterRegion::Face, restWorld,
+                 CharacterBoneId::Skull, {0.0500f, 1.7200f, 0.0050f},
+                 CharacterBoneId::Mandible, {0.0420f, 1.6850f, 0.0200f},
+                 0.0080f, ProfileKind::Pennate, 2, {0.0f, 0.0f, 0.0f}, 0.20f, 10.0f);
+    addBilateral(out, "scalenus_anterior", "Scalenus Anterior", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical3, {0.0180f, 1.5550f, -0.0100f},
+                 CharacterBoneId::LeftRib1, {0.0550f, 1.4700f, 0.0200f},
+                 0.0070f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "scalenus_medius", "Scalenus Medius", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical3, {0.0200f, 1.5650f, -0.0250f},
+                 CharacterBoneId::LeftRib1, {0.0720f, 1.4750f, -0.0050f},
+                 0.0080f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "scalenus_posterior", "Scalenus Posterior", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical4, {0.0200f, 1.5350f, -0.0450f},
+                 CharacterBoneId::LeftRib2, {0.0800f, 1.4550f, -0.0200f},
+                 0.0060f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "longus_capitis", "Longus Capitis", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical4, {0.0180f, 1.5350f, -0.0080f},
+                 CharacterBoneId::Skull, {0.0220f, 1.6550f, -0.0200f},
+                 0.0070f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "longus_colli", "Longus Colli", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical5, {0.0180f, 1.4900f, -0.0100f},
+                 CharacterBoneId::Thoracic2, {0.0220f, 1.3700f, -0.0350f},
+                 0.0070f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "splenius_capitis", "Splenius Capitis", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical3, {0.0200f, 1.5450f, -0.0550f},
+                 CharacterBoneId::Skull, {0.0450f, 1.6700f, -0.0700f},
+                 0.0100f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "splenius_cervicis", "Splenius Cervicis", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Thoracic1, {0.0200f, 1.5000f, -0.0700f},
+                 CharacterBoneId::Cervical3, {0.0250f, 1.5750f, -0.0550f},
+                 0.0080f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "levator_scapulae", "Levator Scapulae", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Cervical2, {0.0220f, 1.5600f, -0.0400f},
+                 CharacterBoneId::LeftScapula, {0.1150f, 1.4700f, -0.0750f},
+                 0.0100f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "digastricus", "Digastric", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Skull, {0.0200f, 1.6350f, -0.0200f},
+                 CharacterBoneId::Hyoid, {0.0180f, 1.5850f, 0.0350f},
+                 0.0050f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "mylohyoideus", "Mylohyoid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Mandible, {0.0300f, 1.6200f, 0.0450f},
+                 CharacterBoneId::Hyoid, {0.0150f, 1.5850f, 0.0450f},
+                 0.0060f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "geniohyoideus", "Geniohyoid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Mandible, {0.0100f, 1.6150f, 0.0650f},
+                 CharacterBoneId::Hyoid, {0.0100f, 1.5820f, 0.0500f},
+                 0.0050f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "stylohyoideus", "Stylohyoid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Skull, {0.0350f, 1.6350f, -0.0050f},
+                 CharacterBoneId::Hyoid, {0.0220f, 1.5850f, 0.0300f},
+                 0.0048f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "sternohyoideus", "Sternohyoid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Sternum, {0.0220f, 1.4800f, 0.0700f},
+                 CharacterBoneId::Hyoid, {0.0180f, 1.5850f, 0.0450f},
+                 0.0060f, ProfileKind::Strap, 0, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "omohyoideus", "Omohyoid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::LeftScapula, {0.1150f, 1.4700f, -0.0600f},
+                 CharacterBoneId::Hyoid, {0.0200f, 1.5850f, 0.0400f},
+                 0.0055f, ProfileKind::Strap, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "sternothyroideus", "Sternothyroid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Sternum, {0.0180f, 1.4600f, 0.0750f},
+                 CharacterBoneId::Skull, {0.0180f, 1.5650f, 0.0500f},
+                 0.0060f, ProfileKind::Strap, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "thyrohyoideus", "Thyrohyoid", CharacterRegion::Neck, restWorld,
+                 CharacterBoneId::Skull, {0.0180f, 1.5600f, 0.0500f},
+                 CharacterBoneId::Hyoid, {0.0180f, 1.5880f, 0.0450f},
+                 0.0045f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.14f, 0.0f);
+    addBilateral(out, "subclavius", "Subclavius", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::LeftRib1, {0.0400f, 1.4750f, 0.0350f},
+                 CharacterBoneId::LeftClavicle, {0.0900f, 1.5050f, 0.0450f},
+                 0.0070f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "transversus_thoracis", "Transversus Thoracis", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Sternum, {0.0180f, 1.3600f, 0.1000f},
+                 CharacterBoneId::LeftRibsLower, {0.0850f, 1.3800f, 0.0300f},
+                 0.0060f, ProfileKind::Convergent, 2, {0.0f, 0.0f, 0.0f}, 0.14f, 0.0f);
+    addBilateral(out, "iliocostalis", "Iliocostalis", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Sacrum, {0.0550f, 0.9600f, -0.0550f},
+                 CharacterBoneId::LeftRibsUpper, {0.1050f, 1.3000f, -0.0200f},
+                 0.0140f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "longissimus", "Longissimus", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Sacrum, {0.0420f, 0.9600f, -0.0620f},
+                 CharacterBoneId::Thoracic3, {0.0450f, 1.4300f, -0.0700f},
+                 0.0160f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.22f, 0.0f);
+    addBilateral(out, "spinalis", "Spinalis", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Lumbar1, {0.0280f, 0.9800f, -0.0600f},
+                 CharacterBoneId::Thoracic3, {0.0280f, 1.4300f, -0.0740f},
+                 0.0110f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "rotatores", "Rotatores", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Thoracic3, {0.0180f, 1.3900f, -0.0640f},
+                 CharacterBoneId::Thoracic2, {0.0180f, 1.4300f, -0.0620f},
+                 0.0060f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.14f, 0.0f);
+    addBilateral(out, "serratus_posterior_superior", "Serratus Posterior Superior", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Thoracic1, {0.0180f, 1.5000f, -0.0700f},
+                 CharacterBoneId::LeftRibsUpper, {0.0950f, 1.4150f, -0.0200f},
+                 0.0090f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.14f, 0.0f);
+    addBilateral(out, "serratus_posterior_inferior", "Serratus Posterior Inferior", CharacterRegion::Thorax, restWorld,
+                 CharacterBoneId::Thoracic3, {0.0250f, 1.3100f, -0.0680f},
+                 CharacterBoneId::LeftRibsLower, {0.1000f, 1.2500f, 0.0100f},
+                 0.0090f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.14f, 0.0f);
+    addBilateral(out, "extensor_indicis", "Extensor Indicis", CharacterRegion::LeftForearm, restWorld,
+                 CharacterBoneId::LeftUlna, {0.2020f, 1.1000f, -0.0200f},
+                 CharacterBoneId::LeftIndexMiddle, {0.2290f, 0.9000f, 0.0060f},
+                 0.0065f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "abductor_pollicis_longus", "Abductor Pollicis Longus", CharacterRegion::LeftForearm, restWorld,
+                 CharacterBoneId::LeftRadius, {0.2050f, 1.1400f, -0.0200f},
+                 CharacterBoneId::LeftMetacarpal1, {0.2350f, 0.9450f, 0.0160f},
+                 0.0075f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 10.0f);
+    addBilateral(out, "abductor_pollicis_brevis", "Abductor Pollicis Brevis", CharacterRegion::LeftThumb, restWorld,
+                 CharacterBoneId::LeftCarpals, {0.2100f, 0.9450f, 0.0140f},
+                 CharacterBoneId::LeftThumbProximal, {0.2460f, 0.9050f, 0.0240f},
+                 0.0070f, ProfileKind::Fusiform, 0, {0.0f, 0.0f, 0.0f}, 0.22f, 0.0f);
+    addBilateral(out, "flexor_pollicis_brevis", "Flexor Pollicis Brevis", CharacterRegion::LeftThumb, restWorld,
+                 CharacterBoneId::LeftMetacarpal1, {0.2220f, 0.9350f, 0.0120f},
+                 CharacterBoneId::LeftThumbProximal, {0.2460f, 0.9050f, 0.0220f},
+                 0.0065f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "opponens_pollicis", "Opponens Pollicis", CharacterRegion::LeftThumb, restWorld,
+                 CharacterBoneId::LeftMetacarpal1, {0.2120f, 0.9350f, 0.0080f},
+                 CharacterBoneId::LeftMetacarpal1, {0.2300f, 0.9150f, 0.0060f},
+                 0.0060f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "adductor_pollicis", "Adductor Pollicis", CharacterRegion::LeftThumb, restWorld,
+                 CharacterBoneId::LeftMetacarpal3, {0.2140f, 0.9280f, 0.0080f},
+                 CharacterBoneId::LeftThumbProximal, {0.2440f, 0.9150f, 0.0140f},
+                 0.0068f, ProfileKind::Convergent, 1, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "abductor_digiti_minimi", "Abductor Digiti Minimi (Hand)", CharacterRegion::LeftLittleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal5, {0.1840f, 0.9450f, 0.0100f},
+                 CharacterBoneId::LeftLittleProximal, {0.1780f, 0.9020f, 0.0060f},
+                 0.0065f, ProfileKind::Fusiform, 0, {0.0f, 0.0f, 0.0f}, 0.22f, 0.0f);
+    addBilateral(out, "flexor_digiti_minimi_brevis", "Flexor Digiti Minimi Brevis (Hand)", CharacterRegion::LeftLittleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal5, {0.1860f, 0.9380f, 0.0160f},
+                 CharacterBoneId::LeftLittleProximal, {0.1780f, 0.9020f, 0.0080f},
+                 0.0055f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "opponens_digiti_minimi", "Opponens Digiti Minimi", CharacterRegion::LeftLittleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal5, {0.1900f, 0.9400f, 0.0080f},
+                 CharacterBoneId::LeftMetacarpal5, {0.1810f, 0.9150f, 0.0060f},
+                 0.0055f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "lumbrical_1", "First Lumbrical", CharacterRegion::LeftIndexFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal2, {0.2280f, 0.9200f, 0.0120f},
+                 CharacterBoneId::LeftIndexProximal, {0.2290f, 0.9000f, 0.0040f},
+                 0.0042f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "lumbrical_2", "Second Lumbrical", CharacterRegion::LeftMiddleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal3, {0.2120f, 0.9200f, 0.0120f},
+                 CharacterBoneId::LeftMiddleProximal, {0.2120f, 0.9000f, 0.0040f},
+                 0.0042f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "lumbrical_3", "Third Lumbrical", CharacterRegion::LeftRingFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal4, {0.1980f, 0.9200f, 0.0120f},
+                 CharacterBoneId::LeftRingProximal, {0.1980f, 0.9000f, 0.0040f},
+                 0.0040f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "lumbrical_4", "Fourth Lumbrical", CharacterRegion::LeftLittleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal5, {0.1860f, 0.9220f, 0.0120f},
+                 CharacterBoneId::LeftLittleProximal, {0.1780f, 0.9020f, 0.0040f},
+                 0.0038f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "dorsal_interossei_1", "First Dorsal Interosseous", CharacterRegion::LeftIndexFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal2, {0.2320f, 0.9250f, 0.0060f},
+                 CharacterBoneId::LeftIndexProximal, {0.2300f, 0.9000f, 0.0040f},
+                 0.0048f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 12.0f);
+    addBilateral(out, "dorsal_interossei_2", "Second Dorsal Interosseous", CharacterRegion::LeftMiddleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal3, {0.2140f, 0.9250f, 0.0060f},
+                 CharacterBoneId::LeftMiddleProximal, {0.2120f, 0.9000f, 0.0040f},
+                 0.0045f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 12.0f);
+    addBilateral(out, "dorsal_interossei_3", "Third Dorsal Interosseous", CharacterRegion::LeftRingFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal4, {0.2000f, 0.9250f, 0.0060f},
+                 CharacterBoneId::LeftRingProximal, {0.1980f, 0.9000f, 0.0040f},
+                 0.0045f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 12.0f);
+    addBilateral(out, "dorsal_interossei_4", "Fourth Dorsal Interosseous", CharacterRegion::LeftLittleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal5, {0.1880f, 0.9280f, 0.0060f},
+                 CharacterBoneId::LeftLittleProximal, {0.1780f, 0.9020f, 0.0040f},
+                 0.0042f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 12.0f);
+    addBilateral(out, "palmar_interossei_1", "First Palmar Interosseous", CharacterRegion::LeftIndexFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal2, {0.2300f, 0.9250f, 0.0080f},
+                 CharacterBoneId::LeftIndexProximal, {0.2290f, 0.9000f, 0.0060f},
+                 0.0040f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 8.0f);
+    addBilateral(out, "palmar_interossei_2", "Second Palmar Interosseous", CharacterRegion::LeftRingFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal3, {0.2120f, 0.9250f, 0.0080f},
+                 CharacterBoneId::LeftRingProximal, {0.1980f, 0.9000f, 0.0060f},
+                 0.0040f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 8.0f);
+    addBilateral(out, "palmar_interossei_3", "Third Palmar Interosseous", CharacterRegion::LeftLittleFinger, restWorld,
+                 CharacterBoneId::LeftMetacarpal5, {0.1880f, 0.9250f, 0.0080f},
+                 CharacterBoneId::LeftLittleProximal, {0.1780f, 0.9020f, 0.0060f},
+                 0.0040f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 8.0f);
+    addBilateral(out, "pyramidalis", "Pyramidalis", CharacterRegion::Abdomen, restWorld,
+                 CharacterBoneId::LeftPubis, {0.0180f, 0.9450f, 0.0800f},
+                 CharacterBoneId::Pelvis, {0.0100f, 1.0450f, 0.0880f},
+                 0.0065f, ProfileKind::Strap, 0, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "psoas_major", "Psoas Major", CharacterRegion::LeftThigh, restWorld,
+                 CharacterBoneId::Lumbar3, {0.0300f, 1.2000f, 0.0020f},
+                 CharacterBoneId::LeftFemur, {0.0850f, 0.9000f, 0.0080f},
+                 0.0160f, ProfileKind::Fusiform, 2, {0.0f, 0.0f, 0.0f}, 0.24f, 0.0f);
+    addBilateral(out, "iliacus", "Iliacus", CharacterRegion::LeftThigh, restWorld,
+                 CharacterBoneId::LeftIlium, {0.0550f, 0.9850f, 0.0200f},
+                 CharacterBoneId::LeftFemur, {0.0850f, 0.9000f, 0.0120f},
+                 0.0140f, ProfileKind::Convergent, 2, {0.0f, 0.0f, 0.0f}, 0.22f, 0.0f);
+    addBilateral(out, "gemellus_superior", "Superior Gemellus", CharacterRegion::Pelvis, restWorld,
+                 CharacterBoneId::LeftIschium, {0.0450f, 0.9150f, -0.0480f},
+                 CharacterBoneId::LeftFemur, {0.1240f, 0.9280f, -0.0170f},
+                 0.0055f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "gemellus_inferior", "Inferior Gemellus", CharacterRegion::Pelvis, restWorld,
+                 CharacterBoneId::LeftIschium, {0.0480f, 0.8980f, -0.0520f},
+                 CharacterBoneId::LeftFemur, {0.1260f, 0.9220f, -0.0160f},
+                 0.0055f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "biceps_femoris_long_head", "Biceps Femoris Long Head", CharacterRegion::LeftThigh, restWorld,
+                 CharacterBoneId::LeftIschium, {0.0500f, 0.9250f, -0.0550f},
+                 CharacterBoneId::LeftFibula, {0.1100f, 0.4800f, -0.0060f},
+                 0.0240f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.28f, 0.0f);
+    addBilateral(out, "biceps_femoris_short_head", "Biceps Femoris Short Head", CharacterRegion::LeftThigh, restWorld,
+                 CharacterBoneId::LeftFemur, {0.0950f, 0.8000f, -0.0450f},
+                 CharacterBoneId::LeftFibula, {0.1100f, 0.4800f, -0.0060f},
+                 0.0180f, ProfileKind::Fusiform, 2, {0.0f, 0.0f, 0.0f}, 0.26f, 0.0f);
+    addBilateral(out, "popliteus", "Popliteus", CharacterRegion::LeftLowerLeg, restWorld,
+                 CharacterBoneId::LeftFemur, {0.0850f, 0.5050f, -0.0200f},
+                 CharacterBoneId::LeftTibia, {0.0900f, 0.4300f, -0.0250f},
+                 0.0120f, ProfileKind::Convergent, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "articularis_genus", "Articularis Genus", CharacterRegion::LeftThigh, restWorld,
+                 CharacterBoneId::LeftFemur, {0.0880f, 0.7000f, 0.0320f},
+                 CharacterBoneId::LeftPatella, {0.0900f, 0.5350f, 0.0520f},
+                 0.0080f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.14f, 0.0f);
+    addBilateral(out, "plantaris", "Plantaris", CharacterRegion::LeftLowerLeg, restWorld,
+                 CharacterBoneId::LeftFemur, {0.1000f, 0.5050f, -0.0300f},
+                 CharacterBoneId::LeftTarsals, {0.0900f, 0.0560f, -0.0560f},
+                 0.0055f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "extensor_digitorum_brevis", "Extensor Digitorum Brevis", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0980f, 0.0600f, -0.0150f},
+                 CharacterBoneId::LeftToe3Middle, {0.0980f, 0.0350f, 0.0750f},
+                 0.0065f, ProfileKind::Strap, 0, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "extensor_hallucis_brevis", "Extensor Hallucis Brevis", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0820f, 0.0620f, -0.0120f},
+                 CharacterBoneId::LeftHalluxProximal, {0.0860f, 0.0350f, 0.0750f},
+                 0.0060f, ProfileKind::Strap, 0, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "abductor_hallucis", "Abductor Hallucis", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0750f, 0.0340f, -0.0300f},
+                 CharacterBoneId::LeftHalluxProximal, {0.0800f, 0.0300f, 0.0700f},
+                 0.0085f, ProfileKind::Fusiform, 0, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "flexor_digitorum_brevis", "Flexor Digitorum Brevis", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0900f, 0.0320f, -0.0340f},
+                 CharacterBoneId::LeftToe3Middle, {0.0980f, 0.0280f, 0.0750f},
+                 0.0080f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "abductor_digiti_minimi_pedis", "Abductor Digiti Minimi (Foot)", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.1100f, 0.0340f, -0.0260f},
+                 CharacterBoneId::LeftToe5Proximal, {0.1180f, 0.0300f, 0.0680f},
+                 0.0075f, ProfileKind::Fusiform, 0, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "quadratus_plantae", "Quadratus Plantae", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0950f, 0.0320f, -0.0320f},
+                 CharacterBoneId::LeftToe5Middle, {0.1080f, 0.0260f, 0.0680f},
+                 0.0070f, ProfileKind::Convergent, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "lumbricals_pedis", "Lumbricals (Foot)", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftToe3Proximal, {0.0950f, 0.0300f, 0.0450f},
+                 CharacterBoneId::LeftToe3Middle, {0.0980f, 0.0280f, 0.0720f},
+                 0.0045f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "flexor_hallucis_brevis", "Flexor Hallucis Brevis", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0840f, 0.0320f, -0.0200f},
+                 CharacterBoneId::LeftHalluxProximal, {0.0840f, 0.0300f, 0.0700f},
+                 0.0070f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
+    addBilateral(out, "adductor_hallucis", "Adductor Hallucis", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftCalcaneus, {0.0960f, 0.0300f, -0.0180f},
+                 CharacterBoneId::LeftHalluxProximal, {0.0880f, 0.0300f, 0.0700f},
+                 0.0068f, ProfileKind::Convergent, 2, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "flexor_digiti_minimi_brevis_pedis", "Flexor Digiti Minimi Brevis (Foot)", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftMetatarsal5, {0.1100f, 0.0320f, 0.0300f},
+                 CharacterBoneId::LeftToe5Proximal, {0.1180f, 0.0300f, 0.0680f},
+                 0.0062f, ProfileKind::Fusiform, 1, {0.0f, 0.0f, 0.0f}, 0.16f, 0.0f);
+    addBilateral(out, "plantar_interossei", "Plantar Interossei", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftToe3Proximal, {0.0900f, 0.0280f, 0.0500f},
+                 CharacterBoneId::LeftToe3Middle, {0.0940f, 0.0260f, 0.0740f},
+                 0.0060f, ProfileKind::Pennate, 2, {0.0f, 0.0f, 0.0f}, 0.14f, 10.0f);
+    addBilateral(out, "dorsal_interossei_pedis", "Dorsal Interossei (Foot)", CharacterRegion::LeftFoot, restWorld,
+                 CharacterBoneId::LeftToe3Proximal, {0.1000f, 0.0320f, 0.0500f},
+                 CharacterBoneId::LeftToe3Middle, {0.1020f, 0.0280f, 0.0740f},
+                 0.0060f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.14f, 12.0f);
     return out;
 }
 
@@ -1366,6 +2025,10 @@ bool MuscleCatalogue::validate(const std::vector<MuscleDefinition>& muscles,
         if (error) *error = "muscle catalogue is empty";
         return false;
     }
+    std::vector<std::string> bases;
+    bases.reserve(muscles.size());
+    for (const MuscleDefinition& muscle : muscles)
+        bases.push_back(muscleBaseId(muscle.id));
     for (size_t i = 0; i < muscles.size(); ++i) {
         if (!muscles[i].valid()) {
             if (error) *error = "invalid muscle definition at index " +
@@ -1375,6 +2038,17 @@ bool MuscleCatalogue::validate(const std::vector<MuscleDefinition>& muscles,
         for (size_t j = i + 1; j < muscles.size(); ++j) {
             if (muscles[i].id == muscles[j].id) {
                 if (error) *error = "duplicate muscle id " + muscles[i].id;
+                return false;
+            }
+        }
+        for (const std::string& neighbor : muscles[i].neighboringMuscles) {
+            const std::string neighborBase = muscleBaseId(
+                neighbor.rfind("muscle.", 0) == 0
+                    ? neighbor : std::string("muscle.") + neighbor + ".left");
+            if (std::find(bases.begin(), bases.end(), neighborBase) ==
+                bases.end()) {
+                if (error) *error = "unknown neighbouring muscle '" + neighbor +
+                                    "' referenced by " + muscles[i].id;
                 return false;
             }
         }

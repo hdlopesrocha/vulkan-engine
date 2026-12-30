@@ -52,6 +52,12 @@ enum class CharacterVisualizationMode : uint32_t {
     SkinSkeleton,
     SkinMuscles,
     MusclesSkeleton,
+    // Muscular system inspection modes appended after the integration modes.
+    IntermediateMuscles,
+    MuscleOriginsInsertions,
+    MuscleFibers,
+    MuscleLeftRight,
+    MuscleContraction,
     Count
 };
 

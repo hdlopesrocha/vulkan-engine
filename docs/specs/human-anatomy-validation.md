@@ -677,7 +677,7 @@ permanent dentition (optional 20-tooth primary), alveolar/gingival and
 brain/cranial structures. See `docs/specs/human-skeletal-cranial-anatomy.md`
 and `docs/human_skeleton_cranial_anatomy_upgrade.tex` for the full contract.
 
-Visualization modes appended after the 25 baseline modes (41 total; the
+Visualization modes appended after the 25 baseline modes (46 total; the
 integration task appends `skin-skeleton`, `skin-muscles` and
 `muscles-skeleton`):
 `dentition`, `dental-enamel`, `dental-dentin`, `dental-pulp`,
@@ -690,6 +690,13 @@ top of the active mode. The Brain layer is excluded from `Complete` external
 rendering. The Studio section **Skeletal Profile, Dentition & Brain** exposes
 the profile preset selector, morphology sliders with live measurements, dental
 and per-tooth visibility controls, and inspection mode/bone buttons.
+Task 11 appends five muscular inspection modes after the 41-mode catalogue:
+`IntermediateMuscles` (`intermediate-muscles`, depthLayer 1 only),
+`MuscleOriginsInsertions` (`muscle-origins-insertions`, posed muscle bodies plus
+origin/insertion marker spheres), `MuscleFibers` (`muscle-fibers`, posed
+pennation-oriented fibre line overlays), `MuscleLeftRight` (`muscle-left-right`,
+left superficial vs right deep comparison) and `MuscleContraction`
+(`muscle-contraction`, muscle-only activation/relaxation inspection).
 
 The validation catalogue appends 34 views after the preserved 87-view baseline,
 plus 7 integration views (`brain-posterior`, `shoulder-front/back/side/three-quarter`,

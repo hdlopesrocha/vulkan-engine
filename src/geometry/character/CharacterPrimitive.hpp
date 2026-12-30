@@ -55,6 +55,8 @@ struct CharacterPrimitive {
     // halfWidth, y longitudinal along halfLength), both convex dorsal.
     glm::vec2 curvature{0.0f, 0.0f};
     uint32_t depthLayer = 0;  // muscle depth: 0 superficial, 1 intermediate, 2 deep
+    // Muscle fibre pennation angle (degrees) for fibre-direction inspection.
+    float fiberAngleDeg = 0.0f;
     // Compact semantic sub-id within a shared surface group (currently the
     // 0..19 posed nail digit frame for nail plates/cuticles; 0 elsewhere),
     // packed into GPU word 4 .w (`boundsMinGroup.w`) without changing record

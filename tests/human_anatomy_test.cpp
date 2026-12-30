@@ -445,8 +445,10 @@ static void testCatalogues() {
         "semimembranosus", "adductor_longus", "adductor_magnus",
         "sartorius", "gracilis", "tibialis_anterior", "tibialis_posterior",
         "gastrocnemius_medialis", "gastrocnemius_lateralis", "soleus",
-        "peroneus_longus", "peroneus_brevis", "thenar", "hypothenar",
-        "dorsal_interossei", "lumbricals", "frontalis", "temporalis",
+        "peroneus_longus", "peroneus_brevis", "abductor_pollicis_brevis",
+        "flexor_pollicis_brevis", "opponens_pollicis", "adductor_pollicis",
+        "abductor_digiti_minimi", "lumbrical_1", "dorsal_interossei_1",
+        "palmar_interossei_1", "frontalis", "temporalis",
         "orbicularis_oculi", "zygomaticus_major", "zygomaticus_minor",
         "risorius", "buccinator", "masseter", "orbicularis_oris",
         "mentalis", "depressor_anguli_oris", "nasalis", "platysma"};
@@ -1823,7 +1825,10 @@ static void testMultilayerSdfAndDeformation() {
         // Activation 0 vs 1 via deformer activation state.
         MuscleActivationState noActivation;
         MuscleActivationState fullActivation;
-        fullActivation.setActivation("muscle.thenar.left", 1.0f);
+        fullActivation.setActivation("muscle.abductor_pollicis_brevis.left", 1.0f);
+        fullActivation.setActivation("muscle.flexor_pollicis_brevis.left", 1.0f);
+        fullActivation.setActivation("muscle.opponens_pollicis.left", 1.0f);
+        fullActivation.setActivation("muscle.adductor_pollicis.left", 1.0f);
         CharacterAnatomyDeformer noAct, yesAct;
         noAct.configure(skeleton, profile);
         yesAct.configure(skeleton, profile);
@@ -3344,16 +3349,16 @@ static void testMuscleAnatomyUpgrade() {
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();
     const auto rest = skeleton.restWorld();
     const auto muscles = MuscleCatalogue::createDefaultHuman();
-    check(muscles.size() == 230,
+    check(muscles.size() == 358,
           "muscle catalogue includes trapezius parts, anconeus, extensor "
           "pollicis, intercostals, quadratus lumborum, SCM, deep hip "
-          "rotators and added facial muscles (230 total)");
+          "rotators and added facial muscles (358 total)");
 
     const char* addedMuscles[] = {
         "trapezius_transversus", "trapezius_ascendens", "anconeus",
         "forearm_extensor_pollicis_longus",
         "forearm_extensor_pollicis_brevis", "piriformis",
-        "obturator_internus", "obturator_externus", "gemelli",
+        "obturator_internus", "obturator_externus", "gemellus_superior", "gemellus_inferior",
         "quadratus_femoris", "intercostales_externi",
         "intercostales_interni", "quadratus_lumborum",
         "sternocleidomastoid"};
@@ -3429,9 +3434,9 @@ static void testMuscleAnatomyUpgrade() {
             glm::length(worldOf(m, true) - m.restPath.back()) > 1.0e-4f)
             allAttachmentsExact = false;
     }
-    check(routeComplete == 230,
+    check(routeComplete == 358,
           "every muscle has an explicit multi-waypoint route (no generic fallback)");
-    check(finiteExtents == 230 && tendonFractionsValid == 230,
+    check(finiteExtents == 358 && tendonFractionsValid == 358,
           "muscle attachment extents and tendon/aponeurosis fractions are valid");
     check(allAttachmentsExact && pathsStayInBody,
           "muscle routes keep exact bone attachments inside the body envelope");
@@ -5363,8 +5368,8 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
     // Muscle-specific anatomical trajectories and localized skin influence.
     {
         const auto muscles = MuscleCatalogue::createDefaultHuman();
-        check(muscles.size() == 230,
-              "muscle catalogue count expands to 230 with added anatomical heads/rotators and facial muscles");
+        check(muscles.size() == 358,
+              "muscle catalogue count expands to 230 with added anatomical heads/rotators and facial muscles (358 total)");
         const char* complexFamilies[] = {
             "pectoralis_major", "pectoralis_major_clavicular",
             "pectoralis_major_sternocostal", "deltoid_anterior",
@@ -5981,7 +5986,7 @@ static void testFacialAnatomyUpgrade() {
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();
     base.microMotionEnabled = false;
     const auto allPrims = CharacterAnatomyBuilder::buildAll(skeleton, base);
-    check(!allPrims.empty() && allPrims.size() < 2400,
+    check(!allPrims.empty() && allPrims.size() < 3600,
           "facial anatomy builds a bounded analytic primitive set");
     bool allFinite = true;
     for (const CharacterPrimitive& p : allPrims) {
@@ -6614,7 +6619,7 @@ static void testFacialAnatomyUpgrade() {
             m->insertionAttachmentExtent.x <= 0.0f)
             newMuscleRoutesValid = false;
     }
-    check(newMuscleRoutesValid && muscles.size() == 230,
+    check(newMuscleRoutesValid && muscles.size() == 358,
           "corrugator, procerus, levator labii superioris/alaeque nasi/anguli "
           "oris and depressor labii inferioris muscles exist with routes");
     const char* circularIds[] = {"muscle.orbicularis_oculi.left",
@@ -7118,7 +7123,7 @@ static void testBiomechanicsIntegration() {
         auto quiet = CharacterMuscleActivationSolver::resolve(
             skeleton, profile, restPose, nullptr);
         check(quiet.effective.size() > 150u &&
-                  quiet.effective.size() < 230u &&
+                  quiet.effective.size() < 340u &&
                   !quiet.effective.hasActivation("muscle.diaphragm") &&
                   !quiet.effective.hasActivation("muscle.orbicularis_oris.left") &&
                   quiet.explicitCount == 0u,

@@ -104,6 +104,16 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
             return "skin-muscles";
         case CharacterVisualizationMode::MusclesSkeleton:
             return "muscles-skeleton";
+        case CharacterVisualizationMode::IntermediateMuscles:
+            return "intermediate-muscles";
+        case CharacterVisualizationMode::MuscleOriginsInsertions:
+            return "muscle-origins-insertions";
+        case CharacterVisualizationMode::MuscleFibers:
+            return "muscle-fibers";
+        case CharacterVisualizationMode::MuscleLeftRight:
+            return "muscle-left-right";
+        case CharacterVisualizationMode::MuscleContraction:
+            return "muscle-contraction";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -173,6 +183,16 @@ const char* characterVisualizationModeDisplayName(
             return "Skin and Muscles";
         case CharacterVisualizationMode::MusclesSkeleton:
             return "Muscles and Skeleton";
+        case CharacterVisualizationMode::IntermediateMuscles:
+            return "Intermediate Muscles";
+        case CharacterVisualizationMode::MuscleOriginsInsertions:
+            return "Muscle Origins and Insertions";
+        case CharacterVisualizationMode::MuscleFibers:
+            return "Muscle Fiber Directions";
+        case CharacterVisualizationMode::MuscleLeftRight:
+            return "Left/Right Muscle Comparison";
+        case CharacterVisualizationMode::MuscleContraction:
+            return "Muscle Contraction/Relaxation";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -288,6 +308,18 @@ uint32_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
             return anatomicalLayerBit(AnatomicalLayer::Muscle) |
                    anatomicalLayerBit(AnatomicalLayer::Tendon) |
                    anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::IntermediateMuscles:
+            return anatomicalLayerBit(AnatomicalLayer::Muscle);
+        case CharacterVisualizationMode::MuscleOriginsInsertions:
+            return anatomicalLayerBit(AnatomicalLayer::Muscle) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::MuscleFibers:
+            return anatomicalLayerBit(AnatomicalLayer::Muscle) |
+                   anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::MuscleLeftRight:
+        case CharacterVisualizationMode::MuscleContraction:
+            return anatomicalLayerBit(AnatomicalLayer::Muscle);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;

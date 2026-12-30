@@ -1,0 +1,395 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Muscular System Anatomical Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Human Muscular System Anatomical Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Repository investigation and dependency reality}
+\label{sec:investigation}
+
+The source of truth for this task was the actual checkout at the start of
+work, not the queued Tasks 02--10. The repository contained the previously
+implemented multilayer anatomy stack (237 stable bone identifiers, 36
+regions, 21 layers, a 230-entry muscle catalogue, 46 tendons, 64
+fascia/ligament entries, the shared CPU/GPU analytic SDF model, the
+Human Character Studio controller and the anatomy validation project). The
+untracked audit \fpath{docs/human_skeletal_anatomy_complete_audit.tex} was
+preserved unchanged. Tasks 02--10 (skull, shoulder, vertebral column, rib
+cage, pelvis, limbs, feet and full skeletal integration) were queued but not
+implemented in the source; therefore the muscular system was built on the
+actual calibrated analytic skeleton and no missing skeletal reconstruction was
+fabricated or claimed.
+
+\paragraph{Measured starting architecture.}
+\begin{itemize}
+\item \code{CharacterSkeleton} has 237 stable bone IDs with calibrated
+  1.75\,m rest frames and local joint limits. The new muscles reference only
+  existing valid bone IDs and are mirrored through paired detail bones
+  (ilium, ischium, pubis, individual ribs, carpals, metacarpals, phalanges,
+  tarsals, metatarsals and toe bones).
+\item \code{MuscleCatalogue.cpp} previously created 230 entries (114 bilateral
+  bases plus diaphragm/procerus midline, including generic thenar, hypothenar,
+  lumbrical, dorsal interosseous and gemelli group volumes). The catalogue was
+  expanded rather than replacing the validated skeleton or SDF/raymarch
+  pipeline.
+\item \code{CharacterAnatomyBuilder::buildDynamicMuscles()} builds every muscle
+  as a variable-cross-section \code{SweptTube} primitive with explicit route,
+  architecture-driven cross-section aspect, pennation-aware fibre direction,
+  proximal/distal tendon fractions, aponeurosis flatness, contraction warp and
+  bone-frame blending. \code{CharacterSdfModel} packs the same primitives into
+  the existing combined-field GPU words and evaluates them on CPU and GPU
+  with conservative bounds.
+\item \code{CharacterVisualizationMode} previously provided Superficial and
+  Deep muscle modes plus selection/activation controls but no intermediate,
+  origin/insertion, fibre-direction, bilateral comparison or dedicated
+  contraction inspection modes.
+\end{itemize}
+
+\paragraph{Scope boundary.}
+This task implements muscular system anatomy, attachment metadata/deformation
+and inspection foundations only. It does not begin the separate comprehensive
+tendon/fascia/skin reconstructions (subsequent tasks), replace the validated
+skeleton, or convert the analytic SDF to meshes.
+
+\section{Complete bilateral muscle inventory}
+\label{sec:inventory}
+
+\code{MuscleCatalogue::createDefaultHuman()} now returns \textbf{358}
+individually identified muscle definitions: \textbf{178 bilateral pairs} plus
+the two midline muscles (diaphragm and procerus). Group volumes were replaced
+where individual muscles are representable: the generic thenar, hypothenar,
+lumbrical, dorsal interosseous and gemelli entries were removed and replaced
+by named individual muscles and digit-specific hand muscles. Existing stable
+IDs (pectoralis heads/distal fan, biceps heads/distal belly, triceps heads,
+quadriceps, hamstrings, etc.) were preserved.
+
+\subsection{Head and face}
+occipitofrontalis (frontalis + occipitalis), temporalis, orbicularis oculi,
+orbicularis oris, buccinator, masseter, medial and lateral pterygoids,
+zygomaticus major/minor, levator labii superioris, levator labii superioris
+alaeque nasi, levator anguli oris, depressor anguli oris, depressor labii
+inferioris, mentalis, nasalis, risorius, corrugator supercilii, procerus and
+platysma.
+
+\subsection{Neck}
+sternocleidomastoid, trapezius cervical (descending) part, scalenus
+anterior/medius/posterior, longus capitis and longus colli, splenius
+capitis/cervicis, levator scapulae, suprahyoids (digastric, mylohyoid,
+geniohyoid, stylohyoid) and infrahyoids (sternohyoid, omohyoid, sternothyroid,
+thyrohyoid).
+
+\subsection{Thorax and respiration}
+pectoralis major (clavicular, sternocostal, abdominal heads and distal fan),
+pectoralis minor, serratus anterior, external and internal intercostals,
+diaphragm, subclavius and transversus thoracis.
+
+\subsection{Back}
+trapezius descending/transverse/ascending, latissimus dorsi, rhomboid
+major/minor (plus deep aponeurotic rhomboid sheet), erector spinae
+(iliocostalis, longissimus, spinalis plus common erector mass), multifidus,
+rotatores, quadratus lumborum and serratus posterior superior/inferior.
+
+\subsection{Shoulder, upper limb, forearm and hand}
+deltoid anterior/middle/posterior, supraspinatus, infraspinatus, teres
+minor/major, subscapularis, biceps brachii long/short heads and distal belly,
+brachialis, coracobrachialis, triceps long/lateral/medial heads, anconeus,
+brachioradialis, pronator teres, supinator, pronator quadratus,
+flexor carpi radialis/ulnaris, palmaris longus, flexor digitorum
+superficialis/profundus, flexor pollicis longus, extensor carpi radialis
+longus/brevis (plus lateral/deep slip), extensor digitorum, extensor carpi
+ulnaris, extensor digiti minimi, extensor indicis, abductor pollicis longus,
+extensor pollicis longus/brevis, thenar (abductor pollicis brevis, flexor
+pollicis brevis, opponens pollicis, adductor pollicis), hypothenar (abductor
+digiti minimi, flexor digiti minimi brevis, opponens digiti minimi), four
+lumbricals, four dorsal interossei and three palmar interossei.
+
+\subsection{Abdominal wall}
+rectus abdominis with segmented tendinous intersections in its profile,
+pyramidalis, external oblique, internal oblique and transversus abdominis.
+The rectus sheath/aponeurotic sheet remains in the separate fascia catalogue
+as the connective-structure boundary for the later fascia task.
+
+\subsection{Pelvis, hip, thigh and knee}
+iliopsoas (common distal), psoas major, iliacus, gluteus
+maximus/medius/minimus, tensor fasciae latae, piriformis, obturator
+internus/externus, superior and inferior gemelli, quadratus femoris,
+pectineus, adductor longus/brevis/magnus, gracilis, sartorius, quadriceps
+femoris (rectus femoris, vastus lateralis/medialis/intermedius), articularis
+genus, biceps femoris long and short heads (plus common distal belly),
+semitendinosus, semimembranosus and popliteus.
+
+\subsection{Lower leg and foot}
+tibialis anterior, extensor hallucis longus, extensor digitorum longus,
+fibularis/peroneus longus and brevis, gastrocnemius medial/lateral heads,
+soleus, plantaris, tibialis posterior, flexor hallucis longus, flexor
+digitorum longus, extensor digitorum brevis, extensor hallucis brevis and the
+major intrinsic plantar muscles (abductor hallucis, flexor digitorum brevis,
+abductor digiti minimi pedis, quadratus plantae, lumbricals pedis, flexor
+hallucis brevis, adductor hallucis, flexor digiti minimi brevis pedis, plantar
+interossei and dorsal interossei pedis).
+
+\section{Individual anatomy, metadata and organization}
+\label{sec:per-muscle}
+
+Every \code{MuscleDefinition} now carries, in addition to its stable id,
+display name, side-specific id/region, skeletal origin/insertion bone and
+local point, explicit rest route, morphology profile, fibre direction, layer
+and contraction fields:
+\begin{itemize}
+\item \code{compartment}: one of 41 populated anatomical compartments out of
+  the 42-value \code{MuscleCompartment} enum (\code{Suboccipital} reserved);
+\item \code{originAttachment} and \code{insertionAttachment}: one of
+  \code{DirectMuscular}, \code{Tendon}, \code{Aponeurosis} or \code{Mixed};
+\item \code{neighboringMuscles} (validated catalogue references),
+  \code{associatedBones} (origin/insertion bone IDs plus validated), and an
+  explicit joint description;
+\item \code{functionalRole} and \code{deformationBehavior} describing the
+  kinematic shortening/tendon-fixing/deformation model for that muscle.
+\end{itemize}
+\code{MuscleCatalogue::validate()} rejects invalid definitions, duplicates
+and unresolved neighbour references. Bilaterally paired muscles are generated
+through one mirrored definition so left/right paths, bones, layers, profiles
+and pennation remain symmetric by construction.
+
+\section{Anatomically grounded geometry and SDF methodology}
+\label{sec:geometry}
+
+The existing analytic SDF pipeline is preserved. Each muscle is one
+\code{SweptTube} primitive with a 7--11-station route generated from its
+explicit intermediate waypoints (Catmull-Rom through origin, muscle-specific
+waypoints and insertion). Endpoints are exact skeletal attachment points.
+Cross-sections vary along the route according to the per-muscle morphology
+profile (peak position, width, proximal/distal radius, segmentation, tendon
+fractions, aponeurosis coverage and pennation):
+\begin{itemize}
+\item fusiform, parallel strap, convergent, unipennate, bipennate,
+  multipennate, circular and sphincter architectures select distinct
+  width/thickness aspect ratios;
+\item aponeurotic sheets are flatter and broader; pennate muscles rotate
+  their fibre direction off the centreline by the stored pennation angle;
+\item proximal/distal tendon fractions keep stiff tapered end zones while the
+  myotendinous belly profile carries the contractile volume;
+\item broad attachments flare tangentially over their footprint extents;
+  compact tendinous footprints stay narrow;
+\item smooth-blend radii separate muscles into individual surface groups, so
+  adjacent muscles remain distinguishable while the body surface contour is
+  adapted to superficial bellies.
+\end{itemize}
+Every muscle uses the shared conservative \code{SweptTube} metric, BVH and
+GPU word packing; no Marching Cubes, QEF, Dual Contouring, Surface Nets or
+triangle-mesh conversion was introduced. Conservative 1-Lipschitz stepping is
+validated in the automated tests.
+
+\section{Attachment and tendon architecture}
+\label{sec:attachments}
+
+Muscle definitions distinguish direct muscular, tendinous, aponeurotic and
+mixed attachments at both ends. Major tendons remain in the separate
+\code{TendonCatalogue} (Achilles, biceps/triceps tendons, quadriceps and
+patellar tendons, rotator-cuff tendons, wrist flexor/extensor bundles, finger
+tendons, plantar band), whose \code{relatedMuscle} references were corrected
+to resolve to actual individual muscle IDs and validated by the Task 11 test.
+The muscle builder keeps bone-fixed endpoint stations and tendon-fraction
+stiffness, so muscle bellies stay separate from the future comprehensive
+tendon/fascia reconstruction while maintaining continuous attachment
+architecture.
+
+\section{Skeletal articulation and muscle deformation}
+\label{sec:deformation}
+
+Muscles deform with the existing calibrated skeletal pose, joint rotation and
+biomechanical solver: origin and insertion are blended through posed bone
+frames; intermediate stations follow the curved anatomical route; contraction
+uses a monotonic material-coordinate warp inside the contractile belly with
+rigid tendon zones; cross-section radius responds to stretch, activation and
+pennation while preserving approximate volume; and distal limbs follow their
+own region/bone dependencies through the incremental deformer. The automated
+tests exercise shoulder abduction/rotation, elbow flexion, forearm
+pronation/supination, wrist/pinch, spine flexion/extension/rotation, hip
+abduction/extension, knee flexion, and ankle dorsiflexion/plantarflexion,
+checking finite geometry, exact endpoint attachment following, multi-joint
+non-rigid paths and contraction volume bounds. Rib motion is additionally
+driven by the existing breathing value on the diaphragm/intercostal region.
+
+\section{Layered anatomical visualization}
+\label{sec:visualization}
+
+The 46-mode visualization catalogue appends five muscular inspection modes:
+\begin{enumerate}
+\item \code{intermediate-muscles}: depthLayer 1 only;
+\item \code{muscle-origins-insertions}: posed muscle bodies plus generated
+  origin (bone-coloured) and insertion (fascia-coloured) marker spheres built
+  from the actual posed swept endpoints;
+\item \code{muscle-fibers}: posed pennation-oriented fibre line capsules
+  computed from each muscle's real station tangent, normal and stored
+  pennation angle;
+\item \code{muscle-left-right}: left superficial muscles versus right
+  deep/intermediate muscles for bilateral comparison;
+\item \code{muscle-contraction}: muscle-only inspection paired with the
+  existing per-muscle activation slider and contraction overrides.
+\end{enumerate}
+The previous Superficial/Deep modes, individual muscle selection in the Studio
+widget (now also displaying compartment, attachment types, role, joints and
+deformation behavior), and layer toggles remain available. Region visibility
+and layer masks isolate regions without rebuilding the whole model.
+
+\section{Automated validation and performance}
+\label{sec:validation}
+
+\subsection{CPU contract and benchmark suite}
+\code{tests/human_muscular_system_test.cpp} (runner
+\code{scripts/test_human_muscular_system.sh}) passes 36 checks with 0
+failures, covering the complete inventory, bilateral consistency,
+origin/insertion validity, skeletal attachment refs, metadata/compartment/
+attachment-type coverage, layer ordering, fibre path validity, deformation
+stability, multi-joint crossing, tendon continuity, SDF evaluation, CPU/GPU
+packed-word parity, 1-Lipschitz bounds, memory budget and measured CPU
+performance. The existing anatomy, validation and skeleton suites were
+updated for the 358-muscle catalogue and 46-mode catalogue and pass.
+
+Measured CPU timings and memory on the task machine (from
+\fpath{logs/human-muscular-system/human_muscular_system_test.log}):
+\begin{itemize}
+\item catalogue average creation: 0.842\,ms;
+\item full \code{buildAll} average: 4.260\,ms;
+\item 358-muscle SDF model build: 0.464\,ms; GPU word packing: 0.077\,ms;
+\item deformer full update (posed): 6.273\,ms;
+\item SDF query average (33 probes): 8.34\,$\mu$s;
+\item muscle-only packed field: 22,550 vec4 words = 360,800\,B;
+\item complete posed anatomy field: 60,423 vec4 words = 966,768\,B
+  ($<$ 1\,MiB combined-field budget; 2,469 primitives);
+\item CPU suite checks 36/36 passed; full anatomy suite 2,274/2,274 passed;
+  validation scene suite 1,147/1,147 passed; cranial skeleton suite updated
+  and rerun.
+\end{itemize}
+GPU validation is through 22 Maximum-quality Vulkan headless validation
+runs producing 87 PNG frames with 0 validation messages/errors. The measured
+per-frame GPU submission time reported by the engine (\code{lastRender}) has
+median 5.94\,ms, mean 5.73\,ms, minimum 2.76\,ms and maximum 8.20\,ms across
+83 recorded frames (offline readback/encode adds wall-clock time to the
+per-group elapsed totals, which are recorded in each
+\code{logs/human-muscular-system/captures/*/render.log}).
+
+\section{Visual evidence}
+\label{sec:evidence}
+
+All images are genuine Maximum-quality Vulkan Engine
+(\code{VULKAN_GRAPHICS_QUALITY=maximum}) headless validation renders under
+\fpath{logs/human-muscular-system/captures/}, using consistent studio
+lighting, 1.75\,m custom profile and the existing validation camera catalogue.
+Actual paths:
+\begin{itemize}
+\item Superficial muscle views:
+  \fpath{logs/human-muscular-system/captures/superficial_views/frame_000000.png}..\fpath{frame_000006.png}
+  (dedicated muscle-anterior/posterior/side full-body detail views at
+  frames 0--2, and complete full-body front/back/left/three-quarter views at
+  frames 3--6);
+\item Deep layers:
+  \fpath{logs/human-muscular-system/captures/deep_layers/frame_000000.png}..\fpath{frame_000005.png};
+\item Intermediate layers:
+  \fpath{logs/human-muscular-system/captures/intermediate_layers/frame_000000.png}..\fpath{frame_000004.png};
+\item Regional head/neck, shoulder/rotator cuff, thorax/back, abdomen,
+  pelvis/gluteal, thigh/knee, lower leg/foot and forearm/hand:
+  \fpath{logs/human-muscular-system/captures/regional_views/frame_000000.png}..\fpath{frame_000014.png};
+\item Origin/insertion visualization:
+  \fpath{logs/human-muscular-system/captures/origin_insertion/frame_000000.png}..\fpath{frame_000003.png};
+\item Fibre-direction visualization:
+  \fpath{logs/human-muscular-system/captures/fiber_directions/frame_000000.png}..\fpath{frame_000004.png};
+\item Left/right comparison:
+  \fpath{logs/human-muscular-system/captures/left_right_compare/frame_000000.png}..\fpath{frame_000003.png};
+\item Contraction/relaxation inspection:
+  \fpath{logs/human-muscular-system/captures/contraction_inspection/frame_000000.png}..\fpath{frame_000002.png};
+\item Articulated muscle poses: shoulder abduction/rotation, elbow flexion,
+  forearm pronation/supination, wrist/pinch, spinal flexion/extension/rotation,
+  hip abduction/extension, deep squat, ankle dorsiflexion/plantarflexion and
+  head rotation under
+  \fpath{logs/human-muscular-system/captures/pose_*/frame_*.png}.
+\end{itemize}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-muscular-system/captures/superficial_views/frame_000003.png}
+\includegraphics[width=0.32\textwidth]{logs/human-muscular-system/captures/superficial_views/frame_000004.png}
+\includegraphics[width=0.32\textwidth]{logs/human-muscular-system/captures/superficial_views/frame_000005.png}
+\caption{Maximum-quality Vulkan renders: superficial muscular system
+anterior, posterior and left lateral views.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-muscular-system/captures/deep_layers/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-muscular-system/captures/intermediate_layers/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-muscular-system/captures/origin_insertion/frame_000000.png}
+\caption{Deep muscle layer, intermediate layer and origin/insertion marker
+inspection renders.}
+\end{figure}
+
+\section{Anatomical quality matrix and honest limitations}
+\label{sec:quality}
+
+\begin{tabularx}{\textwidth}{Y l Y}
+\toprule
+Region / requirement & Status & Evidence / limitation \\
+\midrule
+Head/face individual muscles & Implemented & 17 bilateral bases + procerus midline; pterygoids/occipitalis added; facial activation hooks extended. \\
+Neck muscles & Implemented & Scalenes, longus, splenius, levator scapulae, supra/infrahyoids added. \\
+Thorax/respiration & Implemented with limitation & Pectoral heads, serratus, diaphragm, subclavius, transversus thoracis; external/internal intercostals are continuous sheets per side rather than 11 separately enumerated intercostal-space entries. \\
+Back layers & Implemented & Superficial/intermediate/deep layers; individual erector columns, multifidus, rotatores, serratus posterior. \\
+Shoulder/upper limb/hand & Implemented & Rotator cuff, arm heads, complete forearm set, individual thenar/hypothenar/lumbrical/interossei. \\
+Abdominal wall & Implemented & Rectus (segmented profile), pyramidalis, oblique layers, transversus; linea alba/tendinous sheets remain in the separate fascia catalogue. \\
+Pelvis/hip & Implemented & Psoas/iliacus, gluteals, individual gemelli, deep rotators, adductors. \\
+Thigh/knee & Implemented & Quadriceps heads, biceps heads, hamstrings, popliteus, articularis genus. \\
+Lower leg/foot & Implemented & Long compartments, triceps surae, plantaris, extensor/flexor breves and major plantar layers; minor accessory plantar variants are not individually enumerated. \\
+SDF/Vulkan pipeline & Preserved & Analytic SweptTube primitives, combined field, conservative BVH/Lipschitz and CPU/GPU parity tests; no mesh conversion. \\
+Deformation & Kinematic model & Bone-frame blending, route warping, tendon-fixed ends and volume approximation; no finite-element muscle force/contact simulation. \\
+Screenshots & Actual Maximum Vulkan & Captured under \fpath{logs/human-muscular-system/captures/}; all validation runs tested for validation messages. \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Known deficiencies and future work.}
+(1) The muscular system is a procedural landmark-derived anatomical SDF
+approximation calibrated to the existing 1.75\,m skeleton, not a cadaveric
+scan. (2) Intercostals are continuous external/internal sheets; a future pass
+could split them into per-interspace entries once the pending rib-cage
+reconstruction (Task 04) is available. (3) Hips/glutes and many deep muscles
+are well separated in geometry and metadata, but true muscle-muscle contact,
+sliding and force-based bulging are not simulated. (4) The comprehensive
+tendon/fascia/skin reconstructions are deliberately left to Tasks 12--13; the
+current tendon catalogue is an attachment foundation, not a complete tendon
+network. (5) The human skeletal anatomy audit documents substantial remaining
+stylised-bone defects outside Task 11 scope; no skeletal reconstruction was
+fabricated here.
+
+\end{document}

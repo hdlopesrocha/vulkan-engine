@@ -434,6 +434,18 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
         if (mode == CharacterVisualizationMode::SuperficialMuscles &&
             (prim.layer != AnatomicalLayer::Muscle || prim.depthLayer != 0u))
             continue;
+        if (mode == CharacterVisualizationMode::IntermediateMuscles &&
+            (prim.layer != AnatomicalLayer::Muscle || prim.depthLayer != 1u))
+            continue;
+        if (mode == CharacterVisualizationMode::MuscleLeftRight) {
+            if (prim.layer != AnatomicalLayer::Muscle) continue;
+            const bool leftSide = prim.center.x >= 0.0f;
+            if (leftSide ? prim.depthLayer != 0u : prim.depthLayer == 0u)
+                continue;
+        }
+        if (mode == CharacterVisualizationMode::MuscleFibers &&
+            prim.layer != AnatomicalLayer::Muscle)
+            continue;
         visible.push_back(prim);
         switch (prim.kind) {
             case CharacterPrimitiveKind::TaperedCapsule: ++capsuleCount; break;
@@ -443,6 +455,119 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             case CharacterPrimitiveKind::CurvedPlate: ++curvedPlateCount; break;
             case CharacterPrimitiveKind::SweptTube: ++sweptCount; break;
             case CharacterPrimitiveKind::Count: break;
+        }
+    }
+    // Muscle attachment and fibre-direction visualization overlays. These are
+    // generated only in their inspection modes from the already posed muscle
+    // primitives, so the default anatomical field and GPU word budget are
+    // untouched.
+    if (mode == CharacterVisualizationMode::MuscleOriginsInsertions ||
+        mode == CharacterVisualizationMode::MuscleFibers) {
+        const auto rotateToDirection = [](const glm::vec3& direction) {
+            const glm::vec3 y(0.0f, 1.0f, 0.0f);
+            const float d = std::clamp(glm::dot(y, direction), -1.0f, 1.0f);
+            if (d > 0.9999f)
+                return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            if (d < -0.9999f)
+                return glm::quat(0.0f, 1.0f, 0.0f, 0.0f);
+            const glm::vec3 axis =
+                glm::normalize(glm::cross(y, direction));
+            return glm::angleAxis(std::acos(d), axis);
+        };
+        const size_t baseVisible = visible.size();
+        for (size_t i = 0; i < baseVisible; ++i) {
+            const CharacterPrimitive& prim = visible[i];
+            if (prim.layer != AnatomicalLayer::Muscle ||
+                prim.kind != CharacterPrimitiveKind::SweptTube ||
+                prim.sweep.size() < 3u)
+                continue;
+            const glm::quat rot = glm::normalize(prim.rotation);
+            if (mode == CharacterVisualizationMode::MuscleOriginsInsertions) {
+                const auto addMarker = [&](const CharacterSweepSample& s,
+                                           const CharacterSweepSample& inward,
+                                           CharacterMaterialStyle style,
+                                           uint32_t groupOffset) {
+                    const glm::vec3 centreLocal = rot * s.position;
+                    const glm::vec3 inwardLocal = rot * inward.position;
+                    glm::vec3 outward = centreLocal - inwardLocal;
+                    if (glm::length(outward) > 1.0e-5f)
+                        outward = glm::normalize(outward);
+                    else
+                        outward = rot * s.normal;
+                    const float endRadius = std::max(s.radii.x, s.radii.y);
+                    const float r = std::clamp(endRadius * 0.95f,
+                                               0.0045f, 0.0130f);
+                    CharacterPrimitive marker;
+                    marker.kind = CharacterPrimitiveKind::Sphere;
+                    marker.center = prim.center + centreLocal +
+                                    outward * (endRadius * 0.85f + r * 0.5f);
+                    marker.radii = glm::vec3(r);
+                    marker.style = style;
+                    marker.layer = AnatomicalLayer::Muscle;
+                    marker.bone = prim.bone;
+                    marker.region = prim.region;
+                    marker.blendRadius = 0.0008f;
+                    marker.surfaceGroup =
+                        0x7000u + groupOffset +
+                        static_cast<uint32_t>(i * 2u);
+                    visible.push_back(marker);
+                    ++ellipsoidCount;
+                };
+                addMarker(prim.sweep.front(), prim.sweep[1],
+                          CharacterMaterialStyle::Bone, 0u);
+                addMarker(prim.sweep.back(),
+                          prim.sweep[prim.sweep.size() - 2u],
+                          CharacterMaterialStyle::Fascia, 1u);
+            } else {
+                const size_t n = prim.sweep.size();
+                const size_t indices[2] = {n / 3u, (2u * n) / 3u};
+                for (size_t k = 0; k < 2u; ++k) {
+                    const size_t idx = std::min(indices[k], n - 2u);
+                    const glm::vec3 p0 = prim.center + rot *
+                        prim.sweep[idx > 0u ? idx - 1u : idx].position;
+                    const glm::vec3 p1 = prim.center + rot *
+                        prim.sweep[std::min(idx + 1u, n - 1u)].position;
+                    glm::vec3 tangent = p1 - p0;
+                    if (glm::length(tangent) < 1.0e-5f) continue;
+                    tangent = glm::normalize(tangent);
+                    glm::vec3 normal = rot * prim.sweep[idx].normal;
+                    normal -= tangent * glm::dot(normal, tangent);
+                    if (glm::length(normal) < 1.0e-4f)
+                        normal = glm::vec3(0.0f, 0.0f, 1.0f);
+                    normal = glm::normalize(normal);
+                    glm::vec3 lateral = glm::cross(tangent, normal);
+                    if (glm::length(lateral) < 1.0e-4f)
+                        lateral = glm::vec3(1.0f, 0.0f, 0.0f);
+                    lateral = glm::normalize(lateral);
+                    const float angle = glm::radians(
+                        std::clamp(prim.fiberAngleDeg, 0.0f, 55.0f));
+                    const glm::vec3 fiber = glm::normalize(
+                        std::cos(angle) * tangent +
+                        std::sin(angle) * lateral);
+                    const float radial = std::max(prim.sweep[idx].radii.x,
+                                                  prim.sweep[idx].radii.y);
+                    const float halfLen = std::clamp(radial * 1.45f,
+                                                     0.0070f, 0.030f);
+                    const float radius = std::clamp(halfLen * 0.12f,
+                                                    0.0012f, 0.0030f);
+                    CharacterPrimitive line;
+                    line.kind = CharacterPrimitiveKind::TaperedCapsule;
+                    line.center = prim.center + rot * prim.sweep[idx].position +
+                                  normal * (prim.sweep[idx].radii.y * 1.05f +
+                                            radius * 1.4f);
+                    line.rotation = rotateToDirection(fiber);
+                    line.radii = glm::vec3(radius, radius * 0.8f, halfLen);
+                    line.style = CharacterMaterialStyle::Tendon;
+                    line.layer = AnatomicalLayer::Muscle;
+                    line.bone = prim.bone;
+                    line.region = prim.region;
+                    line.blendRadius = 0.0006f;
+                    line.surfaceGroup =
+                        0x7200u + static_cast<uint32_t>(i * 2u + k);
+                    visible.push_back(line);
+                    ++capsuleCount;
+                }
+            }
         }
     }
     // Visualization-only cutaway windows for combined modes. The default

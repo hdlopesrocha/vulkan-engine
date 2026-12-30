@@ -342,7 +342,7 @@ std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
     std::vector<TendonDefinition> out;
     out.reserve(64);
 
-    addBilateral(out, "achilles", "Achilles Tendon", "gastrocnemius_soleus",
+    addBilateral(out, "achilles", "Achilles Tendon", "gastrocnemius_medialis",
                  CharacterRegion::LeftLowerLeg, restWorld,
                  CharacterBoneId::LeftTibia, {0.09f, 0.31f, -0.048f},
                  CharacterBoneId::LeftTarsals, {0.09f, 0.045f, -0.058f},
@@ -352,17 +352,17 @@ std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
                  CharacterBoneId::LeftHumerus, {0.212f, 1.245f, 0.022f},
                  CharacterBoneId::LeftRadius, {0.222f, 1.19f, 0.018f},
                  {0.012f, 0.0f, 0.01f}, 0.0060f, 0.35f, 1.25f, true);
-    addBilateral(out, "triceps", "Triceps Tendon", "triceps_brachii",
+    addBilateral(out, "triceps", "Triceps Tendon", "triceps_long_head",
                  CharacterRegion::LeftUpperArm, restWorld,
                  CharacterBoneId::LeftHumerus, {0.21f, 1.26f, -0.03f},
                  CharacterBoneId::LeftUlna, {0.20f, 1.19f, -0.028f},
                  {0.0f, 0.0f, -0.018f}, 0.0055f, 0.30f, 1.2f, true);
-    addBilateral(out, "patellar", "Patellar Tendon", "quadriceps",
+    addBilateral(out, "patellar", "Patellar Tendon", "rectus_femoris",
                  CharacterRegion::LeftLowerLeg, restWorld,
                  CharacterBoneId::LeftPatella, {0.09f, 0.498f, 0.058f},
                  CharacterBoneId::LeftTibia, {0.09f, 0.435f, 0.045f},
                  {0.0f, 0.0f, 0.012f}, 0.0090f, 0.50f, 1.5f, true);
-    addBilateral(out, "quadriceps", "Quadriceps Tendon", "quadriceps",
+    addBilateral(out, "quadriceps", "Quadriceps Tendon", "rectus_femoris",
                  CharacterRegion::LeftThigh, restWorld,
                  CharacterBoneId::LeftFemur, {0.09f, 0.60f, 0.03f},
                  CharacterBoneId::LeftPatella, {0.09f, 0.515f, 0.055f},

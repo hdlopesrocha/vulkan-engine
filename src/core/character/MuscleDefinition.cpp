@@ -54,5 +54,19 @@ bool MuscleDefinition::valid() const {
     if (!std::isfinite(fiberAngleDeg) || fiberAngleDeg < 0.0f ||
         fiberAngleDeg > 85.0f)
         return false;
+    if (static_cast<uint32_t>(compartment) >=
+            static_cast<uint32_t>(MuscleCompartment::Count) ||
+        static_cast<uint32_t>(originAttachment) >=
+            static_cast<uint32_t>(MuscleAttachmentType::Count) ||
+        static_cast<uint32_t>(insertionAttachment) >=
+            static_cast<uint32_t>(MuscleAttachmentType::Count))
+        return false;
+    if (functionalRole.empty() || deformationBehavior.empty() ||
+        associatedJoints.empty() || neighboringMuscles.empty() ||
+        associatedBones.empty())
+        return false;
+    for (CharacterBoneId bone : associatedBones) {
+        if (bone == CharacterBoneId::Count) return false;
+    }
     return true;
 }

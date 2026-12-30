@@ -620,9 +620,25 @@ void HumanCharacterStudioWidget::renderMuscleEditor() {
         ImGui::EndCombo();
     }
     ImGui::TextDisabled("Stable id: %s", muscle.id.c_str());
-    ImGui::Text("Region: %s   Depth layer: %u   Architecture: %s",
-                characterRegionDisplayName(muscle.region), muscle.depthLayer,
+    ImGui::Text("Region: %s   Compartment: %s   Depth layer: %u   "
+                "Architecture: %s",
+                characterRegionDisplayName(muscle.region),
+                muscleCompartmentName(muscle.compartment),
+                muscle.depthLayer,
                 muscleArchitectureName(muscle.architecture));
+    ImGui::Text("Attachments: origin %s, insertion %s",
+                muscleAttachmentTypeName(muscle.originAttachment),
+                muscleAttachmentTypeName(muscle.insertionAttachment));
+    ImGui::TextWrapped("Function: %s", muscle.functionalRole.c_str());
+    ImGui::TextWrapped("Joints: %s",
+                       [&]() {
+                           std::string text;
+                           for (size_t i = 0; i < muscle.associatedJoints.size(); ++i) {
+                               if (i) text += ", ";
+                               text += muscle.associatedJoints[i];
+                           }
+                           return text;
+                       }().c_str());
     ImGui::Text("Origin footprint: (%.3f, %.3f, %.3f) m   Insertion: "
                 "(%.3f, %.3f, %.3f) m",
                 muscle.originAttachmentExtent.x,
@@ -649,6 +665,8 @@ void HumanCharacterStudioWidget::renderMuscleEditor() {
     ImGui::Text("Volume: %.2f ml   Base radius: %.4f m   Path samples: %zu",
                 muscle.volumeM3 * 1.0e6f, muscle.baseRadius,
                 muscle.restPath.size());
+    ImGui::TextWrapped("Deformation: %s",
+                       muscle.deformationBehavior.c_str());
     ImGui::TextDisabled("Belly profile:");
     std::string profileText;
     for (float v : muscle.bellyProfile) {

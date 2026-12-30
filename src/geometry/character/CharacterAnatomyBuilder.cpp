@@ -5728,6 +5728,15 @@ private:
         if (base == "masseter")
             return mx({legacy(f.masseter), a(FacialAction::JawClose),
                        a(FacialAction::JawTension), 0.7f * a(FacialAction::Chew)});
+        if (base == "pterygoideus_medialis")
+            return mx({a(FacialAction::JawClose), a(FacialAction::JawTension),
+                       0.6f * a(FacialAction::Chew)});
+        if (base == "pterygoideus_lateralis")
+            return mx({a(FacialAction::JawOpen), 0.5f * a(FacialAction::Chew),
+                       0.4f * a(FacialAction::JawTension)});
+        if (base == "occipitalis")
+            return mx({0.5f * legacy(f.frontalis),
+                       left ? a(FacialAction::BrowRaiseLeft) : a(FacialAction::BrowRaiseRight)});
         return -1.0f;
     }
 
@@ -6391,6 +6400,7 @@ private:
                 std::move(stations), CharacterMaterialStyle::Muscle, def.layer,
                 def.region, def.originBone, blend);
             musclePrimitive.depthLayer = def.depthLayer;
+            musclePrimitive.fiberAngleDeg = def.fiberAngleDeg;
             musclePrimitive.surfaceGroup =
                 CharacterSurfaceGroupId::muscle(
                     static_cast<uint32_t>(muscleIndex));

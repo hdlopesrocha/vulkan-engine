@@ -969,8 +969,8 @@ void testCompleteSkeletalGeometry() {
     CharacterSkeleton neutralSkeleton;
     const auto neutralRest = neutralSkeleton.restWorld();
     const auto muscleCatalogue = MuscleCatalogue::createDefaultHuman();
-    check(muscleCatalogue.size() == 230,
-          "muscle catalogue remains complete (230 muscles)");
+    check(muscleCatalogue.size() == 358,
+          "muscle catalogue remains complete (358 muscles)");
     bool muscleRestFinite = true;
     for (const MuscleDefinition& m : muscleCatalogue) {
         if (m.restPath.size() < 2 || !finiteVec3(m.originLocal) ||
@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 41,
+              kCharacterVisualizationModeCount == 46,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
@@ -1784,8 +1784,8 @@ void testBuilderBudgetsParityAndPerformance() {
     const auto primsAgain = CharacterAnatomyBuilder::buildAll(sk, profile);
     check(samePrimitives(prims, primsAgain),
           "complete anatomy build is deterministic");
-    check(prims.size() < 2400 && prims.size() > 1500,
-          "complete primitive collection stays within 2400-primitive budget (" +
+    check(prims.size() < 2800 && prims.size() > 1500,
+          "complete primitive collection stays within 2800-primitive budget (" +
               std::to_string(prims.size()) + ")");
     bool allFinite = true;
     for (const auto& p : prims)

@@ -39,7 +39,8 @@ bool isFacialId(const std::string& base) {
         "levator_anguli_oris", "zygomaticus_major", "zygomaticus_minor",
         "risorius", "buccinator", "orbicularis_oris",
         "depressor_anguli_oris", "depressor_labii_inferioris", "mentalis",
-        "platysma", "masseter"};
+        "platysma", "masseter", "occipitalis", "pterygoideus_medialis",
+        "pterygoideus_lateralis"};
     for (const char* name : kFacialNames) {
         if (base == name) return true;
     }
