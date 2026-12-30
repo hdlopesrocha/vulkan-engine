@@ -1,15 +1,20 @@
 # Disk-backed chunk storage and bounded pager specification (Phases 1–2)
 
-Status: **implemented CPU storage/pager core**. This document is the current
-contract for `src/geometry/octree/residency/`. Live memory paging, allocator
-slab release, Task 27 pressure integration, renderer/GPU coordination and
-`LocalScene` integration are intentionally deferred to later phases; this
-feature is independent of live residency and does not change existing scene,
-`SCNBNNDL1`, `OctreeNodeSerialized`, `SDFCMP01` or allocator behaviour.
+Status: **Phases 1--2 CPU storage/pager core and Phase 3 Option A allocator
+stable-slab reclamation implemented independently**. This document is the
+current contract for `src/geometry/octree/residency/` and the allocator
+reclamation boundary it depends on. Live memory paging/page-out, pager-driven
+allocator reclamation, Task 27 pressure-driven residency integration,
+renderer/GPU coordination and `LocalScene` integration are intentionally
+deferred to later phases; this feature is independent of live residency and
+does not change existing scene, `SCNBNNDL1`, `OctreeNodeSerialized`, `SDFCMP01`
+or live index semantics.
 
 Architecture reference: `docs/reports/disk_backed_chunk_residency.tex`.
-Implementation/measurement report:
+Phases 1--2 implementation/measurement report:
 `docs/reports/disk_backed_chunk_residency_implementation.tex`.
+Phase 3 allocator reclamation implementation/measurement report:
+`docs/reports/allocator_slab_reclamation_implementation.tex`.
 
 ## Stable identity and manifest
 
@@ -205,6 +210,36 @@ lock and never keep a raw pointer in a queued descriptor.
   bytes, request/coalesce/complete/fail/cancel/stale/queue-full/budget-deferred
   counters, total bytes read/written and snapshot capture lock-hold stats.
 
+## Allocator stable-slab reclamation (Phase 3 Option A)
+
+`Allocator<T>` keeps a stable, non-compacting slab table. Each table entry
+stores its immutable `startIndex = blockIdx * blockSize`, active state, live
+object count, per-slot live bitmap and reserved bytes; `getIndex()` still
+returns `startIndex + offset`, `getFromIndex()`/`getFromIndices()` still resolve
+`index / blockSize` and `index % blockSize`. Allocations construct `T` in the
+slot, deallocations run `~T` exactly once, and `reset()`/destruction destroy
+live objects before releasing storage. Slabs with zero live objects are
+eligible but not freed implicitly by node/child deallocation:
+`Allocator::reclaimEmptySlabs()` removes their indices from the free list and
+debug tracking, releases the backing storage (`mmap`/`munmap` on POSIX,
+`malloc`/`free` fallback), records the full slab capacity deallocation once in
+Task 27 accounting and marks the table slot inactive without erasing or
+shifting entries. A later allocation may reuse that empty table slot with its
+original index range; while inactive, indices into the slot are rejected.
+`OctreeAllocator::reclaimEmptySlabs()`/`Octree::reclaimEmptySlabs()` apply this
+to node, child-block and payload allocators. `OctreeNodePayloadPool` preserves
+its 16-shard canonical hashing/equality and reference counts, removes entries
+from shard buckets before destroying slots, and reclaims payload slabs when all
+entries in the slab reach zero references. Released slabs are never referenced
+by live `ChildBlock::children[8]`, `OctreeNode::blockId`, roots or payload
+refcounts; the 32-bit index has no generation tag, so stale indices must be
+dropped before the same table slot is reused. Task 27 accounting keeps
+`AuthoritativeWorld`/`Octree` or `SdfPayload` unchanged, releases reservations
+exactly once and balances slab/object allocation and deallocation counters.
+Reclamation frees allocator slabs and memory; it does not detach world chunks,
+page out live nodes or wire `ChunkPager` to eviction. See
+`docs/reports/allocator_slab_reclamation_implementation.tex`.
+
 ## Compatibility and limits
 
 - Legacy `SCNBNNDL1` V1–V9 bundles, `OctreeFile`/`OctreeNodeFile` formats,
@@ -216,12 +251,14 @@ lock and never keep a raw pointer in a queued descriptor.
 - Hard links/symlinks and unsupported filesystem rename/fsync semantics are not
   defended against; the durability contract applies to local POSIX filesystems
   that honour file/directory fsync and atomic rename.
-- No live page-out/page-in, allocator slab reclamation, Task 27 memory pressure
-  integration, `MemoryRegionResidency` extension, GPU/renderer coordination,
-  `ChunkManager`/`ChunkState` lifecycle or `LocalScene` wiring is implemented
-  in this phase. Pager scratch is not registered with Task 27 accounting and is
-  not relabelled authoritative; its own explicit bounded reservations are the
-  contract until Phase 4 integration.
+- No live page-out/page-in, pager-triggered allocator slab reclamation, Task 27
+  memory pressure integration, `MemoryRegionResidency` extension, GPU/renderer
+  coordination, `ChunkManager`/`ChunkState` lifecycle or `LocalScene` wiring is
+  implemented in this phase. Phase 3 Option A allocator reclamation exists as
+  an independent allocator/octree API (see above) but is not invoked by
+  `ChunkPager` and does not detach chunks. Pager scratch is not registered with
+  Task 27 accounting and is not relabelled authoritative; its own explicit
+  bounded reservations are the contract until Phase 4 integration.
 
 ## Tests and evidence
 
@@ -237,3 +274,9 @@ lock and never keep a raw pointer in a queued descriptor.
   expected-result checks were changed. `test_virtual_sdf_octree.sh` exits on its
   pre-existing shader-size guard before its CPU test (`OctreeRaymarchTraceFlat`
   610,780 B > 600,000 B guard) and is unrelated to this storage module.
+- Phase 3 allocator reclamation: `scripts/test_allocator_slab_reclamation.sh`
+  (stable-slot reuse, lifetime, stale-index rejection, concurrency, payload
+  sharing/refcount, Task 27 accounting) and
+  `scripts/bench_allocator_slab_reclamation.sh` (accounting + separate process
+  RSS measurements under `logs/allocator-slab-reclamation/`); see
+  `docs/reports/allocator_slab_reclamation_implementation.tex`.

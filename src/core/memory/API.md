@@ -64,6 +64,7 @@
 ## Existing integrations
 
 - `Octree(const BoundingCube&, float, MemoryBudgetController* = nullptr)`, `setMemoryBudgetController`, `memoryBudgetController`, `setMemoryRegion`, `memoryStats() -> OctreeMemoryStats`, `countNodesByRegion(regionSize, totalNodes=nullptr)`, `reducedApplyCount()`, `budgetDeniedApplyCount()`; `apply(..., const std::atomic<bool>* cancel = nullptr)`.
-- `OctreeAllocator`: `setMemoryBudgetController`, `setMemoryRegion`, `memoryStats()`, `freeNodeSlots()`, `freeChildSlots()`.
+- `OctreeAllocator`: `setMemoryBudgetController`, `setMemoryRegion`, `memoryStats()`, `reclaimEmptySlabs()`, `freeNodeSlots()`, `freeChildSlots()`.
+- Stable-slab reclamation accounting: `Allocator<T>::reclaimEmptySlabs()`/`reset()`/destructor record exact slab capacity deallocation (`recordDeallocation(bytes, 0, bytes)`) and balanced object deallocation/used-byte deltas; `OctreeNodePayloadPool` reclaims empty payload slabs after final reference release; `AllocatorStats`, `OctreeNodePayloadPoolStats` and `OctreeMemoryStats` expose active/empty/reclaimed slabs and reserved/live/reclaimed bytes while category/subsystem/region stay `AuthoritativeWorld`/`Octree` or `SdfPayload`.
 - `VulkanResourceManager`: `setGpuMemoryAccounting`, `setMemoryBudgetController`.
 - `VulkanApp`: `setMemoryBudgetController`, `gpuMemoryAccounting()`, `syncGpuMemoryAccounting()`, `gpuMemorySnapshot()`.

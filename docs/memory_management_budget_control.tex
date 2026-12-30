@@ -113,8 +113,8 @@ Owner & Category & Ownership/allocation mechanism observed \\
 Owner & Category & Ownership/allocation mechanism observed \\
 \midrule
 \endhead
-\code{Octree} / \code{OctreeAllocator} & A authoritative & \code{Allocator<T>} block slabs (1024 slots, \code{malloc}) for \code{OctreeNode} and \code{ChildBlock}; index-based child links; \code{reset()} recycles slots; destructor frees blocks; serialization uses packed records. \\
-\code{OctreeNodePayloadPool} & A authoritative & 16-shard exact intern table of immutable \code{OctreeNodePayload} (SDF 8 floats + brush/texture/UV/HSV), atomic reference counts; previously heap-allocated per unique payload, now 256-slot slab allocator with accounting. Canonicalizes $\pm0$/NaN keys; preserves infinities. \\
+\code{Octree} / \code{OctreeAllocator} & A authoritative & \code{Allocator<T>} stable slab table (1024 slots, \code{mmap} with \code{malloc} fallback) for \code{OctreeNode} and \code{ChildBlock}; index-based child links; empty slabs reclaimed explicitly via \code{reclaimEmptySlabs()} and reset/destructor; serialization uses packed records. \\
+\code{OctreeNodePayloadPool} & A authoritative & 16-shard exact intern table of immutable \code{OctreeNodePayload} (SDF 8 floats + brush/texture/UV/HSV), atomic reference counts; 256-slot stable slab allocator with accounting; payload slabs reclaimed after final entry release/bucket removal. Canonicalizes $\pm0$/NaN keys; preserves infinities. \\
 \code{ShapeSdfCache} & C transient & Per-thread generation-tagged shape evaluation cache; flat lattice table + fallback/heightfield maps; capacity retained across applies today; now has retained-bytes/trim support under pressure. \\
 \code{BiomeTreeCache}, \code{PlantCache}, \code{WorldGenerationCache} & B reconstructible & Thread-safe shared immutable baked models/generated world data; shared\_ptr references may outlive cache entries (pin semantics). \\
 \code{InfiniteTerrainListener} & A authoritative & Camera-following \code{Octree::apply(AddSignedDistanceOperation)} stamps generated terrain; existing content is never replaced. \\
@@ -241,22 +241,43 @@ No second Vulkan allocator was introduced; VMA remains the only GPU allocator.
 
 The existing octree model, pool allocator and payload pool are preserved.
 Slab growth in \code{Allocator<T>} is admitted through the controller
-(AuthoritativeWorld/Octree) before \code{malloc}; denial returns \code{nullptr}
-cleanly. \code{Octree::apply} computes a pressure detail scale before
-allocation (coarser leaf size under High/Critical), derives a per-apply new-node
-allowance from free pool slots plus admission headroom, passes a shared
-\code{OctreeRefinementControl} to recursive worker tasks and supports an
-optional cooperative cancel flag. When budget/cancellation stops refinement,
-existing nodes/subtrees are preserved untouched; new cells may be created at a
-coarser detail. Newly created child nodes/blocks are recycled if a cell aborts,
-\code{OctreeNode::setChildren} reports allocation failure without changing the
-existing block, and serialization loading guards null allocations. Octree
-diagnostics expose \code{OctreeMemoryStats} (live/capacity slots, blocks,
-payload entries/references, reserved vs used bytes, shared savings, budget
-denials/failures), \code{reducedApplyCount()},
+(AuthoritativeWorld/Octree) before slab storage allocation (\code{mmap} on
+POSIX with a \code{malloc} fallback); denial returns \code{nullptr} cleanly.
+Phase 3 Option A stable-slab reclamation keeps each slab table entry in place
+with its original \code{startIndex = blockIdx * blockSize}, per-slot live
+bitmap and live count. Explicit \code{reclaimEmptySlabs()} on
+\code{Allocator<T>}/\code{OctreeAllocator}/\code{Octree} (and payload release
+after the final reference is removed from its shard bucket) releases only
+zero-live slabs, removes their free-list indices/debug tracking, returns
+\code{mmap} pages, and records the complete slab capacity deallocation once in
+Task 27 accounting while preserving category/subsystem/region identity and
+balancing object allocation/deallocation counters and live-byte deltas.
+Surviving slabs and indices never move; empty table slots are reused with their
+original index range, and released/unallocated slots are rejected by index
+lookup. Diagnostics distinguish logical free slots from reclaimed capacity
+(\code{AllocatorStats}, extended \code{OctreeNodePayloadPoolStats} and
+\code{OctreeMemoryStats}: active/empty/reclaimed slabs, reserved/live/reclaimed
+bytes, budget denials and allocation failures). \code{Octree::apply} computes a
+pressure detail scale before allocation (coarser leaf size under
+High/Critical), derives a per-apply new-node allowance from free pool slots
+plus admission headroom, passes a shared \code{OctreeRefinementControl} to
+recursive worker tasks and supports an optional cooperative cancel flag. When
+budget/cancellation stops refinement, existing nodes/subtrees are preserved
+untouched; new cells may be created at a coarser detail. Newly created child
+nodes/blocks are recycled if a cell aborts, \code{OctreeNode::setChildren}
+reports allocation failure without changing the existing block, and
+serialization loading guards null allocations. Octree diagnostics expose
+\code{OctreeMemoryStats} (live/capacity slots, active/empty/reclaimed slabs,
+payload entries/references, reserved/live/reclaimed bytes, shared savings,
+budget denials/failures), \code{reducedApplyCount()},
 \code{budgetDeniedApplyCount()} and on-demand \code{countNodesByRegion()}.
 Under pressure the priority is always delaying/reducing refinement, never
-deleting world data.
+deleting world data; allocator slab reclamation is not pager-driven eviction
+and leaves \code{MemoryRegionResidency} and pressure policy unchanged. The
+CPU test/benchmark evidence is in
+\fpath{scripts/test_allocator_slab_reclamation.sh},
+\fpath{scripts/bench_allocator_slab_reclamation.sh} and
+\fpath{docs/reports/allocator_slab_reclamation_implementation.tex}.
 
 \section{Exact SDF data deduplication}
 

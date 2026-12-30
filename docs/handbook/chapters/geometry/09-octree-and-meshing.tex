@@ -72,12 +72,30 @@ spurious mesh chunks.
 
 Children are held in a \code{ChildBlock}: eight node indices with
 \code{UINT_MAX} marking an absent slot. \code{OctreeAllocator} wraps two
-\code{Allocator<T>} block pools (1024-element blocks) for nodes and child
+\code{Allocator<T>} stable-slab pools (1024-slot slabs) for nodes and child
 blocks, providing $O(1)$ index-to-pointer mapping, bulk lookup of eight child
-indices, allocation and deallocation, and reset. Addresses are recycled. This
-is why change collectors key events by the shared \code{NodeID}
-(\code{uintptr_t}) and replace entries on repeated visits rather than
-comparing stored versions through a possibly recycled pointer.
+indices, allocation and deallocation, and reset. Each slab table entry keeps an
+immutable \code{startIndex = blockIdx * blockSize}, active flag, per-slot live
+bitmap, live object count and reserved bytes; table entries are never erased,
+shifted or compacted, so \code{blockIdx = index / blockSize} remains valid for
+every surviving index. The allocator constructs \code{T} in the slot, runs one
+destructor on deallocation/reset/destruction, and \code{reclaimEmptySlabs()}
+releases only completely empty slabs (removing their free-list indices and
+debug pointers, returning \code{mmap}-backed pages on POSIX with a
+\code{malloc} fallback, and recording the capacity deallocation in Task 27
+accounting). Empty table slots are reused with their original index range;
+released or unallocated slots are rejected by
+\code{getFromIndex}/\code{getFromIndices}, and stale pointers by
+\code{getIndex}. Addresses are recycled after reclamation/reuse. This is why
+change collectors key events by the shared \code{NodeID} (\code{uintptr_t})
+and replace entries on repeated visits rather than comparing stored versions
+through a possibly recycled pointer. \code{OctreeNodePayloadPool} preserves
+its 16-shard canonical interning and atomic reference counts, removes a
+last-reference entry from its shard bucket before destroying its slot and
+reclaims fully empty payload slabs. Diagnostics distinguish logical free slots
+from reclaimed capacity (\code{AllocatorStats}, \code{OctreeNodePayloadPoolStats},
+extended \code{OctreeMemoryStats}: active/empty/reclaimed slabs,
+reserved/live/reclaimed bytes, budget denials and allocation failures).
 
 \code{Octree} owns the root cube (its minimum corner and edge length), the
 \code{chunkSize} that defines upload chunks, the allocator, a cooperative
@@ -368,6 +386,33 @@ utilization/queue/memory diagnostics and a whole-tree \code{OctreeFile}
 baseline under \fpath{logs/disk-backed-chunk-residency/}; exact measurements and
 limitations are in \fpath{docs/reports/disk_backed_chunk_residency_implementation.tex}
 and the contract in \fpath{docs/specs/disk_backed_chunk_residency.md}.
+
+\paragraph{Allocator stable-slab reclamation (Phase 3 Option A).} The stable
+slab table described in the node-storage section releases completely empty
+node, child-block and payload slabs without moving surviving slabs or changing
+\code{ChildBlock}/\code{OctreeNode::blockId} index semantics. Empty slabs are
+eligible when their live count reaches zero; explicit
+\code{reclaimEmptySlabs()} APIs (and payload release on the last reference)
+return the backing pages and release allocator capacity, while \code{reset()} destroys all
+live objects (running destructors once, including payload reference release)
+and releases all slabs before reinitializing the octree root. Reclamation is
+independent of the pager: no live chunk eviction/page-out, automatic distance
+unloading, \code{ChunkPager} lifecycle hook, \code{ChunkStore} format change,
+Task 27 pressure-driven residency transition or renderer/GPU coordination is
+implemented. Task 27 accounting keeps the authoritative category/subsystem
+unchanged and balances slab capacity deallocation, live-byte deltas and
+object counters exactly across free, reclaim, reset and destruction; process
+RSS is reported separately from allocator accounting because it includes
+pointer/metadata and other engine memory. The CPU suite
+(\fpath{scripts/test_allocator_slab_reclamation.sh}) covers multi-slab
+allocation, partial/live slab protection, stable-slot reuse, stale-index
+rejection, double-free/invalid-pointer detection, destructor lifetime,
+concurrency, real octree node/child blocks, payload sharing/refcount and
+accounting; the benchmark
+(\fpath{scripts/bench_allocator_slab_reclamation.sh}) reports before/after
+reserved/live/reclaimed bytes, operation timings and process RSS under
+\fpath{logs/allocator-slab-reclamation/}; full results and limitations are in
+\fpath{docs/reports/allocator_slab_reclamation_implementation.tex}.
 
 \section{The flattened raymarch table}
 

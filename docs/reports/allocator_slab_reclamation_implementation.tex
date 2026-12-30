@@ -1,0 +1,471 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Allocator Stable-Slab Reclamation\\
+\large Phase 3 Option A Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Allocator Stable-Slab Reclamation: Phase 3 Option A Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.27\textwidth}Y}
+\toprule
+Document type & Phased implementation and measurement report \\
+Scope & Phase 3 Option A: stable-slab reclamation for \code{Allocator<T>}, \code{OctreeAllocator} node/child allocators and \code{OctreeNodePayloadPool} (CPU only) \\
+Architecture reference & \fpath{docs/reports/disk_backed_chunk_residency.tex} (30 December 2026) \\
+Implementation contract & \fpath{docs/specs/disk_backed_chunk_residency.md} \\
+Verification in this task & \code{make -j8 debug} succeeded with zero compiler warnings; new CPU suite 3050 checks/0 failures (normal and ASan/UBSan); existing CPU regressions green; reproducible CPU benchmark executed under \fpath{logs/allocator-slab-reclamation/} \\
+GPU/app run & \textbf{None required or performed}; scope is CPU allocator/accounting; no renderer/GPU/live-eviction integration was enabled \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Scope confirmation.} This task implements only safe reclamation
+of completely empty allocator slabs and its CPU accounting, diagnostics, tests,
+benchmark and documentation. It does \textbf{not} implement live chunk
+eviction/page-out/page-in, automatic distance unloading, \code{ChunkPager}
+lifecycle integration, \code{ChunkStore} format changes, Task 27 pressure-driven
+residency transitions, \code{MemoryRegionResidency} changes, GPU resource
+destruction, renderer/\code{ChunkManager} lifecycle changes, live-slab
+compaction or chunk-owned arenas (Option B). Existing octree structure,
+\code{ChildBlock}/\code{OctreeNode} index semantics, payload intern keys,
+serialization formats and rendering behaviour are preserved.
+
+\tableofcontents
+\newpage
+
+\section{Implemented design}
+
+\subsection{Stable, non-compacting slab table}
+
+\code{Allocator<T>} now stores a stable table of slab descriptors. Each
+descriptor holds \code{data}, an immutable \code{startIndex = blockIdx *
+blockSize}, active state, per-slab \code{liveCount}, per-slot live bitmap,
+logical \code{reservedBytes}, and whether the backing storage came from
+\code{mmap}. The table is append-only while slabs are live: entries are never
+erased, shifted or sorted, and reclaiming a slab only marks its table slot
+inactive. Therefore \code{getIndex(ptr)} still returns
+\code{startIndex + offset}, and \code{getFromIndex}/\code{getFromIndices} still
+resolve \code{blockIdx = index / blockSize} and \code{offset = index \% blockSize}
+against the same table positions. Surviving \code{ChildBlock::children[8]}
+indices and \code{OctreeNode::blockId} values never move.
+
+Allocation chooses the first inactive table slot when a new slab is needed or
+appends a new entry, so an empty slot is reused with its original index range
+and its original stable table position. The 32-bit index carries no generation
+counter (that would change the existing index contract); while a table slot is
+inactive, \code{getIndex}, \code{getFromIndex} and \code{getFromIndices} reject
+it, and stale pointers into it are rejected by pointer/range lookup. Once the
+slot is reused, the index range is valid again for the new generation; callers
+must still drop stale indices before reuse, as documented in the API.
+
+\subsection{Reclamation, free lists and debug tracking}
+
+\code{allocateBlock()} pushes stable global slot indices (\code{startIndex +
+offset}) into \code{freeList}; the free list no longer relies on pointer values
+into slab memory. Deallocation validates the
+pointer against active slab ranges using integer address arithmetic, checks the
+per-slot live bitmap in all builds (double-free and stale-pointer rejection, not
+debug-only), then runs the destructor and pushes the freed slot index back.
+\code{reclaimEmptySlabs()} iterates active slabs with \code{liveCount == 0},
+removes every free-list index belonging to that slab range, erases every pointer
+for that slab from the debug \code{deallocatedSet} before storage is released,
+frees the backing memory, records the Task 27 capacity deallocation, and marks
+the table slot inactive. No live object count can be decremented below zero;
+partial slabs are never reclaimed. \code{reset()} destroys every live object
+and releases all active slabs while retaining reusable table positions.
+
+\subsection{Actual memory release}
+
+Slab storage is obtained with anonymous \code{mmap} on POSIX platforms and
+released with \code{munmap}; if mapping fails the allocator falls back to
+\code{malloc}/\code{free}. Logical reserved bytes remain
+\code{blockSize * sizeof(T)}; the \code{mmap} path returns pages directly to
+the OS on reclamation (the benchmark confirms RSS drops by the exact reclaimed
+byte count). The report still separates allocator accounting from process RSS:
+RSS also includes pointer arrays, metadata vectors, code and other process
+memory, and the \code{malloc} fallback may retain freed chunks in libc.
+
+\subsection{Object lifetime and reference ownership}
+
+The allocator now owns object lifetime explicitly: \code{allocate()}/\code{emplace(args...)}
+placement-construct \code{T} in the acquired slot; \code{deallocate()} runs
+\code{ptr->~T()} exactly once before returning the slot; \code{reset()} and the
+allocator destructor run destructors for every still-live slot exactly once
+before releasing storage. Allocator copies are deleted to prevent accidental
+double ownership.
+
+\code{OctreeAllocator::allocate()} uses \code{nodeAllocator.emplace(&payloadPool_)};
+\code{OctreeNode} gained a pool-binding constructor. \code{bindPayloadPool()}
+releases any previous payload through its old pool before detaching, so reused
+storage cannot leak a reference. \code{OctreeAllocator::deallocate()} lets
+\code{Allocator<OctreeNode>::deallocate()} validate the slot first and then run
+the \code{OctreeNode} destructor, which releases the shared payload reference exactly once;
+invalid double deallocations therefore cannot release a payload before being
+rejected. \code{OctreeAllocator}'s member declaration order places the
+\code{OctreeNodePayloadPool} before the node/child allocators so destruction
+order is child allocator, node allocator (payload releases), then payload pool.
+\code{reset()} destroys child blocks, node objects (releasing payloads), then
+resets/purges the payload pool and its slabs.
+
+\code{OctreeNodePayloadPool} constructs entries with
+\code{payloadAllocator_.emplace(value)} (copy constructor creates a fresh
+reference count of one) and destroys/reclaims them after the final reference.
+Shard bucket removal happens before slot deallocation, so a payload slab can
+only become empty after every entry in it has zero references and has been
+removed from the relevant shard bucket. Canonical float equality/hashing
+(\code{-0}/\code{+0}, single quiet NaN, distinct infinities), 16-shard
+partitioning, shared reuse, fallback payload and stats semantics are preserved.
+
+\subsection{Concurrency and lock ordering}
+
+All slab metadata, free-list, table and storage modifications remain under the
+existing allocator \code{std::shared_mutex}: allocation/deallocation/reclaim/
+reset take the unique lock, index lookup and stats take the shared lock.
+\code{reclaimEmptySlabs()} is safe concurrently with allocator operations and
+never frees a slab with live objects (the live count check and removal are
+serialized by the allocator lock). \code{OctreeAllocator::reclaimEmptySlabs()}
+calls the three allocator reclamation operations independently; each has its
+own lock.
+
+The payload pool retains shard locks for bucket lookup/insertion/removal and
+takes the payload allocator lock inside them (shard $\rightarrow$ allocator),
+which matches \code{intern()} and \code{release()}; the payload allocator never
+calls back into the pool, so there is no lock cycle. \code{stats()} reads the
+allocator stats and statistics counters sequentially (not nested) to preserve
+the same ordering. Payload release automatically reclaims empty payload slabs
+after bucket removal and slot destruction.
+
+\subsection{Task 27 accounting}
+
+Every \code{Allocator<T>} remains charged to the configured
+\code{MemoryCategory}, \code{MemorySubsystem} and \code{MemoryRegionId}
+unchanged (\code{AuthoritativeWorld}/\code{Octree} for nodes and child blocks,
+\code{AuthoritativeWorld}/\code{SdfPayload} for payloads). Slab growth calls
+\code{MemoryBudgetController::admit()} and commits the reservation once;
+denial returns \code{nullptr} without accounting drift and increments
+\code{budgetDeniedCount}. Failed memory acquisition cancels the reservation
+and increments \code{allocationFailureCount}. Each object allocation records
+one used-byte delta and one object-allocation event; each object deallocation
+records the inverse once. Reclamation records one
+\code{recordDeallocation(slabBytes, 0, slabBytes)} for the complete slab
+(allocation and reserved bytes, zero used because the slab has no live
+objects), so allocated/reserved bytes drop by the complete slab size and the
+deallocation count increases exactly once per slab. \code{reset()} and
+destruction first destroy live objects (recording their used-byte deltas and
+object deallocation events) and then record each active slab deallocation, so
+allocation/deallocation counters balance after full cleanup. Reservations are
+never released twice; pending admission bytes return to zero after admission
+or denial. No authoritative data is routed through reconstructible providers
+or generic eviction and \code{MemoryRegionResidency}/pressure policies are
+unchanged.
+
+\subsection{Diagnostics}
+
+New \code{AllocatorStats} (\fpath{src/geometry/octree/AllocatorStats.hpp}) and
+extensions to \code{OctreeNodePayloadPoolStats} and
+\code{OctreeMemoryStats} expose:
+\begin{itemize}
+\item active slab count, empty (zero-live active) slab count, cumulative
+  reclaimed slab count and total stable table slots;
+\item current reserved bytes, current live/used bytes, reclaimed bytes,
+  capacity/live/free slot counts (logical free slots are distinct from
+  reclaimed capacity);
+\item budget-denied count and allocation-failure count;
+\item per-allocator node, child-block and payload breakdowns plus aggregate
+  \code{OctreeMemoryStats} fields.
+\end{itemize}
+\code{OctreeAllocator::reclaimEmptySlabs()} and
+\code{Octree::reclaimEmptySlabs()} expose explicit safe reclamation; payload
+slabs also reclaim automatically on final reference release.
+
+\subsection{Files changed}
+
+\begin{itemize}
+\item Allocator/slab core: \fpath{src/geometry/octree/Allocator.hpp},
+  \fpath{src/geometry/octree/Allocator.tpp},
+  \fpath{src/geometry/octree/AllocatorStats.hpp} (new).
+\item Octree object/allocator integration:
+  \fpath{src/geometry/octree/OctreeNode.hpp/.cpp},
+  \fpath{src/geometry/octree/OctreeAllocator.hpp/.cpp},
+  \fpath{src/geometry/octree/Octree.hpp/.cpp},
+  \fpath{src/geometry/octree/OctreeNodePayloadPool.hpp/.cpp},
+  \fpath{src/geometry/octree/OctreeNodePayloadPoolStats.hpp},
+  \fpath{src/geometry/octree/OctreeMemoryStats.hpp}.
+\item Tests/benchmark/scripts:
+  \fpath{tests/allocator_slab_reclamation_test.cpp},
+  \fpath{tests/allocator_slab_reclamation_bench.cpp},
+  \fpath{scripts/test_allocator_slab_reclamation.sh},
+  \fpath{scripts/bench_allocator_slab_reclamation.sh}; the existing
+  \fpath{scripts/test_disk_backed_chunk_residency.sh} guard was narrowed to
+  C++ source extensions so its own README's ``no SdfCompressionEngine call''
+  prose no longer trips the source-level guard.
+\item Documentation: octree \fpath{README.md}/\fpath{API.md}, residency
+  \fpath{README.md}, core memory \fpath{README.md}/\fpath{API.md},
+  \fpath{docs/specs/disk_backed_chunk_residency.md},
+  \fpath{docs/handbook/chapters/geometry/09-octree-and-meshing.tex},
+  \fpath{docs/memory_management_budget_control.tex},
+  \fpath{docs/README.md}, \fpath{docs/reports/README.md},
+  \fpath{tests/README.md}, \fpath{scripts/README.md} and this report.
+\end{itemize}
+
+\section{Verification actually executed}
+
+\subsection{Build}
+
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock -c 'ALERT_MODE=off make -j8 debug'}
+succeeded (exit 0, linked \code{bin/app}); the build log
+\fpath{logs/allocator-slab-reclamation/build.log} contains zero compiler
+warnings from this change. The handbook documentation build (\code{make docs})
+also succeeded (\fpath{logs/handbook/main.pdf}; log
+\fpath{logs/allocator-slab-reclamation/make_docs.log}). No app/GPU run was
+performed because the task is CPU-only allocator/accounting code with no
+renderer/GPU/live-residency wiring (Maximum graphics mode is not applicable to
+this CPU-only scope).
+
+\subsection{New CPU acceptance suite}
+
+\code{scripts/test\_allocator\_slab\_reclamation.sh} compiles and runs
+\fpath{tests/allocator_slab_reclamation_test.cpp} CPU-only:
+\textbf{3050 checks, 0 failures}
+(\fpath{logs/allocator-slab-reclamation/test_allocator_slab_reclamation.log}).
+The same suite built with \code{ALLOCATOR_RECLAMATION_SANITIZE=1}
+(\code{-fsanitize=address,undefined -fno-omit-frame-pointer}) also reported
+\textbf{3050 checks, 0 failures}
+(\fpath{logs/allocator-slab-reclamation/test_sanitized.log}).
+
+Coverage includes:
+\begin{itemize}
+\item direct \code{Allocator<T>} allocation across multiple slabs, partial-slab
+  non-reclamation, empty-slab reclamation, free-list/debug cleanup, stable
+  table-hole reuse preserving the original index range, surviving indices and
+  addresses across vertical reclamation, \code{getIndex}/\code{getFromIndex}/
+  \code{getFromIndices} round-trips, stale pointer/index rejection while a slab
+  is released, double-free and invalid-pointer rejection;
+\item constructor/destructor counts on allocation, emplace forwarding,
+  deallocation, reset with live objects, repeated allocate/free/reclaim cycles
+  and destruction with remaining live objects (exactly one constructor and one
+  destructor per object);
+\item real \code{OctreeAllocator} node and child-block slabs spanning two
+  slabs each, reclaiming only the fully emptied second slab, validating
+  surviving \code{OctreeNode}/\code{ChildBlock} indices, stale-index rejection,
+  child-link \code{setChildren}/\code{getChildren}/\code{clear} regression and
+  payload reference sharing;
+\item \code{OctreeNodePayloadPool} 300-entry two-slab interning, shared
+  reference increment/decrement, slab reclamation after the last entry
+  reference in a slab is removed, surviving payload integrity, final all-slab
+  reclamation, reset with live entries and canonical equality regression;
+\item Task 27 accounting: reserved/live bytes match allocator/octree stats,
+  exact counter balance through deallocate/reclaim/destructor, budget denial
+  returns \code{nullptr} with no accounting drift and releases headroom after
+  reclamation, pending admissions return to zero;
+\item concurrency: four worker threads concurrently allocating, initializing,
+  validating and deallocating node/child batches while a fifth thread loops
+  explicit reclamation, including balanced final accounting and zero state;
+\item regression: real box-stamped octree build, \code{OctreeFile} serialization
+  round-trip, octree reset reclaiming old slabs with exact accounting and
+  destruction returning every accounted byte.
+\end{itemize}
+
+\subsection{Existing CPU regressions}
+
+Logs: \fpath{logs/allocator-slab-reclamation/regressions.log} and
+\fpath{logs/allocator-slab-reclamation/regressions_extra.log}.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.38\textwidth}L{0.20\textwidth}Y}
+\toprule
+Suite & Result & Note \\
+\midrule
+\fpath{scripts/test_octree_payload_pool.sh} & 12 checks, 0 failures & Payload sharing/dedup and canonical-key regression unchanged (1.22$\times$ ratio) \\
+\fpath{scripts/test_memory_budget.sh} & 85 checks, 0 failures & Task 27 accounting/admission/pressure/octree protection unchanged \\
+\fpath{scripts/test_octree_paint.sh} & 18 checks, 0 failures & Paint refinement regression unchanged \\
+\fpath{scripts/test_disk_backed_chunk_residency.sh} & 537 checks, 0 failures & Pager/storage CPU suite unaffected by allocator changes \\
+\fpath{scripts/test_sdf_compression.sh} & 312 checks, 0 failures & \code{SDF_COMPRESSION_SKIP_GPU=1} CPU/shader/import checks; payload-pool analysis regression unchanged \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Measured CPU benchmark}
+
+Reproduce with \fpath{scripts/bench_allocator_slab_reclamation.sh}. Raw data:
+\fpath{logs/allocator-slab-reclamation/benchmark_raw.json} and
+\fpath{logs/allocator-slab-reclamation/benchmark.log}.
+
+\paragraph{Host and configuration.} Linux \code{um690s} 6.8.0-155-generic
+x86\_64, AMD Ryzen 9 6900HX (16 hardware threads), g++ 13.3.0 Ubuntu 13.3.0.
+The host is shared with other active CPU/GPU work; timings are host-dependent
+and a single run is reported (no isolated quiet-host claim). Configuration:
+512 chunky groups of 1024 objects each (one 1024-slot slab per group,
+32,768-byte slab for a 32-byte object), 75\% of groups freed, 25\% kept live;
+same workload run without reclamation (retention baseline) and with explicit
+\code{reclaimEmptySlabs()}. The payload-pool run interns 2048 distinct entries
+(8 slabs of 256) and releases 75\%; the real \code{OctreeAllocator} run
+allocates 8 groups of 1024 nodes plus 1024 child blocks per group, frees half
+the groups and reclaims.
+
+\subsection{Allocator accounting and operation timings}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.37\textwidth}Y}
+\toprule
+Measurement & Logged value \\
+\midrule
+No-reclamation reserved bytes (before/after freeing) & 16,777,216 / 16,777,216~B \\
+No-reclamation live bytes (surviving 128 groups) & 4,194,304~B \\
+No-reclamation allocate / free wall time & 37.719~ms / 94.291~ms \\
+Reclamation reserved bytes (before / after reclaim) & 16,777,216 / 4,194,304~B \\
+Reclamation live bytes after reclaim & 4,194,304~B \\
+Reclamation bytes freed / slabs reclaimed & 12,582,912~B / 384 slabs \\
+Reclamation allocate / free / reclaim wall time & 36.035~ms / 79.772~ms / 63.944~ms \\
+Reclamation stale index rejected & 1 / 1 attempted \\
+Surviving-object checks (both runs) & 131,072 / 131,072 passed, 0 failed \\
+Payload pool reserved bytes (before / after) & 131,072 / 32,768~B (6 slabs, 98,304~B reclaimed) \\
+Payload pool intern / release wall time & 0.325~ms / 0.200~ms \\
+Payload pool surviving entries checked & 512 / 512 intact \\
+OctreeAllocator reserved bytes (before / after) & 540,672 / 278,528~B \\
+OctreeAllocator node / child live after & 4,096 / 4,096 objects \\
+OctreeAllocator reclaim / allocate wall time & 0.549~ms / 2.758~ms (8 groups) \\
+OctreeAllocator survivors validated / invalid & 4,096 / 0 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Process RSS observations (reported separately)}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.39\textwidth}Y}
+\toprule
+Measurement & Logged value (bytes) \\
+\midrule
+Process RSS at benchmark start & 3,551,232 \\
+No-reclamation RSS after freeing groups (slabs retained) & 41,963,520 \\
+No-reclamation RSS after scope destruction & 18,145,280 \\
+Reclamation RSS after freeing groups / before reclaim & 43,995,136 \\
+Reclamation RSS after explicit reclaim & 31,412,224 \\
+Reclamation RSS delta on reclaim & 12,582,912 (= bytes reclaimed) \\
+Reclamation RSS after scope destruction & 8,876,032 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The reclamation run's RSS drop matches the 12,582,912 allocator bytes freed
+exactly because POSIX slabs are mapped with \code{mmap} and returned with
+\code{munmap}. RSS is still not identical to allocator accounting: the
+process also holds pointer/group metadata, code, stacks and allocator vectors;
+the no-reclamation baseline remains above its live logical bytes by that
+overhead plus retained slab capacity. The separate after-destruction values
+also include libc/heap retention of metadata vectors, so no claim is made that
+allocator accounting equals process RSS; only the within-run reclamation delta
+is attributed to the freed slabs.
+
+\section{Limitations, remaining risks and deferred work}
+
+\begin{itemize}
+\item \textbf{No live eviction/page-out and no pager/subsystem integration.}
+  Reclamation is an allocator/octree API only. Detaching a chunk from a live
+  tree, deciding persistence eligibility, coordinating GPU/raymarch references,
+  and calling reclamation at the right lifecycle point remain Phase 4/5 work.
+  \code{ChunkPager} never calls \code{reclaimEmptySlabs()} or
+  \code{Octree::reset()} and no \code{MemoryRegionResidency} or pressure policy
+  was modified.
+\item \textbf{Fragmentation limit of Option A.} A slab shared by objects from
+  multiple chunks is released only when every object in it is freed.
+  Interleaved chunk lifetimes can leave partially occupied slabs and reduce
+  reclaimable bytes; a chunk-owned arena (Option B) is deferred unless measured
+  workload data shows Option A is insufficient. Live compaction was not
+  implemented.
+\item \textbf{Index generation limit.} The existing 32-bit index mapping is
+  preserved. While a slab table slot is inactive, stale indices/pointers are
+  rejected; after slot reuse, an old index numerically aliases the new live
+  slot range. Callers must discard stale indices before recycling an empty slot
+  (automatic stale-handle detection would require changing the index/handle
+  contract).
+\item \textbf{No auto-reclaim by node/child deallocation.} Node and child-block
+  slabs remain eligible empty slab entries until explicit
+  \code{reclaimEmptySlabs()} (or reset/destruction); payload slabs reclaim
+  automatically after their last entry reference is removed. This separation is
+  intentional for predictable batch reclamation and diagnostics.
+\item \textbf{Platform and RSS caveats.} POSIX uses \code{mmap}/\code{munmap};
+  other platforms fall back to \code{malloc}/\code{free}, where the libc may
+  retain freed slabs in its heap. Benchmarks were run on a shared host with
+  single logged runs; timings are host-dependent. No Maximum/GPU run applies to
+  this CPU-only task.
+\item \textbf{Deferred scope.} Chunk page-out/page-in, automatic distance
+  unloading, \code{ChunkPager} lifecycle, \code{ChunkStore} format, Task 27
+  pressure-driven residency transitions, GPU resource destruction and
+  renderer/\code{ChunkManager} lifecycle changes were not begun.
+\end{itemize}
+
+\section{Reproduction commands and log locations}
+
+\begin{lstlisting}
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock \
+    -c 'ALERT_MODE=off make -j8 debug'
+bash scripts/test_allocator_slab_reclamation.sh
+ALLOCATOR_RECLAMATION_SANITIZE=1 bash scripts/test_allocator_slab_reclamation.sh
+bash scripts/bench_allocator_slab_reclamation.sh
+bash scripts/test_octree_payload_pool.sh
+bash scripts/test_memory_budget.sh
+bash scripts/test_octree_paint.sh
+bash scripts/test_disk_backed_chunk_residency.sh
+SDF_COMPRESSION_SKIP_GPU=1 bash scripts/test_sdf_compression.sh
+\end{lstlisting}
+
+All new logs and raw benchmark JSON live under
+\fpath{logs/allocator-slab-reclamation/}; build log snapshot is
+\fpath{logs/allocator-slab-reclamation/build.log}.
+
+\end{document}

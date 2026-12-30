@@ -44,8 +44,11 @@ Implemented in this module (Phases 1--2):
 Deliberately **not** implemented here (later phases):
 
 - live page-out/page-in, eviction, distance policy or `LocalScene` integration;
-- allocator slab reclamation/compaction, `ChildBlock`/index semantics or
-  `MemoryRegionResidency`/Task 27 pressure hooks;
+- pager-driven allocator slab reclamation (Phase 3 Option A stable-slab
+  reclamation now exists independently in `Allocator<T>`, `OctreeAllocator`
+  and `OctreeNodePayloadPool`, but this pager does not trigger it and does not
+  change `ChildBlock`/index semantics), `MemoryRegionResidency` or Task 27
+  pressure hooks;
 - GPU resource/renderer/raymarch-table/upload coordination;
 - `ChunkManager`/`ChunkState` lifecycle changes;
 - legacy `SCNBNNDL1` V1--V9 or `OctreeNodeFile` format changes;
@@ -185,4 +188,7 @@ idempotent; pending completions are not delivered after `stop()`.
   `benchmark.log` (host/CPU/OS/compiler/filesystem in the log/JSON).
 
 See [`docs/reports/disk_backed_chunk_residency_implementation.tex`](../../../../docs/reports/disk_backed_chunk_residency_implementation.tex)
-for the dated measurement report, exact test/benchmark results and limitations.
+for the dated Phases 1--2 measurement report, exact test/benchmark results and
+limitations. Phase 3 allocator slab reclamation is documented separately in
+[`docs/reports/allocator_slab_reclamation_implementation.tex`](../../../../docs/reports/allocator_slab_reclamation_implementation.tex)
+and [`docs/specs/disk_backed_chunk_residency.md`](../../../../docs/specs/disk_backed_chunk_residency.md).

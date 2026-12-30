@@ -13,7 +13,7 @@ GPU from these nodes.
 | --- | --- |
 | `NodeID.hpp` | Shared `NodeID` (`uintptr_t`) identifier used by change handlers and per-node state keys. |
 | `Octree.hpp` / `Octree.cpp` | Root `BoundingCube` plus `chunkSize`: `expand` grows the root around a shape, `apply`/`shape` run the recursive brush/SDF build, `intersect`/`getSdfAt` query the field, `heightRootToChunk` maps LoD levels to chunks. Owns the allocator, thread pool and `treeMutex`. |
-| `OctreeNode.*`, `OctreeNodePayload.*`, `OctreeNodePayloadPool.*`, `OctreeNodePayloadPoolStats.hpp`, `ChildBlock.*`, `OctreeAllocator.*`, `Allocator.*` | Node control record (block index, type bits, stored `lod`/`chunkLod`, version) with immutable shared SDF/material payload interned in the allocator-owned sharded `OctreeNodePayloadPool`; pooled node/child-block allocators recycle nodes by index. The pool is persistent and separate from `ShapeSdfCache`; float keys canonicalize `±0` and NaN patterns while preserving infinities. |
+| `OctreeNode.*`, `OctreeNodePayload.*`, `OctreeNodePayloadPool.*`, `OctreeNodePayloadPoolStats.hpp`, `ChildBlock.*`, `OctreeAllocator.*`, `Allocator.*`, `AllocatorStats.hpp` | Node control record (block index, type bits, stored `lod`/`chunkLod`, version) with immutable shared SDF/material payload interned in the allocator-owned sharded `OctreeNodePayloadPool`; pooled node/child-block allocators recycle nodes by index using stable non-compacting slab slots with per-slot allocation state and explicit empty-slab reclamation. The pool is persistent and separate from `ShapeSdfCache`; float keys canonicalize `±0` and NaN patterns while preserving infinities. |
 | `OctreeNodeFrame.*`, `OctreeNodeData.*`, `NodeOperationResult.hpp`, `SpaceType.hpp`, `BrushTally.hpp`, `SimplificationResult.hpp` | Per-recursion frame, traversal result, Empty/Surface/Solid classification, and the material aggregation results used when children collapse into a parent. |
 | `ShapeArgs.hpp`, `ShapeSdfCache.hpp`, `OctreeThreadContext.hpp` | Inputs of one apply, the per-thread generation-tagged transient cache for lattice SDF values and heightfield columns, and the reusable thread-local context that owns it. `ShapeSdfCache` is not used for persistent node-payload deduplication. |
 | `OctreeNodePayloadAnalysis.*`, `OctreeNodePayloadAnalysisResult.hpp` | Read-only measurement of full node payload sharing vs separate SDF-lattice and material-only sharing, reporting actual inline-baseline vs pooled node/payload bytes. |
@@ -51,6 +51,28 @@ GPU from these nodes.
 - `OctreeNodePayloadPool` remains the exact persistent SDF/material payload
   deduplicator (canonical ±0/NaN keys, all payload fields in the hash/equality
   check, shared references counted once in memory accounting).
+- Stable-slab reclamation (Phase 3 Option A): each `Allocator<T>` slab table
+  entry keeps its immutable `startIndex = blockIdx * blockSize`, active flag,
+  live object count, per-slot live bitmap and reserved bytes; slabs are never
+  moved or compacted. `allocate()`/`emplace()` construct T in the slot and
+  `deallocate()` destroys T once before returning the slot to the index free
+  list. Completely empty slabs are released explicitly through
+  `Allocator::reclaimEmptySlabs()`, `OctreeAllocator::reclaimEmptySlabs()` or
+  `Octree::reclaimEmptySlabs()` (payload slabs also reclaim automatically on
+  their final entry release); their free-list indices, debug tracking and
+  backing storage (`mmap`/`munmap` on POSIX, `malloc`/`free` fallback) are
+  removed without erasing or shifting the slab table, so empty table slots are
+  reused with their original index ranges and all surviving
+  `ChildBlock::children`/`OctreeNode::blockId` indices stay valid. `getIndex`,
+  `getFromIndex` and `getFromIndices` reject inactive slabs, unallocated slots
+  and stale indices while the slot is released. `reset()` destroys live objects
+  and releases all slabs; allocator/performances/accounting are covered by
+  `OctreeMemoryStats`, `OctreeNodePayloadPoolStats` and `AllocatorStats`
+  (active/empty/reclaimed slabs, reserved/live/reclaimed bytes, budget denials
+  and allocation failures). Task 27 slab accounting records capacity release
+  exactly once and keeps object counters balanced. See
+  `docs/reports/allocator_slab_reclamation_implementation.tex` and
+  `scripts/test_allocator_slab_reclamation.sh`.
 - See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex`, `docs/specs/blender_export.md` and `docs/specs/sdf_compression.md`; the adaptive compression architecture/report lives in `docs/advanced_sdf_compression.tex`.
 
 ## Adaptive compression boundary

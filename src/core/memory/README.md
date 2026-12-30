@@ -55,7 +55,14 @@ levels with hysteresis, region residency tracking and diagnostics.
   admitted against the controller; `Octree` applies the pressure detail scale,
   tracks per-apply new-node allowance and cooperative cancellation, rolls back
   newly created nodes on failure and exposes `OctreeMemoryStats` plus
-  per-region node counts.
+  per-region node counts. Stable-slab reclamation (Phase 3 Option A) releases
+  completely empty node/child/payload slabs (POSIX `mmap`/`munmap` with
+  `malloc`/`free` fallback) and accounts the full slab capacity deallocation
+  exactly once with object allocation/deallocation counters and used-byte deltas
+  kept balanced across deallocate, reclaim, reset and destruction. Accounting
+  category (`AuthoritativeWorld`), subsystem (`Octree`/`SdfPayload`) and region
+  are unchanged; no authoritative data is routed through reconstructible
+  providers or `MemoryRegionResidency` eviction.
 - `InfiniteTerrainListener`: defers non-essential terrain streaming under High
   pressure (preserving the pending request) and registers generated terrain
   regions as authoritative residency records.
@@ -87,4 +94,6 @@ margin; normal requests cannot use either. Environment overrides:
 admission outcomes, budgets/limits, eviction safety, pressure/hysteresis,
 residency eviction, GPU lifetime accounting, octree protection/cancellation,
 serialization after pressure and diagnostics. See
-`docs/memory_management_budget_control.tex`.
+`docs/memory_management_budget_control.tex`. Stable-slab reclamation/accounting
+coverage is in `scripts/test_allocator_slab_reclamation.sh` and the dated report
+`docs/reports/allocator_slab_reclamation_implementation.tex`.

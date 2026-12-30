@@ -11,7 +11,8 @@ Root `BoundingCube` plus `chunkSize`; owns nodes, the allocator, the thread pool
 - `Octree(const BoundingCube &minCube, float chunkSize)`, `Octree()`, `~Octree()`
 - `void expand(const ShapeArgs &args)` — grows the root around the shape; no-op for infinite fields.
 - `void apply(const SignedDistanceOperation &operation, const SignedDistanceFunction &function, const BrushPainter &painter, const TextureCoordPainter &coordPainter, float minSize, const Simplifier &simplifier, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — takes the exclusive tree lock, expands, configures the shape cache and runs `shape`.
-- `void reset()` — when a root exists, recycles every node/block, clears the shared payload pool and reinitializes the root.
+- `void reset()` — when a root exists, destroys every live node/child-block/payload object, releases all slab storage, clears the shared payload pool stats/state and reinitializes the root.
+- `std::size_t reclaimEmptySlabs()` — forwards to `OctreeAllocator::reclaimEmptySlabs()` (safe with concurrent allocator operations; live slabs are never reclaimed).
 - `OctreeNodePayloadPoolStats payloadPoolStats() const` — copies the allocator's persistent payload pool counters (intern calls, reusable hits, unique payloads, live references, entry/saved bytes).
 - `void shape(NodeOperationResult &r, OctreeNodeFrame frame, const ShapeArgs &args, OctreeThreadContext *threadContext, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — recursive build entry (also callable from the traversal).
 - `bool intersect(const Ray& ray, glm::vec3& outPos) const` — nearest surface-cell hit; takes the shared lock.
@@ -27,7 +28,7 @@ One lattice node control record plus an immutable shared `OctreeNodePayload` (SD
 - `OctreeNode()`, `~OctreeNode()`, copy/move constructors and assignments (reference-counted payload retain/release), `OctreeNode * init(Vertex vert)`, `void bindPayloadPool(OctreeNodePayloadPool*)`, `void releasePayload()`.
 - Existing geometry/children methods: `ChildBlock * clear(OctreeAllocator&, ChildBlock*)`, `getBlock()`, `allocate()`, `getChildren()`, `setChildren()`, `setType()`, `getType()`, `getLod()/setLod()`, `getChunkLod()/setChunkLod()`, `isChunk()/setChunk()`, `isLeaf()`.
 - `struct OctreeNodePayload` (`OctreeNodePayload.hpp`): `mutable std::atomic<uint32_t> references`, `int32_t brushIndex`, `textureType`, `glm::vec2 data`, `glm::vec3 hsv`, `float sdf[8]`; copy constructor/assignment copy values with a fresh reference count.
-- `class OctreeNodePayloadPool` (`OctreeNodePayloadPool.hpp`): 16-shard mutex-protected `intern(const OctreeNodePayload&)`, `retain(const OctreeNodePayload*)`, `release(const OctreeNodePayload*)`, `reset()`, `stats()`; `static hashPayload()`/`payloadEqual()` canonicalize `-0` to `+0` and NaNs to one quiet NaN while keeping `+Inf/-Inf` distinct. `struct OctreeNodePayloadPoolStats` has `internCalls`, `reusableHits`, `uniquePayloads`, `liveReferences`, `payloadEntryBytes`, `sharedBytesSaved`.
+- `class OctreeNodePayloadPool` (`OctreeNodePayloadPool.hpp`): 16-shard mutex-protected `intern(const OctreeNodePayload&)`, `retain(const OctreeNodePayload*)`, `release(const OctreeNodePayload*)`, `reset()`, `reclaimEmptySlabs()`, `stats()`; `static hashPayload()`/`payloadEqual()` canonicalize `-0` to `+0` and NaNs to one quiet NaN while keeping `+Inf/-Inf` distinct. `release()` removes the last-reference entry from its shard bucket before destroying the slot and automatically reclaims fully empty payload slabs; shard locks are always taken before the payload allocator lock. `struct OctreeNodePayloadPoolStats` has `internCalls`, `reusableHits`, `uniquePayloads`, `liveReferences`, `payloadEntryBytes`, `sharedBytesSaved`, `reservedBytes`, `usedBytes`, `capacitySlots`, `liveSlots`, `budgetDeniedCount`, `activeSlabs`, `emptySlabs`, `reclaimedSlabs`, `bytesReclaimed`, `allocationFailureCount`.
 - `class OctreeNodePayloadAnalysis`: `static OctreeNodePayloadAnalysisResult analyze(const Octree&)` traverses read-only and reports `nodes`, `uniqueFullPayloads`, `uniqueSdfLattices`, `uniqueMaterialStates`, `inlineNodeBytes`, `dedupNodeBytes`, `poolEntryBytes`, `uniqueInlinePayloadBytes`, `separateSdfBytes`, `separateMaterialBytes`, `fullDedupSavedBytes`, `separateDedupSavedBytes` and `fullDedupRatio()`.
 
 ### `ChildBlock` (`ChildBlock.hpp`)
@@ -39,22 +40,27 @@ Eight child node indices (`UINT_MAX` = absent).
 - `void set(uint i, OctreeNode * node, OctreeAllocator &allocator)`, `OctreeNode * get(uint i, OctreeAllocator &allocator)`
 
 ### `OctreeAllocator` (`OctreeAllocator.hpp`)
-Pooled allocators for nodes and child blocks.
+Pooled stable-slab allocators for nodes and child blocks.
 - Public fields: `Allocator<OctreeNode> nodeAllocator`, `Allocator<ChildBlock> childAllocator`.
-- `OctreeAllocator()` — 1024-element blocks.
-- `OctreeNode * allocate()`
+- `OctreeAllocator()` — 1024-element slabs; destructor destroys live objects before the payload pool (payload pool member is declared before the allocators).
+- `OctreeNode * allocate()` — constructs the node with its owning payload pool bound.
 - `void get(OctreeNode * nodes[8], uint indices[8])`, `OctreeNode * get(uint index)`
-- `OctreeNode * deallocate(OctreeNode * node)`
+- `OctreeNode * deallocate(OctreeNode * node)` — validates the live slot, runs `~OctreeNode` (releasing the payload reference) exactly once.
 - `uint getIndex(OctreeNode * node)`
+- `void reset()` — child allocator, node allocator, then payload pool reset; all live objects destroyed and all slabs released.
+- `std::size_t reclaimEmptySlabs()` — reclaims fully empty node, child-block and payload slabs; returns slabs reclaimed.
+- `OctreeNodePayloadPoolStats payloadPoolStats() const`, `OctreeMemoryStats memoryStats() const`, `freeNodeSlots()`, `freeChildSlots()`.
 
 ### `Allocator<T>` (`Allocator.hpp`, `Allocator.tpp`)
-Block-pool allocator with O(1) index↔pointer mapping.
-- `Allocator(size_t blockSize_)`, `~Allocator()`
-- `T* allocate()`
-- `void deallocate(T* ptr)`
-- `uint getIndex(T* ptr)`, `T* getFromIndex(uint index)`
-- `void getFromIndices(T * nodes[8], uint indices[8])`
-- `void reset()`
+Stable non-compacting slab allocator with O(1) index↔pointer mapping and explicit reclamation.
+- `explicit Allocator(size_t blockSize_)`, `~Allocator()` — destroys live objects and releases active slabs.
+- `T* allocate()` / `template <typename... Args> T* emplace(Args&&... args)` — acquires a slot, placement-constructs T, increments slab live count/live slots and accounting (returns `nullptr` on budget/malloc denial).
+- `void deallocate(T* ptr)` — validates live slot/pointer, runs `~T` once, returns the slot index to the free list and records deallocation (throws on double-free/invalid pointer).
+- `uint getIndex(T* ptr)`, `T* getFromIndex(uint index)`, `void getFromIndices(T * nodes[8], uint indices[8])` — resolve only live slots in active slabs; throw on released slabs, unallocated slots or non-live pointers.
+- `void reset()` — destroys live objects, releases all active slabs and keeps reusable slab-table slots.
+- `std::size_t reclaimEmptySlabs()` — removes free-list indices/debug tracking for zero-live slabs, releases backing storage (`mmap`/`munmap` on POSIX, `malloc`/`free` fallback), records Task 27 slab deallocation and marks the table slot inactive; table entries are never erased or shifted, so surviving indices and reused slots keep their original `startIndex = blockIdx * blockSize` range.
+- `std::size_t emptySlabCount()`, `reclaimedSlabCount()`, `bytesReclaimed()`, `AllocatorStats stats() const` (`tableSlots`, `activeSlabs`, `emptySlabs`, `reclaimedSlabs`, `capacitySlots`, `liveSlots`, `freeSlots`, `reservedBytes`, `liveBytes`, `bytesReclaimed`, `budgetDeniedCount`, `allocationFailureCount`, `blockSizeSlots`, `slotBytes`).
+- Existing accessors: `setMemoryAccount`, `setMemoryRegion`, `memoryController`, `capacitySlots()`, `liveSlots()`, `freeSlots()`, `blockCount()` (active slabs), `budgetDeniedCount()`, `allocationFailureCount()`, `slotBytes()`.
 
 ### `OctreeNodeFrame` (`OctreeNodeFrame.hpp`)
 Per-recursion frame: node, cube, type, level and working SDF/material state.
@@ -180,13 +186,14 @@ Per-node/chunk file serialization; friend of `OctreeFile`.
 
 - `Octree(const BoundingCube&, float chunkSize, MemoryBudgetController* = nullptr)`, `Octree()`; `setMemoryBudgetController(MemoryBudgetController*)`, `memoryBudgetController()`, `setMemoryRegion(MemoryRegionId)`, `memoryStats() -> OctreeMemoryStats`, `countNodesByRegion(float regionSizeMeters, uint64_t* totalNodes = nullptr)`, `reducedApplyCount()`, `budgetDeniedApplyCount()`.
 - `Octree::apply(..., OctreeNodeDataHandler& updateHandler, OctreeNodeDataHandler& deleteHandler, const std::atomic<bool>* cancel = nullptr)`.
-- `OctreeAllocator`: `setMemoryBudgetController(MemoryBudgetController*)`, `setMemoryRegion(MemoryRegionId)`, `memoryBudgetController()`, `memoryStats()`, `freeNodeSlots()`, `freeChildSlots()`.
-- `Allocator<T>`: `setMemoryAccount(MemoryBudgetController*, MemoryCategory, MemorySubsystem, MemoryRegionId = 0)`, `setMemoryRegion`, `memoryController()`, `capacitySlots()`, `liveSlots()`, `freeSlots()`, `blockCount()`, `budgetDeniedCount()`, `allocationFailureCount()`; `allocate()` returns `nullptr` on budget/malloc denial (callers handle cleanly).
-- `OctreeNode::setChildren(OctreeAllocator&, OctreeNode* [8])` now returns `bool` (false on child-block budget denial, leaving existing block unchanged).
-- `OctreeNodePayloadPool`: `setMemoryAccount(MemoryBudgetController*, MemoryRegionId = 0)`; `OctreeNodePayloadPoolStats` adds `reservedBytes`, `usedBytes`, `capacitySlots`, `liveSlots`, `budgetDeniedCount`.
+- `OctreeAllocator`: `setMemoryBudgetController(MemoryBudgetController*)`, `setMemoryRegion(MemoryRegionId)`, `memoryBudgetController()`, `memoryStats()`, `reclaimEmptySlabs()`, `freeNodeSlots()`, `freeChildSlots()`; destructor destroys live nodes before the payload pool.
+- `Allocator<T>`: `setMemoryAccount(MemoryBudgetController*, MemoryCategory, MemorySubsystem, MemoryRegionId = 0)`, `setMemoryRegion`, `memoryController()`, `capacitySlots()`, `liveSlots()`, `freeSlots()`, `blockCount()` (active slabs), `reclaimEmptySlabs()`, `emptySlabCount()`, `reclaimedSlabCount()`, `bytesReclaimed()`, `stats()`, `budgetDeniedCount()`, `allocationFailureCount()`; `allocate()`/`emplace()` construct T and return `nullptr` on budget/malloc denial (callers handle cleanly).
+- `OctreeNode::setChildren(OctreeAllocator&, OctreeNode* [8])` returns `bool` (false on child-block budget denial, leaving existing block unchanged).
+- `OctreeNodePayloadPool`: `setMemoryAccount(MemoryBudgetController*, MemoryRegionId = 0)`, `reclaimEmptySlabs()`; payload slabs are automatically reclaimed after their final entry reference is removed from its shard bucket. `OctreeNodePayloadPoolStats` adds `reservedBytes`, `usedBytes`, `capacitySlots`, `liveSlots`, `budgetDeniedCount`, `activeSlabs`, `emptySlabs`, `reclaimedSlabs`, `bytesReclaimed`, `allocationFailureCount`.
 - `ShapeArgs`: `refinement` (`OctreeRefinementControl*`), `trimShapeCache`; `NodeOperationResult`: `nodeCreated`, `allocationFailed`, `refinementReduced`.
 - `ShapeSdfCache`: `retainedBytes()`, `trim()`.
-- `OctreeMemoryStats`: `nodeLive`, `nodeCapacity`, `nodeBlocks`, `childLive`, `childCapacity`, `childBlocks`, `payloadUnique`, `payloadLiveReferences`, `payloadSlots`, `payloadCapacitySlots`, `payloadSharedBytesSaved`, `reservedBytes`, `usedBytes`, `budgetDeniedCount`, `allocationFailureCount`.
+- `OctreeMemoryStats`: `nodeLive`, `nodeCapacity`, `nodeBlocks`, `nodeEmptySlabs`, `nodeReclaimedSlabs`, `nodeReservedBytes`, `nodeLiveBytes`, `nodeReclaimedBytes`, `childLive`, `childCapacity`, `childBlocks`, `childEmptySlabs`, `childReclaimedSlabs`, `childReservedBytes`, `childLiveBytes`, `childReclaimedBytes`, `payloadUnique`, `payloadLiveReferences`, `payloadSlots`, `payloadCapacitySlots`, `payloadSharedBytesSaved`, `payloadActiveSlabs`, `payloadEmptySlabs`, `payloadReclaimedSlabs`, `payloadReservedBytes`, `payloadUsedBytes`, `payloadReclaimedBytes`, aggregate `activeSlabs`, `emptySlabs`, `reclaimedSlabs`, `reservedBytes`, `usedBytes`, `liveBytes`, `bytesReclaimed`, `budgetDeniedCount`, `allocationFailureCount`.
+- `AllocatorStats` (`AllocatorStats.hpp`): stable-slab diagnostics snapshot.
 
 ## Structs and enums
 
@@ -210,6 +217,7 @@ None.
 - `treeMutex` is shared for traversals and exclusive for `apply`; `OctreeSharedLock` takes the shared lock only at the outermost nesting depth because `std::shared_mutex` is not recursive.
 - Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged, so a new apply invalidates it without clearing storage. A `cacheGeneration` of `0` means "not in an apply".
 - Node/block addresses are recycled. Change collectors key on `NodeID` and replace entries; do not compare stored versions through a recycled pointer.
+- Stable-slab reclamation preserves live `ChildBlock::children[8]` indices and `OctreeNode::blockId` values: slab table entries are never erased, shifted or compacted. Released slots stay rejected by `getFromIndex`/`getFromIndices`/`getIndex` while inactive; when an empty slot is reused it keeps its original index range (there is no generation tag inside the 32-bit index, so callers must drop stale indices before reuse). `reset()` destroys live objects and releases all slabs; `deallocate()` runs `~T` exactly once. Task 27 slab capacity/reclamation and object counters balance exactly across normal frees, reclamation, reset and destruction.
 - Stored `lod`/`chunkLod` are `+1` shifted (`0` = unset); `heightRootToChunk`, `isChunkNode` and the walker use that representation consistently.
 - The CPU triangle walker is the offline reference used by `src/world/scenes/export/BlenderExport.cpp`; runtime chunk vertices are written by `shaders/computation/octree/OctreeTriangles.comp` through `src/render/passes/octree/OctreeTopologyCompute`. Keep the topology rules in sync with the shader.
 - Parent API: [../math/API.md](../math/API.md) and [../math/geometry/API.md](../math/geometry/API.md). Consumers: [../services/API.md](../services/API.md), [../server/API.md](../server/API.md). Design notes: [../docs/handbook/chapters/geometry/09-octree-and-meshing.tex](../docs/handbook/chapters/geometry/09-octree-and-meshing.tex), [../docs/specs/blender_export.md](../docs/specs/blender_export.md).
@@ -236,5 +244,8 @@ Phases 1--2 of disk-backed chunk residency live in `residency/` with their own
 pre-order records + gzip, `SDFCMP01_NATIVE` exact bytes), `ChunkSource` and the
 bounded parallel `ChunkPager` (independent save/load worker pools, priority
 descriptor queues, coalescing, revision ledger, atomic publication and
-diagnostics). No live page-out/page-in, allocator slab reclamation, renderer/GPU
-integration or `ChunkManager` change is part of this module yet.
+diagnostics). Phase 3 Option A stable-slab reclamation exists independently in
+`Allocator<T>`/`OctreeAllocator`/`OctreeNodePayloadPool` (see above), but the
+pager does not trigger it; no live page-out/page-in, pager-driven slab
+reclamation, renderer/GPU integration or `ChunkManager` change is part of this
+module yet.
