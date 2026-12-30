@@ -65,6 +65,7 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
 
     SCENE_ENV=(VULKAN_GRAPHICS_QUALITY=maximum VULKAN_WEATHER_SCENARIO=fair-cumulus
                VULKAN_WEATHER_EVOLUTION_WARMUP=40
+               VULKAN_SIM_PAUSED=1 VULKAN_PRECIP=NoRain
                VULKAN_CAMERA="0,34,78,180,35,0")
     capture lab_control "${SCENE_ENV[@]}"
     capture lab_low "${SCENE_ENV[@]}" VULKAN_WEATHER_LAB=low
@@ -77,7 +78,8 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
         VULKAN_WEATHER_EVOLUTION=direct-override VULKAN_WEATHER_LAB=combined \
         VULKAN_WEATHER_EVOLUTION_WARMUP=12
     capture lab_surface_storm "${SCENE_ENV[@]}" VULKAN_WEATHER_LAB=storm \
-        VULKAN_SURFACE_WATER=1 VULKAN_CAMERA="0,34,78,180,-15,0"
+        VULKAN_PRECIP=Storm VULKAN_RAIN=1.5 VULKAN_SURFACE_WATER=1 \
+        VULKAN_CAMERA="0,34,78,0,-22,0"
 
     # Persistence + deterministic replay: save before warm-up, then load the
     # scenario and replay the identical warm-up; images must match.
@@ -86,6 +88,7 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
     capture lab_save_replay VULKAN_GRAPHICS_QUALITY=maximum \
         VULKAN_WEATHER_SCENARIO=fair-cumulus \
         VULKAN_WEATHER_EVOLUTION_WARMUP=40 \
+        VULKAN_SIM_PAUSED=1 VULKAN_PRECIP=NoRain \
         VULKAN_WEATHER_LAB=storm \
         VULKAN_WEATHER_LAB_SAVE="$SAVE_PATH" \
         VULKAN_CAMERA="0,34,78,180,35,0"
@@ -93,6 +96,7 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
     capture lab_load_replay VULKAN_GRAPHICS_QUALITY=maximum \
         VULKAN_WEATHER_SCENARIO=fair-cumulus \
         VULKAN_WEATHER_EVOLUTION_WARMUP=40 \
+        VULKAN_SIM_PAUSED=1 VULKAN_PRECIP=NoRain \
         VULKAN_WEATHER_LAB_LOAD="$SAVE_PATH" \
         VULKAN_CAMERA="0,34,78,180,35,0"
 

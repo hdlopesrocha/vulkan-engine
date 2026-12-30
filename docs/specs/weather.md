@@ -1193,3 +1193,5 @@ retaining the core/periphery density variation and the strict inward-only SDF
 support contract. The change is confined to camera-march density functions, so
 the octree shading SPIR-V/Pipeline Cache remains byte-identical to the safe
 RADV baseline.
+
+GPU capture validation uses the flat `surface-water-weather.vkscene` with `VULKAN_NO_VEG/VULKAN_NO_TREES/VULKAN_NO_PLANTS/VULKAN_NO_VIDEO`; lab replay captures add `VULKAN_SIM_PAUSED=1` and `VULKAN_PRECIP=NoRain` for pixel-deterministic save/load comparisons. All Phase 1–7 scripts and `test_weather_water.sh` pass under Maximum with zero validation errors.
