@@ -1,0 +1,2112 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,shapes.geometric}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.3em,
+  xrightmargin=0.3em,
+  showstringspaces=false
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\impl}{\textcolor{green!42!black}{\textbf{[implemented]}}}
+\newcommand{\partialstatus}{\textcolor{orange!80!black}{\textbf{[partial]}}}
+\newcommand{\disc}{\textcolor{red!70!black}{\textbf{[disconnected]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\newcommand{\srcnote}{\textcolor{black!55!black}{\small\textsf{[S]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Botanical Tree Morphology:\\[0.35em]
+\large Runtime Integration Audit\\[0.35em]
+\normalsize Species Definitions $\to$ Growth $\to$ Geometry $\to$ Foliage $\to$ Materials $\to$ SDF $\to$ Render}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine --- Botanical Tree Morphology: Runtime Integration Audit},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{L{4.0cm}Y}
+\toprule
+Document type & Read-only source audit and architecture specification \\
+Repository & \code{hdlopesrocha/vulkan-engine} \\
+Audit snapshot & HEAD \code{4ba18019b74d006e4a4aaf2feccf827927efb238}, 30 December 2026 \\
+Deliverable & \fpath{docs/botanical_tree_morphology_runtime_audit.tex} \\
+Scope status & Read-only: no source, shader, asset, test, configuration, handbook or existing report was modified \\
+Verification method & Static source inspection, serialized asset inspection and cross-reference to existing reports, specifications and test definitions. No \code{make}, no \code{bin/app}, no GPU execution and no new captures were run for this audit. \\
+Evidence labels & \impl{} = source present and consumed on an active runtime path; \partialstatus{} = source present and partly reaches the final path; \disc{} = source present but has no active runtime consumer (typically UI/test/export only); \proposed{} = recommended future work, not present. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\tableofcontents
+
+%=============================================================================
+\section{Executive summary}
+\label{sec:summary}
+%=============================================================================
+
+\paragraph{The short answer.}
+The repository is not short of botanical data. It is short of a runtime path
+that lets that data become a tree. The tree that Main, Open World, Lisbon,
+Madeira, the canonical forest layers and the Tree Lab validation scene actually
+render is still built by one procedural generator
+(\code{TreeGenerator::generate}) from a single kind of input
+(\code{TreeParameters} scalar/block presets). The newer botanical code under
+\fpath{src/world/botanical/}---species definitions, layer configuration,
+branch hierarchy, root systems, leaf morphology/distribution, bark/wood CPU
+models, reproductive systems, growth timeline and LOD---is largely additive and
+has no consumer on the scene-build, geometry, foliage, material or renderer
+paths. Its only runtime-side consumers found in this audit are the Tree Lab
+ImGui panel and standalone tests. Consequently the final trees inherit the
+limitations of the old capsule generator and the three-family forest boundary,
+not the distinct species architectures described in the profiles and reports.
+\srcnote
+
+\paragraph{What is genuinely implemented.}
+\begin{itemize}[nosep]
+  \item 30 immutable tree species profiles (27 botanical species plus three
+    generic archetypes) with five age stages, bark/root/feature records,
+    variation ranges and profile applicators exist in
+    \fpath{src/world/trees/species/} and are copied into
+    \code{TreeParameters} snapshots by
+    \fpath{src/world/trees/species/TreeSpeciesPresets.cpp}.
+  \item One complete generated tree is packed into a single
+    \code{TreeGeometry}: every branch, root and trunk-detail capsule is collected
+    into one \code{MultiUnionDistanceFunction} with one conservative AABB and
+    stamped by one \code{Octree::apply} call
+    (\fpath{src/world/trees/TreeHandler.cpp:27--53},
+    \fpath{src/world/trees/TreeGeometry.cpp:36--39}). This core SDF contract is
+    real, tested by \fpath{tests/tree_union_test.cpp}, and must be preserved.
+  \item Tree foliage is represented by \code{FoliageCluster} volumes from the
+    generator and reaches final rendering through three separate paths: the
+    default SDF \code{LeafCluster} scene built by
+    \code{SdfVegetationSceneBuilder::buildLeafScene}, instanced leaf cards
+    built by \code{FoliageSystem}, and CPU-baked tree impostors built by
+    \code{TreeImpostor}. SDF leaf cells already support a species
+    \emph{shape code} (10 shape branches in \file{BotanicalLeaf.glsl}), but not
+    the full leaf profile.
+  \item A substantial set of standalone botanical CPU modules, documents,
+    serialization formats, tests and validation assets exists. These are real
+    code and real data; the failure is integration and representation, not
+    absence of source files.
+  \item The Tree Lab validation scene
+    (\fpath{src/world/scenes/components/TreeLabValidationScene.cpp}) can load
+    five age assets of a selected species on five layers with seven camera
+    presets and override environment selectors
+    (\code{VULKAN_TREE_VALIDATION_SPECIES/_STAGE/_VIEW}). It is a capture
+    surface, not yet a quantitative morphological acceptance suite.
+\end{itemize}
+
+\paragraph{The verified disconnects that make trees look generic.}
+\begin{enumerate}[nosep]
+  \item \textbf{One growth engine, parameter-only species.} All 30 profiles
+    are copied into one \code{TreeParameters} snapshot and run through the same
+    space-colonization loop, branch-order/damage passes, radial root-chain
+    generator and cluster foliage placer. Profile differences are numbers
+    (angles, counts, radii, colours), not different growth programs.
+    \fpath{src/world/trees/TreeGenerator.cpp:236--306} is the entire pipeline;
+    \fpath{src/world/trees/TreeGenerator.cpp:589--691} routes every species
+    strategy through one direction-weight switch, and the
+    \code{SpaceColonization} branch ignores gravity, phototropism and
+    competition weights even when species profiles set them.
+  \item \textbf{The botanical layer stack is an island.} The species/layer
+    bridge, branch hierarchy, root system, leaf distribution, bark/wood CPU
+    evaluator and reproductive system are invoked by
+    \fpath{src/ui/widgets/botanical/BotanicalLabPanel.cpp} and the
+    \code{tests/botanical_*.cpp} suites---not by
+    \code{SdfVegetationSceneBuilder}, \code{BiomeTreeCache},
+    \code{BiomeForestBuilder}, \code{TreeHandler}, \code{FoliageSystem},
+    \code{TreeImpostor} or any renderer. Even
+    \code{BotanicalGrowthTimeline::makeTreeParameters} calls the legacy
+    \code{BotanicalPlantBridge::toTreeParameters}, which calls
+    \code{treeSpecimenParameters} and changes only scalar parameters
+    (\fpath{src/world/botanical/BotanicalPlantBridge.cpp:6--38},
+    \fpath{src/world/botanical/BotanicalGrowthTimeline.cpp:186--240}).
+  \item \textbf{Species bark identity is destroyed before shading.} All 150
+    library \code{.vktree} files carry \code{trunkMaterial = 30}
+    (the grey cork bark image/base), because the asset generator passes a
+    literal \code{30} to \code{TreeDocument::fromHandler}
+    (\fpath{tests/tree_asset_generator.cpp:205--207}; the same literal exists
+    in \fpath{src/ui/widgets/TreeWidget.cpp:1488--1490}). The validation scene
+    then uses that document field rather than the species'
+    \code{parameters.barkMaterialBase}
+    (\fpath{src/world/scenes/components/TreeLabValidationScene.cpp:365--376}).
+    In addition, tree stamping passes the raw brush index to
+    \code{SimpleBrush} without the procedural bit
+    (\fpath{src/world/trees/TreeHandler.cpp:51--53},
+    \fpath{src/core/types/BrushIndex.hpp:21--27}), so the procedural
+    \code{proc3} bark recipe containing \file{BotanicalBark.glsl} is not
+    evaluated; the raw index samples the loaded texture layer instead.
+  \item \textbf{Bark base codes collide even if procedurally evaluated.}
+    Of the eight requested species, five set \code{barkMaterialBase = 30}
+    (Cork oak, Holm oak, Olive, European beech, White willow), one sets 28
+    (Eucalyptus), and two set 31 (Maritime pine, Stone pine). The botanical
+    bark catalogue expects 30 = cork oak, 29 = holm oak, 27 = olive,
+    31 = maritime pine, 33 = stone pine, 28 = strawberry tree, and has no
+    eucalyptus, beech or willow profile. The registry's species bark
+    assignments therefore do not select the intended shader model
+    (\fpath{src/world/trees/species/TreeSpeciesRegistry.cpp:526,551,601,624,678,760,1001,1026};
+    \fpath{src/world/botanical/BotanicalBarkCatalog.cpp:9--146};
+    \fpath{shaders/includes/botanical/BotanicalBark.glsl:41--163}).
+  \item \textbf{Leaf morphology data is mostly inert in the final renderer.}
+    The generator consumes a subset of \code{FoliageParameters}; fields such
+    as margin serration, tip pointedness, midrib/vein controls, compound
+    leaflet count, bump amplitude/frequency and per-cluster seasonal/age/sun
+    colour are not read by the SDF leaf builder or the card/impostor builders.
+    The SDF leaf builder collapses all clusters of a layer into one shared
+    definition and one material, using only a shape code and a forced
+    world-space cell of about 0.62~m (about 0.37~m leaves) regardless of
+    species or tree age (\fpath{src/app/controllers/SdfVegetationSceneBuilder.cpp:463--508}).
+    Leaf cards and impostors choose one of only three photographed atlas
+    pairs (six cells) by forest family
+    (\fpath{src/world/trees/foliage/FoliageTreeFamily.hpp:15--82},
+    \fpath{src/world/trees/foliage/FoliageSystem.cpp:157--210}).
+  \item \textbf{Age stages are independent snapshots, not one growing tree.}
+    Each of the 150 validation entries uses a different seed per age stage
+    (\code{seed = 2026 + species*101 + stage*13},
+    \fpath{src/world/trees/TreeValidationCatalog.cpp:64--65}); the asset
+    generator further truncates each snapshot to bounded budgets
+    (\fpath{tests/tree_asset_generator.cpp:106--112}). Saved normalized tree
+    heights therefore move non-monotonically for several requested species
+    (for example cork oak Sapling 0.42, Young 1.06, Mature 1.58, Old 1.23,
+    Ancient 1.54; holm oak 0.35, 0.84, 1.02, 1.45, 1.23; beech 0.43, 1.17,
+    1.29, 1.38, 1.23; verified by reading the 150 JSON assets). The five-stage
+    appearance changes are not a developmental trajectory.
+  \item \textbf{Roots, flowers, fruits, cones and cavities do not form a
+    rendered botanical layer.} Root chains are generated and stamped into the
+    tree SDF, but they are simple radial chains with no soil/terrain query and
+    are omitted from impostor baking. Features and cavities are generated and
+    serialized but are absent from \code{TreeGeometry::buildGeometry} and from
+    every live renderer; they appear only in metadata and the separate
+    \code{.vkmodel} export (\fpath{src/world/trees/TreeHandler.cpp:27--34},
+    \fpath{src/world/trees/TreeImpostor.cpp:1904--1926},
+    \fpath{src/world/trees/document/TreeDocument.cpp:1402--1448}).
+  \item \textbf{The live representation is coarse even before species data is
+    considered.} Branches are straight tapered capsules between skeleton
+    nodes, roots are radial capsule chains around the base, canopy volumes are
+    ellipsoids filled with random leaf cells, and branch radii are floored to
+    half the octree leaf size to survive coarse sampling
+    (\fpath{src/world/trees/TreeGeometry.cpp:9--21},
+    \fpath{src/world/trees/TreeHandler.cpp:14--22,33--34}).
+    Floating-point precision, capsule junctions and material masks cannot
+    produce the trunk taper, forks, gnarled limbs, branch fluting or needle
+    bundles that the profile names imply.
+\end{enumerate}
+
+\paragraph{Recommended direction in one sentence.}
+Keep the existing one-tree/one-union/one-application SDF pipeline, keep
+\code{TreeHandler} as the geometry contract, and promote the existing
+\code{src/world/botanical/} profiles into one persistent, species-programmed
+growth-and-material layer that is consumed by
+\code{BiomeTreeCache}/\code{TreeGenerator}/\code{SdfVegetationSceneBuilder}/
+\code{FoliageSystem}/\code{TreeImpostor} at every species boundary---instead
+of adding another generic tree generator or another parameter preset.
+
+%=============================================================================
+\section{Actual runtime architecture}
+\label{sec:runtime}
+%=============================================================================
+
+\subsection{Diagram of the paths that actually run}
+\label{sec:runtime-diagram}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.0cm,
+              inner sep=4pt, text width=3.4cm},
+  data/.style={box, fill=blue!4},
+  gen/.style={box, fill=green!5, draw=green!45!black},
+  render/.style={box, fill=orange!7, draw=orange!60!black},
+  dead/.style={box, fill=red!4, draw=red!55!black, dashed},
+  ghost/.style={box, fill=gray!8, draw=gray!50, dashed},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  disable/.style={arr, dashed, draw=red!65!black},
+  grp/.style={draw=black!25, rounded corners=5pt, dashed, inner sep=6pt}
+]
+% Authoring / data sources
+\node[data] (species) at (0,10.2) {\textbf{TreeSpeciesRegistry}\\30 immutable profiles\\\code{treeSpecimenParameters}\\\code{applyBaseProfile/Age/Variation}};
+\node[data, right=1.1cm of species] (doc) {\textbf{Authored documents}\\\code{.vktree} v2 + \code{.vkfoliage}\\\code{TreeDocument::applyToHandler}\\no runtime growth};
+\node[data, right=1.1cm of doc] (biospecies) {\textbf{src/world/botanical}\\\code{BotanicalSpeciesDefinition}, Plant,\\Branch, Root, Leaf, Bark, Repro,\\Growth timeline, LOD};
+% Growth
+\node[gen, below=1.25cm of species] (gen) {\textbf{TreeGenerator::generate}\\\code{TreeParameters} snapshot\\
+one space-colonization loop\\radii, damage, roots, details,\\foliage clusters, features, cavities};
+\node[gen, below=1.25cm of doc] (apply) {\textbf{TreeDocument::applyToHandler}\\\code{TreeHandler.generator}\\\code{nodes/foliage/roots/}\\features/cavities};
+\node[ghost, below=1.25cm of biospecies] (ui) {\textbf{BotanicalLabPanel + tests}\\only non-botanical callers\\of the botanical modules};
+% Geometry/representation
+\node[render, below=1.4cm of gen] (handler) {\textbf{TreeHandler}\\\code{buildGeometry}: branches + roots\\ + trunk details \textbf{only}\\\code{TreeGeometry}: capsule list\\one \code{MultiUnionDistanceFunction}\\ + one AABB};
+\node[render, below=1.35cm of handler] (octree) {\textbf{Single \code{Octree::apply}}\\raw \code{SimpleBrush(trunkMaterial)}\\procedural bit clear$\Rightarrow$loaded image layer\\\textbf{OctreeRaymarchRenderer}};
+% Foliage / impostor branch right of handler
+\node[render, right=2.2cm of handler] (leaves) {\textbf{SDF leaf cluster path}\\\code{SdfVegetationSceneBuilder::}\\code{buildLeafScene}\\one instance per cluster\\\code{SdfRenderer} \code{SDF_PRIM_LEAF_CLUSTER}};
+\node[render, below=0.65cm of leaves] (cards) {\textbf{Leaf cards}\\\code{FoliageSystem::buildTemplate}\\6 atlas cells from 3 families\\\code{FoliageRenderer} (only when\\\code{!sdfLeavesActive_})};
+\node[render, below=0.65cm of cards] (imp) {\textbf{Tree impostor}\\\code{TreeImpostor::bakeAtlas}\\segments + clusters only\\no roots/details/features\\\code{TreeImpostorRenderer}};
+% Botanical shader sideboxes
+\node[ghost, left=0.5cm of handler, yshift=-0.2cm] (botsh) {\textbf{Botanical shader helpers}\\\code{BotanicalBark/Wood.glsl}\\only inside \code{proc3} recipes\\\code{BotanicalLeaf.glsl} via SDF leaf\\\code{BotanicalLeafOptics} via cards\\\code{Reproductive/Canopy/Wind} unused};
+% Edges
+\draw[arr] (species) -- node[left,pos=0.42,font=\tiny]{copies} (gen);
+\draw[arr] (doc) -- (apply);
+\draw[arr] (gen) -- (handler);
+\draw[arr] (apply) -- (handler);
+\draw[arr] (handler) -- (octree);
+\draw[arr] (gen) -- node[above,pos=0.55,font=\tiny]{\code{foliage[]}} (leaves.west);
+\draw[arr] (gen.east) ++(0.1,0) -- ++(0.5,0) |- (cards.west);
+\draw[arr] (gen.east) ++(0.1,-0.35) -- ++(0.65,-0.35) |- (imp.west);
+\draw[disable] (ui) -- node[below,font=\tiny,pos=0.5]{no runtime path} (handler);
+\draw[disable] (biospecies) -- node[right,font=\tiny,pos=0.45]{not consumed by scene/render code} (ui);
+\draw[disable] (botsh) -- node[above,font=\tiny,pos=0.45]{only through procedural bit} (octree);
+\end{tikzpicture}}
+\caption{Actual runtime integration at the audit snapshot. Solid arrows are
+active data paths. Dashed red arrows show where botanical definitions and
+shader helpers do \emph{not} reach the final tree. The only end-to-end route
+from a species profile to branch geometry is
+\code{TreeSpeciesProfile} $\to$ \code{TreeParameters} $\to$
+\code{TreeGenerator} $\to$ \code{TreeHandler/TreeGeometry} $\to$
+one \code{Octree::apply}; foliage is a separate cluster/card/impostor route.}
+\label{fig:runtime}
+\end{figure}
+
+\subsection{Entry points and which tree data they use}
+\label{sec:entrypoints}
+
+Table~\ref{tab:entrypoints} maps every live scene path to the data it actually
+feeds into the tree and material stack. The distinction matters because a
+species can be ``implemented'' in the registry but unreachable from an active
+scene, or reachable through a different material/asset path than the one the
+database specifies.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Active tree entry points and their effective species/material path.}
+\label{tab:entrypoints}
+\begin{tabularx}{\textwidth}{L{2.6cm}L{3.3cm}L{3.9cm}Y}
+\toprule
+Path & Tree source & Species / age used & Material and foliage behavior \\
+\midrule
+GlobalTrees (Main), Lisbon terrain scene forest, Madeira terrain scene forest & \fpath{src/world/scenes/GlobalTrees.cpp}; \fpath{src/world/scenes/BiomeForestBuilder.cpp}; \fpath{BiomeTreeCache::build} & Default: nine authored canonical \code{.vktree} assets under \fpath{assets/trees/} (Cork, Eucalyptus, Maritime Pine $\times$ young/mature/old). Optional \code{settings.useSpeciesProfiles} switches to generated species profiles for the three family layers, with family species selected by \fpath{EcosystemPreset.cpp:166--230}. & \code{BiomeForestBuilder::stampUnit} calls \code{applyToOctree} per instance with \code{unit.trunkMaterial} (authored doc value) or family fallback \code{treebiome::trunkMaterial(family)} (30/28/31). Leaf cards built from \code{family}; SDF leaves independently from clusters if enabled. Impostor baked from branch segments + clusters and family bark colour. \\
+OpenWorldTerrain scene forest & \fpath{src/world/scenes/components/OpenWorldTerrain.hpp:1955--1978} & Generated via \code{treeSpeciesParameters} with family species and age stage when an ecosystem field is present; otherwise authored canonical models. Three layers only: family indices 0..2 mapped via \code{ecosystemPresetTreeSpeciesId}. & Generated models do not set a document trunk material, so stamping uses family material 30/28/31. Species \code{barkMaterialBase} is ignored. Same three-family leaf cards/impostor; SDF leaves if enabled. \\
+MadeiraCinematic foreground & \fpath{src/world/scenes/components/MadeiraCinematicScene.cpp:555--650} & Keyword-selected authored library \code{.vktree} documents (banana, laurels, willow, etc.) or generated fallbacks (\code{treeSpeciesParameters} with Banana, fallback species). & Family derived from \code{foliageFamilyForSpecies} (only Cork/Eucalyptus/Pine); trunk material = document \code{trunkMaterial} or family material. Impostor/family colours. \\
+Tree Lab validation scene & \fpath{src/world/scenes/components/TreeLabValidationScene.cpp:300--394} & Reads the selected species' five library \code{.vktree}/\code{.vkfoliage} entries from \fpath{assets/trees/library/}; all five stages are placed on dedicated layers. Uses catalogue seed per stage. & \code{foliageFamilyForSpecies} gives one of three leaf families; \code{trunkMaterial = model->trunkMaterial >= 0 ? ... : document.trunkMaterial} (all library docs have 30). Stamps one geometry per stage at \code{clamp(worldHeight*0.04,0.25,0.65)} m leaf, binds impostor and card templates. \\
+Test scene tree / TreeWidget preview & \fpath{src/world/scenes/TestObjectCatalog.hpp:800--847}; \fpath{src/world/scenes/document/SceneDocumentScene.cpp:894--932}; \fpath{src/ui/widgets/TreeWidget.cpp:115--185} & Test scene: \code{TreeParameters} from editor snapshot/preset, generated on demand. TreeWidget panel itself draws a 2D ImDrawList preview from generator arrays, not the 3D renderer. & Test scene uses \code{materialBrush(0, kSceneLayerBark006)} (layer 29) regardless of species; card foliage gets a \code{testTreeFoliage} LayerFoliage with family chosen from preset only; SDF leaves are built if active. TreeWidget preview ignores materials/SDF entirely. \\
+Botanical Lab panel & \fpath{src/ui/widgets/botanical/BotanicalLabPanel.cpp} & Edits/copies species, leaf, branch, root, bark, reproductive parameter blocks into the current \code{TreeParameters} snapshot; shows 2D previews. & Only panel/test entry points call the botanical bridge methods \code{applyToTreeParameters} / \code{applyToFoliage} on the bark, leaf, branch, root and reproductive profiles. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The generated-tree path in detail}
+\label{sec:generated-path}
+
+\paragraph{Species to parameters.}
+\code{TreeSpeciesRegistry} holds \code{TreeSpeciesProfile} values
+(\fpath{src/world/trees/species/TreeSpeciesProfile.hpp}) containing
+\code{BotanicalProfile}, \code{TrunkProfile}, \code{BarkProfile},
+\code{CrownProfile}, \code{BranchingProfile}, \code{TreeGrowthParameters},
+\code{ThicknessProfile}, \code{RootProfile}, \code{FoliageParameters},
+\code{BotanicalFeatureProfile}, \code{VariationProfile} and five
+\code{TreeAgeProfile} entries. \code{applyBaseProfile} copies these fields into
+one \code{TreeParameters} value (\fpath{src/world/trees/species/TreeSpeciesPresets.cpp:28--123});
+\code{applyAge} multiplies a fixed set of scalar fields and clamps them
+(\fpath{TreeSpeciesPresets.cpp:273--327}); \code{applyVariation} jitters values
+from a single seed; \code{treeSpecimenParameters} runs
+\code{TreeParametersValidator::sanitize}. There is no copy of the
+\code{BotanicalBranchProfile}, \code{BotanicalRootProfile},
+\code{BotanicalLeafProfile}, \code{BotanicalBarkProfile} or
+\code{BotanicalReproductiveProfile} into the generator, because
+\code{TreeParameters} has no fields for them.
+
+\paragraph{Generation order.}
+\code{TreeGenerator::generate} always executes the same ordered pipeline
+(\fpath{src/world/trees/TreeGenerator.cpp:236--306}):
+\begin{enumerate}[nosep]
+  \item optional generation-LOD budget scaling of \code{attractorCount},
+    \code{maxIterations}, \code{segmentLength}, \code{foliage.maxClusters} and
+    \code{branching.maxBranchOrder};
+  \item \code{AttractorField::populate}---crown-shaped point cloud sampling
+    (the only place \code{CrownShape} and envelope variation materially shape
+    the tree);
+  \item \code{buildTrunk}---a single y-up, sinusoidally wobbled node chain
+    (plus optional clustered pseudostems), with optional twist and
+    \code{PipeModel}/taper radii applied later;
+  \item \code{cacheInitialNearest} and an attractor-colonization loop:
+    \code{iterate} pulls each attractor toward its cached nearest node,
+    \code{growthDirection} combines strategy weights, \code{applyBranching}
+    rotates lateral growth and scales lengths, then new nodes are appended and
+    nearest/kill states updated;
+  \item \code{assignBranchOrders}, \code{pruneToMaxOrder}, \code{assignRadii},
+    \code{applyTrunkRadii};
+  \item \code{applyAgeDamage} (only terminal nodes: dead/broken tips),
+    \code{buildTrunkDetails} (buttress/rib/knot capsule chains),
+    \code{generateRoots} (independent radial chains), \code{generateCavities}
+    (metadata only), \code{placeFoliage} and \code{generateFeatures}
+    (metadata only).
+\end{enumerate}
+
+\paragraph{What the strategies really do.}
+\code{TreeGrowthStrategy} is a weighted direction blend inside one loop, not a
+species growth program. \code{growthDirection}
+(\fpath{TreeGenerator.cpp:589--691}) sets weights in a \code{switch}:
+\code{SpaceColonization} sets only \code{attractorW = 1}; the gravity,
+phototropism, competition and hybrid weights are not read for that strategy.
+This means species such as Stone Pine, whose profile calls
+\code{setGrowth(..., SpaceColonization, ..., 0.08f)} (gravity field set;
+\fpath{src/world/trees/species/TreeSpeciesRegistry.cpp:628--629}) and Olive
+(\code{SpaceColonization} with gravity 0.10; lines 763--764), do not apply
+their configured gravity. Phototropism on Maritime Pine and Eucalyptus uses a
+synthetic fallback light environment when \code{active.environment.enabled} is
+false, seeded only from the tree seed
+(\fpath{TreeGenerator.cpp:660--672}); it is not the scene sun or real light
+field. Branching is an angle/length post-rotation (\code{applyBranching}) and
+an order cap; there are no per-level botanical rules, whorl topology, bud
+types, suppression/release history, self-pruning or persistent damage.
+Roots are generated in \code{generateRoots} by taking radial chains from a
+common base node; the routine reads no terrain, soil, rock, moisture or
+environment fields (\fpath{TreeGenerator.cpp:1242--1466}). Foliage placement
+uses either a legacy terminal-branch sampler or extended distribution modes
+(\code{Terminal}, \code{BranchOrder}, \code{Whorl}, \code{AlongBranch},
+\code{Cluster}, \code{CrownSurface}); all of them scatter \code{FoliageCluster}
+ellipsoids around skeleton segments rather than attached leaves.
+
+\paragraph{Final arrays and geometry.}
+\code{TreeHandler::segments} turns adjacent skeleton nodes into one tapered
+segment per child node; \code{rootSegments} does the same for the root graph;
+\code{detailSegments} adds buttress/rib/knot capsules.
+\code{TreeHandler::buildGeometry} concatenates those three collections and
+constructs \code{TreeGeometry} (\fpath{src/world/trees/TreeHandler.cpp:27--35}).
+\code{TreeGeometry} builds a vector of \code{TaperedCapsuleDistanceFunction}
+(each transformed by \code{model}) and a \code{MultiUnionDistanceFunction}
+referencing all capsules
+(\fpath{src/world/trees/TreeGeometry.cpp:9--39}). It is a hard min-union with
+one AABB and one \code{Octree::apply} stamp
+(\fpath{src/world/trees/TreeHandler.cpp:38--54}). A radius floor
+\code{meshMinSize * 0.5 / maxScale} is applied to every capsule to keep thin
+tips visible at the octree sample size (\fpath{TreeHandler.cpp:14--22}).
+\code{features} and \code{cavities} are never read here.
+
+\subsection{Foliage and rendering representations}
+\label{sec:foliage-runtime}
+
+\paragraph{SDF leaf clusters (default).}
+\code{SdfVegetationSettings::sdfLeaves} defaults to \code{true}
+(\fpath{src/core/settings/SdfVegetationSettings.hpp:30--35}).
+\code{MyApp::syncSdfVegetationScene} rebuilds a single SDF scene from every
+layer's \code{LayerFoliage::tree} clusters and uploads it through
+\code{SdfRenderer} (\fpath{src/app/MyApp.cpp:1426--1525}). The builder:
+\begin{itemize}[nosep]
+  \item uses only \code{params.foliage.enabled}, \code{density},
+    \code{size}-derived cluster half extents, \code{shape}, and a single
+    average cluster thickness ratio;
+  \item creates one shared \code{SdfDefinition} and one
+    \code{SdfMaterial} per layer tree model, using
+    \code{baseColor = mix(primaryColor, secondaryColor, 0.42) * asset->tint};
+  \item ignores every per-cluster \code{color}, \code{ageTint}, \code{sunTint},
+    \code{season} and \code{leafShape}, and ignores
+    \code{params.foliage.materialIndex};
+  \item forces the leaf cell to a constant world size (comment:
+    ``\code{0.62 m cells, 0.37 m leaves} across young/mature/old trees'',
+    \fpath{SdfVegetationSceneBuilder.cpp:487--489});
+  \item encodes only \code{100 * shapeCode + crownShape} in \code{params1.w}
+    (\fpath{SdfVegetationSceneBuilder.cpp:96--103,498--506}).
+\end{itemize}
+\file{SdfVegetation.glsl} evaluates a crown envelope and repeated 3D leaf
+cells of 16 leaf primitives (\fpath{shaders/includes/sdf/SdfVegetation.glsl:323--438});
+when \code{leafShapeCode >= 1}, calls \file{BotanicalLeaf.glsl}'s
+\code{botanicalLeafSdf} but keeps the legacy ellipsoid as an outer bound
+(\fpath{SdfVegetation.glsl:357--367}). The call passes fixed margin/lobe
+parameters (\code{marginType = 0}, \code{marginDepth = 0}, \code{lobeCount = 8},
+\code{lobeDepth = 5}) and only derives width profiles from the shape code
+(\fpath{SdfVegetation.glsl:359--363}). The leaf-cell seed is a hash of grid
+coordinates and instance seed; leaf orientation is random around a hash axis
+with a small wind flutter; there is no phyllotaxis, petiole, branch axis
+attachment, midrib or vein shading, or per-cluster color. Beyond
+\code{camScale >= 160} the cluster returns its smooth ellipsoid/cone envelope
+(\fpath{SdfVegetation.glsl:397--398}), so near leaves and far crown are two
+different geometric models.
+
+\paragraph{Leaf cards (fallback when SDF leaves are off).}
+When \code{sdfLeavesActive_} is true, the draw path skips the card renderer
+(\fpath{src/app/MyApp.hpp:6722--6726}). When false, \code{FoliageSystem}
+scatters cards inside each cluster using cluster axes and extents
+(\fpath{src/world/trees/foliage/FoliageSystem.cpp:121--250}); it uses
+\code{cluster.tint} only for card selection/shade and ignores
+\code{cluster.color}, \code{cluster.ageTint}, \code{cluster.sunTint},
+\code{cluster.season} and \code{cluster.leafShape}
+(\fpath{FoliageSystem.cpp:162--210,250--300}). Leaf identity comes from
+\code{leafTypeForFamily}: \code{TreeFamily} has only CorkOak, Eucalyptus and
+Pine; \code{foliageFamilyForSpecies} maps all remaining species into those
+three pairs (\fpath{src/world/trees/foliage/FoliageTreeFamily.hpp:15--82}).
+The six leaf images are the photographed atlas cells loaded by
+\code{FoliageRenderer::init} from
+\fpath{assets/textures/foliage/atlas/leaf_atlas_color.png} and related maps
+(\fpath{src/render/passes/foliage/FoliageRenderer.cpp:150--179};
+\fpath{assets/textures/foliage/README.md}). \file{Foliage.frag} consumes
+\code{BotanicalLeafOptics.glsl} only through
+\code{botanicalLeafTransmission} with \code{leafThickness} derived from the
+atlas roughness, not a species leaf profile
+(\fpath{shaders/renderer/foliage/Foliage.frag:9,105--110}).
+
+\paragraph{Tree impostors.}
+\code{TreeImpostor::bakeAtlasWithLeafBase} gathers
+\code{handler.segments()} and \code{handler.generator.foliage}
+(\fpath{src/world/trees/TreeImpostor.cpp:1904--1926}). It does \emph{not}
+include \code{handler.rootSegments()} or \code{generator.detailSegments()},
+nor features or cavities. It draws branches using a family-level bark colour
+(\code{treebiome::trunkBarkColor(family)}) and leaf cards using
+\code{baseLeafCell(family)} (one of three family pairs)
+(\fpath{TreeImpostor.cpp:308--315,2112--2124}). All 48 views use this
+single family-colour/family-atlas recipe; species bark/leaf profiles are not
+consulted. The impostor renderer therefore cannot preserve species bark,
+exposed roots or non-branch organs.
+
+\subsection{Material path and the raw-brush disconnect}
+\label{sec:material-runtime}
+
+\code{TreeHandler::applyToOctree} passes \code{materialIndex} directly to
+\code{SimpleBrush}. \code{SimpleBrush::paint} returns that integer verbatim
+(\fpath{src/geometry/brushes/brush/SimpleBrush.cpp:9--12}).
+\code{isProceduralBrush} is true only when the top bit is set by
+\code{makeProceduralBrush(base)} (\fpath{src/core/types/BrushIndex.hpp:13--27}).
+The octree material shader chooses the procedural 3D branch only after
+\code{brushIsProcedural(raw)} (\fpath{shaders/includes/octree/RaymarchMaterial.glsl:21--33};
+\fpath{shaders/includes/octree/DisplacementField.glsl:194--213}).
+Therefore a raw index such as 30/28/31 selects the loaded image layer and lands
+in the legacy texture/material path; the \code{proc3} recipe builder that
+includes \file{BotanicalBark.glsl} is only reached for a procedural brush
+(\fpath{shaders/includes/procedural/materials/bark/Recipe.glsl:8,15--87}).
+No tree stamping caller in the audited scene paths calls
+\code{makeProceduralBrush}. The Tree Lab scene and forest stamping call
+\code{SimpleBrush(trunkMaterial)} directly
+(\fpath{TreeLabValidationScene.cpp:370--376};
+\fpath{BiomeForestBuilder.cpp:378--382}). Tree materials are consequently
+photo-texture layers even though a species-aware procedural bark/wood filter
+exists in shaders and a CPU bark evaluator exists in
+\fpath{src/world/botanical/}.
+
+\paragraph{Bark/wood CPU fields have no geometry/material callback.}
+\code{TreeParameters} stores \code{barkType}, \code{barkRoughness},
+\code{barkFissureDepth}, \code{barkFissureFrequency}, \code{barkCorkThickness},
+\code{barkPeeling}, \code{barkPlateScale}, \code{barkPrimaryColor},
+\code{barkSecondaryColor} and \code{barkMaterialBase}
+(\fpath{src/world/trees/TreeParameters.hpp:86--95}). They are validated,
+serialized and hashed, but no generator/geometry/renderer consumer reads them:
+\code{TreeGenerator.cpp} only uses \code{barkType}-independent fields
+indirectly through trunk twist; the octree uses the integer material index;
+\code{TreeDocument::toModel} writes fixed HSV values and arithmetic root
+bases rather than these fields (\fpath{src/world/trees/document/TreeDocument.cpp:1414--1448}).
+
+\subsection{Roots, features and cavities at runtime}
+\label{sec:organs-runtime}
+
+\paragraph{Roots.} \code{TreeGenerator::generateRoots} checks
+\code{rootsEnabled}, root mode, primary count, depth/spread/density/exposure,
+buttress flare/height, radius scale, twist and downward bias
+(\fpath{TreeGenerator.cpp:1242--1466}). It builds chains around a shared base
+node with a single procedural radial pattern and a maximum of 512 root nodes;
+it does not query terrain/soil/moisture/rock or use
+\code{TreeGrowthEnvironment} fields (the generator does not query terrain/soil). \code{TreeHandler::rootSegments} packs root parent--child pairs
+into \code{TreeGeometry}, so roots are present in the SDF union and its AABB.
+They are omitted from \code{TreeImpostor}. \code{TreeDocument} serializes and
+restores roots, so authored assets carry them; \code{BotanicalRootSystem}
+(which has terrain/obstacle/moisture handling and fine-root clusters) is never
+called by \code{TreeGenerator}.
+
+\paragraph{Features and cavities.} \code{TreeGenerator::generateFeatures}
+creates up to \code{maxFeatures} \code{BotanicalFeature} ellipsoid records
+attached to upper branch nodes by season/age/density, with type-specific
+aspect ratios and colours (\fpath{TreeGenerator.cpp:1524--1682}).
+\code{generateCavities} creates \code{TreeCavity} records for trunk hollows and
+branch cavities (\fpath{TreeGenerator.cpp:1468--1522}). \code{TreeDocument}
+v2 serializes them, and \code{TreeDocument::toModel} exports them as ellipsoid
+operations or \code{cut} operations in the offline \code{.vkmodel}
+(\fpath{TreeDocument.cpp:1402--1940}). Neither \code{TreeHandler::buildGeometry}
+nor \code{SdfVegetationSceneBuilder}, \code{FoliageSystem} or
+\code{TreeImpostor} reads \code{generator.features} or
+\code{generator.cavities}. They are therefore metadata/export features, not a
+live botanical layer. \file{BotanicalReproductive.glsl} is not included by any
+shader in \fpath{shaders/}.
+
+%=============================================================================
+\section{Source-level evidence}
+\label{sec:evidence}
+%=============================================================================
+
+\subsection{Where the botanical stack is called}
+\label{sec:evidence-callers}
+
+Repository-wide search over \fpath{src/} and \fpath{tests/} for the botanical
+catalogues, profile applicators, hierarchy/system generators and shader
+libraries gives the consumer map in Table~\ref{tab:botanical-callers}. The
+absence of scene/app/render call sites is itself source evidence: the
+botanical modules are compiled and tested but not linked into the live
+vegetation path.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Active consumers of the botanical modules (audit snapshot).}
+\label{tab:botanical-callers}
+\begin{tabularx}{\textwidth}{L{4.5cm}L{2.1cm}L{3.4cm}Y}
+\toprule
+Module / symbol & Status & Runtime scene/app/render consumers & Other callers / evidence \\
+\midrule
+\code{BotanicalSpeciesCatalog}, \code{BotanicalPlant}, \code{BotanicalPlantBridge} & \disc & none & \fpath{src/ui/widgets/botanical/BotanicalLabPanel.cpp:9--34,57--110,571--575}; \fpath{tests/botanical_core_test.cpp}; \fpath{BotanicalGrowthTimeline.cpp:196} \\
+\code{BotanicalBranchCatalog}, \code{BotanicalBranchHierarchy} & \disc & none & \fpath{BotanicalLabPanel.cpp:11,76--79,334--390,613--640}; \fpath{tests/botanical_branch_test.cpp}; \fpath{tests/botanical_growth_test.cpp} \\
+\code{BotanicalLeafCatalog}, \code{BotanicalLeafProfile}, \code{BotanicalLeafDistribution} & \disc & none; \code{applyToFoliage} only UI & \fpath{BotanicalLabPanel.cpp:22,72--73,251--300}; \fpath{tests/botanical_leaf_test.cpp}; \code{BotanicalLeafDistribution} has no call site outside \fpath{src/world/botanical/}\\
+\code{BotanicalBarkCatalog}, \code{BotanicalBarkMaterial}, \code{BotanicalWoodProfile} & \disc & none & \fpath{BotanicalLabPanel.cpp:9--10,62--64,205--240}; \fpath{tests/botanical_bark_wood_test.cpp}; CPU evaluator only \\
+\code{BotanicalRootCatalog}, \code{BotanicalRootSystem}, \code{BotanicalRootTerrain} & \disc & none & \fpath{BotanicalLabPanel.cpp:31--32,79--80,401--450}; \fpath{tests/botanical_roots_test.cpp}; \fpath{tests/botanical_growth_test.cpp} \\
+\code{BotanicalReproductiveCatalog}, \code{BotanicalReproductiveSystem} & \disc & none & \fpath{BotanicalLabPanel.cpp:29--30,83--84,455--495}; \fpath{tests/botanical_reproductive_test.cpp} \\
+\code{BotanicalGrowthPlayer}, \code{BotanicalGrowthTimeline} & \disc & none & \fpath{BotanicalLabPanel.cpp growth panel}; \fpath{tests/botanical_growth_test.cpp}; its \code{makeTreeParameters} still calls the legacy bridge \\
+\code{BotanicalLodPolicy}, \code{BotanicalCanopyBuilder}, \code{BotanicalCanopyLight} & \disc & none in renderer/scene & UI panel / \fpath{tests/botanical_lod_test.cpp}, \fpath{botanical_lighting_test.cpp}; \fpath{BotanicalPlanetaryVegetation.cpp} only for planetary descriptors \\
+\code{BotanicalBark.glsl}, \code{BotanicalWood.glsl} & \partialstatus & only procedural \code{proc3} recipes, not tree raw brush & \fpath{shaders/includes/procedural/materials/bark/Recipe.glsl:8}; \fpath{.../wood/Recipe.glsl:8}; requires a procedural brush index \\
+\code{BotanicalLeaf.glsl} & \partialstatus & \code{SdfVegetation.glsl} leaf-shape branch & \fpath{shaders/includes/sdf/SdfVegetation.glsl:32,359--363}; only \code{botanicalLeafSdf}; vein/surface helpers unused \\
+\code{BotanicalLeafOptics.glsl} & \partialstatus & \code{Foliage.frag} only & \fpath{shaders/renderer/foliage/Foliage.frag:9,105--110}; only \code{botanicalLeafTransmission}, others unused \\
+\code{BotanicalWind.glsl} & \disc & included by \fpath{shaders/includes/foliage/Wind.glsl:4} but none of its functions are called & \fpath{shaders/includes/foliage/Wind.glsl:16--45} uses its own sway/flutter functions \\
+\code{BotanicalCanopy.glsl}, \code{BotanicalReproductive.glsl}, \code{BotanicalGroundCover.glsl}, \code{BotanicalForestAtmosphere.glsl} & \disc & zero shader inclusions & Search of \fpath{shaders/} returns no include or call site; only tests/UI-side CPU classes exist for some \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Key source facts with line references}
+\label{sec:evidence-facts}
+
+\begin{itemize}[nosep]
+  \item \textbf{Deterministic species-to-parameter copy:}
+    \fpath{src/world/trees/species/TreeSpeciesRegistry.cpp:518--1280} defines
+    the 30 profiles; \fpath{TreeSpeciesPresets.cpp:335--399} exposes
+    \code{treeSpeciesParameters} and \code{treeSpecimenParameters} using
+    \code{applyBaseProfile}, \code{applyAge} and \code{applyVariation}. There
+    is no species-specific execution path in those functions.
+  \item \textbf{All foliage placement is cluster-based:} \code{FoliageCluster}
+    has centre, three axes, three half extents, tint, age/sun/season/shape/color
+    (\fpath{src/world/trees/FoliageCluster.hpp:1--28}); no per-leaf records are
+    stored. \code{placeLegacyFoliage} and \code{placeExtendedFoliage}
+    (\fpath{src/world/trees/TreeGenerator.cpp:1694--2180}) populate this
+    type. \code{BotanicalLeafPlacement.hpp} is a separate unused record type.
+  \item \textbf{Age-stage variation is multiplicative and discrete:}
+    \fpath{src/world/trees/species/TreeAgeProfile.hpp} is a scalar block;
+    \fpath{TreeSpeciesPresets.cpp:273--315} applies it in \code{applyAge};
+    \fpath{TreeSpeciesPresets.cpp:382--399} applies \code{applyTreeSpeciesAge}
+    only by interpolating adjacent scalar blocks. The separate growth
+    timeline's \code{makeTreeParameters}
+    (\fpath{src/world/botanical/BotanicalGrowthTimeline.cpp:186--240}) also
+    calls \code{BotanicalPlantBridge::toTreeParameters}, which resolves to
+    \code{treeSpecimenParameters} and then scales scalar fields.
+  \item \textbf{LSYSTEM/no runtime generation from documents:}
+    \code{TreeDocument::applyToHandler} copies already saved nodes, clusters,
+    roots, features, cavities and detail segments into a \code{TreeHandler} and
+    sets stats; it does not run the generator
+    (\fpath{src/world/trees/document/TreeDocument.cpp:1367--1394}).
+  \item \textbf{Single tree union and stamp:}
+    \fpath{src/world/trees/TreeGeometry.hpp:19--49} documents the one-union
+    contract; \fpath{src/world/trees/TreeHandler.cpp:38--54} calls one
+    \code{octree.apply}; \fpath{src/world/trees/TreeGeometry.cpp:36--39}
+    constructs the union; \fpath{tests/tree_union_test.cpp} validates min-union
+    equivalence and AABB containment. No blended union is used: capsules are
+    constructed with \code{0.0f} smooth/blend weight
+    (\fpath{TreeGeometry.cpp:17--19}); the header notes a future smooth union
+    would have to widen the AABB by its blend radius
+    (\fpath{MultiUnionDistanceFunction.hpp:46--48}).
+  \item \textbf{Radius floor:} \fpath{TreeHandler.cpp:13--22,33--34} clamps
+    each capsule radius to \code{(meshMinSize * 0.5) / maxScale}. In forest
+    layers \code{meshMinSize = forestMeshMinSize} is 5\% of world height
+    clamped to 0.35--1.70~m (\fpath{TreeBiomeCatalog.hpp:110--123}); thin fine
+    branches below that resolution cannot exist in the octree.
+  \item \textbf{Leaf-cell fixed scale and shared material:}
+    \fpath{SdfVegetationSceneBuilder.cpp:487--494} explicitly targets 0.62~m
+    cells and 0.37~m leaves; \fpath{...:501--508} creates one definition and
+    one material per layer; per-cluster \code{color} is never copied.
+  \item \textbf{Card family collapse:} \fpath{FoliageTreeFamily.hpp:15--28}
+    defines three families/two cells each; \fpath{FoliageTreeFamily.hpp:46--82}
+    maps willow, olive and eucalyptus to the Eucalyptus pair and all other
+    broadleaves (including holm oak and beech) to the Cork pair; conifers to
+    the Pine pair.
+  \item \textbf{Impostor omissions:} \fpath{TreeImpostor.cpp:1908--1926}
+    expands bounds only for \code{segments} and \code{foliage}; it never
+    calls \code{rootSegments} or adds \code{detailSegments}; the baked cards
+    use \code{baseLeafCell(family)} and family bark colour
+    (\fpath{TreeImpostor.cpp:308--315,2112--2124}).
+  \item \textbf{Feature/cavity reach:} \fpath{TreeGeometry.cpp} accepts only
+    \code{TreeSegment}; \code{TreeHandler::buildGeometry} passes only
+    \code{segments()}, \code{rootSegments()} and \code{detailSegments};
+    \code{generator.features} and \code{generator.cavities} are never read in
+    any geometry/render path (see Table~\ref{tab:botanical-callers} and
+    \fpath{TreeHandler.cpp:27--35}).
+  \item \textbf{No runtime use of BotanicalLeafDistribution:} a search of
+    \fpath{src} for \code{BotanicalLeafDistribution} outside its own folder
+    returns no call site; \fpath{src/world/botanical/BotanicalLeafDistribution.hpp}
+    remains an unused close-range placement provider.
+  \item \textbf{Material base collision table (requested species):}
+    \begin{center}
+    \small
+    \begin{tabular}{L{3.0cm}L{2.2cm}L{2.5cm}L{3.8cm}}
+    \toprule
+    Species & Registry base & Botanical profile base & Effect if tree used raw/procedural proc3 \\
+    \midrule
+    Cork oak & 30 & 30 (cork oak) & matches cork only if procedural bit set \\
+    Holm oak & 30 & 29 (holm oak) & raw 30 is cork image; proc3 30 would use cork model \\
+    Olive & 30 & 27 (olive) & raw 30 is cork image; proc3 30 would use cork model \\
+    Maritime pine & 31 & 31 & matches only if procedural bit set \\
+    Stone pine & 31 & 33 (stone pine) & proc3 31 is maritime pine model \\
+    Eucalyptus & 28 & none (28 is Arbutus in catalogue) & raw 28 is Bark\_005 image; proc3 28 is Arbutus peeling \\
+    European beech & 30 & none & raw 30 is cork image; no beech bark model \\
+    White willow & 30 & none & raw 30 is cork image; no willow bark model \\
+    \bottomrule
+    \end{tabular}
+    \end{center}
+    Sources: \fpath{TreeSpeciesRegistry.cpp} lines listed above;
+    \fpath{BotanicalBarkCatalog.cpp:9--146};
+    \fpath{BotanicalBark.glsl:41--163};
+    \fpath{SceneMaterialTable.hpp:52--55}.
+\end{itemize}
+
+\subsection{Serialized asset evidence (read-only inspection)}
+\label{sec:evidence-assets}
+
+The audit inspected the 159 \code{.vktree} files under \fpath{assets/trees/}
+(150 library files plus 9 canonical files) as JSON. The following numbers are
+observations of the files at the audit snapshot, not runtime measurements.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Read-only asset inventory. Counts are files, not generated specimens.}
+\label{tab:asset-inventory}
+\begin{tabularx}{\textwidth}{L{5.1cm}L{3.2cm}Y}
+\toprule
+Observation & Value & Source / consequence \\
+\midrule
+Library \code{.vktree} files & 150 (30 species $\times$ 5 stages) & Generated by \fpath{tests/tree_asset_generator.cpp:198--230} via \code{writeSpeciesAsset}. \\
+Library \code{trunkMaterial} & 30 in all 150 files & Generator call hardcodes \code{30} at \fpath{tests/tree_asset_generator.cpp:206}; same literal in TreeWidget export at \fpath{src/ui/widgets/TreeWidget.cpp:1489,1546}. \\
+Library parameter \code{barkMaterialBase} & 30: 100 files; 29: 20; 31: 15; 28: 15 & Species intent is present in the parameter block, but it is not the field read by \code{TreeLabValidationScene} for stamping. \\
+Library family labels & cork-oak: 105; pine: 25; eucalyptus: 20 & Three-family mapping only; 30 species collapse into three leaf-atlas/foliage families. \\
+Library \code{rootsEnabled} & true in 150/150 & All validation assets carry root graphs. \\
+Canonical nine \code{.vktree} & cork 30 (3), eucalyptus 28 (3), pine 31 (3) & These root-level files do carry family material bases; they are different from the 150 library files for the same species families. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Requested species mature asset anatomy (stored skeleton).}
+Table~\ref{tab:mature-assets} reports stored skeleton/foliage counts for the
+mature library document of each requested species. It is useful as a baseline
+for the species assessment: the structural spread is real but arises from
+generator budgets and random seed, and the material/leaf fields collapse as
+described above. Values are from
+\fpath{assets/trees/library/<slug>/tree-lab-<slug>-mature.vktree}; height and
+radius are in canonical generator units (the world transform rescales them).
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Stored mature library asset stats for the eight requested species. ``trunkMat'' is the document field used for stamping; ``barkBase'' is the species parameter field.}
+\label{tab:mature-assets}
+\begin{tabular}{L{2.5cm}r r r r r r r r r L{2.5cm}}
+\toprule
+Species & nodes & max H & base R & crown X & crown Z & roots & clusters & feat. & cav. & leafShape; \\
+\midrule
+Cork oak & 210 & 1.58 & 0.163 & 1.20 & 1.28 & 46 & 74 & 5 & 3 & 1 elliptic \\
+Holm oak & 136 & 1.02 & 0.112 & 0.93 & 1.19 & 33 & 84 & 4 & 3 & 1 elliptic \\
+Olive & 115 & 1.03 & 0.126 & 0.91 & 1.24 & 75 & 71 & 6 & 3 & 2 lanceolate \\
+Maritime pine & 99 & 1.26 & 0.083 & 0.84 & 0.76 & 16 & 75 & 5 & 3 & 4 needle \\
+Stone pine & 237 & 2.07 & 0.111 & 1.70 & 1.51 & 24 & 149 & 6 & 3 & 4 needle \\
+Eucalyptus & 64 & 1.34 & 0.090 & 0.76 & 0.67 & 20 & 41 & 7 & 3 & 2 lanceolate \\
+European beech & 121 & 1.29 & 0.128 & 1.20 & 1.26 & 73 & 94 & 4 & 3 & 6 serrated \\
+White willow & 202 & 1.67 & 0.086 & 1.36 & 1.34 & 94 & 161 & 0 & 3 & 2 lanceolate \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Age-stage anomaly in the same assets.}
+The validation catalogue seeds each stage differently
+(\fpath{TreeValidationCatalog.cpp:64--65}), and
+\code{boundedForAsset} clamps \code{attractorCount <= 520},
+\code{maxIterations <= 260}, \code{maxNodes <= 340},
+\code{foliage.maxClusters <= 190} and \code{maxFeatures <= 24}
+(\fpath{tests/tree_asset_generator.cpp:106--112}). The resulting normalized
+asset heights are not monotonic for all species (Table~\ref{tab:stage-heights}).
+This is direct evidence that stages are not checkpoints of one growing
+individual; a mature tree can even have more skeleton nodes than an old or
+ancient one.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Normalized maximum skeleton height in saved library assets (Sapling / Young / Mature / Old / Ancient).}
+\label{tab:stage-heights}
+\begin{tabular}{L{3.3cm}r r r r r L{4.5cm}}
+\toprule
+Species & S & Y & M & O & A & Non-monotonic observations \\
+\midrule
+Cork oak & 0.42 & 1.06 & 1.58 & 1.23 & 1.54 & Old and Ancient shorter than Mature \\
+Holm oak & 0.35 & 0.84 & 1.02 & 1.45 & 1.23 & Ancient shorter than Old \\
+Olive & 0.40 & 0.78 & 1.03 & 1.45 & 1.60 & monotone height (node counts still vary) \\
+Maritime pine & 0.39 & 0.78 & 1.26 & 1.31 & 1.47 & monotone height \\
+Stone pine & 1.02 & 1.26 & 2.07 & 2.28 & 2.37 & monotone height; node counts 20/70/237/211/260 \\
+Eucalyptus & 0.66 & 0.74 & 1.34 & 1.65 & 1.51 & Ancient shorter than Old \\
+European beech & 0.43 & 1.17 & 1.29 & 1.38 & 1.23 & Ancient shorter than Old \\
+White willow & 0.50 & 1.06 & 1.67 & 1.87 & 1.69 & Ancient shorter than Old \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Node-height non-monotonicity is amplified by scale.}
+\code{makeInstances} sets an impostor/validation scale as
+\code{worldHeight / atlas.canonicalHeight}
+(\fpath{src/world/trees/TreeImpostor.cpp:2278--2292}). A different per-stage
+seed changes both the normalized skeleton and its canonical height; the
+world-height rescale then changes the effective branch thickness and spacing,
+which is a morphological change caused by random snapshot resampling rather
+than by ontogeny.
+
+\subsection{Field-consumption matrix}
+\label{sec:evidence-fields}
+
+Table~\ref{tab:field-matrix} records the final consumers for the main
+morphology/material inputs. ``Gen'' means \code{TreeGenerator}; ``SDF''
+means \code{SdfVegetationSceneBuilder}/\file{SdfVegetation.glsl}; ``Card''
+means \code{FoliageSystem}/\file{Foliage.vert,frag}; ``Imp'' means
+\code{TreeImpostor}.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{What data actually reaches each final representation (source-derived).}
+\label{tab:field-matrix}
+\begin{tabularx}{\textwidth}{L{4.5cm}L{1.5cm}YYY}
+\toprule
+Data & Gen & SDF leaf cluster & Leaf card & Impostor \\
+\midrule
+\code{FoliageCluster} centre, axes, half extents & produced & used (average definition + per-cluster transform/bounds) & used (scatter frame/extents) & used (card scatter frame/extents) \\
+\code{cluster.tint} & produced & ignored & used as card cell variant and shade & used as shade/hash \\
+\code{cluster.color} & produced & ignored & ignored & ignored \\
+\code{ageTint}, \code{sunTint}, \code{season}, \code{leafShape} & produced & ignored & ignored & ignored \\
+\code{params.foliage.shape} & placed in cluster shape; scales extents & used only as shape code 1--10 & ignored (family cell) & ignored (family cell) \\
+\code{marginSerration}, \code{tipPointedness}, \code{leafCurvature}, \code{midribDepth}, \code{veinDensity}, \code{compoundLeaflets}, \code{leafAttachAngleDeg}, \code{bumpContent}, \code{clusterOverlap} & read only for extents in some combinations; most do not reach output & not used; shader calls fixed margin/lobe values & not used & not used \\
+\code{innerDensity}, \code{outerDensity}, \code{sunDensity}, \code{shadowDensity} & used in extended placement weights only & not used & not used & not used \\
+\code{youngColor}, \code{oldColor}, \code{sunColor}, \code{shadowColor}, \code{springColor}, \code{winterColor} & used in cluster colour evaluation & not used (single base material) & not used & not used \\
+\code{seasonalDrop}, spring/autumn/winter density scales & applied to cluster array selection & only indirectly through cluster count & only indirectly through cluster count & only indirectly through cluster count \\
+\code{barkType}, roughness, fissure depth, fissure frequency, cork thickness, peeling, plate scale, bark colours & not used in geometry & not used & not used & not used \\
+\code{barkMaterialBase} & not used by geometry & not used & not used & not used \\
+\code{TreeParameters} features, cavities & generated records & not used & not used & not used \\
+Root graph & generated; included in \code{TreeGeometry} & not used (separate SDF scene) & not used & not used \\
+\code{FoliageParameters.materialIndex} & not used by renderer & not used & not used & not used \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Some parameters are read by the generator for extents or placement weights but
+are still removed before shading: for example \code{orientationTilt} and
+\code{droop} rotate the \emph{cluster} axes in
+\code{adaptClusterForArchitecture}
+(\fpath{TreeGenerator.cpp:1839--1870}), not individual leaves; the visual
+effect is a tilted ellipsoid of random leaves. \code{marginSerration} enters
+only \code{setFoliageMorph} and the cache hash; it never appears in
+\code{SdfVegetation.glsl}, \code{Foliage.frag} or \code{TreeImpostor.cpp}.
+\code{bumpFrequency}, \code{bumpAmplitude} and \code{bumpRotationDeg} have no
+runtime reader found outside the widget/export path.
+
+\subsection{Shader-helper evidence}
+\label{sec:evidence-shaders}
+
+Table~\ref{tab:shader-wiring} separates compiled shader libraries from the
+ones actually invoked on a render path.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Shader helper wiring at the audit snapshot.}
+\label{tab:shader-wiring}
+\begin{tabularx}{\textwidth}{L{4.4cm}L{3.0cm}Y}
+\toprule
+GLSL file & Included from & Functions actually called / effect \\
+\midrule
+\code{BotanicalLeaf.glsl} & \fpath{shaders/includes/sdf/SdfVegetation.glsl:32} & only \code{botanicalLeafSdf} (with fixed margin/lobe arguments and conservative ellipsoid outer bound); \code{botanicalLeafWidth} is used internally by it; \code{botanicalLeafMargin} receives \code{marginType=0}; \code{botanicalLeafVeinColor} and \code{botanicalLeafSurfaceColor} are unused \\
+\code{BotanicalBark.glsl} & \fpath{shaders/includes/procedural/materials/bark/Recipe.glsl:8} & \code{botanicalBarkSpecies} is appended to the generic recipe; live tree stamps do not set the procedural brush bit, so the recipe is not on the live tree path; even with it, bases 28/30/31 map to only six fixed species branches \\
+\code{BotanicalWood.glsl} & \fpath{shaders/includes/procedural/materials/wood/Recipe.glsl:8} & inside \code{proc3BuildWood} for bases 32/38; trees' live raw material does not invoke procedural wood; root bases in export are arithmetic (bark+2/3) \\
+\code{BotanicalLeafOptics.glsl} & \fpath{shaders/renderer/foliage/Foliage.frag:9} & only \code{botanicalLeafTransmission(leafThickness, 0.45, 0.0, 1.0)} with thickness from atlas roughness; \code{botanicalLeafTransmissionColor}, \code{botanicalLeafShade} and \code{botanicalCanopyLight} unused \\
+\code{BotanicalWind.glsl} & \fpath{shaders/includes/foliage/Wind.glsl:4} & included but no function from it is called; card wind uses local \code{foliageSwayOffset}, \code{foliageFlutterOffset} \\
+\code{BotanicalReproductive.glsl} & none & zero inclusions in \fpath{shaders/}; \code{botanicalFlowerColor}, \code{botanicalFruitColor}, \code{botanicalSeedColor}, \code{botanicalFruitSpine} have no live shader caller \\
+\code{BotanicalCanopy.glsl} & none & zero inclusions; canopy shade/opacity/crossfade functions are unused \\
+\code{BotanicalGroundCover.glsl}, \code{BotanicalForestAtmosphere} & none & zero inclusions; CPU ecosystem code exists but no render shader link \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Existing validation and test coverage}
+\label{sec:evidence-tests}
+
+Existing tests are valuable contract tests but do not close this audit's
+integration gap. \fpath{tests/tree_botanical_test.cpp:150--309} checks profile
+counts, names, metadata, deterministic generation, connectivity and presence of
+clusters/roots/detail/features/cavities; \fpath{tests/botanical_*_test.cpp}
+checks each new botanical module's own serialization/geometry invariants;
+\fpath{tests/tree_union_test.cpp} checks the one-union/AABB/one-apply contract;
+\fpath{tests/tree_document_test.cpp} checks document round-trip/export. None of
+these tests asserts that a live scene's final renderer consumes a species leaf
+profile, bark profile, reproductive record or persistent stage lineage. The
+existing validation scene is a capture selector, not a metric acceptance
+harness: \fpath{docs/botanical_validation_benchmark_suite.tex:264--300}
+already identifies the absence of quantitative structural metrics and the
+missing Cistus/Rosemary profiles; this audit verifies that the scene still
+reads hardcoded-material assets and independent stage seeds.
+
+%=============================================================================
+\section{Species-by-species assessment}
+\label{sec:species}
+%=============================================================================
+
+\paragraph{Method and claim boundary.}
+Botanical characteristic statements below are compact reference summaries
+from the provisional envelopes in
+\fpath{docs/botanical_validation_benchmark_suite.tex:691--876} and the species
+programs in \fpath{docs/species_morphology_growth_engine.tex:1681--1990}, or
+general reference descriptions where no engine envelope exists (eucalyptus,
+beech, willow); they are \emph{reference targets}, not measurements and not
+claims that the engine currently renders them. All engine-state claims are
+source-backed by the registry profile, generator code and serialized asset
+inspection.
+
+For every species the common live path is:
+\code{TreeSpeciesProfile} $\to$ \code{TreeParameters} $\to$
+\code{TreeGenerator} $\to$ \code{TreeHandler/TreeGeometry} $\to$ one octree
+apply; foliage is \code{FoliageCluster} $\to$ SDF leaf cluster (default) or
+cards (fallback); distant view is family-based impostor. Per-species material
+and geometry specifics are called out below.
+
+\subsection{Cork oak (\emph{Quercus suber})}
+\label{sec:species-cork}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Cork oak assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:518--540}; mature asset stats: Table~\ref{tab:mature-assets}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Short, thick, often multi-stemmed after coppice/fire; thick spongy deeply fissured cork on trunk and major limbs; basal flare/buttress on rocky/shallow soils; mature/old DBH large. \\
+Primary branching & Heavy, crooked, spreading scaffold limbs; open interior at maturity; epicormic resprouting after damage/fire. \\
+Secondary branching & Repeated subdivision of massive limbs; dead limbs and stubby old branches persist in ancient trees. \\
+Crown silhouette & Broad rounded to slightly flattened, irregular/dense with age; lower deep crown in open montado; asymmetric in open stands. \\
+Leaf/needle morphology & Evergreen; alternate leathery elliptic to ovate 2.5--8~cm leaves, dark above greyish-tomentose beneath, entire to sparsely dentate, short petiole. \\
+Bark & Very thick, spongy, deeply fissured grey-brown cork, several cm to >10~cm on old unharvested trunks. \\
+Root architecture & Deep extensive lateral roots with buttress/anchorage in shallow/rocky substrate; substrate-dependent spread/depth. \\
+Age-related changes & Cork thickness and fissure depth increase; trunk/limbs broaden and become more irregular; crown broadens/asymmetrises; deadwood and cavities accumulate. \\
+Currently implemented \impl/\partialstatus & Registry profile (:520--540): Gnarled age style; trunk .86 high, flare .45, twist .18, cross-section .35, 6 buttresses; Buttress/Both roots depth .42 spread .98 primary 7 exposure .45; ellipsoid crown 1.26/.92/.66; SpaceColonization; branching order 6, angle 52 deg; PipeModel rootRadius .105; Elliptic leaf clusters Terminal; catkin/acorn records; bark type Cork base 30. Asset mature: 210 nodes, 46 roots, 74 clusters, 5 features, 3 cavities, trunkMaterial 30. \\
+Actually reaches final renderer & Skeleton, blocked root graph and trunk detail capsules reach one SDF union and the AABB; leaf clusters reach SDF leaf cluster (shape code 1) and cards/impostor if selected; cavity/feature records do not reach renderer; bark renders raw layer 30 (Bark\_006\_Grey image) or cork base only if procedural bit set; leaf colour/season data is dropped to a single mixed material in SDF and family atlas in cards. \\
+Missing / incorrect & Cork is a texture/2D image phenomenon, not a material/geometry response: fissures, cork harvest scars, thick basal flare, spreading heavy limbs and old multi-stem silhouette are not generated by species rules; leaves lack underside/margin/petiole/texture; acorns are not rendered; age stages have different seeds and non-monotonic heights (Table~\ref{tab:stage-heights}); root anchor/buttress is radial capsules without terrain. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Holm oak (\emph{Quercus ilex})}
+\label{sec:species-holm}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Holm oak assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:543--565}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Short, often crooked or multi-stemmed; dark grey-brown bark, not corky; fairly smooth when young and finely/blockily fissured with age; 0.3--0.8~m DBH typically. \\
+Primary branching & Persistent lower limbs, dense scaffold; high foliage cover; resprouts strongly after cutting. \\
+Secondary branching & Fine, numerous, dense secondary twigs; compact canopy, dead interior twigs under strong shade. \\
+Crown silhouette & Dense rounded compact evergreen 4--10~m wide; shrub form 2--5~m on harsh sites; old open trees irregular/broad. \\
+Leaf/needle morphology & Adult leaves sclerophyllous elliptic to lanceolate 3--8~cm, 1.5--3.5~cm wide, entire/sparsely toothed, dark glossy above pale below; juvenile/coppice leaves smaller and spinier. \\
+Bark & Dark grey to brown, finely to moderately fissured; no thick cork. \\
+Root architecture & Heart/taproot in youth and deep soils plus extensive lateral roots; shallower/spreading on rocky sites. \\
+Age-related changes & Bark becomes blocky/fissured; crown densifies and rounds; dead inner twigs; resprouting; old broad irregular form. \\
+Currently implemented \impl/\partialstatus & Registry (:545--565): Broadleaf ages; trunk .75 high, flare .25, 4 buttresses; Heart/Both roots depth .50 spread .78; ellipsoid crown .82/.70; SpaceColonization; branching order 6 angle 48 deg; PipeModel rootRadius .090; Elliptic Cluster foliage (group 3, radius .16); catkin/acorn; bark Fissured base 30. Asset mature: 136 nodes, 33 roots, 84 clusters, 4 features, 3 cavities, trunkMaterial 30. \\
+Actually reaches final renderer & Same path; foliage SDF shape code 1; cards map to Cork family pair; trunk material 30 (cork-oak grey bark image) despite profile bark type Fissured and botanical catalogue base 29; no Holm bark shading; feature/cavity metadata not rendered; compact crown is only a smaller ellipsoid/cluster setting. \\
+Missing / incorrect & Bark base mismatch (30 vs intended 29) and raw-brush procedural bypass; no dense fine branching/self-shading beyond scalar cluster density; no cork-free smooth-to-fissured age transition; no multi-stem/resprout; leaves not small/leathery/silvery underside; acorns not rendered; age stages use separate seeds. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Olive (\emph{Olea europaea})}
+\label{sec:species-olive}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Olive assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:752--774}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Short, crooked, twisted/fluted and gnarled; frequently multi-stemmed from a swollen base; old trunks often hollow; 0.3--1.2~m DBH; grey bark becoming finely fissured/rugose with age. \\
+Primary branching & Irregular sympodial scaffold with strong twist; gnarled knees and broken limbs; resprouts after fire/cutting. \\
+Secondary branching & Crooked fine twigs and short shoots bearing opposite narrow leaves; open/modest canopy density, not a uniform spray. \\
+Crown silhouette & Broad irregular rounded, open to moderate density; old trees contorted scaffold limbs and dead wood; silvery cast. \\
+Leaf/needle morphology & Evergreen opposite, narrow elliptic-lanceolate 2--8~cm $\times$ 0.4--1.5~cm, entire often revolute margin, dark grey-green above silvery-scaly beneath, coriaceous. \\
+Bark & Grey to brown, relatively smooth when young, finely fissured/knobbly/gnarled with age, not corky. \\
+Root architecture & Extensive lateral roots; taproot in youth/deep soils, but cultivated trees often shallow/wide surface roots; old trees expose surface roots. \\
+Age-related changes & Trunk girth/twist/fluting and hollow incidence increase; crown opens/irregularizes; surface roots and deadwood become prominent; sparse crown after drought. \\
+Currently implemented \impl/\partialstatus & Registry (:754--774): Gnarled ages; trunk .62 high, curvature .30, asymmetry .12, twist .50, cross-section .45, 5 buttresses, knot .65; Surface/Both roots depth .25 spread 1.00 primary 8 exposure .85; ellipsoid crown .90/.48; SpaceColonization with gravity .10 configured but ignored by SC direction switch; branching order 5 angle 58 deg; NarrowLeaves Lanceolate Cluster foliage; Blossom/OliveFruit records; bark Twisted base 30. Asset mature: 115 nodes, 75 roots, 71 clusters, 6 features, 3 cavities, trunkMaterial 30. \\
+Actually reaches final renderer & SDF branch/root capsules reach union; SDF leaf shape code 2 (lanceolate); cards use Eucalyptus atlas pair (willow/olive/eucalyptus grouped); trunk raw material 30 = cork image, not twisted olive bark; foliage colour mixed into one material; no olive fruit/blossom geometry; root surface exposure is scalar chains in SDF, no terrain. \\
+Missing / incorrect & Wrong bark base/route (30 vs intended 27; \code{BotanicalBarkCatalog} has an olive profile base 27, unreachable); no real twisted/fluted or hollow trunk geometry; no multi-stem; gravity set in profile but inactive on SC; no opposite leaf arrangement/rolled silver underside; fruits/flowers not rendered; no root terrain/moisture response. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Maritime pine (\emph{Pinus pinaster})}
+\label{sec:species-maritime}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Maritime pine assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:595--613}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Tall monopodial, straight to sinuous/leaning; 0.3--0.8~m DBH; thick bark on lower trunk, thinner/platy higher; strong apical leader. \\
+Primary branching & Whorled lateral branches; long lower branches that self-prune in closed stands; sparse relative to broadleaves; dead lower branches persist. \\
+Secondary branching & Branch tiers on young trees; mature crown opens, flat-topped/rounded/irregular; persistent dead twigs/pegs along lower stem. \\
+Crown silhouette & Young conical/oval; mature open irregular, often flat-topped or layered; crown base high in closed stands; 3--7~m wide. \\
+Leaf/needle morphology & Evergreen needles in pairs (fascicles of 2), 12--25~cm long, stiff, bright-to-dark green, persistent sheath at base. \\
+Bark & Reddish-brown to grey-brown, thick and deeply fissured into large irregular scaly plates on lower trunk; thinner/smoother platy above. \\
+Root architecture & Deep taproot in youth/deep soils plus strong lateral roots; generally wind-firm, plastic to shallow/rocky/water-table sites. \\
+Age-related changes & Lower branches self-prune; bark plates thicken and fissure; crown rises/opens/flattens; cones woody/persistent; dead branch pegs persist. \\
+Currently implemented \impl/\partialstatus & Registry (:595--613): Conifer ages; trunk 1.25 high, curvature .05, asymmetry .02, 2 buttresses; Taproot/Both roots depth .68 spread .58; Cone crown 1.62/.54/.82; Phototropic strategy with gravity .05 and phototropism .25; branching order 5 angle 42 deg, apical dominance .55; PipeModel rootRadius .070; Needles Whorl foliage (6 whorls, spacing .075); catkin/PineCone; bark ScalyPlates base 31. Asset mature: 99 nodes, 16 roots, 75 clusters, 5 features, 3 cavities, trunkMaterial 30. Canonical forest pine assets (`pine-*.vktree`) have trunkMaterial 31. \\
+Actually reaches final renderer & SDF branch/root union; SDF leaf shape code 7 (needle) with only width scale 0.16 in the leaf SDF; cards use Pine atlas pair; impostor uses pine family bark colour/atlas. In the validation/TreeLab library, trunk material is 30 (cork image) despite registry base 31; in canonical forest layers it is 31 (Bark\_Pine\_003 image). Procedural plate shader is not reached. Features (cones) not rendered. \\
+Missing / incorrect & No whorl topology/leader hierarchy or branch self-pruning; no stylised paired needle fascicles (SDF cell contains 16 random narrow primitives, not bundles); cone geometry absent; bark material conditionally inconsistent by scene path (30 vs 31); gravity/phototropism partially synthetic; validation stages different seeds; needle length/rigidity not in physical units. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Stone pine (\emph{Pinus pinea})}
+\label{sec:species-stone}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Stone pine assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:616--637}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Tall, often curved/leaning; long branch-free lower bole; thick lower bark, orange-grey smoother upper trunk; 0.4--1.0~m DBH; sometimes forked. \\
+Primary branching & Whorled branches; mature primary scaffolds ascend then spread horizontally; lower branches shed; thick persistent main limbs. \\
+Secondary branching & Dense rounded top above an open underside; persistent cones on outer limbs; old trees broad flat-topped/parasol. \\
+Crown silhouette & Distinctive umbrella/parasol crown at maturity, dense rounded top 4--8~m (up to 10~m) wide; juvenile more conical/oval. \\
+Leaf/needle morphology & Evergreen needles in pairs, 10--20~cm (to 25~cm) long, slender, slightly twisted, dark green, persistent sheath. \\
+Bark & Thick reddish-brown to grey-brown deeply fissured broad longitudinal plates on lower trunk; upper trunk/branches smoother orange-grey platy/peeling. \\
+Root architecture & Deep taproot in youth plus strong lateral roots, especially on sandy soils; wind-firm but shallower on compacted/rocky sites. \\
+Age-related changes & Clear bole lengthens; juvenile cone gives way to umbrella crown; bark plate scale/roughness increases; large persistent cones develop over 2--3 years. \\
+Currently implemented \impl/\partialstatus & Registry (:618--637): Conifer ages; trunk 1.22 high, curvature .08, 3 buttresses; Taproot/Both roots depth .72 spread .85; Umbrella crown 1.72/1.08/.44 with flattening .92; SpaceColonization with gravity .08 (ignored by SC switch); branching order 5 angle 62 deg; Needles CrownSurface; Catkin/PineCone; bark ScalyPlates base 31. Asset mature: 237 nodes, 24 roots, 149 clusters, 6 features, 3 cavities, trunkMaterial 30. \\
+Actually reaches final renderer & Umbrella crown \code{CrownShape::Umbrella} shapes the attractor sample envelope (\fpath{AttractorField::lateralFactor}) and thus partially reaches branch placement and leaf clusters; SDF leaf shape code 7; cards/impostor use Pine family. Library trunk material 30 (cork image); generated OpenWorld if Mediterranean family 2 uses family fallback 31 (maritime pine image), not 33. Feature cones absent; no true umbrella scaffold rule; bark model base 33 never reached. \\
+Missing / incorrect & Basic ellipsoid/cone attractor distribution cannot guarantee long bare trunk, horizontal persistent umbrella scaffold, or juvenile-to-umbrella transition; gravity ignored; bark 31/30 mismatch and no base 33 stone-pine plates in live renderer; cone geometry absent; root architecture only radial chains. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Eucalyptus (\emph{Eucalyptus globulus})}
+\label{sec:species-euc}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Eucalyptus assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:993--1016}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Tall, fast-growing, often straight dominant trunk; peeling ribbon/platy bark with smooth upper trunk and rougher stocking at base; 0.3--1~m+ DBH, large old trees thick/buttressed; lignotuber/resprout. \\
+Primary branching & Strong apical leader when young; ascending then spreading/irregular heavy limbs; mature crown open and irregular; coppice regrowth possible. \\
+Secondary branching & Long ascending/weeping branches; pendulous branchlets; dense juvenile foliage vs adult tapered hanging leaves; epicormic shoots. \\
+Crown silhouette & Tall open irregular crown; narrow juvenile/young crown, broad irregular older crown; long clear trunk; heavy limbs. \\
+Leaf/needle morphology & Evergreen dimorphic: juvenile opposite glaucous ovate leaves; adult alternate lanceolate/falcate sickle-shaped blue-green leaves 10--25~cm, pendulous, long petiole. \\
+Bark & Smooth grey/tan peeling ribbons where shed, rough dark stocking at lower trunk; exposed pale new bark; fibrous/fissured old base. \\
+Root architecture & Seedling taproot plus widespread laterals; lignotuber and adventitious roots; shallow dense roots on wet/compacted soils; fire resprout. \\
+Age-related changes & Bark peeling patterns/smoothness change with height; trunk thickens and buttresses; crown opens, limbs become irregular/heavy; capsules and epicormic growth persist. \\
+Currently implemented \impl/\partialstatus & Registry (:995--1015): FastTall ages; trunk 1.28 high, curvature .08, .95, .25, .17, .22, 2, buttresses; Taproot/Both roots depth .60 spread .78; Ellipsoid crown 1.65/.58/.88; Phototropic strategy (photo .28); branching order 5 angle 46 deg, apical dominance .48; NarrowLeaves AlongBranch Lanceolate foliage; EucalyptusFlower/Capsule; bark Peeling base 28. Asset mature: 64 nodes, 20 roots, 41 clusters, 7 features, 3 cavities, trunkMaterial 30. Canonical `eucalyptus-*.vktree` have trunkMaterial 28. \\
+Actually reaches final renderer & SDF leaf shape code 2 (lanceolate, not sickle/curved); cards use Eucalyptus atlas pair; trunk material is 30 in library/TreeLab (cork image) and 28 in canonical forest (Bark\_005 image); base 28 in \code{BotanicalBark.glsl} is Arbutus unedo peeling, not Eucalyptus; flowers/capsules not rendered; no juvenile/adult foliage dimorphism; no tail/trunk peeling geometry. \\
+Missing / incorrect & No eucalyptus bark profile/shader; library material mismatch (30); no juvenile/adult heteroblasty; no falcate leaf geometry/petiole/droop beyond cluster tilt; no capsules; no lignotuber/resprout; apical/photo growth not enough to establish tall open fork structure; validation stages use different seeds. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{European beech (\emph{Fagus sylvatica})}
+\label{sec:species-beech}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{European beech assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:1018--1041}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Large, tall, often clean cylindrical trunk with smooth thin grey bark; old trunks can be fluted/irregular at base and hollow; shallow wide root plate; 0.5--1.5~m DBH. \\
+Primary branching & Strong orthotropic trunk with horizontal to ascending main limbs; broad spreading crown; shade-tolerant lower limbs persist in open stands. \\
+Secondary branching & Dense fine twigs and planar leaf sprays; lower shaded twigs self-prune in closed forest; marcescent juvenile leaves can persist in winter. \\
+Crown silhouette & Broad rounded/oval to spreading dome; dense layered canopy; old trees broad massive crown and buttressed root flare. \\
+Leaf/needle morphology & Deciduous alternate ovate/elliptic 5--12~cm leaves with wavy/undulate margin and parallel secondary veins, soft thin texture, autumn copper/gold. \\
+Bark & Smooth silvery-grey thin bark on young/mature stems, fluted/ribbed/roughened at old base; no cork/fissured oak plates. \\
+Root architecture & Shallow, wide, dense surface root plate with sinker roots; often exposed root buttresses on slopes; sensitive to compaction. \\
+Age-related changes & Trunk thickens/flutes, bark roughens at base, crown flattens/broadens, dead lower limbs and hollows appear; marcescence on young trees. \\
+Currently implemented \impl/\partialstatus & Registry (:1020--1040): Broadleaf ages; trunk 1.15 high, .10, .03, .72, .95, flare .35, twist .20, cross .25, 5 buttresses; Surface/Both roots depth .28 spread 1.15 primary 8 exposure .55; ellipsoid crown 1.52/.82; Hybrid (attractor 1.0, directional .10, photo .25); branching order 6 angle 50 deg; Broadleaf Terminal Serrated foliage; Catkin/BeechNut; BarkType Smooth but \code{barkMaterialBase = 30}. Asset mature: 121 nodes, 73 roots, 94 clusters, 4 features, 3 cavities, trunkMaterial 30; sapling cluster count 0 in saved asset. \\
+Actually reaches final renderer & Skeleton/root SDF and leaf clusters; SDF leaf shape code 6 (serrated) but shader fixed margin 0 and no undulate/silvery underside; cards use Cork broadleaf atlas; trunk raw material 30 (cork image), not smooth grey beech bark; procedural bark has no beech branch; feature nuts not rendered; root flare approximate capsules. \\
+Missing / incorrect & Smooth grey bark cannot appear through base 30 / no beech material profile; no wavy-margin/vein shading; no planar layered shade leaves or marcescence; no fluted old trunk/root buttress continuity; sapling foliage asset zero clusters suggests stage/budget interaction bug; feature not rendered; stage seeds independent. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{White willow (\emph{Salix alba})}
+\label{sec:species-willow}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{White willow assessment. Registry source: \texttt{TreeSpeciesRegistry.cpp:672--697}.}
+\begin{tabularx}{\textwidth}{L{3.2cm}Y}
+\toprule
+Item & Assessment \\
+\midrule
+Characteristic trunk & Short, thick, often leaning or multi-stemmed; grey-brown deeply fissured bark; brittle wood; wind-pollarded/pollarded forms; bankside leaning habit. \\
+Primary branching & Fast-growing, ascending-massive to pendulous/weeping main limbs; strongly phototropic/riparian; coppices and pollards readily; brittle branches break in wind. \\
+Secondary branching & Long slender pendulous branchlets hanging toward water; silky narrow leaves inserted along branchlets; foliage droops naturally with gravity. \\
+Crown silhouette & Broad rounded/weeping mound, often asymmetric/leaning over water; old pollards thick knotted trunks with dense regrowth. \\
+Leaf/needle morphology & Deciduous alternate narrow lanceolate 5--10~cm leaves, finely serrate, silvery-silky beneath, short petiole, yellow autumn; catkins spring (dioecious). \\
+Bark & Grey-brown, deeply fissured/ridged with age; rough diamond-patterned bark on old trunks; smooth on young shoots. \\
+Root architecture & Extensive shallow/surface moisture-seeking roots along watercourses; flood-tolerant, adventitious rooting; exposed bank roots common. \\
+Age-related changes & Trunk leans/thickens, bark fissures deepen, crown becomes irregular/weeping, hollows/broken limbs accumulate; pollard knuckles and coppice regrowth. \\
+Currently implemented \impl/\partialstatus & Registry (:672--697): Broadleaf ages; trunk .78 high, curvature .18, asymmetry .06, branchH .48, irregularity 1.15, flare .30, twist .25, cross .25, 4 buttresses; Surface/Both roots depth .32 spread 1.18 primary 9 exposure .75; Umbrella crown 1.30/.96/.62; Gravitropic strategy (upward bias -0.10, gravity .26); branching order 6 angle 44 deg; NarrowLeaves AlongBranch Lanceolate foliage with droop .38; Catkin only (no fruit); Fissured bark base 30. Asset mature: 202 nodes, 94 roots, 161 clusters, 0 seasonal bookkeeping records in summer, 3 cavities, trunkMaterial 30. \\
+Actually reaches final renderer & Gravitropic downward bias reaches growth direction and may bend branches downward; cluster droop rotates cluster axes; SDF leaf shape code 2 (lanceolate); cards use Eucalyptus atlas pair; roots are dense surface/scalar chains in SDF; trunk raw material 30 (cork image), not fissured willow bark; spring catkins not rendered (asset mature summer has zero feature records); no leaf silvery underside/serration/sickle orientation. \\
+Missing / incorrect & No willow bark profile/material; no explicit weeping branch program (only downward vector added to attractor average), no pollard/multi-stem/leaning trunk, no spring catkin geometry, no phyllotaxis/petiole/leaf density; root moisture-seeking/terrain coupling absent; stage seeds independent and asset shows non-monotonic ancient height. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=============================================================================
+\section{Implementation and integration failures}
+\label{sec:failures}
+%=============================================================================
+
+Table~\ref{tab:failures} lists the concrete integration failures found by
+tracing the code rather than by assuming that a class name implies a live
+feature. Severity is relative to the objective of species-distinct tree
+morphology; every row is source-backed.
+
+\begin{longtable}{L{0.5cm}L{2.8cm}L{4.0cm}L{4.5cm}L{1.35cm}}
+\caption{Exact implementation/integration disconnects.}
+\label{tab:failures}\\
+\toprule
+ID & Disconnect & Evidence & Runtime consequence & Severity \\
+\midrule
+\endfirsthead
+\toprule
+ID & Disconnect & Evidence & Runtime consequence & Severity \\
+\midrule
+\endhead
+F1 & Botanical modules are outside the scene/render graph & Call-site search in \fpath{src} and \fpath{tests}: only \fpath{src/ui/widgets/botanical/BotanicalLabPanel.cpp} and \fpath{tests/botanical_*_test.cpp} reference catalogs/hierarchies/systems; none under \code{src/app}, \code{src/render}, \code{src/world/scenes}, \code{src/world/trees} & All live trees use legacy \code{TreeGenerator}/\code{TreeDocument} path; new morphology never reaches geometry or shading & Critical \\
+F2 & Species model is a parameter catalogue, not executable strategies & \fpath{TreeSpeciesPresets.cpp:28--123,273--327}; \fpath{TreeGenerator.cpp:236--306,589--691}; all strategies share one nearest-attractor loop & Distinct taxa can only differ statistically in angles/counts; species programs (whorls, umbrella, gnarled, weeping) cannot emerge & Critical \\
+F3 & Some configured growth fields are ignored for the strategy using them & \fpath{TreeGenerator.cpp:610--613}: \code{SpaceColonization} sets only attractor weight; Stone Pine and Olive profiles set gravity at \fpath{TreeSpeciesRegistry.cpp:628,763}; environment disabled by default & Profile semantics drift; e.g.\ gravity changes in Stone Pine/Olive have no effect in live SC generation & High \\
+F4 & Age stages are independent resampled snapshots & \fpath{TreeValidationCatalog.cpp:64--65}; \fpath{tests/tree_asset_generator.cpp:106--112}; Table~\ref{tab:stage-heights} asset heights & No persistent individual identity; non-monotonic radial/height growth; old is not older than mature; wounds/crown history cannot persist & Critical \\
+F5 & Authored assets freeze hardcoded material 30 & \fpath{tests/tree_asset_generator.cpp:205--207}; \fpath{TreeWidget.cpp:1488--1490}; 150/150 library files measured at 30; \fpath{TreeLabValidationScene.cpp:370--376} uses document field & Pine, eucalyptus, olive, beech, willow validation assets all shade with cork layer 30; species material intent in parameter block ignored & Critical \\
+F6 & Tree stamping bypasses the procedural brush path & \fpath{TreeHandler.cpp:51--53} raw \code{SimpleBrush}; \fpath{BrushIndex.hpp:21--27}; \fpath{RaymarchMaterial.glsl:23}; \fpath{BotanicalBark.glsl} only in \code{proc3} recipe & \file{BotanicalBark.glsl}, \file{BotanicalWood.glsl} never shade live trees; raw texture-pack layers instead & Critical \\
+F7 & Bark base code collisions and missing profiles & Registry bases \fpath{TreeSpeciesRegistry.cpp:526,551,601,624,678,760,1001,1026}; catalogue bases \fpath{BotanicalBarkCatalog.cpp:9--146}; \fpath{BotanicalBark.glsl:41--163} & Even after procedural fix, Holm/Olive/Stone/Euc/Beech/Willow select wrong model or none; only 7 bark profiles exist for 27 species & High \\
+F8 & Bark/colour parameters are metadata-only in live path & No read of \code{barkRoughness}, \code{barkFissureDepth}, etc. in generator/handler/render; \fpath{TreeDocument.cpp:1414--1448} uses fixed HSV/arithmetic roots & Species colours/fissure/cork/peeling have zero visual effect in live scene or exports' HSV & High \\
+F9 & Leaf morphology data mostly inert & \fpath{FoliageParameters.hpp:52--96}; \fpath{TreeGenerator.cpp:1839--1904}; \fpath{SdfVegetationSceneBuilder.cpp:463--508}; Table~\ref{tab:field-matrix} & Serration, veins, midrib, attachment angle, bump, seasonal/sun colour do not reach SDF/card/impostor & Critical \\
+F10 & SDF leaf builder ignores cluster identity and forces constant leaf size & \fpath{SdfVegetationSceneBuilder.cpp:487--508,513--560}; \fpath{FoliageCluster.hpp} fields not read; comment fixes 0.62 m cells/0.37 m leaves & One material per layer, arbitrarily scaled leaves (wrong for olive/willow/needle species), no per-cluster colour/age/season & Critical \\
+F11 & SDF leaf shader shape mapping is partial & \fpath{SdfVegetationSceneBuilder.cpp:96--103}; \fpath{SdfVegetation.glsl:357--363}; \fpath{BotanicalLeaf.glsl:64--83} fixed margin 0, lobe 8/5; \code{FoliageShape::Compound} maps to lobed code 5 & Lobed/serrated/palmate/needle shapes are approximate slabs; compound/scale/evergreen traits not represented; no veins/midrib & High \\
+F12 & Cards/impostors collapse 30 species to 3 atlas pairs & \fpath{FoliageTreeFamily.hpp:15--82}; \fpath{FoliageSystem.cpp:139--210}; \fpath{TreeImpostor.cpp:308--315,2112--2124} & All broadleaves except olive/willow use cork atlas; no species leaf silhouette/scale; photos of three leaf types substitute for 27 morphologies & Critical \\
+F13 & Feature/cavity records are not live geometry & \fpath{TreeGenerator.cpp:1468--1682}; \fpath{TreeHandler.cpp:27--35}; \fpath{TreeImpostor.cpp:1904--1926}; \fpath{TreeDocument.cpp} export only & No acorns, cones, olives, catkins, nuts, pods, flowers or hollows in any live renderer/impostor & High \\
+F14 & Roots are generic radial chains and omitted from impostors & \fpath{TreeGenerator.cpp:1242--1466}; \fpath{TreeImpostor.cpp:1908--1926}; \fpath{BotanicalRootSystem.cpp} unused & No species root architecture/soil/moisture response; exposed roots vanish at LOD hand-off; underground roots may be stamped hidden in SDF & High \\
+F15 & Tree materials are one brush for all root/deadwood/trunk/bark regions & \fpath{TreeHandler.cpp:51--53}; \fpath{TreeGeometry.cpp:36--39}; \fpath{TreeDocument.cpp:1417--1422} (offline arithmetic bases) & One flat image material over trunk, branches, roots, deadwood; no semantic organ material partition & High \\
+F16 & Validation catalogue seeds differ per stage and assets hardcode material & \fpath{TreeValidationCatalog.cpp:64--65}; \fpath{TreeLabValidationScene.cpp:365--392}; \fpath{tests/tree_asset_generator.cpp:205--207} & The comparison baseline cannot test ontogeny or species bark; it can falsely support "different stages" when only seed/budget changed & High \\
+F17 & Geometry/design tradeoffs erase fine structure at forest LOD & \fpath{TreeHandler.cpp:14--22,33--34}; \fpath{TreeBiomeCatalog.hpp:125--204}; \fpath{BiomeForestBuilder.cpp:378--382}; \fpath{TreeGeometry.cpp:14--19} & Radius floor inflates thin twigs; budget caps and random clipping remove branch/leaf detail; tree LOD is bounding-box cap not species-lod & Medium \\
+F18 & Cache hashes mix geometry and material edits & \fpath{TreeGenerationConfig.cpp:173--340} mixes foliage colours, bark material/colours and light into generation hash; \fpath{BiomeTreeCache.cpp:267--330} rebuilds model/atlas on changes & Editing material can force geometry re-generation and impostor re-bake; no geometric/material separation despite \code{BotanicalInvalidation} existing & Medium \\
+F19 & Shader helpers exist but are not consumed & Table~\ref{tab:shader-wiring}; \fpath{BotanicalWind.glsl} functions never called; \fpath{BotanicalReproductive/Canopy/GroundCover/ForestAtmosphere.glsl} no includes & Wind/canopy/reproductive/ground shading helpers do not contribute to final image; only leaf transmission and bark/wood recipe text exist & Medium \\
+F20 & Serialization drops \code{TreeNode::trunk} marker & \fpath{TreeDocument.cpp:909--923} writes 9 values (position, radius, parent, depth, branchOrder, dead, broken) without \code{trunk}; loader lines 1092--1123 leaves it false; \code{TreeHandler.cpp:47--48} infers trunk kind via \code{branchOrder == 0} & Mostly masked if branchOrder 0 preserved, but trunk-kind fidelity is not round-tripped and any future code using \code{trunk} on loaded assets will misclassify & Low \\
+F21 & Test-only/document-only paths are not integrated end-to-end & \fpath{tests/tree_botanical_test.cpp}, \fpath{tests/botanical_*_test.cpp}, \fpath{tests/tree_document_test.cpp} validate components and exports; no test asserts live renderer uses a species leaf/bark/reproductive profile & Green CPU tests can coexist with generic rendered trees & High \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Additional runtime-path mismatch: validation asset material path vs canonical forest.}
+For the same family, \fpath{assets/trees/pine-*.vktree} has
+\code{trunkMaterial = 31} while
+\fpath{assets/trees/library/maritime-pine/*.vktree} and
+\fpath{assets/trees/library/stone-pine/*.vktree} have 30. Likewise
+\fpath{assets/trees/eucalyptus-*.vktree} has 28 while all library
+eucalyptus pages have 30. A material-focused visual validation run can
+therefore disagree with the Main/canonical forest path even before any
+botanical work. This is an asset/pipeline consistency failure, not a style
+choice.
+
+\paragraph{What is not a failure.}
+The single-union, single-apply, AABB-conservative SDF core is correctly
+implemented and tested; it should be extended, not replaced. The species
+profiles, layer invalidation, document versioning and CPU botanical modules are
+useful building blocks with tests. The defect is the missing bridge from those
+building blocks into the active geometry/material/foliage path.
+
+%=============================================================================
+\section{Root causes of generic and artificial trees}
+\label{sec:root-causes}
+%=============================================================================
+
+\begin{enumerate}[nosep]
+  \item \textbf{R1 --- Architecture is a single algorithm with tuned numbers.}
+  \code{TreeGenerator} always grows a skeleton by attractor pull. Even
+  \code{Gravitropic}, \code{Phototropic}, \code{Directional}, \code{Competition}
+  and \code{Hybrid} are weight changes in the same direction sum; they do not
+  add or remove bud types, whorls, sympodial forks, epicormic sprouts,
+  reiteration, self-suppression, root-shoot coupling or branch mortality
+  events. This is the exact limitation stated in
+  \fpath{docs/species_morphology_growth_engine.tex:85--105}. More scalar
+  profile values cannot create an umbrella pine scaffold or a gnarled olive
+  because the state machine has no such state.
+  \item \textbf{R2 --- The representation is too coarse.}
+  A tree is a set of straight tapered capsules from a sparse point skeleton,
+  plus ellipsoid foliage clusters. There is no continuous branch axis curvature
+  (only straight segments with random direction changes), no variable
+  cross-section or fluting, no branch-attachment collar/junction geometry, no
+  leaf/petiole/twig geometry in the SDF, no surface detail in geometry beyond
+  capsules, and no branch-level material regions. The profile names describe
+  richer morphology than this representation can hold.
+  \item \textbf{R3 --- Species identity is collapsed at three render gates.}
+  \begin{itemize}[nosep]
+    \item At \emph{forest family}: 30 species map to three \code{TreeFamily}
+      values for leaf atlases and to three \code{treebiome::Family} values for
+      bark and generation (Table~\ref{tab:entrypoints}).
+    \item At \emph{leaf cluster}: every cluster in a layer becomes one shared
+      SDF definition/material with fixed leaf cell; clusters lose
+      \code{color/ageTint/sunTint/season/leafShape}.
+    \item At \emph{impostor}: branch+cluster rasterisation uses a family bark
+      average and family atlas cell; roots/details/features/cavities are
+      omitted.
+  \end{itemize}
+  These are not rendering-detail trade-offs; they are identity collapses at
+  the exact boundary a species-aware tree must cross.
+  \item \textbf{R4 --- The botanical stack was added beside, not inside, the
+  runtime.}
+  The rich modules have call sites only in the lab panel and tests. Their data
+  models often mirror concepts already present in \code{TreeParameters}
+  (branching, roots, leaf morphology, bark, reproduction), but no production
+  builder composes them into a geometry record. \code{BotanicalPlantBridge}
+  deliberately preserves legacy output by default and only maps layer enable
+  flags/material indices; \code{BotanicalGrowthTimeline} still calls that
+  bridge. This satisfies compatibility tests while guaranteeing no visual
+  change in forests or validation scenes.
+  \item \textbf{R5 --- Ontogeny is replaced by independent random stage
+  snapshots.}
+  Five stages are five different seeds and five clipping budgets. There is no
+  persistent individual whose young branches are extended/thickened into the
+  old tree. Old/ancient appearances can therefore lose nodes or height relative
+  to mature (Table~\ref{tab:stage-heights}); dead/broken marks are applied only
+  to terminal leaves in \code{applyAgeDamage}
+  (\fpath{TreeGenerator.cpp:1091--1120}), not accumulated from competitive
+  mortality. Species age differences are partly scalar multipliers and partly
+  seed noise, so they cannot look like the same tree aging.
+  \item \textbf{R6 --- Material identity is lost through integer overload and
+  raw-brush path.}
+  \code{barkMaterialBase} is simultaneously a legacy loaded-texture index, a
+  procedural material base and a species bark identity. The library export
+  hardcodes 30; the tree stamp chooses raw index (no procedural MSB); several
+  species profiles share 30/31 due to collisions; the shader's botanical bark
+  switch uses base IDs with only six species models; leaf cards use three photo
+  atlases. Even a perfect growth engine would render generic material
+  identities on many species until this overload is removed.
+  \item \textbf{R7 --- LOD/performance decisions remove the traits they should
+  preserve.}
+  The radius floor plus coarse octree leaf size collapses fine twigs; fixed
+  0.62~m leaf cells dominate species leaf dimensions; foliage budgets cap
+  clusters before fine structure; impostors omit roots/details and use family
+  averages; material edits re-trigger geometry caches. The current
+  performance strategy is conservative about cost but not species-aware:
+  it applies the same floor/budget/cell size to a 3~mm olive leaf, a 20~cm
+  pine needle and a 10~cm beech leaf.
+  \item \textbf{R8 --- Validation and documentation do not test the rendered
+  end-to-end phenotype.}
+  Contract tests verify that profiles exist, fields round-trip, shapes are
+  finite, unions have bounds and documents reload. They do not assert that a
+  live scene's SDF/card/impostor uses a species leaf profile, bark profile,
+  reproductive geometry or persistent stage lineage. The validation scene has
+  cameras and selectors, but the captured assets are generated with the
+  hardcoded material 30 and independent seeds, so it can visually confirm the
+  same generic artifacts rather than detect them.
+\end{enumerate}
+
+%=============================================================================
+\section{Proposed coherent implementation architecture}
+\label{sec:proposed}
+%=============================================================================
+
+The proposal below is \proposed{} architecture and implementation guidance;
+nothing in this section is claimed to exist today. It deliberately reuses the
+existing botanical modules, the existing \code{TreeHandler}/\code{TreeGeometry}
+SDF contract, the existing document/cache infrastructure and the existing
+renderers. It does not create a new renderer or a mesh-based tree
+representation.
+
+\subsection{Target pipeline and ownership}
+\label{sec:proposed-pipeline}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.95cm, inner sep=3pt, text width=3.1cm},
+  data/.style={box, fill=blue!4},
+  gen/.style={box, fill=green!5, draw=green!45!black},
+  render/.style={box, fill=orange!7, draw=orange!60!black},
+  prop/.style={box, fill=cyan!5, draw=blue!55!black, dashed},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  soft/.style={arr, dashed, draw=black!50},
+  grp/.style={draw=black!25, rounded corners=5pt, dashed, inner sep=5pt}
+]
+\node[data] (spp) at (0,8.7) {\textbf{Canonical species definition}\\\code{BotanicalSpeciesDefinition}\\links branch/root/leaf/bark/repro\\profiles + executable program id};
+\node[data, right=1.0cm of spp] (prog) {\textbf{Executable species programs}\\\code{SpeciesGrowthProgram}\\\code{BotanicalBranchProfile}\\\code{BotanicalRootProfile}};
+\node[data, right=1.0cm of prog] (profiles) {\textbf{Organ profiles}\\\code{BotanicalLeafProfile}\\\code{BotanicalBarkProfile/}\\\code{BotanicalWood/Reproductive}};
+\node[prop, below=1.1cm of spp] (state) {\textbf{Persistent individual}\\\code{BotanicalPlant} +\\\code{BotanicalGrowthState}\\stable node/axis ids, seed lineage,\\wounds, stage checkpoints};
+\node[prop, below=1.1cm of prog] (engine) {\textbf{Growth engine}\\\code{BotanicalGrowthEngine}\\step: buds, dominance, light,\\pipe thickening, mortality,\\root/shoot coupling};
+\node[data, below=1.1cm of profiles] (profile2) {\textbf{Semantic material profiles}\\\code{BotanicalMaterialProfile}\\bark/wood/leaf/repro organ\\procedural recipe references};
+% materialization
+\node[gen, below=1.55cm of state] (assemble) {\textbf{Tree geometry materializer}\\\code{BotanicalTreeAssembler}\\emits \code{TreeNode}, \code{RootNode},\\\code{FoliageAnchor}, \code{FoliageCluster},\\\code{BotanicalFeature}, \code{TreeCavity}};
+\node[gen, below=1.55cm of engine] (anchor) {\textbf{Foliage/leaf materializer}\\\code{BotanicalLeafDistribution}\\branch-attached leaf placements\\ + cluster summaries per LOD};
+\node[gen, below=1.55cm of profile2] (matbuild) {\textbf{Material resolver}\\\code{BotanicalBarkMaterial::applyToSettings}\\\code{makeProceduralBrush}\\species base/profile table};
+% runtime contracts
+\node[render, below=1.35cm of assemble] (tg) {\textbf{TreeHandler / TreeGeometry}\\one complete-tree multi-input UNION\\one AABB enclosing all operands and\\blending extents; \textbf{one} \code{Octree::apply}};
+\node[render, right=1.0cm of tg] (leafs) {\textbf{Foliage representations}\\SDF leaf profile table + clusters\\species leaf cards (fallback/medium)\\\code{SdfRenderer} / \code{FoliageRenderer}};
+\node[render, right=1.0cm of leafs] (imp2) {\textbf{Species impostor}\\\code{TreeImpostor}\\same bark/leaf identity; roots/details\\or explicit LOD policy};
+\node[prop, below=1.1cm of tg] (oct) {\textbf{Octree/Raymarch}\\ + live material lookup; no per-frame\\CPU tree regeneration};
+\node[prop, below=1.1cm of leafs] (cache) {\textbf{Separated caches}\\\code{geometryKey} vs \code{materialKey};\\species/stage/program/seed hashes};
+% edges
+\draw[arr] (spp) -- (state);
+\draw[arr] (prog) -- (engine);
+\draw[arr] (profiles) -- (profile2);
+\draw[arr] (state) -- (assemble);
+\draw[arr] (engine) -- (assemble);
+\draw[soft] (engine) -- (anchor);
+\draw[arr] (profile2) -- (matbuild);
+\draw[arr] (assemble) -- (tg);
+\draw[soft, bend left=12] (assemble) -- (leafs);
+\draw[arr] (anchor) -- (leafs);
+\draw[arr] (tg) -- (oct);
+\draw[soft] (tg) -- (imp2);
+\draw[soft] (leafs) -- (imp2);
+\draw[soft] (matbuild) -- (tg);
+\draw[soft] (matbuild) -- (leafs);
+\draw[soft] (cache) -- (oct);
+\draw[soft] (cache) -- (leafs);
+\begin{scope}[on background layer]
+\node[grp, fit=(spp)(prog)(profiles)(profile2), label={[font=\tiny]above:Immutable botanical data (extend existing files; no new registry)}] {};
+\node[grp, fit=(state)(engine), label={[font=\tiny]above:Deterministic CPU growth inside content build (not per frame)}] {};
+\end{scope}
+\end{tikzpicture}}
+\caption{\proposed{} coherent species-driven pipeline. Existing SDF-first
+renderers and \code{TreeGeometry} stay; botanical profiles become an executable
+species program feeding one persistent individual and one materialized tree
+contract.}
+\label{fig:proposed}
+\end{figure}
+
+The pipeline has five ownership boundaries:
+\begin{enumerate}[nosep]
+  \item \textbf{Canonical species data:} \code{BotanicalSpeciesDefinition} plus
+    the existing profile catalogs (branch, root, leaf, bark/wood,
+    reproductive). It is the single identity hub; the legacy
+    \code{TreeSpeciesRegistry} remains as a compatibility projection for
+    existing widget/tests/documents.
+  \item \textbf{Species growth programs} (CPU, C++23, Vulkan-free): choose
+    executable rules rather than only scalar numbers. Programs are named and
+    versioned (for example \code{CorkSpreadingScaffold},
+    \code{HolmDenseSubapical}, \code{OliveGnarledReiterative},
+    \code{PineTieredWhorled}, \code{StonePineUmbrellaScaffold},
+    \code{EucalyptusTallDrooping}, \code{BeechDecurrentPlanar},
+    \code{WillowRiparianWeeping}); each selects a branching/trunk/crown
+    control strategy, root strategy, bud/orientation rules, mortality/
+    suppression and foliage attachment rules.
+  \item \textbf{Persistent individual state} (\code{BotanicalPlant} +
+    \code{BotanicalGrowthState}): same seed across all stages, stable entity
+    IDs, birth records, branch axis parent/order/attachment, health/damage/
+    wound history, root graph, developmental stage checkpoints and optional
+    environment response. Stage is a step-count checkpoint; no per-stage seed
+    resampling.
+  \item \textbf{Geometry materializer:} a deterministic adapter emits the
+    existing \code{TreeHandler} data contract (or a versioned additive
+    extension of it) so documents, caching, SDF packing and fallback paths
+    stay compatible. It adds curved branch subdivision into capsules, taper/
+    junction rules, root-collar continuity, and feature/cavity proxies where
+    supported.
+  \item \textbf{Representation and material adapters:} SDF leaf profile table,
+    species leaf cards/procedural leaf cards, species impostor recipe, semantic
+    material resolver and separated geometry/material caches.
+\end{enumerate}
+
+\subsection{Executable species growth, not parameter presets}
+\label{sec:proposed-growth}
+
+\begin{itemize}[nosep]
+  \item Promote the branch/root/leaf/bark/reproductive profiles into a
+    resolved \code{SpeciesMorphologyProgram} attached to
+    \code{BotanicalSpeciesDefinition}. A species chooses program IDs and
+    profiles; \"{}\code{BranchingProfile} + different numbers\" is not enough.
+  \item Implement the branch program as a deterministic stage-stepped engine
+    (extending the existing \code{BotanicalBranchHierarchy} ideas) with:
+    apical/axillary bud rules; current-year shoot extension; order-dependent
+    angle, length, curvature and droop; whorled or alternate phyllotaxis on
+    the branch skeleton; acrotony/basitony; apical dominance and release;
+    plagiotropy/orthotropy; self-suppression by light/competition proxy;
+    mortality and natural pruning; pipe-model thickening with per-order
+    exponents and junction continuity; age-stage checkpoints from one state.
+  \item Replace the current strategy switch semantics:
+    \begin{itemize}[nosep]
+      \item \code{SpaceColonization} remains as an explicit legacy fallback
+        (for legacy presets/documents), not the default for all species.
+      \item New species programs may still use attractor-like crown fields as
+        an \emph{input}, but branch birth/extension/order/angle/mortality is
+        governed by the program; gravity/phototropism/competition weights are
+        read by every program that exposes them, or removed from profiles
+        where unsupported (no silent ignored fields).
+    \end{itemize}
+  \item Keep deterministic streams via \code{BotanicalSeed} hierarchy:
+    species/instance/stage/layer/branch-entity seeds are stable; adding a
+    branch never shifts another plant's seed. The same plant seed propagated
+    through stage checkpoints must reproduce identical mature geometry given
+    the same step count and library version.
+  \item Roots: connect \code{BotanicalRootProfile} and
+    \code{BotanicalRootSystem} (terrain/soil/moisture query seam) to the same
+    persistent state and shared \code{BasalCollarSpec}; grow root axes in step
+    with shoot supply and basal thickening; do not bolt a second unrelated root
+    graph onto an already generated trunk. Surface exposure is a derived
+    presentation quantity and does not regenerate underground geometry.
+  \item Foliage anchors: every branch node that supports foliage emits stable
+    \code{FoliageAnchor} frames during growth (attachment fraction, axis,
+    age/order, light exposure, health). Foliage placement consumes anchors and
+    \code{BotanicalLeafDistribution}; cluster records are aggregations of
+    leaves for medium/far LOD, not the primary truth.
+\end{itemize}
+
+\subsection{Species leaf geometry and unified near/medium/far}
+\label{sec:proposed-leaf}
+
+\begin{itemize}[nosep]
+  \item Keep \code{BotanicalLeafProfile} as the authoring source (shape,
+    width/length in metres, margin, phyllotaxis, petiole, curvature,
+    thickness, vein density, upper/lower/seasonal palette, wax/translucency).
+    Complete it for the requested species (Eucalyptus juvenile/adult
+    dimorphism and falcate leaf; beech undulate margin/parallel veins; willow
+    silvery lanceolate; pine fascicle of two; holm leathery small; olive
+    narrow rolled underside; cork elliptic broad).
+  \item Near/medium SDF leaves: preserve the existing
+    \code{SDF_PRIM_LEAF_CLUSTER} path but stop hardcoding a universal cell.
+    Add a compact immutable \code{SdfLeafProfile} record (or compact
+    leaf-profile table indexed by a definition field) carrying shape code,
+    margin/lobe, length/width/thickness scale, phyllotaxis/fascicle count,
+    petiole angle, palette/season, and use it in \code{SdfVegetation.glsl}.
+    Cell spacing is derived from physical leaf dimensions and target density,
+    with a lower bound for the octree/SDF cell safety and a conservative
+    outer bound of \code{envD - cellPadding}. Leaf placement uses
+    \code{BotanicalLeafDistribution} anchored on branches, not 16 random
+    ellipsoids in a cluster; keep the legacy path behind a version/shape id
+    for old scenes.
+  \item Cards: either make procedural species leaf cards/atlases from
+    \code{BotanicalLeafProfile} (preferred for no-photo dependency and
+    per-species silhouette) or keep the existing atlas only as explicit
+    fallback. In either case \code{FoliageTreeFamily} must not be the
+    identity selector for 30 species; select a species/material profile and
+    carry per-cluster colour/age/sun/season into the card shader.
+  \item LOD contract: near (individual SDF leaves or species cards with
+    physical dimensions), medium (species leaf-cluster definition with
+    preserved shape/margin/palette and lower cell density), far (species
+    impostor or aggregated canopy with matching silhouette, bark value and
+    foliage colour). Conservation targets: projected coverage, silhouette
+    extents/aspect, hue/value moments and bark value within tolerance across
+    transitions. No photo/3D model switch may change species identity.
+  \item Remove the fixed \code{0.62 m / 0.37 m} leaf target from
+    \code{SdfVegetationSceneBuilder} for botanical trees; if a coarse cell is
+    required for far trees, derive it from species leaf size and the
+    current LOD, and clamp only as a renderer safety bound rather than a
+    species-independent scale.
+\end{itemize}
+
+\subsection{Materials, bark, wood, roots and reproductive organs}
+\label{sec:proposed-materials}
+
+\begin{itemize}[nosep]
+  \item Introduce a semantic \code{BotanicalMaterialProfile} reference (stable
+    ID/key) for each species organ; resolve it to the existing procedural
+    texture/material catalogue by an explicit map. Remove the base-index
+    overloading: legacy image layer index, procedural base index and species
+    material identity become separate fields/IDs. Existing documents keep the
+    legacy integer for backward compatibility; new snapshots carry the
+    semantic IDs (versioned JSON).
+  \item Wire \code{BotanicalBarkMaterial::applyToSettings} into the scene
+    material table (not only UI), and call \code{makeProceduralBrush(base)}
+    when the tree's material profile requests the procedural
+    \code{proc3} path. Extend \code{BotanicalBark.glsl} beyond the six
+    hardcoded base branches to consume profile parameters (fissure/plate/
+    cork/peel/twist/age) for every requested species; add eucalyptus ribbon
+    peel, beech smooth-to-rough fluted bark, willow fissured/grey bark and
+    age-modulated transitions. Keep large fissures in SDF/material fields and
+    small detail in shading as the existing Lipschitz constraints require.
+  \item Include wood/exposed/deadwood/root region material IDs on segments
+    (\code{TreeSegment} or a parallel per-capsule material tag resolved by the
+    single stamp brush). Do not issue multiple octree applications per tree.
+    If per-segment material cannot be carried through the existing single
+    \code{BrushPainter}, implement a deterministic tree-material lookup brush
+    that resolves region from the same tree geometry; keep one union/AABB
+    and one stamp. Offline \code{.vkmodel} root base arithmetic
+    (\code{barkBase+2/+3}) must be replaced with semantic root material
+    profiles.
+  \item Propagate \code{FoliageCluster.color/ageTint/sunTint/season} and
+    \code{BotanicalLeafProfile::colorAt} into SDF leaf materials (per-cluster
+    tint/material variant or shader profile table) and card/impostor tints;
+    use seasonal density/colour with deterministic seasonal windows. Stop
+    reducing the entire canopy to one blend of primary/secondary colour.
+  \item Reproductive layer: use \code{BotanicalReproductiveSystem} and
+    \code{BotanicalReproductiveCatalog} to generate persistent structure
+    IDs/anchors on branch hierarchy nodes; convert visible flowers/fruits/
+    cones/catkins into compact SDF proxies (e.g. capsule/ellipsoid/cone
+    primitives) or an explicit organ SDF table included in the tree's SDF
+    representation. Material profiles and
+    \file{BotanicalReproductive.glsl} shading must be invoked in the live
+    path; no feature may exist only in JSON.
+  \item Cavities/wounds: start with deterministic wound/scar and hollow
+    metadata driving material masks and shading (cheap, preserves SDF
+    bounds). Only if geometric removal is required, express it as a
+    subtractive SDF term inside the same single tree field and widen the
+    single AABB by all blend/removal extents; never add a mesh pass.
+\end{itemize}
+
+\subsection{Contract, determinism, caching and serialization}
+\label{sec:proposed-contract}
+
+\begin{itemize}[nosep]
+  \item \textbf{One-tree geometry contract:} every octree-stamped part
+    (trunk, curved branch capsules, roots, trunk details, woody/organ proxies)
+    is collected into one \code{TreeGeometry}/\code{MultiUnionDistanceFunction}
+    with one conservative AABB that includes every operand and any blend/
+    removal extent. Exactly one \code{Octree::apply} per tree instance.
+    Foliage remains in the SDF leaf scene/cards/impostor unless the contract
+    explicitly adds leaf operands to the same union; in either case there is
+    no second tree geometry application.
+  \item \textbf{Preserve the SDF-first non-goals:} no QEF, Marching Cubes,
+    Surface Nets, Dual Contouring, triangle-mesh tree replacement or
+    per-frame CPU tree regeneration. Generation and baking stay in content
+    build/caches; renderer only consumes stable descriptors.
+  \item \textbf{Determinism:} stable seeds/IDs; fixed step counts/checkpoints;
+    no wall-clock or unordered iteration affecting geometry; material edits
+    do not change geometry seeds; per-layer invalidation uses the existing
+    \code{BotanicalInvalidation} matrix. CPU reproducibility is a hard gate.
+  \item \textbf{Caches:} split geometry keys from material keys. Geometry key
+    contains schema/program version, species ID, persistent state/stage/step,
+    seed lineage, LOD generation parameters and organ enable flags; material
+    key contains material profile version/parameters and lighting/season
+    presentation switches. Do not include colours/bump/material switches in
+    the geometry hash as \code{TreeGenerationConfig} currently does.
+    Cache per species/stage/seed model; instance placement supplies only
+    transform.
+  \item \textbf{Serialization compatibility:} keep \code{.vktree} v2 /
+    \code{.vkfoliage} v2 loading (unknown fields ignored where safe, neutral
+    defaults for missing fields). Add v3 or additive optional blocks for
+    persistent growth state/checkpoints, semantic material profile IDs,
+    leaf anchors/placements and stage lineage; preserve round-trip and
+    deterministic regeneration tests. \code{TreeNode::trunk} must round-trip or
+    be explicitly derived and documented. Keep existing document library
+    usable as legacy snapshots, not as regenerated master truth.
+  \item \textbf{Migration:} \code{TreeSpeciesRegistry} stays as a legacy
+    view; \code{BotanicalSpeciesCatalog} becomes the canonical definition hub
+    only after all current profile fields are represented/linked. Avoid two
+    independent morphologies drifting.
+\end{itemize}
+
+%=============================================================================
+\section{Ordered implementation phases}
+\label{sec:phases}
+%=============================================================================
+
+Each phase is independently shippable and must leave legacy presets/documents
+working. Phases are ordered by dependency and by the quickest removal of the
+biggest visual identity losses. File lists are proposed ownership boundaries,
+not changes made by this audit.
+
+\subsection*{Phase 1 --- Truthful material and asset identity (stop the identity loss)}
+\paragraph{Goal.} Stop every live path from hiding the species it is rendering.
+\paragraph{Files / subsystems.}
+\fpath{tests/tree_asset_generator.cpp}; \fpath{src/ui/widgets/TreeWidget.cpp}
+export literal; \fpath{src/world/trees/document/TreeDocument.cpp}
+(\code{fromHandler}/\code{toModel} material fields); \fpath{src/world/scenes/components/TreeLabValidationScene.cpp}
+(material resolution from parameters/semantic profile);
+\fpath{src/world/scenes/BiomeTreeCache.cpp} and
+\fpath{src/world/scenes/BiomeForestBuilder.cpp} (carry species/material ID
+through model); \fpath{assets/trees/**} regeneration pipeline and validation
+manifest (run only during later implementation, not in this audit).
+\paragraph{Changes.}
+\begin{itemize}[nosep]
+  \item Replace hardcoded \code{30} with species-resolved semantic material
+    identity; stop overloading legacy image index and procedural base.
+  \item Make \code{TreeLabValidationScene} prefer
+    \code{parameters.barkMaterialBase}/\code{species} material profile rather
+    than document fallback; make canonical and library assets agree.
+  \item Add semantic material ID to model/document snapshot; keep legacy
+    fields readable.
+  \item Ensure tree stamping selects the procedural brush only when the
+    resolved material profile is procedural; otherwise retain legacy image
+    fallback explicitly.
+\end{itemize}
+\paragraph{Exit gate.} CPU inventory test asserts all eight requested species
+produce distinct/expected semantic material IDs in library, canonical and
+generated paths; no asset contains a literal hardcoded base mismatch;
+\code{TreeDocument} round-trip preserves material/profile identity.
+
+\subsection*{Phase 2 --- Runtime botanical materials and organ shading}
+\paragraph{Goal.} Make species bark/wood/leaf colour and surface response
+reach the final image.
+\paragraph{Files / subsystems.}
+\fpath{src/world/botanical/BotanicalBarkProfile.*},
+\code{BotanicalBarkMaterial.*}, \code{BotanicalWoodProfile.*},
+\code{BotanicalBarkCatalog.*}; \fpath{shaders/includes/botanical/BotanicalBark.glsl},
+\code{BotanicalWood.glsl}, \code{BotanicalLeafOptics.glsl},
+\code{BotanicalReproductive.glsl}; \fpath{src/geometry/procedural/ProceduralTextureSettings.*}
+(existing parameter schema); \fpath{src/geometry/materials/SceneMaterialTable.*};
+\fpath{src/app/MyApp.hpp} material warmup; procedural brush map.
+\paragraph{Changes.} Apply profile settings through
+\code{BotanicalBarkMaterial::applyToSettings}; pass age/stage and part
+parameters; add the missing species models; resolve semantic IDs to
+procedural bases; make procedural brush active on tree capsules; wire leaf
+\texttt{color/ageTint/sunTint/season} into SDF leaf materials and cards;
+wire reproductive shading when organ geometry exists.
+\paragraph{Exit gate.} A CPU material-resolution test proves every requested
+species resolves to its intended bark shader/profile; shader compile/lint
+test (when run in implementation, not this audit) succeeds; validation
+close-up captures (procedural-only path) show distinct bark and leaf response
+for all eight species; no family-level material collapse remains on tree
+paths.
+
+\subsection*{Phase 3 --- Persistent species growth engine and branch programs}
+\paragraph{Goal.} Make the same individual grow through Sapling $\to$ Young
+$\to$ Mature $\to$ Old $\to$ Ancient and give the eight species genuinely
+different growth rules.
+\paragraph{Files / subsystems.}
+\fpath{src/world/botanical/}: extend \code{BotanicalSpeciesDefinition},
+\code{BotanicalPlant}, \code{BotanicalGrowthState}/\code{BotanicalGrowthTimeline},
+\code{BotanicalBranchProfile}, \code{BotanicalBranchHierarchy} (or a new
+\code{BotanicalGrowthEngine} with the same ownership boundary),
+\code{BotanicalSeed}, \code{BotanicalInvalidation}; \fpath{src/world/trees/}:
+new adapter from growth output to \code{TreeNode}/\code{TreeSegment}/
+\code{RootNode}/\code{FoliageAnchor}/\code{FoliageCluster}, and
+\code{TreeHandler} update; \fpath{src/world/trees/species/*} kept as legacy
+projection.
+\paragraph{Changes.} Implement step-based branching/trunk/crown state and
+bud rules; named executable species programs; persistent checkpoints and same
+seed lineage across stages; fix ignored strategy fields; add trunk
+fluting/taper/junction rules and branch mortality/reiteration; root collar
+coupling will attach in Phase 4; keep fallback for legacy presets.
+\paragraph{Exit gate.} One seed yields monotonic stage progression of height,
+DBH, root extent and branch count within defined biological tolerances; 8
+species programs produce distinct branch-order/angle/curvature/crown metrics
+and silhouette descriptors across seed ensembles; deterministic regeneration
+from checkpoint produces bit-identical geometry; CPU test suite covers
+stage identity, persistence and distinct programs.
+
+\subsection*{Phase 4 --- Root/trunk structural integration in the single SDF union}
+\paragraph{Goal.} Species root systems and basal collar become coherent
+geometry and are preserved through SDF/LOD.
+\paragraph{Files / subsystems.}
+\fpath{src/world/botanical/BotanicalRootSystem.*},
+\code{BotanicalRootProfile.*}, \code{BotanicalRootTerrain.*},
+\code{BotanicalRootLod.*}; \fpath{src/world/trees/TreeGenerator.cpp} root
+adapter; \fpath{src/world/trees/TreeHandler.*}/\code{TreeGeometry.*};
+\fpath{src/world/trees/TreeImpostor.cpp} and
+\fpath{src/world/scenes/components/TreeLabValidationScene.cpp} root LOD.
+\paragraph{Changes.} Generate roots from species programs with terrain/soil/
+moisture inputs collected deterministically at content build; shared collar
+and flare/buttress radius surface connecting root base to trunk; root
+material tags; expose surface roots; decide explicit far-LOD policy for root
+visibility (do not silently drop exposed roots). Keep all root capsules in the
+same single tree union.
+\paragraph{Exit gate.} SDF geometry bounds include all roots; one union and
+one apply verified; root architectural metrics (depth/spread/taper/branch
+orders/coverage) differ for the eight species and match profile targets within
+tolerance; root-trunk junction has no disconnected gap in CPU capsule test;
+terrain inputs change deterministic root metrics without changing seed
+identity.
+
+\subsection*{Phase 5 --- Branch-attached foliage and species leaf geometry}
+\paragraph{Goal.} Replace cluster-scatter foliage with species leaf geometry
+attached to branches; preserve identity across near/medium/far.
+\paragraph{Files / subsystems.}
+\fpath{src/world/botanical/BotanicalLeafProfile.*},
+\code{BotanicalLeafCatalog.*}, \code{BotanicalLeafDistribution.*};
+\fpath{src/world/trees/TreeGenerator.cpp} foliage/anchor emission;
+\fpath{src/app/controllers/SdfVegetationSceneBuilder.cpp};
+\fpath{shaders/includes/sdf/SdfVegetation.glsl};
+\fpath{shaders/includes/botanical/BotanicalLeaf.glsl};
+\fpath{src/world/trees/foliage/FoliageSystem.*}, \code{FoliageTreeFamily.hpp};
+\fpath{src/world/trees/TreeImpostor.cpp};
+\fpath{src/render/passes/foliage/FoliageRenderer.cpp} and leaf atlas/card
+producer.
+\paragraph{Changes.} Emit \code{FoliageAnchor} frames; sample
+\code{BotanicalLeafDistribution} with species phyllotaxis/petiole/droop/size;
+add \code{SdfLeafProfile} table/indexed profile and shader support for
+shape/margin/vein/scale/palette; remove fixed leaf-cell world target and
+clamp only for safety; implement species leaf cards/impostor identity;
+propagate colour/season; aggregate leaves into clusters only for LOD with
+coverage conservation.
+\paragraph{Exit gate.} For each requested species, leaf length/width,
+margin/lobe profile, phyllotaxis and leaf attachment metrics match profile
+ranges; SDF leaf size scales correctly across species/stages; no same fixed
+0.37~m leaf artifact; cards/impostor use the correct species silhouette and
+colour; LOD silhouette/coverage IoU and mean colour within calibrated
+tolerance.
+
+\subsection*{Phase 6 --- Reproductive organs, wounds and cavity presentation}
+\paragraph{Goal.} Make flowers/fruits/cones/seeds and trunk damage part of the
+live tree rather than JSON metadata.
+\paragraph{Files / subsystems.}
+\fpath{src/world/botanical/BotanicalReproductiveSystem.*},
+\code{BotanicalReproductiveProfile.*}, \code{BotanicalReproductiveCatalog.*};
+\fpath{src/world/trees/TreeHandler.*}/\code{TreeGeometry.*} (organ SDF
+proxies or single-field composition); \fpath{src/world/trees/BotanicalFeature.hpp};
+\fpath{src/world/trees/TreeGenerator.cpp}; SDF leaf/reproductive materials;
+\fpath{shaders/includes/botanical/BotanicalReproductive.glsl}; document/export
+serialization.
+\paragraph{Changes.} Attach reproductive structures to persistent branch
+anchors; generate visible proxies/phases from season/maturity; include
+in single-tree SDF safely (or explicit organ SDF group contract); material
+profiles and shaders; wounds/cavities as material masks/scars or subtractive
+SDF terms with widened single AABB; no features-only metadata.
+\paragraph{Exit gate.} For mature/reproductive species, visible organs appear
+in SDF near path, impostor far path and serialized snapshot; season changes
+suppress/develop organs deterministically; single-union/one-apply and AABB
+tests still pass; all geometry operations finite and bounded.
+
+\subsection*{Phase 7 --- LOD unification, separated caches, serialization and performance}
+\paragraph{Goal.} Preserve species identity at production scale and make
+cache invalidation correct and cheap.
+\paragraph{Files / subsystems.}
+\fpath{src/world/botanical/BotanicalLodPolicy.*}, \code{BotanicalLodSelector.*},
+\code{BotanicalCanopyBuilder.*}, \code{BotanicalBranchLod.*}, \code{BotanicalRootLod.*};
+\fpath{src/world/trees/TreeGenerationConfig.*}; \fpath{src/world/scenes/BiomeTreeCache.*};
+\fpath{src/world/trees/document/TreeDocument.*}; \fpath{src/world/trees/TreeImpostor.cpp};
+\fpath{src/world/trees/TreeHandler.cpp} and \fpath{src/world/scenes/BiomeForestBuilder.cpp}.
+\paragraph{Changes.} Geometry/material key split; species-aware LOD budgets
+and silhouette coverage conservation; share local tree capsule geometry rather
+than rebuilding union per instance if architecture allows without multiple
+applies; add versioned serialization/checkpoints; update cache/reclaim;
+keep assets regenerated from canonical pipeline.
+\paragraph{Exit gate.} Changing material settings does not change geometry
+hash or force geometry rebuild; changing geometry seed does not invalidate
+material cache; all LOD levels keep species identity metrics; performance
+regression baseline recorded on named hardware in implementation phase (not
+claimed here).
+
+\subsection*{Phase 8 --- Validation harness, visual acceptance and documentation cutover}
+\paragraph{Goal.} Prove the result quantitatively and visually before default
+cutover; update docs/handbook/reports as part of the implementation.
+\paragraph{Files / subsystems.}
+\fpath{scripts/generate_tree_assets.sh} and asset generator;
+\fpath{src/world/scenes/components/TreeLabValidationScene.cpp} (single seed
+lineage per individual, stage selection, rear/top cameras);
+\fpath{src/world/trees/TreeValidationCatalog.*} (cameras/stages/gates);
+validation metric tools/tests (new test-only scripts per
+benchmark-suite plan); screenshots/capture harness; affected README/API/
+handbook/docs reconciliation.
+\paragraph{Exit gate.} All CPU contract gates and species/stage metric gates
+pass; reproducible image set captured under Maximum mode with manifests and
+no validation errors (run at implementation time only); legacy presets still
+pass their existing tests; documentation matches delivered behavior.
+
+%=============================================================================
+\section{Performance and geometric considerations}
+\label{sec:performance}
+%=============================================================================
+
+\subsection{Constraints for any future implementation}
+\label{sec:perf-constraints}
+
+These constraints are mandatory because they preserve the engine's existing
+SDF architecture and are the basis of the cost model:
+
+\begin{enumerate}[nosep]
+  \item \textbf{Language and generation:} C++23, CPU-only deterministic
+    botanical generation. No GPU growth, no per-frame CPU tree regeneration;
+    all growth/material preparation runs in content-build workers and caches
+    snapshots. Seeds/streams use the existing \code{BotanicalSeed}/
+    \code{TreeGenerationConfig} style deterministic hashing.
+  \item \textbf{SDF-first geometry:} tree structural bodies remain tapered
+    capsule SDFs in an octree/raymarch field. No QEF, Marching Cubes, Surface
+    Nets, Dual Contouring or triangle-mesh reconstruction.
+  \item \textbf{Single union/one application:} preserve the current
+    \code{TreeGeometry} contract: one complete-tree multi-input hard union,
+    every capsule included in one collection, one conservative AABB around
+    the complete union (plus any future blending/removal extents), one
+    \code{Octree::apply} per tree. Never split a tree into per-branch or
+    per-organ octree applications to get materials or LOD.
+  \item \textbf{Conservative bounds:} the AABB must enclose every operand
+    surface, including model transform and any future smooth-union blend
+    radius or subtractive operation extents. The existing
+    \code{MultiUnionDistanceFunction} comments make this explicit: a hard
+    union adds no blend extent; a smooth-union variant must widen the box
+    (\fpath{src/geometry/sdf/operations/MultiUnionDistanceFunction.hpp:46--48}).
+  \item \textbf{Serialization compatibility and determinism:} existing
+    \code{.vktree} v2 / \code{.vkfoliage} v2 load with neutral defaults;
+    changes use versioned/additive migration; same inputs plus library version
+    reproduce bit-identical geometry; no unordered container iteration or
+    wall-clock effects in generation. Geometry and material invalidation are
+    separate.
+\end{enumerate}
+
+\subsection{Current cost structure (source-derived)}
+\label{sec:perf-current}
+
+No new timing measurements were produced by this audit. The following are
+static cost sources and source-comment memory figures; implementation must
+measure on its own named hardware and build.
+
+\begin{itemize}[nosep]
+  \item \textbf{Generation CPU:} \code{updateNearest} loops over every alive
+    attractor and every new node (\fpath{TreeGenerator.cpp:881--899});
+    \code{needsSpatialGrid} builds the spatial grid only for certain
+    strategies/environment (\fpath{TreeGenerator.cpp:472--485}); species
+    profiles using SpaceColonization without environment do not get the grid,
+    so generator cost scales with attractor count and per-iteration new nodes.
+    Many species request 900--1400 attractors before age scaling; assets cap
+    to 520 attractors/260 iterations/340 nodes/190 clusters
+    (\fpath{tests/tree_asset_generator.cpp:106--112}), while Tree Lab live
+    generation can be larger (\code{maxNodes} default 1500).
+  \item \textbf{Per-instance union construction:} \code{BiomeForestBuilder}'s
+    tag stamp loop calls \code{treeHandler.applyToOctree} for every instance
+    (\fpath{BiomeForestBuilder.cpp:371--382}); each call executes
+    \code{buildGeometry(model)}, allocating and transforming all capsules and
+    building the union BVH anew (\fpath{TreeHandler.cpp:27--53},
+    \fpath{TreeGeometry.cpp:9--39}). The shared model exists, but the
+    transformed \code{TreeGeometry} is not cached for the transform; this is
+    a concrete CPU optimization target that does not alter the SDF contract.
+  \item \textbf{Octree/SDF workload:} every tree instance's union is stamped
+    into its layer's octree; branch radius floors to half the octree leaf
+    size can increase occupancy and blur fine structure
+    (\fpath{TreeHandler.cpp:14--22}, \fpath{TreeGeometry.cpp:17--19}).
+    Source comments in \fpath{LisbonTerrain.hpp:539--540} and
+    \fpath{MadeiraTerrain.hpp:464--465} record the historical 39,300-tree
+    budget as needing roughly 20 GiB CPU RSS on the measured host and state
+    \code{memorySafeTreesPerFamily} clamps it; those are existing comment/data
+    figures, not re-measured here.
+  \item \textbf{Foliage:}
+    \begin{itemize}[nosep]
+      \item SDF leaves: one \code{SdfInstance} per cluster per tree transform
+        in the merged \code{SdfScene}
+        (\fpath{SdfVegetationSceneBuilder.cpp:513--561}); each cluster
+        cell loops 16 leaf primitives in \code{sdfVegLeafCell}
+        (\fpath{SdfVegetation.glsl:323--370}) and a scene rebuild occurs when
+        the leaf scene signature/settings change
+        (\fpath{MyApp.cpp:1426--1525}); it is not per-frame generation.
+      \item Cards: one shared 80-byte \code{FoliageInstance} vector per
+        tree model (not per instance), expanded on GPU by
+        \code{cards x trees} instances; card vertex LOD drops ranks 16/8/4 by
+        projected size (\fpath{Foliage.vert:78--130}); card renderer is
+        skipped when SDF leaves are active.
+      \item Impostor: source comment documents one tree layer's colour atlas
+        as 3072$\times$1024 RGBA with 12-level mip chain (16.0 MiB) plus
+        1536$\times$512 shading atlas (3.0 MiB); nine canonical layers
+        therefore about 144 MiB colour and 27 MiB shading on CPU and again on
+        GPU (\fpath{src/world/layers/LayerImpostor.hpp:55--85}). Each model's
+        bake also runs 48 view rasterisations in parallel workers
+        (\fpath{TreeImpostor.cpp} bake section) and must be cached per model,
+        not per instance.
+    \end{itemize}
+  \item \textbf{Cache churn:} \code{TreeGenerationConfig} hashes colors,
+    material bases, foliage palette/bump fields and light into one geometry
+    hash (\fpath{src/world/trees/TreeGenerationConfig.cpp:173--340});
+    \code{BiomeTreeCache::modelKeyFor} mixes this hash with family and tint
+    (\fpath{src/world/scenes/BiomeTreeCache.cpp:58--67}). A material-only
+    edit can therefore rebuild geometry and re-bake impostors instead of
+    updating materials. The existing \code{BotanicalInvalidation} matrix
+    should drive separated caches.
+\end{itemize}
+
+\subsection{Performance guardrails for the proposed phases}
+\label{sec:perf-guardrails}
+
+\begin{itemize}[nosep]
+  \item Keep deterministic budgets as \emph{species-aware LOD parameters},
+    not one universal cap: per-species node/leaf/twig budgets derived from
+    cover density and silhouette identity; validate with coverage-conservation
+    metrics rather than lowering all species to the same node count.
+  \item Keep foliage leaf-level truth compact and build clusters as cached
+    aggregates. Do not store per-leaf placements at full forest-instance
+    quantities; store shared species/model leaf distributions in local space
+    and instance transforms/models once.
+  \item Avoid per-instance union/BVH rebuild if a transform-invariant local
+    union can be reused safely; verify SDF/model transform semantics and
+    AABB exactness before changing.
+  \item Bake one impostor atlas per species/stage/model family variant only
+    when species identity requires it; if 30 species $\times$ 5 stages are
+    individually baked, the 19 MiB-per-model source-comment cost must be
+    budgeted/evicted. Prefer shared species/stage atlases and shared cards
+    with per-stage age morphing material where possible; never duplicate per
+    instance.
+  \item All cache keys include a schema/program version so deterministic
+    behavior can be reproduced after changes; invalidate geometry only on
+    geometry inputs and materials only on material/presentation inputs.
+  \item Keep CPU generation under the existing memory guard and background
+    worker model; never move growth to the render thread or per-frame path.
+\end{itemize}
+
+%=============================================================================
+\section{Automated and visual validation strategy}
+\label{sec:validation}
+%=============================================================================
+
+No new captures or tests were run for this audit. The procedure below is the
+required implementation-time protocol, built from existing scene selectors and
+capture controls documented in
+\fpath{docs/botanical_validation_benchmark_suite.tex:264--327}. It deliberately
+distinguishes CPU/metric gates from GPU visual gates.
+
+\subsection{Reproducible Tree Lab capture setup (implementation-time)}
+\label{sec:validation-setup}
+
+For every requested species $\times$ five stages (Sapling, Young, Mature, Old,
+Ancient), using one persistent individual seed lineage per species:
+
+\begin{enumerate}[nosep]
+  \item Ensure the stage assets/model cache are rebuilt from the same
+    canonical species program/seed lineage (not the current independent
+    catalogue seeds) and carry semantic material profiles. Record build
+    commit, dirty state and botanical schema/program version in a manifest.
+  \item Use the existing validation scene surface:
+    \begin{lstlisting}
+VULKAN_GRAPHICS_QUALITY=maximum
+VULKAN_GENERATE_SCENE=tree-lab-validation   # or VULKAN_SCENE=../assets/scenes/tree-lab-validation.vkscene
+VULKAN_TREE_VALIDATION_SPECIES=<slug>
+VULKAN_TREE_VALIDATION_STAGE=<sapling|young|mature|old|ancient>
+VULKAN_TREE_VALIDATION_VIEW=<view>
+VULKAN_BENCH_EXIT_AFTER=N
+VULKAN_WINDOW_WIDTH=1280 VULKAN_WINDOW_HEIGHT=720
+VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1
+VULKAN_CLOUD_TIME=0 VULKAN_DAY_DURATION_MINUTES=<fixed>
+# environment controls per test definition (season/weather/time)
+    \end{lstlisting}
+    (Controls are defined in \fpath{src/world/scenes/components/TreeLabValidationScene.hpp:25--30},
+    \fpath{src/world/scenes/components/TreeLabValidationScene.cpp:152--190},
+    and the benchmark-suite capture section.)
+  \item Capture the required views. Current catalogue cameras are
+    \code{front}, \code{side}, \code{three-quarter}, \code{closeup-trunk},
+    \code{closeup-foliage}, \code{closeup-root} and
+    \code{crown-silhouette} (\fpath{src/world/trees/TreeValidationCatalog.cpp:132--142}).
+    Extend with \code{rear} and \code{top} (and orthographic-like high
+    top-down) cameras for the requested view matrix: front, side, rear,
+    three-quarter, top, close-up bark, close-up foliage, full-tree silhouette.
+    For each capture record species, stage, seed/model hash, view, resolution,
+    quality preset, wind/time/season/weather, build revision and GPU/driver.
+  \item Keep fixed lighting/environment across the comparison (scene
+    validation sun/fill; no random time; same ground visibility; wind time
+    frozen or fixed step). Capture root close-ups with ground hidden as the
+    existing \code{closeup-root} camera does; capture canopy silhouettes with
+    the dedicated camera and a clean sky.
+  \item Repeat identical captures at least three times on the same machine to
+    establish a noise floor before applying image tolerances; store baselines
+    and hashes in the test-only validation dataset, never as an unlocked
+    subjective screenshot folder.
+\end{enumerate}
+
+\subsection{Automated CPU/morphology acceptance gates (proposed)}
+\label{sec:validation-cpu}
+
+These gates should run in existing standalone/CPU test harnesses and fail the
+build on regression. They are the minimum measurable definition of
+``species look different'' and ``stages are the same tree growing''.
+
+\begin{longtable}{L{2.4cm}L{4.8cm}L{6.35cm}}
+\caption{Proposed automated morphological and contract criteria. Numeric
+tolerances marked ``calibrate'' must be derived from baseline/noise ensembles
+before becoming hard values; they are not fabricated measurements.}
+\label{tab:validation-cpu}\\
+\toprule
+Area & Metric & Acceptance criterion \\
+\midrule
+\endfirsthead
+\toprule
+Area & Metric & Acceptance criterion \\
+\midrule
+\endhead
+Determinism & Rear-run byte/hash of generated skeleton, roots, leaf anchors, material assignment and serialized document for identical input seed/stage/program version & Must be identical (bitwise for numeric arrays and document hash); test over all 8 species $\times$ 5 stages $\times$ multiple seeds \\
+One union/stamp & \code{TreeGeometry::shapeCount}, min-union equivalence against per-capsule min, AABB contains every capsule surface point and future blend/removal extents, octree apply count per tree & One complete-tree union, one AABB, exactly one \code{Octree::apply} per instance; existing \fpath{tests/tree_union_test.cpp} extended to botanical trees/roots/organs \\
+Stage lineage & Same plant seed, compare stage checkpoints: trunk height, DBH/base radius, root extent/depth, branch count/order, crown span/aspect, leaf count/coverage & Monotone non-decreasing height/DBH/root extent/primary-axis count within calibrated tolerance (allowing explicitly defined pruning/death rules); Mature/Old/Ancient retain identity IDs of living earlier axes; no stage may be rebuilt from a different seed \\
+Species identity: trunk & Trunk height/radius ratio, taper exponent fit, twist/fluting amplitude, flare/base buttress extent, branch-free bole fraction & Each species matches its profile/reference envelope and pairwise distributions separate (e.g.\ median differences exceed calibrated seed-ensemble spread; exact metric thresholds stored in test data) \\
+Species identity: branching & Primary, secondary, tertiary, fine counts; angle distributions; curvature; attachment fractions; whorl angular spacing and fascicle count; apical dominance response to leader removal; self-pruning distribution & For whorled pines, modal angular spacing matches whorl count; for umbrella stone pine, mature primary scaffold elevation/horizontal spread differs from Maritime pine; for willow, branch droop distribution is lower than cork/holm/beech; for olive, trunk/limb curvature and multi-stem/knot descriptors match profile; pairwise classifier on descriptor vector identifies all 8 species across seeds \\
+Species identity: crown & Silhouette mask (alpha) IoU between seeds and between species at normalized height, crown width/height ratio, crown base height, fill/gap fraction, centroid offset/asymmetry & Intra-species seed IoU $\ge$ calibrated threshold; inter-species mature IoU below calibrated separation for distinct archetypes (e.g.\ pine cone vs beech dome vs willow weeping mound); crown base height higher in pines than cork/holm; asymmetry tests respond to light/environment \\
+Species identity: roots & Root depth:spread ratio, primary/secondary/tertiary counts, tortuosity, collar radius continuity, surface exposure fraction, terrain/soil response slope & Profile ordering holds (e.g.\ taproot pines deeper than olive/cork surface; cork/olive exposure increases Old/Ancient; soil/rock input changes depth/spread deterministically without changing seed identity); root collar intersects trunk base in capsule geometry test \\
+Leaf morphology & Leaf length/width/margin/lobe/vein descriptors from generated leaf placements and shader profile table; phyllotaxis angular/ spacing distribution; petiole/attachment angle; SDF leaf size in metres & Each species matches its \code{BotanicalLeafProfile} fields and reference envelope; olive/willow narrow lanceolate aspect below threshold, beech/palmate/lobate aspect/shape match, pine needle/fascicle count 2 and needle length; no fixed universal leaf cell override; all leaves attached to branch anchors with measured phyllotaxis deviation below tolerance \\
+Materials & CPU config readback and shader profile-id resolution for trunk/branch/root/wood/leaf/reproductive; procedural bit set for live trees; no base-ID collision & Each requested species resolves to a non-colliding semantic bark/wood/leaf profile; \file{BotanicalBark.glsl} branch coverage includes all 8; material-only parameter edit leaves geometry hash unchanged; \code{SimpleBrush} procedural path verified in shader unit/dual integration test \\
+Organs, cavities & Presence, count, positions and materials of flowers, fruits, cones, catkins; hollows/wound masks by stage/season; absence in saplings where profile says neutral & All profile-configured mature organs appear in live geometry/material descriptors and serialize; seasonal state toggles deterministic visibility; cavities/wounds survive save/load and are included in AABB if geometric \\
+LOD & Near/medium/far silhouette coverage, extents, centroid, colour moments, bark value; transition hysteresis stability; root/detail visibility policy & Identity metrics stay within calibrated tolerance across tiers; no LOD tier uses a family-only atlas/bark value; impostor bounds match SDF model bounds; no pop beyond tolerance \\
+Imperfections & Dead and broken branch counts and order distribution, cracks, fissures, scars, asymmetry; seed ensemble variance & Old/Ancient show species-appropriate increases; variance scales with variation intensity while zero intensity removes jitter; same seed variation deterministic \\
+\bottomrule
+\end{longtable}
+
+\subsection{Automated image/visual acceptance protocol (implementation-time)}
+\label{sec:validation-visual}
+
+Once captures exist, compare them against the baseline in the same manifest
+format used by the existing validation benchmark proposal
+(\fpath{docs/botanical_validation_benchmark_suite.tex}); do not claim a pass
+without stored images and logs.
+
+\begin{enumerate}[nosep]
+  \item \textbf{Silhouette and morphology:} extract alpha/coverage masks from
+    front/side/rear/three-quarter/top/silhouette captures; compute normalized
+    height, crown width/height, crown-base height, solid fill fraction,
+    gap/open fraction, centroid/asymmetry and boundary roughness. Pass requires
+    the calibrated intra-species stage trends and inter-species separation
+    from Table~\ref{tab:validation-cpu}. Store overlay/difference images in
+    the validation dataset, not in source folders.
+  \item \textbf{Bark and wood:} calibrated close-ups at fixed light; compute
+    colour moments, RMS contrast, FFT/autocorrelation orientation and
+    dominant scale, fissure/plate size/coverage and normal/roughness proxy for
+    trunk and branch/root regions. Bark identity must match the species
+    profile target (e.g.\ cork broad plates/fissures vs beech smooth low
+    contrast vs pine layered scales vs willow ridges/olive twists); compare
+    against provisional envelope with calibrated tolerances. Verify the
+    \code{.vkmodel} export does not substitute a different material.
+  \item \textbf{Leaves:} close-up foliage and macro leaf-face captures (if a
+    procedural swatch/leaf proxy is exposed) measure leaf silhouette
+    aspect/lobing/margin, vein/midrib contrast/density where applicable,
+    needle/scale geometry, leaf scale relative to a known metric marker,
+    density/overlap and colour/translucency; check no family-atlas leaf
+    substitute remains on species that do not share that morphology.
+  \item \textbf{Organs:} capture mature Old/reproductive season close-ups for
+    species with flowers/fruits/cones; verify geometry presence, material
+    palette/ripening trajectory and correct branch attachment; absence in
+    saplings/off-season as defined.
+  \item \textbf{LOD transitions:} static camera at each tier boundary and
+    short dolly path across thresholds; compare silhouette/coverage/colour
+    and temporal frame deltas; require hysteresis/no flashing; check roots and
+    trunk detail presence according to LOD policy.
+  \item \textbf{Logs and hygiene:} every run must log Maximum quality preset,
+    Vulkan device/validation status, scene/species/stage/view, content hash,
+    validation errors (none), and write captures under a task-specific
+    \fpath{logs/<task>/} directory (implementation phase); keep raw data/captures
+    out of the repository except explicitly versioned validation baselines.
+  \item \textbf{Manual visual review:} after automated gates pass, review the
+    eight-species $\times$ five-stage $\times$ front/side/rear/three-quarter/
+    top/closeup/silhouette contact sheets for biological plausibility and
+    "same individual growing" continuity. Manual review can fail a pass but
+    cannot override a failed quantitative gate without recording why.
+\end{enumerate}
+
+\subsection{Current evidence status and limitations}
+\label{sec:validation-status}
+
+\begin{itemize}[nosep]
+  \item This audit performed \emph{no} new build, test execution, GPU run or
+    capture. Claims of what renders are based on source and existing asset
+    inspection plus existing test definitions; no screenshot or frame from
+    this task is presented as new evidence.
+  \item Existing CPU tests and static asset inspection show that the SDF
+    union contract, profiles, documents and module tests exist. They do not
+    prove visual quality; the current validation assets carry the hardcoded
+    material and independent-seed defects described above, so any future
+    capture run using the unmodified current library would only document the
+    pre-fix baseline.
+  \item Botanical reference envelopes in the companion validation document
+    are explicitly provisional/authoring boundaries, not measured truths;
+    implementation thresholds must be calibrated with reference data and
+    noise measurements before becoming hard pass/fail criteria. Until then,
+    any numeric threshold in this report marked ``calibrate'' is a test plan
+    target, not a measured result.
+\end{itemize}
+
+%=============================================================================
+\section{Deliverable summary and source index}
+\label{sec:summary-end}
+%=============================================================================
+
+\paragraph{Summary.} The path from species definitions to final rendered trees
+is broken at the representation boundary: the runtime consumes a generic
+capsule skeleton and cluster/card/impostor foliage, with species identity
+reduced to numeric parameters and three family bundles. The most important
+changes are (1) restore semantic material/asset identity and procedural brush
+routing, (2) promote the existing botanical profiles into executable species
+growth programs and one persistent stage lineage, (3) connect roots, branch
+attached leaves, reproductive organs and species leaf geometry into the single
+SDF-first tree contract, and (4) replace the current family/hardcoded baseline
+with measurable CPU and visual validation gates. Every proposed change preserves
+the one-tree/one-union/one-apply SDF constraint and deterministic CPU
+generation.
+
+\paragraph{Primary source files read for this audit.}
+\begin{itemize}[nosep]
+  \item \fpath{src/world/trees/TreeGenerator.cpp}, \code{TreeHandler.cpp},
+    \code{TreeGeometry.cpp}, \code{TreeParameters.hpp}, \code{FoliageCluster.hpp},
+    \code{FoliageParameters.hpp}, \code{TreeBiomeCatalog.hpp},
+    \code{TreeDocument.cpp}, \code{TreeImpostor.cpp}.
+  \item \fpath{src/world/trees/species/TreeSpeciesRegistry.cpp},
+    \code{TreeSpeciesPresets.cpp}, \code{TreeAgeProfile.hpp},
+    \code{TreeSpeciesProfile.hpp}, \code{TreeSpeciesId.hpp},
+    \code{TreeAgeStage.hpp}.
+  \item \fpath{src/world/trees/foliage/FoliageSystem.cpp},
+    \code{FoliageTreeFamily.hpp}, \fpath{src/render/passes/foliage/FoliageRenderer.cpp},
+    \fpath{src/app/controllers/SdfVegetationSceneBuilder.cpp},
+    \fpath{src/world/scenes/BiomeTreeCache.cpp},
+    \fpath{src/world/scenes/BiomeForestBuilder.cpp},
+    \fpath{src/world/scenes/components/TreeLabValidationScene.cpp},
+    \fpath{src/world/scenes/GlobalTrees.cpp}.
+  \item \fpath{src/world/botanical/} profiles, catalogues, hierarchy/root/leaf/
+    reproductive/growth modules and \code{BotanicalPlantBridge.cpp};
+    \fpath{src/ui/widgets/botanical/BotanicalLabPanel.cpp}.
+  \item \fpath{shaders/includes/botanical/*.glsl},
+    \fpath{shaders/includes/sdf/SdfVegetation.glsl},
+    \fpath{shaders/renderer/foliage/Foliage.*},
+    \fpath{shaders/renderer/tree/TreeImpostor.*},
+    \fpath{shaders/includes/procedural/materials/bark/Recipe.glsl},
+    \fpath{shaders/includes/procedural/materials/wood/Recipe.glsl},
+    \fpath{shaders/includes/octree/RaymarchMaterial.glsl},
+    \fpath{shaders/includes/octree/DisplacementField.glsl}.
+  \item \fpath{tests/tree_botanical_test.cpp},
+    \code{tree_botanical_library_test.cpp}, \code{tree_union_test.cpp},
+    \code{tree_document_test.cpp}, \code{tree_asset_generator.cpp},
+    \fpath{tests/botanical_*_test.cpp};
+    \fpath{assets/trees/**}; \fpath{assets/textures/foliage/README.md}.
+  \item Baseline/report context: \fpath{docs/botanical_vegetation_architecture_audit.tex},
+    \fpath{docs/botanical_engine_master_architecture_roadmap.tex},
+    \fpath{docs/species_morphology_growth_engine.tex},
+    \fpath{docs/botanical_validation_benchmark_suite.tex},
+    \fpath{docs/botanical_engine_implementation.tex},
+    \fpath{docs/layered_botanical_architecture.tex},
+    \fpath{docs/specs/procedural_tree.md}.
+\end{itemize}
+
+\end{document}
