@@ -1,0 +1,1369 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\existing}{\textsc{existing}}
+\newcommand{\proposed}{\textsc{proposed}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Botanical Tree Material Identity:\\
+Implementation Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+%=============================================================================
+\section{Scope, evidence boundary and result}
+\label{sec:scope}
+%=============================================================================
+
+This document is the Phase~1 implementation specification for truthful
+botanical tree material identity. It is an architecture and planning
+deliverable only: no source, shader, asset, test, build script or existing
+report is modified by this task. No \code{make}, application launch, GPU run,
+capture, benchmark or repository test was executed. Every statement about the
+current code was checked read-only against the working tree at commit
+\code{46b54358} (the commit that added the morphology audit); the nine canonical
+and 150 validation-library \code{.vktree} files were also inspected read-only.
+Where the preceding audit and the current source disagree, the current source
+is cited directly.
+
+Evidence labels follow the repository report convention:
+\begin{itemize}
+  \item \textbf{[C]} verified in the current source tree at the cited file and
+        line.
+  \item \textbf{[D]} design decision in this specification, not implemented.
+  \item \textbf{[E]} estimate, target or implementation-time verification
+        criterion; never a measured result.
+\end{itemize}
+
+\paragraph{One-sentence decision.}
+Keep the existing \code{TreeSpeciesRegistry}, \code{BotanicalBarkCatalog},
+\code{ProceduralTexture*}, \code{BrushIndex}, \code{TreeHandler} and
+\code{Octree::apply} path; add a small, versioned \emph{semantic material
+identity} layer above them that binds each tree organ slot to a stable
+\code{organ.species} key, deterministically resolves that key to either an
+existing procedural material base with the brush MSB set or an explicit legacy
+image fallback with the MSB clear, carries the binding through \code{.vktree}/
+\code{.vkmodel}/caches, and uses one tree geometry union and one
+\code{Octree::apply} with a deterministic per-capsule material lookup.
+
+\paragraph{Hard constraints inherited from the task and audit.}
+\begin{enumerate}[nosep]
+  \item Use C++23 and the repository's one-type-per-header, no-global-state,
+        Vulkan-free CPU conventions; reuse existing material and botanical
+        infrastructure; do not create a second independent material engine.
+  \item No hardcoded universal bark material. No silent fallback that hides a
+        missing species material definition. Every resolution is deterministic
+        and queryable.
+  \item Preserve the existing assets, legacy \code{.vktree} loading and the
+        existing SDF representation: one tree, one
+        \code{MultiUnionDistanceFunction}, one conservative AABB and exactly
+        one \code{Octree::apply} per stamped instance.
+  \item Do not change the tree growth algorithm, leaf geometry, branch
+        geometry or add a new generator. Material-only edits must not rebuild
+        tree geometry.
+  \item All eight requested species have an explicit mapping below:
+        \emph{Quercus suber}, \emph{Quercus ilex}, \emph{Olea europaea},
+        \emph{Pinus pinaster}, \emph{Pinus pinea}, \emph{Eucalyptus
+        globulus}, \emph{Fagus sylvatica}, \emph{Salix alba}.
+\end{enumerate}
+
+%=============================================================================
+\section{Current material-resolution architecture}
+\label{sec:current}
+%=============================================================================
+
+\subsection{The live data path}
+\label{sec:current-path}
+
+The current tree material path has three parallel consumers and one shared
+integer overload. Figure~\ref{fig:current} summarises the path.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.95cm,
+              inner sep=3pt, text width=3.1cm},
+  data/.style={box, fill=blue!4},
+  render/.style={box, fill=orange!7, draw=orange!60!black},
+  legacy/.style={box, fill=red!4, draw=red!60!black, dashed},
+  arr/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  soft/.style={arr, dashed, draw=black!55}
+]
+\node[data] (reg) at (0,8.4) {\textbf{Species registry}\\30 \code{TreeSpeciesProfile}\\per species: \code{BarkProfile.materialBase}, \code{FoliageParameters.materialIndex}};
+\node[data, right=1.05cm of reg] (params) {\textbf{\code{TreeParameters}}\\\code{barkMaterialBase = 30} default\\\code{foliage.materialIndex = 3}\\copied by \code{applyBaseProfile}};
+\node[data, right=1.05cm of params] (doc) {\textbf{Authored \code{.vktree} v2}\\root \code{trunkMaterial}\\\code{parameters.barkMaterialBase}\\\code{.vkfoliage} in sidecar};
+\node[render, below=1.35cm of reg] (handler) {\textbf{\code{TreeHandler}}\\\code{segments()}, \code{rootSegments()}\\\code{detailSegments}; no material tags};
+\node[render, below=1.35cm of params] (geom) {\textbf{\code{TreeGeometry}}\\one capsule vector, one\\\code{MultiUnionDistanceFunction}};
+\node[render, below=1.35cm of doc] (stamp) {\textbf{Scene stamp}\\one \code{Octree::apply}\\\code{SimpleBrush(trunkMaterial)}\\MSB clear = loaded image layer};
+\node[legacy, below=1.35cm of geom] (model) {\textbf{\code{.vkmodel} export}\\all entries \code{procedural: true}\\roots = \code{barkMaterialBase + 2/3}\\fixed HSV, artificial base rules};
+\node[legacy, below=1.35cm of stamp] (cache) {\textbf{\code{BiomeTreeCache}}\\authored key omits material\\generated key hashes material fields\\\code{BiomeTreeModel::trunkMaterial}};
+\draw[arr] (reg) -- node[above,pos=0.45,font=\tiny]{copy} (params);
+\draw[arr] (params) -- node[above,pos=0.45,font=\tiny]{snapshot} (doc);
+\draw[arr] (reg) -- (handler);
+\draw[arr] (params) -- (geom);
+\draw[arr] (doc) -- (stamp);
+\draw[arr] (handler) -- (geom);
+\draw[arr] (geom) -- (stamp);
+\draw[arr] (doc) -- (model);
+\draw[arr] (doc) -- (cache);
+\draw[soft] (params) -- (cache);
+\draw[soft] (stamp) -- (model);
+\end{tikzpicture}}
+\caption{Current material identity flow [C]. The integer is simultaneously a
+legacy image layer index, a procedural catalogue base and a species material
+identity. Live stamping leaves the procedural MSB clear; offline export marks
+every material procedural.}
+\label{fig:current}
+\end{figure}
+
+\subsection{Species to parameters and document}
+\label{sec:current-species}
+
+\begin{itemize}[nosep]
+  \item \fpath{src/world/trees/species/BarkProfile.hpp:12--27} stores
+    \code{int materialBase = 30} beside the bark description fields. It is
+    copied verbatim into \code{TreeParameters::barkMaterialBase} by
+    \fpath{src/world/trees/species/TreeSpeciesPresets.cpp:49--59}.
+    \code{TreeParameters} exposes the same overloaded integer at
+    \fpath{src/world/trees/TreeParameters.hpp:85--95}; its foliage integer is
+    \code{FoliageParameters::materialIndex} at
+    \fpath{src/world/trees/FoliageParameters.hpp:18}.
+  \item \fpath{src/world/trees/document/TreeDocument.hpp:30,43,83--89} stores a
+    document-level legacy \code{int trunkMaterial = 30} and passes a separate
+    \code{int trunkMaterial} into \code{fromHandler}. The document also stores
+    the complete \code{TreeParameters}, including the second integer
+    \code{barkMaterialBase}. \code{TreeDocument.cpp:2019--2053} copies both
+    without checking or relating them. Thus two independently editable
+    integers describe the same tree surface.
+  \item \code{TreeDocument::validate} only checks that
+    \code{trunkMaterial} is in \code{[0,113)} and that
+    \code{placementMaterials} are in range
+    (\fpath{src/world/trees/document/TreeDocument.cpp:741,753--760}).
+    \code{serialize} writes \code{trunkMaterial} at line~859 and all
+    \code{TreeParameters} fields including \code{barkMaterialBase} at
+    line~538; \code{deserialize} requires \code{trunkMaterial} at
+    line~1051. There is no semantic material field in either direction.
+  \item \fpath{src/world/trees/document/TreeDocument.cpp:1414--1449} builds
+    the exported model materials: \code{bark} uses \code{trunkMaterial} if
+    non-negative else \code{barkMaterialBase}; \code{bark_deep} and
+    \code{deadwood} use \code{barkMaterialBase}; \code{roots} and
+    \code{exposedRoots} are arithmetic \code{barkMaterialBase + 2} and
+    \code{+3}; leaves use the foliage integer; every entry is hardcoded
+    \code{procedural: true} with fixed HSV. \code{toModel} assigns material
+    names to groups at \fpath{TreeDocument.cpp:1529--1577} (\code{bark},
+    \code{bark_deep}, \code{deadwood}, \code{roots}, \code{exposedRoots}) but those
+    distinctions never reach the live stamp.
+  \item \fpath{src/world/trees/TreeHandler.hpp:35--86} derives
+    \code{TreeSegment::kind} (Trunk/Branch/DeadBranch/BrokenStub/Root/
+    ExposedRoot), and \code{TreeSegment} itself has no material field
+    (\fpath{src/world/trees/TreeSegment.hpp:13--23}). Detail segments carry
+    Buttress/Knot kinds; none are material-bearing.
+\end{itemize}
+
+\subsection{Live stamp and material nomenclature}
+\label{sec:current-stamp}
+
+\fpath{src/world/trees/TreeHandler.cpp:27--35} concatenates branches, roots
+and details into one segment vector and constructs one \code{TreeGeometry}.
+\fpath{TreeHandler.cpp:38--54} executes one \code{Octree::apply} with
+\code{SimpleBrush(materialIndex)}. \code{SimpleBrush::paint} returns that
+integer verbatim (\fpath{src/geometry/brushes/brush/SimpleBrush.cpp:9--15}).
+The entire integer encoding is
+\fpath{src/core/types/BrushIndex.hpp:7--32,47--51}: bit~31
+(\code{0x80000000}) marks a procedural lookup, the low 31 bits are the base
+index, \code{makeProceduralBrush(base)} sets the bit, \code{brushBaseIndex}
+strips it, and \code{isProceduralBrush} recognises it. No tree stamping call
+site calls \code{makeProceduralBrush}:
+\begin{itemize}[nosep]
+  \item \fpath{src/world/scenes/components/TreeLabValidationScene.cpp:370--376}
+        calls \code{SimpleBrush(trunkMaterial)} directly;
+  \item \fpath{src/world/scenes/BiomeForestBuilder.cpp:327,378--382} passes
+        \code{unit.trunkMaterial} or family fallback directly;
+  \item \fpath{src/world/scenes/components/MadeiraCinematicScene.cpp:634--648}
+        passes \code{model->trunkMaterial} or family fallback;
+  \item \fpath{src/world/scenes/TestObjectCatalog.hpp:839--842} passes
+        \code{materialBrush(0, kSceneLayerBark006)} (raw layer 29).
+\end{itemize}
+The loaded-image shader path is therefore selected every time for live tree
+SDFs. \code{ModelDocument::stamp} performs the opposite conversion and applies
+\code{makeProceduralBrush(material.base)} when
+\code{material.procedural} is true
+(\fpath{src/world/landmarks/document/ModelDocument.cpp:1086--1089}), while
+\code{ModelDocument::validate} currently \emph{requires} every material entry
+to be procedural (\fpath{ModelDocument.cpp:684--688}). Live and exported tree
+materials are thus not encoded the same way.
+
+\subsection{Material catalogues and shader base switch}
+\label{sec:current-catalogues}
+
+\begin{itemize}[nosep]
+  \item The procedural catalogue has 113 bases
+    (\fpath{src/geometry/procedural/ProceduralTextureCatalog.hpp:7--11}).
+    Relevant entries in \fpath{ProceduralTextureCatalog.cpp:45--57} are:
+    27 \code{Bark_004}, 28 \code{Bark_005}, 29 \code{Bark_006},
+    30 \code{Bark_006_Grey}, 31 \code{Bark_Pine_003}, 32 \code{Wood_015},
+    33 \code{Bark_Pine_002}, 34 \code{Bark_Pine_001}, 38 \code{Wood_007}.
+    Stable scene layer constants for 28--31 are in
+    \fpath{src/geometry/materials/SceneMaterialTable.hpp:51--56}. The scene
+    catalogue is data-driven from \code{assets/materials/scene.vktextures}
+    (\fpath{src/world/scenes/SceneMaterialTable.cpp:64--93}).
+  \item \fpath{src/world/botanical/BotanicalBarkCatalog.cpp:7--157} defines
+    seven species bark profiles: \code{quercus-suber} base~30,
+    \code{quercus-ilex} base~29, \code{olea-europaea} base~27,
+    \code{pinus-pinaster} base~31, \code{pinus-pinea} base~33,
+    \code{arbutus-unedo} base~28 and \code{erica-arborea} base~26.
+    Wood profiles exist for the same seven ids
+    (\fpath{BotanicalBarkCatalog.cpp:159--237}).
+    \code{profileFor}/\code{woodFor} silently return a generic fallback with
+    base~30 for any unknown id (\fpath{BotanicalBarkCatalog.cpp:239--291}).
+  \item \fpath{shaders/includes/botanical/BotanicalBark.glsl:4--14,25--31}
+    hard-wires procedural bases 27--31 and 33 to six species models; base~28
+    is \emph{Arbutus unedo} peeling, not Eucalyptus. The category dispatch
+    maps 27/28/29/30/31/33 to the corresponding \code{Bark_*.glsl} recipe
+    files (\fpath{shaders/includes/procedural/materials/bark/Category.glsl:14--41});
+    \code{BotanicalBark.glsl} is included by the bark recipe at
+    \fpath{.../bark/Recipe.glsl:8,84--87} only in the procedural path.
+    \fpath{shaders/includes/botanical/BotanicalWood.glsl:4--20} applies to
+    bases 32 and 38; wood category dispatch is in
+    \fpath{.../wood/Category.glsl:14--39}. The existing procedural system
+    already supports the bark/wood bases needed by Phase~1; no shader change
+    is required to activate them.
+  \item \fpath{src/world/botanical/BotanicalBarkMaterial.cpp:39--72} writes
+    \code{parameters.barkMaterialBase = bark.materialBase} and also
+    material-related \code{trunkTwist}/\code{trunkKnotTendency} (lines
+    51--55) even though the header calls this a material-only bridge and the
+    generator uses twist/knot for geometry. \code{applyToSettings}
+    (\fpath{BotanicalBarkMaterial.cpp:7--37}) is never called by runtime tree
+    code; it exists in the botanical module and is exercised by
+    \fpath{tests/botanical_bark_wood_test.cpp:317--350} only.
+  \item \fpath{src/world/botanical/BotanicalSpeciesCatalog.cpp:13--89}
+    already uses string material-profile names (\code{root.<id>},
+    \code{wood.<id>}, \code{bark.<id>}, \code{leaf.<id>}) and legacy
+    \code{materialIndex} values for seven species. It is not connected to
+    \code{TreeDocument}, \code{TreeHandler}, any scene stamp or cache.
+    \fpath{BotanicalLayerConfig.hpp:26--31} already separates
+    \code{materialProfile}/\code{materialIndex}/\code{materialTint} from
+    geometry fields, and \fpath{BotanicalInvalidation.cpp:65--80} returns a
+    material-only invalidation mask for \code{BotanicalChange::Material}.
+    This vocabulary and separation are reusable, but they are not yet the
+    runtime tree material source.
+\end{itemize}
+
+\subsection{Canonical assets versus validation library}
+\label{sec:current-assets}
+
+Read-only inspection of the committed assets gives the following [C]:
+\begin{itemize}[nosep]
+  \item There are 159 \code{.vktree} files: nine canonical units under
+        \fpath{assets/trees/} and 150 validation-library files under
+        \fpath{assets/trees/library/}; 159 corresponding \code{.vkmodel}
+        files exist under \fpath{assets/models/trees/}.
+  \item All 150 library files contain root-level \code{trunkMaterial = 30}.
+        Their \code{parameters.barkMaterialBase} distribution is
+        30 (100 files), 29 (20), 31 (15), 28 (15). The nine canonical files
+        carry \code{trunkMaterial = 30} (cork), 28 (eucalyptus) and 31 (pine);
+        their \code{parameters.barkMaterialBase} values are 30, 28 and 31
+        respectively.
+  \item The hardcoded value 30 in the library asset generator is at
+        \fpath{tests/tree_asset_generator.cpp:205--207}. The canonical
+        generator passes \fpath{treebiome::trunkMaterial(family)}
+        (\fpath{tests/tree_asset_generator.cpp:144--162}), whose values are
+        30/28/31 at \fpath{src/world/trees/TreeBiomeCatalog.hpp:63--70}.
+        The other exporter in \fpath{tests/tree_document_test.cpp:67--72}
+        passes \fpath{treebiome::trunkMaterial(family)}, while its library
+        generator at lines~136--174 instead passes
+        \code{clamp(params.barkMaterialBase)}. The two library-generation
+        paths therefore disagree; the committed library matches the hardcoded
+        30 path, not the test generator's dynamic path.
+  \item \fpath{src/ui/widgets/TreeWidget.cpp:1488--1490,1545--1548} repeats
+        the literal 30 for custom tree/model export.
+  \item \fpath{src/world/scenes/components/TreeLabValidationScene.cpp:311--328}
+        loads the library document, derives only a three-family leaf/biome
+        family, and at lines~370--376 chooses
+        \code{model->trunkMaterial >= 0 ? model->trunkMaterial :
+        treeDocument.trunkMaterial} for the live stamp. It never reads
+        \code{params.barkMaterialBase} or any species material profile.
+  \item \fpath{src/world/scenes/BiomeTreeCache.cpp:40--56} keys authored
+        models by tree type, node/cluster counts, seed, family and foliage
+        tint, and stores \code{built->trunkMaterial = document.trunkMaterial}
+        at line~375. Its generated key at lines~58--67 includes the full
+        \code{treeGenerationConfig(params).hash}, which includes bark
+        material/color and foliage material/color fields
+        (\fpath{src/world/trees/TreeGenerationConfig.cpp:107--167,216--225}).
+        A material edit therefore either reuses a stale authored material or
+        re-generates geometry for a generated tree; neither is a correct
+        geometry/material separation.
+\end{itemize}
+
+%=============================================================================
+\section{Verified failure points}
+\label{sec:failures}
+%=============================================================================
+
+\begin{longtable}{L{0.55cm}L{3.15cm}L{5.1cm}L{5.9cm}}
+\caption{Verified Phase~1 material-identity failures at current HEAD [C].}
+\label{tab:failures}\\
+\toprule
+ID & Failure & Source evidence & Runtime consequence \\
+\midrule
+\endfirsthead
+\toprule
+ID & Failure & Source evidence & Runtime consequence \\
+\midrule
+\endhead
+P1 & Library assets freeze one material & \fpath{tests/tree_asset_generator.cpp:205--207} passes 30; \fpath{src/ui/widgets/TreeWidget.cpp:1488--1490,1545--1548} passes 30; 150/150 library files have \code{trunkMaterial = 30}. & Every library species (holm, olive, pine, eucalyptus, beech, willow, etc.) stamps as the cork/grey bark loaded image layer. Validation captures cannot detect species material differences. \\
+P2 & Validation scene ignores species fields & \fpath{TreeLabValidationScene.cpp:311--328,370--376}; library documents also carry \code{barkMaterialBase} but it is not read. & The selected species profile's bark/wood identity is overwritten by the document-level scalar even though the core snapshot contains a different species integer. \\
+P3 & Live tree stamping bypasses procedural materials & \fpath{TreeHandler.cpp:38--53} uses raw \code{SimpleBrush}; \fpath{BrushIndex.hpp:21--32}; no \code{makeProceduralBrush} at any tree stamp site. \fpath{BotanicalBark.glsl} and \code{BotanicalWood.glsl} only execute after \code{proc3} dispatch. & Even where the base is correct, live trees use a loaded image instead of the species procedural bark/wood recipe. Exported \code{.vkmodel} files use the procedural bit, creating live/export mismatch. \\
+P4 & Species bases conflict and profiles are missing & Registry bases: cork 30, holm 30, olive 30, maritime 31, stone 31, eucalyptus 28, beech 30, willow 30 (\fpath{TreeSpeciesRegistry.cpp:526,551,601,624,678,760,1001,1026}). Botanical profile bases: cork 30, holm 29, olive 27, maritime 31, stone 33 (\fpath{BotanicalBarkCatalog.cpp:11,38,59,82,103}). Only seven bark/wood profiles exist; eucalyptus/beech/willow have none. Shader base 28 is Arbutus, not Eucalyptus (\fpath{BotanicalBark.glsl:9--14,41--187}). & Raw 30 is cork for most broadleaves; even setting the procedural bit gives wrong models for holm/olive/stone/eucalyptus/beech/willow. Missing profiles are disguised by generic fallback in \code{BotanicalBarkCatalog.cpp:239--291}. \\
+P5 & No per-organ material identity in geometry or stamp & \fpath{TreeSegment.hpp:13--23} has kind but no material; \fpath{TreeHandler.cpp:27--35,38--53} packs one segment list and one \code{SimpleBrush}; \fpath{TreeDocument.cpp:1529--1577} creates model material groups that the live path ignores. & Trunk, branch, root, exposed root, deadwood and trunk detail all share one brush; no way to preserve distinct trunk/branch/root/wood identities. \\
+P6 & Document/model integers are ambiguous and export arithmetic is unverifiable & \fpath{TreeDocument.hpp:43} root \code{trunkMaterial}; \fpath{TreeParameters.hpp:95} \code{barkMaterialBase}; \fpath{TreeDocument.cpp:1414--1449} uses both and computes roots as \code{barkMaterialBase + 2/+3}; all materials hardcoded \code{procedural:true}; \fpath{TreeDocument.cpp:2019--2053} accepts both integers without relation. & Export base indices can point at unrelated catalogue entries (e.g.\ eucalyptus parameters base 28 with document trunk 30 yields different bark/root bases); no identity survives serialization. \\
+P7 & Model validator forbids explicit legacy export & \fpath{ModelDocument.cpp:684--688} rejects \code{procedural:false}, although \fpath{ModelDocument.cpp:283--289} parses that flag and \fpath{ModelDocument.cpp:1086--1089} implements the raw-base branch. & An explicit legacy-image fallback cannot be represented truthfully in a \code{.vkmodel} without correcting this validation contract or adding a separate representation. \\
+P8 & Cache mixes geometry and material and returns stale authored material & \fpath{BiomeTreeCache.cpp:40--67,267--396}; \fpath{BiomeTreeModel.hpp:18--24}; \fpath{BiomeForestBuilder.cpp:327,378--382}; \fpath{MadeiraCinematicScene.cpp:634--648}. & Authored geometry cache key excludes material, so material edits return an old \code{trunkMaterial}; generated key includes material fields, so material edits rebuild the generator and impostor atlas; scene fallbacks apply family 30/28/31 regardless of species. \\
+P9 & Material-only dependency separation is absent & \fpath{TreeGenerationConfig.cpp:107--167,216--225,271--278} mixes foliage material/colors, bark type/material/colors and light; \fpath{TreeParameters.hpp:170--179} \code{sameGeometry} ignores only light; \fpath{BotanicalBarkMaterial.cpp:39--56} writes geometry-relevant twist/knot from a ``material'' bridge. & Editing material settings triggers geometry/preview rebuild or, if excluded, leaves derived geometry fields inconsistent. Existing \fpath{BotanicalInvalidation.cpp:65--80} has the intended material-only rule but is not on the tree path. \\
+P10 & Asset generation and botanical naming drift & Two library generators differ (\fpath{tests/tree_asset_generator.cpp:205--207} vs \fpath{tests/tree_document_test.cpp:142,171--174}); \fpath{BotanicalSpeciesCatalog.cpp:39} uses \code{root.<id>} while \fpath{BotanicalRootCatalog.cpp:14} uses \code{root-bark.<id>}; \fpath{BotanicalBarkCatalog.cpp:274--291} silently falls back to generic base 30. & Regenerating assets from different documented tools produces different material fields; semantic names cannot be used as a single stable vocabulary without normalization. \\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Proposed semantic material identity model}
+\label{sec:model}
+%=============================================================================
+
+\subsection{Three separate concepts}
+\label{sec:model-concepts}
+
+The implementation must keep the following three values strictly separate
+[D]:
+\begin{enumerate}[nosep]
+  \item \textbf{Semantic identity}: a stable, human-auditable string key
+        \code{organ.species-slug} (for example \code{bark.quercus-suber},
+        \code{root-bark.quercus-suber}, \code{wood.quercus-suber}). It is
+        independent of every integer catalogue index and is the only field
+        persisted as the authoritative botanical material identity in v3
+        documents.
+  \item \textbf{Material resolution}: a small immutable record produced by a
+        deterministic CPU resolver from the semantic key. It names the
+        resolution mode (procedural or legacy image), the explicit catalogue
+        base \code{0..112}, the matched supporting profile id (or an explicit
+        fallback reason), and the final octree brush integer.
+  \item \textbf{Brush encoding}: the existing 32-bit integer stored by the
+        octree. It is produced only at the edge by
+        \code{makeProceduralBrush(base)} for a procedural resolution or by
+        using \code{base} with MSB clear for a legacy image resolution. The
+        semantic string never enters the octree and is never parsed as an
+        integer.
+\end{enumerate}
+
+\subsection{Proposed types and ownership}
+\label{sec:model-types}
+
+All new CPU types live in the existing Vulkan-free botanical/tree layers and
+reuse existing profile catalogs instead of defining another material engine
+[D]. Proposed files (one public type per header as required by
+\fpath{docs/specs/coding-rules.md}):
+\begin{itemize}[nosep]
+  \item \fpath{src/world/botanical/BotanicalMaterialMode.hpp}:
+        \code{enum class BotanicalMaterialMode : std::uint8_t \{ Procedural = 0, LegacyImage = 1, Count \};}
+        and stable name/key helpers if needed. Mode is never inferred from the
+        integer sign or MSB by callers; it is explicit in the resolution.
+  \item \fpath{src/world/botanical/BotanicalMaterialResolution.hpp}: plain
+        result type:
+        \begin{quote}\small
+        \code{struct BotanicalMaterialResolution \{} \\
+        \code{  std::string semanticId;}\\
+        \code{  BotanicalMaterialMode mode = BotanicalMaterialMode::LegacyImage;}\\
+        \code{  int base = -1;}\\
+        \code{  int brush = -1;}\\
+        \code{  std::string profileSpeciesId;}\\
+        \code{  std::string fallbackReason;}\\
+        \code{  bool resolved() const \{ return base >= 0; \}}\\
+        \code{\};}
+        \end{quote}
+        \code{base} is always in \code{[0,kProceduralTextureBaseCount)}.
+        \code{brush} is either \code{makeProceduralBrush(base)} or
+        \code{base}; \code{fallbackReason} is non-empty exactly when a
+        legacy image fallback was chosen for a known species/key.
+  \item \fpath{src/world/botanical/BotanicalMaterialBinding.hpp/.cpp}: a
+        six-slot value type:
+        \begin{quote}\small
+        \code{struct BotanicalMaterialBinding \{} \\
+        \code{  std::string trunkBark;}\\
+        \code{  std::string branchBark;}\\
+        \code{  std::string rootBark;}\\
+        \code{  std::string exposedRoot;}\\
+        \code{  std::string deadwood;}\\
+        \code{  std::string detailWood;}\\
+        \code{  bool empty() const;}\\
+        \code{  bool validate(std::string* error = nullptr) const;}\\
+        \code{  bool operator==(const BotanicalMaterialBinding\&) const = default;}\\
+        \code{\};}
+        \end{quote}
+        Binding is \emph{identity}, not resolved brushes. Empty means
+        ``no semantic binding present'' (legacy compatibility only); a
+        resolver must not invent an authoritative semantic binding from an
+        empty value silently.
+  \item \fpath{src/world/botanical/BotanicalMaterialCatalog.hpp/.cpp}: static
+        read-only catalog/resolver (no mutable state):
+        \begin{itemize}[nosep]
+          \item \code{canonicalOrganKey(...)} / \code{isCanonicalId(...)};
+          \item \code{defaultBinding(tree::TreeSpeciesId)} returning the
+                six default semantic keys for a species, using the stable
+                botanical Latin slug (\code{quercus-suber}, \ldots);
+          \item \code{resolve(std::string_view semanticId,
+                BotanicalMaterialResolution\& out,
+                std::string* error = nullptr)} with deterministic lookup;
+          \item \code{validateBinding(const BotanicalMaterialBinding\&, std::string* error = nullptr)}
+                and \code{validateAll(std::string* error = nullptr)};
+          \item \code{legacyFallbackBase(tree::TreeSpeciesId)} used only for
+                an explicit legacy image fallback of a known species without a
+                botanical profile, validated against the catalogue family.
+        \end{itemize}
+        The catalog is a lookup/validation layer over existing
+        \code{BotanicalBarkCatalog}, \code{TreeSpeciesRegistry} and
+        \code{ProceduralTextureCatalog} (\fpath{ProceduralTextureCatalog.hpp:1--21}),
+        not a second material evaluator or GPU profile table.
+  \item \fpath{src/world/trees/TreeMaterialSlot.hpp}: per-organ slot enum
+        \code{TrunkBark}, \code{BranchBark}, \code{RootBark},
+        \code{ExposedRoot}, \code{Deadwood}, \code{DetailWood}, \code{Count}
+        and a pure mapping from \code{TreeSegmentKind} to slot. The slot is
+        derived from the existing segment kind; no new geometry or generator
+        field is added.
+  \item \fpath{src/world/trees/TreeMaterialBrush.hpp/.cpp}: a
+        \code{BrushPainter} implementation used only by the new semantic
+        stamp overload; details in \cref{sec:organ-rules}.
+\end{itemize}
+
+\subsection{Canonical identity grammar and collision prevention}
+\label{sec:model-grammar}
+
+[D] The accepted semantic key grammar is
+\begin{equation*}
+  \texttt{organ.species-slug}
+\end{equation*}
+with \code{organ} in \{\code{bark}, \code{root-bark}, \code{wood}\} for
+Phase~1 and \code{species-slug} one of the 30 stable tree species Latin slugs
+(for example \code{quercus-ilex}, \code{pinus-pinea},
+\code{eucalyptus-globulus}, \code{fagus-sylvatica}, \code{salix-alba};
+generic archetypes use stable Latin-slug-derived keys such as
+\code{generic-broadleaf} or an explicit catalog entry). A trailing
+\code{.variant} is reserved for future explicit profile variants and is
+rejected in Phase~1 unless registered. The catalog never accepts an
+all-digit key, an empty segment, whitespace, uppercase, or an unknown species
+slug.
+
+Collision-prevention invariants, enforced by
+\code{BotanicalMaterialCatalog::validateAll} and CPU tests [D]:
+\begin{enumerate}[nosep]
+  \item Semantic ids are unique strings; no two entries share a semantic id.
+        Because keys are strings and never parsed with \code{atoi}, they
+        cannot collide with image-layer indices or procedural bases.
+  \item For every resolved entry, \code{base} is in
+        \code{[0,kProceduralTextureBaseCount)} (no lab slot 253; no arithmetic
+        index) and \code{proceduralTextureInfo(base)} is non-null; bark/root
+        bark entries must resolve to the \code{Bark} family, wood entries to
+        the \code{Wood} family. The 113-entry catalogue is the authority for
+        family membership
+        (\fpath{src/geometry/procedural/ProceduralTextureCatalog.cpp:137--153}).
+  \item A procedural entry's \code{base} must equal the selected
+        \code{BotanicalBarkProfile::materialBase} for bark/root-bark (or the
+        explicit wood base 32 for wood); no implicit ``+2/+3'' derivation is
+        allowed. Two different profiles may never silently claim the same
+        procedural base; if a future alias is intended it must be an explicit
+        documented mapping in the catalog.
+  \item For \code{mode == Procedural}, \code{brush == makeProceduralBrush(base)}
+        and \code{isProceduralBrush(brush) == true};
+        for \code{mode == LegacyImage}, \code{brush == base} with MSB clear
+        and \code{isProceduralBrush(brush) == false}. \code{DISCARD_BRUSH_INDEX}
+        and out-of-range bases are rejected by validation.
+  \item An unknown semantic id or unknown species is a hard validation error,
+        not a fallback. A known key whose species has no authored profile
+        resolves successfully only in \code{LegacyImage} mode with a
+        non-empty \code{fallbackReason}; callers can log, test and surface
+        that fact. This is the explicit legacy fallback policy and replaces
+        the silent generic fallback in \code{BotanicalBarkCatalog.cpp:239--291}
+        for tree material resolution. The old botanical UI helper may retain
+        its fallback behaviour for unrelated widgets, but tree material
+        resolution must call \code{find()}/\code{wood()} and inspect the
+        pointer rather than calling \code{profileFor()}/\code{woodFor()}.
+\end{enumerate}
+
+\subsection{Material-only versus geometry fields}
+\label{sec:model-separation}
+
+\code{TreeParameters} keeps its existing fields for compatibility but gains
+\code{BotanicalMaterialBinding materials} (default empty) [D]. The binding is
+the material identity; the resolved brush is always derived from it. The
+following field classes are explicit:
+\begin{itemize}[nosep]
+  \item \textbf{Geometry inputs}: species, age stage, generation LOD, season
+        as currently consumed by the generator, crown/growth/environment/
+        branching/trunk-shape fields, twist/knot morphology fields, root
+        shape fields, taper/thickness fields, feature enable/type/size/count
+        fields and foliage placement/morphology fields that change placement
+        or bounds. Changes to these may require geometry regeneration.
+  \item \textbf{Material identity/presentation only}: the new
+        \code{materials} binding, \code{barkMaterialBase}, bark type/colour/
+        roughness/fissure/cork/peel/plate scale fields,
+        \code{foliage.materialIndex}, foliage palette colours and
+        \code{emitLight}/\code{light*} presentation fields. These changes
+        must not run \code{TreeGenerator::generate} or change geometry keys.
+  \item \textbf{Shared geometric/material distinction already recognized}:
+        \code{TreeParameters::sameGeometry} currently ignores only light
+        fields (\fpath{TreeParameters.hpp:170--179}) and
+        \code{BotanicalLayerConfig::sameGeometry/sameMaterial} already
+        separates geometry from material configuration
+        (\fpath{BotanicalLayerConfig.cpp:87--98}). The tree implementation
+        adopts the same split.
+\end{itemize}
+
+%=============================================================================
+\section{Mapping strategy for the eight requested species}
+\label{sec:mapping}
+%=============================================================================
+
+\subsection{Species identity keys}
+\label{sec:mapping-slugs}
+
+The catalog uses the stable Latin-hyphen slug for the species part of every
+semantic key. This matches existing botanic profile ids
+(\fpath{src/world/botanical/BotanicalBarkCatalog.cpp:9,36,57,80,101}) and leaf
+ids (\fpath{src/world/botanical/BotanicalLeafCatalog.cpp:64--190}), rather
+than the common-name tree asset folder slug (\code{cork-oak},
+\code{eucalyptus}, \code{white-willow}). The two vocabularies are mapped
+explicitly in one place in the catalog; file paths and asset directory
+names remain unchanged.
+
+The eight requested species resolve as shown in
+Table~\ref{tab:eight-species}. Every row has the three default semantic keys
+\code{bark.<slug>}, \code{root-bark.<slug>} and \code{wood.<slug>}; the table
+names the resolved base/mode for bark (root-bark follows the same bark
+profile/base in Phase~1 but keeps a separate semantic key) and wood.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Exact Phase~1 mapping for the eight requested species. ``Registry''
+is \code{BarkProfile.materialBase} copied to \code{TreeParameters.barkMaterialBase};
+``Botanical'' is \code{BotanicalBarkCatalog}; ``Proc3'' is the existing shader
+base switch [C]. The Mode/Base/Reason columns are the proposed resolved result [D].}
+\label{tab:eight-species}
+\begin{tabularx}{\textwidth}{L{2.35cm}L{1.95cm}L{1.05cm}L{1.75cm}L{2.15cm}L{4.6cm}}
+\toprule
+Species / Latin slug & Tree id, tree slug & Registry base & Botanical profile/model/base & Existing Proc3 shader & Proposed semantic resolution (bark; root-bark; wood) \\
+\midrule
+\emph{Quercus suber} / \code{quercus-suber} & 0 \code{cork-oak} & 30 & \code{CorkOak} / 30 & 30 = cork plates & \code{bark.quercus-suber}: Procedural 30, profile \code{quercus-suber}; \code{root-bark.quercus-suber}: Procedural 30, same profile; \code{wood.quercus-suber}: Procedural 32, wood profile exists. \\
+\emph{Quercus ilex} / \code{quercus-ilex} & 1 \code{holm-oak} & 30 & \code{HolmOak} / 29 & 29 = dense holm fissures & \code{bark.quercus-ilex}: Procedural 29 (resolves the 30/29 conflict in favor of the botanical profile and shader); \code{root-bark.quercus-ilex}: Procedural 29; \code{wood.quercus-ilex}: Procedural 32, wood profile exists. \\
+\emph{Olea europaea} / \code{olea-europaea} & 9 \code{olive} & 30 & \code{Olive} / 27 & 27 = twisted olive ridges/knots & \code{bark.olea-europaea}: Procedural 27 (resolves 30/27 conflict); \code{root-bark.olea-europaea}: Procedural 27; \code{wood.olea-europaea}: Procedural 32, wood profile exists. \\
+\emph{Pinus pinaster} / \code{pinus-pinaster} & 3 \code{maritime-pine} & 31 & \code{MaritimePine} / 31 & 31 = layered maritime pine plates & \code{bark.pinus-pinaster}: Procedural 31; \code{root-bark.pinus-pinaster}: Procedural 31; \code{wood.pinus-pinaster}: Procedural 32, wood profile exists. \\
+\emph{Pinus pinea} / \code{pinus-pinea} & 4 \code{stone-pine} & 31 & \code{StonePine} / 33 & 33 = stone pine mosaic plates & \code{bark.pinus-pinea}: Procedural 33 (resolves 31/33 conflict); \code{root-bark.pinus-pinea}: Procedural 33; \code{wood.pinus-pinea}: Procedural 32, wood profile exists. \\
+\emph{Eucalyptus globulus} / \code{eucalyptus-globulus} & 19 \code{eucalyptus} & 28 & none / none & none for eucalyptus; base 28 is Arbutus peeling & \code{bark.eucalyptus-globulus}: LegacyImage 28 (Bark\_005), reason \code{missing-botanical-profile}; \code{root-bark.eucalyptus-globulus}: LegacyImage 28, same reason; \code{wood.eucalyptus-globulus}: LegacyImage 32 (Wood\_015), reason \code{missing-wood-profile}. Do not set MSB on base 28. \\
+\emph{Fagus sylvatica} / \code{fagus-sylvatica} & 20 \code{european-beech} & 30 & none / none & none for beech; base 30 is cork & \code{bark.fagus-sylvatica}: LegacyImage 30 (Bark\_006\_Grey), reason \code{missing-botanical-profile}; \code{root-bark.fagus-sylvatica}: LegacyImage 30, same reason; \code{wood.fagus-sylvatica}: LegacyImage 32, reason \code{missing-wood-profile}. Visually a known temporary legacy fallback, not a claim that beech is cork. \\
+\emph{Salix alba} / \code{salix-alba} & 6 \code{white-willow} & 30 & none / none & none for willow; base 30 is cork & \code{bark.salix-alba}: LegacyImage 30, reason \code{missing-botanical-profile}; \code{root-bark.salix-alba}: LegacyImage 30, same reason; \code{wood.salix-alba}: LegacyImage 32, reason \code{missing-wood-profile}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Other 22 species and generic archetypes.}
+[D] The catalog applies the same deterministic rule to every
+\code{TreeSpeciesId} 0--29: derive its stable Latin slug from an explicit
+catalog table (not by ad-hoc string arithmetic in a hot path); if
+\code{BotanicalBarkCatalog::find(slug)} exists, \code{bark.<slug>} and
+\code{root-bark.<slug>} resolve procedurally to \code{profile.materialBase};
+otherwise they resolve to \code{LegacyImage} using the explicit
+\code{legacyFallbackBase(species)} table, populated from the current registry
+bark base and checked against the Bark catalogue family, with
+\code{fallbackReason = missing-botanical-profile}. \code{wood.<slug>}
+resolves procedural base 32 if \code{BotanicalBarkCatalog::wood(slug)} exists,
+otherwise legacy-image base 32 with \code{missing-wood-profile}. The seven
+existing botanical profiles (cork, holm, olive, maritime pine, stone pine,
+strawberry tree, heather) therefore resolve procedurally and every other
+species is truthful about its fallback. Existing tests that require exactly
+seven profiles in \fpath{tests/botanical_bark_wood_test.cpp:82} and exactly
+seven species in \fpath{tests/botanical_core_test.cpp:37--55} are not
+weakened by Phase~1; the new identity catalog is additive and does not
+pretend those profiles exist. Adding the missing eucalyptus/beech/willow
+procedural models remains Phase~2 scope, explicitly identified as gaps in
+Table~\ref{tab:eight-species}.
+
+\paragraph{Default binding and separate slots.}
+[D] The default binding for a species is:
+\begin{quote}\small
+\code{trunkBark = branchBark = bark.<slug>;}\\
+\code{rootBark = root-bark.<slug>;}\\
+\code{exposedRoot = deadwood = detailWood = wood.<slug>;}
+\end{quote}
+Each slot is independently overridable in a v3 document or material-only edit
+API. This satisfies separate trunk/branch/root material assignment without
+inventing extra profiles: for example trunk may use \code{bark.quercus-suber}
+and roots \code{root-bark.quercus-suber}, or a future registered variant may
+be selected for one slot only. No slot silently falls back to the trunk slot
+if its own semantic id is invalid.
+
+%=============================================================================
+\section{Trunk, branch, root and wood resolution rules}
+\label{sec:organ-rules}
+%=============================================================================
+
+\subsection{Segment-to-slot mapping}
+\label{sec:organ-map}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Deterministic organ slot mapping derived only from existing
+\code{TreeSegmentKind} [C] and the proposed binding slot [D].}
+\label{tab:slots}
+\begin{tabularx}{\textwidth}{L{4.0cm}L{5.0cm}Y}
+\toprule
+Existing \code{TreeSegmentKind} & Binding slot & Live/model meaning \\
+\midrule
+\code{Trunk} & \code{TrunkBark} & trunk capsules (\code{branchOrder == 0} or \code{TreeNode::trunk}); model material group \code{trunk}/\code{bark}; legacy model name \code{bark}. \\
+\code{Branch} & \code{BranchBark} & living lateral branches; model group \code{branches}; model name \code{bark} when equal to trunk resolution, else \code{bark_branch}. \\
+\code{Root} & \code{RootBark} & underground root segments; model group \code{roots}; model name \code{roots}. \\
+\code{ExposedRoot} & \code{ExposedRoot} & exposed root segments; model group \code{exposedRoots}; model name \code{exposedRoots}. \\
+\code{DeadBranch}, \code{BrokenStub} & \code{Deadwood} & dead/broken wood; model group \code{deadwood}/\code{brokenStubs}; model name \code{deadwood}. \\
+\code{Buttress}, \code{Knot} (detail segments; cavities use detail wood in export) & \code{DetailWood} & trunk details/cavity cut material; model name \code{bark_deep} (preserved for schema compatibility). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\code{TreeHandler::segments()} and \code{rootSegments()} already assign these
+kinds at \fpath{src/world/trees/TreeHandler.hpp:35--86};
+\code{detailSegments} carry Buttress/Knot kinds at
+\fpath{src/world/trees/TreeGenerator.cpp:1163--1237}. No growth or leaf
+geometry changes are required. To prevent loss of the trunk/branch marker on
+round-trip, v3 node arrays should preserve the optional trailing
+\code{trunk} flag (an additive third array form alongside the existing 7/9
+value forms; see \cref{sec:serialization}); legacy v2 remains fallback
+\code{branchOrder == 0} as today.
+
+\subsection{One union, one stamp, per-organ brushes}
+\label{sec:organ-brush}
+
+[D] Keep the current \code{TreeGeometry} contract unchanged:
+\fpath{src/world/trees/TreeGeometry.hpp:19--49} still owns one capsule
+collection, one \code{MultiUnionDistanceFunction} and one conservative AABB;
+\fpath{src/world/trees/TreeHandler.cpp:45--53} still issues exactly one
+\code{Octree::apply}.
+
+The new semantic stamp overload of \code{TreeHandler} accepts a
+\code{BotanicalMaterialBinding} (and optional explicit leaf size for the
+validation scene) and resolves each of the six slots through
+\code{BotanicalMaterialCatalog::resolve}. If all six resolved brushes are
+equal, it uses the existing \code{SimpleBrush(brush)} fast path (zero new
+per-node cost). Otherwise it constructs a \code{TreeMaterialBrush} from the
+same segment list (branches + roots + details), the same model transform and
+the same radius floor used by \code{TreeGeometry}. The brush derives each
+capsule's slot from \code{TreeSegmentKind}, stores the six resolved brushes
+and answers the position-aware \code{BrushPainter::paint(const OctreeNode\&,
+const glm::vec3\& nodeCenter)} overload already called by
+\fpath{src/geometry/octree/Octree.cpp:878--882}. The lookup is deterministic:
+\begin{enumerate}[nosep]
+  \item transform the node centre into the tree model frame (same transform
+        as the geometry);
+  \item evaluate distance to each non-degenerate capsule (with the same radius
+        floor) and select the smallest capsule signed distance; ties use the
+        fixed slot order \code{Deadwood, DetailWood, TrunkBark, RootBark,
+        ExposedRoot, BranchBark}, then segment index;
+  \item return the resolved \code{brush} for that slot; no string parsing or
+        allocation occurs per node.
+\end{enumerate}
+The capsule lookup may use a compact deterministic uniform grid or AABB index
+built once per stamped instance (or shared per model in a future
+optimization); Phase~1 acceptance requires the single-brush fast path and a
+bounded lookup that does not change the public \code{TreeGeometry} or octree
+layout. Every tree stamp remains one \code{Octree::apply} and one
+\code{MultiUnionDistanceFunction}; no per-organ octree application is
+allowed.
+
+\paragraph{Legacy overload.}
+The existing \code{applyToOctree(..., int materialIndex, ...)} overload stays
+unchanged for old callers and explicit legacy tests; it must not be used by
+new engine scene paths that have a v3 binding. Legacy v2 documents continue
+to use it (or a semantic helper that explicitly returns the raw legacy
+\code{trunkMaterial} brush) to preserve exact old behaviour.
+
+\paragraph{Cavities, deadwood and roots in model export.}
+\code{TreeDocument::toModel()} resolves the six slots and writes each
+material entry with its truthful \code{base}, \code{procedural} (mode ==
+Procedural), \code{hsv}, and additive \code{semanticId} plus optional
+\code{fallbackReason}. Existing material names are preserved where possible:
+\code{bark} (trunk; branch uses \code{bark} when same brush and
+\code{bark_branch} otherwise), \code{bark_deep} (detail wood/cavities),
+\code{deadwood}, \code{roots}, \code{exposedRoots}; leaves/flowers/fruits are
+left on the existing legacy fields in Phase~1 and explicitly excluded from
+the new identity scope. The arithmetic \code{barkMaterialBase + 2/+3} root
+bases and fixed HSV values in \fpath{TreeDocument.cpp:1414--1449} are removed
+from v3 export; v2 export keeps the old path for compatibility. For a legacy
+fallback entry (e.g.\ eucalyptus wood on Wood\_015 image), export writes
+\code{procedural:false}; this requires the small
+\code{ModelDocument::validate} correction described next, because
+\fpath{ModelDocument.cpp:684--688} currently rejects that existing runtime
+capability.
+
+%=============================================================================
+\section{Serialization and backward compatibility}
+\label{sec:serialization}
+%=============================================================================
+
+\subsection{\code{.vktree} v3}
+\label{sec:serialization-tree}
+
+[D] Bump \code{TreeDocument::kFormatVersion} from 2 to 3 while keeping the
+\code{vulkan-tree} identifier. The v3 JSON adds a top-level material binding
+block and keeps legacy fields only as compatibility mirrors:
+\begin{lstlisting}[language=]
+"format": "vulkan-tree",
+"version": 3,
+"treeType": "cork-oak-young",
+"family": "cork-oak",
+"trunkMaterial": 30,                // legacy mirror; not authoritative in v3
+"parameters": { ...
+  "barkMaterialBase": 30            // legacy mirror/input field; ignored by v3 resolution
+},
+"materials": {
+  "schema": "botanical-material-binding-v1",
+  "trunkBark": "bark.quercus-suber",
+  "branchBark": "bark.quercus-suber",
+  "rootBark": "root-bark.quercus-suber",
+  "exposedRoot": "wood.quercus-suber",
+  "deadwood": "wood.quercus-suber",
+  "detailWood": "wood.quercus-suber"
+}
+\end{lstlisting}
+
+Rules [D]:
+\begin{enumerate}[nosep]
+  \item \code{TreeDocument::serialize()} for version 3 requires a valid
+        \code{materials} block; every slot must be a non-empty canonical key
+        accepted by \code{BotanicalMaterialCatalog::validateBinding}. It
+        writes fields in a fixed order so canonical serialization remains
+        byte-deterministic. Legacy \code{trunkMaterial} and
+        \code{parameters.barkMaterialBase} mirrors are derived from the trunk
+        resolution base (clamped/validated) so legacy tooling that reads them
+        sees a truthful integer; they are never read back as authority in
+        v3.
+  \item \code{TreeDocument::deserialize()} accepts versions 1, 2 and 3:
+        \begin{itemize}[nosep]
+          \item v1 migrates in memory to the existing v2 legacy model
+            (neutral botanical defaults), and serializes as v2 legacy; no
+            semantic block is invented.
+          \item v2 loads unchanged with \code{parameters.materials} empty and
+            the explicit legacy image path (raw \code{trunkMaterial}); its
+            old fields and canonical serialization round-trip remain valid.
+            Unknown fields inside a v2/v3 object are ignored only where the
+            existing reader already ignores them; a malformed \code{materials}
+            block is a hard error.
+          \item v3 requires the \code{materials} object; v3 documents with a
+            missing or invalid block fail validation/load with a descriptive
+            error.
+        \end{itemize}
+  \item Version 3 node arrays may be 10 elements
+        \code{[x,y,z,radius,parent,depth,branchOrder,dead,broken,trunk]};
+        the existing 7/9 forms remain accepted for v1/v2. Serialization writes
+        the trunk flag so a loaded tree cannot reclassify a trunk segment as a
+        branch and silently select the wrong material slot
+        (\fpath{TreeDocument.cpp:909--923,1092--1123} currently omit it).
+  \item \code{TreeDocument::fromHandler} replaces the ambiguous
+        \code{int trunkMaterial} argument with
+        \code{const tree::BotanicalMaterialBinding\& materials} (or receives
+        the handler's \code{params.materials}, with the catalog default when
+        empty) and writes v3. All call sites updated:
+        \fpath{tests/tree_asset_generator.cpp:205--207},
+        \fpath{src/ui/widgets/TreeWidget.cpp:1488--1490,1545--1548},
+        \fpath{tests/tree_document_test.cpp:67--72,171--174},
+        \fpath{tests/tree_botanical_test.cpp:658--660}, and any test helper.
+        \code{applyToHandler} copies binding into \code{handler.params.materials};
+        \code{buildHandler} therefore carries identity into any CPU path.
+  \item \code{TreeDocument::validate()} for v3 validates the binding through
+        the catalog, rejects unknown keys, rejects a missing/empty slot, and
+        validates the legacy mirrors only as range checks. For v1/v2 it keeps
+        the existing legacy range validation and does not require semantic
+        keys.
+  \item \code{TreeDocument::toModel()} branches on format version: v2 uses
+        the existing legacy material arithmetic/names for byte-compatible old
+        assets; v3 resolves each slot semantically, writes truthful
+        \code{procedural} booleans, adds \code{semanticId} (and
+        \code{fallbackReason} when non-empty), and preserves deterministic
+        content hash/serialization tests. \code{ModelDocument::validate}
+        must accept \code{procedural: false} (the parser and stamp path
+        already support it at \fpath{ModelDocument.cpp:283--289,1086--1089});
+        non-procedural bases must still be valid catalogue indices.
+  \item \code{.vkfoliage} v2 is unchanged in Phase~1. Its existing
+        \code{materialIndex} remains a legacy field; SDF/card leaf material
+        identity is Phase~2 work (audit Phase~2), and the leaf sidecar is not
+        silently reinterpreted as a woody semantic binding.
+\end{enumerate}
+
+\subsection{Explicit legacy fallback and unknown values}
+\label{sec:serialization-legacy}
+
+[D] Legacy v2 documents never acquire a semantic identity implicitly. The
+resolver returns a legacy resolution with
+\code{mode = LegacyImage}, \code{base = trunkMaterial},
+\code{fallbackReason = legacy-v2-document} and MSB clear, reproducing the
+current live path exactly. A known species whose profile is absent resolves
+its semantic key in \code{LegacyImage} mode with
+\code{missing-botanical-profile}/\code{missing-wood-profile}, not a universal
+base. Unknown ids, unknown species slugs, out-of-range bases, wrong catalogue
+families and invalid modes are errors. When a library/v2 document is upgraded
+by the generator it becomes v3 with species binding; no reader is forced to
+upgrade in place.
+
+%=============================================================================
+\section{Procedural brush activation and fallback rules}
+\label{sec:brush}
+%=============================================================================
+
+\subsection{Exact bit encoding and shader consumption}
+\label{sec:brush-bits}
+
+The existing encoding is normative [C]:
+\code{kProceduralBrushBit = 0x80000000},
+\code{kBrushBaseMask = 0x7fffffff}; \code{makeProceduralBrush(base)} sets bit
+31; \code{brushBaseIndex(brush)} returns the low 31 bits;
+\code{isProceduralBrush(brush)} checks bit 31 and excludes
+\code{DISCARD_BRUSH_INDEX}; \code{isValidBrush} accepts non-negative raw
+brushes and negative procedural brushes except discard
+(\fpath{src/core/types/BrushIndex.hpp:15--32,47--51}). The octree stores the
+full integer per vertex; shader material resolution checks
+\code{brushIsProcedural(raw)} before choosing the \code{proc3} branch, and
+uses \code{brushBaseIndex} for material table lookup
+(\fpath{shaders/includes/octree/RaymarchMaterial.glsl:21--33};
+\fpath{shaders/includes/octree/DisplacementField.glsl:194--213}). The
+procedural recipe builder includes \code{BotanicalBark.glsl} and
+\code{BotanicalWood.glsl} only through the category recipe
+(\fpath{shaders/includes/procedural/materials/bark/Recipe.glsl:8};
+\fpath{shaders/includes/procedural/materials/wood/Recipe.glsl:8,116}).
+
+\subsection{Decision table}
+\label{sec:brush-decision}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Resolution-to-brush rules [D].}
+\label{tab:brush-rules}
+\begin{tabularx}{\textwidth}{L{2.2cm}L{1.7cm}L{3.0cm}L{3.0cm}Y}
+\toprule
+Resolution & MSB & Octree brush value & Renderer path & Conditions / errors \\
+\midrule
+\code{Procedural} & set & \code{makeProceduralBrush(base)} & procedural \code{proc3} profile, existing category recipe + botanical helper where base matches & \code{base} valid 0..112, catalogue family Bark for bark/root-bark or Wood for wood, selected botanical profile exists and base matches it (for wood base 32). No new shader required in Phase~1. \\
+\code{LegacyImage} & clear & \code{base} & loaded image layer via texture array / brush map & \code{base} valid 0..112 and family matches organ; \code{fallbackReason} non-empty for known-species missing profile or \code{legacy-v2-document}. Never silently replaced by base 30. \\
+Invalid / unknown & -- & rejected & none & validation/load failure with source key and reason; no silent fallback. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Explicit fallback rules.}
+\begin{enumerate}[nosep]
+  \item If \code{BotanicalBarkCatalog::find(slug)} returns non-null for
+        bark/root-bark, the semantic key MUST resolve to
+        \code{mode=Procedural}, \code{base=profile.materialBase}. This is the
+        rule that corrects holm (29), olive (27) and stone pine (33) and
+        prevents the registry's 30/31 collisions from overriding the
+        botanical catalogue.
+  \item If the botanical profile is absent for a known species, the key
+        resolves to \code{LegacyImage} at the explicit legacy fallback base
+        (registry-derived, validated Bark family) with a non-empty reason.
+        It MUST NOT set MSB; in particular eucalyptus base 28 must remain
+        \code{LegacyImage} so it never runs the Arbutus peeling recipe at
+        \fpath{BotanicalBark.glsl:163--187}.
+  \item \code{wood.<slug>} resolves procedurally to base 32 only when
+        \code{BotanicalBarkCatalog::wood(slug)} exists; otherwise it is
+        explicit \code{LegacyImage} base 32 (Wood\_015) with a missing-wood
+        reason. No arithmetic \code{bark+2/+3} rule is used by v3.
+  \item A legacy v2 mode (no \code{materials}) resolves only to the explicit
+        \code{legacy-v2-document} raw brush \code{trunkMaterial}; it does not
+        pretend to be a semantic species binding.
+  \item The procedural generator must know the active bases. Existing
+        \code{ProceduralMaterialGenerator::ensureBase/ensureBrush} and
+        \code{setActiveSceneBrushes} mechanisms
+        (\fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp:137--185})
+        are reused: after stamps are installed, resolved procedural brushes
+        are part of the active brush set so the existing profile table/cache
+        covers them. No parallel material cache or generated texture path is
+        introduced.
+  \item \code{ModelDocument::stamp} uses the same formula for v3 model
+        materials (\code{procedural ? makeProceduralBrush(base) : base},
+        \fpath{ModelDocument.cpp:1086--1089}); therefore a live stamp and a
+        model export with the same resolution produce identical brush
+        encoding.
+\end{enumerate}
+
+%=============================================================================
+\section{Cache invalidation and geometry/material dependency separation}
+\label{sec:cache}
+%=============================================================================
+
+\subsection{Key definition}
+\label{sec:cache-keys}
+
+[D] Replace the single mixed generation hash with two explicit functions in
+\fpath{src/world/trees/TreeGenerationConfig.hpp/.cpp}:
+\begin{itemize}[nosep]
+  \item \code{treeGeometryConfig(const TreeParameters\&)} (or
+        \code{treeGenerationConfig} retained as geometry-only alias):
+        includes only geometry-affecting fields. It must exclude
+        \code{materials}, \code{barkMaterialBase}, bark material/colour
+        fields (\code{barkType}, \code{barkRoughness}, \code{barkFissure*},
+        \code{barkCorkThickness}, \code{barkPeeling}, \code{barkPlateScale},
+        \code{barkPrimaryColor}, \code{barkSecondaryColor}),
+        \code{foliage.materialIndex}, foliage palette colours and light
+        fields. It retains species/age/LOD/season/growth/crown/trunk-shape/
+        roots/thickness/placement/morphology fields. Because
+        \code{TreeGenerator.cpp} currently reads none of the bark fields
+        (source search confirms no bark read in \code{TreeGenerator.cpp}),
+        removing them from the geometry hash does not change geometry.
+  \item \code{treeMaterialConfig(const TreeParameters\&)}: hashes the
+        semantic binding strings (which are identity, not integers), bark
+        material fields, foliage material/color fields, light fields and a
+        material-schema version. This key is for material/profile cache,
+        invalidation and UI refresh, never for geometry model generation.
+\end{itemize}
+\code{TreeParameters::sameGeometry} is widened to ignore the same
+material-only fields (and the binding) while still comparing geometry fields;
+\code{BotanicalBarkMaterial::applyToTreeParameters} must not write
+\code{trunkTwist}/\code{trunkKnotTendency} (move those to geometry/profile
+application or make a material-only bridge) so a material change cannot
+invalidate geometry; existing \fpath{BotanicalInvalidation.cpp:69--72}
+already specifies the desired material-only mask and can be reused.
+
+\subsection{Model and atlas cache behavior}
+\label{sec:cache-behavior}
+
+[D] \code{BiomeTreeCache} separates geometry generation/baking from material
+identity:
+\begin{itemize}[nosep]
+  \item \textbf{Authored models:} the geometry cache key hashes the document's
+        geometry fingerprint (tree type, geometry parameters, skeleton/root/
+        detail clusters; add a deterministic \code{TreeDocument} geometry
+        digest rather than only node/cluster counts at
+        \fpath{BiomeTreeCache.cpp:40--56}), family and settings; it does not
+        hash material fields. A cache hit may return a lightweight
+        \code{BiomeTreeModel} wrapper sharing the existing immutable
+        \code{tree} and \code{atlas} pointers while carrying the current
+        \code{BotanicalMaterialBinding}; a material-only edit therefore
+        resolves a new binding/brush without re-running
+        \code{document.applyToHandler} geometry work or baking an atlas.
+  \item \textbf{Generated models:} key by
+        \code{treeGeometryConfig(params)} plus family/foliage settings, not
+        by the full current hash. Material-only edits use the same geometry
+        entry; the cache returns a wrapper with the new binding (and does not
+        re-run \code{TreeGenerator} or \code{bakeAtlas}). If a future material
+        change affects atlas bark colour, it gets a separate atlas material
+        key and only the atlas is re-baked; geometry stays cached.
+  \item \textbf{Scene units:} \code{BiomeForestBuilder::Unit} stores
+        \code{BotanicalMaterialBinding} (not \code{int trunkMaterial});
+        \code{BiomeTreeModel} does not expose a stale numeric material
+        snapshot. \code{BiomeForestBuilder::stampUnit},
+        \code{TreeLabValidationScene}, \code{MadeiraCinematicScene} and
+        \code{TestObjectCatalog} obtain the live binding from the current
+        document/params and pass it to the semantic stamp overload. Family
+        fallback \code{treebiome::trunkMaterial(family)} is removed from these
+        stamp paths (legacy helper may remain only for legacy v2 documents).
+  \item \textbf{Material-only edit contract:} changing any slot semantic id,
+        material mode/base/profile version or material colour leaves the
+        geometry model cache entry intact (same \code{TreeHandler}/geometry
+        digest), does not call \code{TreeGenerator}, and only updates
+        resolution, stamp brush and any material-specific presentation cache
+        (cards/atlas only if its own key changed). \fpath{BiomeTreeModel.hpp:23}
+        \code{trunkMaterial} is removed or demoted to an explicitly legacy
+        compatibility field, never the authoritative source for stamping.
+\end{itemize}
+
+%=============================================================================
+\section{Exact implementation sequence}
+\label{sec:sequence}
+%=============================================================================
+
+Each item is a small independently testable change set, to be separated into
+logical commits. No implementation is performed by this task.
+
+\paragraph{Step 1 --- Semantic vocabulary, catalog and CPU resolution tests.}
+Add \code{BotanicalMaterialMode}, \code{BotanicalMaterialResolution},
+\code{BotanicalMaterialBinding}, \code{BotanicalMaterialCatalog} and tests.
+Catalog maps all \code{TreeSpeciesId}s to Latin slugs, default bindings and
+the eight species table; resolves profile-backed bark/root-bark/wood and
+explicit missing-profile legacy fallbacks; validates collisions, ranges,
+families, MSB encoding and unknown ids. No runtime call sites changed yet.
+Exit gate: new CPU test passes all catalog/mapping/collision/fallback cases;
+existing tests unchanged.
+
+\paragraph{Step 2 --- Runtime brush and semantic tree stamp.}
+Add \code{TreeMaterialSlot}, \code{TreeMaterialBrush}, the semantic
+\code{TreeHandler::applyToOctree} overload and its CPU octree node-brush test.
+Keep existing \code{SimpleBrush} overload untouched. Verify one
+\code{MultiUnionDistanceFunction}, one AABB, one \code{Octree::apply}, all
+segment kinds map to slots, single-brush fast path, deterministic tie break
+and procedural/legacy MSB values. Exit gate: CPU stamp test passes; existing
+tree union test unchanged.
+
+\paragraph{Step 3 --- Parameters and dependency separation.}
+Add \code{BotanicalMaterialBinding materials} to \code{TreeParameters}; split
+geometry/material hashes and \code{sameGeometry}; fix
+\code{BotanicalBarkMaterial} geometry-field write; ensure default binding
+creation helper is deterministic. Update generator/cache-hash tests to assert
+material edits do not change geometry keys. Exit gate: existing geometry
+outputs unchanged for unchanged geometry inputs; new separation tests pass.
+
+\paragraph{Step 4 --- Document serialization and model export.}
+Implement v3 \code{.vktree}: \code{materials} block, v1/v2 legacy
+deserialization, validation, \code{fromHandler} binding parameter,
+\code{applyToHandler} propagation, optional 10-value node trunk flag,
+\code{toModel} v3 semantic materials with truthful \code{procedural} bool,
+and \code{ModelDocument::validate} allowance for non-procedural material
+entries. Update both asset generators and TreeWidget to pass bindings (no
+literal 30). Add v1/v2/v3 roundtrip, rejection, model export and
+deterministic output tests. Exit gate: old assets still load and round-trip;
+new in-memory v3 doc preserves all six slots and model flags.
+
+\paragraph{Step 5 --- Scene/cache integration.}
+Update \code{BiomeTreeModel}, \code{BiomeTreeCache},
+\code{BiomeForestBuilder}, \code{TreeLabValidationScene},
+\code{MadeiraCinematicScene} and \code{TestObjectCatalog} to carry/live
+resolve bindings and use the semantic stamp overload; remove family and
+literal-30 overrides; add cache-hit-geometry reuse and scene CPU build tests.
+Exit gate: canonical, library and generated paths carry the expected semantic
+ids; material-only edit does not rebuild geometry model.
+
+\paragraph{Step 6 --- Regenerate assets, inventory test and documentation.}
+Run the existing headless generator pipeline in the implementation task
+(not this task) to rewrite the nine canonical and 150 library \code{.vktree}
+plus their \code{.vkmodel} exports with v3 bindings and truthful modes; add
+the read-only asset inventory test; update \code{docs/specs/tree-document.md},
+\code{docs/specs/model-document.md}, folder README/API files and the handbook
+section. Exit gate: all 159 \code{.vktree} validate as v3 with expected
+species ids; all eight requested species match Table~\ref{tab:eight-species};
+no asset has a hardcoded mismatched base; no tests/build warnings. Maximum
+graphics validation is implementation-time only and must not be claimed by
+this specification.
+
+%=============================================================================
+\section{Test and validation criteria}
+\label{sec:tests}
+%=============================================================================
+
+None of these were executed for this report. They are the future implementation
+gates.
+
+\subsection{CPU catalog and resolution tests}
+\label{sec:tests-cpu}
+
+New \fpath{tests/botanical_material_identity_test.cpp} (standalone CPU, no
+Vulkan) must check:
+\begin{itemize}[nosep]
+  \item canonical grammar and uniqueness; reject empty, numeric-only, unknown
+        species, unknown organ, invalid mode, out-of-range base, wrong
+        procedural family and \code{DISCARD};
+  \item exact Table~\ref{tab:eight-species} results for all eight species
+        (semantic id, mode, base, profile id, fallback reason, brush bit) and
+        deterministic repeat;
+  \item default binding for every one of the 30 \code{TreeSpeciesId}s; no
+        empty slot; no silent generic profile fallback; missing-profile
+        fallback is explicitly marked;
+  \item brush encoding: procedural sets MSB exactly with
+        \code{makeProceduralBrush}; legacy clears MSB and is not
+        \code{DISCARD}; \code{brushBaseIndex} round-trips; base 28 Arbutus
+        procedural and eucalyptus legacy 28 are distinguishable despite equal
+        low bits; no collision between semantic ids and canonical integer
+        indices;
+  \item geometry/material separation: \code{treeGeometryConfig} unchanged
+        when binding/bark material/color/foliage material palette changes;
+        \code{treeMaterialConfig} changes; \code{sameGeometry} agrees;
+        \code{BotanicalBarkMaterial} material-only operation does not change
+        geometry inputs;
+  \item \code{BiomeTreeCache} geometry key excludes material binding and
+        cache hit reuses geometry/atlas pointers while returning updated
+        binding/resolution; authored and generated paths tested with a small
+        representative species.
+\end{itemize}
+
+\subsection{Serialization and asset tests}
+\label{sec:tests-serialization}
+
+Extend \fpath{tests/tree_document_test.cpp} and
+\fpath{tests/tree_botanical_test.cpp}:
+\begin{itemize}[nosep]
+  \item v3 round-trip preserves all six semantic keys and trunk flag;
+        canonical serialization is byte-deterministic; v1/v2 load, validate
+        and serialize with legacy mode unchanged; malformed/missing v3
+        \code{materials} rejected; unknown semantic id rejected;
+  \item v3 \code{toModel} material entries have expected \code{base},
+        \code{procedural} and \code{semanticId}; root/exposed/dead/detail
+        groups map to the right slots; no arithmetic root bases; legacy v2
+        export path unchanged; \code{ModelDocument} validates both procedural
+        and explicit legacy entries and reloads deterministic content hash;
+  \item asset inventory (read-only over checked-in files after regeneration):
+        9 canonical + 150 library = 159 files valid v3; each has six
+        non-empty semantic keys; canonical and library assets for the same
+        species resolve to the same expected ids; zero library files contain
+        the old hardcoded 30 mismatch; all eight requested species rows match;
+  \item both asset generator entry points
+        (\fpath{tests/tree_asset_generator.cpp} and
+        \fpath{tests/tree_document_test.cpp}) produce identical material
+        fields for the same species/stage/seed in a temporary output root.
+\end{itemize}
+
+\subsection{CPU/runtime SDF stamp tests}
+\label{sec:tests-runtime}
+
+CPU-only octree tests (using the existing \code{Octree} test pattern in
+\fpath{tests/tree_union_test.cpp}, no GPU):
+\begin{itemize}[nosep]
+  \item stamp a small generated tree with the semantic overload; read/inspect
+        stamped node brush values and verify procedural resolutions have MSB
+        set with expected base, legacy resolutions have MSB clear with
+        expected base, and all nodes of a single-brush binding share one
+        value;
+  \item stamp with distinct trunk/root/wood bindings and verify at least two
+        expected resolved brushes appear and \code{TreeMaterialBrush} returns
+        deterministic slots for probe points inside each region;
+  \item verify the one-union/one-AABB/one-apply contract is unchanged:
+        \code{TreeGeometry::shapeCount()} equals the non-degenerate capsule
+        count, bounds contain all capsules, and the stamped tree is produced
+        by one \code{Octree::apply} call path;
+  \item verify material-only parameter edits reuse the same geometry
+        configuration and do not trigger generator invocation in cache/params
+        tests; a legacy v2 document still stamps the raw
+        \code{trunkMaterial} (MSB clear) exactly as before.
+\end{itemize}
+
+\subsection{Implementation-time runtime/visual validation (not executed here)}
+\label{sec:tests-gpu}
+
+When the future implementation is verified in the repository's required
+environment (Maximum graphics mode, explicit command/log path, no capture
+claimed here):
+\begin{itemize}[nosep]
+  \item CPU build and all affected CPU scripts must pass with zero warnings;
+  \item validation scene/Main/Open World loads must log resolved semantic ids
+        and modes without validation errors; the selected library and
+        canonical assets must not render every species with the same cork
+        layer; procedural bark/wood bases (cork 30, holm 29, olive 27,
+        maritime 31, stone 33, wood 32) must take the \code{proc3} path;
+        eucalyptus/beech/willow must show their explicit legacy fallback
+        until Phase~2 profiles exist;
+  \item trunk/root/branch material separation must be visually observable
+        when bindings differ, and material-only edits must preserve identical
+        geometry/capsule counts and reuse geometry caches;
+  \item existing shader compile/lint and octree validation must remain clean;
+        no shader change is required by Phase~1, but compile checks cover
+        the already-wired botanical bark/wood helpers.
+\end{itemize}
+
+%=============================================================================
+\section{Risks, migration and rollback}
+\label{sec:risks}
+%=============================================================================
+
+\begin{longtable}{L{3.4cm}L{5.6cm}L{5.4cm}}
+\caption{Phase~1 risks and mitigations/rollback [D].}
+\label{tab:risks}\\
+\toprule
+Risk & Mitigation & Rollback / detection \\
+\midrule
+Version bump breaks old readers & New reader accepts v1/v2/v3; v1/v2 writers stay legacy; v3 has explicit \code{materials} block and fixed schema; old tooling still reads legacy mirrors. & Keep v2 asset files/tests; revert TreeDocument version bump and asset regeneration commit together; old v2 files remain usable by previous code. \\
+Missing eucalyptus/beech/willow profiles produce misleading visuals if mis-mapped & Force explicit \code{LegacyImage} + reason; never set procedural bit for those bark keys; document gap in report/table and Phase~2. Tests assert base 28 eucalyptus is MSB clear. & If visual fallback is unacceptable, temporarily keep old v2 export for those species only (explicitly documented), do not silently map to cork/Arbutus. \\
+Per-capsule brush cost/ambiguity & Single-brush fast path when all slots agree; deterministic nearest-capsule lookup with fixed tie order; built per stamped instance/model; no public geometry/layout changes; CPU tests cover probe points and stamp one-call contract. & If performance/correctness boundary issue is found, reduce default forest binding to one explicit slot (trunk bark) as a separately tested fallback while keeping serialized per-slot identity; do not add a second octree apply. \\
+Material edit invalidates cache & Geometry key excludes binding; wrapper refresh shares tree/atlas; material hash separate; tests assert pointer reuse/no generator call. & Revert cache wrapper change independently; keep v2 cache fallback only after documenting temporary stale-material behavior. \\
+ModelDocument validation change allows unsupported non-procedural models & Only accepts the bool already parsed/stamped; tests existing model docs and tree v3 fallback; base still catalogue checked. & Revert validation commit if a downstream consumer requires procedural-only; tree export can keep explicit legacy only in runtime metadata until a dedicated model field is added. \\
+Asset generation diff/parallel work & Regenerate via locked scripts in a separate implementation commit; deterministic content hashes; inventory test; do not hand-edit generated JSON. & Restore previous asset commit; reader still supports v2. \\
+Botanical bridge writes geometry fields & Fix \code{BotanicalBarkMaterial} material-only path and test \code{sameGeometry}; retain geometry parameters in species profile, not material edits. & Revert bridge change; material-only UI must not use geometry-affecting bridge until fixed. \\
+\end{longtable}
+
+\paragraph{Migration order.}
+[D] Land additive catalog/brush/document reader in small commits while the
+committed assets remain v2; regenerate canonical and library assets only in
+the final asset commit using the updated pipeline; verify both generators
+produce identical v3 fields; keep the previous v2 asset commit as the rollback
+point. No timeline/RSS/handbook updates are performed by this task; the future
+implementation task follows the repository documentation rules separately.
+
+%=============================================================================
+\section{Precise expected source-file change list for the implementation task}
+\label{sec:files}
+%=============================================================================
+
+The following list is deliberate and scoped to the future implementation of
+this Phase~1 specification; none of these files were modified by this task.
+
+\subsection{New source files}
+\begin{itemize}[nosep]
+  \item \fpath{src/world/botanical/BotanicalMaterialMode.hpp}
+  \item \fpath{src/world/botanical/BotanicalMaterialResolution.hpp}
+  \item \fpath{src/world/botanical/BotanicalMaterialBinding.hpp}
+  \item \fpath{src/world/botanical/BotanicalMaterialBinding.cpp}
+  \item \fpath{src/world/botanical/BotanicalMaterialCatalog.hpp}
+  \item \fpath{src/world/botanical/BotanicalMaterialCatalog.cpp}
+  \item \fpath{src/world/trees/TreeMaterialSlot.hpp}
+  \item \fpath{src/world/trees/TreeMaterialBrush.hpp}
+  \item \fpath{src/world/trees/TreeMaterialBrush.cpp}
+  \item \fpath{tests/botanical_material_identity_test.cpp}
+  \item \fpath{scripts/test_botanical_material_identity.sh} (standalone CPU runner; compile the new catalog/binding and existing profile/catalog sources)
+\end{itemize}
+
+\subsection{Existing source and test files}
+\begin{itemize}[nosep]
+  \item \fpath{src/world/trees/TreeParameters.hpp} --- add material binding;
+        update \code{sameGeometry} classification.
+  \item \fpath{src/world/trees/TreeGenerationConfig.hpp} and
+        \fpath{src/world/trees/TreeGenerationConfig.cpp} --- split geometry
+        and material hashes; remove material-only fields from geometry key.
+  \item \fpath{src/world/trees/TreeHandler.hpp} and
+        \fpath{src/world/trees/TreeHandler.cpp} --- semantic stamp overload
+        using \code{TreeMaterialBrush}/catalog; preserve legacy overload and
+        one geometry union/apply.
+  \item \fpath{src/world/trees/document/TreeDocument.hpp} and
+        \fpath{src/world/trees/document/TreeDocument.cpp} --- v3 materials
+        block, validation, v1/v2 legacy mode, fromHandler binding signature,
+        applyToHandler propagation, optional trunk flag, v3 toModel
+        resolution, geometry digest helper if needed for cache key.
+  \item \fpath{src/world/scenes/BiomeTreeModel.hpp} --- remove/demote
+        \code{trunkMaterial}; carry/reference semantic binding metadata as
+        designed in \cref{sec:cache}.
+  \item \fpath{src/world/scenes/BiomeTreeCache.hpp} and
+        \fpath{src/world/scenes/BiomeTreeCache.cpp} --- geometry/material key
+        split, binding refresh wrapper, author/generator key behavior,
+        remove family/material stale fields.
+  \item \fpath{src/world/scenes/BiomeForestBuilder.cpp} --- per-unit binding
+        and semantic stamping; remove family fallback material override.
+  \item \fpath{src/world/scenes/components/TreeLabValidationScene.cpp} ---
+        resolve binding from the live document/parameters (not
+        \code{model->trunkMaterial}); semantic stamp with explicit validation
+        leaf size.
+  \item \fpath{src/world/scenes/components/MadeiraCinematicScene.cpp} ---
+        resolve authored/generated binding; semantic stamp; no family
+        fallback material.
+  \item \fpath{src/world/scenes/TestObjectCatalog.hpp} --- generated test
+        tree stamp uses semantic/default binding rather than forced raw
+        Bark layer 29 (if this preview remains explicitly legacy, document
+        that exception and test it).
+  \item \fpath{src/world/botanical/BotanicalPlantBridge.cpp} --- preserve
+        semantic \code{materialProfile} into the binding/material fields where
+        present; keep existing default behavior otherwise.
+  \item \fpath{src/world/botanical/BotanicalBarkMaterial.cpp} (and header if
+        a material-only variant is added) --- stop writing geometry-relevant
+        \code{trunkTwist}/\code{trunkKnotTendency} from the material-only
+        bridge; keep legacy API documented.
+  \item \fpath{src/world/botanical/BotanicalSpeciesCatalog.cpp} --- normalize
+        the root material-profile key to \code{root-bark.<id>} (or document
+        explicit alias handling) so the shared vocabulary has one spelling.
+  \item \fpath{src/world/trees/TreeBiomeCatalog.hpp} --- mark
+        \code{trunkMaterial(family)} as legacy compatibility only; no new
+        code path resolves from it.
+  \item \fpath{src/world/landmarks/document/ModelDocument.cpp} --- allow
+        already-supported \code{procedural:false} material entries in
+        validation so v3 tree legacy fallback exports validate; keep base
+        range/family checks.
+  \item \fpath{src/ui/widgets/TreeWidget.cpp} --- replace both literal 30
+        \code{fromHandler} calls with handler/default semantic binding.
+  \item \fpath{tests/tree_asset_generator.cpp} --- pass semantic binding
+        (handler params/default) instead of literal 30; canonical/library
+        outputs v3.
+  \item \fpath{tests/tree_document_test.cpp} --- update generator/library
+        helper to matching binding; update expected roundtrip/model validation
+        for v3/legacy; add v3/material/serialization checks.
+  \item \fpath{tests/tree_botanical_test.cpp} --- update fromHandler call,
+        v1/v2 migration expectations, model material mode assertions,
+        material binding roundtrip.
+  \item \fpath{tests/tree_botanical_library_test.cpp} --- update hash
+        separation assertions (bark type is material, not geometry), add
+        binding/registry mapping checks.
+  \item \fpath{tests/procedural_tree_framework_test.cpp} --- update hash
+        separation expectations.
+  \item \fpath{tests/botanical_bark_wood_test.cpp} --- update
+        material-bridge geometry-field assertion; add explicit missing
+        profile fallback tests if catalog helpers are included.
+  \item \fpath{tests/botanical_core_test.cpp} and
+        \fpath{tests/botanical_growth_test.cpp} --- update only if
+        \code{BotanicalPlantBridge} now populates/validates the new binding;
+        keep seven-profile/catalog expectations intact.
+\end{itemize}
+
+\subsection{Build/runner scripts}
+\begin{itemize}[nosep]
+  \item \fpath{scripts/generate_tree_assets.sh} --- compile the new
+        catalog/binding/brush sources and the botanical profile sources
+        required by the catalog.
+  \item \fpath{scripts/test_tree_documents.sh},
+        \fpath{scripts/test_tree_botanical.sh},
+        \fpath{scripts/test_tree_botanical_library.sh},
+        \fpath{scripts/test_tree_union.sh} --- compile the new
+        catalog/binding/brush sources with their changed TreeDocument/
+        TreeHandler tests.
+  \item \fpath{scripts/test_botanical_bark_wood.sh} and
+        \fpath{scripts/test_botanical_core.sh} (and
+        \fpath{scripts/test_botanical_growth.sh} if bridge tests link it) ---
+        compile new catalog/binding sources where \code{BotanicalPlantBridge}
+        or the new tests reference them.
+  \item New \fpath{scripts/test_botanical_material_identity.sh} --- CPU
+        identity/catalog/stamp test runner.
+\end{itemize}
+
+\subsection{Generated assets and documentation (implementation task only)}
+\begin{itemize}[nosep]
+  \item Regenerate the nine canonical \fpath{assets/trees/*.vktree} and
+        \fpath{assets/trees/foliage/*.vkfoliage} references/parameters as
+        needed, plus the 150 \fpath{assets/trees/library/**/*.vktree}
+        documents, and their corresponding \fpath{assets/models/trees/**/*.vkmodel}
+        exports through the updated generators (no hand editing).
+  \item Update documentation in the same implementation change:
+        \fpath{src/world/botanical/README.md} and \fpath{API.md},
+        \fpath{src/world/trees/README.md} and \fpath{API.md},
+        \fpath{src/world/trees/document/README.md} and \fpath{API.md},
+        \fpath{src/world/scenes/README.md} and \fpath{API.md},
+        \fpath{assets/trees/README.md}, \fpath{assets/trees/library/README.md},
+        \fpath{docs/specs/tree-document.md}, and the relevant handbook
+        chapter and decision notes required by the repository documentation
+        policy. No existing report/modify-only restriction applies to this
+        report itself; these documentation updates belong to the later
+        implementation task.
+\end{itemize}
+
+\paragraph{Explicit non-changes in Phase~1.}
+No change to the tree growth algorithm, leaf morphology, branch-generation
+geometry, \code{TreeGeometry}'s one-union/one-AABB contract, octree layout,
+procedural material shader recipes, texture pack indices, \code{SdfRenderer}
+leaf builder, foliage cards/impostor geometry or \code{SceneMaterialTable}
+source order is required. The existing procedural material classes remain the
+single material engine; Phase~1 only makes tree material identity truthful and
+routes tree stamps to the already-existing procedural bases or explicit
+legacy image fallbacks.
+
+\end{document}
