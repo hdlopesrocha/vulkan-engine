@@ -1,0 +1,528 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Native Chunk Storage and Bounded Parallel Pager\\
+\large Phases 1--2 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Native Chunk Storage and Bounded Parallel Pager: Phases 1-2 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.27\textwidth}Y}
+\toprule
+Document type & Phased implementation and measurement report \\
+Scope & Phases 1--2: native chunk store/codecs/snapshot + bounded parallel pager core (CPU only) \\
+Architecture reference & \fpath{docs/reports/disk_backed_chunk_residency.tex} (30 December 2026) \\
+Implementation contract & \fpath{docs/specs/disk_backed_chunk_residency.md} \\
+Verification in this task & \code{make -j8 debug} succeeded with zero warnings; new CPU suite 537 checks/0 failures; existing CPU regressions green; CPU benchmark executed and logged \\
+GPU/app run & \textbf{None required or performed}; scope is CPU storage/pager; no live eviction/renderer integration was enabled \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Scope confirmation.} This task implements only the CPU
+storage/pager foundation from Phases 1--2. It does \textbf{not} implement live
+eviction or page-in/page-out, automatic distance unloading, allocator slab
+reclamation/compaction or \code{ChildBlock} index/allocator semantics changes,
+Task 27 \code{MemoryRegionResidency}/pressure integration, GPU resource
+destruction or renderer integration, \code{ChunkManager}/\code{ChunkState}
+lifecycle changes, \code{LocalScene} wiring, \code{SCNBNNDL1} V1--V9 changes or
+automatic recompression of \code{SDFCMP01} documents. Existing scene/save/load
+behaviour is unchanged.
+
+\tableofcontents
+\newpage
+
+\section{Implemented subsystem}
+
+\subsection{Ownership and files}
+
+The new Vulkan-free module lives in \fpath{src/geometry/octree/residency/} and
+follows the one-public-type-per-header, matching-\code{.cpp}, explicit-dependency
+and no-mutable-global rules. It is compiled into the normal app/server sources
+but is not instantiated or called by any scene or renderer path yet.
+
+\paragraph{New files (created).}
+\begin{itemize}
+  \item Module sources under \fpath{src/geometry/octree/residency/}:
+  \code{ChunkKey.hpp/.cpp}, \code{ChunkErrorCode.hpp},
+  \code{ChunkError.hpp/.cpp}, \code{ChunkResult.hpp},
+  \code{ChunkPayloadKind.hpp}, \code{ChunkCodecId.hpp},
+  \code{ChunkNodeRecord.hpp}, \code{ChunkSnapshot.hpp/.cpp},
+  \code{ChunkFileHeader.hpp/.cpp}, \code{ChunkCodecOptions.hpp/.cpp},
+  \code{ChunkEncodedPayload.hpp}, \code{ChunkCodec.hpp/.cpp},
+  \code{ChunkStoreFaults.hpp}, \code{ChunkStoreManifest.hpp/.cpp},
+  \code{ChunkStore.hpp/.cpp}, \code{ChunkSource.hpp/.cpp},
+  \code{ChunkSnapshotBuilder.hpp/.cpp}, \code{ChunkPriority.hpp},
+  \code{ChunkSaveState.hpp}, \code{ChunkLoadState.hpp},
+  \code{ChunkLedgerState.hpp}, \code{ChunkSaveCompletion.hpp},
+  \code{ChunkLoadCompletion.hpp}, \code{ChunkPagerConfig.hpp/.cpp},
+  \code{ChunkPagerDiagnostics.hpp}, \code{ChunkPager.hpp/.cpp},
+  \code{detail/ChunkByteIo.hpp}, \code{detail/ChunkChecksum.hpp},
+  \code{README.md}, \code{API.md}.
+  \item Tests: \fpath{tests/disk_backed_chunk_residency_test.cpp},
+  \fpath{tests/disk_backed_chunk_residency_bench.cpp}.
+  \item Scripts: \fpath{scripts/test_disk_backed_chunk_residency.sh},
+  \fpath{scripts/bench_disk_backed_chunk_residency.sh}.
+  \item Documentation: \fpath{docs/specs/disk_backed_chunk_residency.md},
+  \fpath{docs/handbook/figures/tikz/octree-chunk-residency.tex},
+  \fpath{docs/reports/disk_backed_chunk_residency_implementation.tex} (this report).
+\end{itemize}
+
+\paragraph{Existing files modified.}
+\begin{itemize}
+  \item \fpath{src/geometry/octree/README.md} and \fpath{src/geometry/octree/API.md}: index/entry for the nested residency module; no existing octree API changed.
+  \item \fpath{docs/handbook/chapters/geometry/09-octree-and-meshing.tex} and \fpath{docs/handbook/figures/README.md}: new handbook section and TikZ figure.
+  \item \fpath{docs/reports/README.md}: implementation-report index row.
+  \item \fpath{scripts/test_sdf_compression.sh}, \fpath{scripts/test_octree_payload_pool.sh}, \fpath{scripts/test_octree_paint.sh}: added the existing Task 27 memory translation units to their compile commands so those CPU scripts link on the current tree. No expected-result assertions were changed; test outputs remain identical.
+\end{itemize}
+
+\subsection{Stable identity, manifest and store layout}
+
+\code{ChunkKey} contains only integers: \code{worldIdHash}, \code{layerId},
+signed \code{gridX/Y/Z} and \code{chunkLevel}. Equality, ordering,
+\code{stableHash()} (FNV-1a over little-endian fields) and \code{ChunkKey::Hash}
+are deterministic across restarts, allocator reuse, worker scheduling and root
+expansion on the same lattice. Integer-only filenames are derived from the
+layer, stable hash shard and key coordinates:
+
+\begin{lstlisting}
+<root>/manifest.vkchunk
+<root>/v1/layers/<layerId>/<shard2hex>/l<chunkLevel>_<gridX>_<gridY>_<gridZ>.chk
+\end{lstlisting}
+
+\code{ChunkStoreManifest} (\code{VKCHMN01}, schema and implementation version 1,
+CRC32) is a bounded explicitly encoded document defining world identity
+(\code{worldId} + \code{worldIdHash}), store kind, canonical lattice origin and
+base cell size, hierarchy policy (\code{FixedChunkCell} or
+\code{DyadicSubdivision} levels 0--12), root cube metadata, default payload
+policy and a unique layer table. \code{validateKey}/\code{boundsForKey} reject
+wrong world identity, absent layers, invalid hierarchy levels and non-finite
+bounds, and derive cube minimum/edge from integer coordinates. Manifest
+publication is atomic (unique temp, file fsync, rename, parent-directory fsync);
+chunk writes never rewrite it.
+
+\code{ChunkStore} validates key/header/payload identity and bounds and exposes
+\code{publishChunk}/\code{readChunk}. Publication writes a unique same-directory
+\code{O\_EXCL} temp file (header + payload in checked write loops), fsyncs the
+file, checks close, runs the optional revision guard before rename, atomically
+renames and fsyncs the parent directory. Any failure before rename unlinks the
+temp file and leaves the previous final untouched. A post-rename directory-sync
+failure returns \code{IoDirectorySyncFailed}: the complete new final file is
+visible but durability is reported failed and the pager does not advance the
+persisted revision (documented POSIX ordering limitation). \code{readChunk}
+validates the fixed header/identity/bounds/caps and exact file length before
+allocating payload memory, then reads and verifies payload CRC32.
+
+\subsection{Container format and native codecs}
+
+\paragraph{Fixed header.} \code{ChunkFileHeader} is exactly 136 bytes serialized
+field-by-field little endian (no raw struct padding/endianness): magic
+\code{VKCHNK01}, container version 1, header size 136, flags (bit 0 node-version
+table, required for octree), explicit payload kind, payload version,
+layer/level/grid coordinates, exact cube min/length, world id hash, revision,
+node count, uncompressed/stored sizes, codec/codec flags, payload CRC32, header
+CRC32 (computed with its own field zeroed) and four zero reserved words. Header
+structure, unknown flags/kinds/codecs/versions, reserved values, codec combo and
+size overflow are rejected before payload allocation; store validation also
+checks identity and manifest bounds with bitwise cube comparison.
+
+\paragraph{\code{OCTREE\_GZIP}.} Before compression the canonical payload is a
+48-byte preamble (\code{VKOCT001}, version 1, node count, root index 0,
+version-table+preorder flags, cube bounds, reserved) followed by fixed 96-byte
+records preserving \code{OctreeNodeSerialized} field semantics (eight SDF raw
+bits, eight local pre-order child indices with 0 absent/root 0, brush index,
+texture type, UV bits, HSV bits, bits/lod/chunkLod, explicit zero pad) and an
+aligned \code{u32} node-version table. \code{OctreeNode::version} is therefore
+retained explicitly rather than silently discarded; live payload-pool
+canonicalization is upstream, while the codec itself copies raw float bits and
+never normalizes signed zero or NaN payloads. Pre-order reachability validation
+rejects cycles, duplicate parents, out-of-range references and unreachable
+records. Gzip uses independent per-call streaming zlib contexts
+(\code{16+MAX\_WBITS}), configurable level (final default 6 chosen from
+measurements below) and buffer (default 64 KiB), output capped by
+\code{maxStoredBytes}, inflate capped by declared/capped uncompressed bytes and
+node-count caps checked before/during decode; truncated/corrupt/trailing streams
+and cap violations return typed errors without partial snapshots.
+
+\paragraph{\code{SDFCMP01\_NATIVE}.} Exact bytes produced by
+\code{SdfCompressedSerializer::serialize} (magic \code{SDFCMP01}, version 1 or
+2) are stored verbatim with codec none (\code{storedBytes ==
+uncompressedBytes}), no outer gzip, no decode/re-encode conversion and no
+\code{SdfCompressionEngine::compress} call (the source tree contains no such
+reference and the test executable links without its compress path). Validation
+uses \code{SdfCompressedSerializer::deserialize} to check structure/cycles/
+bounds while keeping the exact stored bytes unchanged. Snapshot/header flags
+and codec combinations reject gzip-wrapped native payloads.
+
+\subsection{Detached snapshot and real octree capture}
+
+\code{ChunkSnapshot} is immutable and owns all serialization data: key, exact
+cube bounds, captured revision, representation kind/version, pre-order node
+records plus versions (octree) or exact native bytes. \code{validate()} checks
+finite positive bounds, payload kind/version combination, canonical pre-order
+topology, version alignment and full native document validity; malformed
+snapshots can be neither encoded nor decoded as valid.
+
+\code{ChunkSnapshotBuilder::captureOctree} takes \code{Octree::treeMutex} in
+shared mode only while it resolves the target chunk cell through root-cube
+octant descent and copies the complete subtree into detached pre-order records.
+Resolution verifies root containment, octant alignment, exact cell/bounds match
+and anchors the cell to existing \code{Octree::isChunkNode} semantics (level 0
+edge directly; level $L$ doubles edge $L$ times before the check). Missing
+subtrees return \code{ChunkNotFound}; live cycles/shared children return
+\code{InvalidTopology}; node/snapshot caps return \code{SizeLimitExceeded}. The
+lock is released before validation/serialization/compression/IO, the copy
+reports lock-hold nanoseconds and no \code{OctreeNode*}/\code{ChildBlock*}/
+allocator index escapes into a job. \code{ChunkSource} holds a
+\code{shared\_ptr<Octree>} owner (workers resolve the subtree later instead of
+retaining a raw node pointer) and additionally supports native SDFCMP01 and
+immutable snapshot sources for tests/benchmarks/import.
+
+\subsection{Bounded parallel pager, revision safety and shutdown}
+
+\code{ChunkPager} runs independent save and load pools (default 2 workers each)
+over bounded priority descriptor queues (default 32 each; Critical $>$ High
+$>$ Normal $>$ Prefetch $>$ Background, FIFO ties). Queued descriptors hold
+only keys/priority/source pointers; duplicate requests for a key coalesce onto
+the same job and one completion lists all request ids. At most one active job
+per key and direction exists; a newer save request while an older save is
+active is preserved as a trailing queued job executed after the older one.
+The per-key ledger records current/persisted revisions, save/load state,
+in-flight/queued metadata, file metadata, last error and counters.
+\code{markDirty(key)} is the explicit revision API; the pager does not claim
+automatic scene edit tracking. \code{persistedRevision} advances only after a
+durable successful publish and never regresses; an older completion marks
+\code{stale=true} and never cleans a newer current revision. A load whose
+persisted revision is older than a registered source's dirty current revision
+is rejected with \code{LoadStale} without modifying the file or ledger.
+
+Save workers execute snapshot capture (shared lock released immediately),
+validation, serialization, streaming compression/native copy, unique temp
+write, CRC/size verification, fsync/close checks, revision guard under pager
+metadata lock, atomic rename and parent-directory fsync. Load workers read and
+validate header/identity/bounds/caps/file length/CRC before payload allocation,
+bounded-decompress/decode and validate the detached snapshot. No shared output
+stream or global serialization lock couples independent chunks.
+
+Transient memory is explicitly bounded: each active job reserves a fixed
+\code{maxSnapshot + maxUncompressed + maxStored + 2*gzipBuffer + 64 KiB} budget
+against independent save/load scratch limits (default 128 MiB each) before
+large allocations. Configs smaller than one job reservation are rejected;
+queued work waits when the budget is full (deferred counters), queue capacity
+rejects excess submissions with \code{QueueFull}, and completed load snapshots
+keep their reservation/staging charged until polled/discarded (bounded handoff).
+Open-file permits (default 8), bounded completion notice queues (default 64
+save/16 load), and diagnostics (current/peaks for reserved/snapshot/stored/
+staging/compression buffers/open files, active/queued/pending counts,
+coalescing/cancel/stale/error counters, bytes, lock-hold nanoseconds) expose
+all limits. Cancellation removes queued waiters/descriptors or flags active
+jobs to abort at phase boundaries; \code{stop()} cancels queued work, flags
+active jobs, discards undrained handoff staging, joins workers, releases source
+owners/reservations and keeps the ledger queryable.
+
+\section{Verification actually executed}
+
+\subsection{Build}
+
+\begin{itemize}
+  \item \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock -c 'ALERT\_MODE=off make -j8 debug'}:
+  succeeded (exit 0, linked \code{bin/app}) with zero compiler warnings in
+  \fpath{logs/build.log} for the new residency sources.
+  \item No app/GPU run was performed: the task scope is CPU storage/pager and
+    no feature was wired into the runtime; therefore no Maximum-quality
+    graphics run applies to this storage-only change.
+\end{itemize}
+
+\subsection{New CPU acceptance suite}
+
+\code{scripts/test\_disk\_backed\_chunk\_residency.sh} compiled and ran
+\fpath{tests/disk_backed_chunk_residency_test.cpp} (CPU only, no Vulkan/GPU
+linked): \textbf{537 checks, 0 failures}, log
+\fpath{logs/disk-backed-chunk-residency/test_disk_backed_chunk_residency.log}.
+Coverage includes: manifest create/read/CRC/version/bounds/key validation;
+\code{ChunkKey} equality/hash/deterministic path; fixed-header field/CRC/flags/
+kind/codec/version/reserved/overflow validation; exact synthetic and real
+octree round-trips (multi-level real tree, raw special float bits including NaN
+patterns/signed zero/infinities, all material/LOD/bits fields, version table,
+missing children, deterministic canonical/gzip bytes, attach/capture lock and
+detach immutability); malformed topology (cycles, duplicate/out-of-range/
+unreachable/non-preorder/misaligned versions); corruption/truncation/trailing/
+CRC/caps/bounded inflate/gzip bomb rejection; native SDFCMP01 v2 structural
+document and patched v1 document exact-byte persistence, no gzip wrapper,
+invalid/gzip-wrapped/truncated rejection; atomic fault injection for temp
+create, partial/write failure, file fsync, close, rename, directory fsync,
+publication guard and manifest write/rename with old-file preservation or
+documented post-rename new-file validity and temp cleanup; concurrent
+independent saves/loads; save/load coalescing; worker-count determinism;
+priority order; revision ledger/markDirty/concurrent edit/trailing save/stale
+completion/stale load; queued/active save/load cancellation and shutdown with
+active work; queue-full and one-job byte-budget backpressure plus handoff
+budget; repeated save/load cycles without fd/temp leaks; store reopen/restart;
+real shared-owner octree save/load through the pager.
+
+\subsection{Existing CPU regressions}
+
+Log: \fpath{logs/disk-backed-chunk-residency/regressions.log}. The three
+existing scripts whose compile commands omitted the Task 27 memory translation
+units were repaired (source lists only) and then ran green:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.34\textwidth}L{0.20\textwidth}Y}
+\toprule
+Suite & Result & Note \\
+\midrule
+\fpath{scripts/test_sdf_compression.sh} & 312 checks, 0 failures & Run with \code{SDF\_COMPRESSION\_SKIP\_GPU=1} (documented GPU skip policy; CPU/shader/import checks passed) \\
+\fpath{scripts/test_octree_payload_pool.sh} & 12 checks, 0 failures & Same expected pool metrics/ratio 1.22$\times$ \\
+\fpath{scripts/test_memory_budget.sh} & 85 checks, 0 failures & Task 27 memory/accounting regression unchanged \\
+\fpath{scripts/test_octree_paint.sh} & 18 checks, 0 failures & Paint refinement regression unchanged \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\fpath{scripts/test_virtual_sdf_octree.sh} was also attempted but
+exits at its pre-existing shader-size guard before running its CPU test:
+\code{OctreeRaymarchTraceFlat.frag.spv} is 610,780~B versus its 600,000~B
+guard (procedural 737,028~B). That failure is in the shader build/guard path and
+unrelated to the residency module; it is recorded honestly rather than hidden.
+
+\section{Measured CPU benchmark}
+
+Reproduce with \fpath{scripts/bench_disk_backed_chunk_residency.sh}. Raw data:
+\fpath{logs/disk-backed-chunk-residency/benchmark_raw.json} and
+\fpath{logs/disk-backed-chunk-residency/benchmark.log}.
+
+\paragraph{Host/configuration.} Linux \code{um690s} 6.8.0-155-generic x86\_64,
+AMD Ryzen 9 6900HX (16 hardware threads), g++ 13.3.0 Ubuntu
+13.3.0-6ubuntu2-24.04.2, C++23, compiled \code{-O2 -Wall -Wextra}; ext4 on
+\code{/dev/sda2} (97\% full). The host is shared with other active work; timings
+are host-dependent and repeated runs showed contention variance (for example
+compressible level-6/64KiB gzip compression measured 10.8~ms in an earlier run
+and 34.7~ms in the logged run; compression ratios and correctness were stable).
+No background benchmark isolation was claimed. Config: 48 independent synthetic
+chunks (1,500 nodes each, 64KiB gzip buffer, level 6, separate files, fsync +
+directory fsync enabled), synthetic fixture split \code{cubeSize=8}, benchmark
+options capped at 1~MiB snapshot / 1~MiB uncompressed / 4~MiB stored for
+scaling. All 32 gzip matrix combinations reported \code{exact=1}.
+
+\subsection{Snapshot extraction, serialization and whole-tree baseline}
+
+Real fixture: 8 boxes stamped into a 32~m root (\code{chunkSize=16}) produced
+4,681 live nodes; eight chunk cells of 585 nodes each were captured 8 times.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.42\textwidth}Y}
+\toprule
+Measurement & Value (logged run) \\
+\midrule
+Real snapshot capture per 585-node cell & avg 0.158--0.181~ms, p50 0.144--0.155~ms, p95 0.149--0.242~ms \\
+Shared-lock hold inside capture & avg 0.145--0.168~ms, max 0.232--0.249~ms \\
+Concurrent apply observation & baseline 5.32~ms vs 3.56~ms with capture observer (single noisy sample; no slowdown claimed) \\
+Canonical serialize (12,000 nodes, 1,200,048~B) & 4.95~ms avg, 231.3~MB/s (first call 5.87~ms) \\
+Canonical parse/validate (same payload) & 1.36~ms avg, 840.0~MB/s \\
+Whole-tree \code{OctreeFile} baseline (4,681 nodes) & 449,404 raw bytes; write 3.50~ms; read 9.70~ms; gzip level-9/1KiB 27,802~B in 60.6~ms; gunzip 2.44~ms \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The whole-tree baseline is a different framing (one raw \code{OctreeFile}
+stream for the complete tree in an in-memory stringstream) and is not an exact
+equivalent of 8 individually fsynced chunk files; it is reported as the
+existing equivalent CPU serializer only. The per-chunk path adds independent
+files, header/CRC validation, gzip and durability overhead that the raw
+whole-tree stream does not pay.
+
+\subsection{Streaming gzip levels and buffers}
+
+600,048~B canonical payloads at 6,000 nodes; every compress+decompress verified
+byte-exact plus input/output CRC32; decompression timing includes CRC checks.
+
+\begin{center}
+\begin{tabular}{rrrrrr}
+\toprule
+Level & Buffer & Compressible ratio & Compressible MB/s & High-entropy ratio & High-entropy MB/s \\
+\midrule
+1 & 1 KiB & 0.1809 & 58.8 & 0.6728 & 40.3 \\
+1 & 16 KiB & 0.1809 & 70.1 & 0.6728 & 32.1 \\
+1 & 64 KiB & 0.1809 & 59.3 & 0.6728 & 34.0 \\
+1 & 256 KiB & 0.1809 & 70.8 & 0.6728 & 35.6 \\
+3 & 64 KiB & 0.1567 & 41.5 & 0.6556 & 26.0 \\
+6 & 1 KiB & 0.1275 & 16.6 & 0.6504 & 12.2 \\
+6 & 64 KiB & 0.1275 & 16.5 & 0.6504 & 14.5 \\
+9 & 1 KiB & 0.1411 & 2.7 & 0.6429 & 2.5 \\
+9 & 64 KiB & 0.1411 & 3.9 & 0.6429 & 3.1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Full 4$\times$4$\times$2 matrix rows are in the raw JSON/log. Decompression
+stayed in roughly 1.6--7.2~ms per 600~KB payload depending on level/buffer/host
+contention. The measured choice keeps \textbf{level 6} as default: it produced
+the best compressible ratio (0.1275, better than level 9's 0.1411 in this zlib
+build) at ~4$\times$ level-9 compression throughput; level 1/3 are faster but
+larger, and buffer size above 16~KiB had little effect, so the 64~KiB default
+is retained. Level is a speed/ratio policy only and never changes format
+compatibility. Algorithm default stays 6; snapshot/compression caps and worker
+bounded budgets remain the memory safety limits.
+
+\subsection{Independent file IO and atomic publication (32 files)}
+
+Each file here is an independent chunk (~150~KB uncompressed, ~19~KB stored at
+those fixture settings); total 689,615 file bytes.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.45\textwidth}Y}
+\toprule
+Measurement & Value (logged run) \\
+\midrule
+\code{publishChunk} full durability (file fsync + rename + dir fsync) & 279.3~ms total, 8.85~ms p50/file, 11.10~ms p95, 2.36~MB/s \\
+\code{publishChunk} without fsync/dir sync (write+rename path) & 13.0~ms total, 0.407~ms p50/file, 0.462~ms p95, 50.5~MB/s \\
+\code{readChunk} (header validate + bounded read + CRC) & 1.63~ms total, 0.048~ms p50/file, 0.067~ms p95, 404.2~MB/s \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The dominant per-file cost on this host is durability fsync (roughly 8--11~ms
+per published file), not compression or POSIX write/read throughput.
+
+\subsection{Bounded pager scaling (48 independent files)}
+
+Save timings include snapshot copy, validation, canonical serialization, gzip
+level 6/64KiB, temp write, fsync, rename and directory fsync; load timings
+include header validation, bounded gzip decode, snapshot validation and polling.
+
+\begin{center}
+\begin{tabular}{rrrrrr}
+\toprule
+Workers & Save wall (ms) & Save chunks/s & Save mean/max active & Load wall (ms) & Load chunks/s \\
+\midrule
+1 & 753.2 & 63.7 & 1.00 / 1 & 63.3 & 758.3 \\
+2 & 450.7 & 106.5 & 1.97 / 2 & 52.6 & 912.3 \\
+4 & 272.4 & 176.2 & 3.89 / 4 & 21.1 & 2275.6 \\
+8 & 167.5 & 286.6 & 7.38 / 8 & 16.3 & 2941.1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Mean queued descriptor count stayed 16.5--26.1 across runs (bounded queue
+32), demonstrating real pipeline backpressure; save scaling is sub-linear
+(1$\to$8 workers gives 4.5$\times$ throughput) because per-file fsync latency
+dominates, while load scaling reaches 3.9$\times$ at 8 workers with small
+single-chunk work. Peak reserved memory scales strictly with active workers and
+stays within the configured budget; actual peak snapshot bytes are tiny compared
+to reservations (for example at 8 workers: 51,904,512~B reserved vs
+1,201,088~B snapshots, 171,743~B stored, 524,288~B compression buffers; load
+peaks: 51,904,512~B reserved, 171,326~B stored, 900,816~B decoded staging),
+confirming conservative reservation-before-allocation and bounded staging. Peak
+open files tracked the active workers (1/2/4/8; 1/1/4/5 for loads) within the
+configured 16. Process peak RSS at end of the benchmark was 42,237,952~B
+(informational; includes all benchmark fixtures and code).
+
+\section{Limitations and deferred phases}
+
+\begin{itemize}
+  \item \textbf{No live residency integration.} The pager operates only on
+  explicit sources/keys and returns completions; it does not evict, page in,
+  attach/detach live octree subtrees, mark live scene edits automatically or
+  rewire \code{LocalScene}/\code{Layer}/\code{World}. \code{markDirty} is an
+  explicit API.
+  \item \textbf{No allocator slab reclamation.} \code{Allocator<T>} block
+  reclamation, payload slab release, \code{ChildBlock}/index semantics and
+  RFC Phase 3 Option A/B work are untouched/deferred. No RAM release claim is
+  made.
+  \item \textbf{No Task 27 pressure/accounting integration.} Pager scratch uses
+  its own explicit bounded reservations and is not registered in
+  \code{MemoryAccounting}/\code{MemoryRegionResidency}, not relabelled
+  authoritative and not routed through reconstructible providers. Phase 4
+  must integrate pressure/admission deliberately.
+  \item \textbf{No GPU/renderer coordination.} No Vulkan/GPU resource
+  destruction, deferred destruction, raymarch-table rebuild, renderer upload
+  or \code{ChunkManager} lifecycle work is part of this implementation; no GPU
+  run was needed.
+  \item \textbf{Durability edge case.} If directory \code{fsync} fails after
+  the atomic rename, the new final file is complete/valid (CRC/header verified)
+  but durability is reported failed and the ledger is not advanced; the previous
+  file has already been replaced by POSIX \code{rename}. Applications requiring
+  rollback across directory-sync failure would need a backup/link strategy.
+  CRC32 is accidental-corruption detection, not a security digest. Assumes local
+  POSIX filesystems honouring file/directory fsync and atomic rename.
+  \item \textbf{Native snapshot validation cost.} Native SDFCMP01 snapshots
+  validate through \code{SdfCompressedSerializer::deserialize} (structural/
+  bounds/cycle validation) while keeping exact original bytes; no re-encode or
+  gzip occurs, but validation allocates a temporary decoded document bounded
+  by the configured native payload cap.
+  \item \textbf{Chunk-cell scope.} Capture resolves cells aligned with the
+  existing \code{Octree::isChunkNode} chunk semantics and manifest lattice; a
+  root/lattice mismatch or absent subtree is rejected rather than fabricating
+  empty data. Explicit empty octree snapshots are supported by the codec/snapshot
+  validation for the container contract.
+  \item \textbf{Test harness notes.} Existing CPU scripts repaired only in
+  compile source lists as documented; \code{test_virtual_sdf_octree.sh} remains
+  blocked by its pre-existing shader-size guard (flat 610,780~B $>$ 600,000~B),
+  unrelated to storage. No existing expected result was altered. Shared host
+  contention made benchmark timings variable; repeat the benchmark command on
+  an otherwise idle host for comparative tuning.
+\end{itemize}
+
+\section{Next recommended task}
+
+Proceed to \textbf{Task 03 / Phase 3: allocator slab reclamation Option A}
+(stable block slots, per-block live counts/bitmaps, free fully empty slabs,
+payload pool slab release, Task 27 accounting/RSS verification and index-safety
+tests) before Phase 4 persistence-aware lifecycle/Task 27 integration and
+Phase 5 renderer/GPU coordination. The Phases 1--2 CPU contract in this task is
+the storage foundation those phases should build on.
+
+\end{document}

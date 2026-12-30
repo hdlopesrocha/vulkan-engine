@@ -18,6 +18,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `staging-ring.tex` | Staging ring, upload recording, barriers and device-local publication. | 5 |
 | `pipeline-lifecycle.tex` | Canonical pipeline description -> registry -> async compiler -> mailbox -> adoption. | 6 |
 | `octree-cell.tex` | Corner samples, adaptive child classes and 96-byte node record. | 9 |
+| `octree-chunk-residency.tex` | Native chunk key/manifest/store, bounded save/load worker pipelines, codecs and atomic publication. | 9 |
 | `raymarch-step.tex` | Root interval descent, Lipschitz sphere step, hit acceptance/refinement. | 10 |
 | `displacement-csg.tex` | Height/SurfaceShift offset and procedural CSG shell composition. | 11 |
 | `visibility-accumulation.tex` | Layered opacity accumulation and 8-byte visibility map. | 12 |

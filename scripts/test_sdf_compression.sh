@@ -12,6 +12,20 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/octree/compression/*.cpp \
     src/geometry/octree/compression/gpu_types/*.cpp \
     src/geometry/sdf/core/SDF.cpp \
+    src/core/memory/MemoryCategory.cpp \
+    src/core/memory/MemorySubsystem.cpp \
+    src/core/memory/MemoryRegionId.cpp \
+    src/core/memory/MemoryPressureLevel.cpp \
+    src/core/memory/MemoryAllocationOutcome.cpp \
+    src/core/memory/MemoryRequestPriority.cpp \
+    src/core/memory/HostMemoryInfo.cpp \
+    src/core/memory/MemoryBudgetConfig.cpp \
+    src/core/memory/MemoryAccounting.cpp \
+    src/core/memory/MemoryReservation.cpp \
+    src/core/memory/GpuMemoryAccounting.cpp \
+    src/core/memory/MemoryRegionResidency.cpp \
+    src/core/memory/MemoryBudgetController.cpp \
+    src/core/memory/MemoryDiagnostics.cpp \
     src/geometry/octree/Octree.cpp \
     src/geometry/octree/OctreeAllocator.cpp \
     src/geometry/octree/ChildBlock.cpp \

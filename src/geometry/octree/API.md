@@ -1,6 +1,6 @@
 # `src/geometry/octree/` API
 
-The octree world representation and its CPU build machinery: node storage, SDF apply, simplification, threaded traversal, the offline topology walk and binary serialization.
+The octree world representation and its CPU build machinery: node storage, SDF apply, simplification, threaded traversal, the offline topology walk and binary serialization. The nested `residency/` module owns native chunk persistence and the bounded parallel pager; its signature-level API is in [`residency/API.md`](residency/API.md).
 
 ## Classes
 
@@ -226,3 +226,15 @@ serialization and GPU table packing. The original octree and 96-byte raymarch
 node table remain the authoritative fallback; full GPU traversal dispatch of
 compressed templates is not yet enabled (see
 `docs/advanced_sdf_compression.tex`).
+
+## Native chunk residency subsystem (`residency/`)
+
+Phases 1--2 of disk-backed chunk residency live in `residency/` with their own
+[README](residency/README.md) and [API](residency/API.md):
+`ChunkKey`, `ChunkStoreManifest`/`ChunkStore`, `ChunkFileHeader`,
+`ChunkSnapshot`/`ChunkSnapshotBuilder`, `ChunkCodec` (`OCTREE_GZIP` canonical
+pre-order records + gzip, `SDFCMP01_NATIVE` exact bytes), `ChunkSource` and the
+bounded parallel `ChunkPager` (independent save/load worker pools, priority
+descriptor queues, coalescing, revision ledger, atomic publication and
+diagnostics). No live page-out/page-in, allocator slab reclamation, renderer/GPU
+integration or `ChunkManager` change is part of this module yet.

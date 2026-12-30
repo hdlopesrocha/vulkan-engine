@@ -260,6 +260,115 @@ blocks. Serialization preserves SDF corner samples and material state, not
 renderer GPU resources; each consumer re-derives its own GPU tables or mesh
 pools after load.
 
+\section{Native chunk storage and bounded parallel pager}
+
+Phases 1--2 of disk-backed octree chunk residency live in the Vulkan-free
+\fpath{src/geometry/octree/residency/} module. They implement CPU storage and a
+bounded parallel pager without enabling live page-out/page-in, allocator slab
+reclamation, renderer/GPU coordination or any \code{LocalScene}/
+\code{ChunkManager} lifecycle change. The module is independent of the legacy
+\code{SCNBNNDL1} V1--V9 bundle and \code{OctreeNodeFile} formats, which remain
+byte-compatible and unchanged.
+
+\input{figures/tikz/octree-chunk-residency}
+
+\paragraph{Stable identity and manifest.} A \code{ChunkKey} is a pure integer
+value (world identity hash, stable layer id, signed integer lattice
+coordinates and chunk hierarchy level); no pointer, allocator index, wall-clock
+value or float filename enters durable identity. \code{ChunkStoreManifest}
+(\code{VKCHMN01}, schema/implementation version 1 with CRC32 and bounded parsing)
+defines the canonical spatial lattice (origin, base chunk cell size,
+\code{FixedChunkCell} or dyadic hierarchy policy up to level 12), root cube
+metadata, default payload policy and a unique layer table. Manifest publication
+uses a unique temp file, file fsync, atomic rename and parent-directory fsync;
+chunk saves never rewrite the manifest.
+
+\paragraph{Independent files and container validation.} Each chunk lives in its
+own deterministic integer-derived path
+\code{<root>/v1/layers/<layerId>/<shard>/l<level>_<gx>_<gy>_<gz>.chk}. The
+fixed 136-byte \code{ChunkFileHeader} is written and parsed field by field in
+little endian: magic, container version, header size, flags, explicit payload
+kind, payload version, layer/coords, exact cube bounds, world identity hash,
+revision, node count, uncompressed/stored sizes, codec/flags, payload CRC32,
+header CRC32 (computed with its own field zeroed) and zero reserved words.
+Header structure, flags, codec/kind combinations, size overflow and CRC are
+validated before payload allocation; load also validates identity against the
+manifest lattice, declared caps, exact actual file length and payload CRC32.
+
+\paragraph{Native codecs.} \code{OCTREE\_GZIP} stores a canonical 48-byte
+payload preamble followed by fixed 96-byte records with
+\code{OctreeNodeSerialized} field semantics, child links encoded as local
+canonical pre-order indices (0 absent, root at 0) and an explicit aligned
+\code{u32} node-version table (retaining \code{OctreeNode::version}, which the
+legacy packed record omits). Opposite corner SDF, UV and HSV values are kept as
+raw IEEE-754 bits; signed zero and NaN payloads are not normalized by the codec.
+Standard gzip (\code{16 + MAX\_WBITS}) is streamed with independent per-call
+zlib contexts, configurable level (default 6, selected after measuring 1/3/6/9)
+and buffer size (default 64 KiB), with output capped by stored/uncompressed
+limits and node-count caps checked before inflation. \code{SDFCMP01\_NATIVE}
+store exact \code{SdfCompressedSerializer} bytes verbatim with codec none --
+never gzip-wrapped, decoded/re-encoded, transcoded or passed through
+\code{SdfCompressionEngine::compress}. Snapshot/load validation uses the native
+serializer's structural/cyclic/bounds validation directly and preserves v1/v2
+byte compatibility.
+
+\paragraph{Detached capture and bounded pager.} \code{ChunkSnapshot} owns only
+detached records/bytes; validation rejects cycles, duplicate/unreachable/out-of-
+range local child links, non-canonical pre-order, misaligned version metadata,
+invalid bounds and malformed native documents. \code{ChunkSnapshotBuilder}
+takes \code{Octree::treeMutex} shared only while resolving the target chunk cell
+through root-cube octant descent (anchored to \code{Octree::isChunkNode}) and
+copying the complete subtree into pre-order records; the lock is released before
+encode/compress/IO and no \code{OctreeNode*} or \code{ChildBlock*} escapes into a
+job. \code{ChunkSource} keeps a \code{shared\_ptr<Octree>} owner alive and also
+supports native SDFCMP01 and immutable snapshot sources.
+
+\code{ChunkPager} runs independent bounded save and load worker pools (default
+2 each) over bounded priority descriptor queues (default 32 each). Duplicate
+save/load requests for a key coalesce onto one job and one completion listing
+all request ids; at most one active job per key/direction exists, and a newer
+save requested while an older save is active becomes a trailing queued job. An
+explicit per-key ledger tracks current/persisted revisions, save/load states,
+in-flight/queued metadata, file metadata, errors and counters. \code{markDirty}
+increments the revision; \code{persistedRevision} advances only after durable
+publish and never regresses; stale completions never clean a newer revision;
+a load whose persisted revision is older than the local dirty current revision
+is rejected with \code{LoadStale} without touching the file.
+
+Save workers validate, serialize/compress, write a unique same-directory
+\code{O\_EXCL} temp file with checked writes, fsync/close check, run a revision
+guard rejecting older publications, atomically rename and fsync the parent
+directory; any pre-rename failure removes the temp file and leaves the previous
+file intact. Load workers validate the header/file size before allocating
+payload memory, bounded-decompress/decode and return a detached snapshot.
+Configurable fixed per-job byte reservations
+(\code{maxSnapshot + maxUncompressed + maxStored + 2*buffer + overhead}) are
+charged against save/load scratch budgets before large allocations; queued work
+waits when budgets are full, and queue capacity rejects excess submissions with
+\code{QueueFull}. Open-file permits, bounded completion notice queues and
+completion-handoff load staging reservations keep trickle memory bounded.
+Cancellation removes queued waiters/descriptors or flags active jobs to abort at
+phase boundaries without partial publication; \code{stop()} cancels queued work,
+joins workers, discards undrained handoffs and releases reservations/source
+owners before destruction.
+
+\paragraph{Measured scope and verification.} The CPU acceptance suite
+(\fpath{scripts/test_disk_backed_chunk_residency.sh}, 537 checks, 0 failures)
+covers exact real/synthetic octree round-trips and all bit patterns, malformed
+topology/header/CRC/caps/truncation rejection, SDFCMP01 v1/v2 verbatim bytes,
+atomic fault injection at create/partial-write/fsync/close/rename/dir-sync,
+duplicate coalescing, worker-count determinism, priority, concurrent edits and
+stale revisions, queued/active cancellation, byte-budget and completion-handoff
+backpressure, repeated save/load cycles without fd/temp leaks, store reopen and
+real shared-owner octree capture/load. The reproducible CPU benchmark
+(\fpath{scripts/bench_disk_backed_chunk_residency.sh}) records snapshot
+extraction/lock holds, canonical serialization, gzip level/buffer matrix,
+independent file publication/read latency, save/load worker scaling 1/2/4/8 with
+utilization/queue/memory diagnostics and a whole-tree \code{OctreeFile}
+baseline under \fpath{logs/disk-backed-chunk-residency/}; exact measurements and
+limitations are in \fpath{docs/reports/disk_backed_chunk_residency_implementation.tex}
+and the contract in \fpath{docs/specs/disk_backed_chunk_residency.md}.
+
 \section{The flattened raymarch table}
 
 \subsection{Layer eligibility and surface-only nodes}

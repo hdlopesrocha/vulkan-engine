@@ -1,0 +1,58 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=ink!45, rounded corners=1.5pt, align=center,
+              inner sep=3pt, minimum height=8mm},
+  exist/.style={box, fill=blue!6},
+  prop/.style={box, fill=orange!9},
+  store/.style={box, fill=green!7},
+  arr/.style={-{Latex[length=2mm]}, thick},
+  darr/.style={-{Latex[length=2mm]}, thick, dashed}
+]
+  % Identity and manifest
+  \node[prop] (key) at (0,2.3) {\textbf{ChunkKey}\\worldIdHash, layerId\\gridX/Y/Z, chunkLevel};
+  \node[prop] (manifest) at (0,0.0) {\textbf{Manifest} \texttt{VKCHMN01}\\lattice origin/cell size\\hierarchy policy + layer table};
+  \node[store] (store) at (3.4,0.0) {\textbf{ChunkStore}\\v1/layers/.../l0\_x\_y\_z.chk\\136 B header + CRC};
+  \draw[arr] (key) -- node[right]{bounds derived from lattice} (manifest);
+  \draw[arr] (manifest) -- (store);
+
+  % Pager queues
+  \node[prop] (queues) at (7.2,2.3) {\textbf{ChunkPager}\\bounded save/load descriptors\\priority + per-key coalescing};
+  \node[prop] (ledger) at (7.2,0.0) {\textbf{Revision ledger}\\current / persisted rev\\save/load states, errors};
+
+  % Save worker
+  \node[exist] (tree) at (11.2,4.0) {\textbf{Octree}\\shared\_ptr owner\\\texttt{treeMutex}};
+  \node[prop] (save) at (11.2,2.3) {\textbf{Save worker} (\textit{Ws})\\shared-lock copy\\detached snapshot};
+  \node[prop] (codec) at (11.2,0.0) {\textbf{ChunkCodec}\\canonical octree + gzip\\or native SDFCMP01};
+  \node[store] (file) at (11.2,-2.0) {\textbf{atomic file publish}\\temp O\_EXCL $\to$ write/CRC\\fsync $\to$ guard $\to$ rename\\$\to$ dir fsync};
+
+  % Load worker
+  \node[prop] (load) at (3.4,-2.7) {\textbf{Load worker} (\textit{Wl})\\header validate before alloc\\bounded inflate/decode};
+  \node[prop] (snap) at (0,-2.7) {\textbf{Detached snapshot}\\exact bits/topology/versions\\or exact SDFCMP01 bytes};
+
+  \draw[arr] (queues) -- (save);
+  \draw[darr] (save) -- (tree);
+  \draw[arr] (save) -- (codec);
+  \draw[arr] (codec) -- (file);
+  \draw[arr] (file) -- (store);
+  \draw[arr] (store) -- (load);
+  \draw[arr] (load) -- (snap);
+  \draw[darr] (queues) -- (ledger);
+  \draw[darr] (ledger) -- (save);
+  \draw[darr] (file) -- node[above right,font=\tiny]{revision guard} (ledger);
+  \draw[darr] (load) -- (ledger);
+
+  \node[note, align=center] at (7.2,-3.4)
+    {Save lock is held only for the detached copy; compression, checksums and file IO run after release.\\
+     Transient snapshot/staging/compression memory is reserved per active worker; duplicate requests share one job.};
+\end{tikzpicture}
+\caption{Native chunk storage and bounded parallel pager (Phases 1--2). Stable
+integer keys map through the manifest lattice to independent chunk files. Save
+workers capture a detached snapshot under the octree shared lock, release it, and
+publish a validated gzip octree or verbatim native SDFCMP01 payload through a
+unique temp file, revision guard and atomic rename; load workers validate the
+fixed header/file length before bounded decode. No live eviction or renderer
+integration is part of this layer.}
+\label{fig:octree-chunk-residency}
+\end{figure}
