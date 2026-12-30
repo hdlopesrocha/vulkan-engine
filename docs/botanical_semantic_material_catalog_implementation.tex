@@ -1,0 +1,385 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\providecommand{\code}[1]{\texttt{\detokenize{#1}}}
+\providecommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Botanical Semantic Material Catalog and CPU Resolution:\\
+Step 1 Implementation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\section{Scope and result}
+\label{sec:scope}
+
+This report records Step~1 only of the botanical tree material identity work:
+the Vulkan-free CPU semantic material vocabulary, six-slot binding metadata,
+deterministic resolver and standalone contract tests. No runtime stamping,
+tree document format, cache, asset, scene, shader, foliage, growth or existing
+material-catalogue code was changed. The existing seven botanical bark/wood
+profiles and all existing tree assets remain untouched.
+
+The implementation adds these files:
+
+\begin{itemize}[nosep]
+  \item \fpath{src/world/botanical/BotanicalMaterialMode.hpp/.cpp}:
+        explicit \code{BotanicalMaterialMode} enum
+        (\code{Procedural}, \code{LegacyImage}, \code{Count}) with stable keys
+        \code{procedural}/\code{legacy-image}.
+  \item \fpath{src/world/botanical/BotanicalMaterialResolution.hpp}: plain
+        resolution record with \code{semanticId}, explicit \code{mode},
+        \code{base}, \code{brush}, \code{profileSpeciesId},
+        \code{fallbackReason}, \code{unavailableReason}, \code{available} and
+        \code{resolved()}.
+  \item \fpath{src/world/botanical/BotanicalMaterialBinding.hpp/.cpp}: the six
+        organ slots \code{trunkBark}, \code{branchBark}, \code{rootBark},
+        \code{exposedRoot}, \code{deadwood}, \code{detailWood}; identity
+        strings only, with \code{empty()}, \code{validate()} and equality.
+  \item \fpath{src/world/botanical/BotanicalMaterialCatalog.hpp/.cpp}:
+        immutable catalog mapping all 30 \code{TreeSpeciesId} values to explicit
+        Latin-hyphen slugs, canonical organ keys, default bindings and
+        deterministic resolution over the existing refs.
+  \item \fpath{src/world/botanical/BotanicalProceduralBase.hpp/.cpp} and
+        \fpath{src/world/botanical/BotanicalLegacyImageLayer.hpp/.cpp}: two
+        distinct strongly typed index domains so accidental interchange is not
+        possible.
+  \item \fpath{tests/botanical_material_catalog_test.cpp} and
+        \fpath{scripts/test_botanical_material_catalog.sh}: standalone CPU
+        contract tests and runner.
+\end{itemize}
+
+\section{Verified source domains}
+\label{sec:domains}
+
+Before coding, the current source was inspected rather than copying the
+preceding specification's single-index assumption:
+
+\begin{itemize}[nosep]
+  \item \textbf{Procedural catalogue:}
+        \fpath{src/geometry/procedural/ProceduralTextureCatalog.hpp/.cpp}
+        defines \code{kProceduralTextureBaseCount = 113} and
+        \code{proceduralTextureInfo(base)} with family/subtype from
+        \code{assets/materials/scene.vkprocedural}. Relevant Bark/Wood entries
+        are 11 \code{Bark_001}, 26 \code{Bark_003}, 27 \code{Bark_004},
+        28 \code{Bark_005}, 29 \code{Bark_006}, 30 \code{Bark_006_Grey},
+        31 \code{Bark_Pine_003}, 32 \code{Wood_015}, 33 \code{Bark_Pine_002},
+        34 \code{Bark_Pine_001} and 38 \code{Wood_007}.
+  \item \textbf{Loaded-image catalogue:}
+        \fpath{src/geometry/materials/SceneMaterialTable.hpp/.cpp} loads
+        \fpath{assets/materials/scene.vktextures} through
+        \code{TextureSetDocument}; the current file has 113 ordered source
+        packs. Layer 28 is \code{Bark_005}, 29 \code{Bark_006}, 30
+        \code{Bark_006_Grey}, 31 \code{Bark_Pine_003}, 32 \code{Wood_015}
+        and 33 \code{Bark_Pine_002}. The loaded-image READMEs identify
+        \code{Bark_005} as ``Red peeling eucalyptus bark'' and
+        \code{Bark_006_Grey} as ``Grey cork-oak bark with knobbly cork
+        plates''; \code{Wood_015} is generic ``Weathered grey-brown wood with
+        vertical fissures''. \code{BotanicalLegacyImageLayer} loads and
+        validates against this actual \code{.vktextures} catalogue, not
+        \code{kProceduralTextureBaseCount}.
+  \item \textbf{Brush encoding:}
+        \fpath{src/core/types/BrushIndex.hpp} sets bit~31
+        (\code{kProceduralBrushBit = 0x80000000}) through
+        \code{makeProceduralBrush(base)}; legacy brushes keep the MSB clear
+        and use the raw base.
+  \item \textbf{Existing botanical profiles:}
+        \fpath{src/world/botanical/BotanicalBarkCatalog.cpp} still exposes
+        exactly seven profiles with bases: \code{quercus-suber} 30,
+        \code{quercus-ilex} 29, \code{olea-europaea} 27,
+        \code{pinus-pinaster} 31, \code{pinus-pinea} 33,
+        \code{arbutus-unedo} 28, \code{erica-arborea} 26; each has a matching
+        wood profile resolved at procedural base 32.
+  \item \textbf{Registry raw values and shader dispatch:}
+        \fpath{src/world/trees/species/TreeSpeciesRegistry.cpp} currently
+        stores raw bark bases 30 (cork), 30 (holm), 30 (olive), 31 (maritime
+        pine), 31 (stone pine), 28 (eucalyptus), 30 (beech), 30 (willow).
+        \fpath{shaders/includes/procedural/materials/bark/Category.glsl} maps
+        base~26 to \code{Bark_003}, 27 to \code{Bark_004}, 28 to
+        \code{Bark_005}, 29 to \code{Bark_006}, 30 to \code{Bark_006_Grey},
+        31 to \code{Bark_Pine_003}, 33 to \code{Bark_Pine_002}, 34 to
+        \code{Bark_Pine_001} and 11 to \code{Bark_001};
+        \fpath{shaders/includes/botanical/BotanicalBark.glsl} assigns the
+        species filters 27 olive, 28 Arbutus, 29 holm oak, 30 cork oak,
+        31 maritime pine and 33 stone pine. Wood base~32 selects
+        \code{Wood_015}. The resolver deliberately ignores the registry's raw
+        index collisions and uses the botanical profiles for the seven
+        implemented species.
+\end{itemize}
+
+\section{Implemented API and invariants}
+\label{sec:api}
+
+\paragraph{Semantic grammar.}
+Canonical keys are \code{organ.species-slug} with organ in
+\code{bark}, \code{root-bark} or \code{wood}, and an explicit Latin slug for
+every one of the 30 \code{TreeSpeciesId} values (for example
+\code{quercus-suber}, \code{quercus-ilex}, \code{olea-europaea},
+\code{pinus-pinaster}, \code{pinus-pinea}, \code{eucalyptus-globulus},
+\code{fagus-sylvatica}, \code{salix-alba}). Slugs are an explicit lookup
+table, not derived from enum ordinals or runtime string rewriting. Empty
+segments, uppercase, whitespace, unknown organs, unknown species, digit-only
+keys and unregistered \code{.variant} suffixes are rejected.
+\code{BotanicalMaterialCatalog::canonicalOrganKey}, \code{isCanonicalId},
+\code{speciesSlug} and \code{speciesForSlug} expose this vocabulary.
+
+\paragraph{Default six-slot bindings.}
+For every species, \code{defaultBinding(id)} returns:
+\code{trunkBark = branchBark = bark.<slug>},
+\code{rootBark = root-bark.<slug>}, and
+\code{exposedRoot = deadwood = detailWood = wood.<slug>}.
+Bindings carry only strings; no brush integers are stored in them.
+\code{validateBinding} accepts either an entirely empty legacy-compatible
+binding or all six populated slots with canonical keys matching each slot's
+organ prefix, and rejects partial or unknown keys.
+
+\paragraph{Resolution domains and brush encoding.}
+\code{BotanicalMaterialCatalog::resolve(id, out, error)} returns \code{false}
+with an error for unknown/invalid semantic identity (unknown species,
+invalid organ, malformed key), and \code{true} for a known key. A known key
+is either resolved or explicitly known-but-unavailable:
+\begin{itemize}[nosep]
+  \item \code{Procedural}: \code{mode = Procedural}, \code{base} validated
+        through \code{BotanicalProceduralBase::fromIndex} against the
+        procedural catalogue, family must be \code{Bark} for bark/root-bark
+        or \code{Wood} for wood, base must match the selected profile,
+        \code{brush = makeProceduralBrush(base)} and
+        \code{profileSpeciesId = slug}; no fallback reason.
+  \item \code{LegacyImage}: \code{mode = LegacyImage}, \code{base} validated
+        through \code{BotanicalLegacyImageLayer::fromIndex} against the actual
+        loaded-image \code{.vktextures} catalogue, pack family must match the
+        organ and the verified fallback entry must match its expected pack
+        name; \code{brush = base} with MSB clear and a non-empty
+        \code{fallbackReason}; no profile id.
+  \item \textbf{Known-but-unavailable}: \code{available = false},
+        \code{mode = Count}, \code{base = -1}, \code{brush = -1},
+        \code{profileSpeciesId} and \code{fallbackReason} empty,
+        \code{unavailableReason} non-empty; no index is invented.
+\end{itemize}
+\code{validateResolution} rejects inconsistent or tampered records,
+including procedural/legacy brush MSB mismatches, wrong catalogue families,
+out-of-range bases, unavailable records with a base, and records that do not
+match deterministic re-resolution.
+
+\paragraph{Catalog validation.}
+\code{validateAll} verifies seven-profile preservation, species/slug
+uniqueness for all 30 IDs, all default bindings, all 90 canonical organ keys
+(30 species $\times$ 3 organ namespaces), deterministic repeated resolution
+and explicit unavailable handling. Domain validators
+\code{validateProceduralBaseForOrgan} and
+\code{validateLegacyImageLayerForOrgan} expose family checks for tests and
+future callers. \code{verifiedLegacyFallbackBase(species, organ)} returns
+only explicitly verified fallback bases or \code{-1}; it never derives
+values arithmetically from the registry.
+
+\section{Eight requested species and verified fallback decisions}
+\label{sec:eight}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Implemented resolutions for the eight requested species. ``Registry
+raw'' is reported for discrepancy evidence only; it is not used by the
+resolver. Brush values are shown as MSB-set procedural
+\code{makeProceduralBrush(base)} or raw legacy layer with MSB clear.}
+\label{tab:eight}
+\begin{tabularx}{\textwidth}{L{2.6cm}L{1.25cm}Y Y}
+\toprule
+Species / Latin slug & Registry raw & Bark / root-bark resolution & Wood resolution \\
+\midrule
+\emph{Quercus suber} / \fpath{quercus-suber} & 30 &
+Procedural 30, profile \fpath{quercus-suber}, brush proc(30) &
+Procedural 32, profile \fpath{quercus-suber}, brush proc(32) \\
+\emph{Quercus ilex} / \fpath{quercus-ilex} & 30 &
+Procedural 29, profile \fpath{quercus-ilex}, brush proc(29) &
+Procedural 32, profile \fpath{quercus-ilex}, brush proc(32) \\
+\emph{Olea europaea} / \fpath{olea-europaea} & 30 &
+Procedural 27, profile \fpath{olea-europaea}, brush proc(27) &
+Procedural 32, profile \fpath{olea-europaea}, brush proc(32) \\
+\emph{Pinus pinaster} / \fpath{pinus-pinaster} & 31 &
+Procedural 31, profile \fpath{pinus-pinaster}, brush proc(31) &
+Procedural 32, profile \fpath{pinus-pinaster}, brush proc(32) \\
+\emph{Pinus pinea} / \fpath{pinus-pinea} & 31 &
+Procedural 33, profile \fpath{pinus-pinea}, brush proc(33) &
+Procedural 32, profile \fpath{pinus-pinea}, brush proc(32) \\
+\emph{Eucalyptus globulus} / \fpath{eucalyptus-globulus} & 28 &
+LegacyImage 28 (\fpath{Bark_005}, verified red peeling eucalyptus bark),
+brush 28 MSB clear, reason \fpath{missing-botanical-profile} &
+LegacyImage 32 (\fpath{Wood_015}, generic weathered wood), brush 32 MSB
+clear, reason \fpath{missing-wood-profile} \\
+\emph{Fagus sylvatica} / \fpath{fagus-sylvatica} & 30 &
+Known-but-unavailable: base/brush $-1$, no fake fallback; reason
+\fpath{missing-botanical-profile;} \fpath{no-verified-legacy-bark-fallback} &
+LegacyImage 32 (\fpath{Wood_015}), brush 32 MSB clear, reason
+\fpath{missing-wood-profile} \\
+\emph{Salix alba} / \fpath{salix-alba} & 30 &
+Known-but-unavailable: base/brush $-1$, no fake fallback; reason
+\fpath{missing-botanical-profile;} \fpath{no-verified-legacy-bark-fallback} &
+LegacyImage 32 (\fpath{Wood_015}), brush 32 MSB clear, reason
+\fpath{missing-wood-profile} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Why layer 30 is not used for beech or willow.}
+The registry's raw value 30 happens to be shared by cork, holm, olive,
+eucalyptus, beech and willow, but loaded-image layer 30 is
+\code{Bark_006_Grey}, explicitly documented as grey cork-oak bark and painted
+on the cork-oak family. It is a species-specific material, not a generic
+fallback. No other loaded bark pack has a verified identity and suitability
+for smooth grey beech or white willow; the generic-looking packs
+(\code{Bark_001}, \code{Bark_003}, \code{Bark_004}) are not claimed as
+truthful substitutes. Those keys are therefore explicitly unavailable rather
+than silently mapped to cork, Arbutus or another species. Eucalyptus is
+different: loaded layer 28 is \code{Bark_005}, whose own material definition
+states red peeling eucalyptus bark; it is verified as a species-matching
+legacy image fallback with MSB clear. Procedural base 28 remains the Arbutus
+profile and is never selected for eucalyptus bark. \code{Wood_015} at loaded
+layer 32 is generic weathered wood, not species-specific, and is the explicit
+wood fallback for the 23 species without a wood profile.
+
+\paragraph{Counts across all 30 species.}
+There are 90 canonical keys (30 species $\times$ bark, root-bark, wood). The
+resolver produces 21 procedural resolutions (14 bark/root-bark for the seven
+profiles plus 7 wood), 25 verified legacy-image resolutions (2 eucalyptus
+bark/root-bark plus 23 generic-wood backups), and 44 known-but-unavailable
+bark/root-bark entries. All 60 bark/root-bark keys are accounted for; all 30
+wood keys resolve through either procedural base 32 (7) or verified legacy
+\code{Wood_015} (23).
+
+\section{Discrepancies against the earlier specification}
+\label{sec:discrepancies}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Single \code{base} domain corrected.} The specification used
+        one integer for procedural bases and loaded-image layers. Step~1 now
+        has separate \code{BotanicalProceduralBase} and
+        \code{BotanicalLegacyImageLayer} types validated against their own
+        catalogues; \code{BotanicalMaterialMode} is explicit and never
+        inferred from integer sign/MSB.
+  \item \textbf{\code{base} range corrected.} The specification stated
+        \code{base} is always in the procedural catalogue range. Loaded-image
+        resolutions are now validated against the actual loaded
+        \code{scene.vktextures} catalogue, and unavailable resolutions carry
+        $-1$ with no brush.
+  \item \textbf{Eucalyptus layer 28 identity corrected.} The earlier audit
+        correctly notes that procedural base 28 is an Arbutus recipe, but the
+        loaded-image layer 28 (\code{Bark_005}) is explicitly red peeling
+        eucalyptus bark. It is therefore a verified species-matching legacy
+        fallback, not a generic or Arbutus substitute, and still must keep the
+        procedural MSB clear.
+  \item \textbf{Cork fallback for beech/willow rejected.} The earlier mapping
+        proposed legacy layer 30 for \emph{Fagus sylvatica} and \emph{Salix
+        alba}. Layer 30 is species-specific cork-oak bark, so this
+        implementation makes those bark/root-bark keys known-but-unavailable
+        with an explicit reason rather than disguising cork as beech/willow.
+  \item \textbf{Unknown versus known-but-unavailable separated.} Invalid or
+        unknown semantic identity returns \code{false} with an error. A known
+        species whose profile is not implemented returns \code{true} with an
+        explicit unavailable record (no invented index), which the
+        specification's single \code{resolved()} boolean did not represent.
+  \item \textbf{Registry-derived fallback helper replaced.} The proposed
+        \code{legacyFallbackBase} derived from registry values is replaced by
+        \code{verifiedLegacyFallbackBase}, which only returns explicit
+        verified table entries and never uses raw registry collisions.
+  \item \textbf{Reason fields clarified.} \code{fallbackReason} is used only
+        for resolved verified legacy fallbacks (\code{missing-botanical-profile}
+        or \code{missing-wood-profile}); procedural resolutions leave it empty;
+        known-but-unavailable records use \code{unavailableReason}.
+\end{enumerate}
+
+\section{Tests and verification}
+\label{sec:tests}
+
+All verification was CPU-only; no GPU, Vulkan device, window, scene, asset
+regeneration or runtime stamping was run.
+
+\begin{itemize}[nosep]
+  \item \code{scripts/test_botanical_material_catalog.sh}: builds with
+        \code{g++ -std=c++23 -O2 -Wall -Wextra} and passes
+        \textbf{4210 checks, 0 failures}; log:
+        \fpath{logs/botanical-material-catalog/test.log}. Coverage includes
+        semantic key grammar/canonical naming/uniqueness, all 30 species
+        default bindings, all six organ slots populated or explicitly
+        unavailable, exact eight-species resolutions, separate procedural
+        versus loaded-image index validation, procedural/legacy brush MSB
+        encoding, legacy MSB-clear checks, unavailable profiles without
+        invented indices, rejection of unknown species/keys/organs/indices/
+        catalogue families, deterministic repeats, explicit fallback reasons,
+        equal-integer cross-domain non-interchangeability (including
+        \code{static_assert}s on the strongly typed index types), and
+        preservation of the seven existing botanical profiles.
+  \item \code{scripts/test_botanical_bark_wood.sh}: passes
+        \textbf{3208 checks, 0 failures} (existing seven-profile botanical
+        bark/wood regression).
+  \item \code{scripts/test_botanical_core.sh}: passes \textbf{228 checks,
+        0 failures} (existing botanical species/layer core regression).
+  \item \code{PROCEDURAL_SKIP_GPU=1 scripts/test_procedural_materials.sh}:
+        passes procedural texture CPU test (\textbf{2534 checks, 0 failures})
+        and procedural displacement CPU test (\textbf{2056 checks,
+        0 failures}), confirming the procedural catalogue regression.
+  \item Direct warning check:
+        \code{g++ -std=c++23 -Wall -Wextra -Wshadow -Werror -I. -Ithird_party
+        -fsyntax-only} on all new source and test files succeeded with no
+        warnings.
+\end{itemize}
+
+\paragraph{Concurrent-worktree note.}
+An attempt to run \fpath{scripts/test_tree_botanical_library.sh} failed at
+link time because the concurrently modified shared worktree's octree now
+references \code{MemoryBudgetController}/\code{MemoryAccounting} symbols not
+present in that pre-existing standalone runner. No tree/octree/build-runner
+files were touched by this task; the failure is unrelated to the new material
+catalog files.
+
+\section{Remaining limitations}
+\label{sec:limitations}
+
+\begin{itemize}[nosep]
+  \item Only the seven pre-existing botanical bark/wood profiles resolve
+        procedurally. Eucalyptus, beech, willow and other missing species remain
+        genuinely missing procedural profiles; this task intentionally does
+        not create fake profiles.
+  \item Bark/root-bark for 22 of the 30 species (including beech and willow)
+        are explicitly unavailable until suitable procedural profiles or
+        verified generic bark materials are authored. Callers must surface or
+        handle this state rather than assuming every semantic key has a brush.
+  \item Eucalyptus bark/root-bark and all 23 missing wood profiles rely on
+        verified legacy image layers with MSB clear; runtime wiring, document
+        v3 serialization, cache separation and live stamping are Step~2+
+        work and were not changed.
+  \item Existing repository documentation tables were deliberately not edited
+        in this step (the task allowed only this new implementation report).
+        The new catalog types are not yet listed in the existing botanical
+        README/API; that can be added when Step~2 wires consumers.
+  \item The catalog reads the current \code{assets/materials/scene.vktextures}
+        file for loaded-layer validation; if the asset is missing or reordered,
+        validation fails rather than silently substituting indices.
+\end{itemize}
+
+\end{document}
