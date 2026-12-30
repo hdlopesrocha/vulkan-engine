@@ -15,11 +15,37 @@
 #include <unordered_map>
 #include <utility>
 
+#include "src/core/memory/MemoryAccounting.hpp"
+#include "src/core/memory/MemoryAdmissionResult.hpp"
+#include "src/core/memory/MemoryAllocationRequest.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 #include "src/geometry/octree/residency/ChunkCodec.hpp"
 #include "src/geometry/octree/residency/ChunkFileHeader.hpp"
 #include "src/geometry/octree/residency/ChunkSnapshotBuilder.hpp"
 
 struct ChunkPager::Impl {
+    struct ScratchCharge {
+        MemoryBudgetController* controller = nullptr;
+        MemorySubsystem subsystem = MemorySubsystem::Streaming;
+        MemoryRegionId region = kMemoryRegionGlobal;
+        std::uint64_t bytes = 0;
+        bool charged = false;
+        ~ScratchCharge() { release(); }
+        ScratchCharge() = default;
+        ScratchCharge(const ScratchCharge&) = delete;
+        ScratchCharge& operator=(const ScratchCharge&) = delete;
+        void release() {
+            if (!charged) return;
+            charged = false;
+            if (controller != nullptr && bytes > 0u) {
+                controller->accounting().recordDeallocation(
+                    bytes, bytes, bytes, MemoryCategory::Transient,
+                    subsystem, region);
+            }
+            bytes = 0;
+        }
+    };
+
     struct SaveJob {
         ChunkKey key;
         ChunkPriority priority = ChunkPriority::Normal;
@@ -28,6 +54,7 @@ struct ChunkPager::Impl {
         std::vector<std::uint64_t> waiters;
         std::uint64_t revision = 0;
         std::uint64_t reservedBytes = 0;
+        std::unique_ptr<ScratchCharge> scratch;
         std::atomic<bool> cancel{false};
     };
 
@@ -39,6 +66,7 @@ struct ChunkPager::Impl {
         std::uint64_t generation = 0;
         std::uint64_t revision = 0;
         std::uint64_t reservedBytes = 0;
+        std::unique_ptr<ScratchCharge> scratch;
         std::atomic<bool> cancel{false};
     };
 
@@ -60,10 +88,14 @@ struct ChunkPager::Impl {
         ChunkLoadCompletion completion;
         std::uint64_t reservedBytes = 0;
         std::uint64_t stagingBytes = 0;
+        std::unique_ptr<ScratchCharge> scratch;
     };
 
     std::shared_ptr<ChunkStore> store;
     ChunkPagerConfig config;
+    MemoryBudgetController* memoryController = nullptr;
+    MemorySubsystem scratchSubsystem = MemorySubsystem::Streaming;
+    MemoryRegionId scratchRegion = kMemoryRegionGlobal;
 
     mutable std::mutex mutex;
     std::condition_variable cv;
@@ -85,6 +117,56 @@ struct ChunkPager::Impl {
     std::uint64_t nextTicketId = 1;
     std::uint64_t nextSequence = 1;
     std::uint64_t nextLoadGeneration = 1;
+
+    static MemoryRequestPriority scratchPriority(ChunkPriority priority) {
+        switch (priority) {
+            case ChunkPriority::Background:
+            case ChunkPriority::Prefetch:
+                return MemoryRequestPriority::Background;
+            case ChunkPriority::Normal:
+                return MemoryRequestPriority::Normal;
+            case ChunkPriority::High:
+                return MemoryRequestPriority::High;
+            case ChunkPriority::Critical:
+                return MemoryRequestPriority::Emergency;
+        }
+        return MemoryRequestPriority::Normal;
+    }
+
+    bool chargeScratch(std::uint64_t bytes, ChunkPriority priority,
+                       std::unique_ptr<ScratchCharge>& out) {
+        out.reset();
+        if (memoryController == nullptr) return true;
+        MemoryAllocationRequest request;
+        request.bytes = bytes;
+        request.category = MemoryCategory::Transient;
+        request.subsystem = scratchSubsystem;
+        request.region = scratchRegion;
+        request.priority = scratchPriority(priority);
+        request.authoritative = false;
+        request.reconstructible = false;
+        request.allowEvictReconstructible = false;
+        request.allowDetailReduction = false;
+        request.deferrable = true;
+        request.description = "chunk pager transient scratch";
+        MemoryAdmissionResult admission = memoryController->admit(request);
+        if (!admission.admitted()) return false;
+        const std::uint64_t granted =
+            std::min<std::uint64_t>(admission.grantedBytes, bytes);
+        if (granted == 0u) {
+            admission.reservation.cancel();
+            return false;
+        }
+        admission.reservation.commit(granted, granted);
+        auto charge = std::make_unique<ScratchCharge>();
+        charge->controller = memoryController;
+        charge->subsystem = scratchSubsystem;
+        charge->region = scratchRegion;
+        charge->bytes = granted;
+        charge->charged = true;
+        out = std::move(charge);
+        return true;
+    }
 
     std::uint64_t saveReservedBytes = 0;
     std::uint64_t loadReservedBytes = 0;
@@ -259,12 +341,22 @@ struct ChunkPager::Impl {
                 queuedSaves.erase(best->key);
                 continue;
             }
+            std::unique_ptr<ScratchCharge> scratch;
+            if (memoryController != nullptr &&
+                !chargeScratch(reservation, best->priority, scratch)) {
+                ++diag.savesBudgetDeferred;
+                ++diag.scratchAdmissionFailures;
+                updatePeaksLocked();
+                cv.wait_for(lock, std::chrono::milliseconds(2));
+                continue;
+            }
             Entry& entry = entryIt->second;
             queuedSaves.erase(best->key);
             entry.queuedSave.reset();
             entry.activeSave = best;
             activeSaves[best->key] = best;
             best->reservedBytes = reservation;
+            best->scratch = std::move(scratch);
             saveReservedBytes += reservation;
             best->revision = entry.state.currentRevision;
             entry.state.inFlightSaveRevision = best->revision;
@@ -310,12 +402,22 @@ struct ChunkPager::Impl {
                 queuedLoads.erase(best->key);
                 continue;
             }
+            std::unique_ptr<ScratchCharge> scratch;
+            if (memoryController != nullptr &&
+                !chargeScratch(reservation, best->priority, scratch)) {
+                ++diag.loadsBudgetDeferred;
+                ++diag.scratchAdmissionFailures;
+                updatePeaksLocked();
+                cv.wait_for(lock, std::chrono::milliseconds(2));
+                continue;
+            }
             Entry& entry = entryIt->second;
             queuedLoads.erase(best->key);
             entry.queuedLoad.reset();
             entry.activeLoad = best;
             activeLoads[best->key] = best;
             best->reservedBytes = reservation;
+            best->scratch = std::move(scratch);
             loadReservedBytes += reservation;
             best->generation = nextLoadGeneration++;
             entry.state.loadState = ChunkLoadState::Loading;
@@ -340,7 +442,8 @@ struct ChunkPager::Impl {
     }
 
     bool pushLoadNotice(ChunkLoadCompletion completion,
-                        std::uint64_t reservedBytes, std::uint64_t stagingBytes) {
+                        std::uint64_t reservedBytes, std::uint64_t stagingBytes,
+                        std::unique_ptr<ScratchCharge> scratch = nullptr) {
         std::unique_lock<std::mutex> lock(mutex);
         while (!stopping &&
                pendingLoadNotices.size() >= config.maxCompletedLoadNotices)
@@ -350,6 +453,7 @@ struct ChunkPager::Impl {
         pending.completion = std::move(completion);
         pending.reservedBytes = reservedBytes;
         pending.stagingBytes = stagingBytes;
+        pending.scratch = std::move(scratch);
         pendingLoadNotices.push_back(std::move(pending));
         return true;
     }
@@ -520,6 +624,8 @@ struct ChunkPager::Impl {
         bool deliver = false;
         {
             std::lock_guard<std::mutex> lock(mutex);
+            if (job->scratch) job->scratch->release();
+            job->scratch.reset();
             saveSnapshotBytes = saturatingSub(saveSnapshotBytes, snapshotBytes);
             saveStoredBytes = saturatingSub(saveStoredBytes, storedBytes);
             saveReservedBytes = saturatingSub(saveReservedBytes, job->reservedBytes);
@@ -527,7 +633,8 @@ struct ChunkPager::Impl {
             if (activeIt != activeSaves.end() && activeIt->second == job)
                 activeSaves.erase(activeIt);
             const auto entryIt = entries.find(job->key);
-            if (entryIt == entries.end()) {
+            if (entryIt == entries.end() ||
+                entryIt->second.activeSave != job) {
                 updatePeaksLocked();
                 cv.notify_all();
                 return;
@@ -697,11 +804,13 @@ struct ChunkPager::Impl {
                      keepReservation);
         const std::uint64_t reserved = job->reservedBytes;
         if (keepReservation) {
-            const bool pushed = pushLoadNotice(std::move(completion), reserved,
-                                               trackedStaging ? stagingTrackedBytes : 0u);
+            const bool pushed = pushLoadNotice(
+                std::move(completion), reserved,
+                trackedStaging ? stagingTrackedBytes : 0u,
+                std::move(job->scratch));
             if (!pushed) {
-                releaseLoadReservationAndStaging(reserved,
-                                                 trackedStaging ? stagingTrackedBytes : 0u);
+                releaseLoadReservationAndStaging(
+                    reserved, trackedStaging ? stagingTrackedBytes : 0u);
             }
         } else if (!completion.requestIds.empty()) {
             pushLoadNotice(std::move(completion), 0u, 0u);
@@ -727,6 +836,8 @@ struct ChunkPager::Impl {
         if (activeIt != activeLoads.end() && activeIt->second == job)
             activeLoads.erase(activeIt);
         auto entryIt = entries.find(job->key);
+        const bool entryMatches =
+            entryIt != entries.end() && entryIt->second.activeLoad == job;
         bool stale = false;
         bool deliveredSuccess = false;
         if (result.success &&
@@ -737,7 +848,7 @@ struct ChunkPager::Impl {
         }
         if (result.success) {
             ChunkError staleError;
-            if (entryIt != entries.end()) {
+            if (entryMatches) {
                 const ChunkLedgerState& state = entryIt->second.state;
                 if (state.sourceRegistered && state.currentRevision > 0u &&
                     state.currentRevision > header.spec().chunkRevision) {
@@ -752,7 +863,7 @@ struct ChunkPager::Impl {
                 result = ChunkResult::fail(staleError);
             }
         }
-        if (entryIt != entries.end()) {
+        if (entryMatches) {
             Entry& entry = entryIt->second;
             entry.activeLoad.reset();
             entry.state.inFlightLoadGeneration = 0;
@@ -843,6 +954,8 @@ struct ChunkPager::Impl {
             snapshot = ChunkSnapshot();
             loadReservedBytes = saturatingSub(loadReservedBytes, job->reservedBytes);
             decodedStagingBytes = saturatingSub(decodedStagingBytes, stagingBytes);
+            if (job->scratch) job->scratch->release();
+            job->scratch.reset();
         }
         loadStoredBytes = saturatingSub(loadStoredBytes, storedBytes);
         updatePeaksLocked();
@@ -981,6 +1094,56 @@ ChunkResult ChunkPager::registerSource(const ChunkSource& source) {
     entry.state.saveState = entry.state.dirty ? ChunkSaveState::Dirty
                                               : ChunkSaveState::Clean;
     return ChunkResult::ok();
+}
+
+ChunkResult ChunkPager::unregisterSource(const ChunkKey& key) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto it = impl_->entries.find(key);
+    if (it == impl_->entries.end()) return ChunkResult::ok();
+    for (auto ticketIt = impl_->tickets.begin();
+         ticketIt != impl_->tickets.end();) {
+        if (ticketIt->second.key == key) {
+            ticketIt = impl_->tickets.erase(ticketIt);
+        } else {
+            ++ticketIt;
+        }
+    }
+    const auto queuedSaveIt = impl_->queuedSaves.find(key);
+    if (queuedSaveIt != impl_->queuedSaves.end()) {
+        if (queuedSaveIt->second)
+            queuedSaveIt->second->cancel.store(true, std::memory_order_relaxed);
+        impl_->queuedSaves.erase(queuedSaveIt);
+    }
+    const auto queuedLoadIt = impl_->queuedLoads.find(key);
+    if (queuedLoadIt != impl_->queuedLoads.end()) {
+        if (queuedLoadIt->second)
+            queuedLoadIt->second->cancel.store(true, std::memory_order_relaxed);
+        impl_->queuedLoads.erase(queuedLoadIt);
+    }
+    const auto activeSaveIt = impl_->activeSaves.find(key);
+    if (activeSaveIt != impl_->activeSaves.end()) {
+        if (activeSaveIt->second)
+            activeSaveIt->second->cancel.store(true, std::memory_order_relaxed);
+        impl_->activeSaves.erase(activeSaveIt);
+    }
+    const auto activeLoadIt = impl_->activeLoads.find(key);
+    if (activeLoadIt != impl_->activeLoads.end()) {
+        if (activeLoadIt->second)
+            activeLoadIt->second->cancel.store(true, std::memory_order_relaxed);
+        impl_->activeLoads.erase(activeLoadIt);
+    }
+    impl_->entries.erase(it);
+    impl_->cv.notify_all();
+    return ChunkResult::ok();
+}
+
+void ChunkPager::setMemoryAccount(MemoryBudgetController* controller,
+                                  MemorySubsystem subsystem,
+                                  MemoryRegionId region) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->memoryController = controller;
+    impl_->scratchSubsystem = subsystem;
+    impl_->scratchRegion = region;
 }
 
 ChunkResult ChunkPager::markDirty(const ChunkKey& key,
@@ -1345,6 +1508,8 @@ ChunkPagerDiagnostics ChunkPager::diagnostics() const {
         snapshot.peakActiveSaveJobs, snapshot.activeSaveJobs);
     snapshot.peakActiveLoadJobs = std::max<std::uint32_t>(
         snapshot.peakActiveLoadJobs, snapshot.activeLoadJobs);
+    snapshot.scratchReservedBytes =
+        impl_->saveReservedBytes + impl_->loadReservedBytes;
     return snapshot;
 }
 

@@ -5,6 +5,8 @@
 #include "src/geometry/octree/raymarch/RaymarchBuildMode.hpp"
 #include "src/geometry/octree/raymarch/RaymarchDirtyRegion.hpp"
 #include "src/geometry/octree/compression/SdfCompressedOctree.hpp"
+#include "src/geometry/octree/residency/ChunkResidencyConfig.hpp"
+#include "src/geometry/octree/residency/ChunkResidencyManager.hpp"
 #include "src/core/settings/Settings.hpp"
 #include <atomic>
 #include <cstdint>
@@ -17,6 +19,8 @@
 namespace sceneforest {
 class SceneForestBuild;
 }
+
+class MemoryBudgetController;
 
 class LocalScene : public Scene {
 public:
@@ -148,6 +152,27 @@ public:
         return sceneForestRevision_.load(std::memory_order_acquire);
     }
 
+    // ── Optional persistence-aware chunk residency (Phase 4, default off) ──
+    // Explicit opt-in sidecar manager at the LocalScene ownership boundary.
+    // Only scene-local non-Video layers are eligible; global layers are never
+    // unloaded by this manager. No manager exists until enableChunkResidency()
+    // succeeds with a supplied store/config, so existing scene behaviour is
+    // unchanged by default.
+    ChunkResult enableChunkResidency(const ChunkResidencyConfig& config,
+                                     MemoryBudgetController* controller = nullptr);
+    void shutdownChunkResidency();
+    bool chunkResidencyEnabled() const { return chunkResidency_ != nullptr; }
+    ChunkResidencyManager* chunkResidency() { return chunkResidency_.get(); }
+    const ChunkResidencyManager* chunkResidency() const {
+        return chunkResidency_.get();
+    }
+    // Registers one chunk of a scene-local non-Video layer; returns
+    // UnsupportedOperation for global/Video layers or when residency is off.
+    ChunkResult registerChunkInLayer(Layer& layer, const ChunkKey& key);
+    // Explicit main-thread maintenance/completion polling (no frame-loop
+    // requirement; callers opt in). Returns UnsupportedOperation when off.
+    ChunkResult pollChunkResidency();
+
     // Reset every layer octree (used by MyApp::resetSceneState).
     void resetAllLayers();
 
@@ -213,6 +238,7 @@ private:
     // build, and destroying the object under it would be a use-after-free.
     // MyApp joins its tessellation threads before resetAllLayers().
     std::vector<std::shared_ptr<Layer>> retiredLayers_;
+    std::unique_ptr<ChunkResidencyManager> chunkResidency_;
     mutable std::mutex layersMutex_;
     // Last-tessellated version per emitting node. buildChunkTopology skips a
     // revision that is already resident on the GPU; node versions only bump in

@@ -742,12 +742,72 @@ LocalScene::LocalScene()
 }
 
 LocalScene::~LocalScene() {
+    // Join pager workers and clear residency callbacks before the layers/
+    // octrees they reference are destroyed.
+    shutdownChunkResidency();
     // Join the scene-forest drain and its builder before the layers/octrees
     // they stamp are destroyed.
     stopSceneForestDrain();
 }
 
+void LocalScene::shutdownChunkResidency() {
+    if (!chunkResidency_) return;
+    chunkResidency_->shutdown();
+    chunkResidency_.reset();
+}
+
+ChunkResult LocalScene::enableChunkResidency(
+    const ChunkResidencyConfig& config, MemoryBudgetController* controller) {
+    if (!config.enabled || !config.store) {
+        return ChunkResult::fail(
+            ChunkErrorCode::UnsupportedOperation,
+            "chunk residency requires an enabled config with a stable store");
+    }
+    shutdownChunkResidency();
+    auto manager = std::make_unique<ChunkResidencyManager>(
+        config.store, controller, config);
+    ChunkResult result = manager->init();
+    if (!result.success) return result;
+    chunkResidency_ = std::move(manager);
+    return ChunkResult::ok();
+}
+
+ChunkResult LocalScene::registerChunkInLayer(Layer& layer,
+                                             const ChunkKey& key) {
+    if (!chunkResidency_) {
+        return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
+                                 "chunk residency is disabled for this scene",
+                                 key);
+    }
+    if (layer.isGlobal()) {
+        return ChunkResult::fail(
+            ChunkErrorCode::UnsupportedOperation,
+            "global layers cannot be paged out by a scene-local manager", key);
+    }
+    if (layer.renderer() == LayerRendererType::Video) {
+        return ChunkResult::fail(
+            ChunkErrorCode::UnsupportedOperation,
+            "Video layers are not supported by exact octree chunk residency",
+            key);
+    }
+    auto tree = layer.octreeRef();
+    if (!tree) {
+        return ChunkResult::fail(ChunkErrorCode::ChunkNotFound,
+                                 "layer has no octree", key);
+    }
+    return chunkResidency_->registerChunk(key, tree);
+}
+
+ChunkResult LocalScene::pollChunkResidency() {
+    if (!chunkResidency_) {
+        return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
+                                 "chunk residency is disabled for this scene");
+    }
+    return chunkResidency_->maintenance();
+}
+
 void LocalScene::stopPools() {
+    shutdownChunkResidency();
     // The forest worker writes to the layer octrees, so it has to be gone
     // before their pools are stopped and before the renderer's handlers die.
     stopSceneForestDrain();
@@ -892,23 +952,37 @@ void LocalScene::removeGlobalLayers() {
 }
 
 bool LocalScene::removeLayer(Layer& layer) {
-    std::lock_guard<std::mutex> lock(layersMutex_);
-    if (layers_.size() <= 1) return false; // keep at least one layer
-    if (layer.isGlobal()) return false;    // owned by MyApp/GlobalTrees
-    for (auto it = layers_.begin(); it != layers_.end(); ++it) {
-        if (it->get() == &layer) {
-            // Retire rather than destroy: a worker may still hold this Layer*
-            // for an in-flight chunk build, and findLayer(id) already stops
-            // resolving it, so publishes for it are dropped by id.
-            retiredLayers_.push_back(std::move(*it));
-            layers_.erase(it);
-            return true;
+    std::shared_ptr<Octree> removedTree;
+    {
+        std::lock_guard<std::mutex> lock(layersMutex_);
+        if (layers_.size() <= 1) return false; // keep at least one layer
+        if (layer.isGlobal()) return false;    // owned by MyApp/GlobalTrees
+        bool found = false;
+        for (auto it = layers_.begin(); it != layers_.end(); ++it) {
+            if (it->get() == &layer) {
+                removedTree = (*it)->octreeRef();
+                // Retire rather than destroy: a worker may still hold this
+                // Layer* for an in-flight chunk build, and findLayer(id)
+                // already stops resolving it, so publishes are dropped by id.
+                retiredLayers_.push_back(std::move(*it));
+                layers_.erase(it);
+                found = true;
+                break;
+            }
         }
+        if (!found) return false;
     }
-    return false;
+    // Cancel residency work and clear callbacks outside layersMutex so
+    // lifecycle listeners can safely re-enter scene queries.
+    if (removedTree && chunkResidency_) {
+        chunkResidency_->unregisterTree(*removedTree);
+    }
+    return true;
 }
 
 void LocalScene::resetAllLayers() {
+    // Stop pager workers and clear callbacks before resetting trees.
+    shutdownChunkResidency();
     // A running scene forest would stamp into the octrees this reset clears.
     stopSceneForestDrain();
     clearPendingEnvironment();
@@ -1592,6 +1666,7 @@ glm::vec3 LocalScene::lodRootMin(const Layer& layer) const {
 }
 
 void LocalScene::loadScene(SceneContentBuilder& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) {
+    shutdownChunkResidency();
     std::cout << "LocalScene::loadScene() layers=" << layerCount() << std::endl;
     // A forest build from a previous load must not stamp into octrees this load
     // (or its loader) is about to reset.
@@ -2001,6 +2076,9 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
 }
 
 void LocalScene::load(const std::string& filePath, Settings* settings) {
+    // A bundle load replaces the scene layers; stop residency pager workers
+    // and clear callbacks before old octrees/layers are replaced.
+    shutdownChunkResidency();
     // A bundle load replaces the scene layers; a running scene forest would
     // stamp octrees that are no longer in the scene.
     stopSceneForestDrain();

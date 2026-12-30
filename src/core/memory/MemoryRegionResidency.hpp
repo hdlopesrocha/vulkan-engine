@@ -45,6 +45,19 @@ public:
         float minZ = 0.0f;
         float maxX = 0.0f;
         float maxZ = 0.0f;
+
+        // Persistence-aware residency metadata (Phase 4). These fields mirror
+        // the chunk manager ledger; generic eviction still rejects authoritative
+        // records and never uses paging flags to page data out.
+        bool persisted = false;
+        bool durableCurrent = false;
+        bool pagingOut = false;
+        bool pagingIn = false;
+        std::uint64_t currentRevision = 0;
+        std::uint64_t persistedRevision = 0;
+        std::uint64_t persistedFileBytes = 0;
+        std::uint32_t persistedFileCrc32 = 0;
+        std::uint8_t durability = 0;
     };
     struct EvictionCandidate {
         MemoryRegionId id = kMemoryRegionGlobal;
@@ -70,6 +83,20 @@ public:
     bool acquireUser(MemoryRegionId id);
     bool releaseUser(MemoryRegionId id);
     bool recordLoaded(MemoryRegionId id, std::uint64_t bytes);
+
+    // Explicit pager-owned persistence transitions. beginPageOut/beginPageIn
+    // mark in-flight protection without changing retained bytes; complete
+    // transitions update state/bytes/generation only after the real operation.
+    bool beginPageOut(MemoryRegionId id);
+    bool completePageOut(MemoryRegionId id);
+    bool abortPageOut(MemoryRegionId id);
+    bool beginPageIn(MemoryRegionId id);
+    bool completePageIn(MemoryRegionId id, std::uint64_t bytes);
+    bool abortPageIn(MemoryRegionId id, bool failed = false);
+    bool setPersistence(MemoryRegionId id, std::uint64_t currentRevision,
+                        std::uint64_t persistedRevision, bool persisted,
+                        bool durableCurrent, std::uint64_t fileBytes,
+                        std::uint32_t fileCrc32, std::uint8_t durability);
 
     bool find(MemoryRegionId id, RegionRecord& out) const;
     std::vector<RegionRecord> records() const;

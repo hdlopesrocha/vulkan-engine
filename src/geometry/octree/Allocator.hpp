@@ -46,6 +46,11 @@ private:
 
     std::vector<Block> blocks;
     std::vector<std::uint32_t> freeList;
+    // Position of each free slot index in freeList (UINT_MAX when allocated or
+    // inactive). Enables O(blockSize) targeted slab reclamation instead of a
+    // full free-list scan per released payload.
+    std::vector<std::uint32_t> freeListPos;
+    static constexpr std::uint32_t kNoFreeListPos = UINT_MAX;
     #ifndef NDEBUG
     std::unordered_set<T*> deallocatedSet;
     #endif
@@ -64,6 +69,8 @@ private:
     std::uint64_t allocationFailureCount_ = 0;
 
     bool allocateBlock();
+    void removeBlockFromFreeListLocked(Block& block);
+    bool deallocateInternal(T* ptr, bool reclaimIfSlabEmpty);
     void recordUsedDelta(std::int64_t slotDelta);
     void recordSlabDeallocation(std::size_t bytes);
     void recordObjectDeallocation(std::uint64_t count);
@@ -94,6 +101,11 @@ public:
     T* emplace(Args&&... args);
 
     void deallocate(T* ptr);
+
+    // Deallocates T and, when that slab's live count reaches zero, releases
+    // only that slab in O(blockSize) (no whole-table/free-list scan). Returns
+    // true when the slab was reclaimed.
+    bool deallocateAndReclaimIfSlabEmpty(T* ptr);
 
     // -------------------
     // Index <-> Pointer O(1)

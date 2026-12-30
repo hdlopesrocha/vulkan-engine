@@ -9,6 +9,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <vector>
 #include "src/geometry/octree/NodeID.hpp"
 #include "src/geometry/octree/ShapeArgs.hpp"
 #include <shared_mutex>
@@ -93,6 +95,37 @@ class Octree: public BoundingCube {
     // Releases fully empty node, child-block and payload slabs. Safe with
     // concurrent allocator operations; never frees slabs with live objects.
     std::size_t reclaimEmptySlabs();
+
+    // Phase 4 mutation hooks: callbacks are invoked outside treeMutex after
+    // tree modifications. `mutation` receives node cubes whose stored state or
+    // topology changed; `reset` fires after Octree::reset(). Only one observer
+    // is expected per tree (the residency manager enforces this).
+    void setMutationCallback(
+        std::function<void(const Octree&, const std::vector<BoundingCube>&)> cb);
+    void setResetCallback(std::function<void(const Octree&)> cb);
+    std::uint64_t structureGeneration() const {
+        return structureGeneration_.load(std::memory_order_acquire);
+    }
+    void noteStructureChanged() {
+        structureGeneration_.fetch_add(1, std::memory_order_acq_rel);
+    }
+    // Single-owner claim preventing two independent residency managers from
+    // paging the same octree owner simultaneously.
+    void* residencyOwner() const {
+        return residencyOwner_.load(std::memory_order_acquire);
+    }
+    bool claimResidencyOwner(void* owner) {
+        void* expected = nullptr;
+        if (residencyOwner_.compare_exchange_strong(expected, owner,
+                                                   std::memory_order_acq_rel))
+            return true;
+        return expected == owner;
+    }
+    void releaseResidencyOwner(void* owner) {
+        void* expected = owner;
+        residencyOwner_.compare_exchange_strong(expected, nullptr,
+                                               std::memory_order_acq_rel);
+    }
     OctreeNodePayloadPoolStats payloadPoolStats() const {
         return allocator ? allocator->payloadPoolStats()
                          : OctreeNodePayloadPoolStats{};
@@ -129,6 +162,13 @@ class Octree: public BoundingCube {
     bool isChunkNode(float nodeLength) const;
     bool isThreadNode(float nodeLength, float minSize, int threadSize) const;
 private:
+    mutable std::mutex mutationCallbackMutex_;
+    std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+        mutationCallback_;
+    std::function<void(const Octree&)> resetCallback_;
+    std::atomic<std::uint64_t> structureGeneration_{1};
+    std::atomic<void*> residencyOwner_{nullptr};
+
     void buildShapeSDF(const ShapeArgs &args, OctreeNodeFrame &frame, NodeOperationResult &r, NodeOperationResult children[8], OctreeThreadContext * threadContext, bool leafPass) const;
     void buildResultSDF(const bool isLeaf,const ShapeArgs &args, OctreeNodeFrame &frame, NodeOperationResult &r, NodeOperationResult children[8]) const;
     float evaluateSDF(const ShapeArgs &args, OctreeThreadContext * threadContext, glm::vec3 p) const;

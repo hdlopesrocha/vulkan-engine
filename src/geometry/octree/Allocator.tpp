@@ -110,8 +110,13 @@ bool Allocator<T>::allocateBlock() {
     block.liveBits.assign(blockSize, 0);
 
     const std::uint32_t base = static_cast<std::uint32_t>(start);
+    if (freeListPos.size() < start + blockSize) {
+        freeListPos.resize(start + blockSize, kNoFreeListPos);
+    }
     for (std::size_t i = 0; i < blockSize; ++i) {
-        freeList.push_back(base + static_cast<std::uint32_t>(i));
+        const std::uint32_t index = base + static_cast<std::uint32_t>(i);
+        freeListPos[index] = static_cast<std::uint32_t>(freeList.size());
+        freeList.push_back(index);
         #ifndef NDEBUG
         deallocatedSet.insert(&block.data[i]);
         #endif
@@ -130,6 +135,7 @@ Allocator<T>::~Allocator() {
     std::unique_lock lock(mutex);
     destroyLiveObjectsLocked();
     freeList.clear();
+    freeListPos.clear();
     #ifndef NDEBUG
     deallocatedSet.clear();
     #endif
@@ -190,6 +196,7 @@ T* Allocator<T>::emplace(Args&&... args) {
     ::new (static_cast<void*>(ptr)) T(std::forward<Args>(args)...);
 
     freeList.pop_back();
+    if (index < freeListPos.size()) freeListPos[index] = kNoFreeListPos;
     block.liveBits[offset] = 1;
     ++block.liveCount;
     ++liveSlots_;
@@ -228,7 +235,17 @@ T* Allocator<T>::findActiveBlockSlot(T* ptr, std::size_t& outBlock,
 
 template <typename T>
 void Allocator<T>::deallocate(T* ptr) {
-    if (!ptr) return;
+    (void)deallocateInternal(ptr, false);
+}
+
+template <typename T>
+bool Allocator<T>::deallocateAndReclaimIfSlabEmpty(T* ptr) {
+    return deallocateInternal(ptr, true);
+}
+
+template <typename T>
+bool Allocator<T>::deallocateInternal(T* ptr, bool reclaimIfSlabEmpty) {
+    if (!ptr) return false;
 
     std::unique_lock lock(mutex);
     std::size_t blockIdx = 0;
@@ -252,12 +269,31 @@ void Allocator<T>::deallocate(T* ptr) {
     --block.liveCount;
     if (liveSlots_ > 0) --liveSlots_;
     const std::size_t startIndex = block.startIndex;
-    freeList.push_back(static_cast<std::uint32_t>(startIndex + offset));
+    const std::uint32_t index =
+        static_cast<std::uint32_t>(startIndex + offset);
+    if (index < freeListPos.size()) {
+        freeListPos[index] = static_cast<std::uint32_t>(freeList.size());
+    }
+    freeList.push_back(index);
     #ifndef NDEBUG
     deallocatedSet.insert(ptr);
     #endif
     recordUsedDelta(-1);
     recordObjectDeallocation(1);
+
+    if (reclaimIfSlabEmpty && block.liveCount == 0) {
+        removeBlockFromFreeListLocked(block);
+        #ifndef NDEBUG
+        if (block.data) {
+            for (std::size_t i = 0; i < blockSize; ++i) {
+                deallocatedSet.erase(&block.data[i]);
+            }
+        }
+        #endif
+        releaseBlockLocked(block, true);
+        return true;
+    }
+    return false;
 }
 
 template <typename T>
@@ -327,6 +363,23 @@ void Allocator<T>::getFromIndices(T * nodes[8], uint indices[8]) {
 }
 
 template <typename T>
+void Allocator<T>::removeBlockFromFreeListLocked(Block& block) {
+    if (blockSize == 0) return;
+    const std::size_t start = block.startIndex;
+    for (std::size_t i = 0; i < blockSize; ++i) {
+        const std::size_t index = start + i;
+        if (index >= freeListPos.size()) continue;
+        const std::uint32_t pos = freeListPos[index];
+        if (pos == kNoFreeListPos) continue;
+        const std::uint32_t last = freeList.back();
+        freeList[pos] = last;
+        if (last < freeListPos.size()) freeListPos[last] = pos;
+        freeList.pop_back();
+        freeListPos[index] = kNoFreeListPos;
+    }
+}
+
+template <typename T>
 void Allocator<T>::destroyLiveObjectsLocked() {
     if (liveSlots_ == 0) return;
     std::uint64_t destroyed = 0;
@@ -380,6 +433,7 @@ void Allocator<T>::reset() {
     std::unique_lock lock(mutex);
     destroyLiveObjectsLocked();
     freeList.clear();
+    freeListPos.clear();
     #ifndef NDEBUG
     deallocatedSet.clear();
     #endif
@@ -393,16 +447,7 @@ std::size_t Allocator<T>::reclaimEmptySlabs() {
     for (std::size_t blockIdx = 0; blockIdx < blocks.size(); ++blockIdx) {
         Block& block = blocks[blockIdx];
         if (!block.active || block.liveCount != 0) continue;
-        const std::uint32_t begin =
-            static_cast<std::uint32_t>(block.startIndex);
-        const std::uint32_t end =
-            begin + static_cast<std::uint32_t>(blockSize);
-        freeList.erase(
-            std::remove_if(freeList.begin(), freeList.end(),
-                           [begin, end](std::uint32_t index) {
-                               return index >= begin && index < end;
-                           }),
-            freeList.end());
+        removeBlockFromFreeListLocked(block);
         #ifndef NDEBUG
         if (block.data) {
             for (std::size_t i = 0; i < blockSize; ++i) {

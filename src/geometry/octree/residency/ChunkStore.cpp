@@ -157,6 +157,51 @@ ChunkResult ChunkStore::ensureChunkDirectory(const ChunkKey& key) const {
     return ChunkResult::ok();
 }
 
+bool ChunkStore::hasChunkFile(const ChunkKey& key) const {
+    if (!validateKey(key).ok()) return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(chunkPath(key), ec) && !ec;
+}
+
+ChunkResult ChunkStore::readChunkHeader(const ChunkKey& key,
+                                        ChunkFileHeader& outHeader) const {
+    ChunkError keyError = validateKey(key);
+    if (!keyError.ok()) return ChunkResult::fail(keyError);
+    const std::string path = chunkPath(key);
+    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return ChunkResult::fail(ChunkErrorCode::IoOpenFailed,
+                                 "cannot open chunk file header", key);
+    }
+    std::uint8_t bytes[ChunkFileHeader::kFixedHeaderBytes] = {};
+    std::size_t readBytes = 0;
+    while (readBytes < sizeof(bytes)) {
+        const ssize_t n =
+            ::read(fd, bytes + readBytes, sizeof(bytes) - readBytes);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            return ChunkResult::fail(ChunkErrorCode::IoOpenFailed,
+                                     "cannot read chunk file header", key);
+        }
+        if (n == 0) break;
+        readBytes += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    if (readBytes < sizeof(bytes)) {
+        return ChunkResult::fail(ChunkErrorCode::HeaderTruncated,
+                                 "chunk file header is truncated", key);
+    }
+    ChunkFileHeader header;
+    ChunkResult decoded =
+        ChunkFileHeader::decode(bytes, sizeof(bytes), header);
+    if (!decoded.success) return decoded;
+    ChunkResult validated = validateHeaderFor(key, header);
+    if (!validated.success) return validated;
+    outHeader = header;
+    return ChunkResult::ok();
+}
+
 ChunkResult ChunkStore::validateHeaderFor(const ChunkKey& key,
                                           const ChunkFileHeader& header) const {
     ChunkError keyError = validateKey(key);

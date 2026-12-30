@@ -15,6 +15,10 @@
 #include "src/geometry/octree/residency/ChunkSaveCompletion.hpp"
 #include "src/geometry/octree/residency/ChunkSource.hpp"
 #include "src/geometry/octree/residency/ChunkStore.hpp"
+#include "src/core/memory/MemoryRegionId.hpp"
+#include "src/core/memory/MemorySubsystem.hpp"
+
+class MemoryBudgetController;
 
 // Bounded parallel chunk persistence pager (CPU only, Vulkan-free).
 //
@@ -26,9 +30,12 @@
 // and return an immutable detached ChunkSnapshot. Queues hold lightweight
 // descriptors only and coalesce duplicate saves/loads per ChunkKey.
 //
-// This phase implements storage/pager only: it does not integrate live
-// page-out/page-in, eviction, allocator slab reclamation, GPU destruction or
-// renderer changes.
+// This class owns storage/pager workers only; Phase 4 persistence-aware
+// residency, access gates, transactional page-out/page-in and Task 27
+// region/scratch policy live in ChunkResidencyManager. Optional
+// setMemoryAccount() integrates pager scratch with Task 27, and
+// unregisterSource() safely drops a key/source on layer removal. No Phase 5
+// GPU/renderer coordination is implemented here.
 class ChunkPager {
 public:
     explicit ChunkPager(std::shared_ptr<ChunkStore> store,
@@ -43,6 +50,18 @@ public:
     // Registers the source for one chunk key. The key and cube bounds must
     // match the store manifest lattice.
     ChunkResult registerSource(const ChunkSource& source);
+
+    // Cancels pending work for one key and drops its source/ledger entry. Active
+    // workers observe cancellation at the next phase boundary and discard their
+    // result without publishing or delivering a completion.
+    ChunkResult unregisterSource(const ChunkKey& key);
+
+    // Optional Task 27 admission/accounting integration for transient pager
+    // scratch (snapshot/compression/decode/IO staging). Must be called before
+    // init(); null restores the independent pager-only budget behavior.
+    void setMemoryAccount(MemoryBudgetController* controller,
+                          MemorySubsystem subsystem = MemorySubsystem::Streaming,
+                          MemoryRegionId region = kMemoryRegionGlobal);
 
     // Explicit mutation-revision API. Increments currentRevision, marks the
     // chunk dirty and preserves any in-flight save at its older captured

@@ -151,12 +151,12 @@ void OctreeNodePayloadPool::release(const OctreeNodePayload* payload) {
                              bucket.end());
                 if (bucket.empty()) shard.buckets.erase(it);
             }
-            payloadAllocator_.deallocate(const_cast<OctreeNodePayload*>(payload));
             // The entry was removed from its shard bucket before its slot was
-            // freed, so any slab that just reached zero live entries can be
-            // released immediately. The allocator lock is acquired inside;
-            // the shard -> allocator order matches intern().
-            payloadAllocator_.reclaimEmptySlabs();
+            // freed. Only the slab that just reached zero live entries can be
+            // released, in O(blockSize), instead of scanning the full slab
+            // table/free list after every payload final release.
+            payloadAllocator_.deallocateAndReclaimIfSlabEmpty(
+                const_cast<OctreeNodePayload*>(payload));
             deleted = true;
         }
     }

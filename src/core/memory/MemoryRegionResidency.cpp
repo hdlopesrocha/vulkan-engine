@@ -15,6 +15,12 @@ void MemoryRegionResidency::registerRegion(const RegionRecord& record,
             it->second.generation = previous.generation;
             it->second.lastUseTick = previous.lastUseTick;
             it->second.inFlight = previous.inFlight;
+            // Protection/runtime counters are never reset by a metadata
+            // descriptor update.
+            it->second.pinCount = previous.pinCount;
+            it->second.activeUsers = previous.activeUsers;
+            it->second.pagingOut = previous.pagingOut;
+            it->second.pagingIn = previous.pagingIn;
             if (record.bytes == 0 && previous.state == RegionState::Resident)
                 it->second.bytes = previous.bytes;
         }
@@ -143,6 +149,109 @@ bool MemoryRegionResidency::recordLoaded(MemoryRegionId id,
     it->second.lastUseTick = ++tick_;
     if (it->second.generation == 0)
         it->second.generation = nextGeneration_++;
+    return true;
+}
+
+bool MemoryRegionResidency::beginPageOut(MemoryRegionId id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    if (it->second.state != RegionState::Resident ||
+        it->second.pagingOut || it->second.pagingIn)
+        return false;
+    it->second.pagingOut = true;
+    it->second.inFlight = true;
+    return true;
+}
+
+bool MemoryRegionResidency::completePageOut(MemoryRegionId id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    if (!it->second.pagingOut) return false;
+    it->second.state = RegionState::Evicted;
+    it->second.bytes = 0;
+    it->second.pagingOut = false;
+    it->second.inFlight = false;
+    it->second.lastUseTick = ++tick_;
+    if (nextGeneration_ <= it->second.generation)
+        nextGeneration_ = it->second.generation + 1;
+    it->second.generation = nextGeneration_++;
+    return true;
+}
+
+bool MemoryRegionResidency::abortPageOut(MemoryRegionId id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    if (!it->second.pagingOut) return false;
+    it->second.pagingOut = false;
+    it->second.inFlight = false;
+    return true;
+}
+
+bool MemoryRegionResidency::beginPageIn(MemoryRegionId id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    if (it->second.state == RegionState::Resident ||
+        it->second.pagingIn || it->second.pagingOut)
+        return false;
+    it->second.state = RegionState::Loading;
+    it->second.bytes = 0;
+    it->second.pagingIn = true;
+    it->second.inFlight = true;
+    it->second.lastUseTick = ++tick_;
+    return true;
+}
+
+bool MemoryRegionResidency::completePageIn(MemoryRegionId id,
+                                           std::uint64_t bytes) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    if (!it->second.pagingIn) return false;
+    it->second.state = RegionState::Resident;
+    it->second.bytes = bytes;
+    it->second.pagingIn = false;
+    it->second.inFlight = false;
+    it->second.lastUseTick = ++tick_;
+    if (nextGeneration_ <= it->second.generation)
+        nextGeneration_ = it->second.generation + 1;
+    it->second.generation = nextGeneration_++;
+    return true;
+}
+
+bool MemoryRegionResidency::abortPageIn(MemoryRegionId id, bool failed) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    if (!it->second.pagingIn) return false;
+    it->second.state = failed ? RegionState::Failed : RegionState::Evicted;
+    it->second.bytes = 0;
+    it->second.pagingIn = false;
+    it->second.inFlight = false;
+    if (nextGeneration_ <= it->second.generation)
+        nextGeneration_ = it->second.generation + 1;
+    it->second.generation = nextGeneration_++;
+    return true;
+}
+
+bool MemoryRegionResidency::setPersistence(
+    MemoryRegionId id, std::uint64_t currentRevision,
+    std::uint64_t persistedRevision, bool persisted, bool durableCurrent,
+    std::uint64_t fileBytes, std::uint32_t fileCrc32,
+    std::uint8_t durability) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = regions_.find(id);
+    if (it == regions_.end()) return false;
+    it->second.currentRevision = currentRevision;
+    it->second.persistedRevision = persistedRevision;
+    it->second.persisted = persisted;
+    it->second.durableCurrent = durableCurrent;
+    it->second.persistedFileBytes = fileBytes;
+    it->second.persistedFileCrc32 = fileCrc32;
+    it->second.durability = durability;
     return true;
 }
 

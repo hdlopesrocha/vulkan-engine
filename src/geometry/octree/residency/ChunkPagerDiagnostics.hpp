@@ -49,6 +49,8 @@ struct ChunkPagerDiagnostics {
     std::uint64_t loadsStaleDiscarded = 0;
     std::uint64_t loadsQueueFullRejections = 0;
     std::uint64_t loadsBudgetDeferred = 0;
+    std::uint64_t scratchAdmissionFailures = 0;
+    std::uint64_t scratchReservedBytes = 0;
     std::uint64_t totalBytesWritten = 0;
     std::uint64_t totalBytesRead = 0;
 

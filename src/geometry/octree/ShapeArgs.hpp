@@ -9,9 +9,12 @@
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/geometry/octree/OctreeNodeData.hpp"
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include <mutex>
 #include <memory>
+
+#include "src/core/math/geometry/BoundingCube.hpp"
 
 class HeightFieldSurface;
 struct OctreeRefinementControl;
@@ -46,6 +49,11 @@ struct ShapeArgs {
     // When true, worker thread-local shape caches release retained peak
     // capacity after this apply (pressure trimming).
     bool trimShapeCache = false;
+
+    // Internal Octree::apply mutation collector. Invoked only for nodes whose
+    // stored state/topology actually changed; Octree dispatches the collected
+    // cubes after releasing treeMutex.
+    std::function<void(const BoundingCube&)> onNodeMutated;
 
     ShapeArgs(
         const SignedDistanceOperation &operation,

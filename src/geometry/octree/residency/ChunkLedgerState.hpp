@@ -12,8 +12,9 @@
 // Per-key persistence ledger record. Revisions are monotonic per registered
 // key: currentRevision is bumped by markDirty(), persistedRevision advances
 // only after a durable publish and never regresses. Saving/loading flags and
-// generation numbers describe pager operations, not live residency (live
-// page-out is intentionally deferred to a later phase).
+// generation numbers describe pager operations; Phase 4 live residency,
+// access guards and page-out/page-in live in ChunkResidencyManager's separate
+// per-chunk ledger.
 struct ChunkLedgerState {
     ChunkKey key;
     bool sourceRegistered = false;

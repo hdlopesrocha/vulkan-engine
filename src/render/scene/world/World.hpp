@@ -40,6 +40,13 @@ public:
 
     // ── Chunk manager (state machine for the async rebuild pipeline) ────────
 
+    // Optional CPU persistence-aware residency manager lives at the
+    // LocalScene ownership boundary; disabled unless explicitly enabled.
+    ChunkResidencyManager* chunkResidency() { return scene_->chunkResidency(); }
+    const ChunkResidencyManager* chunkResidency() const {
+        return scene_->chunkResidency();
+    }
+
     ChunkManager& chunkManager() { return chunkManager_; }
     const ChunkManager& chunkManager() const { return chunkManager_; }
 

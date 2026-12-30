@@ -390,7 +390,19 @@ void Octree::expand(const ShapeArgs &args) {
             newBlock->set(i, oldRoot, *allocator);
         }
         root = newRoot;
+        noteStructureChanged();
     }
+}
+
+void Octree::setMutationCallback(
+    std::function<void(const Octree&, const std::vector<BoundingCube>&)> cb) {
+    std::lock_guard<std::mutex> lock(mutationCallbackMutex_);
+    mutationCallback_ = std::move(cb);
+}
+
+void Octree::setResetCallback(std::function<void(const Octree&)> cb) {
+    std::lock_guard<std::mutex> lock(mutationCallbackMutex_);
+    resetCallback_ = std::move(cb);
 }
 
 // Bit-exact float3 comparison (not operator==: -0.0f and +0.0f must not share
@@ -620,6 +632,20 @@ void Octree::apply(
     OctreeNodeFrame frame = OctreeNodeFrame(root, NULL, *this, root ? root->getType() : SpaceType::Empty, 0, root ? root->sdfData() : nullptr, DISCARD_BRUSH_INDEX, *this);
     OctreeThreadContext localChunkContext;
     NodeOperationResult r = NodeOperationResult();
+    std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+        mutationCallback;
+    {
+        std::lock_guard<std::mutex> lock(mutationCallbackMutex_);
+        mutationCallback = mutationCallback_;
+    }
+    std::mutex mutationMutex;
+    std::vector<BoundingCube> changedCubes;
+    if (mutationCallback) {
+        args.onNodeMutated = [&](const BoundingCube& cube) {
+            std::lock_guard<std::mutex> lock(mutationMutex);
+            changedCubes.push_back(cube);
+        };
+    }
     shape(r, frame, args, &localChunkContext, updateHandler, deleteHandler);
     if (refinement.reduced.load(std::memory_order_acquire)) {
         reducedApplyCount_.fetch_add(1, std::memory_order_relaxed);
@@ -634,6 +660,11 @@ void Octree::apply(
     }
     if (refinement.budgetStopped.load(std::memory_order_acquire)) {
         budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (!changedCubes.empty()) noteStructureChanged();
+    writeLock.unlock();
+    if (mutationCallback && !changedCubes.empty()) {
+        mutationCallback(*this, changedCubes);
     }
 }
 
@@ -792,6 +823,32 @@ void Octree::shapeChildren(
 // address would inherit the old pending add (whose cube belongs to the freed
 // occupant) and its own add would be dropped or built against the wrong cube.
 // Must run before OctreeNode::clear() releases the children to the allocator.
+static void collectSubtreeMutationCubes(
+    OctreeNode* node, const BoundingCube& cube, OctreeAllocator& allocator,
+    const std::function<void(const BoundingCube&)>& callback) {
+    if (node == nullptr || !callback) return;
+    struct Entry {
+        OctreeNode* node = nullptr;
+        BoundingCube cube;
+    };
+    std::vector<Entry> stack;
+    stack.push_back({node, cube});
+    std::size_t guard = 0;
+    while (!stack.empty() && guard < 1000000u) {
+        ++guard;
+        Entry entry = stack.back();
+        stack.pop_back();
+        callback(entry.cube);
+        OctreeNode* children[8] = {nullptr, nullptr, nullptr, nullptr,
+                                   nullptr, nullptr, nullptr, nullptr};
+        entry.node->getChildren(allocator, children);
+        for (int i = 0; i < 8; ++i) {
+            if (children[i] != nullptr)
+                stack.push_back({children[i], entry.cube.getChild(static_cast<uint>(i))});
+        }
+    }
+}
+
 static void reportDeletedSubtree(OctreeNode* node, const BoundingCube &cube, uint level,
                                  OctreeAllocator &allocator,
                                  const Octree::OctreeNodeDataHandler &deleteHandler) {
@@ -817,6 +874,36 @@ void Octree::shape(
     OctreeNodeDataHandler &deleteHandler
 ) {    
     r.node = frame.node;
+    const bool observeMutation = static_cast<bool>(args.onNodeMutated);
+    const bool hadNode = frame.node != nullptr;
+    std::uint8_t oldBits = 0;
+    std::uint8_t oldLod = 0;
+    std::uint8_t oldChunkLod = 0;
+    int oldBrush = 0;
+    int oldTexture = 0;
+    glm::vec2 oldData(0.0f);
+    glm::vec3 oldHsv(0.0f);
+    float oldSdf[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    OctreeNode* oldChildren[8] = {nullptr, nullptr, nullptr, nullptr,
+                                  nullptr, nullptr, nullptr, nullptr};
+    if (observeMutation && hadNode) {
+        oldBits = frame.node->bits;
+        oldLod = frame.node->lod;
+        oldChunkLod = frame.node->chunkLod;
+        oldBrush = frame.node->getBrush();
+        oldTexture = frame.node->getTextureType();
+        oldData = frame.node->getData();
+        oldHsv = frame.node->getHSV();
+        frame.node->copySdf(oldSdf);
+        if (frame.node->blockId != UINT_MAX)
+            frame.node->getChildren(*allocator, oldChildren);
+    }
+    bool childTopologyChanged = false;
+    bool oldHadBlock = false;
+    if (observeMutation && hadNode) {
+        oldHadBlock = frame.node->blockId != UINT_MAX;
+    }
+    bool materialChanged = true;
     const float nodeLength = frame.cube.getLengthX();
     const bool isShapeLeaf = nodeLength <= args.minSize;
     const bool isNodeLeaf = r.node == NULL || r.node->isLeaf();
@@ -1241,6 +1328,14 @@ void Octree::shape(
                         bool childrenSet = false;
                         if (!childAllocFailed) {
                             childrenSet = r.node->setChildren(*allocator, childNodes);
+                            if (childrenSet && observeMutation) {
+                                for (int ci = 0; ci < 8; ++ci) {
+                                    if (childNodes[ci] != oldChildren[ci]) {
+                                        childTopologyChanged = true;
+                                        break;
+                                    }
+                                }
+                            }
                         }
                         if (childAllocFailed || !childrenSet) {
                             cleanupCreatedChildren();
@@ -1318,11 +1413,16 @@ void Octree::shape(
     // make the mesh and raymarch walkers descend into them and skip the
     // crossing that lives in this node's trilinear field.
     if(promotedSurface && r.node != NULL && !r.node->isLeaf()) {
-        OctreeNode* oldChildren[8] = {};
-        r.node->getChildren(*allocator, oldChildren);
+        OctreeNode* removedChildren[8] = {};
+        r.node->getChildren(*allocator, removedChildren);
+        if (observeMutation) {
+            collectSubtreeMutationCubes(r.node, frame.cube, *allocator,
+                                        args.onNodeMutated);
+            childTopologyChanged = true;
+        }
         for(int c = 0; c < 8; ++c) {
-            if(oldChildren[c] != NULL && deleteHandler) {
-                reportDeletedSubtree(oldChildren[c], frame.cube.getChild(c),
+            if(removedChildren[c] != NULL && deleteHandler) {
+                reportDeletedSubtree(removedChildren[c], frame.cube.getChild(c),
                                      frame.level + 1, *allocator, deleteHandler);
             }
         }
@@ -1343,6 +1443,11 @@ void Octree::shape(
             // to be recycled: report the whole subtree deleted first so the
             // scene drops its pending add / tessellation dedupe records for
             // these addresses.
+            if (observeMutation && oldHadBlock) {
+                collectSubtreeMutationCubes(r.node, frame.cube, *allocator,
+                                            args.onNodeMutated);
+                childTopologyChanged = true;
+            }
             if (deleteHandler)
                 reportDeletedSubtree(r.node, frame.cube, frame.level, *allocator, deleteHandler);
             r.node->clear(*allocator, NULL);
@@ -1357,7 +1462,38 @@ void Octree::shape(
         r.node->setTextureType(r.textureType);
         r.node->setData(r.data);
 
-        if(r.node->getChunkLod() > 0 && r.resultType == SpaceType::Surface) {
+        if (observeMutation) {
+            bool changed = !hadNode || createdNode || promotedSurface ||
+                           childTopologyChanged;
+            if (!changed && hadNode) {
+                const auto bitsOf = [](float value) {
+                    return std::bit_cast<std::uint32_t>(value);
+                };
+                changed = r.node->bits != oldBits ||
+                          r.node->lod != oldLod ||
+                          r.node->chunkLod != oldChunkLod ||
+                          r.node->getBrush() != oldBrush ||
+                          r.node->getTextureType() != oldTexture ||
+                          bitsOf(r.node->getData().x) != bitsOf(oldData.x) ||
+                          bitsOf(r.node->getData().y) != bitsOf(oldData.y) ||
+                          bitsOf(r.node->getHSV().x) != bitsOf(oldHsv.x) ||
+                          bitsOf(r.node->getHSV().y) != bitsOf(oldHsv.y) ||
+                          bitsOf(r.node->getHSV().z) != bitsOf(oldHsv.z);
+                if (!changed) {
+                    const float* nowSdf = r.node->sdfData();
+                    for (int ci = 0; ci < 8; ++ci) {
+                        if (bitsOf(nowSdf[ci]) != bitsOf(oldSdf[ci])) {
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            materialChanged = changed;
+            if (changed) args.onNodeMutated(frame.cube);
+        }
+
+        if(materialChanged && r.node->getChunkLod() > 0 && r.resultType == SpaceType::Surface) {
             ++r.node->version;
             OctreeNodeData data = OctreeNodeData(frame.level, r.node, frame.cube);
             updateHandler(data);
@@ -1385,6 +1521,13 @@ void Octree::reset() {
         this->root = allocator->allocate();
         if (this->root != NULL)
             this->root->init(glm::vec3(getCenter()));
+        noteStructureChanged();
+        std::function<void(const Octree&)> resetCallback;
+        {
+            std::lock_guard<std::mutex> lock(mutationCallbackMutex_);
+            resetCallback = resetCallback_;
+        }
+        if (resetCallback) resetCallback(*this);
     }
 }
 

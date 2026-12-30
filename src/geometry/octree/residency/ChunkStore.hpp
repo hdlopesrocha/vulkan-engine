@@ -68,6 +68,12 @@ public:
     std::string chunkPath(const ChunkKey& key) const;
     ChunkResult ensureChunkDirectory(const ChunkKey& key) const;
 
+    // Cheap existence/header probes used by the residency manager to seed
+    // persisted metadata after store reopen without reading payload bytes.
+    bool hasChunkFile(const ChunkKey& key) const;
+    ChunkResult readChunkHeader(const ChunkKey& key,
+                                ChunkFileHeader& outHeader) const;
+
     // Validates header identity/bounds/key against this store without touching
     // disk. Header-only structural checks are repeated through decode().
     ChunkResult validateHeaderFor(const ChunkKey& key,
