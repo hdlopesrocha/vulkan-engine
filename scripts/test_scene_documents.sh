@@ -67,6 +67,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/geotime/GeologicalSpatialInfluence.cpp \
     src/world/geotime/GeologicalEvent.cpp \
     src/world/geotime/GeologicalTimelineConfig.cpp \
+    src/world/geotime/GeologicalRockType.cpp \
+    src/world/geotime/GeologicalRockCatalog.cpp \
     src/world/geotime/GeologicalPreset.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
@@ -91,6 +93,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/linear/LinearRouteRequest.cpp \
     src/world/vegetation/VegetationDensityConfig.cpp \
     src/world/environment/EnvironmentFieldConfig.cpp \
+    src/world/environment/GeologicalClass.cpp \
     src/world/environment/GeologicalFormationConfig.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/world/terrain/FibonacciTerrainParameters.cpp \

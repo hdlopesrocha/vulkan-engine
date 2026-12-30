@@ -52,8 +52,9 @@ int main() {
     std::string libraryError;
     check(library.loadBuiltins(&libraryError),
           "built-in scene library loads: " + libraryError);
-    check(library.documents().size() == 38u,
-          "built-in scene library includes 38 scenes");
+    check(library.documents().size() >= 45u,
+          "built-in scene library includes at least 45 scenes (" +
+              std::to_string(library.documents().size()) + ")");
     check(library.findByType("human-voice-speech-validation") != nullptr,
           "built-in scene library exposes voice validation scene");
 

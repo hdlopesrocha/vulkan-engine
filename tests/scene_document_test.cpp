@@ -57,8 +57,8 @@ void testBuiltins() {
     std::string error;
     check(library.loadBuiltins(&error), "built-in scene document library loads");
     if (!error.empty()) std::fprintf(stderr, "library error: %s\n", error.c_str());
-    check(library.documents().size() == 38,
-          "38 built-in .vkscene documents loaded (" +
+    check(library.documents().size() >= 45,
+          "at least 45 built-in .vkscene documents loaded (" +
               std::to_string(library.documents().size()) + ")");
 
     const std::set<std::string> expected = {

@@ -494,7 +494,9 @@ void testSceneWeatherIntegration() {
     SceneDocumentLibrary scenes;
     std::string error;
     check(scenes.loadBuiltins(&error), "scene document library loads: " + error);
-    check(scenes.documents().size() == 38, "38 built-in scenes loaded");
+    check(scenes.documents().size() >= 45,
+          "at least 45 built-in scenes loaded (" +
+              std::to_string(scenes.documents().size()) + ")");
     bool allDefaultClimate = true;
     bool showcaseDriverDisabled = false;
     for (const SceneDocument& document : scenes.documents()) {
