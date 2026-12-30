@@ -520,6 +520,82 @@ When modifying Vulkan code:
 
 ---
 
+## Prompt Queue Management and Coordinator Workflow
+
+Local prompts are received and tracked under `logs/prompts/` (Git-ignored; never
+commit prompt files or local queue state). The directory may contain legacy flat
+prompt files at its root or per-session subdirectories
+`logs/prompts/<session-name>/<prompt-files>`. Do not assume file extensions or
+naming conventions; inventory every regular prompt file needed for the queue,
+excluding local metadata files such as `README.md`/`QUEUE.md`. Preserve the
+existing directory structure; never move, rename or delete session directories.
+Do not use GitHub APIs to inspect or manipulate the local prompt directory.
+
+A prompt coordinator/manager owns the queue lifecycle and must:
+
+1. Accept new prompts without losing or overwriting existing requests; preserve
+   unique prompt files and allow concurrent planning while other agents work
+   (rule 15 and rule 17).
+2. Read and understand each prompt and inspect the current repository state.
+3. Maintain an independent local state for every prompt in
+   `logs/prompts/QUEUE.md` (or an equivalent ignored metadata file):
+   `PENDING`, `PLANNING`, `READY`, `RUNNING`, `BLOCKED`, `COMPLETED`.
+4. Analyse dependencies and conflicting file ownership before launching work.
+5. Create a concrete execution plan before launching an implementation agent.
+6. Decide whether the work runs as one agent or multiple parallel agents with
+   disjoint file ownership.
+7. Launch execution agents with the complete original request, the execution
+   plan and the acceptance criteria.
+8. Track results and integrate all subagent work before marking complete.
+9. Verify that the requested work is genuinely complete against repository
+   evidence (implementation, docs, tests, builds, captures, commits).
+10. Delete the exact prompt file only after successful completion and
+    verification.
+
+Planning or launching an agent does **not** complete a prompt. Use the existing
+OpenCode interaction/orchestration mechanisms; do not add an unnecessary
+permanent background watcher.
+
+Before launching an implementation agent, the execution plan must contain:
+objective and expected result; relevant source files/subsystems;
+implementation stages; stage dependencies; opportunities for parallel
+execution; explicit file ownership per agent; documentation requirements;
+build and verification requirements; acceptance criteria; and commit strategy.
+Do not launch an implementation agent with an incomplete or ambiguous task
+description.
+
+### Mandatory prompt deletion (all agents)
+
+When an agent finishes an assigned prompt it owns cleanup of that prompt. It
+must first complete every requested implementation stage, update required
+documentation, perform required verification, fix errors introduced by its
+work, and complete all required commits through
+`MSG="scope: subject" make commit`. Only then delete the exact prompt file
+associated with its completed task.
+
+Ownership and safety rules:
+
+- An agent executing a prompt directly owns deletion of that exact prompt file.
+- When a manager delegates work to subagents, the manager owns deletion of the
+  original prompt only after all subtasks are integrated and verified.
+- Never delete a prompt merely because an execution plan was created or an agent
+  was launched.
+- Never delete a `PENDING`, `PLANNING`, `READY`, `RUNNING`, `BLOCKED`, failed or
+  incomplete prompt; if completion cannot be demonstrated, keep the prompt and
+  report why it remains pending/blocked.
+- Delete only the individual prompt file by explicit path. Never use broad
+  wildcards or recursive deletion (`rm -rf`) for prompt cleanup; never delete
+  the session directory; preserve all other prompts and queue metadata.
+- Prompt files and queue state are local artifacts and must not be committed to
+  Git.
+
+This workflow supplements rule 17 (act on incoming prompts promptly without
+dropping requests), rule 18 (small logical commits by task owners) and rule 19
+(warnings/verification); it does not relax any completion, documentation or
+commit requirement.
+
+---
+
 ## Changelogs
 
 Release notes live in `changelogs/`, one `vX.Y.Z.md` file per tag. The format,

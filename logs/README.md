@@ -115,3 +115,46 @@ changing shaders or synchronization.
   `stale timeline` warning. The binary frame-slot fence remains the authoritative
   throttle; the warning is rate-limited and only printed after the GPU timeline
   has not advanced for a full stall window.
+
+## Prompt queue (`logs/prompts/`)
+
+`logs/prompts/` is the local, Git-ignored prompt queue. Never commit prompt
+files, queue metadata or session folders. The existing structure is preserved:
+legacy prompts may live directly in `logs/prompts/`, while per-session prompts
+may use `logs/prompts/<session-name>/<prompt-files>`. Inspect regular prompt
+files recursively without assuming extensions or naming conventions; local
+metadata files such as `README.md` and `QUEUE.md` are not prompts. Do not use
+GitHub APIs to inspect or manipulate this local directory.
+
+A prompt coordinator/manager maintains the queue and states each prompt
+independently as `PENDING`, `PLANNING`, `READY`, `RUNNING`, `BLOCKED` or
+`COMPLETED` in the ignored local inventory `logs/prompts/QUEUE.md`. New prompts
+must be accepted without overwriting existing requests and may be planned while
+other agents are working, respecting the parallel-work ownership rules in
+`AGENTS.md`.
+
+Before launching an execution agent, the manager writes a concrete plan:
+objective/expected result; relevant files/subsystems; implementation stages and
+dependencies; parallel opportunities; explicit file ownership; documentation
+requirements; build/verification requirements; acceptance criteria; and commit
+strategy. The execution agent receives the complete original prompt, the plan
+and the acceptance criteria. Creating a plan or launching an agent does not mark
+a prompt complete.
+
+### Prompt lifecycle and cleanup
+
+A prompt moves through `PENDING → PLANNING → READY → RUNNING → COMPLETED`
+(blocked/failed/incomplete work stays `BLOCKED` or `PENDING`). Only completion
+after implementation, documentation, verification, error fixes and sanctioned
+commits (`MSG="scope: subject" make commit`) allows deletion of that exact
+prompt file. An executing agent owns deletion of its own prompt; when a manager
+delegates to subagents, the manager deletes the original prompt only after all
+subtasks are integrated and verified.
+
+Never delete a prompt merely because it was planned or an agent was launched.
+Never delete pending, planning, ready, running, blocked, failed or incomplete
+prompts. Delete only the exact prompt file by explicit path—never broad wildcard
+or recursive deletion, never the session directory, and preserve all other
+prompts and metadata. If a task cannot be completed, keep its prompt and report
+why it remains pending/blocked. Prompt deletion is a local action and is not
+committed.
