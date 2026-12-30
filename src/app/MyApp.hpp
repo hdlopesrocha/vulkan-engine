@@ -2366,6 +2366,16 @@ public:
         if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (const char* env = std::getenv("VULKAN_WIND_RAYMARCH"))
             settings.windRaymarchEnabled = env[0] != '0';
+        // The scene-server lifecycle is process-level headless intent, like the
+        // gates above: applying a Minimal/Maximum profile must not silently
+        // clear --serve / VULKAN_SERVE (required for Maximum agent captures).
+        if (const char* env = std::getenv("VULKAN_SERVE")) {
+            if (env[0] != '0') settings.serveScene = true;
+        }
+        if (const char* env = std::getenv("VULKAN_SERVE_PORT")) {
+            settings.serveScenePort =
+                std::clamp(std::atoi(env), 1024, 65535);
+        }
         // Displacement overrides win over the preset (Minimal is flat,
         // Maximum displaces). The focused pattern/blend test scenes author
         // displaced materials directly, so they opt in unless explicitly
