@@ -635,6 +635,10 @@ void WeatherSystem::applyEnvOverrides() {
                 contains(kPresetNames[i], v) ||
                 (i == static_cast<int>(Preset::PartlyCloudy) && equals(v, "partly"))) {
                 preset_ = static_cast<Preset>(i);
+                if (weatherProfileLoaded_) {
+                    simulation_.setManualPreset(preset_);
+                    climateSnapshotValid_ = false;
+                }
                 selectionChanged = true;
                 break;
             }
@@ -644,6 +648,15 @@ void WeatherSystem::applyEnvOverrides() {
         for (int i = 0; i < kTimeOfDayCount; ++i) {
             if (equals(v, kTimeOfDayNames[i])) {
                 timeOfDay_ = static_cast<TimeOfDay>(i);
+                if (weatherProfileLoaded_) {
+                    // Profile-mode captures derive the sun/moon/sky state from
+                    // the simulation clock; map the named time of day onto it
+                    // (matching setTimeOfDay) so VULKAN_TIME actually changes
+                    // the rendered look after a scene's initialEnvironment.
+                    static const double hours[] = {6.0, 9.0, 12.0, 15.0, 18.0, 0.0};
+                    simulation_.setTime(hours[i]);
+                    climateSnapshotValid_ = false;
+                }
                 selectionChanged = true;
                 break;
             }

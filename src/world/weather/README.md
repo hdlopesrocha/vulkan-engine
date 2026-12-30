@@ -327,7 +327,11 @@ tab / `VULKAN_DUST=1`.
 
 ## Headless selection
 `WeatherSystem::applyEnvOverrides()` also reads water-overhaul overrides (`VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`, `VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT`, `VULKAN_WATER_FLOW_SPEED`) which apply/clamp profiles on every water layer, refresh the weather water base and call `onWaterChanged`. It reads `VULKAN_SEASON`, `VULKAN_WEATHER`
-and `VULKAN_TIME` to select a look at boot, plus `VULKAN_SNOW`,
+and `VULKAN_TIME` to select a look at boot (with a bound climate profile,
+`VULKAN_WEATHER` sets the manual preset and `VULKAN_TIME` maps the named
+time of day onto the simulation clock before applying the climate look, so
+headless overrides still take effect after a scene’s authored
+`initialEnvironment`), plus `VULKAN_SNOW`,
 `VULKAN_SNOW_AMOUNT`, `VULKAN_SNOW_TEMP`, `VULKAN_SNOW_HEIGHT`,
 `VULKAN_AURORA`, `VULKAN_AURORA_INTENSITY`, `VULKAN_AURORA_TYPE`,
 `VULKAN_DUST` and `VULKAN_DUST_DENSITY` to force the ground-snow, aurora and

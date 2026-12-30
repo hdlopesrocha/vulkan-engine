@@ -783,8 +783,12 @@ weather preset so captures stay deterministic. \code{VULKAN_CLOUD_TIME}
 freezes the shared environment clock for clouds, water waves, dust and
 foliage sway, which is essential for A/B image comparisons. The weather
 selection block is applied by \code{WeatherSystem::applyEnvOverrides()};
-atmosphere and atmospheric-SDF overrides are applied by the application's
-own pass because those fields are intentionally not weather-owned.
+when a climate profile is bound, \code{VULKAN_WEATHER} selects the manual
+preset and \code{VULKAN_TIME} maps onto the simulation clock before the
+climate look is applied, so these overrides remain effective after an authored
+scene \code{initialEnvironment}. Atmosphere and atmospheric-SDF overrides are
+applied by the application's own pass because those fields are intentionally
+not weather-owned.
 
 Validation is split between CPU mirrors and headless GPU captures. The CPU
 suite \fpath{scripts/test_scene_lights.sh} runs 419 checks covering light

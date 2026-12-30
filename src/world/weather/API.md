@@ -523,7 +523,7 @@ public:
   absorption/multi-scattering/exposure/sun/ambient fields, local-fog fields,
   quality/volumetric budget, `raysEnabled` and `atmosphericSdf` stay
   user-owned and are never overwritten by weather transitions.
-- `applyEnvOverrides()` also reads `VULKAN_AURORA` (0/1),
+- `applyEnvOverrides()` also maps `VULKAN_TIME` and `VULKAN_WEATHER` into the `WeatherSimulation` clock/manual preset when a climate profile is bound, then applies immediately, so headless look overrides survive authored `initialEnvironment` restoration. It also reads `VULKAN_AURORA` (0/1),
   `VULKAN_AURORA_INTENSITY` and `VULKAN_AURORA_TYPE` and writes them into the
   live `SkySettings::aurora` block; enabling with no radiance lifts `intensity`
   to 1.0 so a capture cannot land on an invisible curtain. `VULKAN_AURORA_TYPE`
