@@ -30,7 +30,9 @@ if [ "${PLANETARY_ATMOSPHERE_RUN_GPU:-0}" = "1" ]; then
         local tag="$1"; shift
         local log="$OUT/gpu/$tag.log"
         ( cd bin; rm -f screenshot.png
-          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum VULKAN_GENERATE_SCENE=main VULKAN_CLOUDS=1 \
+          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum \
+              VULKAN_SCENE=../assets/scenes/surface-water-weather.vkscene \
+              VULKAN_CLOUDS=1 VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 VULKAN_NO_PLANTS=1 VULKAN_NO_VIDEO=1 \
               VULKAN_CLOUD_TIME=0 VULKAN_CLOUD_COVERAGE=0.55 \
               VULKAN_BENCH_EXIT_AFTER=3 "$@" ./app > "../$log" 2>&1 ) \
             || { echo "FAIL: $tag" >&2; exit 1; }
@@ -39,18 +41,18 @@ if [ "${PLANETARY_ATMOSPHERE_RUN_GPU:-0}" = "1" ]; then
         cp bin/screenshot.png "$OUT/gpu/$tag.png"
     }
     capture local_clear VULKAN_ATMOSPHERE_MODE=local \
-        VULKAN_CAMERA="-512,2048,0,0,-12,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
     capture planet_clear VULKAN_ATMOSPHERE_MODE=planet \
-        VULKAN_CAMERA="-512,2048,0,0,-12,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
     capture planet_hazy VULKAN_ATMOSPHERE_MODE=planet \
         VULKAN_ATMOSPHERE_AEROSOL=2.5 VULKAN_ATMOSPHERE_VISIBILITY=8 \
-        VULKAN_CAMERA="-512,2048,0,0,-12,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
     capture planet_sunset VULKAN_ATMOSPHERE_MODE=planet \
         VULKAN_TIME=sunset VULKAN_SUN=245,6 \
-        VULKAN_CAMERA="-512,2048,0,0,-12,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
     capture planet_high VULKAN_ATMOSPHERE_MODE=planet \
-        VULKAN_CAMERA="-512,45000,0,0,-15,0"
+        VULKAN_CAMERA="0,45000,0,180,-15,0"
     capture planet_space VULKAN_ATMOSPHERE_MODE=planet \
-        VULKAN_CAMERA="-512,150000,0,0,-20,0"
+        VULKAN_CAMERA="0,150000,0,180,-20,0"
 fi
 echo "PASS: planetary atmosphere CPU/static checks"

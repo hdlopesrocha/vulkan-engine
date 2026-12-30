@@ -773,13 +773,17 @@ float cloudSlabDensityFromSdfLod(vec3 pos, int tier, bool cheap, float sdfW,
     float coreBand = cloudCoreBand(thickness, m.verticalDevelopment * wm.growth, scaleEff);
     float core = clamp(-sdfW / coreBand, 0.0, 1.0);
     float interior = smoothstep(0.0, 1.0, core);
+    // Support ramp: the thin hierarchical ellipsoids only reach ~0.3-0.65 of
+    // the slab-scale core band, so this lets occupied formation interiors pass
+    // the coverage threshold while keeping the structural interior term.
+    float support = smoothstep(0.0, 0.35, core);
     float vp = cloudVerticalProfileForProfileG(h01, m.profile, wm.growth);
     if (vp <= 1e-5) return 0.0;
 
     if (cheap) {
         vec2 spCheap = sp;
         float base = cloudFbmLod(vec3(spCheap, tSeed), 3, lod.pixelDomain);
-        float field = base * 0.55 + interior * 0.45;
+        float field = base * 0.55 + max(interior, support) * 0.45;
         float cov = cloudShapeCoverage(field, effCoverage);
         if (tier == 2) cov *= cov;
         float inside = smoothstep(0.0, thickness * 0.06, -sdfW);
@@ -795,7 +799,7 @@ float cloudSlabDensityFromSdfLod(vec3 pos, int tier, bool cheap, float sdfW,
                 + cloudWindShear(pos, scale, t.w);
     int octs = (tier == 0) ? 5 : 4;
     float base = cloudFbmLod(vec3(warped, tSeed), octs, lod.pixelDomain);
-    float field = base * 0.55 + interior * 0.45;
+    float field = base * 0.55 + max(interior, support) * 0.45;
     float cov = cloudShapeCoverage(field, effCoverage);
     if (tier == 2) cov *= cov;
     float dens = cov;
@@ -1509,7 +1513,9 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         return mix(vec3(1.0, 0.0, 0.0), vec3(0.15, 0.0, 0.0), clamp(sdfW / (band * 8.0), 0.0, 1.0));
     }
     if (mode == 2) return vec3(base);
-    float cov = cloudShapeCoverage(base * 0.55 + interior * 0.45, clamp(tt.x, 0.0, 1.0));
+    float support = smoothstep(0.0, 0.35, core);
+    float cov = cloudShapeCoverage(base * 0.55 + max(interior, support) * 0.45,
+                                   clamp(tt.x, 0.0, 1.0));
     if (tier == 2) cov *= cov;
     if (mode == 3) return vec3(cov);
     vec2 warp = cloudWarpOffset(sp, tier);

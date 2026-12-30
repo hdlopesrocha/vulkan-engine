@@ -31,9 +31,11 @@ if [ "${CLOUD_WEATHER_RUN_GPU:-0}" = "1" ]; then
         local tag="$1"; shift
         local log="$OUT/gpu/$tag.log"
         ( cd bin; rm -f screenshot.png
-          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum VULKAN_GENERATE_SCENE=main VULKAN_CLOUDS=1 \
+          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum \
+              VULKAN_SCENE=../assets/scenes/surface-water-weather.vkscene \
+              VULKAN_CLOUDS=1 VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 VULKAN_NO_PLANTS=1 VULKAN_NO_VIDEO=1 \
               VULKAN_CLOUD_TIME=0 VULKAN_CLOUD_COVERAGE=0.55 \
-              VULKAN_CAMERA="-512,2048,0,0,-12,0" VULKAN_BENCH_EXIT_AFTER=3 \
+              VULKAN_CAMERA="0,34,78,180,35,0" VULKAN_BENCH_EXIT_AFTER=3 \
               "$@" ./app > "../$log" 2>&1 ) || { echo "FAIL: $tag" >&2; exit 1; }
         grep -qE 'Validation Error|VUID-|DEVICE_LOST' "$log" && { echo "FAIL: validation $tag" >&2; exit 1; }
         cp bin/screenshot.png "$OUT/gpu/$tag.png"

@@ -27,7 +27,9 @@ if [ "${CLOUD_LOD_RUN_GPU:-0}" = "1" ]; then
         local tag="$1"; shift
         local log="$OUT/gpu/$tag.log"
         ( cd bin; rm -f screenshot.png
-          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum VULKAN_GENERATE_SCENE=main VULKAN_CLOUDS=1 \
+          env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum \
+              VULKAN_SCENE=../assets/scenes/surface-water-weather.vkscene \
+              VULKAN_CLOUDS=1 VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 VULKAN_NO_PLANTS=1 VULKAN_NO_VIDEO=1 \
               VULKAN_CLOUD_TIME=0 VULKAN_CLOUD_COVERAGE=0.55 \
               VULKAN_BENCH_EXIT_AFTER=3 "$@" ./app > "../$log" 2>&1 ) \
             || { echo "FAIL: $tag" >&2; exit 1; }
@@ -36,20 +38,20 @@ if [ "${CLOUD_LOD_RUN_GPU:-0}" = "1" ]; then
         cp bin/screenshot.png "$OUT/gpu/$tag.png"
     }
     capture close_cumulus VULKAN_CLOUD_MORPHOLOGY=cumulus \
-        VULKAN_CAMERA="-512,1900,0,0,5,0"
+        VULKAN_CAMERA="0,400,78,180,50,0"
     capture cumulonimbus_mid VULKAN_CLOUD_MORPHOLOGY=cumulonimbus \
-        VULKAN_CLOUD_MORPH_ANVIL=0.85 VULKAN_CAMERA="-512,1500,0,0,15,0"
+        VULKAN_CLOUD_MORPH_ANVIL=0.85 VULKAN_CAMERA="0,34,78,180,35,0"
     capture cumulonimbus_far VULKAN_CLOUD_MORPHOLOGY=cumulonimbus \
-        VULKAN_CLOUD_MORPH_ANVIL=0.85 VULKAN_CAMERA="-512,600,0,0,15,0"
+        VULKAN_CLOUD_MORPH_ANVIL=0.85 VULKAN_CAMERA="0,34,78,180,18,0"
     capture horizon VULKAN_CLOUD_MORPHOLOGY=cumulus \
-        VULKAN_CAMERA="-512,80,0,0,2,0"
+        VULKAN_CAMERA="0,34,78,180,6,0"
     capture high_alt VULKAN_ATMOSPHERE_MODE=planet \
-        VULKAN_CAMERA="-512,45000,0,0,-30,0"
+        VULKAN_CAMERA="0,45000,0,180,-30,0"
     capture space VULKAN_ATMOSPHERE_MODE=planet \
-        VULKAN_CAMERA="-512,150000,0,0,-40,0"
+        VULKAN_CAMERA="0,150000,0,180,-40,0"
     capture lod_debug VULKAN_DEBUG_MODE=189 \
-        VULKAN_CAMERA="-512,1500,0,0,15,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
     capture lod_projected VULKAN_DEBUG_MODE=190 \
-        VULKAN_CAMERA="-512,1500,0,0,15,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
 fi
 echo "PASS: cloud multi-scale LOD CPU/static checks"

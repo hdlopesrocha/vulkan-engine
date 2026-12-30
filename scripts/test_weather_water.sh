@@ -101,7 +101,8 @@ fi
 
 SCENE="VULKAN_SCENE=../assets/scenes/surface-water-weather.vkscene"
 COMMON_ENV=(VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum
-            VULKAN_CAMERA_PATH=static VULKAN_NO_VEG=1 VULKAN_NO_DROPLETS=1)
+            VULKAN_CAMERA_PATH=static VULKAN_NO_VEG=1 VULKAN_NO_DROPLETS=1
+            VULKAN_NO_TREES=1 VULKAN_NO_PLANTS=1 VULKAN_NO_VIDEO=1)
 
 capture() {
     local tag="$1"

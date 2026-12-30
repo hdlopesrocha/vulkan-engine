@@ -1178,3 +1178,18 @@ waves, shoreline physics, optics, foam, flow environments, the validation scene
 and the headless water overrides are specified in
 [`surface_water_thunderstorm.md`](surface_water_thunderstorm.md#water-rendering-overhaul-2026)
 and `docs/water_rendering_overhaul.tex`.
+
+## Weather capture overrides and cloud density support (validation fixes)
+
+`WeatherSystem::write()` keeps the headless `VULKAN_CLOUD_COVERAGE` multiplier
+authoritative after automatic climate/profile writes (the climate calendar
+otherwise overwrites the scene's cloud coverage every frame with the monthly
+profile value, making deterministic cloud captures nearly cloudless). In
+`Clouds.glsl`, `cloudSlabDensityFromSdfLod()` combines the structural core-depth
+ramp with a shallow support ramp (`smoothstep(0.0, 0.35, core)`) so the thin
+Phase 1 hierarchical ellipsoids (vertical radii are a fraction of the slab
+thickness) pass the coverage threshold across their occupied interiors while
+retaining the core/periphery density variation and the strict inward-only SDF
+support contract. The change is confined to camera-march density functions, so
+the octree shading SPIR-V/Pipeline Cache remains byte-identical to the safe
+RADV baseline.

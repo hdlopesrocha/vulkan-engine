@@ -342,6 +342,10 @@ private:
     TimeOfDay timeOfDay_ = TimeOfDay::Afternoon;
 
     float transitionSeconds_ = 1.5f;
+    // Headless cloud-coverage override (VULKAN_CLOUD_COVERAGE): kept
+    // authoritative across automatic climate/weather writes so captures are
+    // deterministic instead of being overwritten by the monthly profile.
+    float cloudCoverageOverride_ = -1.0f;
     bool enabled_ = true;
     bool transitioning_ = false;
     float transitionT_ = 0.0f;

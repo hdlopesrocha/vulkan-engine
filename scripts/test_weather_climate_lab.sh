@@ -46,8 +46,10 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
         (
             cd bin
             rm -f screenshot.png
-            env VULKAN_HIDE_UI=1 VULKAN_GENERATE_SCENE=main VULKAN_CLOUDS=1 \
-                VULKAN_CLOUD_TIME=0 VULKAN_CLOUD_COVERAGE=0.55 \
+            env VULKAN_HIDE_UI=1 VULKAN_GRAPHICS_QUALITY=maximum \
+                VULKAN_SCENE=../assets/scenes/surface-water-weather.vkscene \
+                VULKAN_CLOUDS=1 VULKAN_CLOUD_TIME=0 VULKAN_CLOUD_COVERAGE=0.55 \
+                VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 VULKAN_NO_PLANTS=1 VULKAN_NO_VIDEO=1 \
                 VULKAN_BENCH_EXIT_AFTER="$FRAMES" "$@" \
                 timeout 900 ./app > "../$log" 2>&1
         ) || { echo "FAIL: $tag exited non-zero (see $log)" >&2; exit 1; }
@@ -63,7 +65,7 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
 
     SCENE_ENV=(VULKAN_GRAPHICS_QUALITY=maximum VULKAN_WEATHER_SCENARIO=fair-cumulus
                VULKAN_WEATHER_EVOLUTION_WARMUP=40
-               VULKAN_CAMERA="-512,2048,0,0,-12,0")
+               VULKAN_CAMERA="0,34,78,180,35,0")
     capture lab_control "${SCENE_ENV[@]}"
     capture lab_low "${SCENE_ENV[@]}" VULKAN_WEATHER_LAB=low
     capture lab_front "${SCENE_ENV[@]}" VULKAN_WEATHER_EVOLUTION_WARMUP=60 \
@@ -75,7 +77,7 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
         VULKAN_WEATHER_EVOLUTION=direct-override VULKAN_WEATHER_LAB=combined \
         VULKAN_WEATHER_EVOLUTION_WARMUP=12
     capture lab_surface_storm "${SCENE_ENV[@]}" VULKAN_WEATHER_LAB=storm \
-        VULKAN_SURFACE_WATER=1 VULKAN_CAMERA="-512,80,0,0,2,0"
+        VULKAN_SURFACE_WATER=1 VULKAN_CAMERA="0,34,78,180,-15,0"
 
     # Persistence + deterministic replay: save before warm-up, then load the
     # scenario and replay the identical warm-up; images must match.
@@ -86,13 +88,13 @@ if [ "${WEATHER_LAB_RUN_GPU:-0}" = "1" ]; then
         VULKAN_WEATHER_EVOLUTION_WARMUP=40 \
         VULKAN_WEATHER_LAB=storm \
         VULKAN_WEATHER_LAB_SAVE="$SAVE_PATH" \
-        VULKAN_CAMERA="-512,2048,0,0,-12,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
     [ -s "$SAVE_PATH" ] || { echo "FAIL: lab save file not written" >&2; exit 1; }
     capture lab_load_replay VULKAN_GRAPHICS_QUALITY=maximum \
         VULKAN_WEATHER_SCENARIO=fair-cumulus \
         VULKAN_WEATHER_EVOLUTION_WARMUP=40 \
         VULKAN_WEATHER_LAB_LOAD="$SAVE_PATH" \
-        VULKAN_CAMERA="-512,2048,0,0,-12,0"
+        VULKAN_CAMERA="0,34,78,180,35,0"
 
     echo "=== GPU assertions ==="
     FAIL=0

@@ -640,3 +640,5 @@ precipitation blocks, surface-water settings, lightning runtime and effect clock
 `WeatherSystem::applyEnvOverrides()` applies these headless overrides: `VULKAN_WATER_PROFILE`, `VULKAN_WATER_SUBPROFILE`, `VULKAN_WATER_SPECTRUM`, `VULKAN_WATER_COMPONENTS`, `VULKAN_WATER_WAVE_HEIGHT`, `VULKAN_WATER_FLOW_SPEED`; profile application refreshes `waterBase_` (seasonal tint relative to profile colours) and invokes `onWaterChanged`.
 
 Weather lab headless env hooks: `VULKAN_WEATHER_LAB` selects a deterministic region preset (`low`, `high`, `front`, `storm`, `convective`, `precip`, `wind`, `combined`), `VULKAN_WEATHER_LAB_LOAD` loads a `.vkweatherlab` scenario and `VULKAN_WEATHER_LAB_SAVE` saves one before warm-up; `WeatherSystem::applyEnvOverrides` applies them and `VULKAN_WEATHER_EVOLUTION_WARMUP` advances lab forcing in fixed chunks.
+
+Headless override note: `WeatherSystem::applyEnvOverrides()` records `VULKAN_CLOUD_COVERAGE` and `WeatherSystem::write()` keeps it authoritative across automatic climate/profile writes (low = v, mid = 0.8v, high = 0.7v), so deterministic captures are not overwritten by monthly climate coverage.

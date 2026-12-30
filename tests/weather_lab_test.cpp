@@ -454,6 +454,9 @@ void testSourceContracts() {
               contains(evo, "forcingPrecipitation"),
           "evolution consumes lab external forcing");
     const std::string ws = readText("src/world/weather/WeatherSystem.cpp");
+    check(contains(ws, "cloudCoverageOverride_") &&
+              contains(ws, "clouds.lowCoverage = cloudCoverageOverride_"),
+          "WeatherSystem keeps headless cloud coverage override authoritative");
     check(contains(ws, "lab_.applyForcing") &&
               contains(ws, "lab_.serialize") &&
               contains(ws, "lab_.deserialize") &&

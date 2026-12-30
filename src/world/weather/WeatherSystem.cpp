@@ -432,9 +432,15 @@ void WeatherSystem::write(const State& state) {
         clouds.cloudTint = effective.cloudTint;
         clouds.exposure = effective.cloudExposure;
         clouds.densityScale = effective.cloudDensityScale;
-        clouds.lowCoverage = effective.lowCoverage;
-        clouds.midCoverage = effective.midCoverage;
-        clouds.highCoverage = effective.highCoverage;
+        if (cloudCoverageOverride_ >= 0.0f) {
+            clouds.lowCoverage = cloudCoverageOverride_;
+            clouds.midCoverage = cloudCoverageOverride_ * 0.80f;
+            clouds.highCoverage = cloudCoverageOverride_ * 0.70f;
+        } else {
+            clouds.lowCoverage = effective.lowCoverage;
+            clouds.midCoverage = effective.midCoverage;
+            clouds.highCoverage = effective.highCoverage;
+        }
         clouds.lowDensity = effective.lowDensity;
         clouds.midDensity = effective.midDensity;
         clouds.highDensity = effective.highDensity;
@@ -563,6 +569,10 @@ void WeatherSystem::setTransitionSeconds(float seconds) {
 }
 
 void WeatherSystem::applyEnvOverrides() {
+    if (const char* v = std::getenv("VULKAN_CLOUD_COVERAGE")) {
+        cloudCoverageOverride_ = std::clamp(
+            static_cast<float>(std::atof(v)), 0.0f, 1.0f);
+    }
     auto equals = [](const char* a, const char* b) {
         if (!a || !b) return false;
         while (*a && *b) {

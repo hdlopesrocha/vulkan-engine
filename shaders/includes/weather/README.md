@@ -462,3 +462,5 @@ inherited LODs.
 - [../../ubo/README.md](../../ubo/README.md) — `SkyUniform` and `WindField` block layouts.
 
 - **Snow Lipschitz bound (`Snow.glsl`):** `snowHeightBound()` bounds `|h| <= 1.35*amount*maxHeight`; `snowHeightLipschitzWorld(normalLip)` bounds `||grad_p snowHeight(p,n(p))||` analytically from the noise, temperature/lapse/jitter, slope smoothstep, sastrugi, flatness and compaction factors (product rule with max factors `coverage<=1, f2<=1.25, flatness<=1, compaction<=1.06`). `snowLayerShellSdf`/`snowCombinedField` preserve the outer zero set while exposing the shell volume; the march applies the bound on every primary/secondary ray; validation is in `SnowValidation.comp`/`tests/sdf_lipschitz_gpu_test.cpp`.
+
+`Clouds.glsl` keeps the strict inward-only SDF support contract; camera-march density (`cloudSlabDensityFromSdfLod`) uses a shallow support ramp (`smoothstep(0.0, 0.35, core)`) together with the structural core ramp so the thin hierarchical ellipsoids produce visible coverage without changing the octree shadow/reflection SPIR-V (unused density functions are dead-code stripped there).
