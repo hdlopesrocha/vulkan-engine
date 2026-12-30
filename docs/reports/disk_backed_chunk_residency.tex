@@ -1,0 +1,2507 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\definecolor{existing}{RGB}{35,100,160}
+\definecolor{proposed}{RGB}{190,95,20}
+\definecolor{reused}{RGB}{45,125,80}
+\definecolor{rejected}{RGB}{150,55,55}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Disk-Backed Octree Chunk Residency\\
+\large Repository Audit and Technical Architecture Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Disk-Backed Octree Chunk Residency: Repository Audit and Technical Architecture Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.26\textwidth}Y}
+\toprule
+Document type & Architecture and repository audit (design only) \\
+Scope & Persistent asynchronous disk-backed octree chunk residency \\
+Repository snapshot & \code{master} at commit \code{46b54358} (30 December 2026) \\
+Source state & Read-only inspection; unrelated uncommitted work by other agents was present and left untouched \\
+Implementation status & \textbf{Proposed only}; no source, shader, asset, build or test file was changed \\
+Verification in this task & CPU source reading and \code{pdflatex} compilation only; no \code{make}, binary or GPU run \\
+Deliverable & \fpath{docs/reports/disk_backed_chunk_residency.tex} and two index rows \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Evidence and honesty statement.} This report contains no
+engine measurements, no benchmark runs and no test executions. Items marked
+\code{[S]} are static source/format observations with the audited file and
+symbol named; arithmetic derived directly from declared layouts is marked
+\code{[E]}. Existing test files are referenced only as \emph{coverage that
+exists in source}, never as tests executed for this report. All proposed
+structures, budgets and phases are design targets until implemented and
+measured.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+\subsection{What exists today (verified by source inspection)}
+
+\begin{itemize}
+\item \textbf{The engine has no disk-backed chunk residency or page-out path.}
+  A world's octrees live in RAM in \code{LocalScene} / \code{Layer} /
+  \code{World}; \code{Octree::apply} refines them under an exclusive
+  \code{treeMutex} lock; \code{OctreeFile} and \code{LocalScene} serialize a
+  complete tree or complete scene bundle only at explicit save time. No code
+  saves a spatial octree chunk, evicts it from RAM, or reloads it on approach.
+\item \textbf{\code{OctreeFile} writes a complete tree inline, not independent
+  chunk files.} It emits an \code{OctreeSerialized} header (32~B by layout),
+  a platform \code{size_t} node count and a flat array of packed
+  \code{OctreeNodeSerialized} records (96~B by layout). It delegates recursion
+  to \code{OctreeNodeFile::saveSubtree/loadSubtree} with \code{chunked=true}
+  and \code{chunkSize=0.0f}; the side-file branch
+  (\code{cube.getLengthX() <= chunkSize}) is therefore never entered. The
+  dormant side-file mode builds filenames from decimal float strings
+  (\code{<length>_<x>_<y>_<z>.bin}) and stores only gzip-compressed records
+  without any header, version, identity, revision or checksum.
+\item \textbf{The native gzip helpers are whole-buffer, serial, 1~KiB-stream
+  and uncompressed-size-unbounded.} \code{gzipDecompressFromIfstream} and
+  \code{gzipCompressToOfstream} in \fpath{src/core/math/Math.cpp} use zlib
+  gzip wrappers (\code{16 + MAX_WBITS}), \code{Z_BEST_COMPRESSION}, 1024-byte
+  input/output buffers and \code{std::stringstream} accumulation. They throw on
+  zlib errors and have no output size cap. \code{LocalScene::save} builds the
+  complete bundle in an in-memory \code{std::ostringstream}, then gzips the
+  entire bundle into the target file directly, with no temporary file and no
+  atomic rename.
+\item \textbf{Adaptive compressed SDF data is a separate, versioned native
+  format.} \code{SdfCompressedOctree} is an immutable-template/instance
+  document produced by \code{SdfCompressionEngine}; \code{SdfCompressedSerializer}
+  emits deterministic \code{SDFCMP01} v2 (reads v1), validates structure and
+  bounds on load, and performs no compression wrapper. In the current scene
+  bundle (V7), whole-layer compressed documents are produced by re-running
+  \code{SdfCompressionEngine::compress} during \code{LocalScene::save} when
+  compression is enabled and are embedded inside the bundle's outer gzip
+  stream. That is not a chunk-level store, and it is not a page-out format.
+\item \textbf{The existing \code{MemoryRegionResidency} / Task 27 layer
+  protects authoritative world data but cannot page it out.} Its states are
+  \code{Unloaded}, \code{Loading}, \code{Resident}, \code{Evicted} and
+  \code{Failed}; \code{isEvictable} always rejects
+  \code{AuthoritativeWorld}; \code{evictSafe} only updates residency
+  bookkeeping and calls no owner. Reclaim providers are explicitly skipped
+  for the authoritative category. Generated terrain regions are registered as
+  authoritative records by \code{InfiniteTerrainListener}, but there is no
+  per-chunk ownership, durability revision or page-out path.
+\item \textbf{The octree slab allocator does not return RAM when individual
+  nodes are freed.} \code{Allocator<T>} allocates fixed blocks (1024 nodes,
+  1024 child blocks, 256 payload entries), pushes freed pointers onto a
+  \code{freeList}, and frees blocks only in its destructor. \code{getIndex}
+  maps pointer to \code{block.startIndex + offset}; \code{getFromIndex}
+  computes \code{blockIdx = index / blockSize} against a dense block vector.
+  \code{ChildBlock::children[8]} and \code{OctreeNode::blockId} store these
+  indices, so removing or moving slabs naively would corrupt surviving
+  indices. The shared payload pool likewise retains payload slabs until pool
+  destruction/reset.
+\item \textbf{\code{ChunkManager} / \code{ChunkState} are GPU mesh rebuild
+  bookkeeping, not persistence or residency.} Their \code{ChunkId} is a
+  \code{NodeID} pointer cast; queues are unbounded \code{std::deque}s; the
+  state machine is \code{Clean -> Queued -> BuildingCPU -> UploadingGPU ->
+  ReadyToSwap}. Local Solid/Water terrain is SDF-raymarched directly from the
+  octree through \code{OctreeRaymarchTable} (the renderer's chunk mesh path is
+  disabled for those layers in \code{MyApp}'s handler and
+  \code{SceneRenderer::processNodeLayer}); the raster GPU chunk path serves
+  other layers/remote scenes. \code{TerrainStreamer}/\code{UploadManager}
+  own GPU mesh upload/streaming with 32$\times$4~MiB staging slots and no
+  per-frame upload cap; \code{IndirectRenderer} owns stable GPU slots;
+  \code{VulkanApp::deferDestroyUntilFence}/\code{deferDestroyUntilAllPending}
+  defer GPU destruction. None of these is a CPU disk pager.
+\item \textbf{\code{ThreadPool} is unbounded and not cancellable.} Tasks are
+  pushed into an unbounded \code{std::queue<SmallFunction>}; \code{stop()}
+  drains queued tasks and joins workers. Each \code{Octree} owns a
+  hardware-concurrency-sized pool. It cannot be reused unchanged as a bounded
+  disk-pipeline queue without an explicit capacity/back-pressure layer.
+\end{itemize}
+
+\subsection{What is proposed}
+
+The design adds a Vulkan-free CPU subsystem (working name
+\code{ChunkResidencyManager}/\code{ChunkPager} plus \code{ChunkStore} and
+\code{ChunkCodec}) owned by the local world/scene, not by any renderer. Its
+contracts are:
+
+\begin{enumerate}
+\item \textbf{Independent durable chunk files.} A spatial chunk at a stable
+  octree chunk cell is stored in its own versioned file under a world store
+  directory with a manifest. The chunk key uses layer identity, integer
+  spatial coordinates/hierarchy and chunk size; no pointers, no allocator
+  indices, no float filenames.
+\item \textbf{Bounded parallel save/load.} A small bounded save worker pool
+  and bounded load worker pool process independent chunks end-to-end in
+  parallel. Each save worker captures an immutable point-in-time snapshot
+  under the octree's shared read lock, releases the lock immediately, then
+  serializes/compresses/writes its own temp file and atomically publishes it.
+  No shared output stream or global serialization lock couples independent
+  chunks. Queues hold lightweight descriptors, not snapshots; memory and job
+  counts are bounded with explicit admission/back-pressure.
+\item \textbf{Persistence before memory release.} A chunk's authoritative
+  octree nodes are released only after the latest chunk revision is durably
+  committed (unique temp file, flush, \code{fsync}, atomic \code{rename},
+  directory sync policy), the chunk is unpinned, has no active users/readers,
+  has no in-flight serialization/upload/GPU work, and the GPU/renderer side
+  has removed its reference through existing scene change and deferred
+  destruction paths. A failed save never releases the resident copy.
+\item \textbf{Native representation preservation.} Canonical octree chunks use
+  the existing packed \code{OctreeNodeSerialized} record representation and
+  gzip compatibility; already-compressed \code{SDFCMP01} documents are stored
+  as their exact native serialized bytes with \emph{no} gzip wrapper, no
+  decode/recompress and no automatic recompression on unload/reload. No lossy
+  conversion occurs during paging. Legacy scene bundles V1--V9 and existing
+  \code{SDFCMP01} v1/v2 files remain readable by the existing loaders.
+\item \textbf{Safe slab reclamation without index invalidation.} The minimal
+  robust allocator change is to give slab blocks stable slots with per-block
+  live counts, free fully empty blocks (preferring \code{mmap}-backed slabs or
+  documented OS-return strategy), and reuse transparently without moving
+  surviving blocks. A chunk-owned stable-segment arena is the next step if
+  interleaving prevents enough empty slabs. Compaction/remapping of live
+  indices is rejected.
+\item \textbf{Task 27 compatibility.} Authoritative persisted terrain is never
+  reclassified as reconstructible cache and never evicted through
+  \code{MemoryReclaimProvider} or generic \code{evictSafe}. The pager owns an
+  explicit persistence-aware lifecycle and explicit eligibility predicate;
+  \code{MemoryRegionResidency} is extended or mirrored with durability
+  revision/state fields rather than bypassed.
+\item \textbf{Measured, phased delivery.} The next implementation task must
+  build CPU acceptance tests and a reproducible CPU benchmark before/while
+  enabling paging, preserving default-off compatibility and passing existing
+  regression suites.
+\end{enumerate}
+
+\section{Current repository architecture and verified implementation status}
+
+\subsection{Ownership map}
+
+The current boundaries (all verified by reading the named files) are:
+
+\begin{longtable}{L{0.21\textwidth}L{0.24\textwidth}L{0.49\textwidth}}
+\toprule
+Owner / path & Role today & Observed contract and limits \\
+\midrule
+\endfirsthead
+\toprule
+Owner / path & Role today & Observed contract and limits \\
+\midrule
+\endhead
+\code{World} / \fpath{src/render/scene/world/World.hpp,.cpp} &
+CPU world owner, Vulkan-free &
+Owns \code{std::unique_ptr<LocalScene> scene_} and one
+\code{ChunkManager chunkManager_}; \code{activeScene_} is a non-owning
+pointer to the rendered scene (remote or local). Has no Vulkan types and no
+disk/paging state. \\
+\code{LocalScene} /
+\fpath{src/world/scenes/LocalScene.hpp,.cpp} &
+Scene layers, octrees, load/save, raymarch/SDF table sources &
+Owns \code{layers_}, global layers, \code{retiredLayers_}, light/weather
+state, \code{emittedVersion_}, scene forest drain and a \code{ThreadPool}.
+\code{save()/load()} use the binary \code{SCNBNNDL1} bundle (V1--V9). No
+chunk residency or persistence manager. \\
+\code{Layer} / \fpath{src/world/layers/Layer.hpp,.cpp} &
+Per-scene layer, renderer type, octree, impostor/foliage &
+Holds \code{std::shared_ptr<Octree>}; stable \code{Layer::Id} is an
+out-of-band key for protocol/GPU arrays. Removed layers are retired until a
+controlled reset because worker work may hold the \code{Layer*}. \\
+\code{Octree} / \fpath{src/geometry/octree/Octree.hpp,.cpp} &
+SDF octree, apply/refinement, CPU queries, raymarch/topology source &
+Root \code{BoundingCube}, \code{chunkSize}, raw \code{OctreeNode* root},
+\code{OctreeAllocator* allocator}, per-tree \code{ThreadPool}, mutable
+\code{std::shared_mutex treeMutex}. \code{apply()} takes the unique lock;
+queries/traversals take shared locks. \code{expand()} doubles the root when a
+shape escapes the cube; \code{reset()} recycles slots but retains slabs.
+Each \code{OctreeNode} has \code{blockId}, type bits, \code{lod},
+\code{chunkLod}, runtime \code{version} and an immutable shared payload. \\
+\code{OctreeAllocator} / \code{Allocator<T>} /
+\code{OctreeNodePayloadPool} &
+Slab pools and payload dedup &
+\code{Allocator<OctreeNode>} and \code{Allocator<ChildBlock>} use 1024-slot
+blocks; \code{OctreeNodePayloadPool} uses a 16-shard intern map and a
+256-slot \code{Allocator<OctreeNodePayload>}. \code{deallocate} only returns
+slots to \code{freeList}; blocks are freed in the allocator destructor. No
+per-chunk ownership or per-block release. \\
+\code{OctreeFile}, \code{OctreeNodeFile},
+\code{OctreeSerialized}, \code{OctreeNodeSerialized} &
+Binary octree serialization &
+Whole-tree stream and dormant gzip per-node/chunk side-file writer. Detailed
+in Section~3 and Section~4. No error-checked/versioned/checksummed chunk
+container. \\
+\code{SdfCompressedOctree},
+\code{SdfCompressedSerializer},
+\code{SdfCompressionEngine} / \fpath{src/geometry/octree/compression/} &
+Adaptive SDF compression and native codec &
+Templates/instances/config/stats document, \code{SDFCMP01} v2 (reads v1),
+strict validation, deterministic serialization, lossy/approximate candidate
+algorithms with exact original fallback metadata. Whole-layer documents are
+stored in scene bundle V7; not a chunk store. \\
+\code{ChunkManager} / \code{ChunkState} &
+GPU mesh rebuild state machine &
+\code{ChunkId = uint64_t} (constructed from \code{NodeID = uintptr_t}
+node addresses in \code{MyApp}); \code{Clean/Queued/BuildingCPU/UploadingGPU/
+ReadyToSwap}; unbounded \code{std::deque} queues; \code{slotIndex} for
+\code{IndirectRenderer}. Tracks mesh rebuilds only, not CPU residency,
+durability or disk identity. \\
+\code{SceneRenderer} / \code{IndirectRenderer} /
+\code{OctreeRaymarchRenderer} / \fpath{src/render/} &
+GPU renderer ownership and dispatch &
+Renderer owns Vulkan resources, GPU slots, packed vertex/index pools,
+pipeline state and raymarch tables. Solid/Water local terrain is
+raymarch-only; the raster chunk topology path is skipped for local terrain
+(\code{SceneRenderer::processNodeLayer}); GPU slots live in
+\code{IndirectRenderer}. \\
+\code{TerrainStreamer} / \code{UploadManager} /
+\code{StagingBufferPool} &
+Async GPU upload/staging &
+\code{SceneRenderer::beginInit} initializes 32 staging slots of 4~MiB
+(2~MiB vertex + 2~MiB index) and two worker pools of 2 threads each
+(\fpath{src/render/scene/SceneRenderer.cpp:477-483},
+\fpath{UploadManager.cpp:61-85,414-436}). \code{UploadManager} is main-thread
+submit, non-blocking fence polling, lock-free MPSC queues; one staging slot
+per chunk job. No CPU disk paging. \\
+\code{SceneServer} / \code{ChunkIdRegistry} /
+\code{RemoteScene} &
+Network chunk streaming/remote view &
+\code{ChunkIdRegistry} assigns session-scoped monotonic IDs mapped to live
+\code{OctreeNode*} addresses and resets on rebuild; \code{RemoteScene} builds
+address-stable stub \code{OctreeNode}s (never freed until disconnect) from
+wire records. Remote mode has no local octrees and is not a persistence
+store. \\
+\code{MemoryBudgetController} /
+\code{MemoryRegionResidency} / \code{MemoryReclaimProvider} &
+Task 27 memory accounting, admission, pressure, protected residency &
+Protects authoritative world data and reconstructible caches; no path to
+page out authoritative octree chunks. Full limits in Section~5. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Chunk concepts already present, and what they do not provide}
+
+\begin{itemize}
+\item \emph{Spatial octree chunks} exist as a meshing/SDF concept:
+  \code{Octree::isChunkNode(L)} is true for
+  \code{chunkSize*0.5 < L <= chunkSize}; \code{chunkLod} is a $+1$-shifted
+  ladder propagated upward; \code{OctreeMemoryStats} and
+  \code{countNodesByRegion} are diagnostics only. The default
+  \code{LocalScene} layer construction uses a 512~m first-layer chunk size
+  (\code{glm::pow(2, 9)} in \fpath{LocalScene.cpp:836}); Open World sets a
+  8192~m root (\code{OpenWorldTerrainConfig::kMapRootSize = 8192}) and a
+  16~m terrain column/minimum stamping size (\code{kTileSize = 16});
+  \code{chunkSize} is not assigned from the scene/recipe chunk-size fields
+  anywhere found outside \code{OctreeFile} load and the \code{Octree}
+  constructor.
+\item \emph{Stable deterministic world-space chunk grids} exist for world
+  generation: \code{WorldGenerationChunkGrid} partitions XZ bounds by a
+  \code{chunkSizeMeters} (default 512~m) using integer chunk coordinates and
+  index \code{cz * countX + cx}, and \code{WorldIdentity} derives a stable id,
+  seed, algorithm version and config hash. These are used by world
+  generation/caching/debug maps, not attached to live octree subtrees for
+  paging.
+\item \emph{Per-node versions} exist for GPU mesh/shading change tracking:
+  \code{OctreeNode::version} increments in \code{Octree::shape} when a
+  \code{chunkLod > 0} surface node is written; \code{OctreeNodeSerialized}
+  does not carry this field (it is reset to zero by \code{init()} on load).
+  \code{UniqueChangeCollector} keys changes by node address and deliberately
+  replaces entries on address reuse.
+\item \emph{Stable layer IDs} exist (\code{Layer::Id}) and \code{LocalScene}
+  never reuses them; this is a good component of a new \code{ChunkKey}, but it
+  is not currently combined with spatial chunk coordinates.
+\item \emph{No runtime paging, dirty persistence ledger, chunk manifest,
+  atomic chunk publisher, chunk store or residency state machine exists}.
+  No code path loads a saved scene lazily by chunk, and no code path frees
+  octree subtrees based on camera distance.
+\end{itemize}
+
+\section{Detailed audit: native serializers and gzip}
+
+\subsection{Original octree binary records and stream}
+
+\fpath{src/geometry/octree/OctreeNodeSerialized.hpp} defines
+\code{#pragma pack(16)} \code{OctreeNodeSerialized}. Its declared fields are:
+
+\begin{longtable}{L{0.25\textwidth}L{0.20\textwidth}L{0.47\textwidth}}
+\toprule
+Field & Size by declaration & Notes \\
+\midrule
+\code{float sdf[8]} & 32~B & Eight corner samples; preserves NaN/INFINITY values. \\
+\code{uint children[8]} & 32~B & Child indices in the flattened array; \code{0} is the null/absent sentinel; root is index 0 by pre-order convention. \\
+\code{int brushIndex} & 4~B & Material brush index. \\
+\code{int textureType} & 4~B & Texture mapping type. \\
+\code{glm::vec2 data} & 8~B & UV/mapping pair. \\
+\code{glm::vec3 hsv} & 12~B & Material HSV. \\
+\code{uint8_t bits} & 1~B & Type/classification/chunk flag bits. \\
+\code{uint8_t lod} & 1~B & Stored $+1$-shifted LoD. \\
+\code{uint8_t chunkLod} & 1~B & Stored $+1$-shifted chunk ladder. \\
+\midrule
+\emph{Total with \code{\#pragma pack(16)}} & \textbf{96~B} & 95 declared bytes rounded up to a 16-byte multiple \code{[E]} from declaration; not measured by compiling. \\
+\bottomrule
+\end{longtable}
+
+\code{OctreeSerialized} (\fpath{OctreeSerialized.hpp}) is likewise packed to
+16 bytes and contains \code{glm::vec3 min} (12~B), \code{float length} (4~B)
+and \code{float chunkSize} (4~B): 20 declared bytes padded to 32~B
+\code{[E]}. The serialization functions are:
+
+\begin{itemize}
+\item \code{OctreeFile::writeToStream(std::ostream&)} (\fpath{OctreeFile.cpp:40-59})
+  calls \code{OctreeNodeFile::saveSubtree(tree, tree->root, &nodes, true,
+  0.0f, filename, *tree, "")}, then writes
+  \code{OctreeSerialized}, a platform \code{size_t} count and the complete
+  \code{OctreeNodeSerialized} array. \code{packNode()} captures only the
+  fields listed above: \code{packNode} copies brush, texture type, UV, HSV,
+  \code{bits}, SDF, \code{lod}, \code{chunkLod}. It does \emph{not} serialize
+  \code{OctreeNode::version} or \code{blockId}; child topology is rebuilt from
+  the array's child indices. The write path takes no \code{treeMutex} lock
+  itself.
+\item \code{OctreeFile::readFromStream(std::istream&)}
+  (\fpath{OctreeFile.cpp:18-38}) reads the fixed header (without checking the
+  stream state or validating lengths), reads \code{size_t size}, resizes a
+  vector to \code{size} without an upper bound, reads records, sets
+  \code{tree->setMin}, \code{setLength}, \code{tree->chunkSize}, and replaces
+  \code{tree->root} with \code{OctreeNodeFile::loadSubtree(..., true, 0.0f,
+  filename, "")}. It does not reset/clear the existing tree first (a fresh
+  \code{Octree} already allocated a root, which is overwritten; loading over
+  a populated tree would discard the old root without freeing it). It has no
+  magic, version, checksum, endianness marker, cycle/range validation or
+  truncation error return; corrupted indices can throw
+  \code{std::out_of_range} from \code{nodes->at(i)} or recurse deeply.
+\item \code{OctreeNodeFile::saveSubtree} / \code{loadSubtree}
+  (\fpath{OctreeNodeFile.cpp:56-147}) are the recursive core. In
+  \code{saveSubtree}, each visited node receives an array index (pre-order),
+  is packed, and either (a) recurses into non-null children, writing their
+  indices into \code{nodes[index].children[i]}, or (b) when
+  \code{chunked && cube.getLengthX() <= chunkSize}, writes a side file at
+  \code{baseFolder + "/" + filename_ + "_" + chunkName + ".bin"}. The public
+  \code{OctreeNodeFile::save()} calls the recursion with
+  \code{chunked=false} and writes one gzip stream containing
+  \code{size_t nodeCount} followed by the packed records. The public
+  \code{OctreeNodeFile::load(cube)} reads that same layout; a missing file
+  only logs to \code{std::cerr} and returns, leaving the allocated node/child
+  block partially populated.
+\end{itemize}
+
+\paragraph{Verified answer to the chunk-file question.}
+The existing \code{OctreeFile} does \textbf{not} write independent chunk
+files. Its calls pass \code{chunked=true} but \code{chunkSize=0.0f}, so every
+non-null node takes the inline recursion branch. The chunk-file branch is
+present in \code{OctreeNodeFile} internals but is unreachable from all
+existing repository callers; the public \code{OctreeNodeFile::save/load}
+methods have no callers in \fpath{src/} or \fpath{tests/} (they are only
+referenced by the recursive friend functions and headers). The handbook's
+description of ``per-node and per-chunk compressed storage'' describes the
+capability, not a live scene-file layout.
+
+\subsection{Gzip helper details and limitations}
+
+\fpath{src/core/math/Math.cpp:23-70} and \code{:72-110}:
+
+\begin{itemize}
+\item Compression calls
+  \code{deflateInit2(&strm, Z_BEST_COMPRESSION, Z_DEFLATED, 16 +
+  MAX_WBITS, 8, Z_DEFAULT_STRATEGY)}: standard gzip wrapper around deflate
+  at maximum compression, memory level 8. It uses fixed 1024-byte input and
+  output buffers and loops until \code{Z_STREAM_END}; errors throw
+  \code{std::runtime_error}. It reads an \code{std::istream} and writes an
+  \code{std::ofstream}.
+\item Decompression calls \code{inflateInit2(&strm, 16 + MAX_WBITS)} with
+  the same 1024-byte buffers and writes all output into a
+  \code{std::stringstream}, returning it by value. Any zlib error throws;
+  there is no maximum decompressed byte cap, and the entire decompressed
+  result resides in memory. Truncation without a zlib stream end eventually
+  throws \code{Decompression finished unexpectedly} (or the input loop may
+  break on empty input and then fail the final \code{ret != Z_STREAM_END}
+  check).
+\item The gzip trailer itself contains a CRC32 and ISIZE checked by zlib
+  while inflating, so accidental corruption is usually detected as a zlib
+  error. There is, however, \emph{no format-level magic/version/identity
+  header} in the payload before compression: an \code{OctreeFile} stream is
+  identified only by the enclosing context (e.g.\ the \code{SCNBNNDL1}
+  bundle header). There are no semantic checks on record counts, child
+  indices, duplicate/cyclic references, or tree bounds.
+\end{itemize}
+
+\subsection{\code{LocalScene} scene bundle layout and save/load behavior}
+
+\code{LocalScene::save} (\fpath{src/world/scenes/LocalScene.cpp:1847-2000})
+writes a \code{SceneBundleHeader}:
+\code{char magic[8] = "SCNBNNDL1"}, \code{uint32 version} (current V9) and
+\code{uint32 hasSettings}. The uncompressed bundle body is assembled in an
+\code{std::ostringstream raw}:
+
+\begin{enumerate}
+\item \code{uint32 layerCount}; per non-global layer: \code{uint32 nlen},
+  name bytes, \code{uint8 renderer}, \code{uint8 enabled}, then
+  \code{OctreeFile(layerOctree, layerName).writeToStream(raw)} (a complete
+  inline tree per layer).
+\item V4 lights block, V5 weather/environment document, raw \code{Settings}
+  bytes (V6 appended procedural settings in the same blob), V7
+  \code{SdfCompressionConfig} (\code{SCFG} versioned codec), compressed layer
+  count and per-layer \code{(layerIndex, byteCount, SDFCMP01 bytes)}, and V8
+  surface-effect JSON document (length-prefixed).
+\item Finally \code{gzipCompressToOfstream(input, file)} compresses the
+  \emph{entire} combined stream into the target path opened with
+  \code{std::ofstream(filePath, std::ios::binary)}. There is no temporary
+  file, no fsync, no rename, and no content checksum outside gzip's CRC.
+\end{enumerate}
+
+\code{LocalScene::load} (\fpath{LocalScene.cpp:2003-2318}) inflates the whole
+file into a \code{std::stringstream raw}, checks the \code{SCNBNNDL1} magic
+and versions V1--V9, constructs new layer octrees and calls
+\code{OctreeFile::readFromStream(raw)} per layer, then parses lights/weather/
+settings/V7 compression/V8 surface effects; malformed tail blocks generally
+fall back or log. V1--V6 bundles remain readable; V1 is the legacy two-layer
+opaque/transparent format. The V7 compressed layer documents are validated by
+\code{SdfCompressedSerializer::deserialize}; rejection logs and leaves the
+original octrees as authoritative fallback. There is no atomic or
+incremental chunk loading in this path.
+
+\paragraph{Save-time compression recomputation.} When
+\code{Scene::sdfCompression().enabled} is true, \code{LocalScene::save}
+calls \code{SdfCompressionEngine::compress(*trees[i], compression)} for each
+non-global layer at \fpath{LocalScene.cpp:1927}, then
+\code{SdfCompressedSerializer::serialize}. The compression engine snapshots
+the tree via \code{SdfSourceTree::fromOctree(tree)}
+(\fpath{SdfCompressionEngine.cpp:277-281}) with no \code{treeMutex} lock taken
+by that call (the surrounding \code{LocalScene::save} holds only
+\code{layersMutex_} while copying names/trees, not per-tree locks). This
+whole-layer recomputation is a source of nondeterministic concurrency risk
+if edits occur during save, and it must not be reused as a page-out step: the
+new residency design must persist existing representations rather than
+re-running compression on unload.
+
+\subsection{Adaptive \code{SDFCMP01} native format audit}
+
+\fpath{src/geometry/octree/compression/SdfCompressedSerializer.hpp,.cpp}:
+\begin{itemize}
+\item Magic is \code{"SDFCMP01"} (8 bytes) followed by \code{uint32
+  kVersion = 2} and \code{document.formatVersion}, root template/instance
+  indices, source node/source byte stats, a length-prefixed
+  \code{SdfCompressionConfig} block written by \code{SCFG} v2 codec (reads
+  v1), template count and deterministic serialized templates (each includes
+  \code{originalSource} \code{SdfSourceTree}, canonical volume, Fourier,
+  wavelet, low-rank with v2 axis, progressive residuals, Lorenzo,
+  BlockFloat, AdaptiveQuant payloads, LODs, error bounds, descriptor,
+  hashes/costs), then instance count and instances (transform, material
+  override, source node, LOD, metadata, error bounds).
+\item \code{serialize()} calls \code{document.validate()} first and rejects
+  invalid data; \code{deserialize()} checks magic, version 1..2, bounded
+  counts, config block size, per-section bounds, exact remaining size (no
+  trailing bytes), then \code{validate()} again and recomputes stats. It is
+  byte-deterministic (source test asserts byte equality) and has explicit
+  corruption/truncation rejection checks in existing source tests.
+\item It has \emph{no payload checksum field} of its own; corruption is
+  detected only by structural/bounds validation and enclosing container errors
+  (or gzip CRC if wrapped). It is not itself compressed: dense lattice/Fourier
+  coefficients etc.\ are packed natively without a zlib wrapper.
+\item \code{SdfCompressedOctree::validate}
+  (\fpath{SdfCompressedOctree.cpp:41-137}) validates template counts, finite
+  bounds, error bounds, GPU cost finiteness, structural child ranges and cycle
+  freedom, representation payload validity, instance finite transforms,
+  template ranges and error bounds. \code{SdfRecursiveCompressor::encode} and
+  \code{decode} preserve exact recursive structural data plus shared template
+  references; other candidate algorithms are approximate by design with
+  measured error bounds and exact original fallback metadata.
+\item \code{SdfCompressedSerializer::save/load}
+  (\fpath{SdfCompressedSerializer.cpp:517-544}) write/read the whole file with
+  direct \code{ofstream}/whole-file vector read; no temp/rename and no size
+  cap, though deserialize caps section counts.
+\end{itemize}
+
+\paragraph{Current storage coupling.} \code{LocalScene::save} stores per-layer
+\code{SDFCMP01} byte vectors inside the outer scene bundle, and the whole
+bundle (including those bytes) is then gzip-compressed by
+\code{gzipCompressToOfstream}. Thus the current scene file does put an outer
+gzip around \code{SDFCMP01} bytes. That must not be carried into the new
+independent chunk store for SDFCMP01 payloads, which should be stored as exact
+native bytes. Existing scene bundles must remain readable unchanged.
+
+\subsection{Policy matrix: preserve native representation correctly}
+
+\begin{longtable}{L{0.17\textwidth}L{0.22\textwidth}L{0.26\textwidth}L{0.27\textwidth}}
+\toprule
+Data / origin & Current native representation & Proposed chunk persistence rule & Forbidden behavior \\
+\midrule
+\endfirsthead
+\toprule
+Data / origin & Current native representation & Proposed chunk persistence rule & Forbidden behavior \\
+\midrule
+\endhead
+Canonical octree nodes (terrain, edits, brushes, materials) &
+\code{OctreeNodeSerialized} packed 96~B records flattened into
+\code{OctreeFile} stream, optionally gzip (\code{OctreeNodeFile}) &
+Chunk payload kind \code{OCTREE_GZIP}: local packed records + gzip wrapper
+around payload using standard gzip; header adds identity/version/revision/
+sizes/checksum. Exact corner floats and material bits preserved. &
+Do not store raw node pointers/allocation indices; do not drop
+\code{version} silently without an explicit policy; do not run adaptive
+compression on page-out. \\
+Already-compressed \code{SDFCMP01} document (when that is the chosen stored
+representation) &
+\code{SdfCompressedSerializer::serialize()} byte stream
+(\code{SDFCMP01} v1/v2, native payloads) &
+Chunk payload kind \code{SDFCMP01_NATIVE}: exact serialized bytes stored
+verbatim (no outer gzip), validated by \code{deserialize()} on load; no
+transcode. &
+Never decode then recompress; never wrap in gzip; never re-run
+\code{SdfCompressionEngine::compress} merely because a chunk is saved or
+loaded; never load a lossy document as if it were exact octree data. \\
+Legacy whole-scene bundle & \code{SCNBNNDL1} V1--V9 + outer gzip &
+Keep existing \code{LocalScene::load/save} paths compatible and untouched;
+new chunk store is a sidecar/versioned store. Optional explicit migration
+tool can read legacy bundles and emit chunk files. &
+Do not change \code{OctreeSerialized}/\code{OctreeNodeSerialized} layout or
+reinterpret legacy bytes as the new container without a wrapper. \\
+Legacy \code{OctreeNodeFile} side files &
+gzip \code{size_t count + OctreeNodeSerialized[]} &
+Only read for explicit legacy migration if ever needed; not written as the
+new format (lacks header/identity/checksum). &
+Do not build new filenames from \code{std::to_string(float)} or treat file
+name as identity. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Representation-origin rule for page-out.} If a chunk has exact
+authoritative octree data in RAM, the only lossless file that can authorize
+releasing it is an exact octree chunk payload (or an exact
+\code{SDFCMP01} document known to carry lossless \code{originalSource} data
+for the whole chunk, which the current codec only guarantees for the
+recursive exact representation). A lossy adaptive document is a rendering
+representation, not a substitute for exact authoritative geometry; it cannot
+be the sole persisted backing for an exact octree chunk that will be edited
+later. The pager tracks representation kind and revision per chunk; it never
+converts between them implicitly.
+
+\subsection{Existing test coverage (source inspection only)}
+
+\begin{itemize}
+\item \fpath{tests/sdf_compression_test.cpp} contains deterministic
+  serialize/deserialize round-trip checks, file save/load checks, magic/
+  version corruption rejection, truncation rejection, and v1/v2 recursive
+  document coverage (lines around 1090--1360 in the current source). This is
+  existing source-level coverage, not a run performed for this report.
+\item \fpath{tests/memory_budget_test.cpp:742-755} uses
+  \code{OctreeFile} write/read after pressure to verify round-trip memory
+  safety; it does not test corruption, truncation, chunk files, or slab
+  release.
+\item Source search found no tests for \code{OctreeNodeFile} public
+  \code{save()/load()}, the dormant chunked side-file branch, interrupted
+  writes, stable chunk keys or OS memory release from allocator slabs.
+\end{itemize}
+
+\section{Actual existing save/load call graph}
+
+\subsection{Save call graph}
+
+\begin{longtable}{L{0.24\textwidth}L{0.36\textwidth}L{0.40\textwidth}}
+\toprule
+Entry point & Call path & Observed details \\
+\midrule
+\endfirsthead
+\toprule
+Entry point & Call path & Observed details \\
+\midrule
+\endhead
+Scene picker Save (\fpath{src/app/MyApp.hpp:7779-7788}) &
+\code{LocalScene::setSurfaceEffectDocument}; \code{LocalScene::save(path, &settings)} &
+Called on UI thread; refuses remote mode; no lock is taken on layer octrees;
+no temp file. \\
+Agent \code{scene.save} (\fpath{src/app/controllers/AgentController.cpp:885-911}) &
+\code{LocalScene::save(path, &settings)} &
+Only for local active scene; checks file exists after save; same path. \\
+\code{LocalScene::save} &
+\code{OctreeFile::writeToStream(raw)} per non-global layer; if
+\code{sdfCompression().enabled}: \code{SdfCompressionEngine::compress(*tree)}
+$\rightarrow$ \code{SdfCompressedSerializer::serialize}; appends light/
+weather/Settings/SCFG/compressed/SurfaceEffect blocks;
+\code{gzipCompressToOfstream(input, file)} &
+\fpath{LocalScene.cpp:1847-2000}. Builds the entire uncompressed bundle in
+memory, copies compressed bytes too, then gzip-streams to the final path.
+\code{OctreeFile::writeToStream} calls \code{OctreeNodeFile::saveSubtree}
+with \code{chunked=true, chunkSize=0.0f} (inline only). No \code{treeMutex}
+lock is held around tree walks, so concurrent \code{apply} can race. \\
+\code{BrushUndoHistory::ensureBase} (\fpath{src/app/controllers/BrushUndoHistory.cpp:10-46}) &
+\code{OctreeFile::writeToStream} $\rightarrow$ zlib \code{compress2(...,
+Z_BEST_SPEED)} into in-memory \code{LayerBrushHistory::baseSnapshot} &
+The only existing caller that holds a \code{std::shared_lock} on
+\code{tree.treeMutex} around \code{OctreeFile}. Uses zlib wrapper (not gzip)
+for in-memory snapshot; no file I/O. \\
+\code{MyApp} brush undo restore (\fpath{src/app/MyApp.cpp:1900-1935}) &
+\code{uncompress} $\rightarrow$ \code{tree->reset()} under
+\code{std::unique_lock(treeMutex)} $\rightarrow$
+\code{OctreeFile::readFromStream} &
+Resets tree then reads whole-tree stream. Shows existing read pattern needs
+external locking and a populated-tree reset. \\
+\code{Server} loading & \code{LocalScene::load} on a headless local scene &
+Used by \fpath{src/server/main.cpp:332-345}; no persistence writer in server
+beyond normal LocalScene save path. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Load call graph}
+
+\begin{longtable}{L{0.24\textwidth}L{0.36\textwidth}L{0.40\textwidth}}
+\toprule
+Entry point & Call path & Observed details \\
+\midrule
+\endfirsthead
+\toprule
+Entry point & Call path & Observed details \\
+\midrule
+\endhead
+\code{SceneManager::startLoad} binary branch
+(\fpath{src/app/scenes/SceneManager.cpp:598-625}) &
+Build thread $\rightarrow$ \code{LocalScene::load(contentPath_,
+updateHandlers, deleteHandlers, &loaded)} &
+File loads on a background build thread; handlers are installed by the
+caller; exceptions are caught by \code{SceneManager} and reported as content
+build failure. \\
+\code{LocalScene::load} &
+\code{gzipDecompressFromIfstream} $\rightarrow$ \code{SCNBNNDL1} header check
+$\rightarrow$ per layer new \code{Octree()} +
+\code{OctreeFile::readFromStream(raw)} $\rightarrow$ optional
+\code{SdfCompressedSerializer::deserialize(bytes, ...)} for V7+ &
+Whole file inflated to memory first; every layer loaded synchronously and
+inline. \code{readFromStream} has no error return; malformed data can throw
+or silently truncate. Existing V1/V2 legacy paths construct default layers. \\
+\code{AgentController}/server load paths &
+\code{LocalScene::load} directly or via \code{SceneManager} &
+Same bundle path; no chunked/lazy load exists. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Call-graph conclusions.} Existing serialization is whole-tree,
+synchronous, inline, unversioned at the octree-stream level and coupled to a
+single outer gzip stream. It has no stable chunk identity, no per-chunk
+validation, no atomic publication, no revision tracking and no path for
+releasing RAM safely. The new system must not bolt paging onto
+\code{LocalScene::save} or \code{OctreeFile}; it needs an independent chunk
+store/pager with explicit compatibility adapters.
+
+\section{Current allocator and memory-accounting limits}
+
+\subsection{\code{Allocator<T>} mechanics}
+
+\fpath{src/geometry/octree/Allocator.hpp} and
+\fpath{src/geometry/octree/Allocator.tpp}:
+
+\begin{itemize}
+\item \code{Block} stores \code{T* data} and \code{size_t startIndex}. Each
+  block holds \code{blockSize} elements allocated with \code{std::malloc}.
+  \code{OctreeAllocator} constructs \code{nodeAllocator(1024)} and
+  \code{childAllocator(1024)}; \code{OctreeNodePayloadPool} constructs
+  \code{payloadAllocator(256)}.
+\item \code{blocks} is a dense \code{std::vector<Block>}. New blocks append at
+  \code{startIndex = totalAllocated}, and \code{totalAllocated} grows by
+  \code{blockSize} forever (it is not shrunk by deallocation or
+  \code{reset()}). \code{freeList} is a vector of \code{T*} raw pointers.
+\item \code{allocate()} takes \code{mutex} (unique), ensures a free slot or
+  calls \code{allocateBlock()} (which may issue a Task 27
+  \code{MemoryBudgetController::admit} request for the slab), pops from
+  \code{freeList}, marks live and updates accounting/logical bytes.
+  Allocation failure returns \code{nullptr}; callers handle it as a clean
+  refusal.
+\item \code{deallocate(ptr)} pushes the pointer onto \code{freeList},
+  decrements \code{liveSlots_}, records logical used delta and object count.
+  It \emph{never} frees or shrinks a block. A released slot remains part of
+  the slab capacity and its payload may release a shared payload reference
+  (when the owning \code{OctreeAllocator::deallocate} calls
+  \code{node->releasePayload()}).
+\item \code{getIndex(T*)} scans blocks in reverse under shared lock and
+  returns \code{startIndex + (ptr - block.data)}. \code{getFromIndex(uint)}
+  computes \code{blockIdx = index / blockSize}, checks
+  \code{blockIdx < blocks.size()}, and returns \code{blocks[blockIdx].data +
+  index \% blockSize}. This assumes block indices are dense and each block's
+  \code{startIndex == blockIdx * blockSize}; \code{getFromIndices} repeats the
+  same arithmetic. \code{ChildBlock::children[8]} and
+  \code{OctreeNode::blockId} store these \code{uint} indices; \code{UINT_MAX}
+  is the null sentinel; root is a raw \code{OctreeNode*}. Debug builds keep
+  a \code{deallocatedSet} to detect double allocate/free and access to freed
+  slots.
+\item \code{reset()} clears live slots and \code{freeList}, then pushes all
+  slots of all existing blocks back into \code{freeList}; blocks remain
+  allocated in RAM. Only the destructor frees \code{block.data} and records
+  controller deallocation for capacity and live bytes.
+\end{itemize}
+
+\paragraph{Consequences for chunk RAM release.} Deallocating every node and
+child block of a spatial chunk returns logical slots and releases payload
+references, but returns \emph{no slab bytes to the OS}. The node/child
+allocators retain all blocks for the lifetime of the \code{Octree}; the
+shared payload pool retains all slabs until pool destruction/reset. Therefore
+a disk pager that only detaches a subtree and calls
+\code{OctreeAllocator::deallocate} would not release resident memory as
+required. Moreover, global allocator indices are shared across the entire
+tree/layer and are not chunk-local, so a saved chunk must translate them to
+local topology/indices (and vice versa) via snapshot/extraction, never
+serialize allocator indices.
+
+\subsection{Task 27 memory architecture and why it cannot page out chunks}
+
+\fpath{src/core/memory/} (read files: \code{MemoryBudgetController},
+\code{MemoryAccounting}, \code{MemoryRegionResidency},
+\code{MemoryReclaimProvider}, \code{MemoryPressureLevel},
+\code{MemoryWorkloadPolicy}, \code{MemoryCategory}, \code{MemorySubsystem},
+\code{MemoryAccountingSnapshot}, \code{MemoryBudgetConfig}):
+
+\begin{itemize}
+\item \code{MemoryCategory} separates \code{AuthoritativeWorld},
+  \code{ReconstructibleDerived}, \code{Transient} and \code{GpuResident}.
+  Octree nodes, child blocks and payloads are charged as
+  \code{AuthoritativeWorld} (subsystems \code{Octree} and \code{SdfPayload}).
+  Task 27's explicit safety rule: authoritative data is never evicted for a
+  budget; only reconstructible caches may be reclaimed through registered
+  providers.
+\item \code{MemoryBudgetController} maintains accounting, per-subsystem/
+  region limits, five admission outcomes (\code{Granted}, \code{Deferred},
+  \code{ReducedDetail}, \code{EvictedReconstructible}, \code{Failed}),
+  pressure levels Normal/Elevated/High/Critical with hysteresis and
+  \code{MemoryWorkloadPolicy} flags. \code{reclaimReconstructible} explicitly
+  skips providers whose category is \code{AuthoritativeWorld}
+  (\fpath{MemoryBudgetController.cpp:551-601}).
+\item \code{MemoryRegionResidency} (\fpath{.hpp:18-95}, \fpath{.cpp:180-274}):
+  \code{RegionState = Unloaded, Loading, Resident, Evicted, Failed};
+  \code{RegionRecord} has id, subsystem, category, state, bytes, generation,
+  lastUseTick, pinCount, activeUsers, priority, cameraDistance,
+  regenerationCost, authoritative, unsavedChanges, inFlight, and XZ bounds.
+  \code{isEvictable} requires \code{Resident}, not authoritative, not
+  unsavedChanges, \code{pinCount == 0}, \code{activeUsers == 0}, not
+  \code{inFlight}, and bytes $>0$. \code{evictSafe} marks candidates
+  \code{Evicted} and zeroes bytes \emph{without invoking an owner callback};
+  it is bookkeeping only.
+\item Existing usage: \code{BiomeTreeCache} is the only
+  \code{MemoryReclaimProvider} implementation found;
+  \code{InfiniteTerrainListener} registers stamped terrain spheres as
+  \code{AuthoritativeWorld} residency records using only reserved-byte
+  deltas; the world-generation grid/cache provides deterministic chunk
+  metadata but is not wired to octree residency. No per-chunk octree
+  residency, durability revision, saved-file state or pager exists.
+\item \code{Octree::apply} consults \code{MemoryBudgetController} for
+  detail scale, per-apply new-node allowance and optional cooperative cancel;
+  Task 27 tests prove pressure reduces/refuses octree growth and preserves
+  existing data. It explicitly does not delete existing authoritative nodes.
+\end{itemize}
+
+\paragraph{Verdict on extending \code{MemoryRegionResidency}.} The current
+record can carry general region bytes, pin/active/in-flight barriers and XZ
+bounds, and is useful diagnostics/selection input, but its enum/fields cannot
+alone express the persistence lifecycle: there is no
+\code{Persisted}/\code{Saving}/\code{PagedOut} state, no persisted revision
+vs current revision, no file identity/size/checksum/durability marker, no
+distinction between ``clean and safe to page out'' and ``dirty but persisted
+older'' and no owner callback in \code{evictSafe}. The recommendation is:
+\emph{do not} make the generic \code{evictSafe} path own chunk paging and do
+\emph{not} reclassify authoritative terrain as reconstructible. Add an
+explicit pager-owned chunk ledger (keyed by stable chunk key / region id) and
+extend/mirror the residency record with persistence fields (or introduce an
+explicit persistence-aware state/eligibility API) so Task 27 accounting,
+pressure reporting and generic cache reclamation remain correct while only
+the pager can release a persisted authoritative chunk. Detailed predicates
+are in Section~10.
+
+\section{Required correctness and ownership contracts}
+
+These contracts are normative for any implementation. Each is testable and
+follows from the audits above.
+
+\begin{longtable}{L{0.07\textwidth}L{0.30\textwidth}L{0.63\textwidth}}
+\toprule
+ID & Contract & Required invariant / acceptance \\
+\midrule
+\endfirsthead
+\toprule
+ID & Contract & Required invariant / acceptance \\
+\midrule
+\endhead
+C1 & Immutable point-in-time snapshot &
+A save snapshot is a self-contained value copy of the chunk's node records
+(SDF corners, material/UV/HSV, type bits, LODs, chunk ladder, local child
+topology, local bounds, revision). No background worker may dereference an
+\code{OctreeNode*}, \code{ChildBlock*} or allocator index after the snapshot
+lock is released. Live edits after snapshot never mutate the snapshot; a newer
+revision remains dirty. \\
+C2 & Persistence before release &
+Authoritative nodes are removed only after the current revision is durably
+committed to a validated chunk file. Failed/cancelled saves, partial temp
+files, corrupt returns, pins, active users, in-flight snapshots/serialization/
+uploads, readers and GPU consumers block release. A failed save never removes
+the only resident authoritative copy. \\
+C3 & Stable identity &
+Chunk identity uses layer id + integer spatial/lattice coordinates (and/or
+integer octant path) + chunk level/size, rooted in a versioned store manifest.
+It is independent of pointers, addresses, allocator state, worker order,
+unload/reload cycles and restart. No float filenames or pointer IDs in durable
+identity. \\
+C4 & Native representation preservation &
+Canonical octree chunks round-trip exact corner/material/hierarchy metadata
+with existing packed record semantics and gzip compatibility. Native
+\code{SDFCMP01} chunks are persisted as exact bytes without gzip/transcode or
+compression-engine rerun. No lossy conversion is performed by page-out or
+page-in. Legacy bundles remain readable. \\
+C5 & Atomic durable publication &
+Writes go to a unique temp file in the destination directory, are flushed/
+synced, then atomically renamed to the final path; readers only open final
+files. An interrupted/crashed write never exposes a partial final file and
+never overwrites a newer durable revision with an older one. \\
+C6 & Bounded resources and back-pressure &
+Worker counts, queued descriptors, snapshot/compression/IO byte budgets and
+in-flight loads are explicitly bounded. Queues coalesce duplicates and
+provide bounded admission/back-pressure; no unbounded queue or unbounded
+per-chunk decompression allocation is permitted. \\
+C7 & Allocator index stability &
+Slab reclamation must preserve all surviving \code{ChildBlock::children}
+indices, \code{OctreeNode::blockId} values, root links and payload references.
+No live-slab compaction or remapping may occur without a fully proven handle
+design. Whole-chunk detach/attach is validated under the tree lock; partial
+loads do not publish into live trees. \\
+C8 & CPU/GPU ownership boundary &
+The pager owns only CPU world data and file I/O. Vulkan object creation/
+destruction stays in renderers/\code{VulkanApp}; GPU resources are removed/
+rebuilt through existing scene/change/ray-march/chunk paths and released with
+the existing fence/deferred-destruction mechanism. No GPU/CPU job may hold a
+dangling node reference after page-out. \\
+C9 & Locking and progress &
+The octree \code{treeMutex} is held only for short snapshot extraction and
+validated integration, never across compression, disk I/O or GPU waits.
+Lock ordering is fixed and documented; snapshot readers do not starve
+\code{apply}; duplicate requests/loads coalesce; stale loads cancel only when
+no active user/pin needs them; shutdown is deadlock-free and joins all
+workers before destroying owners. \\
+C10 & Failure isolation and compatibility &
+Corrupt/truncated/mismatched files are rejected and quarantined/never
+overwrite valid data; a valid persisted chunk is used instead of regenerating
+terrain on ordinary cache miss; legacy scene load/save and existing
+compression codecs keep working byte-compatibly; all errors are logged with
+key/revision/reason and reflected in diagnostics/accounting. \\
+\bottomrule
+\end{longtable}
+
+\section{Proposed parallel storage pipeline}
+
+\subsection{Ownership and components}
+
+The proposed subsystem is Vulkan-free CPU code (location suggestion:
+\fpath{src/geometry/octree/residency/} or \fpath{src/world/residency/};
+follow the one-public-type-per-header rule and folder
+\code{README.md}/\code{API.md} conventions):
+
+\begin{itemize}
+\item \code{ChunkKey}/\code{ChunkAddress}: stable value identity (Section~8).
+\item \code{ChunkStoreManifest} / \code{ChunkStore}: versioned directory,
+  manifest read/write, atomic chunk file read/publish/delete/quarantine,
+  per-key locking/coalescing metadata, directory sync policy.
+\item \code{ChunkSnapshot}: immutable detached node records, local topology,
+  bounds, key, captured revision, representation kind; created under the
+  octree read lock and never references \code{OctreeNode*}.
+\item \code{ChunkCodec}: snapshot $\leftrightarrow$ native payload
+  (\code{OCTREE_GZIP}; optional \code{SDFCMP01_NATIVE} passthrough),
+  streaming gzip with configurable level/buffer, strict validation/checksum,
+  canonical local child indices. Reuses \code{OctreeNodeSerialized} layout
+  semantics and \code{SdfCompressedSerializer} directly.
+\item \code{ChunkPager}/\code{ChunkResidencyManager}: per-local-scene/world
+  lifecycle state, bounded save and load queues/workers, priorities,
+  cancellation/coalescing, persistence-aware page-out decisions, revision
+  ledger, memory admission/budget integration, scene change notifications and
+  diagnostics. It never calls Vulkan and never modifies renderer internals
+  directly.
+\item \code{ChunkLifecycleObserver}/callbacks: minimal hooks into
+  \code{Octree}/scene change handling to detect chunk mutations and emit
+  attach/detach events through the existing handlers; no global mutable
+  state.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw,rounded corners=2pt,align=center,minimum height=0.8cm,inner sep=4pt},
+  existingbox/.style={box,draw=existing,fill=blue!5},
+  proposedbox/.style={box,draw=proposed,fill=orange!8},
+  gpubox/.style={box,draw=reused,fill=green!6},
+  arr/.style={-{Latex[length=2mm]},thick},
+  darr/.style={-{Latex[length=2mm]},thick,dashed}
+]
+\node[existingbox] (octree) {Octree / LocalScene\\(RAM authoritative)\\\code{treeMutex}};
+\node[proposedbox,right=1.1cm of octree] (pager) {\code{ChunkPager}\\ledger + bounded queues\\priorities/cancel};
+\node[proposedbox,above right=0.5cm and 1.1cm of pager] (snap) {Save workers ($W_s$)\\snapshot under shared lock\\release lock};
+\node[proposedbox,below right=0.5cm and 1.1cm of pager] (load) {Load workers ($W_l$)\\read/validate/decode\\detached tree};
+\node[proposedbox,right=1.1cm of snap] (store) {Chunk store\\manifest + per-chunk files\\tmp $\rightarrow$ fsync $\rightarrow$ rename};
+\node[existingbox,below=0.8cm of octree] (mem) {Task 27\\\code{MemoryBudgetController}\\\code{MemoryRegionResidency}};
+\node[gpubox,below=0.8cm of pager] (scene) {Scene / change dispatch\\raymarch table / chunk events};
+\node[gpubox,right=1.1cm of scene] (gpu) {Renderers / GPU slots\\\code{IndirectRenderer}, raymarch\\deferred destruction};
+\draw[arr] (octree) -- node[above,font=\scriptsize]{requests/snapshots} (pager);
+\draw[arr] (pager) -- (snap);
+\draw[arr] (snap) -- (store);
+\draw[arr] (store) -- (load);
+\draw[arr] (load) -- node[below,font=\scriptsize]{validated staged tree} (pager);
+\draw[arr,dashed] (pager) -- (mem);
+\draw[arr] (pager) -- node[right,font=\scriptsize]{attach/detach events} (scene);
+\draw[arr] (scene) -- (gpu);
+\end{tikzpicture}
+\caption{Proposed CPU residency pipeline and existing boundaries. Blue =
+existing CPU/data ownership; orange = proposed Vulkan-free residency layer;
+green = existing scene/renderer GPU boundary. Save/load workers never hold the
+octree lock during compression or disk I/O.}
+\end{figure}
+
+\subsection{Worker topology evaluation: single pool per direction vs split stages}
+
+\begin{longtable}{L{0.20\textwidth}L{0.34\textwidth}L{0.46\textwidth}}
+\toprule
+Option & Advantages & Costs/risks and recommendation \\
+\midrule
+\endfirsthead
+\toprule
+Option & Advantages & Costs/risks and recommendation \\
+\midrule
+\endhead
+A. Single bounded worker pool per direction (save pool $W_s$, load pool
+$W_l$); each worker owns one chunk end-to-end (snapshot/copy $\rightarrow$
+serialize $\rightarrow$ compress/read $\rightarrow$ temp/fsync/rename for
+save; read $\rightarrow$ validate/decompress/deserialize for load). &
+Simplest correct ownership; bounded memory = $W_s$ snapshots + compressor
+buffers save side, $W_l$ decode/load buffers load side; independent chunks
+never share a stream/lock; snapshot lock released before CPU compression/IO;
+no large handoff queue; cancellation checked between phases. &
+A worker blocks on disk write/fsync while holding its snapshot; save
+throughput may become I/O latency-bound at low queue depth. Mitigate with
+bounded $W_s$ (2--4), buffered streaming writes, optional directory-sync
+batching. \textbf{Recommended Phase 1 design.} \\
+B. Two-stage pipeline: $N_c$ CPU compression/serialization workers feed a
+bounded byte queue to $N_i$ I/O writer workers (and symmetric reader/decoder
+stages on load). &
+Overlaps CPU compression with slow fsync/write latency; can tune CPU vs disk
+independently; fetch/read stage can prefetch file bytes. &
+Two buffer lifetimes per in-flight chunk (snapshot/compressed bytes + queued
+output) unless compression writes to a temp file and only a tiny publish
+descriptor is handed off; more queues/caps, back-pressure and failure/cancel
+coordination. Only justified if benchmarks show I/O stalls dominate. Not
+Phase 1. \\
+C. Unbounded existing \code{ThreadPool} reuse (one task per chunk or per
+stage). & Minimal new code. & Rejected: unbounded queue memory, no
+byte-based back-pressure, \code{stop()} drains instead of cancels, per-octree
+pool already uses hardware threads; violates C6/C9. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Chosen Phase 1 topology.} Use a dedicated bounded
+\code{ChunkPager} save pool ($W_s$ workers, default 2, max configurable) and
+load pool ($W_l$ workers, default 2), with bounded priority descriptor queues
+and a small preallocated/checked scratch allowance per worker. Snapshot
+extraction runs inside the save worker (parallel across chunks, holding the
+octree shared lock only for the copy phase); this satisfies parallel
+independent snapshot extraction while bounding simultaneous snapshots to
+$W_s$. If profiling later shows disk latency blocks CPU workers, add the
+split-stage option behind the same worker staging interface with explicit
+byte accounting (C6). Optional directory-sync batching is a small
+\code{ChunkStore} policy, not a shared serialization lock on unrelated chunk
+data.
+
+\subsection{Save pipeline (per chunk, worker-owned)}
+
+\begin{enumerate}
+\item \textbf{Request:} control side enqueues a lightweight
+  \code{SaveRequest\{ChunkKey, priority, reason, targetSnapshotRevision?\}};
+  no tree snapshot or raw node pointer is queued. Duplicate save requests for
+  the same key coalesce; the newest requested revision is retained. A chunk
+  has at most one save in flight (\code{Saving} state); a newer dirty revision
+  schedules the next save when the current finishes.
+\item \textbf{Snapshot:} worker acquires \code{std::shared_lock} on the
+  layer's \code{Octree::treeMutex}; verify key/root/lattice still match;
+  copy the chunk subtree (root node at chunk cell + descendants) through
+  accessors into a detached \code{ChunkSnapshot}: per-node
+  \code{OctreeNodeSerialized}-compatible values, local child indices (0-based
+  or \code{UINT_MAX} null), optional per-node version table, captured
+  monotonic chunk revision, cube bounds, layer id, representation kind.
+  Release the lock immediately. No compression, allocation bursts, file I/O
+  or renderer calls occur under the lock. (If snapshot extraction is
+  separated into another bounded stage later, it must preserve this
+  copy-only lock contract.)
+\item \textbf{Serialize:} encode the snapshot into the chunk payload format:
+  canonical packed node records with local hierarchy, node count/layout
+  header, and any explicit metadata (e.g., captured per-node versions if
+  retained). Validate the snapshot (finite/valid counts, local indices, no
+  cycles, root present) before writing.
+\item \textbf{Compress/encode:} for \code{OCTREE_GZIP}, stream the serialized
+  bytes through zlib gzip with configured level/direction/buffer size (default
+  compatibility level matches legacy \code{Z_BEST_COMPRESSION}, but level is
+  configurable and benchmarked; never assume level 9 is best). For an
+  already-native \code{SDFCMP01} payload, copy the exact canonical bytes from
+  the snapshot/document without decoding or recompressing and use
+  \code{payloadKind=SDFCMP01_NATIVE}. Compute stored payload size and CRC32
+  (or configured stronger hash) while streaming.
+\item \textbf{Temp write:} create a unique temp file in the final directory
+  (name includes key + random/process-unique suffix, never shared), e.g.
+  \code{<final>.tmp.<pid>.<counter>}, write header+payload, flush, check all
+  write errors, \code{fsync} file, close. The final path is never opened for
+  write. Compute actual counts/sizes and header checksum.
+\item \textbf{Publish:} re-check under pager metadata lock that
+  \code{persistedRevision < job.revision} (a newer durable revision must
+  never be replaced by an older one; with one in-flight save per key this is
+  defensive). Atomically \code{rename(temp, final)} (same directory). Ensure
+  durability policy: \code{fsync} parent directory after rename (or
+  group-commit batch with completion only after its directory sync). Mark
+  the chunk's durable persisted revision
+  \code{persistedRevision = max(old, job.revision)} and update ledger only
+  after successful publish; if rename/sync fails, remove temp and leave
+  \code{persistedRevision} unchanged.
+\item \textbf{Completion:} post completion to the control/main-thread state
+  machine. If the live chunk revision equals the saved revision and is not
+  dirty, transition it to clean-persisted (eligible for page-out); if live
+  revision is newer, keep it dirty and schedule a new save for the latest
+  revision. A stale completion never marks a newer version persisted.
+\end{enumerate}
+
+\subsection{Load pipeline (per chunk, worker-owned)}
+
+\begin{enumerate}
+\item \textbf{Request and coalescing:} \code{ensureResident(ChunkKey,
+  priority, reason)}: if Resident, return immediately (and touch/pin if
+  requested); if \code{LoadQueued}/\code{Loading}, join existing request
+  (increment waiter/active-user reference for active demand; coalesce
+  prefetch with active demand at higher priority); if \code{PagedOut}, enqueue
+  a \code{LoadRequest}; if absent/quarantined, return a typed failure (do not
+  silently generate terrain over a valid persisted chunk).
+\item \textbf{Prioritize:} order queued loads by reason (active user/edit/
+  visibility/ray query before speculative prefetch), camera distance,
+  frustum visibility, camera velocity/predicted demand and hysteresis. A
+  bounded priority queue caps total queued descriptors and bytes; new
+  low-priority requests are deferred/dropped when full. Cancellation removes
+  queued waiters; active loads cancel only when every waiter releases and no
+  active user/pin needs the data.
+\item \textbf{Worker read/validate:} open final file read-only, read fixed
+  header (bounded); validate magic/container version/header size/flags/key
+  identity/world id/layer id/chunk cube/lattice/root geometry; validate
+  payload kind supported, declared and capped sizes, header CRC. On mismatch/
+  corruption, fail with reason, optionally quarantine/rename corrupt file, and
+  never publish partial content.
+\item \textbf{Decode:} stream payload through checksum verification:
+  \code{OCTREE_GZIP} $\rightarrow$ bounded zlib inflate (configured max
+  uncompressed bytes and max node count) $\rightarrow$ parse local node
+  records and validate counts/child index ranges/cycles/root/bounds; reject
+  mismatches with header sizes. \code{SDFCMP01_NATIVE} $\rightarrow$ read
+  bounded native bytes and call \code{SdfCompressedSerializer::deserialize}
+  directly (preserving v1/v2 semantics; never decompress/compress/transcode
+  and never call \code{SdfCompressionEngine::compress}); if a lossless
+  canonical octree reconstruction is required by the live path, use the
+  explicit exact decode path (\code{SdfRecursiveCompressor::decode}) only for
+  documents known exact and never for approximate lossy docs. Build a
+  detached staging tree/model with local topology and metadata.
+\item \textbf{Integrate:} on the main/control thread (or controlled exclusive
+  integration step), revalidate the chunk's expected parent/anchor/target
+  generation under \code{Octree::treeMutex} exclusive lock; verify no newer
+  local edit/dirty generation superseded the load; verify file revision and
+  cube identity; attach all nodes/child blocks into the live tree
+  all-or-nothing (on allocation denial roll back and retain existing state,
+  releasing staging); set node versions to the loaded/new monotonic chunk
+  revision policy; release staging memory; publish chunk events to existing
+  scene/change handlers so raymarch tables/mesh slots update through existing
+  paths; mark \code{Resident} and \code{persistedRevision=loadedRevision} only
+  after integration succeeds. If the chunk changed or was pinned to a newer
+  local state, discard the stale load and keep/return the local state.
+\item \textbf{Cancel/error:} a canceled/stale load frees staging without
+  modifying the live tree; failure keeps the chunk \code{PagedOut} with error
+  diagnostics and the valid file intact (no silent regeneration when file
+  valid). Cancellation is checked before/after each phase; shutdown joins
+  workers and releases owned buffers before the scene/octree is destroyed.
+\end{enumerate}
+
+\subsection{Queue and control semantics}
+
+\begin{itemize}
+\item Save queue holds request descriptors only; snapshots exist only inside
+  active save workers (bounded by $W_s$ and per-worker cap). Load queue holds
+  descriptors with coalesced waiter references; decoded/staging trees exist
+  only in active load workers plus at most a bounded handoff set awaiting
+  main-thread integration.
+\item Duplicate requests for the same key coalesce; one save in flight per
+  key; one load in flight per key; subscribers wait on the same completion.
+  A chunk cannot be both saving and loading; page-out/load transitions are
+  serialized in the pager state machine.
+\item Controls on the main thread poll completed events (no blocking wait in
+  render path) and perform integration/attach/detach/publish, using existing
+  main-thread scene dispatch points. No \code{vkDeviceWaitIdle} or disk wait
+  on the render thread.
+\item Back-pressure: when a byte/count budget is full, save requests for
+  lower-priority demand are deferred/coalesced; load prefetches are rejected/
+  deferred while active-demand loads retain reserved capacity; saves needed
+  to satisfy pressure are prioritized but still bounded; no producer may grow
+  the queue without bound.
+\item Lock ordering (proposed, to document in implementation): scene/layer
+  list locks $>$ pager metadata lock (never held while acquiring octree
+  lock or doing I/O) $>$ octree \code{treeMutex} shared for snapshot or
+  exclusive for integration/detach $>$ allocator internal lock via allocator
+  API $>$ accounting atomics. Callbacks from pager to scene happen after
+  releasing pager metadata/octree locks. Memory budget admission/reclaim is
+  never called while holding \code{treeMutex} or pager metadata lock if a
+  provider can re-enter.
+\end{itemize}
+
+\section{Proposed chunk identity and file format}
+
+\subsection{Stable chunk identity}
+
+Proposed \code{ChunkKey} fields, all deterministic values:
+
+\begin{itemize}
+\item \code{storeId}/\code{worldId} (from manifest; scene/content identity
+  or \code{WorldIdentity}-style deterministic id; include algorithm/config
+  version when generated procedurally) and \code{kind} (scene/world layer
+  store) in header/manifest.
+\item \code{layerId} (\code{Layer::Id}, stable non-reused layer key) + layer
+  role/name from manifest (name is descriptive, id/key is authoritative).
+\item \code{chunkLevel}/\code{chunkSize} (dyadic chunk cell level or exact
+  configured chunk cell edge) and integer lattice cell coordinates
+  \code{(ix, iy, iz)} relative to a manifest-declared world lattice origin
+  and cell size. Equivalently an octant path from a manifest root; integer
+  lattice coordinates are preferred for world-space durability independent of
+  \code{Octree::expand} root changes. The manifest records the canonical
+  lattice origin/size; chunk header records both integer coordinates and
+  exact cube min/length as validation fields.
+\item The chunk subtree is the octree node at the chunk cell plus all
+  descendants under it; coarse ancestors above the chunk cell are shared
+  resident skeleton and are not stored in the chunk file. If a chunk is
+  root-level or has no resident parent (edge case), page-out is refused and
+  documented; root/skeleton cannot be detached.
+\end{itemize}
+
+Filename/path uses only integers and layer ids, e.g.
+\code{<storeRoot>/v1/layers/<layerId>/<xx>/<mortonHex>.chk} where
+\code{mortonHex} encodes lattice \code{(ix,iy,iz)} (plus level/size in
+header) and \code{xx} is a two-hex-digit shard directory derived from the key
+to avoid huge directories. No raw pointer, address, wall-clock time or float
+string in durable names. If a chunk's world root/lattice/chunkSize changes
+(e.g., \code{Octree::expand} on an infinite scene), the manifest/store
+identity must change or explicitly remap and version; old files are never
+mixed with a changed lattice. The manifest is the authoritative place for
+world-wide metadata; chunk headers duplicate only bounded identity/validation
+fields needed to reject misdirected/corrupt files.
+
+\subsection{Manifest contents (versioned, small, atomic)}
+
+Proposed manifest (JSON or binary with magic/version and checksum; JSON similar
+to existing document conventions is acceptable for human inspection):
+
+\begin{itemize}
+\item \code{magic}/\code{formatVersion}, store implementation version;
+\item \code{worldId}/\code{sceneIdentity} and optional deterministic hash of
+  content/config/seed/algorithm version; root cube min/length; lattice
+  origin and \code{chunkSize}/level; layer table mapping stable \code{Layer::Id}
+  to name/renderer role/enabled-independent identity;
+\item default payload codec policy/normalization (gzip parameters allowed
+  per chunk in header), node/block format compatibility version;
+\item optional SDFCMP template catalogue references for shared compressed
+  templates if later implemented; otherwise chunk documents are
+  self-contained;
+\item store epoch/generation and schema rules; atomic update via temp+rename
+  and backup/new manifest policy. Never hold a global manifest lock during
+  chunk streaming; read immutable snapshot at pager startup and republish on
+  explicit world/scene save/configuration change.
+\end{itemize}
+
+\subsection{Per-chunk container header and payload layout}
+
+Proposed fixed little-endian header (define explicit byte widths and
+fixed-width POD serialization; do not blindly write host structs with
+native padding for the new container). A concrete Phase 1 layout:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Offset/field & Type & Meaning \\
+\midrule
+magic & 8 bytes & e.g.\ \code{"VKCHNK01"} \\
+containerVersion & u32 & 1 for this layout; incompatible futures rejected \\
+headerBytes & u32 & fixed header length (bounded, validated) \\
+flags & u32 & bit0 has node-version table, bit1 native SDFCMP, reserved=0 \\
+payloadKind & u32 & 0=OCTREE\_GZIP, 1=SDFCMP01\_NATIVE (future kinds rejected) \\
+payloadVersion & u32 & payload format/inner SDFCMP version policy \\
+layerId & u32 & stable layer id (full width from manifest layer table) \\
+chunkLevel & u32 & dyadic level/chunk subdivision (or 0 if implicit) \\
+gridX, gridY, gridZ & i32[3] & manifest-lattice integer chunk coordinates \\
+cubeMin & f32[3] & exact cube minimum (m validation) \\
+cubeLength & f32 & exact cube edge (m validation) \\
+worldIdHash & u64 & deterministic world/store identity hash \\
+chunkRevision & u64 & monotonic chunk revision captured in snapshot \\
+nodeCount & u64 & local node count (zero allowed only for explicit empty marker) \\
+uncompressedBytes & u64 & serialized canonical payload bytes (pre-codec) \\
+storedBytes & u64 & payload byte length following header \\
+codec & u32 & 0=none (SDFCMP01 native/raw), 1=gzip \\
+codecFlags & u32 & e.g.\ gzip window bits/level hint (format-compatible) \\
+payloadCrc32 & u32 & checksum of stored payload bytes (zlib crc32) \\
+headerCrc32 & u32 & checksum of header bytes before this field \\
+reserved & u32[4] & must be zero for v1 (forward-compat rejection policy) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Header size is fixed and validated against \code{headerBytes}; payload follows
+contiguously. \code{storedBytes} and all counts are capped against configured
+maximum chunk/store budgets before allocation; arithmetic checked for overflow.
+CRC32 is for accidental corruption detection, not adversarial security; if
+untrusted files are a threat, add an optional stronger digest field/version
+in a later container version.
+
+\paragraph{Canonical octree payload (\code{OCTREE_GZIP}).} Before gzip, the
+payload is a chunk-local record stream:
+\begin{itemize}
+\item a small payload preamble (node count, root/local index convention,
+  bounds, optional per-node version table)
+\item the packed \code{OctreeNodeSerialized} records (same 96-byte field
+  layout and field semantics as the existing native codec, with children
+  encoded as local indices and null sentinel; no global allocator indices),
+  in deterministic pre-order or BFS order (choose one and validate; pre-order
+  matches existing \code{saveSubtree} behavior).
+\end{itemize}
+Because the chunk file wraps this payload with standard gzip, any standard
+zlib/gzip decoder (including existing \code{gzipCompressToOfstream} /
+\code{gzipDecompressFromIfstream} semantics) can inflate the payload; the
+header is outside gzip so identity/version/checksum can be validated without
+inflating untrusted data. The gzip stream uses the existing zlib gzip wrapper
+(range-compatible with \code{16 + MAX_WBITS}); the default level may start at
+the legacy \code{Z_BEST_COMPRESSION} for compatibility/experiments but is
+stored in \code{codecFlags} and benchmarked across 1/3/6/9; larger streaming
+buffers (e.g.\ 64~KiB default, configurable) are internal and do not change
+gzip compatibility. Decompression must enforce \code{uncompressedBytes}/max
+node count rather than growing unbounded.
+
+\paragraph{Native \code{SDFCMP01} payload (\code{SDFCMP01_NATIVE}).}
+\code{payloadKind=1}, \code{codec=0} (no gzip), \code{storedBytes =
+uncompressedBytes = exact serialized size}; payload bytes are exactly what
+\code{SdfCompressedSerializer::serialize()} produced (deterministic,
+\code{SDFCMP01} magic + version 1/2 + validated document). No outer gzip, no
+decode/re-encode, no \code{SdfCompressionEngine::compress} call on save or
+load. Header \code{payloadVersion} records accepted codec generation policy
+(\code{SdfCompressedSerializer::kVersion} range handling stays inside the
+native decoder, which already reads v1 and v2). If compressed SDF docs share
+templates across chunks in a future phase, add a separately versioned template
+store/catalogue and keep references explicit and validated; Phase 1 keeps
+chunk documents self-contained or reuses exact existing whole-layer docs
+untouched.
+
+\paragraph{Legacy compatibility.} Existing \code{SCNBNNDL1} V1--V9 scene
+bundles, \code{SDFCMP01} files and dormant legacy \code{OctreeNodeFile}
+side-files are not rewritten or reinterpreted. A new chunk store is its own
+directory format with manifest/version; explicit loaders remain able to load
+old formats. New save options may optionally write legacy scene bundles
+alongside or on explicit export; paging operates only on the new store.
+
+\section{Save/load state machine}
+
+\subsection{State dimensions and records}
+
+Rather than one ambiguous enum, the pager keeps orthogonal fields per chunk:
+\begin{itemize}
+\item \textbf{Residency}: \code{Absent}/\code{PagedOut}/\code{Resident}/
+  \code{Loading}/\code{Unloading} (with \code{LoadQueued} folded into
+  \code{PagedOut}+pending request or explicit substate for diagnostics).
+\item \textbf{Durability}: \code{NeverPersisted} / \code{Dirty} /
+  \code{Saving} / \code{CleanPersisted}; plus immutable
+  \code{persistedRevision}, \code{currentRevision}, \code{persistedKind},
+  \code{fileBytes}, \code{fileChecksum}, \code{durable}.
+\item \textbf{Access/protection}: \code{pinCount}, \code{activeUsers},
+  reader/snapshot guards, \code{inFlight} flags, GPU consumer/in-flight
+  notification tokens; \code{dirtyRevision} is bumped by mutation hooks.
+\item \textbf{Representation}: \code{exactOctree} / \code{nativeCompressed}
+  and whether a lossless exact persisted file exists.
+\end{itemize}
+The diagnostic \code{ChunkRecordState} can be derived from these fields for
+UI/logging; \code{MemoryRegionResidency::RegionState} mirrors coarse
+resident/loading/paged-out/failed state and bytes for Task 27 visibility.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  st/.style={draw,rounded corners=2pt,minimum width=2.3cm,minimum height=0.75cm,align=center},
+  arr/.style={-{Latex[length=2mm]},thick},
+  node distance=0.8cm and 1.0cm
+]
+\node[st,fill=orange!10] (dirty) {Resident Dirty};
+\node[st,fill=orange!10,right=1.3cm of dirty] (saving) {Resident Saving(r)};
+\node[st,fill=green!10,right=1.5cm of saving] (clean) {Resident CleanPersisted(r)};
+\node[st,fill=blue!8,below=1.2cm of clean] (unload) {Unloading $\rightarrow$ PagedOut};
+\node[st,fill=blue!8,below=1.2cm of saving] (loadq) {PagedOut LoadQueued};
+\node[st,fill=blue!8,left=1.4cm of loadq] (loading) {Loading};
+\node[st,fill=red!8,left=1.1cm of dirty] (failed) {Resident Dirty (save failed)};
+\draw[arr] (dirty) -- node[above,font=\scriptsize]{save pick} (saving);
+\draw[arr] (saving) -- node[above,font=\scriptsize]{durable \& rev current} (clean);
+\draw[arr] (saving) to[bend left=35] node[below,font=\scriptsize]{new edit rev+1; older save stays separate} (dirty);
+\draw[arr] (clean) -- node[right,font=\scriptsize]{unpinned, no users/GPU} (unload);
+\draw[arr] (unload) -- node[below,font=\scriptsize]{approach/demand} (loadq);
+\draw[arr] (loadq) -- node[above,font=\scriptsize]{worker} (loading);
+\draw[arr] (loading) -- node[left,font=\scriptsize]{integrate} (dirty);
+\draw[arr] (loading) to[bend right=25] node[below,font=\scriptsize]{cancel/stale} (loadq);
+\draw[arr] (saving) to[bend right=25] node[below,font=\scriptsize]{fail} (failed);
+\draw[arr] (failed) -- node[below,font=\scriptsize]{retry} (dirty);
+\end{tikzpicture}
+\caption{Proposed per-chunk lifecycle overview. Durability state and
+residency/access guards are separate dimensions; page-out requires
+\code{CleanPersisted} at the current revision plus all protection guards
+clear.}
+\end{figure}
+
+\subsection{Transition rules}
+
+\begin{longtable}{L{0.24\textwidth}L{0.29\textwidth}L{0.47\textwidth}}
+\toprule
+Transition & Guard & Action / invariant \\
+\midrule
+\endfirsthead
+\toprule
+Transition & Guard & Action / invariant \\
+\midrule
+\endhead
+Resident Dirty $\rightarrow$ Saving(r) &
+Worker slot and scratch budget available; no save already in flight for key;
+revision captured $r$ &
+Worker snapshots under shared lock, sets in-flight save guard; live edits
+may bump currentRevision to $r+1$ and keep dirty logically even though
+Saving(r) is in flight. \\
+Saving(r) complete durable &
+Publish succeeded and header validated; live current revision $= r$; no local
+dirty mark newer than $r$ &
+Set \code{persistedRevision=max(...,r)}, durability
+\code{CleanPersisted}; chunk becomes eligible for page-out if all other
+guards clear. If live revision $> r$, keep dirty and enqueue/keep latest save
+request; trailing file must not be marked current. \\
+Saving(r) fail / canceled before publish &
+No durable final replacement occurred &
+Remove temp file; leave \code{persistedRevision} unchanged; resident data
+remains authoritative/dirty; retry policy bounded/backoff; never unload. \\
+CleanPersisted $\rightarrow$ Unloading/PagedOut &
+Durable file verified for current revision; no pin/active user/reader;
+no in-flight snapshot/save/load; no dirty mark; GPU consumers/table/mesh
+references removed or cleared according to renderer contract; parent/skeleton
+present &
+Detach subtree from live tree under exclusive lock (remove child index), emit
+detach/scene-change events, release node/child-block payload references,
+reclaim slabs via allocator strategy, clear resident bytes/accounting, set
+residency PagedOut. If any guard fails, stay Resident CleanPersisted. \\
+PagedOut $\rightarrow$ LoadQueued/Loading &
+Valid expected final file/key/version; bounded queue/reservation available;
+no load in flight (or coalesce) &
+Worker reads/validates/decodes to detached staging; cancel token uses waiter
+refcount; active demand/pin prevents cancellation from removing needed work. \\
+Loading $\rightarrow$ Resident Dirty/Clean? &
+Staging valid and integration under exclusive lock verified parent anchor/
+generation; allocation admission/preflight succeeds; no newer local state
+conflict &
+Attach all nodes/child blocks atomically; publish attach events; set
+\code{persistedRevision=currentRevision=loadedRevision}, durability
+\code{CleanPersisted} (unless local edit occurred immediately, then Dirty);
+bytes/accounting updated; state Resident. On conflict/cancel/failure, discard
+staging/free and leave PagedOut/Failed with file intact. \\
+PagedOut/Failed load &
+Missing/corrupt/mismatched file or allocation denial &
+Record error diagnostics/quarantine policy; no silent regeneration if valid
+persisted file existed; explicit retry/repair policy only. \\
+Resident Dirty + page-out request &
+Dirty or persistedRevision $<$ currentRevision &
+Refuse page-out; schedule save at current revision; resident data stays.
+Save failure keeps authoritative data forever. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Concurrent edit during save.} Snapshot at revision $r$; an edit
+bumps the chunk to $r+1$ and sets dirty. Save(r) may publish a file with
+revision $r$ (durable but stale) or be discarded if a newer save is already
+durable; it must never mark revision $r+1$ clean or unload the chunk. The
+live resident tree remains authoritative for $r+1$. A later save captures
+$r+1$ and only after its durable publication may the chunk become paged out.
+Header revision checks at load also reject an older file if a newer file is
+expected (or the loader can read the newest revision in future multi-file
+versioning).
+
+\section{Persistence-aware page-out and allocator strategy}
+
+\subsection{Page-out eligibility and Task 27 integration}
+
+\paragraph{Eligibility predicate.} A chunk may be paged out only when all
+hold:
+\begin{enumerate}
+\item it is Resident and not root/skeleton; parent anchor exists;
+\item it has a validated, durable persisted file whose stored revision equals
+  the chunk's current revision (not just an older clean revision);
+\item no dirty flag/newer mutation; no pin; \code{activeUsers == 0}; no reader
+  guard; no in-flight save/load/snapshot/topology/upload/renderer work; no GPU
+  consumer token requiring CPU data;
+\item allocator reclamation preconditions hold (detach under exclusive lock,
+  all nodes/children/payload refs can be identified, no stale indices in
+  surviving parents/root; allocator can safely free/recycle slabs without
+  invalidating surviving indices).
+\end{enumerate}
+
+\paragraph{Task 27 integration (explicit, not bypass).}
+\begin{itemize}
+\item Keep resident chunk nodes classified as
+  \code{MemoryCategory::AuthoritativeWorld} (subsystem \code{Octree}/
+  \code{SdfPayload}). Do \emph{not} register them as reconstructible cache
+  and do not route them through \code{MemoryReclaimProvider} (the controller
+  already excludes authoritative providers) or generic \code{evictSafe}.
+\item Introduce a pager-owned chunk ledger keyed by stable key with the
+  dimensions in Section~9, and register/mirror a region record in
+  \code{MemoryRegionResidency} (per-chunk region id derived from stable key,
+  subsystem \code{Octree}, category \code{AuthoritativeWorld},
+  \code{authoritative=true}, bytes from actual allocator/accounting stats,
+  bounds from chunk cube, \code{inFlight}/\code{pin}/\code{active}
+  mirrored). Extend \code{MemoryRegionResidency} minimally with persistence
+  awareness (e.g., persisted durable revision, persisted kind/bytes and
+  explicit eligibility predicate/state) or keep a companion pager ledger with
+  an explicit API used by diagnostics; either way generic eviction must never
+  touch these records.
+\item Hook pressure: under Elevated/High/Critical, ask the pager to
+  proactively save distantly used dirty chunks (bounded priority saving) and
+  page out eligible clean-persisted chunks; this is the only path that frees
+  authoritative chunk bytes. Under Normal, paging can still happen from
+  distance/visibility policy if enabled, with hysteresis. The existing
+  generic reclaim and detail-scale policies remain unchanged.
+\item Memory accounting: each pager staging buffer (snapshot/decode/IO) is
+  charged as \code{Transient}/streaming (or a new \code{ChunkResidency}
+  subsystem added to the fixed enum) with explicit reservations; resident
+  chunk node/payload slabs remain charged authoritatively through the
+  allocator. When slabs are freed, record the real capacity/used
+  deallocation bytes in \code{MemoryAccounting}; update region bytes to zero
+  only after the allocator release completes. Never double-count snapshot
+  copies as authoritative world bytes; never hide allocations from the
+  budget. Under Critical, Task 27 rejects new non-authoritative Normal
+  allocations; therefore pager scratch must either be pre-reserved at
+  initialization within an explicit bounded transient budget/carve-out or
+  use an explicitly justified priority/admission policy approved in the
+  implementation (do not mark scratch authoritative to bypass admission).
+  Prioritize saves and page-out over speculative loads under pressure; after
+  page-out frees bytes, loads can be admitted into the released headroom.
+\item \code{MemoryRegionResidency::setState} currently clears bytes for
+  non-Resident states and \code{evictSafe} marks Evicted with no owner
+  callback; the pager must not use that as a substitute for actually
+  detaching/freeing. Update states/bytes only after the pager's real
+  transitions, and keep the record's generation/pins consistent.
+\end{itemize}
+
+\subsection{Allocator reclamation options and recommendation}
+
+\begin{longtable}{L{0.05\textwidth}L{0.24\textwidth}L{0.24\textwidth}L{0.27\textwidth}L{0.16\textwidth}}
+\toprule
+Opt & Mechanism & Index/memory behavior & Cost/risks & Verdict \\
+\midrule
+\endfirsthead
+\toprule
+Opt & Mechanism & Index/memory behavior & Cost/risks & Verdict \\
+\endhead
+A & Stable block slots + per-block live count/free array; free fully empty
+blocks; reuse slot or pop only a strictly trailing empty block; use
+\code{mmap}/\code{madvise(MADV_DONTNEED)} (or document glibc retention and
+verify RSS) for guaranteed OS page return; payload pool likewise. &
+Surviving indices in other blocks remain valid because block positions and
+\code{startIndex} arithmetic never shift; freed block slot is marked inactive
+and never accessed; block reuse keeps same index namespace with no live stale
+references if detach is correct. Frees only blocks with zero live slots
+(shared blocks across chunks free when last owner unloads). &
+Small change to \code{Allocator<T>} and accounting; needs per-block bitmap/
+count, freeList cleanup/avoid stale pointers, debug stale-index checks,
+\code{mmap}/page-return verification, careful destructor/reset/block reuse;
+fragmentation from interleaved chunk allocation can limit release. &
+\textbf{Recommended Phase 3 core}. \\
+B & Chunk-owned arena/stable segment slab allocation: allocate nodes/child
+blocks of a chunk in that chunk's own slab group(s), skeleton in a separate
+long-lived arena; allocator maps stable segment IDs to slabs (segment table
+indirection in index encoding) so whole chunk groups free exactly; surviving
+indices in other segments never move. Requires passing chunk owner context
+through \code{Octree::shape}/\code{OctreeNodeFrame} and child-block
+allocation, serialization/load owner tagging, and accounting per arena. &
+Best deterministic whole-chunk release and locality; no cross-chunk slab
+sharing (wastes partial slabs unless slab size tuned); surviving indices are
+safe with stable segment IDs. &
+More invasive across apply/load/allocator; requires careful lock/ownership
+audit; can be built incrementally on A's stable block-slot table after A's
+measurements show fragmentation prevents required release. &
+\textbf{Phase 2 option after A; fallback/next step}. \\
+C & Explicit compaction/remapping of live allocator indices. &
+Moving nodes requires rewriting every referencing \code{ChildBlock::children},
+\code{blockId}, parent/root pointers and any in-flight readers; concurrent
+readers/snapshots make stop-the-world or handle indirection complex. &
+High correctness risk, large invasive change, possible stalls; unnecessary if
+A/B stable segments work. No safe simple version found. &
+\textbf{Rejected}. \\
+D & Other: (i) mmap-backed slabs whose pages are dropped via
+\code{madvise} while virtual addresses stay valid, then repopulated from chunk
+file on demand; (ii) replace 32-bit indices with stable 64-bit handles/global
+handle table. &
+(i) preserves addresses/indices but requires platform-specific mapping,
+fault/repopulation coordination and cannot drop pages of dirty/unsaved data;
+(ii) stable handles permit relocation but changes \code{ChildBlock},
+\code{OctreeNode::blockId}, walkers, renderers, serialization and memory
+layout. &
+Large cross-platform/Vulkan-engine change; (i) is Linux-specific and
+semantically fragile for authoritative data; (ii) overkill for current
+capacity. &
+\textbf{Deferred/rejected for Phase 1--3}; revisit only with evidence. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Smallest robust Phase 3 change (Option A) in detail.}
+\begin{itemize}
+\item Add per-block metadata (\code{liveCount}, free-slot bitmap or count,
+  active flag, optional allocation owner tags); \code{allocate} increments
+  and \code{deallocate} decrements; a block with \code{liveCount == 0} may be
+  freed immediately or queued for deferred reclamation once no stale
+  references can exist. Keep \code{blocks} indexed by \code{blockIdx} and keep
+  \code{startIndex = blockIdx * blockSize} semantics; do not erase middle
+  blocks. To reclaim, \code{munmap}/free the data pages and set an inactive
+  marker; keep the slot entry reserved (small vector entry) or reuse the same
+  slot only after all old-slot references are gone. If using
+  \code{std::malloc}, be aware glibc may retain freed 32~KiB chunks; use
+  \code{mmap}-backed slabs or \code{madvise} and verify RSS, and document the
+  tradeoff. \code{freeList} must never contain pointers into freed blocks:
+  either rebuild/filter free entries for that block on free or store slot
+  indices and skip inactive blocks lazily with per-block live bitmap; debug
+  builds should trap access to inactive/free blocks.
+\item Update \code{capacitySlots}/\code{liveSlots}/\code{blockCount} and
+  \code{OctreeMemoryStats} semantics (distinguish reserved-vs-active;
+  \code{reservedBytes} should drop when slabs are freed and
+  \code{MemoryAccounting} should record the capacity deallocation, not only
+  live logical bytes). The destructor must free all active blocks still
+  owned.
+\item Apply the same empty-slab reclamation to \code{OctreeNodePayloadPool}'s
+  \code{payloadAllocator} after removing a last-reference entry from its
+  shard; never free a payload slot still referenced by any node/other chunk.
+  Shared payload references are counted atomically; payload entry removal and
+  slab free must be ordered under shard lock. \code{OctreeNodePayloadPool}
+  \code{reset()} should release slabs and accounting exactly.
+\item Chunk detach must first remove the chunk root index from its parent
+  \code{ChildBlock}, release all descendant nodes/child blocks/payload refs
+  iteratively (avoid unbounded recursion where possible), then let Option A
+  free slabs that become empty. All of this happens under a verified
+  exclusive lock, with no live pointer/index references remaining in
+  surviving structures; any failure/exception leaves the live tree unchanged
+  or fully rolled back.
+\item Option B builds on the same stable-slot table by recording an arena
+  owner on blocks and adding allocation context through
+  \code{OctreeNodeFrame}/{shape} and load/deserialize paths. It is not
+  required to make Phase 1--2 paging correct, but if Phase 3 measurements
+  show low slab reuse due to interleaving, implement B before claiming a RAM
+  release target. Never rescue fragmentation by moving live slabs (Option C).
+\end{itemize}
+
+\paragraph{Page-out sequence.}
+\begin{enumerate}
+\item Pager selects eligible candidate (clean persisted, distant, guards
+  clear); marks chunk Unloading/not loadable to new demand while detaching;
+  reserves integration/cleanup state.
+\item Emit detach/lifecycle event to scene/renderer path; remove/cancel
+  pending GPU consumers and table/mesh entries through existing main-thread
+  APIs; ensure no pending jobs reference chunk nodes (drain or invalidate via
+  generation tokens). Wait for required fences/flushes without blocking the
+  render thread; deferred destruction callbacks own GPU handles.
+\item Under \code{Octree::treeMutex} unique lock, verify parent anchor/path
+  still matches; detach child pointer (set parent slot \code{UINT_MAX}),
+  gather nodes/child blocks to release, clear any scene emitted/handler
+  dedup state for those node addresses before they can be recycled (existing
+  change collector/emittedVersion hazards), release payload refs and return
+  slots to allocator; free empty slabs; release lock.
+\item Update pager ledger and \code{MemoryAccounting}/
+  \code{MemoryRegionResidency} bytes after real release; set residency
+  \code{PagedOut} and retain durable file metadata. Log/handle errors; on
+  any failure before detachment, keep Resident clean and restore guards.
+\end{enumerate}
+
+\section{GPU lifecycle coordination}
+
+\subsection{Existing GPU boundary facts}
+
+\begin{itemize}
+\item Solid/Water local terrain is SDF-raymarched from the octree through
+  \code{OctreeRaymarchTable}; \code{SceneRenderer::processNodeLayer}
+  explicitly skips GPU chunk mesh topology for those layers
+  (\fpath{SceneRenderer.cpp:2341-2360}) and \code{MyApp}'s change handler
+  avoids \code{ChunkManager} for them. The raster chunk topology path is used
+  for Video layers and remote scenes; \code{LocalScene::buildChunkTopology}
+  flattens a chunk neighborhood under the shared \code{treeMutex} into
+  \code{OctreeTopologyInput}; \code{commitChunkTopology} records the emitted
+  version keyed by node address in \code{emittedVersion_}.
+\item \code{IndirectRenderer} owns stable draw slots and packed element
+  pools; \code{removeMeshSlotted} zeroes the draw command/bounds through a
+  staged main-thread meta write so the next cull drops the chunk. Its current
+  code frees packed vertex/index spans immediately and has a source comment
+  acknowledging a window when called outside an upload-completion path
+  (\fpath{IndirectRenderer.cpp:2167-2223}). \code{removeAllMeshes} clears all
+  slots/meshes on scene reset.
+\item \code{UploadManager}/\code{TerrainStreamer} management is GPU mesh
+  upload only; chunk upload jobs use main-thread submit, staging slots,
+  fences and completion callbacks (\code{UploadJob::onComplete}) and never
+  expose raw Vulkan to the CPU world layer. \code{SceneRenderer} drains
+  pending mesh data and installs slots on the main thread
+  (\code{processPendingMeshes}/\code{publishPendingMeshes}); pending deletes
+  age out after \code{MAX_FRAMES_IN_FLIGHT}, keyed by node address.
+\item \code{VulkanApp::deferDestroyUntilFence(fence, fn)} and
+  \code{deferDestroyUntilAllPending(fn)} enqueue callbacks processed only
+  after relevant fences/all pending work signal
+  (\fpath{VulkanApp.cpp:3406-3424}). Renderers also use this for pipelines,
+  sky resources, vegetation uploads and staging cleanup. GPU accounting is
+  separate via \code{GpuMemoryAccounting}.
+\end{itemize}
+
+\subsection{Proposed coordination rules}
+
+\begin{enumerate}
+\item \textbf{No Vulkan in the pager.} The pager never calls
+  \code{vk*} or directly owns GPU buffers/images/slots. It emits lifecycle
+  events/callbacks (e.g., chunk will detach / detached / will attach /
+  attached with stable key + node data + revision) consumed by the existing
+  scene change dispatch and renderer integration points.
+\item \textbf{Quiesce consumers before freeing CPU nodes.} Every CPU consumer
+  of a chunk (ray-march table builder, shader upload packer, topology
+  flattener, vegetation sampler using table, terrain/rim hooks, change
+  collector, pending mesh queue, debug overlays, server snapshot walk) must
+  either hold a pager reader guard or be drained/canceled before detach
+  releases nodes. In particular:
+  - Solid/Water terrain: removing a chunk from the live octree must mark the
+    layer's raymarch table dirty and publish a new table revision through
+    the existing incremental/full table-build/upload path. GPU table uses its
+    own uploaded copy; wait for any in-flight table build/upload referencing
+    old node snapshots before freeing CPU nodes. The existing
+    \code{OctreeRaymarchTable} rebuild machinery already takes snapshots; use
+    it rather than adding a new renderer path.
+  - Raster chunk layers: cancel/remove \code{ChunkManager} entries and
+    pending mesh/delete maps keyed by \code{NodeID}; ensure no queued
+    topology job/upload completion still references the chunk. Remove the
+    GPU slot through existing \code{IndirectRenderer::removeMeshSlotted} /
+    scene removal path on the main thread and ensure the staged zero entry is
+    flushed and observed before span freeing if required. Fix the current
+    immediate-span-free caveat in implementation by using a fence/queued
+    deferred span free for page-out removals (or perform removal through an
+    upload-completion/fence path), do not free GPU buffers from the pager.
+\item \textbf{Address-reuse hygiene.} Existing maps/collectors key on
+  \code{NodeID} (pointer) and replace entries on reuse. Before releasing a
+  chunk's nodes, purge/retire their per-address entries in
+  \code{UniqueChangeCollector}, \code{LocalScene::emittedVersion_},
+  \code{SceneRenderer} pending-delete/chunk maps, debug cube records and any
+  other node-keyed maps, or ensure every future attach emits fresh events and
+  versions so stale entries cannot suppress builds/shading. New attach must
+  generate a change/update event with new revision for the chunk root and
+  affected ladder nodes so raymarch/mesh paths rebuild as they do for normal
+  edits; do not rely on stale resident GPU state.
+\item \textbf{GPU resources follow deferred destruction.} Any GPU object
+  replaced or released as consequence of detach/attach uses
+  \code{VulkanApp::deferDestroyUntilFence} or
+  \code{deferDestroyUntilAllPending} per existing renderer conventions.
+  \code{GpuMemoryAccounting} continues to reflect real GPU lifetime until
+  destroy callbacks run. No \code{vkDeviceWaitIdle} on the pager path.
+\item \textbf{Version and cancellation tokens in GPU jobs.} Pending uploads/
+  topology jobs carry stable chunk key + revision/generation; if a
+  completion callback arrives for a chunk that is now unloading/newer
+  revision, discard/publish accordingly and release any slot/span through the
+  existing owner, never write into freed CPU nodes. Do not cancel GPU work by
+  destroying resources while commands may reference them.
+\item \textbf{Remote/server boundary.} \code{RemoteScene} has no local octree
+  and is out of scope for local disk paging. If a local scene is also served
+  through \code{SceneServer}, paging changes node pointers and wire chunk
+  IDs; preserve correctness by emitting existing delete/upsert events on
+  detach/attach (clients see delete+new ID) or defer paging for served layers
+  until a stable-key protocol revision is designed. Do not silently let
+  \code{ChunkIdRegistry} map a recycled pointer while a paged chunk is gone.
+\item \textbf{Scene reset/teardown.} On scene reset/tab close,
+  \code{LocalScene::stopPools}/\code{World::stopPools} and existing
+  \code{removeAllMeshes}/\code{chunkManager().removeAll()} ordering must
+  flush/cancel pager jobs and join pager workers before octrees/layers are
+  destroyed; pending saves may complete or be aborted with temp cleanup, but
+  no worker may retain references to destroyed scenes. Add pager
+  stop/drain to existing scene shutdown sequence.
+\end{enumerate}
+
+\section{Queue and memory budgeting}
+
+\subsection{Proposed configuration and bounds}
+
+All numbers below are proposed design defaults/targets, not measured results.
+They must be validated and tuned by the benchmark plan in Section~13.
+
+\begin{longtable}{L{0.30\textwidth}L{0.17\textwidth}L{0.53\textwidth}}
+\toprule
+Parameter & Proposed default & Behavior / bound \\
+\midrule
+\endfirsthead
+\toprule
+Parameter & Proposed default & Behavior / bound \\
+\midrule
+\endhead
+\code{saveWorkers} & 2 (configurable 1--4+) & Bounded save pool; each worker owns at most one chunk snapshot/compressed stream/temp file at a time. \\
+\code{loadWorkers} & 2 (configurable 1--4+) & Bounded load pool; each owns one file stream/decode staging tree. \\
+\code{maxQueuedSaveRequests} / \code{maxQueuedLoadRequests} & 32 / 32 descriptors & Lightweight queues; coalesce per key before counting; no snapshots in queues. \\
+\code{maxSaveScratchBytes} & $W_s \times$ per-worker cap (example 64--128~MiB total configurable) & Snapshot + compressor/deflater buffers + temp-output buffer per active worker; admission/back-pressure rejects/defer requests over cap. \\
+\code{perChunkSnapshotBytes} & e.g.\ 8--32~MiB configurable; chunk node cap too & Chunks exceeding cap cannot be snapshotted; they stay resident (page only if split/never chosen); no unbounded allocation. \\
+\code{maxLoadScratchBytes} & $W_l \times$ per-worker cap (example 64--128~MiB total) & Bounded compressed input/output buffers + detached nodes; enforced before allocation from declared header sizes. \\
+\code{maxPendingIntegrationBytes} / count & 1--4 trees / bounded bytes & Completed loads waiting for main-thread exclusive integration; back-pressures workers if main thread busy. \\
+\code{ioBufferBytes} & 64~KiB (compare 1~KiB legacy, 16/64/256~KiB) & Streaming gzip/file buffers; internal memory counted in worker scratch; format unaffected. \\
+\code{gzipLevel} & configurable; benchmark 1/3/6/9; start compatibility default 9 & Stored/known in codec flags; decompression accepts any standard level. Do not assume level 9 is best. \\
+\code{maxRetries} & 2 transient IO retries with backoff; 0 for validation errors & Validation/corruption/mismatch permanent; disk full/read-only surfaces failure, resident retained. \\
+\code{maxOpenFiles} & $\le W_s+W_l$ active streams + tiny metadata & One temp/final handle per active worker; close on completion/failure; no descriptor leak. \\
+\code{directorySyncPolicy} & per-publish fsync (or bounded group commit) & Durability completion only after required file+directory sync; group commit must still guarantee each job's files present before reporting durable. \\
+\code{prefetchDistance} / priority weights & distance/visibility/velocity/reason configurable & Used in bounded priority queue; only affects ordering, never correctness/limits. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Peak memory arithmetic examples (\code{[E]}, not measured).}
+For a chunk with $N=10{,}000$ nodes, packed record size 96~B:
+\begin{itemize}
+\item Snapshot payload $\approx 960{,}000$~B $\approx 0.92$~MiB plus header.
+\item Save worker with snapshot + 2$\times$64~KiB zlib/file buffers +
+  load/store staging: roughly 1.1--1.3~MiB per active chunk (depending on
+  whether per-node version table or compressed temp buffers are added);
+  $W_s=2$ $\Rightarrow$ roughly 2.5~MiB transient scratch before queue/metadata
+  overhead. This is far below the old \code{LocalScene::save} whole-scene
+  \code{ostringstream} + compressed copy, which can hold the entire world
+  bundle.
+\item Load worker roughly one loaded tree of the same order + streaming
+  input/output buffers + staging upload bytes; reserve based on declared
+  header sizes and cap \code{uncompressedBytes}/nodeCount before allocation.
+\end{itemize}
+These numbers are design arithmetic from record sizes; benchmark and exact
+measurements must replace them in an implementation report.
+
+\subsection{Pressure and admission rules}
+
+\begin{itemize}
+\item Normal: distance/demand-eviction/background saving (if enabled);
+  prefetch loads allowed within budgets.
+\item Elevated: proactive bounded saves of distant dirty chunks; trim/avoid
+  speculative load prefetch; page out eligible clean chunks.
+\item High: prioritize saves/page-outs releasing authoritative memory, stop
+  low-priority loads/background generators, throttle prefetch; pager still
+  bounded.
+\item Critical: only high/emergency progress needed to persist and page out
+  distant chunks and active-demand loads; no speculative work. Task 27
+  currently rejects new non-authoritative Normal-priority allocations at
+  Critical and pressure policies may disable streaming. Implementation must
+  make pager scratch policy explicit: reserve a small bounded transient
+  budget at startup/periodically or obtain controller approval for a pager
+  carve-out, never bypass accounting or relabel scratch as authoritative.
+  Order work to free resident bytes (after durable save) before admitting
+  new load staging.
+\item Admission/reclaim lock: acquire scratch reservations before touching
+  tree/allocator or pager locks; on admission failure return
+  Deferred/Failed and keep state unchanged; never block on reclaim while
+  holding \code{treeMutex}; never invoke generic cache reclaim for pager
+  authoritative records.
+\end{itemize}
+
+\section{Benchmark and CPU acceptance-test plan}
+
+\subsection{Existing suites to keep green (source-inspected, not executed)}
+
+Existing relevant suites found in source: \fpath{scripts/test_memory_budget.sh}
+with \fpath{tests/memory_budget_test.cpp} and
+\fpath{tests/memory_budget_stress.cpp}, \fpath{scripts/test_sdf_compression.sh}
+with \fpath{tests/sdf_compression_test.cpp}, \fpath{scripts/test_octree_payload_pool.sh}
+with \fpath{tests/octree_payload_pool_test.cpp}, and octree regression tests
+such as \fpath{tests/octree_paint_refine_test.cpp},
+\fpath{tests/virtual_sdf_octree_test.cpp}, \fpath{tests/scene_document_test.cpp}.
+Implementers must keep these passing (actual run required in the
+implementation task; no result is claimed here).
+
+\subsection{New CPU acceptance tests (proposed, no results claimed)}
+
+\begin{enumerate}
+\item \textbf{Exact canonical round trip:} single chunk with multi-level
+  hierarchy, all node types/bits, exact SDF corners including negative/zero/
+  positive, infinities and NaN patterns where serialization preserves raw
+  float bits, brush/texture/UV/HSV, \code{lod}/\code{chunkLod}, optional
+  version metadata; write then read into fresh octree and compare every field
+  and hierarchy/root cube; repeated deterministic output.
+\item \textbf{Material/SDF/hierarchy/LOD preservation:} subtree boundary cases
+  (leaf at chunk root, deep descendants, missing children, out-of-order
+  parent links, sibling chunks), verify no allocator-index leakage and
+  parent-child attachment matches original.
+\item \textbf{Native compression preservation:} store and load exact
+  \code{SDFCMP01} bytes for v1 and v2 documents, all representation kinds
+  supported by current serializer tests, shared template/instance graph,
+  config/LODs/error bounds/stats; assert bytes stored verbatim, deserialized
+  geometry hash/config identical, no gzip wrap and no compression engine call
+  (inject/count hook); legacy scene bundle V7 load/save regression.
+\item \textbf{Legacy format compatibility:} load V1--V9 \code{SCNBNNDL1}
+  bundles, existing \code{OctreeFile} streams and \code{SDFCMP01} files;
+  existing gzip helpers/decoders unchanged; no byte layout change to
+  \code{OctreeNodeSerialized}/\code{OctreeSerialized}.
+\item \textbf{Corruption/truncation/rejection:} bad magic/container version/
+  header size/flags/payload kind, header/payload CRC mismatch, size/count
+  overflow/cap, truncated header/payload/gzip, trailing bytes, invalid local
+  child ranges/cycles/root mismatch, invalid saved cube/lattice/world/layer
+  identity, SDFCMP validation failures; quarantine/error result and no live
+  tree mutation; a valid previous durable file remains intact.
+\item \textbf{Interrupted writes and crash policy:} unique temp naming,
+  cleanup after simulated write failure/fsync failure/rename failure,
+  orphaned temp files ignored; fault-injection ordering verifies final path
+  never observes partial content and old valid revision remains loadable.
+  Directory-sync group-commit policy tested with mocked coordinator.
+\item \textbf{Duplicate and concurrent requests:} duplicate save/load
+  coalescing; one save in flight per key; many independent chunks saved/loaded
+  concurrently with no shared file stream/collision; same-key serialization;
+  worker counts 1 vs N deterministic final content.
+\item \textbf{Stale completion and concurrent edits:} snapshot at revision r,
+  edit to r+1 before/during save; old save publishes/complete but does not
+  clear dirty or mark r+1 persisted; newer save writes r+1; out-of-order
+  completion guard; stale load discarded when local chunk changed during
+  load; stale/canceled load frees staging and leaves live state intact.
+\item \textbf{Cancellation and active users:} cancel queued/stale load;
+  active-user/pin prevents cancellation; prefetch canceled while active
+  demand coalesces; shutdown cancels/joins safely with no dangling worker
+  references.
+\item \textbf{Persistence-before-eviction lifecycle:} dirty chunk refuses
+  page-out; failed save keeps resident nodes/bytes; clean persisted chunk
+  pages out only with all guards clear; reload restores exact state;
+  page-out/reload repeated cycles stable; root/skeleton and parentless chunk
+  cannot detach.
+\item \textbf{Pressure behavior:} synthetic controller pressure triggers
+  bounded saves/page-outs, no bypass of authoritative protection, no
+  reconstructible-provider eviction of world chunks, scratch admission
+  failures leave memory/state unchanged; Task 27 accounting returns to zero
+  after unload/destroy.
+\item \textbf{Allocator slab release/index safety:} allocate multiple chunks
+  across shared slabs, unload subsets, verify surviving \code{ChildBlock}
+  indices/\code{blockId}/payload refs and tree queries unchanged; freed slabs
+  removed from capacity/accounting and (integration check) returned to OS or
+  explicitly bounded; payload shared across chunks survives until last ref;
+  stale-index debug checks; reset/destructor accounting.
+\item \textbf{Restart/reload and manifest validation:} close/reopen store in a
+  fresh process/instance, load chunks using manifest/keys without scene
+  regeneration; wrong world/layer/root/lattice rejected; missing file returns
+  typed miss (no generator fallback when persisted valid file expected);
+  manifest version/schema rejection.
+\item \textbf{Integration boundary (CPU-only):} scene change emissions on
+  attach/detach, pending GPU consumer token quiescence, node-address map
+  cleanup, page-out refused while simulated upload/topology token active;
+  renderer-specific GPU validation deferred to implementation task's
+  Maximum-quality run.
+\end{enumerate}
+
+\subsection{Reproducible CPU benchmark plan (no fabricated measurements)}
+
+Build a CPU-only benchmark harness (deterministic synthetic + real octree
+fixtures; logs under \code{logs/<task>/}, JSON/CSV raw results plus tables;
+repeat runs; report host/CPU/OS/filesystem, clean vs background contention).
+Measure separately, never conflated:
+
+\begin{itemize}
+\item \textbf{Snapshot extraction:} chunks with realistic node counts/material
+  diversity/shared payloads; wall time and percentiles, lock hold duration,
+  observer impact on concurrent \code{Octree::apply}.
+\item \textbf{Serialization:} records encode/decode, throughput by node count;
+  compare old flat stream vs chunk-local stream.
+\item \textbf{Gzip compression/decompression:} levels 1/3/6/9 and buffer sizes
+  1~KiB (legacy) vs 16/64/256~KiB; compressible terrain vs high-entropy data;
+  output ratio, CPU time, throughput; do not assume level 9 or small buffers
+  are best. Decode must include validation/checksum cost.
+\item \textbf{Disk write/read throughput and latency:} many independent chunk
+  files (not one synthetic huge file), per-chunk temp+fsync+rename latency,
+  aggregate MB/s and ops/s, directory sync policy, filesystem effects
+  (note tmpfs/page cache vs real disk), queue depth/worker scaling 1/2/4/8.
+\item \textbf{Concurrent save/load scaling:} mixed save/load workloads,
+  duplicate coalescing, stale edit rate, cancellation rate, bounded queue
+  saturation/back-pressure; measure lock wait and worker utilization.
+\item \textbf{Memory:} peak transient snapshot/compression/load memory via
+  budget counters and process RSS; total authoritative slab bytes released
+  (allocator accounting and OS RSS/available-memory checks); fragmentation
+  across interleaved chunks for allocator options A/B; behavior under
+  simulated pressure levels.
+\item \textbf{Correctness under concurrency:} concurrent edits/saves/loads
+  with deterministic verification of final resident/disk state and revision
+  invariants.
+\item \textbf{Baseline comparison:} existing whole-tree \code{OctreeFile}
+  and whole-scene \code{LocalScene::save/load} wall time/memory for the same
+  world as the chunked pipeline; report both honestly, including cases where
+  chunked overhead is higher for small worlds.
+\end{itemize}
+
+All benchmark numbers in future implementation reports must be freshly
+measured on the stated host; this report reports none.
+
+\section{Phased implementation roadmap}
+
+\begin{longtable}{L{0.08\textwidth}L{0.34\textwidth}L{0.36\textwidth}L{0.22\textwidth}}
+\toprule
+Phase & Deliverables & Acceptance gate & Docs/compatibility \\
+\midrule
+\endfirsthead
+\toprule
+Phase & Deliverables & Acceptance gate & Docs/compatibility \\
+\midrule
+\endhead
+0 & This audit/architecture report and index rows (done in this task). &
+Design review against actual source. & Report + README/docs indexes only. \\
+1 & Pure CPU chunk store foundation: \code{ChunkKey}, manifest, container
+header/CRC, canonical \code{OCTREE_GZIP} payload codec (reuse packed record
+semantics), native \code{SDFCMP01_NATIVE} byte passthrough, legacy
+compatibility adapters, strict validation and round-trip tests; no live paging
+yet. &
+Exact round-trip/material/hierarchy tests, corruption/truncation tests,
+existing tests green; no changes to legacy formats. & New folder README/API,
+spec update; default off. \\
+2 & Bounded parallel pager core: save/load worker pools, bounded queues,
+revision ledger, coalescing/cancel/retry, snapshot copy under shared lock,
+atomic temp/fsync/rename publication, staged integration, diagnostics and
+CPU benchmark harness. &
+Concurrency/revision/stale/cancel/atomic tests and initial benchmark JSON;
+bounded memory verified; no live eviction yet. & README/API, handbook chapter
+update; feature flag off. \\
+3 & Allocator slab reclamation Option A (stable block slots, per-block live
+counts, empty-block/page return, payload pool release, accounting updates);
+measure fragmentation; implement Option B only if measurements require. &
+Index safety/round-trip under unload/reload, slab release/RSS evidence,
+existing octree/memory tests green. & Allocator README/API, Task 27 memory
+doc/handbook update. \\
+4 & Persistence-aware residency lifecycle integrated with Task 27 (explicit
+ledger/residency extension, eligibility guards, pressure-driven save/page-out,
+scene integration hooks for attach/detach, save failure safety, optional
+settings/config). &
+Lifecycle/guard/pressure/restart tests green; no authoritative bypass;
+feature disabled parity preserved. & Spec + handbook + settings docs if UI
+added. \\
+5 & Renderer/world coordination: raymarch table invalidation/rebuild
+publication, raster chunk slot/pending-job cleanup and deferred GPU safety,
+SceneServer guard, shutdown ordering; verify with Maximum graphics mode in
+implementation task. &
+CPU boundary tests plus validation-clean Maximum-mode runtime verification
+when implementation enables the feature; no GPU race/validation errors. &
+Renderer/world README/API updates, implementation report + timeline/RSS
+rules per repo AGENTS. \\
+6 & Performance tuning/optional extensions: benchmark-driven worker/buffer/
+gzip/hash tuning, per-chunk adaptive document integration if needed, optional
+chunk arena allocator B, large-world stress, UI/debug diagnostics; final
+implementation report. &
+Measured budgets/targets met or documented; regressions green; full docs/
+report/index/RSS updates. & Complete docs, report archive/timeline per AGENTS. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Roadmap rules.} Each phase is independently reviewable and
+committed in small logical commits through the repository's required
+\code{MSG="..." make commit} path; each implementation phase updates affected
+folder \code{README.md}/\code{API.md}, \code{docs/specs/}, the relevant
+\code{docs/handbook/} chapter and report/index/timeline rules. No phase may
+fake benchmarks/tests; failures stay recorded. Feature remains default-off
+until correctness, memory release and validation gates pass.
+
+\section{Risks, tradeoffs and unresolved questions}
+
+\subsection{Risk register}
+
+\begin{longtable}{L{0.22\textwidth}L{0.15\textwidth}L{0.63\textwidth}}
+\toprule
+Risk & Severity & Mechanism / mitigation / validation \\
+\midrule
+\endfirsthead
+\toprule
+Risk & Severity & Mechanism / mitigation / validation \\
+\midrule
+\endhead
+Authoritative data loss on failed/partial save & Critical &
+Only release after durable validated publish; save failure keeps resident;
+CRC/header validation + atomic rename; fault-injection tests; never log
+success without checking fsync/rename. \\
+Stale save clears newer revision / races & Critical &
+Monotonic chunk revisions captured under lock; one in-flight save per key;
+publish guard \code{persistedRevision < jobRevision}; test concurrent edits
+during snapshot/save. \\
+Index invalidation on slab reclamation & Critical &
+Stable block slots/segment IDs; never compact live slabs; full tree/payload
+ref audit; allocator index-safety tests; debug stale-access traps. \\
+Task 27 bypass / unsafe authoritative eviction & Critical &
+Keep AuthoritativeWorld classification; pager-only explicit eligibility;
+never register as reconstructible; generic evictSafe/provider never used;
+extend residency/ledger explicitly; pressure tests. \\
+GPU use-after-free / validation hazard & High &
+Reader/in-flight tokens; drain/cancel topology/upload/change maps before
+detach; deferred destruction through fences; fix immediate span-free window
+for page-out path; validation-clean Maximum-mode implementation run. \\
+Pointer/address reuse alias (change collectors/maps) & High &
+Purge or generation-tag per-node maps before releasing nodes; attach events
+carry new revision; tests with repeated page-out/reload and edits. \\
+Lock contention/writer starvation from snapshot readers & High/Medium &
+Snapshot copy only under shared lock; bound concurrent snapshot workers and
+copy size; writer-preference gate if apply latency rises; measure with
+benchmarks; fallback single extractor if needed. \\
+OS not returning freed slab pages (glibc retention) & Medium/High &
+Use mmap/madvise or verified allocator release; measure RSS/available memory
+not only logical counters; document OS/allocator caveats. \\
+Fragmentation due to shared slabs across chunks & Medium/High &
+Option A measurements first; Option B stable-segment chunk arenas if release
+target missed; never compact live indices. \\
+crash/power-loss/fsync semantics & High &
+Temp same dir, fsync file, rename, fsync directory/group commit; test
+ordering; document supported Linux filesystems and limits; preserve old file
+until replacement durable. \\
+Filesystem scale/many files & Medium &
+Sharded integer paths, bounded queues/open files; consider larger chunk cells
+or store packing only with future format evolution; benchmark with realistic
+chunk counts. \\
+Concurrent root \code{Octree::expand}/lattice change & High/Medium &
+Stable world-lattice manifest keys; refuse/version migration when root/cell
+changes; revalidate key/cube at snapshot/integration under lock; tests.
+\\
+Representation mismatch/lossy reload & High &
+Track representation origin/revision; only lossless persisted backing
+authorizes exact octree release; native SDFCMP01 never transcoded; fault/test
+lossy-only page-out refusal. \\
+Legacy corruption/endianness/version & Medium &
+Keep old formats unchanged; new container explicit little-endian fixed widths;
+legacy migration optional; tests for V1--V9 and SDFCMP v1/v2. \\
+Path/disk security and resource bombs & Medium &
+Integer key paths, header/size/node caps, bounded inflate, no path traversal,
+CRC+size checks; optional stronger digest if untrusted files; failure isolation.
+\\
+Scope creep/overengineered pipeline & Medium &
+Phase 1 single bounded pool per direction; split stages/arenas only after
+measurement; preserve existing World/ChunkManager/renderer boundaries. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Rejected or deferred alternatives}
+
+\begin{itemize}
+\item \emph{Reusing \code{OctreeFile}/\code{LocalScene::save} as pager:}
+  whole-tree/whole-scene monolithic synchronous, outer gzip wrapper,
+  no identity/revision/atomic durability, recomputes compression, and cannot
+  parallelize independent chunks. Rejected as pager backend.
+\item \emph{Wrapping \code{SDFCMP01} in gzip or decoding/recompressing:}
+  violates native compression/no-recompression policy and wastes CPU;
+  rejected.
+\item \emph{Using \code{OctreeNodeFile}'s float-named side-file branch:}
+  filename is not stable identity, no header/version/checksum/durability, and
+  the branch is dormant; rejected for new store.
+\item \emph{Serializing raw pointers, allocator indices or \code{NodeID} into
+  files:} invalid across restart/allocator reuse/chunk detachment; rejected.
+\item \emph{Using existing unbounded \code{ThreadPool} as-is:} no queue bound/
+  byte back-pressure/cancel; rejected for pager (new bounded queues/pools or
+  bounded extension required).
+\item \emph{Compaction/remapping live allocator indices (Option C):}
+  high-risk rewrite of every surviving child/block ref under concurrency;
+  rejected in favor of stable slots/segments.
+\item \emph{Reclassifying authoritative chunks as reconstructible cache or
+  letting generic \code{MemoryReclaimProvider}/\code{evictSafe} evict them:}
+  breaks Task 27 safety contract and risks world data loss; rejected.
+\item \emph{Using \code{ChunkManager::ChunkState} as residency store:}
+  pointer-derived IDs, GPU mesh-only purpose, no durability/disk semantics;
+  rejected (new pager lifecycle with existing ChunkManager left for mesh
+  rebuilds).
+\item \emph{Regenerating terrain on every cache miss:} violates persisted-data
+  authority and costs generation; rejected when valid persisted chunk exists.
+\item \emph{mmap/address-preserving slab drop (Option D-i) or full 64-bit
+  handle rewrite (Option D-ii):} platform-specific/fragile or overly invasive;
+  deferred/rejected for initial phases.
+\end{itemize}
+
+\subsection{Unresolved questions to answer with implementation measurements}
+
+\begin{enumerate}
+\item Which exact chunk boundary/granularity should be pageable per layer
+  (\code{chunkSize} cell vs smaller child-LOD cell)? Does the resident coarse
+  skeleton stay within budget for very large worlds, and how are coarse
+  ancestor edits propagated to dirty descendant chunk revisions?
+\item How should chunk ownership be attributed for nodes created during
+  \code{Octree::apply} (frames already track \code{chunkCube}; is a formal
+  owner context sufficient for Option B, and how does it handle shared
+  payloads/pruned coarse nodes)?
+\item What are target maximum worlds/chunk counts and filesystem constraints
+  on the reference host? Does per-chunk file count/fsync become the dominant
+  cost, and is directory-sync group commit sufficient?
+\item Can per-chunk SDFCMP01 documents share templates across chunks (template
+  catalogue) or must they stay self-contained? What is the exact lossless
+  SDFCMP01 guarantee for each algorithm/codec version?
+\item Does snapshot extraction via multiple shared readers measurably delay
+  \code{apply} on target scenes; what worker count/writer-preference gate is
+  needed?
+\item Does Option A slab release satisfy RAM targets across realistic
+  interleaving, or is Option B chunk arena ownership required?
+\item What memory pressure carve-out is acceptable for pager scratch under
+  Task 27 Critical pressure, and should \code{MemorySubsystem} gain a
+  dedicated \code{ChunkResidency} entry?
+\item How should SceneServer/RemoteScene deal with local paging (delete/
+  upsert events vs defer paging for served layers/stable protocol)?
+\item What cache/store invalidation policy follows edits, undo/restore,
+  scene regeneration and layer removal, and how are stale files
+  garbage-collected?
+\end{enumerate}
+
+\appendix
+
+\section{Source audit map}
+
+\begin{longtable}{L{0.31\textwidth}L{0.69\textwidth}}
+\toprule
+File / function & Verified observation (snapshot \code{46b54358}) \\
+\midrule
+\endfirsthead
+\toprule
+File / function & Verified observation (snapshot \code{46b54358}) \\
+\midrule
+\endhead
+\fpath{src/geometry/octree/OctreeFile.cpp:18-58} &
+Whole-tree write/read; passes \code{chunked=true, chunkSize=0.0f}; no lock,
+no read-state/range/checksum checks; overwrites root. \\
+\fpath{src/geometry/octree/OctreeNodeFile.cpp:15-170} &
+\code{packNode}/\code{allocateNode}, recursive save/load, dormant chunk file
+naming by float strings, gzip record stream, missing-file log-and-return. \\
+\fpath{src/geometry/octree/OctreeNodeSerialized.hpp} &
+Packed 96~B record by layout; fields listed in Section~3; no node version. \\
+\fpath{src/geometry/octree/OctreeSerialized.hpp} &
+Packed 32~B header by layout: min, length, chunkSize. \\
+\fpath{src/core/math/Math.cpp:23-110} &
+gzip gzip-wrapper helpers; \code{Z_BEST_COMPRESSION}, 1024-byte buffers,
+stringstream whole output, throw on errors, no output cap. \\
+\fpath{src/world/scenes/LocalScene.cpp:1847-2000} &
+V9 \code{SCNBNNDL1} bundle save: \code{OctreeFile} inline per layer,
+optional \code{SdfCompressionEngine::compress}, outer gzip direct write, no
+atomic rename/tree locks. \\
+\fpath{src/world/scenes/LocalScene.cpp:2003-2318} &
+Whole-file inflate; V1--V9 compatibility; inline tree load; SDFCMP V7
+deserialize fallback. \\
+\fpath{src/app/controllers/BrushUndoHistory.cpp:10-46} &
+Only existing shared-locked \code{OctreeFile} use; zlib \code{compress2}
+in-memory snapshot. \\
+\fpath{src/app/MyApp.cpp:1900-1935} &
+Undo restore uses unique tree lock + \code{reset()} + \code{OctreeFile}. \\
+\fpath{src/geometry/octree/compression/SdfCompressedSerializer.cpp:403-544} &
+\code{SDFCMP01} v2/v1 codec, validation, deterministic bytes, whole-file
+save/load, no checksum. \\
+\fpath{src/geometry/octree/compression/SdfCompressedOctree.cpp:41-137} &
+Document validation/cycle/bounds checks. \\
+\fpath{src/geometry/octree/compression/SdfCompressionEngine.cpp:277-303,865-891} &
+Whole-tree snapshot \code{SdfSourceTree::fromOctree} / compressRegion
+subtree copy. \\
+\fpath{src/geometry/octree/Allocator.hpp,.tpp} &
+Block slabs, freeList, index arithmetic, no slab free on deallocate/reset,
+destructor-only block free, accounting updates. \\
+\fpath{src/geometry/octree/OctreeAllocator.cpp,.hpp} &
+1024 node/child block pools; payload pool ownership; stats; reset order. \\
+\fpath{src/geometry/octree/ChildBlock.hpp,.cpp} &
+\code{children[8]} uint indices; recursive clear; UINT\_MAX null. \\
+\fpath{src/geometry/octree/OctreeNodePayloadPool.cpp} &
+16-shard exact intern pool, 256-slot slab allocator, atomic references,
+slot release without slab free. \\
+\fpath{src/geometry/octree/Octree.hpp,.cpp} &
+\code{treeMutex}, per-tree ThreadPool, apply unique lock, reset retains
+blocks, version increment at chunk surface write, root expand. \\
+\fpath{src/geometry/octree/ThreadPool.hpp,.tpp,.cpp} &
+Unbounded task queue, stop drains/joins, cooperative wait; no cancellation. \\
+\fpath{src/core/memory/MemoryRegionResidency.hpp,.cpp} &
+States/record/isEvictable/evictSafe bookkeeping; no persistence fields or
+owner callback. \\
+\fpath{src/core/memory/MemoryBudgetController.cpp:551-601,722-755} &
+Reclaim skips AuthoritativeWorld; pressure/workload policy; admission
+interaction. \\
+\fpath{src/world/scenes/InfiniteTerrainListener.cpp:160-185} &
+Authoritative terrain region records with reserved-byte delta; no paging. \\
+\fpath{src/render/scene/ChunkManager.hpp, ChunkState.hpp} &
+Pointer-derived ChunkId, GPU mesh states, unbounded deque queues. \\
+\fpath{src/render/scene/world/World.hpp} &
+World owns LocalScene + ChunkManager, Vulkan-free; active scene pointer. \\
+\fpath{src/app/MyApp.cpp:185-300} &
+Solid/Water raymarch-only handler path; pointer NodeID to ChunkId for raster
+path; deferred slot bookkeeping. \\
+\fpath{src/render/scene/SceneRenderer.cpp:477-483,1857-1932,2037-2110,2341-2437} &
+TerrainStreamer/UploadManager init sizes; pending mesh batch processing;
+slotted GPU mode; raymarch-only branch for local terrain. \\
+\fpath{src/render/passes/indirect/IndirectRenderer.cpp:2167-2235} &
+\code{removeMeshSlotted} staged zero draw entry, immediate span free caveat. \\
+\fpath{src/render/gpu/core/VulkanApp.cpp:3406-3424} &
+Deferred destruction helpers keyed by fence/all pending. \\
+\fpath{src/server/ChunkIdRegistry.hpp, SceneServer.hpp, RemoteScene.hpp} &
+Session monotonic wire chunk IDs mapped to pointers; remote stubs; not a
+persistence store. \\
+\fpath{src/world/worldgen/WorldGenerationChunkGrid.hpp,.cpp, WorldIdentity.hpp} &
+Deterministic XZ chunk grid + world identity concepts reusable for store
+manifest/keys. \\
+\bottomrule
+\end{longtable}
+
+\section{Design decision register and glossary}
+
+\begin{longtable}{L{0.06\textwidth}L{0.38\textwidth}L{0.56\textwidth}}
+\toprule
+ID & Decision & Rationale / status \\
+\midrule
+\endfirsthead
+\toprule
+ID & Decision & Rationale / status \\
+\midrule
+\endhead
+D1 & New independent chunk store, not modifying legacy scene bundle format &
+Preserves V1--V9/SDFCMP compatibility; enables per-chunk parallel I/O,
+identity, durability and paging. Proposed. \\
+D2 & Canonical octree chunks use packed record semantics + gzip; SDFCMP01
+stored native un-gzipped raw bytes with no transcode/recompression &
+Preserves native compression policy and exact data; explicitly separates
+gzip from adaptive SDF compression. Proposed. \\
+D3 & One bounded save pool + one bounded load pool, worker-owned chunk
+end-to-end; split CPU/IO stages only after measurement &
+Satisfies independent parallel chunks and bounded memory with minimal
+complexity; snapshots copied under shared lock then released before
+compression/IO. Proposed. \\
+D4 & Stable integer spatial key + manifest; no pointer/float names &
+Deterministic across restart/allocator/worker order; integrates world identity
+and layer ids. Proposed. \\
+D5 & Durable temp+fsync+rename publication with revision guard; persistence
+before release &
+Crash-safe, never exposes partial file, older save cannot overwrite newer;
+failed save keeps authoritative resident data. Proposed. \\
+D6 & Keep AuthoritativeWorld classification; explicit pager ledger/residency
+extension; never use generic reclaim/evictSafe for world chunks &
+Preserves Task 27 safety invariants and accounting; pressure-aware saving/
+page-out owned by pager. Proposed. \\
+D7 & Allocator Option A stable slab slots + empty-block release first; Option
+B chunk-arena/stable segments only if measurements require; reject C/D now &
+Smallest robust safe reclamation preserving surviving indices; avoids unsafe
+compaction. Proposed. \\
+D8 & Renderer/GPU ownership unchanged; pager emits lifecycle events through
+existing scene paths; deferred destruction and pending-job quiescence &
+Preserves Vulkan architecture, no duplicate upload/GL resource ownership, no
+use-after-free. Proposed. \\
+D9 & Phased default-off implementation with CPU tests/benchmark gates and
+full docs/report/timeline workflow &
+Matches repository engineering and documentation rules; no fabricated
+implementation/measurements. Proposed. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Glossary.}
+\begin{itemize}
+\item \textbf{Chunk (residency):} an octree subtree rooted at a spatial cell
+  of the configured chunk size/level, including all descendants; coarse
+  ancestors above the cell form resident skeleton.
+\item \textbf{Manifest:} versioned store-level metadata (identity, lattice,
+  layer table, format policy), not repeated per chunk.
+\item \textbf{Snapshot:} immutable detached value copy of a chunk's records
+  and local hierarchy, created under the octree shared lock.
+\item \textbf{Durable persistence:} successful fsync of temp file, atomic
+  rename to final path, and required parent-directory sync completion; only
+  then may the chunk be considered committed for page-out.
+\item \textbf{Native SDFCMP01:} exact output of
+  \code{SdfCompressedSerializer::serialize} (magic \code{SDFCMP01}, version
+  1/2) stored verbatim; unrelated to gzip wrapper around octree records.
+\item \textbf{Stable slab slot (Option A):} a fixed block position in the
+  allocator's block table whose free/active state can change without shifting
+  other block positions or their indices.
+\item \textbf{Pager ledger:} per-chunk residency/durability/access/revision
+  record owned by the residency subsystem; separate from GPU chunk state.
+\end{itemize}
+
+\section{Complete follow-up implementation prompt (copy-paste)}
+
+The following prompt is intended for the next implementation task(s). It is
+self-contained and should be refined with the repository's current state at
+execution time.
+
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+TASK - IMPLEMENT DISK-BACKED OCTREE CHUNK RESIDENCY (PHASED)
+
+Repository: /home/hdlrocha/vulkan-engine. Read AGENTS.md (root and project),
+docs/reports/disk_backed_chunk_residency.tex (the architecture report), and
+the current source before editing. This is an implementation task with
+strict correctness, bounded-memory and documentation requirements; do not
+fake tests/benchmarks and do not break legacy formats.
+
+GOAL
+Implement persistent, asynchronous, disk-backed chunk residency for local
+octree worlds in the Vulkan Engine, following the report. Nearby/active
+chunks stay resident in CPU RAM; distant/inactive chunks are saved to
+independent durable files in parallel with bounded memory; after safe
+durable persistence and correct renderer/consumer coordination their CPU
+octree representation is released; chunks reload on demand without
+regenerating the world. Preserve geometry, SDF/brushes/materials, hierarchy
+and metadata exactly. Preserve native compression: canonical octree chunks
+use the existing packed OctreeNodeSerialized fields and gzip-compatible
+payload; already-compressed SDFCMP01 documents are stored as exact native
+bytes (no gzip wrapper, no decode/recompress/transcode, no automatic
+recompression on unload/reload). Legacy SCNBNNDL1 V1-V9 and SDFCMP01 v1/v2
+load/save paths must remain compatible.
+
+VERIFIED EXISTING FACTS TO PRESERVE / NOT REDO
+- OctreeFile writes whole trees inline (chunked=true, chunkSize=0.0f); it
+  does not write independent chunk files. OctreeNodeFile's chunked branch is
+  dormant and float-named; do not reuse it as the new store.
+- gzip helpers in src/core/math/Math.cpp use zlib gzip (16+MAX_WBITS),
+  Z_BEST_COMPRESSION, 1024-byte buffers, whole-buffer stringstream output,
+  no size cap; keep compatibility and add bounded streaming for the pager.
+- LocalScene::save writes an in-memory SCNBNNDL1 bundle with outer gzip,
+  recomputes SDF compression when enabled, and writes directly (no atomic
+  rename, no tree locks); do not bolt paging onto it.
+- SdfCompressedSerializer is deterministic SDFCMP01 v2 (reads v1), validates
+  structure/cycles/bounds, no internal checksum, no compression wrapper.
+  SdfCompressionEngine::compress snapshots whole tree via SdfSourceTree;
+  compressRegion exists for subtree conversion. Never call compression
+  merely to unload/reload a chunk.
+- Allocator<T> uses fixed 1024-slot blocks (payload pool 256-slot), freeList
+  recycling, pointer+block index mapping, no slab release except destructor;
+  ChildBlock::children[8] and OctreeNode::blockId store indices; root is raw
+  pointer. Do not invalidate surviving indices.
+- Task 27 memory layer protects AuthoritativeWorld and never evicts it via
+  MemoryReclaimProvider/evictSafe. MemoryRegionResidency lacks persistence
+  states/revisions. Keep authoritative classification; extend/mirror
+  explicitly for the pager; never reclassify terrain as reconstructible.
+- ThreadPool is unbounded and stop() drains; do not use it unchanged as the
+  bounded pager queue.
+- ChunkManager/ChunkState are GPU mesh rebuild state keyed by pointer-derived
+  ChunkId; local Solid/Water terrain is SDF-raymarched via OctreeRaymarchTable
+  and skips the raster chunk path. World owns LocalScene+ChunkManager;
+  renderers/IndirectRenderer/UploadManager/VulkanApp own GPU resources and
+  deferred destruction; RemoteScene/SceneServer are transport, not disk
+  persistence.
+
+SCOPE / ARCHITECTURE REQUIREMENTS
+1. Create a Vulkan-free CPU residency subsystem (suggested
+   src/geometry/octree/residency/ or equivalent following one-public-type-per
+   -header and folder README/API rules):
+   - Stable ChunkKey (layer id + integer spatial/lattice coords + chunk
+     level/size) with world store manifest; no pointers/allocator indices/
+     float filenames.
+   - Versioned chunk store directory with manifest (world identity, root
+     cube, lattice origin/chunkSize, layer table, format/codec policy),
+     integer-sharded paths, per-chunk independent files.
+   - Container header with magic/version/identity/coords/revision/sizes/
+     codec/CRC + payload; canonical octree payload uses packed record
+     semantics (local child indices, exact float/material/LOD/hierarchy
+     metadata) with gzip wrapper; SDFCMP01 payload kind stores exact
+     SdfCompressedSerializer bytes with codec=none.
+   - Strict validation on load: magic/version/identity/key/cube/bounds/
+     counts/local topology/cycles/CRC/size caps/truncation; reject corrupt
+     files safely (quarantine/log); no silent partial tree.
+2. Bounded parallel save/load worker pools (default save=2, load=2,
+   configurable), lightweight bounded priority queues, coalescing duplicates
+   by key, one save in flight per key, at most one load in flight per key with
+   waiter refcounts. No shared output stream/global serialization lock
+   between chunks. One worker owns a chunk end-to-end (or equivalent bounded
+   stages) with explicit byte budgets/back-pressure.
+3. Save snapshot safety: worker takes shared Octree::treeMutex only to copy
+   detached ChunkSnapshot values (no raw OctreeNode pointers in async jobs),
+   releases lock before serialization/compression/IO. Per-chunk monotonic
+   revision captured; concurrent edits bump revision; stale completion never
+   marks newer version persisted. Save failure leaves resident authoritative
+   data and dirty state intact; temp cleanup; bounded transient retries only
+   for transient IO errors.
+4. Atomic durable publication: unique temp in destination dir, write/validate/
+   flush/fsync, atomic rename, required parent-directory sync (or bounded
+   group commit), revision guard preventing older overwrite of newer.
+5. Persistence-aware page-out/residency lifecycle: separate residency/
+   durability/access/representation state; release CPU chunk only when clean
+   persisted at current revision, no dirty/pin/active user/reader/in-flight
+   work/GPU consumer, parent skeleton present and allocator reclamation safe.
+   Attach/detach under exclusive lock with validation/rollback; emit existing
+   scene change events so raymarch tables/mesh slots update; cancel stale
+   loads without cancelling active-user data; no generator fallback on valid
+   persisted miss.
+6. Task 27 integration: keep AuthoritativeWorld accounting; explicit pager
+   ledger/residency extension for persisted revision/eligibility; pager-only
+   page-out path (never generic evictSafe/provider); pressure-aware bounded
+   saves/page-outs and load admission; account staging transiently with
+   explicit bounded/pre-reserved policy under Critical; update
+   MemoryAccounting/RegionResidency truthfully.
+7. Allocator reclamation: implement Option A (stable block slots + per-block
+   live counts + free fully empty slabs safely; avoid invalidating surviving
+   indices; payload pool too; return memory to OS using safe strategy and
+   measure RSS). Preserve getIndex/getFromIndex semantics for live indices.
+   Do not compact live slabs. Option B chunk-arena/stable segments only if
+   measurements show fragmentation prevents required RAM release.
+8. Renderer/GPU coordination: pager never calls Vulkan. Use existing scene
+   change dispatch and renderer paths; purge/generation-tag pointer-keyed
+   maps (change collector, emittedVersion, pending mesh/delete maps, debug
+   records) before releasing nodes; ensure pending topology/upload/renderer
+   work/tokens drained or canceled; use existing deferred destruction for GPU
+   handles; fix immediate span-free caveat for page-out removals via proper
+   staged/fence path; do not duplicate GPU upload or change World/ChunkManager
+   ownership; guard SceneServer/RemoteScene behavior; join/cancel pager on
+   scene reset/close before destroying octrees.
+
+REQUIRED TESTS AND BENCHMARKS (CPU FIRST; do not claim unrun results)
+- Add CPU tests/scripts covering exact canonical roundtrip (all fields/bits/
+  floats/hierarchy/multi-level/material/LOD), native SDFCMP01 byte
+  preservation (v1/v2/deterministic/no gzip/no compress call), legacy
+  V1-V9/SDFCMP compatibility, corrupt/truncated/CRC/mismatch rejection,
+  interrupted-write/fault injection/temp cleanup, concurrent independent
+  saves/loads, duplicate coalescing, same-chunk ordering/stale completion,
+  concurrent edits during snapshot/save/load, cancellation/active-user/pin,
+  pressure save/page-out/load, allocator slab release/index safety/payload
+  sharing, repeated page-out/reload and restart reload.
+- Add reproducible CPU benchmark harness measuring separately snapshot
+  extraction, serialization, gzip compression/decompression across levels and
+  buffer sizes (1KiB vs 16/64/256KiB), disk write/read throughput/latency on
+  many independent chunk files, load/deserialization/integration, peak
+  transient memory, total resident RAM released, worker/queue scaling and
+  concurrent edit/save correctness; compare against existing whole-tree/
+  whole-scene save as baseline. Save logs under logs/<task>/; report actual
+  host-dependent results only.
+
+PHASES AND DELIVERABLES
+Follow the report roadmap phases 1-6: (1) CPU chunk store/codec/validation/
+tests; (2) bounded parallel pager core + benchmark + tests (no live eviction
+yet); (3) allocator slab reclamation Option A (+ B only if measured needed);
+(4) persistence-aware lifecycle + Task 27 integration + pressure; (5)
+renderer/world coordination + validation-clean Maximum-quality runtime
+verification (VULKAN_GRAPHICS_QUALITY=maximum) when enabled; (6) tuning/
+optional extensions/final implementation report. Keep feature default-off
+until gates pass. Update affected folder README.md/API.md, docs/specs,
+docs/handbook chapters/figures, and implementation report including actual
+tests/benchmarks and honest limitations. Commit each logical step with
+MSG="..." make commit (stage only your files; no unrelated WIP; no fake
+updates). Follow all AGENTS.md build/log/validation/documentation rules.
+\end{lstlisting}
+
+\section*{Acknowledgement of scope}
+\addcontentsline{toc}{section}{Acknowledgement of scope}
+This is a read-only architecture and repository audit report. No source,
+shader, build, asset or test file was modified; no code was compiled or run;
+no tests or benchmarks were executed for this report. The only repository
+files created/changed by this task are
+\fpath{docs/reports/disk_backed_chunk_residency.tex} and minimal index rows in
+\fpath{docs/reports/README.md} and \fpath{docs/README.md}. A later
+implementation task must follow the repository's normal build, validation,
+documentation, report-index, timeline, RSS and commit workflow.
+
+\end{document}
