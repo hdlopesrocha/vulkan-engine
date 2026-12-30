@@ -98,7 +98,9 @@ const OctreeNodePayload* OctreeNodePayloadPool::intern(
             return existing;
         }
     }
-    OctreeNodePayload* entry = payloadAllocator_.allocate();
+    // The allocator constructs the entry in the stable slab slot; the copy
+    // constructor initializes a fresh reference count of one.
+    OctreeNodePayload* entry = payloadAllocator_.emplace(value);
     if (!entry) {
         // Budget denied a new slab: keep the caller alive with a shared
         // immutable default payload instead of corrupting ownership. The
@@ -114,8 +116,6 @@ const OctreeNodePayload* OctreeNodePayloadPool::intern(
         ++internCalls_;
         return fallbackPayload_;
     }
-    // Placement-new the copy into the slab slot (Allocator hands raw memory).
-    entry = new (entry) OctreeNodePayload(value);
     entry->references.store(1u, std::memory_order_relaxed);
     bucket.push_back(entry);
     {
@@ -152,6 +152,11 @@ void OctreeNodePayloadPool::release(const OctreeNodePayload* payload) {
                 if (bucket.empty()) shard.buckets.erase(it);
             }
             payloadAllocator_.deallocate(const_cast<OctreeNodePayload*>(payload));
+            // The entry was removed from its shard bucket before its slot was
+            // freed, so any slab that just reached zero live entries can be
+            // released immediately. The allocator lock is acquired inside;
+            // the shard -> allocator order matches intern().
+            payloadAllocator_.reclaimEmptySlabs();
             deleted = true;
         }
     }
@@ -172,24 +177,33 @@ void OctreeNodePayloadPool::reset() {
     liveReferences_ = 0;
 }
 
+std::size_t OctreeNodePayloadPool::reclaimEmptySlabs() {
+    return payloadAllocator_.reclaimEmptySlabs();
+}
+
 OctreeNodePayloadPoolStats OctreeNodePayloadPool::stats() const {
     OctreeNodePayloadPoolStats result;
-    const uint64_t unique = [&]() {
+    const AllocatorStats allocator = payloadAllocator_.stats();
+    uint64_t unique = 0;
+    {
         std::lock_guard<std::mutex> lock(statsMutex_);
         result.internCalls = internCalls_;
         result.reusableHits = reusableHits_;
         result.uniquePayloads = uniquePayloads_;
         result.liveReferences = liveReferences_;
-        return uniquePayloads_;
-    }();
+        unique = uniquePayloads_;
+    }
     result.payloadEntryBytes = sizeof(OctreeNodePayload);
     result.sharedBytesSaved = result.reusableHits * sizeof(OctreeNodePayload);
-    result.reservedBytes =
-        static_cast<uint64_t>(payloadAllocator_.capacitySlots()) *
-        sizeof(OctreeNodePayload);
-    result.usedBytes = static_cast<uint64_t>(unique) * sizeof(OctreeNodePayload);
-    result.capacitySlots = payloadAllocator_.capacitySlots();
-    result.liveSlots = payloadAllocator_.liveSlots();
-    result.budgetDeniedCount = payloadAllocator_.budgetDeniedCount();
+    result.reservedBytes = allocator.reservedBytes;
+    result.usedBytes = unique * sizeof(OctreeNodePayload);
+    result.capacitySlots = allocator.capacitySlots;
+    result.liveSlots = allocator.liveSlots;
+    result.budgetDeniedCount = allocator.budgetDeniedCount;
+    result.activeSlabs = allocator.activeSlabs;
+    result.emptySlabs = allocator.emptySlabs;
+    result.reclaimedSlabs = allocator.reclaimedSlabs;
+    result.bytesReclaimed = allocator.bytesReclaimed;
+    result.allocationFailureCount = allocator.allocationFailureCount;
     return result;
 }

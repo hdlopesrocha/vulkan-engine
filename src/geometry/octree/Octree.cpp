@@ -1388,3 +1388,8 @@ void Octree::reset() {
     }
 }
 
+std::size_t Octree::reclaimEmptySlabs() {
+    if (!allocator) return 0;
+    return allocator->reclaimEmptySlabs();
+}
+

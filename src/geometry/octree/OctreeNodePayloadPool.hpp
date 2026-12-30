@@ -39,6 +39,9 @@ public:
     void retain(const OctreeNodePayload* payload);
     void release(const OctreeNodePayload* payload);
     void reset();
+    // Releases fully empty payload slabs. Must never free a slab with a live
+    // payload entry/reference; safe to call concurrently with intern/release.
+    std::size_t reclaimEmptySlabs();
     OctreeNodePayloadPoolStats stats() const;
 
     static uint64_t hashPayload(const OctreeNodePayload& value);

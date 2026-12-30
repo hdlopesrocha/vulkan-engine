@@ -90,6 +90,9 @@ class Octree: public BoundingCube {
         const std::atomic<bool> *cancel = nullptr
     );
     void reset();
+    // Releases fully empty node, child-block and payload slabs. Safe with
+    // concurrent allocator operations; never frees slabs with live objects.
+    std::size_t reclaimEmptySlabs();
     OctreeNodePayloadPoolStats payloadPoolStats() const {
         return allocator ? allocator->payloadPoolStats()
                          : OctreeNodePayloadPoolStats{};

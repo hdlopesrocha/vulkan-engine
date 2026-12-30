@@ -18,4 +18,10 @@ struct OctreeNodePayloadPoolStats {
     uint64_t capacitySlots = 0;
     uint64_t liveSlots = 0;
     uint64_t budgetDeniedCount = 0;
+    // Stable-slab reclamation diagnostics.
+    uint64_t activeSlabs = 0;
+    uint64_t emptySlabs = 0;
+    uint64_t reclaimedSlabs = 0;
+    uint64_t bytesReclaimed = 0;
+    uint64_t allocationFailureCount = 0;
 };

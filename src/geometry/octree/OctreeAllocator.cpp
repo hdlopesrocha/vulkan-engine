@@ -3,13 +3,14 @@
 #include "src/core/memory/MemoryBudgetController.hpp"
 
 OctreeNode * OctreeAllocator::allocate(){
-    OctreeNode * result = nodeAllocator.allocate();
-    if (!result) return nullptr;
-    result->bindPayloadPool(&payloadPool_);
-    return result;
+    // The allocator constructs the node directly with its owning pool bound;
+    // callers initialize geometry/material state through init().
+    return nodeAllocator.emplace(&payloadPool_);
 }
 
 OctreeAllocator::OctreeAllocator() : nodeAllocator(1024), childAllocator(1024) {}
+
+OctreeAllocator::~OctreeAllocator() = default;
 
 void OctreeAllocator::setMemoryBudgetController(
     MemoryBudgetController* controller) {
@@ -35,8 +36,9 @@ OctreeNode * OctreeAllocator::get(uint index){
 }
 
 OctreeNode * OctreeAllocator::deallocate(OctreeNode * node){
-    if (node) node->releasePayload();
-    nodeAllocator.deallocate(node);
+    // deallocate() validates the live slot and runs ~OctreeNode exactly once;
+    // the destructor releases the node's payload reference.
+    if (node) nodeAllocator.deallocate(node);
     return NULL;
 }
 
@@ -50,31 +52,66 @@ void OctreeAllocator::reset() {
     payloadPool_.reset();
 }
 
+std::size_t OctreeAllocator::reclaimEmptySlabs() {
+    // Each allocator has its own lock; node/child reclamation never touches a
+    // slab with live objects. Payload slabs are reclaimed after their entries
+    // are removed from all shard buckets.
+    std::size_t reclaimed = nodeAllocator.reclaimEmptySlabs();
+    reclaimed += childAllocator.reclaimEmptySlabs();
+    reclaimed += payloadPool_.reclaimEmptySlabs();
+    return reclaimed;
+}
+
 OctreeMemoryStats OctreeAllocator::memoryStats() const {
     OctreeMemoryStats stats;
-    stats.nodeLive = nodeAllocator.liveSlots();
-    stats.nodeCapacity = nodeAllocator.capacitySlots();
-    stats.nodeBlocks = nodeAllocator.blockCount();
-    stats.childLive = childAllocator.liveSlots();
-    stats.childCapacity = childAllocator.capacitySlots();
-    stats.childBlocks = childAllocator.blockCount();
+    const AllocatorStats node = nodeAllocator.stats();
+    const AllocatorStats child = childAllocator.stats();
+    stats.nodeLive = node.liveSlots;
+    stats.nodeCapacity = node.capacitySlots;
+    stats.nodeBlocks = node.activeSlabs;
+    stats.nodeEmptySlabs = node.emptySlabs;
+    stats.nodeReclaimedSlabs = node.reclaimedSlabs;
+    stats.nodeReservedBytes = node.reservedBytes;
+    stats.nodeLiveBytes = node.liveBytes;
+    stats.nodeReclaimedBytes = node.bytesReclaimed;
+    stats.childLive = child.liveSlots;
+    stats.childCapacity = child.capacitySlots;
+    stats.childBlocks = child.activeSlabs;
+    stats.childEmptySlabs = child.emptySlabs;
+    stats.childReclaimedSlabs = child.reclaimedSlabs;
+    stats.childReservedBytes = child.reservedBytes;
+    stats.childLiveBytes = child.liveBytes;
+    stats.childReclaimedBytes = child.bytesReclaimed;
     const OctreeNodePayloadPoolStats payload = payloadPool_.stats();
     stats.payloadUnique = payload.uniquePayloads;
     stats.payloadLiveReferences = payload.liveReferences;
     stats.payloadSlots = payload.liveSlots;
     stats.payloadCapacitySlots = payload.capacitySlots;
     stats.payloadSharedBytesSaved = payload.sharedBytesSaved;
-    stats.reservedBytes =
-        stats.nodeCapacity * sizeof(OctreeNode) +
-        stats.childCapacity * sizeof(ChildBlock) + payload.reservedBytes;
-    stats.usedBytes =
-        stats.nodeLive * sizeof(OctreeNode) +
-        stats.childLive * sizeof(ChildBlock) + payload.usedBytes;
-    stats.budgetDeniedCount =
-        nodeAllocator.budgetDeniedCount() +
-        childAllocator.budgetDeniedCount() + payload.budgetDeniedCount;
-    stats.allocationFailureCount =
-        nodeAllocator.allocationFailureCount() +
-        childAllocator.allocationFailureCount();
+    stats.payloadActiveSlabs = payload.activeSlabs;
+    stats.payloadEmptySlabs = payload.emptySlabs;
+    stats.payloadReclaimedSlabs = payload.reclaimedSlabs;
+    stats.payloadReservedBytes = payload.reservedBytes;
+    stats.payloadUsedBytes = payload.usedBytes;
+    stats.payloadReclaimedBytes = payload.bytesReclaimed;
+    stats.activeSlabs = node.activeSlabs + child.activeSlabs +
+                        payload.activeSlabs;
+    stats.emptySlabs = node.emptySlabs + child.emptySlabs + payload.emptySlabs;
+    stats.reclaimedSlabs = node.reclaimedSlabs + child.reclaimedSlabs +
+                           payload.reclaimedSlabs;
+    stats.reservedBytes = stats.nodeReservedBytes +
+                          stats.childReservedBytes +
+                          stats.payloadReservedBytes;
+    stats.bytesReclaimed = stats.nodeReclaimedBytes +
+                           stats.childReclaimedBytes +
+                           stats.payloadReclaimedBytes;
+    stats.usedBytes = stats.nodeLiveBytes + stats.childLiveBytes +
+                      stats.payloadUsedBytes;
+    stats.liveBytes = stats.usedBytes;
+    stats.budgetDeniedCount = node.budgetDeniedCount +
+                              child.budgetDeniedCount + payload.budgetDeniedCount;
+    stats.allocationFailureCount = node.allocationFailureCount +
+                                   child.allocationFailureCount +
+                                   payload.allocationFailureCount;
     return stats;
 }

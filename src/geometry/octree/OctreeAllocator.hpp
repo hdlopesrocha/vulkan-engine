@@ -8,11 +8,22 @@
 class MemoryBudgetController;
 
 class OctreeAllocator {
+private:
+    // Declared before the allocators so node destruction (payload release)
+    // still has a live pool during allocator destruction.
+    OctreeNodePayloadPool payloadPool_;
+    MemoryBudgetController* memoryBudgetController_ = nullptr;
+    MemoryRegionId memoryRegion_ = kMemoryRegionGlobal;
+
 public:
     Allocator<OctreeNode> nodeAllocator;
     Allocator<ChildBlock> childAllocator;
 
     OctreeAllocator();
+    ~OctreeAllocator();
+
+    OctreeAllocator(const OctreeAllocator&) = delete;
+    OctreeAllocator& operator=(const OctreeAllocator&) = delete;
 
     void setMemoryBudgetController(MemoryBudgetController* controller);
     void setMemoryRegion(MemoryRegionId region);
@@ -27,6 +38,9 @@ public:
     uint getIndex(OctreeNode * node);
 
     void reset();
+    // Releases every fully empty node, child-block and payload slab. Returns
+    // the number of slabs reclaimed; live slabs are never touched.
+    std::size_t reclaimEmptySlabs();
     OctreeNodePayloadPoolStats payloadPoolStats() const {
         return payloadPool_.stats();
     }
@@ -37,9 +51,4 @@ public:
     std::size_t freeChildSlots() const {
         return childAllocator.freeSlots();
     }
-
-private:
-    OctreeNodePayloadPool payloadPool_;
-    MemoryBudgetController* memoryBudgetController_ = nullptr;
-    MemoryRegionId memoryRegion_ = kMemoryRegionGlobal;
 };

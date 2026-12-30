@@ -26,6 +26,10 @@ OctreeNode::OctreeNode() {
     init(Vertex());
 }
 
+OctreeNode::OctreeNode(OctreeNodePayloadPool* pool) {
+    bindPayloadPool(pool);
+}
+
 OctreeNode::~OctreeNode() {
     releasePayload();
 }
@@ -73,6 +77,9 @@ OctreeNode& OctreeNode::operator=(OctreeNode&& other) noexcept {
 }
 
 void OctreeNode::bindPayloadPool(OctreeNodePayloadPool* pool) {
+    // Binding a recycled or already-initialized node must release its old
+    // payload through the old pool before detaching it.
+    if (payload_) releasePayload();
     pool_ = pool;
     payload_ = nullptr;
     blockId = UINT_MAX;

@@ -28,6 +28,7 @@ public:
     uint version = 0;
 
     OctreeNode();
+    explicit OctreeNode(OctreeNodePayloadPool* pool);
     ~OctreeNode();
     OctreeNode(const OctreeNode& other);
     OctreeNode& operator=(const OctreeNode& other);
